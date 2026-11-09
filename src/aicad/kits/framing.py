@@ -42,7 +42,7 @@ grain), `width` across, its face looking `out`. `outline=` a convex shape in its
   a stud's end is end nailing), or `skew=True` at an angle through `through`'s side (toe nailing, where no face of
   `through` lies flat on `into`). It makes no node: the check reads the two members as built. A face-nailed joint's
   nails fit its true contact patch (the common face of the two bodies: a parallelogram where they cross at an angle,
-  a notched face's roomiest convex part). Each skew nail is a line (`aicad.kernel.framing.skew_lines`, placed from
+  a notched face's roomiest convex part). Each skew nail is a line (`aicad.processes.timber.kernel.framing_measured.skew_lines`, placed from
   the members as built): started on a side face of `through` (the two most square to the joint, its broad ones
   where both are; alternate faces) `framing_rules.SKEW_START` (a third of its length) back from the joint's face,
   driven at `SKEW_ANGLE` (30deg) to the square of that face, leaning in; each face's nails in a row along the joint,
@@ -64,7 +64,7 @@ grain), `width` across, its face looking `out`. `outline=` a convex shape in its
   `face` does (`a_face` on `a`), where the members' lines come nearest. It registers `<name>_anchor` (the bought
   `Anchor`, its leg on `a`) and `<name>_leg` (its leg on `b`).
 
-**Checks.** `framing.checks(self)` declares one check per joint (`aicad.kernel.framing`): a nail joint's members touch,
+**Checks.** `framing.checks(self)` declares one check per joint (`aicad.processes.timber.kernel.framing_measured`): a nail joint's members touch,
 its nails go in square to a flat contact (or skew), each reaches 8 diameters into the second member and does not run
 out of it (`framing-nail-through`), the member it goes through is thick enough not to split (7d), and the nails fit
 the contact at Eurocode 5's spacings and edge distances (its true patch: the message gives its size, area and the
@@ -932,10 +932,10 @@ def tie(a: Part, b: Part, *, anchor: str = "H2.5A", face, a_face=None, offset=No
 
 @dataclasses.dataclass(frozen=True)
 class NailJoint(Declaration):
-    """One `framing.nail` joint of the checking assembly (`aicad.kernel.framing.run_nail`): `nails` nails of `size`
+    """One `framing.nail` joint of the checking assembly (`aicad.processes.timber.kernel.framing_measured.run_nail`): `nails` nails of `size`
     through `a` into `b`, `skew` or square to their contact; `call` the kit call's name."""
 
-    measured_by = Measured("aicad.kernel.framing:run_nail")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_nail")
 
     a: object = None
     b: object = None
@@ -952,9 +952,9 @@ class NailJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class CutJoint(Declaration):
-    """One `framing.notch` or `framing.trim` of the checking assembly (`aicad.kernel.framing.run_cut`)."""
+    """One `framing.notch` or `framing.trim` of the checking assembly (`aicad.processes.timber.kernel.framing_measured.run_cut`)."""
 
-    measured_by = Measured("aicad.kernel.framing:run_cut")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_cut")
 
     kind: str = "notch"
     a: object = None
@@ -972,10 +972,10 @@ class CutJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class TieJoint(Declaration):
-    """One `framing.tie` of the checking assembly (`aicad.kernel.framing.run_tie`): `anchor` (its listing's name)
+    """One `framing.tie` of the checking assembly (`aicad.processes.timber.kernel.framing_measured.run_tie`): `anchor` (its listing's name)
     tying `a` to `b`, its legs the parts `on_a` and `on_b`."""
 
-    measured_by = Measured("aicad.kernel.framing:run_tie")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_tie")
 
     a: object = None
     b: object = None
@@ -1028,11 +1028,11 @@ def checks(assembly: Assembly) -> tuple:
 
 @dataclasses.dataclass(frozen=True)
 class Span(Declaration):
-    """`framing.span` (`aicad.kernel.framing.run_span`): `member` as a beam on `supports`, carrying `dead` and
+    """`framing.span` (`aicad.processes.timber.kernel.framing_measured.run_span`): `member` as a beam on `supports`, carrying `dead` and
     `imposed` area loads (stresses: kPa) over `spacing` (each member's share of the surface), `imposed` on plan
     (snow) or along the member (`on_plan=False`: a floor's)."""
 
-    measured_by = Measured("aicad.kernel.framing:run_span")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_span")
 
     member: object = None
     supports: tuple = ()
@@ -1100,7 +1100,7 @@ def _span_decl(span, call: str, source) -> Span:
 def reaction(span: Span, *, at) -> Load:
     """The reaction (vertical, characteristic dead and imposed) that the beam `span` checks (a `framing.span`
     declaration) puts on `at`, one of its supports, read from the model when the check that uses it runs: the member
-    continuous over its bearings (`aicad.kernel.framing.continuous`, the three-moment equation), its dead load on
+    continuous over its bearings (`aicad.processes.timber.kernel.framing_measured.continuous`, the three-moment equation), its dead load on
     every bay and its imposed load patterned where it adds to this reaction. A sloped member on two supports with
     `ridge="board"` (the default: one of a rafter pair leaning on each other) puts its whole vertical load on its
     lower support, as `framing.thrust` reads it, and none on the top, which refuses; with `ridge="beam"` both take
@@ -1203,10 +1203,10 @@ def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: 
 
 @dataclasses.dataclass(frozen=True)
 class Uplift(Declaration):
-    """`framing.uplift` (`aicad.kernel.framing.run_uplift`): the wind lifting `member` off `supports`, held down by
+    """`framing.uplift` (`aicad.processes.timber.kernel.framing_measured.run_uplift`): the wind lifting `member` off `supports`, held down by
     the anchors that tie it to them and on down `path` (pairs of members, each tied to the next)."""
 
-    measured_by = Measured("aicad.kernel.framing:run_uplift")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_uplift")
 
     member: object = None
     supports: tuple = ()
@@ -1258,10 +1258,10 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
 
 @dataclasses.dataclass(frozen=True)
 class NailsHold(Declaration):
-    """`framing.nails_hold` (`aicad.kernel.framing.run_nails_hold`): the nails of one `framing.nail` joint (`nails`
+    """`framing.nails_hold` (`aicad.processes.timber.kernel.framing_measured.run_nails_hold`): the nails of one `framing.nail` joint (`nails`
     of `size` through `a` into `b`) against `shear` and `withdrawal`, each a design force or a `Load`."""
 
-    measured_by = Measured("aicad.kernel.framing:run_nails_hold")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_nails_hold")
 
     a: object = None
     b: object = None
@@ -1337,10 +1337,10 @@ def nails_hold(joint, *, shear=None, withdrawal=None, duration: str = "medium", 
 
 @dataclasses.dataclass(frozen=True)
 class Racking(Declaration):
-    """`framing.racking` (`aicad.kernel.framing.run_racking`): the wind along `wall` (a wall panel assembly) on
+    """`framing.racking` (`aicad.processes.timber.kernel.framing_measured.run_racking`): the wind along `wall` (a wall panel assembly) on
     `face`, over `shared` walls, against its sheathing's racking resistance."""
 
-    measured_by = Measured("aicad.kernel.framing:run_racking")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_racking")
 
     wall: object = None
     wind: Quantity | None = None

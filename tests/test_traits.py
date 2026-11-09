@@ -16,6 +16,11 @@ from aicad.traits import TRAITS, has, traits_text
 SRC = Path(__file__).resolve().parents[1] / "src" / "aicad"
 
 
+def _kernel_files() -> list[Path]:
+    """The kernel's modules: `aicad.kernel` and every domain's kernel side (`aicad.<domain>.kernel`)."""
+    return [p for p in sorted(SRC.rglob("*.py")) if "kernel" in p.relative_to(SRC).parts[:-1]]
+
+
 def _catalogue_classes() -> dict:
     """Every aicad.parts class, and every mech, fluid and weld kit part (the reducer: SpurGear, RingGear, Key; the hose
     valve: CoilSpring, ORing; the bike's Tube), that declares traits of its own, by name."""
@@ -60,7 +65,7 @@ def test_every_trait_names_its_catalogue_classes():
 
 
 def test_every_trait_is_read_by_the_kernel():
-    text = "\n".join(p.read_text() for p in (SRC / "kernel").rglob("*.py"))
+    text = "\n".join(p.read_text() for p in _kernel_files())
     for name in TRAITS:
         assert f'"{name}"' in text, name
 
@@ -68,7 +73,7 @@ def test_every_trait_is_read_by_the_kernel():
 def test_the_kernel_never_asks_for_a_trait_declaring_class():
     """No isinstance (or issubclass) of a catalogue class that declares traits is left in aicad.kernel."""
     hits = []
-    for path in (SRC / "kernel").rglob("*.py"):
+    for path in _kernel_files():
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("isinstance", "issubclass") \
                     and len(node.args) == 2:

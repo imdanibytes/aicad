@@ -481,7 +481,7 @@ _SHEET = ("sheet",)
 for _info in (  # the sheet-metal lints (`aicad.processes.sheet.kernel.sheet_lints`, `aicad.processes.sheet.sheet_rules`): read off the flat pattern
     LintInfo(
         "sheet-unfold", "warning", _SHEET,
-        "the part's flat pattern (aicad.kernel.unfold): a body that does not unfold (a face neither a plane nor a "
+        "the part's flat pattern (aicad.processes.sheet.kernel.unfold): a body that does not unfold (a face neither a plane nor a "
         "bend on the walked side, two thicknesses, two bends with no flat between), or a flat that overlaps itself "
         "(two flanges laid onto one another)",
         "model the part as one sheet (an Extrude as thick as the sheet, Flange, Holes, cuts), inset a clashing flange "
@@ -557,7 +557,7 @@ for _info in (  # the sheet-metal lints (`aicad.processes.sheet.kernel.sheet_lin
     ),
     LintInfo(
         "sheet-bend-order", "warning", _SHEET,
-        "the bend order on a press brake (aicad.kernel.bend_order): no order makes every bend with [sheet] tooling's "
+        "the bend order on a press brake (aicad.processes.sheet.kernel.bend_order): no order makes every bend with [sheet] tooling's "
         "punches (a straight punch and a gooseneck; typical sizes), each bend air bent with the part laid out in 3D "
         "from its flat, its legs against the punch, the ram, the die and the bed",
         "bend a leg the other way, shorten or move the leg in the way, add a punch to [sheet] tooling, make the part "

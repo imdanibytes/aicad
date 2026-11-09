@@ -1,5 +1,5 @@
 """The framing rules the framing kit's checks, the timber lints and the fab pack's `timber.md` read
-(`aicad.kits.framing`, `aicad.kernel.framing`, `aicad.processes.timber.kernel.timber_lints`, `aicad.processes.timber.kernel.fab_timber`), each on its
+(`aicad.kits.framing`, `aicad.processes.timber.kernel.framing_measured`, `aicad.processes.timber.kernel.timber_lints`, `aicad.processes.timber.kernel.fab_timber`), each on its
 source: the nails a builders' merchant sells, where a nail may go in a member (its penetration, its spacings and
 distances), how deep a rafter's birdsmouth may cut, how far a beam may sag, and how a cut list lays pieces out on the
 lengths sold. The sections, grades, stock lengths and bending strengths are the `timber` card's
@@ -39,7 +39,7 @@ SKEW = Source("skew nailing", "a skew (toe) nail started about a third of its le
               "about 30deg to the member (to the square of the joint's face), the nails on alternate faces", "typical",
               note="carpentry practice (the AWC's NDS 12.1.6.3 gives the same third and 30deg for toe-nails, from "
                    "memory); aicad places each nail as a line from where it starts on the member's side face and "
-                   "reads its length in each member from the bodies as built (`aicad.kernel.framing.skew_lines`). "
+                   "reads its length in each member from the bodies as built (`aicad.processes.timber.kernel.framing_measured.skew_lines`). "
                    "Was two thirds of its length counted in the second member, wherever it went")
 SKEW_START = Source("where a skew nail starts", "about a third of the nail's length from the joint's face, on the "
                     "side face of the member nailed through", "typical", note="carpentry practice (`SKEW`)")

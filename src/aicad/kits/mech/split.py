@@ -11,7 +11,7 @@ together, a housing's base and its cap split through the bore's axis, bored in o
 (`seat_base`, `seat_cap`): one cut, so the two half-bores are one cylinder, as the shop bores them. It records the
 call (`fit`, the hole's ISO 286 class, "H7" by default), which the fab pack's hole tables and the drawings read: each
 part's table lists its half as a split bore with its fit "bored with <other> bolted on", and its drawing's callout
-says so (`aicad.kernel.fab_holes`). `split_bores(self)` in the assembly's `checks()` proves each: the split between
+says so (`aicad.hole.kernel.fab_holes`). `split_bores(self)` in the assembly's `checks()` proves each: the split between
 the two parts passes through the bore's axis (each part holds half the bore, the two halves the whole turn); a split
 off the axis fails, naming how far off it passes. Refused at the call (`bad-feature-args`): a part bored with
 itself, a part that is not a direct child, a bar of no length, a diameter that is not a length over 0 (or a bearing,

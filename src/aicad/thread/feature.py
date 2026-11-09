@@ -1,5 +1,5 @@
 """`Thread` (G2a spec §2.2): an external thread standing on a face. Pure Python: the kernel builds it
-(`aicad.kernel.threads`)."""
+(`aicad.thread.kernel.threads`)."""
 from aicad.core.features import SinglePlacement
 from aicad.core.graph import Feature, ModelError
 from aicad.core.units import Quantity, positive, value_text

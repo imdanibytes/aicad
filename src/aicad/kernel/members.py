@@ -14,7 +14,7 @@ from OCP.gp import gp_Vec
 
 from aicad.core.part import source_of
 from aicad.kernel.evaluate import Built
-from aicad.kernel.sections import slice_regions, stations
+from aicad.structure.kernel.sections_solved import slice_regions, stations
 from aicad.kernel.units import uname
 from aicad.structure.data import KAPPA, NU, core_stiffness
 from aicad.structure.frame import Beam, Frame, Tie

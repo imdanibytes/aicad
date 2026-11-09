@@ -2,7 +2,7 @@
 plate by a laser, a waterjet or a plasma torch, read against its plate and the typical rules of `aicad.processes.cut.cut_rules`.
 
 **The plate** (`plate_of`): the body's largest planar face (of two the same, the one facing up, as the flat pattern
-picks it: `aicad.kernel.unfold`) is its top; the plate's thickness is how far the nearest plane facing the other way
+picks it: `aicad.processes.sheet.kernel.unfold`) is its top; the plate's thickness is how far the nearest plane facing the other way
 lies behind it. The profile is the part's flat (`kernel.sheet_lints.flat_of`, made once per part): its outline and
 its holes in the top face's plane, which a part with no bends is.
 
@@ -141,7 +141,7 @@ def faces_off_profile(shape, top, n, t: float) -> list:
 def plate_of(node, profile):
     """`(flat, n, top point, t)` of `node`'s plate (the module's docstring), or `(NotASheet, None, None, None)`."""
     from aicad.processes.sheet.kernel.sheet_lints import flat_of
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
 
     from aicad.kernel.faces import extent_along
 
@@ -160,7 +160,7 @@ def describe(node, profile) -> dict | None:
     """What a cut part is cut from: `t` (mm), `material`, `method`, `kerf`, `size` (the blank, W x H mm), `area`
     (mm²), `length` (the cut length, mm), `pierces`, `holes` and `mass` (g, None with no density); None when it does
     not lay flat."""
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
 
     flat, _, _, t = plate_of(node, profile)
@@ -192,7 +192,7 @@ def _features(flags) -> frozenset:
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel.lint import _face_names, _face_sources
     from aicad.processes.sheet.kernel.sheet_lints import _role, _width
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
 
     part = node.part
     out: list[Diagnostic] = []

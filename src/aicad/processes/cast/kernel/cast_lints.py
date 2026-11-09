@@ -199,7 +199,7 @@ def _tilted_holes(node) -> list:
     """`[(feature, tilt_deg)]`: each `Holes` feature of `node`'s part whose most tilted hole runs `TILT` off the
     part's nearest axis."""
     from aicad.core.features import Holes
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     out = []
     for feature in (f for f in node.part.features if isinstance(f, Holes)):

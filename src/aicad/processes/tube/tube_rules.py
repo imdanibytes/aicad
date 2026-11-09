@@ -1,4 +1,4 @@
-"""The tube and weld rules the tube lint and the weld checks read (`aicad.processes.tube.kernel.tube_lints`, `aicad.kernel.welds`),
+"""The tube and weld rules the tube lint and the weld checks read (`aicad.processes.tube.kernel.tube_lints`, `aicad.processes.tube.kernel.welds`),
 each on its source: the tube sizes a stockist carries, the dihedral angles a fillet weld can be laid in, and the
 vent a sealed tube needs. Every number is typical: a stockist's list or a welding procedure replaces it.
 

@@ -1,5 +1,5 @@
 """The solid-wood rules the wood lints, the wood kit's checks and the fab pack's cut list read
-(`aicad.processes.wood.kernel.wood_lints`, `aicad.kernel.wood_checks`, `aicad.processes.wood.kernel.fab_wood`), each on its source: how much a
+(`aicad.processes.wood.kernel.wood_lints`, `aicad.processes.wood.kernel.wood_checks`, `aicad.processes.wood.kernel.fab_wood`), each on its source: how much a
 board moves across its grain as the air's humidity changes with the seasons, the rough stock a hardwood board is
 dressed from, and the proportions of a mortise and tenon.
 

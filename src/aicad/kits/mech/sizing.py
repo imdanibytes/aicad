@@ -1,6 +1,6 @@
 """The engineering checks (G2b spec §3): `drives` (a motor sized for its load, Oriental Motor's chain), `sag` (a guide
 rod's deflection) and `lifts` (a servo's pen lift). Each is a declaration the kernel measures on the evaluated model
-(`aicad.kernel.sizing`): the moved masses are read, never typed; every input carries its provenance (measured,
+(`aicad.kits.mech.kernel.sizing_measured`): the moved masses are read, never typed; every input carries its provenance (measured,
 declared, datasheet, typical) and source, in the check's `inputs`; torque short is an error, an inertia ratio close
 to its limit, a rod's sag over its judged limit and a servo holding a preload are warnings, the margins info.
 
@@ -44,7 +44,7 @@ class Drives(Declaration):
     torque (and, on a screw, its accuracy), else one of a screw drive's `SCREW_RULES`, each its own result
     (`expanded`)."""
 
-    measured_by = Measured("aicad.kernel.sizing:run_drives")
+    measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_drives")
 
     motor: object = None
     slide: object = None
@@ -93,7 +93,7 @@ class Sag(Declaration):
     """`sag(...)`'s declaration (G2b spec §3): `rod` (a `Rod` child), its `load` (a `Slide`, parts, or a mass),
     `span` (or None: from its supports), `limit`, `share` (the rods carrying the load, or None)."""
 
-    measured_by = Measured("aicad.kernel.sizing:run_sag")
+    measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_sag")
 
     rod: object = None
     load: object = None
@@ -112,7 +112,7 @@ class Lifts(Declaration):
     """`lifts(...)`'s declaration (G2b spec §3): `servo` (a `Servo` child), its `load` (a `Follower`, parts, or a
     mass), `arm` (or None: the horn's), `preload` (a force pressing the load down, or None)."""
 
-    measured_by = Measured("aicad.kernel.sizing:run_lifts")
+    measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_lifts")
 
     servo: object = None
     load: object = None

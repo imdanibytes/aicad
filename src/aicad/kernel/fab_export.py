@@ -576,11 +576,11 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     (`failed_checks`, `note`)."""
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.fab_cuts import cables_tsv, cut_rows
-    from aicad.kernel.drawing_export import DIR as DRAWINGS_DIR
-    from aicad.kernel.drawing_export import FORMATS as DRAWING_FORMATS
-    from aicad.kernel.drawing_export import INDEX as DRAWINGS_INDEX
-    from aicad.kernel.drawing_export import index_md, write_assembly, write_drawings, written_formats
-    from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
+    from aicad.drawing.kernel.drawing_export import DIR as DRAWINGS_DIR
+    from aicad.drawing.kernel.drawing_export import FORMATS as DRAWING_FORMATS
+    from aicad.drawing.kernel.drawing_export import INDEX as DRAWINGS_INDEX
+    from aicad.drawing.kernel.drawing_export import index_md, write_assembly, write_drawings, written_formats
+    from aicad.hole.kernel.fab_holes import pack_hole_rows, screw_hole_ids
     from aicad.kernel.shop_frame import write_parts
     from aicad.kernel.xcaf import write_xcaf
     from aicad.profile import Profile

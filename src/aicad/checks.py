@@ -717,9 +717,9 @@ class RigidSweep(Declaration):
 class BeltRule(Declaration):
     """One of `mech.belt_ok`'s rules (G2b spec §2; `aicad.kits.mech.belt_checks.RULES`) for `belt`, a direct child
     `mech.Belt`, against `slide` (or None), `slack` the installation slack (or None: the default); measured by
-    `aicad.kernel.belt_checks`."""
+    `aicad.kits.mech.kernel.belt_measured`."""
 
-    measured_by = Measured("aicad.kernel.belt_checks:run_belt_rule")
+    measured_by = Measured("aicad.kits.mech.kernel.belt_measured:run_belt_rule")
 
     belt: object = None
     rule: str = ""
@@ -786,7 +786,7 @@ class HoleCheck(Declaration):
     (`insert wall`, `pilot wall`, `under seat`, `panel`), added to its part's checks automatically
     (`aicad.hole.checks.auto_checks`) and named `<feature>: <kind>`."""
 
-    measured_by = Measured("aicad.kernel.hole_checks:run_hole_check")
+    measured_by = Measured("aicad.hole.kernel.hole_checks:run_hole_check")
 
     holes: object = None
     kind: str = ""
@@ -799,7 +799,7 @@ class HoleCheck(Declaration):
 class ScrewFits(Declaration):
     """`screw_fits(...)`'s declaration (M6a spec §4), measured on the placed assembly (`kernel.hole_checks`)."""
 
-    measured_by = Measured("aicad.kernel.hole_checks:run_screw_fits")
+    measured_by = Measured("aicad.hole.kernel.hole_checks:run_screw_fits")
 
     screw: object = None
     length: Quantity | None = None

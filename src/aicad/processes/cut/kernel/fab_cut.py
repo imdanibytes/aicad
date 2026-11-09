@@ -24,7 +24,7 @@ def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
     from aicad.processes.cut.kernel.cut_lints import describe, plate_of
     from aicad.kernel.export import _write
     from aicad.processes.sheet.kernel.fab_sheet import flat_dxf
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
     from aicad.process import process_of
 
     by_path = {}

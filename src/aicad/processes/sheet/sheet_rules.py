@@ -1,5 +1,5 @@
 """The sheet-metal rules the sheet lints and the flat pattern read (`aicad.processes.sheet.kernel.sheet_lints`,
-`aicad.kernel.unfold`), each on its source: a part cut flat from one sheet (laser or punch), bent on a press brake
+`aicad.processes.sheet.kernel.unfold`), each on its source: a part cut flat from one sheet (laser or punch), bent on a press brake
 and formed (louvres) with a turret punch's tools. Every number is typical: a shop's own rules replace them, and the
 project's `[sheet]` section is where its K-factor, its stock sheet and its brake go.
 

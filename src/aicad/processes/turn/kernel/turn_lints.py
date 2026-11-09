@@ -180,7 +180,7 @@ def _direction(axis) -> str:
 def blank(node, frame, text: str, material: str, profile) -> str:
     """A turned part's BOM blank (`aicad.process.Process.blank`): the round bar it is turned from, else a forged
     blank."""
-    from aicad.processes.turn import turn_rules as turn_rules
+    from aicad.processes.turn import turn_rules
     from aicad.process import turn_axis_of
 
     if frame is None:

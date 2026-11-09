@@ -181,7 +181,7 @@ PROCESSES = {
                     lints_module="aicad.processes.tube.kernel.tube_lints", machined=True, fab_module="aicad.processes.tube.kernel.fab_welds",
                     scopable=("hole-edge",), blank="aicad.processes.tube.kernel.tube_lints:blank"),
     # cut flat from one sheet (laser or punch), bent on a press brake, louvres formed (`aicad.processes.sheet.kernel.sheet_lints`,
-    # `aicad.processes.sheet.sheet_rules`): read off the part's flat pattern (`aicad.kernel.unfold`)
+    # `aicad.processes.sheet.sheet_rules`): read off the part's flat pattern (`aicad.processes.sheet.kernel.unfold`)
     "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                       "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",

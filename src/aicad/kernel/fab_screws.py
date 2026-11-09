@@ -81,7 +81,7 @@ BLIND_TOL = 0.05  # mm: a clearance hole this much shorter than its part is thro
 def _side(unit, s, profile=None):
     """`head_side`'s finding, or a string: why there is none where the hole on its axis is drilled from the far face
     but stops short of the screw's side (a blind clearance hole: the screw meets the part's material first)."""
-    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth, through_depth_at
+    from aicad.hole.kernel.hole_checks import _world, hole_axes, screw_mouth, through_depth_at
 
     why = None
     for a in hole_axes(unit, s.through):
@@ -154,7 +154,7 @@ def _bearing(spec, screw, reversed_: bool) -> float:
 def hole_keys(root, s) -> tuple:
     """The hole instances screw `s` uses, as the hole tables key them: `(part path, Holes path, pattern index,
     number)` for its clearance hole and the hole it is driven into, each the instance whose axis the screw lies on."""
-    from aicad.kernel.hole_checks import _group, _world, hole_axes, screw_mouth
+    from aicad.hole.kernel.hole_checks import _group, _world, hole_axes, screw_mouth
     from aicad.kernel.units import _below
 
     keys = []
@@ -210,7 +210,7 @@ def _target(b, s, profile) -> tuple:
     §1.3): `least` its `min_engagement`; `target` 2·d into a tap in aluminium (`ENGAGE_ALU`), else `least`; `cap` the
     hole's thread length or depth, else for a tap through its part the part's thickness along it (None: no limit)."""
     from aicad.hole.checks import min_engagement
-    from aicad.kernel.hole_checks import through_depth_of
+    from aicad.hole.kernel.hole_checks import through_depth_of
     from aicad.cables.clip_rules import ENGAGE_ALU
     from aicad.process import material_of
 
@@ -246,7 +246,7 @@ def _derive(root, s, profile) -> _Derived:
     face, short of a blind trap's end; a clearance with a nut beyond: through b, the nut and one pitch), as the study's
     prototype measured them."""
     from aicad.hole.checks import derived_length, fitting_length, nut_geometry, size_name
-    from aicad.kernel.hole_checks import through_depth_of
+    from aicad.hole.kernel.hole_checks import through_depth_of
     from aicad.kernel.units import _below
 
     a, b = _below(root, s.through.owner), _below(root, s.into.owner)
@@ -336,7 +336,7 @@ def declarations(root) -> tuple[list, list]:
 
 def declared_for(decls, s):
     """The `screw_fits` that covers screw `s` (its through= is s's clearance hole, its into= holds s's), or None."""
-    from aicad.kernel.hole_checks import _group
+    from aicad.hole.kernel.hole_checks import _group
 
     for _, d in decls:
         if d.through is s.through and any(h is s.into for h in _group(d.into)):

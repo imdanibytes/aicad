@@ -23,7 +23,7 @@ PNG_WIDTH = 3200  # px across an A3: its 2.5mm pin text legible
 def wiring_diagram(result):
     """The build's `Diagram` (`aicad.electrics.wiring_drawing.diagram`) from its root's landings, its title block filled."""
     from aicad.electrics.wiring_drawing import diagram
-    from aicad.kernel.drawing import revision
+    from aicad.drawing.kernel.drawing import revision
     from aicad.kernel.fab_export import _version
     from aicad.kernel.measure import landings_for
 
@@ -44,7 +44,7 @@ def write_wiring(result, folder, *, formats=None, width=None, keep_going: bool =
     from aicad.drawing.pdf import write_pdf
     from aicad.drawing.png import write_png
     from aicad.drawing.svg import write_svg
-    from aicad.kernel.drawing_export import _unlink, _write, check_formats
+    from aicad.drawing.kernel.drawing_export import _unlink, _write, check_formats
 
     formats = FORMATS if formats is None else check_formats(formats)
     if not any(f in FORMATS for f in formats):

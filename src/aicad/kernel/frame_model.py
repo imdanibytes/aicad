@@ -179,7 +179,7 @@ def _ply(shape, j: Joint, way: int) -> float:
     """How much material a part has along its screws beside the first one (a ray 1.5 x d off the axis, clear of a
     nut's pocket), from the joint's contact plane (else the into hole's mouth): `way` -1 back toward the heads (the
     through part), +1 on into the other."""
-    from aicad.kernel.hole_checks import Rays
+    from aicad.hole.kernel.hole_checks import Rays
 
     s = j.screws[0]
     n = np.asarray(j.frame[0], float)
@@ -205,7 +205,7 @@ def _where(joints: list) -> None:
 def build_model(node, graph, path: list, profile, links: dict, carried: list, held: list, spare: list = ()) -> Model:
     """The path's frame: members sliced along their own axes (the attach points of their links, loads and supports
     decide which), the joints and bonds between path parts, the loads' and supports' nodes."""
-    from aicad.kernel.springs import drives_on, guide_of
+    from aicad.kits.mech.kernel.spring_measured import drives_on, guide_of
     from aicad.process import mechanical_of
 
     attach = {p: [] for p in path}

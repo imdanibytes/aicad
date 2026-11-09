@@ -1,6 +1,6 @@
 """`covers(tip, area, by=[slides])` (R1 spec §4): a tip reaches every point of a rectangle (a face, or two corners)
 over its slides' ranges, the shortfall named on each side. A router's working area and a plotter's sheet are both
-this check. Measured by `aicad.kernel.covers`.
+this check. Measured by `aicad.kits.mech.kernel.covers_measured`.
 
     yield mech.covers(self.x.cutter.tip, self.y.spoilboard.top, by=[self.x.travel, self.y.travel, self.z.travel])
     yield mech.covers(self.pen.tip, (xyz(x=-74*mm, y=-105*mm, z=0*mm), xyz(x=74*mm, y=105*mm, z=0*mm)),
@@ -28,7 +28,7 @@ class Covers(Declaration):
     `xyz` corners in the checking assembly's axes, `slides` the motions it reaches over, `on` the part a corner
     area moves with (None: fixed)."""
 
-    measured_by = Measured("aicad.kernel.covers:run_covers")
+    measured_by = Measured("aicad.kits.mech.kernel.covers_measured:run_covers")
 
     tip: object = None
     area: object = None

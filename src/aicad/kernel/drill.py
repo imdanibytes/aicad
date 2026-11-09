@@ -57,7 +57,7 @@ def mate_axes(built, drill) -> list[tuple]:
     pattern of them) where its part's cut drilled it, a hole-pattern port's hole centres on its frame, a frame or
     datum port's origin on its n. `direction` is the axis into the mate's material (a frame port's -n)."""
     from aicad.kernel.evaluate import port_frame
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     out = []
     for item in drill.under:
@@ -187,7 +187,7 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     the name, spec, depth and side, and each mate's key and placement relative to the target), looked up and stored
     in `cache` as a cut's result is; `stats` lists the holes' path among `"hits"` or `"misses"`."""
     from aicad.kernel.evaluate import _shared_tool_solids, on_feature, record_roles
-    from aicad.kernel.holes import spec_holes
+    from aicad.hole.kernel.holes import spec_holes
     from aicad.kernel.ops import moved, tool_boxes
     from aicad.kernel.serialize import graph_paths, prune_frames
     from aicad.profile import active_profile

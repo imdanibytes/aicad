@@ -22,7 +22,7 @@ each came from.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.processes.board import board_rules as board_rules
+from aicad.processes.board import board_rules
 from aicad.processes.board.board_rules import Piece, nest, sizes_of
 
 

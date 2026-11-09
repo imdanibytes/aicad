@@ -1,5 +1,5 @@
 """`threads_mate` (G2a spec §2.3): a check declaration for an assembly's checks(). Pure Python: the kernel measures
-it (`aicad.kernel.thread_checks`)."""
+it (`aicad.thread.kernel.thread_checks`)."""
 from aicad.checks import ThreadsMate, declares
 from aicad.core.features import Holes
 from aicad.core.graph import ModelError

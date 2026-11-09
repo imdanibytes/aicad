@@ -595,7 +595,7 @@ def _drawing(result, params) -> dict:
     build with errors (their rows follow); one with no geometry is refused with its first error's code (`bad-profile`:
     fix batch 7), else `needs-body`."""
     from aicad.drawing.decl import refused
-    from aicad.kernel.drawing_export import DIR, write_assembly, write_drawings
+    from aicad.drawing.kernel.drawing_export import DIR, write_assembly, write_drawings
     from aicad.kernel.export import out_root
     from aicad.profile import Profile
 
@@ -847,7 +847,7 @@ def _compare(params, cache) -> dict:
     one scale (`render(fit=...)`, the largest size along each axis of any
     option); then write the sheet to `<out>/compare/` (`out` defaults to
     the first option's `<root>/out`): each render as `<name>-iso.png`, the
-    renders side by side as `compare.png` (`aicad.kernel.compare_sheet`)
+    renders side by side as `compare.png` (`aicad.processes.sheet.kernel.compare_sheet`)
     and the table and differences as `compare.md`.
 
     A failed build is a row (`status` `"FAILED"`, its `errors`, and no
@@ -862,7 +862,7 @@ def _compare(params, cache) -> dict:
     build and its render, so the CLI's time limit bounds each one."""
     from aicad.cache import BuildCache
     from aicad.compare import difference_groups, numbers, options_from, overrides_of, sheet_markdown
-    from aicad.kernel.compare_sheet import compose
+    from aicad.processes.sheet.kernel.compare_sheet import compose
     from aicad.project import build_file, resolve_target
 
     options = options_from(params["options"])

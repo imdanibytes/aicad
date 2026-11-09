@@ -81,7 +81,7 @@ def cut_ends(root, bom) -> tuple[dict, list, list]:
     """`(ends, templates, schedule)` of `root`'s weld kit joints: `ends` maps each tube part to how its ends are cut
     (`{0: words, 1: words, "vents": [...]}`, a coped end's words naming its template), `templates` each coped end's
     `(relative path, svg text)` and `schedule` the weld schedule's rows. Empty when `root` has no joint."""
-    from aicad.kernel.welds import cope_ends, joint_facts, template
+    from aicad.processes.tube.kernel.welds import cope_ends, joint_facts, template
 
     memo = root.__dict__.get("_weld_cut_ends")
     if memo is not None and memo[0] is bom:  # the fab pack's drawings and welds.md read it once

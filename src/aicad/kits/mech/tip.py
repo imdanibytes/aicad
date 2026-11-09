@@ -1,6 +1,6 @@
 """`tip_ok(tip, work, load=, within= or k=, by=[slides])` (R2 spec §4): the tool tip's stiffness against the work, over
 the machine's poses, as a band with its terms ranked, a three-way verdict and the target it was judged against.
-Measured by `aicad.kernel.tip`.
+Measured by `aicad.kits.mech.kernel.tip_measured`.
 
     cut = cutting_force("hardwood", self.x.cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm)
     yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30*N, cut=cut, within=0.1*mm,
@@ -46,7 +46,7 @@ class TipOk(Declaration):
     and `runout` its runout (mm), which the cutter's fix reads (R2 fix H1, the final review's I3: a higher feed or a
     lower-runout collet is offered only where it lowers the peak), None with no cut."""
 
-    measured_by = Measured("aicad.kernel.tip:run_tip_ok")
+    measured_by = Measured("aicad.kits.mech.kernel.tip_measured:run_tip_ok")
 
     tip: object = None
     work: object = None

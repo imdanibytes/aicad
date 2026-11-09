@@ -1364,7 +1364,7 @@ def _apply_thread(feature: Thread, body: TaggedShape | None, datums: dict, roles
     the frame's n: start, end, side), fused to the body; the tooth swept 0.01mm inside the core under the
     analytic guard (`threads.add_tooth`); the bevels. Its frame goes in `drilled`, where `threads_mate` reads its
     axis."""
-    from aicad.kernel import threads
+    from aicad.thread.kernel import threads
 
     frame = placement_frame(body, datums, feature.placement, feature, roles)
     if drilled is not None:
@@ -1549,13 +1549,13 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         # a face's flat frame, or a datum's own (D1: Holes.through(<a datum>), drilled from its plane along -n)
         frames = [_local_frame(body, datums, face, feature, roles) for face in feature.faces]
         if body is not None and isinstance(feature.faces[0], (Datum, DatumRef)):  # D1: from where it meets material
-            from aicad.kernel.holes import datum_start
+            from aicad.hole.kernel.holes import datum_start
 
             frames = [datum_start(body, frames[0], feature, active_profile())]
         if drilled is not None:
             drilled.update(((feature, i if feature.pattern else None), f) for i, f in enumerate(frames))
         if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process
-            from aicad.kernel.holes import spec_holes
+            from aicad.hole.kernel.holes import spec_holes
 
             return spec_holes(body, frames if feature.pattern else frames[0], feature, active_profile(), notes)
         at = hole_offsets(feature, frames[0])  # L1: an xyz resolved (refused on a pattern when recorded)
@@ -1605,7 +1605,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Wrap):
         return _apply_wrap(feature, body, roles, notes)
     if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
-        from aicad.kernel import sheet
+        from aicad.processes.sheet.kernel import sheet_features as sheet
 
         if body is None:
             raise ModelError(f"needs an existing sheet to {'bend' if isinstance(feature, Flange) else 'press'} "
@@ -1616,7 +1616,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
                                 _nonempty(_face(body, feature.toward, feature, roles)), feature)
         return sheet.louvres(body, _local_frame(body, datums, feature.face, feature, roles), feature)
     if isinstance(feature, (Corner, Embosses, ExtrudedHoles, Perforation)):  # sheet metal, round two
-        from aicad.kernel import sheet
+        from aicad.processes.sheet.kernel import sheet_features as sheet
 
         if body is None:
             raise ModelError("needs an existing sheet", path=feature.path, code="needs-body", source=feature._source)
@@ -2109,7 +2109,7 @@ def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad)
     except ReferenceDiagnostic:
         walls = []
     try:
-        from aicad.kernel.holes import cut_radius
+        from aicad.hole.kernel.holes import cut_radius
 
         radius = cut_radius(holes, owner.part, active_profile())  # as cut: a printed spec hole is wider
         missed = [i for i, p in enumerate(projected) if not pierced_at(face, walls, p, radius)]
@@ -2138,7 +2138,7 @@ def _any_turn(built: "Built", part: Part, j: Joint, names: tuple, anchor: "PortF
     if (not has(j.moving.owner, "slot-nut") or child is None or not isinstance(holes, Holes)
             or holes.spec is None or holes.spec.purpose != "clearance"):
         return text
-    from aicad.kernel.hole_checks import hole_axes, through_depth_of
+    from aicad.hole.kernel.hole_checks import hole_axes, through_depth_of
 
     try:
         # review of batch 9 F1: the Built that holds the holes (a sub-assembly's bracket), not the child that moves

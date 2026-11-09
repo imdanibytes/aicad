@@ -1,5 +1,5 @@
 """`belt_ok(belt, slide=None, *, slack=None)` (G2b spec §2): one check per Gates rule a belt drive keeps, each
-named, sourced and measured on the solved belt (`aicad.kernel.belt_checks`). Geometric rules carry the verdicts:
+named, sourced and measured on the solved belt (`aicad.kits.mech.kernel.belt_measured`). Geometric rules carry the verdicts:
 an error where a rule protects function (two teeth in mesh, a clamp off its span, a span not parallel to its
 slide, a closed loop no stock length fits), a warning (an allowable code, `allow(code, reason=...)`) where it protects
 life and quiet running (teeth 3 to 5, a small idler, a narrow face, a tensioner), info for the tension targets.

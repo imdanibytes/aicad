@@ -1,5 +1,5 @@
 """The sheet-goods rules the board lints, the framing kit's sheets and the fab pack's `boards.md` read
-(`aicad.processes.board.kernel.board_lints`, `aicad.kits.framing.sheet`, `aicad.kernel.framing`, `aicad.processes.board.kernel.fab_boards`), each on
+(`aicad.processes.board.kernel.board_lints`, `aicad.kits.framing.sheet`, `aicad.processes.timber.kernel.framing_measured`, `aicad.processes.board.kernel.fab_boards`), each on
 its source: the sheets a merchant sells, the saw's kerf, how the pieces are nested on the sheets (a guillotine first
 fit decreasing layout), and where a nail may go through a sheet into the member under it (Eurocode 5's panel-to-timber
 spacings and the diaphragm rules' most). The products (plywood, OSB) and their thicknesses are the `timber` card's

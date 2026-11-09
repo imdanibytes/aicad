@@ -1,7 +1,7 @@
 """Flat seals (fluids round two, 2026-10-28): a hose washer or flat gasket as a value (`washer(od, id, t)`) and a
 part (`Washer`), the compression a parallel thread's joint gives it (`WasherSpec.checks(gap, pressure)`: a G thread
 seals on its washer, not its flanks), and `seated(...)`: a flat seal measured where the placed model clamps it (a
-washer between two parts, a diaphragm's rim), in `aicad.kernel.fluid_seats`.
+washer between two parts, a diaphragm's rim), in `aicad.kits.fluid.kernel.fluid_seats`.
 
 The rules (`GASKET`): an elastomer flat seal is compressed 15 to 35% of its thickness (less does not seat it, more
 cuts it or squeezes it out); its seating stress, the rubber's modulus times the strain (a lower bound: no shape
@@ -128,7 +128,7 @@ class Washer(Part):
 
 @dataclass(frozen=True, eq=False)
 class Seated(Declaration):
-    measured_by = Measured("aicad.kernel.fluid_seats:run_seated")
+    measured_by = Measured("aicad.kits.fluid.kernel.fluid_seats:run_seated")
 
     seal: object = field(default=None, compare=False)
     pressure: Quantity | None = None

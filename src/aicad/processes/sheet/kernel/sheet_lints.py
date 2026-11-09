@@ -1,5 +1,5 @@
 """The sheet-metal lints, on each `sheet` part's body (spec 2026-10-27 §4): read off its flat pattern
-(`aicad.kernel.unfold`, made once per part and profile, `flat_of`) and its `Flange` and `Louvres` features, against
+(`aicad.processes.sheet.kernel.unfold`, made once per part and profile, `flat_of`) and its `Flange` and `Louvres` features, against
 the typical rules of `aicad.processes.sheet.sheet_rules`.
 
 - `sheet-unfold` (warning): the part does not unfold (`not-a-sheet`'s reason), or its flat overlaps itself (two
@@ -28,7 +28,7 @@ Round two (spec 2026-10-28):
 - `sheet-form` (warning): an emboss over `EMBOSS_HEIGHT`·t high, or nearer the blank's edge than `EMBOSS_EDGE`·t or a
   bend than `EMBOSS_BEND`·t + r; an extruded hole whose pre-pierced hole is under `FLANGING_MIN` of its collar's mean
   diameter (its rim splits).
-- `sheet-bend-order` (warning): no order makes every bend with `[sheet] tooling`'s punches (`aicad.kernel.bend_order`),
+- `sheet-bend-order` (warning): no order makes every bend with `[sheet] tooling`'s punches (`aicad.processes.sheet.kernel.bend_order`),
   naming the bend no state makes and what it meets.
 - `sheet-brake-force` (warning): a bend whose air-bending force is over `[sheet] brake_force`.
 
@@ -48,7 +48,7 @@ CODES = ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length
 
 def flat_of(node, profile):
     """`node`'s flat pattern (`unfold.unfold`), or the `NotASheet` it raised: made once per node and profile."""
-    from aicad.kernel.unfold import NotASheet, unfold
+    from aicad.processes.sheet.kernel.unfold import NotASheet, unfold
 
     memo = node.__dict__.get("_sheet_flat")
     if memo is not None and memo[0] is profile:
@@ -66,8 +66,8 @@ def plan_of(node, profile):
     memo = node.__dict__.get("_sheet_plan")
     if memo is not None and memo[0] is profile:
         return memo[1]
-    from aicad.kernel.bend_order import plan
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.bend_order import plan
+    from aicad.processes.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
 
     flat = flat_of(node, profile)
@@ -98,7 +98,7 @@ def _mm(x: float) -> str:
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.core.sheet import Corner, ExtrudedHoles, Flange, Hem, Jog
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
 
     part = node.part
@@ -149,7 +149,7 @@ def _made(node, profile) -> list[Diagnostic]:
                  f"a bend of inside radius {_mm(bend.radius)} in {_mm(t)} {material or 'sheet'}: under its least, "
                  f"{rules.min_radius(material):g}t = {_mm(least)} ({rules.BEND_RADIUS.title}); it cracks on the "
                  f"outside", bend.flange, "bend", bend.where)
-    from aicad.kernel.sheet import leg_of, radius_of
+    from aicad.processes.sheet.kernel.sheet_features import leg_of, radius_of
 
     for f in flanges:
         if isinstance(f, Hem):
@@ -286,7 +286,7 @@ def _forms(flat, zones, outline, t: float, diag) -> None:
     """`sheet-form`: each emboss's height and places, each extruded hole's flanging ratio."""
     from shapely.geometry import Polygon
 
-    from aicad.kernel.sheet import collar_sizes
+    from aicad.processes.sheet.kernel.sheet_features import collar_sizes
 
     seen = set()
     for form in flat.forms:
@@ -406,7 +406,7 @@ def _per_sheet(w: float, h: float, sw: float, sh: float) -> int:
 def blank(node, frame, text: str, material: str, profile) -> str:
     """A sheet part's BOM blank (`aicad.process.Process.blank`): its flat, `W x H mm flat from T mm sheet, n bends`,
     else `text` (a part that does not unfold)."""
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
 
     if profile is None:
         return text

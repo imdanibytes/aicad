@@ -68,7 +68,7 @@ from aicad.core.part import FlagSets, Part, Port, _made_at, kit_class, relative_
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
-from aicad.kernel import hole_edge as _hole_edge
+from aicad.hole.kernel import hole_edge as _hole_edge
 from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import (FaceKey, Rays, area, centroid, faces_of, is_planar, plane_normal, ray_inside, solids_of,
@@ -261,7 +261,7 @@ def _face_sources(built: Built):
 
 def _is_clip_face(source, face) -> bool:
     """Whether `face` is a teardrop's clip (`kernel.holes.is_clip`), read from the body's face tags."""
-    from aicad.kernel.holes import is_clip
+    from aicad.hole.kernel.holes import is_clip
 
     table = getattr(source, "table", None)
     return table is not None and any(is_clip(t) for t in table.get(FaceKey(face), ()))
@@ -282,7 +282,7 @@ def _mount_cut_of(source, face):
 def _wide_roof_text(mount, span: float) -> str:
     """The `potential-overhang` text for a mount's roof wider than a short bridge (fix batch F, fix D re-review m7): the
     span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""
-    from aicad.kernel.holes import CLIP_BRIDGE_MAX
+    from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
     from aicad.cables.clip_catalogue import BEHIND_LENGTH
     from aicad.cables.clip_rules import blind_walls
 
@@ -314,7 +314,7 @@ def _roof_span(face, d) -> float:
 def _is_bridge_layer(source, a, b) -> bool:
     """Whether faces `a` and `b` bound a nut trap's sacrificial bridge (`kernel.holes.is_bridge_layer`, D1): one
     layer on purpose, drilled out after printing; read from the body's face tags."""
-    from aicad.kernel.holes import is_bridge_layer
+    from aicad.hole.kernel.holes import is_bridge_layer
 
     table = getattr(source, "table", None)
     return table is not None and is_bridge_layer(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
@@ -322,7 +322,7 @@ def _is_bridge_layer(source, a, b) -> bool:
 
 def _is_clamp_tooth(source, a, b) -> bool:
     """Whether faces `a` and `b` bound a belt clamp's ridge (`kernel.holes.is_clamp_tooth`, G2b)."""
-    from aicad.kernel.holes import is_clamp_tooth
+    from aicad.hole.kernel.holes import is_clamp_tooth
 
     table = getattr(source, "table", None)
     return table is not None and is_clamp_tooth(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
@@ -1248,7 +1248,7 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
     ancestor's or the profile's, `print_direction_of`), a round saying how
     wide it is and what to do. A teardrop's clip (`kernel.holes.is_clip`),
     a short bridge, is left out (M6a)."""
-    from aicad.kernel.holes import CLIP_BRIDGE_MAX
+    from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
 
     diags = []
     limit, max_round = profile.max_overhang, profile.max_round_top

@@ -23,9 +23,9 @@ from aicad.core.units import Quantity
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
-from aicad.kernel.hole_checks import _holder, _world, hole_axes, slot_world
+from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
-from aicad.kernel.sizing import child_depth
+from aicad.kits.mech.kernel.sizing_measured import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
 from aicad.traits import has
@@ -109,7 +109,7 @@ def _against(node, target, owner, a, profile, cache: dict):
     hole's way (its head at the mouth, as reach has it), for none, or for one that cannot pass a blind hole."""
     from aicad.kernel.connections import graph
     from aicad.kernel.fab_screws import head_at
-    from aicad.kernel.hole_checks import screw_mouth
+    from aicad.hole.kernel.hole_checks import screw_mouth
     from aicad.kernel.units import view
 
     if "screws" not in cache:
@@ -189,7 +189,7 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
     at the mouth. Only units whose box, where `moves` puts it, comes within the rays' reach of the axis are cast."""
     from OCP.gp import gp_Lin
 
-    from aicad.kernel.hole_checks import Rays
+    from aicad.hole.kernel.hole_checks import Rays
 
     radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
     line = gp_Lin(gp_Pnt(*mouth), gp_Dir(*out))

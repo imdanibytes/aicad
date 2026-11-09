@@ -1,5 +1,5 @@
 """Section properties (E1 spec §3): a slice's region as a frame member reads it. Its area, centroid and second
-moments come from the kernel's exact face integration (`aicad.kernel.sections`); here are the principal axes, the
+moments come from the kernel's exact face integration (`aicad.structure.kernel.sections_solved`); here are the principal axes, the
 torsion constant by the slice's class (Roark's rectangle for a solid, Σbt³/3 for a thin open wall, Bredt for a
 closed cell, πd⁴/32 for a round), the walls-plus-infill effective section (spec §1: E·I_eff = E·(I − (1 − φ)·I_core),
 the core the region inside the walls) and several regions of one station taken as one (a member a hole splits for a

@@ -1202,7 +1202,7 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
         from aicad.kits.weld import Tube
         from aicad.process import named
 
-        pin_plates = named("aicad.kernel.hole_edge:pin_plates")  # the kernel's, by name: this layer never imports it
+        pin_plates = named("aicad.hole.kernel.hole_edge:pin_plates")  # the kernel's, by name: this layer never imports it
 
         for pin in linkage.pins:
             if pin.d is None:

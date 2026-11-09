@@ -1,0 +1,198 @@
+"""A parsed view of `src/aicad` for the architecture tests (the design audit of 2026-11-08,
+https://claude.ai/artifact/ETkmRFNLXu1fZWZxHU64A8): every module's AST, its imports (module-level and
+function-local, relative ones resolved) and the measures the audit counted.
+
+Pure Python: reads the source, never imports aicad. `measures()` is what `ceilings.json` records
+(`tools/audit_ceilings.py`)."""
+import ast
+import re
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
+
+# the subpackages the import graph is drawn between; a top-level module is its own node
+SUBPACKAGES = ("core", "catalog", "cards", "refs", "thread", "hole", "parts", "kits", "structure", "fab", "drawing",
+               "sim", "kernel", "skills", "guides")
+
+VECTOR_HELPERS = frozenset({"_dot", "_cross", "_unit", "_norm", "_normalise", "_normalize", "_sub", "_add"})
+MILESTONE_TAG = re.compile(r"\b(R[1-3] (?:fix|batch)|batch \d+|probe [a-z]\b|fix batch|review:)")
+
+
+@dataclass
+class Module:
+    name: str           # dotted: aicad.kernel.lint
+    path: Path
+    text: str
+    tree: ast.AST
+    top: set = field(default_factory=set)    # imported modules, module level
+    lazy: set = field(default_factory=set)   # imported modules, inside a function
+
+    @property
+    def lines(self) -> int:
+        return self.text.count("\n") + 1
+
+    @property
+    def package(self) -> str:
+        """The import-graph node: `aicad.<subpackage>` for a module inside one, else the module itself."""
+        parts = self.name.split(".")
+        return ".".join(parts[:2]) if len(parts) > 1 and parts[1] in SUBPACKAGES else self.name
+
+
+def _name_of(path: Path) -> str:
+    parts = path.relative_to(SRC.parent).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _resolve(node: ast.ImportFrom, module: str, is_package: bool) -> str:
+    if not node.level:
+        return node.module or ""
+    base = module.split(".") if is_package else module.split(".")[:-1]
+    base = base[: len(base) - (node.level - 1)]
+    return ".".join(base + ([node.module] if node.module else []))
+
+
+def _imports(m: Module):
+    is_package = m.path.name == "__init__.py"
+
+    def visit(node, inside: bool):
+        for child in ast.iter_child_nodes(node):
+            fn = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+            if isinstance(child, ast.Import):
+                (m.lazy if inside else m.top).update(a.name for a in child.names)
+            elif isinstance(child, ast.ImportFrom):
+                (m.lazy if inside else m.top).add(_resolve(child, m.name, is_package))
+            elif isinstance(child, ast.If) and _type_checking(child):
+                continue  # typing-only imports are not dependencies
+            visit(child, inside or fn)
+
+    visit(m.tree, False)
+
+
+def _type_checking(node: ast.If) -> bool:
+    t = node.test
+    return (isinstance(t, ast.Name) and t.id == "TYPE_CHECKING") or (
+        isinstance(t, ast.Attribute) and t.attr == "TYPE_CHECKING")
+
+
+@cache
+def modules() -> dict[str, Module]:
+    out = {}
+    for path in sorted(SRC.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        m = Module(_name_of(path), path, text, ast.parse(text))
+        _imports(m)
+        out[m.name] = m
+    return out
+
+
+def internal(names) -> set[str]:
+    return {n for n in names if n == "aicad" or n.startswith("aicad.")}
+
+
+def owner(name: str) -> str:
+    """The import-graph node an imported name belongs to."""
+    parts = name.split(".")
+    if len(parts) > 1 and parts[1] in SUBPACKAGES:
+        return ".".join(parts[:2])
+    mods = modules()
+    while parts and ".".join(parts) not in mods:
+        parts.pop()
+    return ".".join(parts) or name
+
+
+def package_graph(lazy: bool = True) -> dict[str, set[str]]:
+    """Subpackage -> the subpackages it imports (module-level, and function-local when `lazy`); only edges between
+    two subpackages (`aicad.<sub>`), top-level modules left out."""
+    graph: dict[str, set[str]] = {}
+    for m in modules().values():
+        src = m.package
+        if src.count(".") != 1 or src.split(".")[1] not in SUBPACKAGES:
+            continue
+        for imported in internal(m.top | (m.lazy if lazy else set())):
+            dst = owner(imported)
+            if dst != src and dst.count(".") == 1 and dst.split(".")[1] in SUBPACKAGES:
+                graph.setdefault(src, set()).add(dst)
+    return graph
+
+
+def cycles(graph: dict[str, set[str]]) -> list[tuple[str, str]]:
+    """The pairs of nodes that reach each other (both directions of a strongly connected component)."""
+    def reach(a):
+        seen, todo = set(), [a]
+        while todo:
+            for b in graph.get(todo.pop(), ()):
+                if b not in seen:
+                    seen.add(b)
+                    todo.append(b)
+        return seen
+
+    reached = {a: reach(a) for a in graph}
+    return sorted((a, b) for a in graph for b in reached[a] if a < b and a in reached.get(b, ()))
+
+
+def defs(m: Module, kinds=(ast.FunctionDef, ast.ClassDef)) -> list[ast.AST]:
+    return [n for n in m.tree.body if isinstance(n, kinds)]
+
+
+def getattr_defaults() -> list[tuple[str, str, str]]:
+    """Every `getattr(x, "name", default)` with a literal name: (module, source of x, name)."""
+    out = []
+    for m in modules().values():
+        for node in ast.walk(m.tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
+                    and len(node.args) == 3 and isinstance(node.args[1], ast.Constant)
+                    and isinstance(node.args[1].value, str)):
+                out.append((m.name, ast.unparse(node.args[0]), node.args[1].value))
+    return out
+
+
+def reused_basenames() -> dict[str, list[str]]:
+    """Module file names (not `__init__.py`, not the per-package `help.py`) used in more than one package."""
+    seen: dict[str, list[str]] = {}
+    for m in modules().values():
+        if m.path.name not in ("__init__.py", "help.py"):
+            seen.setdefault(m.path.name, []).append(m.name)
+    return {k: v for k, v in sorted(seen.items()) if len(v) > 1}
+
+
+def context_var_modules() -> dict[str, int]:
+    out = {}
+    for m in modules().values():
+        n = sum(1 for node in ast.walk(m.tree) if isinstance(node, ast.Call)
+                and getattr(node.func, "id", getattr(node.func, "attr", None)) == "ContextVar")
+        if n:
+            out[m.name] = n
+    return out
+
+
+def milestone_tags() -> dict[str, int]:
+    out = {}
+    for m in modules().values():
+        n = len(MILESTONE_TAG.findall(m.text))
+        if n:
+            out[m.name] = n
+    return out
+
+
+@cache
+def measures() -> dict[str, int]:
+    """The counts `ceilings.json` caps: each may only go down."""
+    mods = modules().values()
+    gets = getattr_defaults()
+    return {
+        "lazy_internal_imports": sum(len(internal(m.lazy)) for m in mods),
+        "package_cycles": len(cycles(package_graph())),
+        "reused_basenames": len(reused_basenames()),
+        "getattr_default_calls": len(gets),
+        "getattr_default_names": len({g[2] for g in gets}),
+        "modules_over_1500_lines": sum(1 for m in mods if m.lines > 1500),
+        "vector_helper_defs": sum(1 for m in mods for d in defs(m) if d.name in VECTOR_HELPERS),
+        "mm_formatter_defs": sum(1 for m in mods for d in defs(m) if d.name == "_mm"),
+        "bnd_box_modules": sum(1 for m in mods if "BRepBndLib.Add_s" in m.text),
+        "context_var_modules": len(context_var_modules()),
+        "milestone_tags": sum(milestone_tags().values()),
+        "kernel_line_share_pct": round(100 * sum(m.lines for m in mods if m.name.startswith("aicad.kernel"))
+                                       / sum(m.lines for m in mods)),
+    }

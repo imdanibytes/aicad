@@ -1,0 +1,295 @@
+"""The design audit of 2026-11-08 (https://claude.ai/artifact/ETkmRFNLXu1fZWZxHU64A8) as tests: the red phase.
+
+Two kinds of test, so the suite stays green while the code is not there yet:
+
+- **Targets** are where the audit says the code should end up. Each is `xfail(strict=True)` while it fails: it
+  shows as `x` in a normal run, and as soon as a refactor makes it pass the strict XPASS fails the run, which is the
+  cue to delete its entry from `RED` below, so the target becomes a guard that keeps it true. See the red view with
+  `uv run pytest tests/architecture --runxfail`.
+- **Ceilings** (`test_ceiling`) cap the audit's counts at their recorded values in `ceilings.json`: they may only go
+  down. After a refactor lowers one, record it with `uv run python tools/audit_ceilings.py`.
+
+The targets are a first cut of the long-term shape, not a contract: revise a target's rule here (and its `RED`
+entry) when the plan changes. The convention for check names (P2-2's three styles) is not codified yet: it waits on
+Daniel's pick.
+"""
+import ast
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.architecture import source as s
+
+CEILINGS = Path(__file__).with_name("ceilings.json")
+
+# target -> the audit finding it codifies; a target listed here is expected to fail today (strict xfail)
+RED = {
+    "test_core_imports_only_core": "P1-2: core imports cards, hole, drawing, checks, profile, refs",
+    "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
+    "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
+    "test_each_process_lives_in_one_package": "P1-1: a process's rules, lints and fab writer sit in 3 folders",
+    "test_kernel_is_under_a_quarter_of_the_source": "P2-4: kernel/ is 42% of the source",
+    "test_kernel_classifies_parts_by_traits": "P1-3: isinstance(Belt), is_clip(), is_sheath() in the kernel",
+    "test_part_attributes_read_are_declared": "P1-3: getattr(part, 'spec'/'butt'/..., default) on undeclared fields",
+    "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
+    "test_part_has_at_most_30_methods": "P2-1: Part has 61 methods",
+    "test_checks_holds_only_the_protocol": "P2-1: checks.py holds motions and screw_fits",
+    "test_no_kit_shadows_an_aicad_name": "P2-2: mech.holds, mech.Pin, composite.Cylinder...",
+    "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
+    "test_no_module_redefines_a_unit": "P2-2: fluid.bar and composite.bar",
+    "test_no_copied_vector_helpers": "P2-3: _dot/_cross/_unit... in 51 modules",
+    "test_one_number_formatter": "P2-3: 31 differing _mm functions",
+    "test_one_bounding_box_helper": "P2-3: Bnd_Box helpers in 25 modules",
+    "test_context_vars_live_in_the_run_context": "P3: ContextVars in 16 modules",
+    "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
+    "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
+}
+
+
+def _fail(what: str, items) -> None:
+    items = sorted(items)
+    assert not items, f"{what} ({len(items)}):\n  " + "\n  ".join(map(str, items[:40]))
+
+
+# --- ceilings ---------------------------------------------------------------------------------------------------
+
+
+def _ceilings() -> dict:
+    return json.loads(CEILINGS.read_text())
+
+
+@pytest.mark.parametrize("measure", sorted(_ceilings()))
+def test_ceiling(measure):
+    now, cap = s.measures()[measure], _ceilings()[measure]
+    assert now <= cap, (f"{measure} rose to {now} (ceiling {cap}): the audit's counts may only go down "
+                        "(tests/architecture/test_audit.py)")
+
+
+def test_every_measure_has_a_ceiling():
+    assert set(s.measures()) == set(_ceilings()), "record with: uv run python tools/audit_ceilings.py"
+
+
+def test_every_red_entry_is_a_test():
+    assert set(RED) <= {name for name in globals() if name.startswith("test_")}
+
+
+# --- P1-2 layering -------------------------------------------------------------------------------------------------
+
+CORE_MAY_IMPORT = ("aicad.core", "aicad.errors", "aicad.diagnostics")
+
+
+def test_core_imports_only_core():
+    """The bottom layer imports nothing above it, lazily or not."""
+    _fail("core imports from above it", {
+        (m.name, i) for m in s.modules().values() if m.name.startswith("aicad.core")
+        for i in s.internal(m.top | m.lazy) if not any(i == p or i.startswith(p + ".") for p in CORE_MAY_IMPORT)})
+
+
+def test_no_cycles_between_subpackages():
+    _fail("subpackages that import each other (counting function-local imports)", s.cycles(s.package_graph()))
+
+
+# --- P1-1 / P2-4 domain layout ---------------------------------------------------------------------------------------
+
+
+def test_module_names_are_unique():
+    """One name, one module: `cable_checks.py` is not in both `parts/` and `kernel/` (`help.py` excepted)."""
+    _fail("file names used in more than one package", s.reused_basenames().items())
+
+
+def test_each_process_lives_in_one_package():
+    """A process's own modules (its rules, lints, fab writer, part check, blank) share a package below `aicad` that is
+    not `aicad.kernel`: `aicad.<domain>.<process>`, say."""
+    from aicad.process import PROCESSES
+
+    mods = s.modules()
+    bad = []
+    for kind, p in PROCESSES.items():
+        named = {p.lints_module, p.fab_module, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
+        if f"aicad.{kind}_rules" in mods:
+            named.add(f"aicad.{kind}_rules")
+        named.discard(None)
+        if len(named) < 2:
+            continue
+        parts = [n.split(".") for n in named]
+        common = []
+        for level in zip(*parts):
+            if len(set(level)) > 1:
+                break
+            common.append(level[0])
+        if ".".join(common) in ("", "aicad", "aicad.kernel"):
+            bad.append((kind, sorted(named)))
+    _fail("processes spread across packages", bad)
+
+
+def test_kernel_is_under_a_quarter_of_the_source():
+    """kernel/ keeps evaluation, ops, measurement and render; domain OCP code lives with its domain."""
+    assert s.measures()["kernel_line_share_pct"] <= 25
+
+
+# --- P1-3 part protocols -------------------------------------------------------------------------------------------
+
+PARTISH = {"part", "node.part", "n.part", "child.part", "built.part", "self.part", "owner", "type(part)",
+           "part.__class__"}
+
+
+def test_kernel_classifies_parts_by_traits():
+    """The kernel asks a part's traits (`aicad.traits.has`), not its catalogue class or an `is_*` predicate."""
+    from aicad.core.part import Part
+
+    bad = []
+    for m in s.modules().values():
+        if not m.name.startswith("aicad.kernel"):
+            continue
+        imported = {}
+        for node in ast.walk(m.tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(("aicad.parts", "aicad.kits")):
+                imported.update({a.asname or a.name: (node.module, a.name) for a in node.names})
+
+        def part_class(name):
+            module, attr = imported[name]
+            obj = getattr(importlib.import_module(module), attr, None)
+            return isinstance(obj, type) and issubclass(obj, Part)
+
+        for node in ast.walk(m.tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id == "isinstance" and len(node.args) == 2:
+                t = node.args[1]
+                for e in t.elts if isinstance(t, ast.Tuple) else [t]:
+                    if isinstance(e, ast.Name) and e.id in imported and part_class(e.id):
+                        bad.append((m.name, node.lineno, f"isinstance(..., {e.id})"))
+            elif node.func.id.startswith("is_") and node.func.id in imported:
+                bad.append((m.name, node.lineno, f"{node.func.id}()"))
+    _fail("kernel part classification by class or predicate", bad)
+
+
+def test_part_attributes_read_are_declared():
+    """`getattr(part, "x", default)` reads only fields `Part` (or `Assembly`) declares: optional part fields are a
+    declared protocol, not a convention."""
+    from aicad.core.part import Assembly
+
+    def declared(name):
+        return any(name in vars(k) or name in getattr(k, "__annotations__", {}) for k in Assembly.__mro__)
+
+    _fail("undeclared part attributes read with a default",
+          {(mod, expr, name) for mod, expr, name in s.getattr_defaults() if expr in PARTISH and not declared(name)})
+
+
+# --- P2-1 module size ----------------------------------------------------------------------------------------------
+
+
+def test_no_module_over_1500_lines():
+    _fail("modules over 1,500 lines", {(m.name, m.lines) for m in s.modules().values() if m.lines > 1500})
+
+
+def test_part_has_at_most_30_methods():
+    tree = s.modules()["aicad.core.part"].tree
+    part = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Part")
+    n = sum(isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)) for b in part.body)
+    assert n <= 30, f"Part defines {n} methods"
+
+
+CHECKS_FOREIGN = {"Spin", "Shift", "Roll", "Rotate", "Planar", "Composed", "Moved", "combine", "sum_shifts",
+                  "screw_fits", "ScrewFits"}
+
+
+def test_checks_holds_only_the_protocol():
+    """`aicad.checks` is the declaration protocol; motions and the screw-fit domain live elsewhere (re-exported)."""
+    _fail("domain code in aicad.checks", {d.name for d in s.defs(s.modules()["aicad.checks"]) if d.name in CHECKS_FOREIGN})
+
+
+# --- P2-2 names ----------------------------------------------------------------------------------------------------
+
+KITS = ("aicad.kits.mech", "aicad.kits.fluid", "aicad.kits.composite", "aicad.kits.weld", "aicad.kits.wood",
+        "aicad.kits.flex", "aicad.kits.framing", "aicad.kits.sewn", "aicad.kits.fdm", "aicad.kits.electronics",
+        "aicad.structure")
+
+
+def _public(module: str) -> dict:
+    mod = importlib.import_module(module)
+    names = getattr(mod, "__all__", None) or [n for n in vars(mod) if not n.startswith("_")]
+    return {n: getattr(mod, n) for n in names if hasattr(mod, n)}
+
+
+def test_no_kit_shadows_an_aicad_name():
+    """A kit's name means what `aicad`'s does, or is another name: `mech.Pin` is not `aicad.Pin`."""
+    import aicad
+
+    bad = set()
+    for kit in KITS:
+        for name, obj in _public(kit).items():
+            module = aicad._LAZY.get(name)
+            if module and getattr(importlib.import_module(module), name) is not obj and not isinstance(obj, type(aicad)):
+                bad.add((kit, name, module))
+    _fail("kit names that shadow aicad's", bad)
+
+
+def test_public_class_names_are_unique():
+    """Each public class name names one class across aicad (five `Load`s are five meanings)."""
+    seen = {}
+    for m in s.modules().values():
+        for d in s.defs(m, ast.ClassDef):
+            if not d.name.startswith("_"):
+                seen.setdefault(d.name, []).append(m.name)
+    _fail("class names defined in more than one module", {(k, tuple(v)) for k, v in seen.items() if len(v) > 1})
+
+
+def test_no_module_redefines_a_unit():
+    """Units come from `aicad.core.units`; a kit does not mint its own `bar`."""
+    units = {n for n in vars(importlib.import_module("aicad.core.units")) if not n.startswith("_")}
+    bad = set()
+    for m in s.modules().values():
+        if m.name == "aicad.core.units":
+            continue
+        for node in m.tree.body:
+            if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                    and getattr(node.value.func, "id", None) == "Quantity"):
+                bad |= {(m.name, t.id) for t in node.targets if isinstance(t, ast.Name) and t.id in units}
+    _fail("units redefined outside aicad.core.units", bad)
+
+
+# --- P2-3 copied helpers -------------------------------------------------------------------------------------------
+
+VECTOR_HOME = "aicad.core.vec"
+OCC_HOME = "aicad.kernel.occ"
+
+
+def test_no_copied_vector_helpers():
+    _fail(f"private vector helpers outside {VECTOR_HOME}",
+          {(m.name, d.name) for m in s.modules().values() if m.name != VECTOR_HOME
+           for d in s.defs(m) if d.name in s.VECTOR_HELPERS})
+
+
+def test_one_number_formatter():
+    _fail("private _mm formatters (use aicad.core.units)",
+          {m.name for m in s.modules().values() for d in s.defs(m) if d.name == "_mm"})
+
+
+def test_one_bounding_box_helper():
+    _fail(f"modules filling a Bnd_Box themselves (use {OCC_HOME})",
+          {m.name for m in s.modules().values() if m.name != OCC_HOME and "BRepBndLib.Add_s" in m.text})
+
+
+# --- P3 tidy-ups ---------------------------------------------------------------------------------------------------
+
+RUN_CONTEXT = {"aicad.check_run"}
+
+
+def test_context_vars_live_in_the_run_context():
+    _fail("ContextVars outside the run context", set(s.context_var_modules()) - RUN_CONTEXT)
+
+
+def test_no_milestone_tags_in_source():
+    """Provenance ("R2 fix D", "batch 9", "probe b") belongs in git and the specs, not the code."""
+    _fail("milestone tags", s.milestone_tags().items())
+
+
+def test_missing_aicad_name_is_attribute_error():
+    import aicad
+
+    with pytest.raises(AttributeError) as err:
+        aicad.no_such_name_here  # noqa: B018
+    assert type(err.value).__name__ in ("AttributeError",), type(err.value).__name__

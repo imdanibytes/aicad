@@ -36,7 +36,7 @@ from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import Gap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
-from aicad.kernel.cable_export import _power, wiring_text
+from aicad.cables.kernel.harness import _power, wiring_text
 from aicad.fab.wiring import FILE as WIRING_FILE
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
 from aicad.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of

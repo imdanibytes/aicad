@@ -238,7 +238,7 @@ MIN_PITCH = 1 * mm  # batch 10 (fuzz B17): aicad's bound on a generic chain's li
 def _clamps(name: str, clamps, source) -> tuple:
     """`DragChain(clamps=(fixed, moving))` (W1): each "bracket", None or a frame port, else `bad-part`."""
     from aicad.core.part import Port
-    from aicad.parts.cables import FRAME_KINDS
+    from aicad.cables.cable import FRAME_KINDS
 
     ok = isinstance(clamps, (tuple, list)) and len(clamps) == 2 and all(
         (isinstance(c, str) and c == "bracket") or c is None or (isinstance(c, Port) and c.kind in FRAME_KINDS)
@@ -444,7 +444,7 @@ class DragChain(Part):
         placing a clip in line with it (`Clip(..., at=self.x.chain.slot("z_cable"))`), never a waypoint (the chain
         section already ends there). Resolved once the model's cables are known, as the layout is."""
         source = caller_source()
-        from aicad.parts.cables import Cable
+        from aicad.cables.cable import Cable
 
         if not (isinstance(cable, Cable) or (isinstance(cable, str) and cable.strip())):
             raise PartError(f"DragChain.slot takes a Cable riding the chain, or its name (slot(\"z_cable\")), got "
@@ -592,7 +592,7 @@ class SlotPort:
 
     def resolved(self):
         """The `Cable` it names: itself, or the cable of that name riding the chain (`bad-part` when none does)."""
-        from aicad.parts.cable_checks import chain_cables
+        from aicad.cables.ok import chain_cables
 
         riding = chain_cables(self.chain)
         if not isinstance(self.cable, str):

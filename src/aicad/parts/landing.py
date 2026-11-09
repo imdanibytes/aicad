@@ -165,7 +165,7 @@ class Landing:
     def check(self) -> None:
         """Raise the refusal as `bad-wiring` at the cable's line (`cables.WiringError`); nothing when landed."""
         if self.refusal is not None:
-            from aicad.parts.cables import WiringError
+            from aicad.cables.cable import WiringError
 
             raise WiringError(self.refusal, source=getattr(self.cable, "source", None))
 
@@ -835,7 +835,7 @@ class Landings:
     its circuits from it), never from a sub-assembly on its own."""
 
     def __init__(self, root):
-        from aicad.parts.cables import is_socket
+        from aicad.cables.cable import is_socket
 
         self.cables = cables_below(root)
         self._order = {id(c): n for n, c in enumerate(self.cables)}

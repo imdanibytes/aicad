@@ -10,8 +10,8 @@ from aicad.parts import tool_data  # R1: spindles, collets and cutters
 from aicad.parts.tool_data import *  # noqa: F403
 from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
 from aicad.parts.frame_data import *  # noqa: F403
-from aicad.parts import cable_data  # W1: cables (and Task 2: terminals)
-from aicad.parts.cable_data import *  # noqa: F403
+from aicad.cables import catalogue as cable_data  # W1: cables (and Task 2: terminals)
+from aicad.cables.catalogue import *  # noqa: F403
 from aicad.parts import elec_data  # W3: sockets, switches, supplies, drivers and speed controllers
 from aicad.parts.elec_data import *  # noqa: F403
 from aicad.parts import mains_data  # W4: inlets, fuses, pushbuttons, contactors
@@ -44,10 +44,10 @@ from aicad.parts.tools import EndMill, Spindle
 from aicad.parts.elec import (LimitSwitch, PowerSupply, SpeedController, StepperDriver, SwitchActuator,
                               SwitchCase)
 from aicad.parts.cutting import cutting_force
-from aicad.parts.cables import Cable, CableError, WiringError
+from aicad.cables.cable import Cable, CableError, WiringError
 from aicad.parts.clips import Clip, ClipError, MountCut
 from aicad.parts.sheaths import Sheath
-from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
+from aicad.cables.ok import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
 from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
 from aicad.parts.wiring import WiringRule, wiring_ok
 from aicad.parts.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,

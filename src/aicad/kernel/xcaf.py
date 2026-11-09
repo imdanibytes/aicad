@@ -135,7 +135,7 @@ def _relative(parent, child) -> gp_Trsf:
 
 
 def _process(part, profile) -> str:
-    from aicad.kernel.cables import is_wiring
+    from aicad.cables.kernel.solve import is_wiring
     from aicad.process import process_of
 
     if is_wiring(part):  # a sheath drawn as the cables it holds

@@ -174,7 +174,7 @@ def _made(root, leaves, profile):
 
 def _cable_records(result) -> dict:
     """`cables_ok`'s records by cable path (`cable_export._records`), none where the build ran no checks."""
-    from aicad.kernel.cable_export import _records
+    from aicad.cables.kernel.harness import _records
 
     try:
         return _records(result)[0]

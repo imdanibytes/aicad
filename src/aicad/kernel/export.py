@@ -146,7 +146,7 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
     Never raises for a user mistake."""
     try:
         if isinstance(fmt, str) and fmt.lower() == "cables":  # W1: the cut list and harness, from cables_ok's records
-            from aicad.kernel.cable_export import export_cables
+            from aicad.cables.kernel.harness import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
         if isinstance(fmt, str) and fmt.lower() == "flat":  # the PC case: each sheet part's flat pattern

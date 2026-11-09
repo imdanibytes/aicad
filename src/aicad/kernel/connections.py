@@ -639,7 +639,7 @@ class Graph:
 
     def __init__(self, node: Built):
         self.node = node
-        from aicad.kernel.cables import is_wiring
+        from aicad.cables.kernel.solve import is_wiring
 
         # W1: a cable joins nothing (its end cap on a port's face would read as a contact in compression); W2: nor a
         # clip (it carries no load between parts, and its mount is cut for it)

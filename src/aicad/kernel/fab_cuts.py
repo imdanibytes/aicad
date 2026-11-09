@@ -207,8 +207,8 @@ def _contacts(result, records) -> tuple[list, list, list]:
     `fab-contact-wire` finding for a cable whose cores no contact of its terminal takes. A ferrule (one on each
     conductor) is its own crimp. Where a cable's core section is unpublished and its terminal has more than one
     contact, the row names each by its wire range."""
-    from aicad.parts.cable_data import Terminal
-    from aicad.parts.cables import model_cables
+    from aicad.cables.catalogue import Terminal
+    from aicad.cables.cable import model_cables
 
     used: Counter = Counter()
     seen: dict = {}
@@ -270,8 +270,8 @@ def _contacts(result, records) -> tuple[list, list, list]:
 def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list[Gap]]:
     """`(rows, findings, gaps)` for the build `result`: the bought-by-length rows grouped by BOM designation, the
     extrusions' access holes, and the cables' crimp contacts. `ids` maps a BOM designation to its C id."""
-    from aicad.kernel.cables import is_wiring
-    from aicad.kernel.cable_export import _records
+    from aicad.cables.kernel.solve import is_wiring
+    from aicad.cables.kernel.harness import _records
     from aicad.process import machined, process_of
 
     root = result.built
@@ -344,7 +344,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
 def cables_tsv(result, ids) -> str:
     """W1's cables cut list (`cable_export.cut_list`) as it writes it, its cable rows given the BOM id of their stock
     row (`ids`, by designation); "" where the build has no cables or ran no checks."""
-    from aicad.kernel.cable_export import _clips, _records, _warnings, cut_list
+    from aicad.cables.kernel.harness import _clips, _records, _warnings, cut_list
 
     try:
         records, chains = _records(result)

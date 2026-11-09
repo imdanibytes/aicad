@@ -387,7 +387,7 @@ def clips_on(parts) -> tuple:
 def clip_cables(clip_) -> tuple:
     """Every cable in the model through `clip_` (its `via` names it), in tree order: they share it as a bundle (W2 spec
     §5), as a chain's cables share it."""
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
 
     return tuple(c for c in model_cables(clip_) if any(v is clip_ for v in c.via))
 

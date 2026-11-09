@@ -25,8 +25,8 @@ from aicad.cards._core import Source
 from aicad.core.pins import Pin
 from aicad.core.units import A, V, value_text
 from aicad.errors import caller_source
-from aicad.parts import cable_data as cd
-from aicad.parts.cable_data import awg_mm2
+from aicad.cables import catalogue as cd
+from aicad.cables.catalogue import awg_mm2
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import pin_source  # W5 (drive_data never imports this module)
 
@@ -276,7 +276,7 @@ class Socket(_BoughtIn):
 
 
 def _terminal(name: str):
-    from aicad.parts.cable_data import terminal
+    from aicad.cables.catalogue import terminal
 
     return terminal(name)
 

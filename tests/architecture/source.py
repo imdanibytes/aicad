@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
 
 # the subpackages the import graph is drawn between; a top-level module is its own node
 SUBPACKAGES = ("core", "catalog", "cards", "refs", "thread", "hole", "parts", "kits", "structure", "fab", "drawing",
-               "sim", "kernel", "skills", "guides")
+               "sim", "kernel", "skills", "guides", "cables")
 
 MILESTONE_TAG = re.compile(r"\b(R[1-3] (?:fix|batch)|batch \d+|probe [a-z]\b|fix batch|review:)")
 
@@ -80,6 +80,8 @@ def modules() -> dict[str, Module]:
     out = {}
     for path in sorted(SRC.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
+        if "sys.modules[__name__] = _moved" in text:
+            continue  # an old path kept as an alias of the module that moved: not a module of its own
         m = Module(_name_of(path), path, text, ast.parse(text))
         _imports(m)
         out[m.name] = m

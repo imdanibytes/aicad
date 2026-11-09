@@ -28,7 +28,7 @@ import numpy as np
 
 from aicad.cards._core import Source
 from aicad.errors import AicadError
-from aicad.parts.cable_path import PIECE_TOL, Arc, Line, _arc, _floats
+from aicad.cables.path import PIECE_TOL, Arc, Line, _arc, _floats
 from aicad.parts.drive_data import Factor
 
 

@@ -63,7 +63,7 @@ def same_pieces(mine, theirs) -> bool:
     def along(xs, ys):
         return all(_close(x.start, y.start) and _close(x.end, y.end) and type(x) is type(y) for x, y in zip(xs, ys))
 
-    from aicad.parts.cable_path import reversed_piece
+    from aicad.cables.path import reversed_piece
 
     return along(mine, theirs) or along(mine, [reversed_piece(p) for p in reversed(theirs)])
 
@@ -73,9 +73,9 @@ def lay(sheath, solved: dict, node: Built) -> Laid:
     the bundle's axis (each member's own runs to its lane where it breaks out: `kernel.cables.laned`); a span's, its
     first member's pieces where every member's are those, else no pieces (each member draws its own). Each member's
     tag of the piece it holds."""
-    from aicad.kernel.cables import stop_way
-    from aicad.parts.cable_path import Line
-    from aicad.parts.cables import held_ways, stop_port
+    from aicad.cables.kernel.solve import stop_way
+    from aicad.cables.path import Line
+    from aicad.cables.cable import held_ways, stop_port
 
     members = tuple(m for m in sheath.members if id(m) in solved)
     found = []
@@ -116,9 +116,9 @@ def sheath_shape(laid: Laid) -> tuple:
     """`(shape, tags)`: a circle of the sheath's D/2 swept along each of its pieces at least `DRAW_TOL` long (one
     `MakePipe` each, volume-checked as a cable's), every face tagged `clip` or `span`; an empty compound when it is not
     laid (its members draw it)."""
-    from aicad.kernel.cables import DRAW_TOL, VOLUME_TOL, _pipe
-    from aicad.parts.cable_path import PIECE_TOL
-    from aicad.parts.cables import CableError
+    from aicad.cables.kernel.solve import DRAW_TOL, VOLUME_TOL, _pipe
+    from aicad.cables.path import PIECE_TOL
+    from aicad.cables.cable import CableError
 
     sheath = laid.sheath
     builder, compound = BRep_Builder(), TopoDS_Compound()
@@ -156,7 +156,7 @@ def sheath_built(laid: Laid, key=None) -> Built:
 def wiring_steps(built: Built, cables, sheaths) -> None:
     """Give `built`'s cables and sheaths their bodies (sheaths spec §1): each cable gated and solved, the sheaths laid
     on them, each cable drawn less what a sheath holds, then each sheath. Each keeps its empty part's cache key."""
-    from aicad.kernel.cables import cable_built, cable_shape, gate, solve_cable
+    from aicad.cables.kernel.solve import cable_built, cable_shape, gate, solve_cable
 
     solved = {}
     for cable in cables:

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from aicad.parts.cables import CableError
+from aicad.cables.cable import CableError
 
 # the cables being humped, outermost first (a cable met again lies over itself, through others: a cycle)
 _LAYING: ContextVar[tuple] = ContextVar("aicad_crossings_laying", default=())
@@ -144,7 +144,7 @@ def lay(node, cable, solveds: list, poses, decl=None) -> list:
 def holders(cable) -> tuple:
     """`parts.cable_checks.over_holders(cable)`, read once a run (`CheckRun.facts`)."""
     from aicad.check_run import memo
-    from aicad.parts.cable_checks import lies_over_any, over_holders
+    from aicad.cables.ok import lies_over_any, over_holders
 
     if not lies_over_any(cable):
         return cable.holders
@@ -162,7 +162,7 @@ def _solve_over(node, cable, by, b, poses, decl) -> list:
     """`b` solved at `poses` in `node`'s frame (its own humps first), refused when it is `cable` or not below `by`'s
     assembly (`by`: the cable whose `over=` names it, `cable` or a span-sheath mate). Kept on the node for the last
     `SOLVES_KEPT` (b, poses, decl) read: every cable lying over b at the same poses reads one solve."""
-    from aicad.kernel.cables import solve_cables
+    from aicad.cables.kernel.solve import solve_cables
 
     if b is cable:
         raise CableError(f"{cable.path} is in its own over=: a cable lies over another cable, never itself",
@@ -190,7 +190,7 @@ def _solve_over(node, cable, by, b, poses, decl) -> list:
 def _runs(solved) -> list:
     """`(tag, pieces, r)`: `solved`'s drawn pieces in runs of one tag, each at its od/2, or the D/2 of the sheath that
     holds it there (a clip's straight, a span)."""
-    from aicad.kernel.cables import drawn
+    from aicad.cables.kernel.solve import drawn
     from aicad.kernel.sheaths import held_tag, span_tag
     from aicad.parts.sheaths import sheaths_of
 
@@ -223,7 +223,7 @@ def _gathers(node, a, b) -> dict:
     """gather key -> D for each gather (sheaths spec §3) `a` and `b` both touch: the fan-out is read there, not a
     crossing. The model's gathers read once a node."""
     from aicad.kernel.sheath_checks import _touching, gathers
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
 
     store = node.__dict__.setdefault("_crossing_gathers", {})
     if "found" not in store:
@@ -256,7 +256,7 @@ def _reversed(free, sheath) -> bool:
 
 
 def _flip(pieces) -> list:
-    from aicad.parts.cable_path import reversed_piece
+    from aicad.cables.path import reversed_piece
 
     return [reversed_piece(p) for p in reversed(pieces)]
 
@@ -265,10 +265,10 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
     """`solved` (pose `k`) humped over the cables in `overs` (id -> (cable, its solveds, the gathers they share)); on a
     span a span sheath holds, the fan-out read at its two clips where b shares a gather with any member (`fans`), so
     every member leaves out the same."""
-    from aicad.kernel.cables import Free, Held
+    from aicad.cables.kernel.solve import Free, Held
     from aicad.kernel.sheath_checks import gather_key
     from aicad.parts import crossing_path as cp
-    from aicad.parts.cable_path import Arc, Line
+    from aicad.cables.path import Arc, Line
 
     r_own = cable.spec.od.value / 2
     records, wants = [], {}  # wants: (span, piece index) -> [(record, x, lift)]
@@ -454,7 +454,7 @@ class _Mover:
 
     def __init__(self, node, cables, motions, keys, ats):
         from aicad.core.part import port_origin
-        from aicad.kernel.cable_checks import stop_moves
+        from aicad.cables.kernel.measured import stop_moves
         from aicad.kernel.units import rel
 
         self.keys, self.ats = tuple(keys), list(ats)
@@ -472,7 +472,7 @@ class _Mover:
         self.tag = (tuple(sorted(id(c) for c in cables)), tuple(id(motions[k]) for k in self.keys))
 
     def at(self, pose):
-        from aicad.kernel.cable_checks import _moved_trsf
+        from aicad.cables.kernel.measured import _moved_trsf
         from aicad.kernel.measure import _Moves
 
         keys, ats = self.keys, self.ats
@@ -505,7 +505,7 @@ def pose_moves(node, cables, motions, keys, ats, pose):
 def _involved(cable) -> tuple:
     """`cable`, its span-sheath mates and every cable any of them is humped over, in turn: the cables a solve of it
     reads (the same set for each member of a span sheath)."""
-    from aicad.parts.cable_checks import over_reach, span_mates
+    from aicad.cables.ok import over_reach, span_mates
 
     found = {id(cable): cable}
     todo = [cable]
@@ -520,8 +520,8 @@ def _involved(cable) -> tuple:
 
 def _corners(pieces, ways=()) -> list:
     """The 8 corners of a box holding `pieces` (their sag in) and the points of `ways`, as `Way`s."""
-    from aicad.kernel.cable_checks import _piece_box
-    from aicad.parts.cable_path import Way
+    from aicad.cables.kernel.measured import _piece_box
+    from aicad.cables.path import Way
 
     pts = [np.asarray(w.point, dtype=float) for w in ways]
     for piece in pieces:
@@ -533,7 +533,7 @@ def _corners(pieces, ways=()) -> list:
 
 def _swept(points, keys, ats, grid, pad: float) -> tuple:
     """`(lo, hi)`: a box holding each of `points` (`(way, its stop's moves)`) at every pose of `grid`, `pad` round."""
-    from aicad.parts.cable_path import _place
+    from aicad.cables.path import _place
 
     pts = []
     for way, moves in points:
@@ -554,8 +554,8 @@ def _boxes(node, cable, solved, motions, keys, ats, grid, moves=None) -> list:
     `grid`, its pipe round (its sheaths' D/2 in): a span whose ends move together, and a clip's straight, are moved
     whole (its box's corners); a span whose ends move apart lies within 4R of them (two arcs and a straight, or three
     arcs); a chain section within its brackets, its bend and height round."""
-    from aicad.kernel.cable_checks import stop_moves
-    from aicad.kernel.cables import Free, Held
+    from aicad.cables.kernel.measured import stop_moves
+    from aicad.cables.kernel.solve import Free, Held
 
     r = max([cable.spec.od.value / 2, *(x for _, _, x in _runs(solved))])
     out = []
@@ -589,11 +589,11 @@ def read_cable(node, cable, motions, solved, sampled, moves, plan, decl=None):
     shortest poses in); a span whose box over those poses can't reach that of any cable it lies over is not read;
     the whole cable, and every cable it lies over, solved at once at those poses (`solve_cables`). None when no span
     moves so."""
-    from aicad.kernel.cable_checks import pose_grid, stop_moves
-    from aicad.kernel.cables import solve_cables
+    from aicad.cables.kernel.measured import pose_grid, stop_moves
+    from aicad.cables.kernel.solve import solve_cables
     from aicad.kernel.sheath_checks import _solved
     from aicad.kits.mech.swing import Swing
-    from aicad.parts.cable_path import STEP
+    from aicad.cables.path import STEP
 
     overs = declared(node, cable, solved)
     if not overs:
@@ -726,7 +726,7 @@ def crossing_rule(node, decl, f):
     passes; a crossing that can't be laid fails, naming both cables, where (and at which pose), why and the fix; a
     cable in its `over=` crossed at no pose read warns `cable-over-unused`."""
     from aicad.checks import FAIL, PASS
-    from aicad.kernel.cable_checks import CLEAR_POSES, pose_text
+    from aicad.cables.kernel.measured import CLEAR_POSES, pose_text
     from aicad.kernel.units import rel
 
     cable = decl.cable

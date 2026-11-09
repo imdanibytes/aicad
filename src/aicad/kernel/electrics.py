@@ -495,9 +495,9 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
     power-circuit cables were read; then (W3 fix batch 16) each load counted at a draw not read from its maker (its
     `Load.basis` typical, assumed or declared: a share of its feeds, a recalled figure, your own bare amps=). `node` is the checking node the names are below. `rated` reads it; the fab pack's
     `GAPS.md` does too (Decision 31)."""
-    from aicad.kernel.cable_checks import _grouping, cable_current
+    from aicad.cables.kernel.measured import _grouping, cable_current
     from aicad.kernel.measure import circuits_for
-    from aicad.parts.cable_checks import cables_below
+    from aicad.cables.ok import cables_below
     from aicad.parts.links import links
 
     walk, names = circuits_for(_root(machine)), _Names(node, machine)
@@ -573,9 +573,9 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
     """`(what, its fix)` for each link of a cable below `machine` whose fit nobody read (a terminal with no wire range,
     a core with no published section, a junction's mate), on a power or a signal circuit, but those `unrated` already
     names (W3 Task 9: the fab pack's `GAPS.md`, one line each; `node` the checking node the names are below)."""
-    from aicad.kernel.cable_checks import _grouping, cable_current
+    from aicad.cables.kernel.measured import _grouping, cable_current
     from aicad.kernel.measure import circuits_for
-    from aicad.parts.cable_checks import cables_below
+    from aicad.cables.ok import cables_below
     from aicad.parts.links import links
 
     walk, items, seen = circuits_for(_root(machine)), [], set()
@@ -646,7 +646,7 @@ def ambient_clash(node, decl, declared) -> str | None:
     """W3 fix batch 16 (the final review's I5): one bay, one air. The words that fail `rated` when a `cables_ok` in the
     same checks() rates a cable below this machine at another `ambient` (its `current` rule reads the conductors at
     its own, the `supply` rule derates the sources at this one), else None. Never one value quietly over the other."""
-    from aicad.parts.cable_checks import cables_below
+    from aicad.cables.ok import cables_below
 
     mine = {id(c) for c in cables_below(decl.machine)}
     other = {}

@@ -115,7 +115,7 @@ class ElectricsRule(Declaration):
         to (`kernel.electrics.ambient_clash`); the other rules read none."""
         if self.rule != "rated":
             return []
-        from aicad.parts.cable_checks import CableRule
+        from aicad.cables.ok import CableRule
 
         return [d for d in declared if isinstance(d, CableRule) and d.rule == "current"]
 
@@ -156,7 +156,7 @@ def power_of(port):
 def powered_ports(machine) -> tuple:
     """Every port with `power=` below `machine` (any depth, cables left out), once each by the port it forwards, in
     tree order: each part's own ports before its children's, so a `LimitSwitch`'s `contacts` is named there."""
-    from aicad.parts.cables import Cable
+    from aicad.cables.cable import Cable
 
     out, seen = [], set()
 
@@ -181,7 +181,7 @@ def powered_ports(machine) -> tuple:
 def outside_cables(machine) -> tuple:
     """The cables of `machine`'s model declared outside `machine`'s tree that its circuits reach: from its powered
     ports, through every cable at a port reached, across each pass-through to its feeds, in turn (tree order)."""
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
 
     if machine.owner is None:
         return ()
@@ -216,7 +216,7 @@ def subjects(machine) -> list:
     """`(rule, subject)` for each rule in `RULES` order: `supply` each source, `volts` and `fed` each load, `wired`
     each switch or sensor output, each other signal output with a cable and each driver output with a cable, `earthed`
     each earth bond and each cabled mains input (where the model has a PE source), `rated` the machine."""
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
 
     ports = powered_ports(machine)
     cables = model_cables(machine)

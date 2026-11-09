@@ -2511,7 +2511,7 @@ def _belt_steps(part: Part, built: Built) -> None:
     from aicad.kernel.belts import band_step
     from aicad.kernel.sheaths import wiring_steps
     from aicad.kits.mech.belt import BeltError
-    from aicad.parts.cables import CableError
+    from aicad.cables.cable import CableError
 
     cables, sheaths = [], []
     for belt in belts:

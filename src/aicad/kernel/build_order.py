@@ -556,7 +556,7 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
 
 def _is_last(part) -> bool:
     """A child fitted last, so off first, and left out of every sweep: a cable, a sheath, a belt (Decision 23)."""
-    from aicad.kernel.cables import is_wiring
+    from aicad.cables.kernel.solve import is_wiring
 
     return is_wiring(part) or has(part, "belt")
 

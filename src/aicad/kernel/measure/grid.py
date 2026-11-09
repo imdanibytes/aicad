@@ -365,7 +365,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
     def solve(ps) -> None:  # the poses not solved yet, at once (`kernel.cables.solve_cables`)
         nonlocal count
-        from aicad.kernel.cables import cable_plan, solve_cables
+        from aicad.cables.kernel.solve import cable_plan, solve_cables
 
         ps = list(dict.fromkeys(ps))
         for p in ps:
@@ -426,7 +426,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     def axis_gap(p, i: int, uo, to) -> float:
         """A lower bound on piece `i`'s distance from the other at pose `p`: its centre line's (an edge, a hundred
         times faster than its pipe's faces), less its radius; 0 when a point of it lies inside the other."""
-        from aicad.kernel.cables import _edge, drawn
+        from aicad.cables.kernel.solve import _edge, drawn
 
         piece = drawn(solves[p][0], free_only=True)[i][1]
         key = (piece, r, id(uo), _trsf_key(to))  # W3 speed pass: the same piece against the same other, placed alike
@@ -454,7 +454,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         span of its cable can't turn at some of its poses and turns at others (drawn as its chord there:
         `JUMP_FLOOR`)."""
         nonlocal nearest, cells
-        from aicad.kernel.cables import drawn
+        from aicad.cables.kernel.solve import drawn
 
         lattice = around(c, h)
         solve([c, *lattice])

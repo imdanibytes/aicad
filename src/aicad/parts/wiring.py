@@ -138,7 +138,7 @@ def wiring_ok(machine, *, rated="list") -> tuple:
     """The machine's wiring to the pin (see the module): one declaration per rule per subject. `rated` "list" (the
     pins and levels nobody published listed, passing) or "all" (failing while any remains). Yield them from the
     machine's own checks(): `yield from wiring_ok(self)`."""
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
     from aicad.parts.nets import nets_for
 
     source = caller_source()
@@ -460,7 +460,7 @@ def _usable(ld) -> int:
 def bigger_cable(spec, needs: int) -> str | None:
     """The catalogue cable nearest `spec` (its flex rating, then its section, then the least od) with `needs` loaded
     cores or more, by name, or None."""
-    from aicad.parts.cable_data import CABLES
+    from aicad.cables.catalogue import CABLES
 
     mm2 = None if spec.mm2 is None else spec.mm2.value
     found = [c for c in CABLES.values() if c.loaded_cores() >= needs and c.stock is None and not c.pins

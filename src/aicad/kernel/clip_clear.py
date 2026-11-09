@@ -17,7 +17,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common
-from aicad.kernel.cable_common import _obstacles, _stop_motions, _store
+from aicad.cables.kernel.shared import _obstacles, _stop_motions, _store
 from aicad.kernel.units import rel
 from aicad.kernel.common import bnd_box as _box
 
@@ -102,7 +102,7 @@ def neighbours(node, motions, skip: set, held: set, facts_of, extra=()) -> list:
     and its host); each free span, as built, of every cable below `node` but those in `held` (ids: the cables through
     the clip), where the same motions move its stops and the clip (`facts_of(cable)`: the cable solved); and `extra`
     (a proposal's: what was offered before it)."""
-    from aicad.parts.cable_checks import cables_below
+    from aicad.cables.ok import cables_below
 
     store = _store(node).setdefault("clip_clear", {})
     if "parts" not in store:
@@ -123,7 +123,7 @@ def neighbours(node, motions, skip: set, held: set, facts_of, extra=()) -> list:
 def _spans(node, cable, f) -> list:
     """`[(the motions moving it, Near), ...]`: `cable`'s free spans as built (each one's pipe at its radius less
     CONTACT, as `cables_ok`'s clear reads it), those whose stops move together."""
-    from aicad.parts import cable_rules as cr
+    from aicad.cables import rules as cr
 
     out = []
     for fr in f.solved.free:
@@ -142,9 +142,9 @@ def _spans(node, cable, f) -> list:
 
 def pipes(pieces, r: float):
     """`pieces` (a span's) swept at radius `r`, one compound; None when every piece is under the drawing floor."""
-    from aicad.kernel.cables import DRAW_TOL, _pipe
+    from aicad.cables.kernel.solve import DRAW_TOL, _pipe
     from aicad.kernel.measure import _compound
-    from aicad.parts.cable_path import PIECE_TOL
+    from aicad.cables.path import PIECE_TOL
 
     kept = [p for p in pieces if p.length >= max(DRAW_TOL, PIECE_TOL)]
     return _compound([_pipe(p, r) for p in kept]) if kept else None

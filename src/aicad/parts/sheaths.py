@@ -85,7 +85,7 @@ def density(ods, g_per_m) -> float:
 
 
 def _is_cable(part) -> bool:
-    from aicad.parts.cables import Cable
+    from aicad.cables.cable import Cable
 
     return isinstance(part, Cable)
 

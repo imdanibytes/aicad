@@ -61,7 +61,7 @@ def _gap(what: str, fix: str) -> Gap:
 def electrics_gaps(result) -> list:
     """The `GAPS.md` lines for `result`'s electrics (see the module)."""
     from aicad.kernel.electrics import unrated, unread_fits
-    from aicad.parts.cables import _same, model_cables
+    from aicad.cables.cable import _same, model_cables
 
     gaps, seen = [], set()
     for node, ambient in machines(result):

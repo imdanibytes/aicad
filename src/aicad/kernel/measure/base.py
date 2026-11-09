@@ -178,7 +178,7 @@ def _is_cable(part) -> bool:
 
 
 def _is_wiring(part) -> bool:
-    from aicad.kernel.cables import is_wiring
+    from aicad.cables.kernel.solve import is_wiring
 
     return is_wiring(part)
 

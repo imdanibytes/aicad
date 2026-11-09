@@ -132,7 +132,7 @@ def terminal_for(term, mm2, amps, cores, maker: bool = False) -> object | None:
     `mm2` (when published), is rated for `amps` (a housing, when given) and takes `cores` pins: its own family first
     (JST to JST), then the lowest rating (a housing) or the narrowest range (a ferrule); None when none does.
     `maker=True` (a `rated` gap's fix) takes only a housing rated by its maker, so the fix is not a gap itself."""
-    from aicad.parts.cable_data import TERMINALS
+    from aicad.cables.catalogue import TERMINALS
 
     found = [t for t in TERMINALS.values() if t is not term and t.form == term.form
              and (mm2 is None or _holds(t, mm2) is True)
@@ -156,7 +156,7 @@ def cable_for(spec, amps, *, ambient, grouped, needs, maker: bool = False) -> tu
     """`(CableSpec, its rating)`: the catalogue cable with the smallest od whose rating carries `amps` at `ambient` and
     `grouped`, with at least `needs` loaded cores, chain-rated and shielded where `spec` is; None when none does.
     `maker=True` (a `rated` gap's fix) takes only a cable rated from its maker's own table."""
-    from aicad.parts.cable_data import CABLES
+    from aicad.cables.catalogue import CABLES
 
     found = []
     for c in CABLES.values():
@@ -363,7 +363,7 @@ def links(cable, circ=None, *, amps=None, ambient=40, grouped=1.0, riding=0, unk
     read: the fits only); `label(port)` names a port (by default its path below the root). On a DC circuit (power,
     with rail volts) each cable at a socket lands min(its loaded cores, 2), a DC pair (Decision 7)."""
     from aicad.core.part import port_origin
-    from aicad.parts.cables import _same, is_exit, is_socket, joins, model_cables
+    from aicad.cables.cable import _same, is_exit, is_socket, joins, model_cables
 
     label = label or (lambda p: str(p).split(".", 1)[-1])
     signal = circ is not None and circ.kind == "signal"

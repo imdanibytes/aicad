@@ -70,8 +70,13 @@ def test_the_cradle_follows_the_cutter_so_a_102_ends_where_a_201_does(project):
     short = build_file("parts/probes.py:Z102", root=project)
     assert tall.ok and short.ok, [d.message for d in (*tall.diagnostics, *short.diagnostics) if d.level == "error"]
     assert _tip(short) == pytest.approx(_tip(tall), abs=1e-6)
-    assert all(c.passed and c.warns is None for c in short.checks), \
-        [c.message for c in short.checks if not c.passed or c.warns]
+    assert all(c.passed for c in short.checks), [c.message for c in short.checks if not c.passed]
+    # fab gaps round two (2026-11-07): Z's gas strut is over its weight by design, so its drives check warns
+    # backdrives, allowed in ZStage with that reason; no other check warns
+    allowed = {d.code: d.suppressed_reason for d in short.diagnostics if d.suppressed_reason}
+    warned = {c.warns for c in short.checks if c.warns}
+    assert warned == {"backdrives"}, [c.message for c in short.checks if c.warns]
+    assert "the gas strut's 50N to 65N" in allowed["backdrives"], allowed
     plate = short.built.part.z.plate
     assert plate.cradle_x.value == pytest.approx(20.1 - 45.5, abs=0.05)  # the #102's stickout less the #201's
 

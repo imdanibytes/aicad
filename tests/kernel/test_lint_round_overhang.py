@@ -481,7 +481,7 @@ def nurbs(shape):
 
 
 def freeform_overhangs(part, **fields):
-    from aicad.kernel.lint import overhangs as raw
+    from aicad.kernel.print_lints import overhangs as raw
 
     profile = fdm(**fields)
     shape = nurbs(evaluate(part).local_body.shape)
@@ -575,7 +575,7 @@ def tilted(tilt: float, toward: float = 0.0):
 
 def rounds(shape, direction=(0.0, 0.0, 1.0), max_round=5.0):
     """The rounds the raw reading flags: (width, concave, on_plate, angle)."""
-    from aicad.kernel.lint import overhangs as raw
+    from aicad.kernel.print_lints import overhangs as raw
 
     return [x for x in raw(shape, direction, 45.0, max_round, plate=0.2) if x.width is not None]
 
@@ -909,7 +909,7 @@ def test_a_partial_sphere_seeds_its_climb_at_its_pole():
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
     from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Sphere
 
-    from aicad.kernel.lint import _Sampler, _straight_down
+    from aicad.kernel.print_lints import _Sampler, _straight_down
 
     sphere = gp_Sphere(gp_Ax3(gp_Pnt(0, 0, 10), gp_Dir(0, 0, 1)), 2.0)
     face = BRepBuilderAPI_MakeFace(sphere, math.pi / 2 + 0.3, math.pi - 0.2, -math.pi / 2, 0.0).Face()

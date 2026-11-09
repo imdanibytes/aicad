@@ -133,7 +133,7 @@ from aicad.kernel.frames import Frame
 from aicad.kernel.faces import (
     FaceKey, bounds as face_bounds, centroid, edges_of, faces_of, plane_normal, surface_props, volume_props,
 )
-from aicad.kernel.lint import _tight_bounds
+from aicad.kernel.lint_common import _tight_bounds
 from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.measure import FramesMeet, _KernelFailure, _solutions, face_at, frame_separation, plane_distance
 from aicad.measure_parse import (BARE_PART_PROPERTIES, BARE_REF_PROPERTIES, PART_PROPERTIES, PROPERTIES,

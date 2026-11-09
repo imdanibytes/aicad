@@ -468,7 +468,7 @@ def _shoulders(body: _Body, band: Band) -> dict:
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources
 
     part = node.part
     body = _body(node, profile)

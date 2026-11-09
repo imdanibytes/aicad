@@ -42,7 +42,8 @@ from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.faces import area as face_area, centroid, edges_of, faces_of, is_planar, plane_normal
-from aicad.kernel.lint import _basis, _cross, _tight_bounds, _to_local
+from aicad.kernel.lint_common import _basis, _tight_bounds, _to_local
+from aicad.core.vec import cross as _cross
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
 from aicad.kernel.measure_expr import (
     AmbiguousMeasure, _dot, _Evaluator, _planes, _surface_text, _surface_type, _vector_text,

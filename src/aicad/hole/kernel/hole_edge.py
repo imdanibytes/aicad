@@ -529,7 +529,7 @@ def _made(node, profile) -> list[Diagnostic]:
     from aicad.processes.cnc.kernel.cnc_lints import SKIPPED, _diag, _feature_faces
     from aicad.hole.kernel.hole_checks import _outline, hole_axes
     from aicad.hole.kernel.holes import Outline
-    from aicad.kernel.lint import _face_sources
+    from aicad.kernel.lint_common import _face_sources
     from aicad.process import print_direction_of, process_of, turn_axis_of
 
     part = node.part
@@ -623,7 +623,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     from aicad.core.features import Holes
     from aicad.processes.cnc.kernel.cnc_lints import _diag, _feature_faces
     from aicad.hole.kernel.holes import Outline
-    from aicad.kernel.lint import _face_sources
+    from aicad.kernel.lint_common import _face_sources
 
     if process not in PLATE_PROCESSES:
         return []

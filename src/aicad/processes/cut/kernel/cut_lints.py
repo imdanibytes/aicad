@@ -190,7 +190,7 @@ def _features(flags) -> frozenset:
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources
     from aicad.processes.sheet.kernel.sheet_lints import _role, _width
     from aicad.processes.sheet.kernel.unfold import NotASheet
 

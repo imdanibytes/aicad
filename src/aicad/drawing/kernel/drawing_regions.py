@@ -157,7 +157,7 @@ def _distinct(points, j: int) -> list:
 def read_region(solid, size) -> dict:
     """What one region (a solid in the shop frame) is: the module docstring's `{"shape": "box" | "prism" | "round" |
     "other", "k", "normal", "depth", "floor_pt", "lo", "hi", "verts", "round"}`."""
-    from aicad.kernel.lint import _tight_bounds
+    from aicad.kernel.lint_common import _tight_bounds
 
     box = _tight_bounds(solid)
     lo, hi = np.array(box[:3]), np.array(box[3:])

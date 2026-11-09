@@ -31,6 +31,7 @@ from aicad.kernel.points import hole_offsets
 from aicad.kernel.units import resolve
 from aicad.process import print_direction_of, process_of
 from aicad.core.wording import count_text as _count
+from aicad.core.part_fields import optional
 
 RAY_ANGLES = 36  # radial rays round a hole, every 10deg
 RAY_DEPTHS = (0.1, 0.25, 0.5, 0.75)  # of its depth (0.1: the mouth, where an insert's knurl starts)
@@ -869,7 +870,7 @@ def _maker_depth(node: Built, decl, group: tuple, profile) -> tuple:
         part = _holder(node, holes, "into", decl).part
         if process_of(part, profile, strict=False).value != "none":
             return None, None
-        of = getattr(type(part), "thread_source", None)
+        of = optional(type(part), "thread_source")
         found.append((part, of(part, holes) if callable(of) else None))
     missing = [p.path for p, src in found if not src]
     if not missing:

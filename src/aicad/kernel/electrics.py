@@ -19,6 +19,7 @@ from aicad.parts.electrics import (
 )
 from aicad.core.graph import is_below as _below_part
 from aicad.core.graph import root_of as _root
+from aicad.core.part_fields import optional
 
 EPS = 1e-9
 RAILS = (5, 12, 24, 48)  # the common DC rails a feed is named from
@@ -696,7 +697,7 @@ def _earthed(node, decl):
     inputs = [Input("rule", PE_SOURCE, "datasheet", "IEC 60204-1:2016 8.2.2, Table 1")]
     if pw.role == "into":  # a cabled mains input: its part is bonded, or double insulated
         owner = port_origin(port).owner
-        if getattr(owner, "class_ii", False):
+        if optional(owner, "class_ii"):
             return PASS, f"{name}: its part is double insulated (class_ii = True): no earth bond", None, inputs
         bonds = _earth_ports(owner)
         if not bonds:
@@ -802,7 +803,7 @@ class _Live:
         elif pw.passes is not None:
             feed = owner.ports.get(pw.passes)
             live = feed is not None and self.into(feed)
-            if live and getattr(owner, "momentary", False) and not self.pressed:
+            if live and optional(owner, "momentary") and not self.pressed:
                 live = False
             if pw.coil is not None:
                 if o not in self.met:

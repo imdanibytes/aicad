@@ -21,6 +21,7 @@ from aicad.core.part import Assembly, Part
 from aicad.core.units import mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint
+from aicad.core.part_fields import optional
 
 __all__ = ["Seam", "Split", "fdm_text", "plate_extent", "seam_checks", "split"]
 
@@ -304,7 +305,7 @@ def _template(part, source) -> None:
     already split (review T9 minor 2)."""
     if not isinstance(part, Part) or isinstance(part, Assembly):
         raise _bad(f"fdm.split cuts a printed part (BasePlate()), got {value_text(part)}", source)
-    if getattr(type(part), "fdm_split", None) is not None:
+    if optional(type(part), "fdm_split") is not None:
         raise _bad(f"fdm.split cuts a whole part, not a piece of another fdm.split "
                    f"({part.name or type(part).__name__}): cut both axes in one call, "
                    f"fdm.split(BasePlate(), at=[xyz(x=...), xyz(y=...)])", source)

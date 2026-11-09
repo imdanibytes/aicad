@@ -42,6 +42,7 @@ from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, bloc
 from aicad.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
 from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 from aicad.core.graph import walk as _walk
+from aicad.traits import has
 
 FAB_DIR = "fab"
 NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
@@ -348,7 +349,6 @@ def cable_steps(plans, bom, root_path: str, root, first: int) -> list:
     name them in one line): each cable from its first end to its second, through the clips and chains it rides in
     order, its cores landed as `wiring.md` lists; each sheath slid over the cables it bundles. Read from the model's
     `Cable(ends=, via=)`; the route itself is `cables_ok`'s (not re-verified here)."""
-    from aicad.parts.sheaths import is_sheath
 
     lines: list = []
     n = first
@@ -360,7 +360,7 @@ def cable_steps(plans, bom, root_path: str, root, first: int) -> list:
         for name in plan.last:
             b = _find(root, f"{plan.node}.{name}")
             part = None if b is None else b.part
-            (sheaths if part is not None and is_sheath(part) else cables).append((name, part))
+            (sheaths if part is not None and has(part, "sheath") else cables).append((name, part))
         lines += [f"## {short}: cables ({len(cables) + len(sheaths)} step{'s' if len(cables) + len(sheaths) != 1 else ''})",
                   "", "Fitted once the parts above are in, in this order; each core lands on the pin `wiring.md` "
                   "gives it.", ""]

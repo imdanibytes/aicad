@@ -55,6 +55,7 @@ from aicad.core.pins import needed, offered
 from aicad.fab.wiring import cable_label
 from aicad.parts.landing import Term, open_reason
 from aicad.parts.nets import port_label
+from aicad.core.part_fields import optional
 
 SIZE = "A3"
 TEXT = 2.5  # a pin row's text, mm (ISO 3098's 2.5)
@@ -219,7 +220,7 @@ def _tree_order(root):
 
 
 def _catalog(owner, ports) -> str:
-    name = getattr(getattr(owner, "spec", None), "name", None)
+    name = getattr(optional(owner, "spec"), "name", None)
     if isinstance(name, str) and name:
         return name
     for port in ports:

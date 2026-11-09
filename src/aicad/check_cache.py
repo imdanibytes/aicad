@@ -149,6 +149,7 @@ from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE
 from aicad.process import material_of, print_direction_of, process_of, service_temp_of
 from aicad.profile import Profile
+from aicad.core.part_fields import optional
 
 FORMAT = 1
 
@@ -468,7 +469,7 @@ def _mates(part) -> tuple | None:
     `cache_mates`: a cable's mates through its clips, its chains and its junctions), or None for a part with none. A
     cable's body is solved, not stored (`kernel.cables.cable_step` keeps the empty part's key), so these are what the
     key sees of it besides its own state and its waypoints' placements."""
-    mates = getattr(type(part), "cache_mates", None)
+    mates = optional(type(part), "cache_mates")
     return None if mates is None else tuple(mates(part))
 
 
@@ -665,7 +666,7 @@ def _belted(part) -> str | None:
     """Why a check of `part` cannot be keyed for a belt: its band is solved by its assembly
     (`kernel.belts.band_step`), so a belt's own checks, or those below one, read what its owner decides."""
     while part is not None:
-        if getattr(type(part), "solved_by_owner", False):
+        if optional(type(part), "solved_by_owner"):
             return f"{part.path}'s band is solved by its assembly"
         part = part.__dict__.get("_owner")
     return None

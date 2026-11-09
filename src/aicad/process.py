@@ -66,6 +66,7 @@ from dataclasses import dataclass
 
 from aicad.core.units import Quantity
 from aicad.errors import AicadError, _plain
+from aicad.core.part_fields import optional
 
 
 @dataclass(frozen=True)
@@ -487,7 +488,7 @@ def _own_density(part, name: str) -> Quantity | None:
     """R1: the density a bought part carries for a material of its own (a `Spindle` or an `Extrusion` of a spec of
     your own: its mass over its body), from its class's `own_density(name)`; None when it has none. The part carries
     it, so no global registry is written (and two specs of one name keep their own)."""
-    own = getattr(type(part), "own_density", None)
+    own = optional(type(part), "own_density")
     return own(part, name) if callable(own) else None
 
 

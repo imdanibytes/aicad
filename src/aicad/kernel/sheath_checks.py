@@ -67,9 +67,8 @@ def gather_key(port):
     for a `Socket` port or an electrical one (`power=`: a device's blocks, headers and jacks: the wires landing on it
     gather at it, a few mm apart); else ("port", id) of the port it forwards."""
     from aicad.parts.cables import is_socket
-    from aicad.parts.clips import is_clip
 
-    if is_clip(port.owner):
+    if has(port.owner, "clip"):
         return ("clip", id(port.owner))
     origin = port_origin(port)
     if is_socket(origin) or origin.power is not None:
@@ -191,9 +190,8 @@ def _apart_boxes(x, y) -> bool:
 
 def _touch(cable_or_sheath, touching) -> set:
     """The gather keys a drawn run's owner touches (a sheath: its members')."""
-    from aicad.parts.sheaths import is_sheath
 
-    owners = cable_or_sheath.members if is_sheath(cable_or_sheath) else (cable_or_sheath,)
+    owners = cable_or_sheath.members if has(cable_or_sheath, "sheath") else (cable_or_sheath,)
     return {k for k, cs in touching.items() if any(o is c for o in owners for c in cs)}
 
 
@@ -246,10 +244,9 @@ def _fanned(seg: Seg, shared: set, found: dict, made: dict):
 
 
 def _seg_name(node: Built, seg: Seg) -> str:
-    from aicad.parts.sheaths import is_sheath
 
     name = rel(node, seg.owner)
-    if is_sheath(seg.owner):
+    if has(seg.owner, "sheath"):
         return f"the sheath {name}"
     kind = {"span": "span", "clip": "straight through clip", "chain": "section in chain"}
     word = next(w for t, w in kind.items() if seg.tag.startswith(t))
@@ -298,10 +295,9 @@ def _apart(node, decl, f):
 def _over_fix(cable, meet) -> str:
     """Crossings spec §4: the declaration that lays `cable` over the other cable of `meet` (a sheath's first member
     where a sheath is the other: its body is what it lies over)."""
-    from aicad.parts.sheaths import is_sheath
 
     other = meet.b if id(cable) in meet.a.members else meet.a
-    b = other.owner.members[0] if is_sheath(other.owner) else other.owner
+    b = other.owner.members[0] if has(other.owner, "sheath") else other.owner
     return f"let one lie over the other where they cross (over=[{_via_name(cable, b)}] on {cable.name}'s Cable)"
 
 

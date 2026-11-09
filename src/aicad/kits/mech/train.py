@@ -28,6 +28,7 @@ from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide, expand
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
+from aicad.core.part_fields import optional
 
 
 def _belt_class():
@@ -72,7 +73,7 @@ def pair_relation(pair, source=None, a=None) -> tuple[str, float, float, Quantit
 def _spec(member):
     """A member's `spec` param (a pattern's prototype's), or None."""
     part = member.prototype if isinstance(member, PartPattern) else member
-    return getattr(part, "spec", None) if isinstance(part, Part) else None
+    return optional(part, "spec") if isinstance(part, Part) else None
 
 
 def order_fault(pair, a, b) -> str | None:

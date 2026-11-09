@@ -22,6 +22,8 @@ from pathlib import Path
 
 from aicad.fab.gaps import Gap
 from aicad.core.graph import walk as _walk
+from aicad.core.part_fields import optional
+from aicad.traits import has
 
 DIR = "welds"
 INDEX = "welds.md"
@@ -145,11 +147,11 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     vent drilled into it are named but not covered. Nothing for any other part."""
     from aicad.core.boolean import Cut
     from aicad.kernel.tube_lints import describe, shape_text, stock_text
-    from aicad.kits.weld import Tube, TubeEnvelope
+    from aicad.kits.weld import TubeEnvelope
     from aicad.process import MATERIALS, material_of
 
     part = node.part
-    if not isinstance(part, Tube) or node.local_body is None:
+    if not has(part, "tube") or node.local_body is None:
         return [], set()
     ends = cut_ends(root, bom)[0].get(part, {})
     name = material_of(part, profile).value
@@ -160,7 +162,7 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
            f"allowance to dress the ends){'; ' + shaped if shaped else ''}", f"START: {words[0]}", f"END: {words[1]}"]
     if ends.get("vents"):
         out.append(f"VENTS: drilled into from {', '.join(ends['vents'])} on assembly")
-    covered = {part.bore.path} if getattr(part, "bore", None) is not None else set()
+    covered = {part.bore.path} if optional(part, "bore") is not None else set()
     copes = [f for f in (parent.part.features if parent is not None else ()) if isinstance(f, Cut) and
              f.target is part and f.tools and all(isinstance(t, TubeEnvelope) for t in f.tools)]
     if copes:
@@ -173,7 +175,6 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
 def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
     """`(files, welds.md text, gaps)`: nothing when `root` has no weld joint."""
     from aicad.kernel.tube_lints import describe, shape_text, stock_text
-    from aicad.kits.weld import Tube
 
     ends, templates, schedule = cut_ends(root, bom)
     if not ends and not schedule:
@@ -192,7 +193,7 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         files.append(rel)
-    tubes = [n for n in _walk(root) if isinstance(n.part, Tube) and n.local_body is not None]
+    tubes = [n for n in _walk(root) if has(n.part, "tube") and n.local_body is not None]
     lines = [f"# Welds of {root_path}", "",
              "The welded tubes' cut list, the cope templates and the weld schedule, read from the checked model "
              "(`aicad.kits.weld`). Each tube is cut from its stock: straight gauge, or a butted tube's profile "

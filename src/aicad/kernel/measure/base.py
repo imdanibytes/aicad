@@ -16,6 +16,7 @@ from aicad.diagnostics import point_text
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import memoised, resolve
+from aicad.traits import has
 
 
 _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
@@ -172,9 +173,8 @@ def _mm_text(value: float) -> str:
 
 
 def _is_cable(part) -> bool:
-    from aicad.kernel.cables import is_cable
 
-    return is_cable(part)
+    return has(part, "cable")
 
 
 def _is_wiring(part) -> bool:

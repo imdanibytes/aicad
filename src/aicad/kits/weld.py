@@ -109,6 +109,7 @@ from aicad.kits import KitJoint, check_call, role_of
 from aicad.tube_rules import VENT
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
+from aicad.core.part_fields import optional
 
 __all__ = [
     "Buckling",
@@ -223,6 +224,8 @@ class Tube(Part):
     taper)` (mm; a butt of 0 at an end that is at the middle's wall), and its bore is swept through those stations
     (`butt_stations`); `wall` is then its butts' wall (`end_walls`)."""
 
+    traits = frozenset({"tube"})  # `aicad.traits`
+
     process = "tube"
     od: Length = 25.4 * mm
     wall: Length = 0.889 * mm
@@ -293,7 +296,7 @@ def _sections(part, inset: float, grow: float = 0.0, bore: bool = False) -> list
     semi-axes read linearly between marks (as the sweep blends them) and the wall between stations (a taper: a cone
     where the tube is round)."""
     marks = _marks(part, grow)
-    if bore and getattr(part, "butt", ()):
+    if bore and optional(part, "butt"):
         at = sorted({round(m[0], 9) for m in marks} | {round(s, 9) for s, _ in butt_stations(part)})
         out = []
         for s in (s for i, s in enumerate(at) if i == 0 or s - at[i - 1] > 1e-6):
@@ -307,7 +310,7 @@ def _sections(part, inset: float, grow: float = 0.0, bore: bool = False) -> list
 def bend_stations(part) -> list:
     """`[(at, angle, radius), ...]`: each bend of a bent tube, `at` mm along its centreline to the bend's middle,
     turning `angle` deg on centreline `radius` mm. Empty for a straight tube."""
-    if not getattr(part, "centreline", ()):
+    if not optional(part, "centreline"):
         return []
     spine = tube_spine(part)
     out, s = [], 0.0
@@ -323,7 +326,7 @@ def butt_stations(part) -> list:
     """`[(at, wall), ...]` (mm) along a tube's centreline: its wall at each station, read linearly between (a
     butted tube's butts, tapers and middle), or its one wall at both ends."""
     length = tube_spine(part).length
-    if not getattr(part, "butt", ()):
+    if not optional(part, "butt"):
         return [(0.0, part.wall.value), (length, part.wall.value)]
     t0, l0, tm, t1, l1, taper = part.butt
     out = [(0.0, t0)]
@@ -347,7 +350,7 @@ def wall_at(part, s: float) -> float:
 def end_walls(part) -> tuple:
     """`(start, end)`: a tube's wall at each end (mm): its butts' on a butted tube (the middle's at an end with no
     butt), else its wall."""
-    if not getattr(part, "butt", ()):
+    if not optional(part, "butt"):
         return part.wall.value, part.wall.value
     return part.butt[0], part.butt[3]
 
@@ -356,7 +359,7 @@ def butt_profile(part) -> tuple | None:
     """A butted tube's profile, `(kind, walls, butts)` in words: `("double", "0.9/0.6/0.9mm", "butts 100 and 100mm,
     tapers 40mm")`; None for a straight-gauge tube. Single-butted: one end at the middle's wall; triple: two butts
     of different walls."""
-    if not getattr(part, "butt", ()):
+    if not optional(part, "butt"):
         return None
     t0, l0, tm, t1, l1, taper = part.butt
     kind = "single" if not (l0 > 0 and l1 > 0) else "double" if abs(t0 - t1) < 1e-9 else "triple"

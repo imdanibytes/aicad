@@ -17,8 +17,8 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "aicad"
 
 
 def _catalogue_classes() -> dict:
-    """Every aicad.parts class, and every mech and fluid kit part (the reducer: SpurGear, RingGear, Key; the hose valve:
-    CoilSpring, ORing), that declares traits of its own, by name."""
+    """Every aicad.parts class, and every mech, fluid and weld kit part (the reducer: SpurGear, RingGear, Key; the hose
+    valve: CoilSpring, ORing; the bike's Tube), that declares traits of its own, by name."""
     import importlib
     import pkgutil
 
@@ -29,6 +29,7 @@ def _catalogue_classes() -> dict:
     modules = [f"aicad.parts.{m.name}" for m in pkgutil.iter_modules(parts_pkg.__path__)]
     modules += [f"aicad.kits.mech.{m.name}" for m in pkgutil.iter_modules(mech_pkg.__path__)]
     modules += [f"aicad.kits.fluid.{m.name}" for m in pkgutil.iter_modules(fluid_pkg.__path__)]
+    modules += ["aicad.kits.weld"]  # the welded Tube (trait "tube")
     for name_ in modules:
         mod = importlib.import_module(name_)
         for name, cls in inspect.getmembers(mod, inspect.isclass):
@@ -119,7 +120,7 @@ def _part(traits) -> Part:
 
 def _tip_reference(t: frozenset) -> str:
     """tip `_kind` as the catalogue classes it replaced read it (the order of its tests)."""
-    if t & {"cable-carrier", "foot"}:
+    if t & {"cable-carrier", "foot", "belt", "cable", "sheath", "clip"}:  # wiring, clips and belts were never on it
         return "skip"
     for trait, kind in (("carriage", "carriage"), ("rail", "rail"), ("cutter", "tool"), ("drive", "drive"),
                         ("section", "member"), ("tool-holder", "block")):

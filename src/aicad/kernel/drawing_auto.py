@@ -45,6 +45,7 @@ from aicad.kernel.drawing_dims import ORTHO, _Shop
 from aicad.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.kernel.measure_expr import measure
 from aicad.kits.mech.fits import declared_fit
+from aicad.traits import has
 
 AXES = "xyz"
 # the views that see a face end on, best first (spec §8)
@@ -1105,14 +1106,14 @@ def guests(node, parent) -> tuple[dict, tuple]:
     the part itself (fix batch 6): each clip screwed to it and each `Cut` of it (`paths`); `mounts` maps a clip's
     path and its mount cut's to its mount's feature (`<clip> mount`, the hole table's)."""
     from aicad.core.boolean import Cut
-    from aicad.parts.clips import MountCut, is_clip
+    from aicad.parts.clips import MountCut
 
     if parent is None:
         return {}, ()
     own = node.part
     mounts, paths = {}, []
     for child in parent.children.values():
-        if is_clip(child.part) and getattr(child.part.host, "path", None) == own.path:
+        if has(child.part, "clip") and getattr(child.part.host, "path", None) == own.path:
             mounts[child.part.path] = f"{child.part.path} mount"
             paths.append(child.part.path)
     for f in parent.part.features:

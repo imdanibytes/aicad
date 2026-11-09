@@ -85,7 +85,6 @@ def measure_controller(node, decl, declared):
     from aicad.kernel.measure import _result, circuits_for
     from aicad.kernel.units import frame_of
     tr = importlib.import_module("aicad.kits.mech.trips")  # the module (`aicad.kits.mech.trips` the function names it)
-    from aicad.kits.mech.belt import Belt
     from aicad.parts.elec import LimitSwitch, StepperDriver
 
     machine, board = decl.machine, decl.board
@@ -128,7 +127,7 @@ def measure_controller(node, decl, declared):
                          f"on its switches, which the steps/mm are read from")
             continue
         slide = drive.slide
-        if isinstance(drive.link, Belt):
+        if has(drive.link, "belt"):
             per_turn = math.pi * drive.pulley.spec.pd.value
             what = f"pi x {drive.pulley.spec.pd} PD, the {drive.pulley.spec.teeth}T pulley"
         else:

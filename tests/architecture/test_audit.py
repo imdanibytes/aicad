@@ -31,8 +31,7 @@ RED = {
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
     "test_each_process_lives_in_one_package": "P1-1: a process's rules, lints and fab writer sit in 3 folders",
     "test_kernel_is_under_a_quarter_of_the_source": "P2-4: kernel/ is 42% of the source",
-    "test_kernel_classifies_parts_by_traits": "P1-3: isinstance(Belt), is_clip(), is_sheath() in the kernel",
-    "test_part_attributes_read_are_declared": "P1-3: getattr(part, 'spec'/'butt'/..., default) on undeclared fields",
+    "test_kernel_classifies_parts_by_traits": "P1-3: domain modules in the kernel test their own classes (phase 4 moves them out)",
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
     "test_part_has_at_most_30_methods": "P2-1: Part has 61 methods",
     "test_checks_holds_only_the_protocol": "P2-1: checks.py holds motions and screw_fits",
@@ -81,7 +80,7 @@ def test_every_red_entry_is_a_test():
 FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.measure_parse",
               "aicad.refs", "aicad.store_gc", "aicad.check_run")
 # core modules that import nothing of aicad above the foundation, which the foundation may use
-CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec")
+CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec", "aicad.core.part_fields")
 
 
 def _within(name: str, prefixes) -> bool:
@@ -150,6 +149,10 @@ PARTISH = {"part", "node.part", "n.part", "child.part", "built.part", "self.part
            "part.__class__"}
 
 
+# predicates that say what kind of part a part is (a port's or a circuit's predicates are not about parts)
+PART_PREDICATES = {"is_clip", "is_sheath", "is_cable", "is_wiring"}
+
+
 def test_kernel_classifies_parts_by_traits():
     """The kernel asks a part's traits (`aicad.traits.has`), not its catalogue class or an `is_*` predicate."""
     from aicad.core.part import Part
@@ -176,21 +179,34 @@ def test_kernel_classifies_parts_by_traits():
                 for e in t.elts if isinstance(t, ast.Tuple) else [t]:
                     if isinstance(e, ast.Name) and e.id in imported and part_class(e.id):
                         bad.append((m.name, node.lineno, f"isinstance(..., {e.id})"))
-            elif node.func.id.startswith("is_") and node.func.id in imported:
+            elif node.func.id in PART_PREDICATES and node.func.id in imported:
                 bad.append((m.name, node.lineno, f"{node.func.id}()"))
     _fail("kernel part classification by class or predicate", bad)
 
 
 def test_part_attributes_read_are_declared():
-    """`getattr(part, "x", default)` reads only fields `Part` (or `Assembly`) declares: optional part fields are a
-    declared protocol, not a convention."""
+    """`getattr(part, "x", default)` reads only fields `Part` (or `Assembly`) declares; a catalogue or kit part's own
+    optional fields are declared once in `aicad.core.part_fields.OPTIONAL` and read with `optional(part, "x")`.
+    (Private `_x` state of one class is left out.)"""
     from aicad.core.part import Assembly
 
     def declared(name):
         return any(name in vars(k) or name in getattr(k, "__annotations__", {}) for k in Assembly.__mro__)
 
-    _fail("undeclared part attributes read with a default",
-          {(mod, expr, name) for mod, expr, name in s.getattr_defaults() if expr in PARTISH and not declared(name)})
+    _fail("undeclared part attributes read with a default", {
+        (mod, expr, name) for mod, expr, name in s.getattr_defaults()
+        if expr in PARTISH and not name.startswith("_") and not declared(name)})
+
+
+def test_optional_part_fields_are_declared():
+    """Every `optional(part, "x")` names a field `OPTIONAL` declares, and every declared field is read somewhere."""
+    from aicad.core.part_fields import OPTIONAL
+
+    read = {(m.name, node.args[1].value) for m in s.modules().values() for node in ast.walk(m.tree)
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "optional" and len(node.args) == 2
+            and isinstance(node.args[1], ast.Constant)}
+    _fail("optional() of undeclared fields", {r for r in read if r[1] not in OPTIONAL})
+    _fail("declared optional fields nothing reads", set(OPTIONAL) - {name for _, name in read})
 
 
 # --- P2-1 module size ----------------------------------------------------------------------------------------------

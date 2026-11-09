@@ -14,6 +14,8 @@ from OCP.BRepBndLib import BRepBndLib
 from aicad import tube_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import area, centroid, faces_of, is_planar, plane_normal, volume
+from aicad.core.part_fields import optional
+from aicad.traits import has
 
 SQUARE = 1e-3  # mm: an end face this near the stock's end, square to the axis, is a square cut
 
@@ -82,7 +84,7 @@ def describe(part, shape, density: float | None = None) -> dict:
     (the length to cut, mm), `bent` (its bends, `(count, radius)`, or None), `ends` and `mass` (g, None with no
     density)."""
     od, wall = part.od.value, part.wall.value
-    if getattr(part, "centreline", ()):
+    if optional(part, "centreline"):
         from aicad.kits.weld import tube_spine
 
         t0, t1 = _trims(shape, part)
@@ -103,7 +105,7 @@ def describe(part, shape, density: float | None = None) -> dict:
             stock = ("CHS", *rules.structural_for(od, wall))
     return {"od": od, "wall": wall, "stock": stock, "butt": butt, "generator": generator,
             "cut": round(generator + rules.CUT_ALLOWANCE, 1), "ends": ends(shape, part), "bent": bent,
-            "ovals": tuple(("start", "end")[o[0]] for o in getattr(part, "ovals", ())),
+            "ovals": tuple(("start", "end")[o[0]] for o in optional(part, "ovals")),
             "mass": volume(shape) * density / 1000 if density else None}
 
 
@@ -138,10 +140,9 @@ def shape_text(d: dict) -> str:
 
 
 def _stock(shape, part, names, sources, profile) -> list[Diagnostic]:
-    from aicad.kits.weld import Tube
     from aicad.process import MATERIALS, material_of
 
-    if not isinstance(part, Tube):
+    if not has(part, "tube"):
         return [Diagnostic(INFO, "tube-stock", part.path, f"{part.path}: a tube part that is not a weld.Tube: aicad "
                            f"reads no OD or wall from it, so names no stock", source=part.__dict__.get("_call_source") or part._source,
                            measured="not a Tube", expected="a weld.Tube")]
@@ -167,7 +168,7 @@ def bends(part, profile=None) -> list[dict]:
     from aicad.process import material_of
     from aicad.structure.data import METAL
 
-    if not getattr(part, "centreline", ()):
+    if not optional(part, "centreline"):
         return []
     name = material_of(part, profile).value
     metal = METAL.get(name) if isinstance(name, str) else None
@@ -236,9 +237,8 @@ def lint(code: str):
 def blank(node, frame, text: str, material: str, profile) -> str:
     """A welded tube's BOM blank (`aicad.process.Process.blank`): the tube it is cut from and how its ends are cut
     (welds.md)."""
-    from aicad.kits.weld import Tube
 
-    if frame is None or not isinstance(node.part, Tube):
+    if frame is None or not has(node.part, "tube"):
         return text
     d = describe(node.part, node.local_body.shape)
     shaped = shape_text(d).rstrip("; ")

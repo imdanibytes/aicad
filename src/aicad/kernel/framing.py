@@ -74,6 +74,7 @@ from aicad.kernel.common import distance as _distance
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.core.vec import unit as _unit3
+from aicad.core.part_fields import optional
 
 TOUCH = 0.02  # mm: two members this near touch
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it
@@ -1366,7 +1367,7 @@ def run_uplift(node, decl, call) -> CheckResult:
 # --- a nail joint's capacity -----------------------------------------------------------------------------------
 
 def _rho(part) -> float:
-    return rules.RHO_K.get(getattr(getattr(part, "spec", None), "grade", None) or "", rules.RHO_K_DEFAULT)
+    return rules.RHO_K.get(getattr(optional(part, "spec"), "grade", None) or "", rules.RHO_K_DEFAULT)
 
 
 def nail_capacity(f: dict, a_part, b_part, nails: int, service: int = 2, secondary: bool = False) -> dict:

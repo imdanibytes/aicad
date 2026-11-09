@@ -42,6 +42,7 @@ from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
 from aicad.kernel.turn_lints import PARALLEL, _direction, turned
 from aicad.kernel.common import findings_lint
+from aicad.core.part_fields import optional
 
 CODES = ("gear-runout", "gear-keyway", "gear-teeth")
 MIN_FACES = 12  # a band has at least this many faces: six teeth's two flanks (a hex is six faces)
@@ -367,7 +368,7 @@ def _spec(part):
     """The part's `mech.GearSpec` (a `SpurGear`'s, or a shaft's `spec = P1`), or None."""
     from aicad.kits.mech.spec import GearSpec
 
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     return spec if isinstance(spec, GearSpec) else None
 
 

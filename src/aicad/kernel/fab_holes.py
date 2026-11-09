@@ -22,6 +22,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.tables import HoleCall, HoleRow
 from aicad.kernel.faces import faces_of
 from aicad.core.vec import dot as _dot
+from aicad.traits import has
 
 TOL = 0.01  # mm: a feature's axis lies on a B-rep hole's within this, and its mouth within it along the hole
 FACE_ORDER = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")  # the order holes on different faces are numbered in
@@ -350,7 +351,6 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
     from aicad.core.features import Holes
     from aicad.kernel.hole_checks import hole_axes
     from aicad.kernel.holes import slot_vector
-    from aicad.parts.clips import is_clip
 
     groups, axes = [], []
     for holes in node.part.features:
@@ -365,7 +365,7 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
     if assembly is not None:
         for child in assembly.children.values():
             clip = child.part
-            if is_clip(clip) and clip.host.path == node.part.path:
+            if has(clip, "clip") and clip.host.path == node.part.path:
                 got = _mount_row(node, frame, assembly, clip, screw_ids)
                 if got is not None:
                     groups.append([got[0]])

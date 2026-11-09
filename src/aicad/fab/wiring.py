@@ -32,6 +32,7 @@ from aicad.parts.landing import (  # noqa: F401 (re-exported)
 )
 from aicad.parts.nets import port_label
 from aicad.core.wording import md_cell as _cell
+from aicad.core.part_fields import optional
 
 FILE = "wiring.md"
 NO_TERMINALS = "not read: no cables_ok (its records name each end's terminal)"
@@ -394,7 +395,7 @@ def _terminal_sections(index) -> list:
     lines = []
     for part, ports in parts.items():
         owner = getattr(ports[0], "owner", None)
-        what = getattr(getattr(owner, "spec", None), "name", None) or type(owner).__name__
+        what = getattr(optional(owner, "spec"), "name", None) or type(owner).__name__
         lines += [f"### `{part}` ({what})", "", "| " + " | ".join(TERMINAL_COLUMNS) + " |",
                   "|" + "---|" * len(TERMINAL_COLUMNS)]
         for origin in ports:

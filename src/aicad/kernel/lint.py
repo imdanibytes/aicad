@@ -2837,12 +2837,10 @@ def _parts(part: Part):
 def _belt_ports(part) -> tuple:
     """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s), or a
     `Cable` (W1: its ends and clips, `Cable.stops`), else ()."""
-    from aicad.kits.mech.belt import Belt
-    from aicad.parts.cables import Cable
 
-    if isinstance(part, Cable):
+    if has(part, "cable"):
         return part.stops
-    if not isinstance(part, Belt):
+    if not has(part, "belt"):
         return ()
     wraps = tuple(getattr(p, "belt" if w.spec.kind != "bearing" else "centre", None) for w in part.wraps
                   for p in w.parts)

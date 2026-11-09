@@ -2509,22 +2509,20 @@ def _belt_steps(part: Part, built: Built) -> None:
     if not belts:
         return
     from aicad.kernel.belts import band_step
-    from aicad.kernel.cables import is_cable
     from aicad.kernel.sheaths import wiring_steps
     from aicad.kits.mech.belt import BeltError
     from aicad.parts.cables import CableError
-    from aicad.parts.sheaths import is_sheath
 
     cables, sheaths = [], []
     for belt in belts:
-        if is_sheath(belt):  # sheaths spec §1: drawn after every cable it holds
+        if has(belt, "sheath"):  # sheaths spec §1: drawn after every cable it holds
             sheaths.append(belt)
             continue
         if not isinstance(part, Assembly):
-            error = CableError if is_cable(belt) else BeltError
+            error = CableError if has(belt, "cable") else BeltError
             raise error(f"{belt.path} belongs in an Assembly's build(), beside the parts it "
-                        f"{'runs between' if is_cable(belt) else 'wraps'}", source=belt.source)
-        if is_cable(belt):
+                        f"{'runs between' if has(belt, "cable") else 'wraps'}", source=belt.source)
+        if has(belt, "cable"):
             cables.append(belt)
         else:
             band_step(built, belt)

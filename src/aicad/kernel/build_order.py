@@ -42,6 +42,7 @@ from aicad.kernel.connections import graph
 from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.units import rel, units as _units_of, view
+from aicad.traits import has
 
 DEFERRED_TEXT = "run by `aicad export --format fab` or `aicad build --only build_order`"
 
@@ -556,9 +557,8 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
 def _is_last(part) -> bool:
     """A child fitted last, so off first, and left out of every sweep: a cable, a sheath, a belt (Decision 23)."""
     from aicad.kernel.cables import is_wiring
-    from aicad.kits.mech.belt import Belt
 
-    return is_wiring(part) or isinstance(part, Belt)
+    return is_wiring(part) or has(part, "belt")
 
 
 def _volume(node, keys) -> float:

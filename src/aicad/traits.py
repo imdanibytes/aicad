@@ -62,6 +62,19 @@ TRAITS = {t.name: t for t in (
           "mech.CompressionSpring)", "CoilSpring"),
     Trait("cable-carrier", "carries cables (a drag chain): never a structural member; sheath, span and chain rules",
           "its chain spec", "DragChain"),
+    Trait("teeth", "meshes with another toothed part: their overlap at the mesh is by design (parts-overlap leaves it "
+          "out)", "", "Worm, WormWheel, RackPiece"),
+    Trait("tube", "a welded tube cut from stock: its bore is its stock's, never a pocket (drawings); its copes and "
+          "templates (the weld fab pack)", "bore, centreline", "Tube"),
+    Trait("belt", "a timing belt round its pulleys: a flexible body solved after its owner, never a load-path member "
+          "or a rigid block (holds, tip_ok, part states); its tension in sizing; cut to length", "spec (a belt spec)",
+          "Belt"),
+    Trait("cable", "a cable along its route: solved after the rest, carrying no load and joining nothing; its spans, "
+          "clips and bend rules (cables_ok)", "spec, route", "Cable"),
+    Trait("sheath", "a sleeve over cables between clips: solved after the rest like a cable; the sheath rules",
+          "spec", "Sheath"),
+    Trait("clip", "holds cables to a host: drawn on its host, never a structural member; the clip rules", "spec",
+          "Clip"),
 )}
 
 

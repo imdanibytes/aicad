@@ -17,6 +17,7 @@ from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError
+from aicad.core.part_fields import optional
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
         "+z": (0.0, 0.0, 1.0), "-z": (0.0, 0.0, -1.0)}
@@ -280,7 +281,7 @@ def _journals(spec, supports, source) -> None:
 
 def support_kind(part) -> str:
     """"fixed" (a BK or FK unit) or "supported" (a BF or FF unit, a pillow block)."""
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     return getattr(spec, "style", "supported") if getattr(spec, "kind", "") == "end_support" else "supported"
 
 

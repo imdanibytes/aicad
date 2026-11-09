@@ -49,6 +49,8 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.history import shapes_of
 from aicad.kernel.common import distance as _distance
+from aicad.core.part_fields import optional
+from aicad.traits import has
 
 SAMPLES = 720  # generators read round a cope
 TOUCH = 0.02  # mm: a joint's parts this near touch (the kit's 0.01mm fit-up gap, read loosely)
@@ -68,7 +70,7 @@ def _own_legs(part) -> list:
     """A tube's straight legs in its own axes, `(start, end)` each: a straight tube's one, a bent tube's each."""
     from aicad.kits.weld import tube_spine
 
-    if not getattr(part, "centreline", ()):
+    if not optional(part, "centreline"):
         return [((0.0, 0.0, 0.0), (0.0, 0.0, float(part.length.value)))]
     return [leg for leg in tube_spine(part).legs() if math.dist(*leg) > 1e-9]
 
@@ -456,9 +458,9 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
 def _wall_there(part, p) -> float:
     """`part`'s wall (mm) where its centreline passes nearest `p` (its assembly's axes): a butted tube's there
     (`weld._wall_near`), else its one wall."""
-    from aicad.kits.weld import Tube, _wall_near
+    from aicad.kits.weld import _wall_near
 
-    return _wall_near(part, tuple(p)) if isinstance(part, Tube) else part.wall.value
+    return _wall_near(part, tuple(p)) if has(part, "tube") else part.wall.value
 
 
 def _centre(shape) -> tuple:
@@ -536,7 +538,6 @@ def _sealed_end(built, other) -> int:
 def run_vents(node, decl, call) -> CheckResult:
     from aicad.core.features import Holes
     from aicad.kernel.measure import _child, _result
-    from aicad.kits.weld import Tube
 
     tubes: dict = {}  # part -> {"sealed": {end: by}, "how": [ways out]}
     links: dict = {}
@@ -551,11 +552,11 @@ def run_vents(node, decl, call) -> CheckResult:
         e = entry(branch)
         end = _sealed_end(b, _child(node, onto[0], decl))
         e["sealed"][end] = onto[0]
-        if vent and isinstance(onto[0], Tube):
+        if vent and has(onto[0], "tube"):
             links.setdefault(branch, set()).add(onto[0])
             links.setdefault(onto[0], set()).add(branch)
         for o in onto:
-            if isinstance(o, Tube):
+            if has(o, "tube"):
                 entry(o)
     for p, e in tubes.items():
         open_ends = [("start", "end")[i] for i in (0, 1) if i not in e["sealed"]]

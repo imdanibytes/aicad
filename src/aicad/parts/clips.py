@@ -187,6 +187,8 @@ class Clip(Part):
     with its host (a motion carrying the host carries it), has no mass and joins nothing in `holds`. Errors are
     `bad-clip`, at this line."""
 
+    traits = frozenset({"clip"})  # `aicad.traits`
+
     process = "none"
     spec: ClipSpec = clip("HT_MB4A")
 

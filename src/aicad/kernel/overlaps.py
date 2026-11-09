@@ -36,6 +36,7 @@ from OCP.BRepBndLib import BRepBndLib
 
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.core.graph import walk as _nodes
+from aicad.traits import has
 
 CODE = "parts-overlap"
 TOUCH = 0.01  # mm: tight boxes overlapping no more than this on some axis only touch (no boolean)
@@ -103,9 +104,8 @@ def measured_by_checks(diagnostics: list, pairs: list) -> list:
 
 
 def _left_out(part) -> bool:
-    from aicad.kernel.cables import is_cable
 
-    return part.kind == "tool" or is_cable(part)
+    return part.kind == "tool" or has(part, "cable")
 
 
 def _tight(shapes) -> tuple[np.ndarray, np.ndarray]:
@@ -137,7 +137,6 @@ def _held(built) -> set:
 
 
 def _exempt(built, a, b, held) -> bool:
-    from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.checks import _sits_on
 
     if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or _holds(a, b) or _holds(b, a):
@@ -145,7 +144,7 @@ def _exempt(built, a, b, held) -> bool:
     if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a) or _declared(a, b) or _declared(b, a):
         return True
     for band, other in ((a, b), (b, a)):
-        if isinstance(band, Belt) and any(p is other for p in _sits_on(band, built.part)):
+        if has(band, "belt") and any(p is other for p in _sits_on(band, built.part)):
             return True
     return False
 
@@ -182,10 +181,9 @@ def _holds(parent, part) -> bool:
 
 
 def _toothed(part) -> bool:
-    from aicad.kits.mech.parts import RackPiece, Worm, WormWheel
     from aicad.traits import has
 
-    return has(part, "gear") or isinstance(part, (Worm, WormWheel, RackPiece))
+    return has(part, "gear", "teeth")
 
 
 def _common_path(a: str, b: str) -> str:

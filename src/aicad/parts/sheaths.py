@@ -20,6 +20,8 @@ class Sheath(Part):
     (`process = "none"`), drawn by the kernel; it weighs its members' g/m, so a member's body leaves out what it holds
     and the model weighs what it did."""
 
+    traits = frozenset({"sheath"})  # `aicad.traits`
+
     process = "none"
     solved_by_owner = True  # the kernel draws it after its members (`kernel.sheaths.sheath_step`)
 

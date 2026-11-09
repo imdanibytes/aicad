@@ -30,7 +30,7 @@ list for both ends. The bore is the ellipse a wall in from each axis (its wall w
 cope at a bent tube's end is read on its end leg, which must hold the cope (the copes and templates as on a straight
 tube); an ovalised end's template unrolls round the ellipse. The `tube-bend` lint reads each bend on a rotary-draw
 bender (its D of bend against a standard die, the mandrel its wall factor wants) and its springback, the overbend
-and the die to set, which `welds.md` lists per bend (`aicad.tube_rules.springback`).
+and the die to set, which `welds.md` lists per bend (`aicad.processes.tube.tube_rules.springback`).
 
 **Butted tubes.** `butt=weld.Butt(middle, length=, taper=)` thins the tube's middle to `middle`, its ends (the butts,
 `wall=`) held for `length` (one length, or `(start, end)`; 0 at an end: single-butted) and tapered to the middle over
@@ -106,7 +106,7 @@ from aicad.core.spine import Spine, cross, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
-from aicad.tube_rules import VENT
+from aicad.processes.tube.tube_rules import VENT
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.core.part_fields import optional

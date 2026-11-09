@@ -768,7 +768,7 @@ def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
 def collar_sizes(feature, t: float) -> tuple[float, float, float]:
     """`(D, H, d0)` of an extruded hole in sheet `t` thick: the collar's mean diameter, its height from the sheet's
     far face, and the blank's pre-pierced hole by the hole-flanging rule (`sheet_rules.pre_pierce`)."""
-    from aicad import sheet_rules as rules
+    from aicad.processes.sheet import sheet_rules as rules
 
     big_d = feature.d + t
     big_h = feature.height + t

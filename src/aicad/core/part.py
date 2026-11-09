@@ -549,7 +549,7 @@ _FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source
 class Action:
     """A side action or lifter of a moulded part's mould (`Part.slide`, `Part.lifter`): `kind` "slide" or "lifter",
     the `target` it forms, its `name`, its `toward` (a unit vector in the part's axes), a slide's `way` out (its
-    `toward`; a lifter's is read off its mould: `aicad.mould.lifter_way`) and a lifter's `angle` (deg)."""
+    `toward`; a lifter's is read off its mould: `aicad.processes.mould.mould.lifter_way`) and a lifter's `angle` (deg)."""
 
     kind: str
     target: object
@@ -1880,8 +1880,8 @@ class Part(Node):
         """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
         part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
         against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
-        its faces are read for draft against `toward` made square to the pull (`aicad.mould.lifter_way`), and the fab
-        pack gives the ejector stroke that frees them (`aicad.mould.lifter_stroke`)."""
+        its faces are read for draft against `toward` made square to the pull (`aicad.processes.mould.mould.lifter_way`), and the fab
+        pack gives the ejector stroke that frees them (`aicad.processes.mould.mould.lifter_stroke`)."""
         from aicad.core.directions import direction
 
         source = caller_source()

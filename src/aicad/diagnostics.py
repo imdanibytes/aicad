@@ -146,7 +146,7 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
                               "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
-                              # a gear's shoulder in its cutter's way (`aicad.kernel.gear_lints`)
+                              # a gear's shoulder in its cutter's way (`aicad.processes.gear.kernel.gear_lints`)
                               "gear-runout",
                               # plan rev 2 item 10: a profile-cut part's face off its profile, machined after
                               "cut-profile"})

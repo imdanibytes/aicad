@@ -1,5 +1,5 @@
 """The bend order on a press brake (spec 2026-10-28 §4): which order makes a sheet part's bends, and which punch each
-one needs, read off its flat pattern (`aicad.kernel.unfold`) against the tools of `aicad.sheet_rules`.
+one needs, read off its flat pattern (`aicad.kernel.unfold`) against the tools of `aicad.processes.sheet.sheet_rules`.
 
 **The part's states.** The flat is split by its bend zones into panels; panels and bends make a tree from the largest
 panel. A state is the set of bends made: each panel is laid out in 3D by folding it about the middle line of each made
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad import sheet_rules as rules
+from aicad.processes.sheet import sheet_rules as rules
 
 HEM_ANGLE = 135.0  # deg: over this a bend is a hem, made on a flattening tool
 BAND = 1.0  # mm, past r + t: the strip of each panel next to the bend that rests on the punch's tip

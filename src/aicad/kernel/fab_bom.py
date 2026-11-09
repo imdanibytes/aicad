@@ -372,8 +372,8 @@ def _fastener_rows(root, profile):
                             f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
-    from aicad.framing_rules import NAIL_SIZES
-    from aicad.kernel.fab_timber import nail_totals
+    from aicad.processes.timber.framing_rules import NAIL_SIZES
+    from aicad.processes.timber.kernel.fab_timber import nail_totals
 
     nailed = nail_totals(root)  # the shed: the framing kit's nails, by size
     placed = _placed_hardware(root)  # hardware spec §2: placed bolts and washers are bought rows of their own

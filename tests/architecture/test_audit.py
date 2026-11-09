@@ -29,7 +29,6 @@ RED = {
     "test_foundation_imports_only_foundation": "P1-2: process and profile reach up to the process rules (phase 4)",
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
-    "test_each_process_lives_in_one_package": "P1-1: a process's rules, lints and fab writer sit in 3 folders",
     "test_kernel_is_under_a_quarter_of_the_source": "P2-4: kernel/ is 42% of the source",
     "test_kernel_classifies_parts_by_traits": "P1-3: domain modules in the kernel test their own classes (phase 4 moves them out)",
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",

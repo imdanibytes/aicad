@@ -1,6 +1,6 @@
 """The sewn kit (the folding chair's canvas): fabric panels cut from a roll and sewn, their edges hemmed or sewn into a
-sleeve round a rail; the sewn lints (`aicad.kernel.sewn_lints`) and the fab pack's `sewn.md` and 1:1 cut patterns
-(`aicad.kernel.fab_sewn`) read them.
+sleeve round a rail; the sewn lints (`aicad.processes.sewn.kernel.sewn_lints`) and the fab pack's `sewn.md` and 1:1 cut patterns
+(`aicad.processes.sewn.kernel.fab_sewn`) read them.
 
     from aicad.kits import sewn, weld
 

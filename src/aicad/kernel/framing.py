@@ -64,8 +64,8 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.kernel.nondestructive import nd_common
-from aicad import framing_rules as rules
-from aicad.framing_rules import area, clip, fits, hull, inset, row_counts  # re-exported: the patch geometry
+from aicad.processes.timber import framing_rules as rules
+from aicad.processes.timber.framing_rules import area, clip, fits, hull, inset, row_counts  # re-exported: the patch geometry
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import area as area_of, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of
 from aicad.kernel.faces import volume
@@ -484,7 +484,7 @@ def sheet_nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str) ->
     `framing-nail-through`); the row along the contact holds `nails` within the sheathing spacings
     (`board_rules.nail_row`: at most 150mm apart where the sheet's edge lands on the member, 300mm elsewhere, at
     least 0.85 x 10d, each 3d from the sheet's edges and 5d and 10d from the member's sides and ends)."""
-    from aicad.board_rules import EC5_SHEATHING, PANEL_EDGE, clip_to, nail_row
+    from aicad.processes.board.board_rules import EC5_SHEATHING, PANEL_EDGE, clip_to, nail_row
     from aicad.kits.framing import outline_of
 
     d, length = rules.nail(size)
@@ -1695,7 +1695,7 @@ def wall_sheets(node, wall) -> list:
     below it, for `racking_facts`: `(built, kind, t, size, spacing, plates)`, its nails' widest spacing along its
     edges read from each joint's row (`board_rules.nail_row`, where the kit placed both: the row's usable length over
     its nails' gaps)."""
-    from aicad.board_rules import nail_row
+    from aicad.processes.board.board_rules import nail_row
     from aicad.cards.timber import OSB, Plywood
     from aicad.kits.framing import Board, Member, contact, joints_of, outline_of
 

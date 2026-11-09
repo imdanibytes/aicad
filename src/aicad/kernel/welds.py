@@ -36,7 +36,7 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
-from aicad import tube_rules as rules
+from aicad.processes.tube import tube_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import (
     FaceKey,

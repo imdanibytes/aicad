@@ -1,11 +1,11 @@
 """The wood kit's checks (`aicad.kits.wood.checks`, `wood.movement`), measured on the placed bodies of the checking
-assembly's children, each part a board whose grain runs along its `grain` axis (else its longest; `aicad.wood_rules`).
+assembly's children, each part a board whose grain runs along its `grain` axis (else its longest; `aicad.processes.wood.wood_rules`).
 
 **A glued joint** (`run_joint`): the joint's region (its meeting's overlap or contact, in its `a`'s axes) is read
 along each of its three axes: an axis along which one part moves with the seasons (across its grain: its width's or
 its thickness's coefficient) and the other does not (along its grain, or an engineered sheet) is glued across the
 grain. The widest such extent over `CROSS_GRAIN_WIDTH` (100mm) fails: the wood splits or the glue line lets go
-(`aicad.wood_rules.CROSS_GRAIN`); the message gives how far the moving part moves over it in a year. A mortise and
+(`aicad.processes.wood.wood_rules.CROSS_GRAIN`); the message gives how far the moving part moves over it in a year. A mortise and
 tenon's rail must have its grain along the tenon (the axis its rail leaves the leg by), else it is a short-grain
 tenon and fails; a tenon shorter than 5 times its thickness passes with the warning `wood-tenon` (its length read
 from the rail as built where `wood.tenons_meet` cut its end). Its tenon, as built, is read against every other tenon
@@ -14,13 +14,13 @@ in the same leg (`WoodJoint.others`): sharing volume, or closer than `wood_rules
 
 **A glued tenon's width** (round two): a mortise and tenon also reports how far its tenon moves across its glued width
 (the widest extent of the region along which the rail moves and the leg does not) over the year, and warns
-`wood-tenon-width` over `GLUE_MOVE` (1mm, `aicad.wood_rules.GLUE_MOVEMENT`).
+`wood-tenon-width` over `GLUE_MOVE` (1mm, `aicad.processes.wood.wood_rules.GLUE_MOVEMENT`).
 
 **Movement** (`run_movement`): the board's width axis (across its grain, the wider) must lie along one of the
 assembly's axes; its thickness is moved too when it lies along another (else the message says it was not). Each part
 moves, along each assembly axis and in each season (the dampest, the driest), by a `_Line`: `off + e (x - f)` at `x`
 in its own span, `e` its strain across its grain that way (the Wood Handbook's ΔD = D·C·ΔMC,
-`aicad.wood_rules.Season.strains`), `f` its fixed line:
+`aicad.processes.wood.wood_rules.Season.strains`), `f` its fixed line:
 
 - the board: across its width about the middle of its width (or `fixed_at`'s middle); in its thickness from the face
   it rests on (a holder beyond that face meeting it: a top on its aprons), lifted or dropped with what it rests on
@@ -48,12 +48,12 @@ from dataclasses import dataclass
 from OCP.gp import gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import wood_rules as rules
+from aicad.processes.wood import wood_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.boolean import _bounds, _make_box, meeting_result
 from aicad.kernel.faces import faces_of, volume
 from aicad.kernel.nondestructive import nd_common
-from aicad.kernel.wood_lints import describe
+from aicad.processes.wood.kernel.wood_lints import describe
 
 SLICE = 25.0  # mm: the widest slice of the board moved as one across its width
 FINE = 2.0  # mm: the widest slice moved as one in the thickness and along the grain

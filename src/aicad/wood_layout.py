@@ -1,11 +1,11 @@
-"""The solid-wood cut list's layout (`aicad.kernel.fab_wood`): every wood part's rough blank laid out on the boards a
+"""The solid-wood cut list's layout (`aicad.processes.wood.kernel.fab_wood`): every wood part's rough blank laid out on the boards a
 yard sells, the fewest boards it can, per species and quarter, with a saw kerf between blanks.
 
 **Blanks.** A part glued up from `boards` boards gives one blank per board (its rough width, `board_widths` or an
 equal share, plus the width allowance, by its rough length), a part of one board one blank; each blank's grain runs
 along its length, and so along the board's: a blank is never turned.
 
-**Packing** (`lay_out`): first fit decreasing guillotine packing, `aicad.board_rules.nest`'s (the sheet goods'), with
+**Packing** (`lay_out`): first fit decreasing guillotine packing, `aicad.processes.board.board_rules.nest`'s (the sheet goods'), with
 `turns` off. Blanks go largest first; each takes the first free rectangle of the first board it fits, and the rest of
 the rectangle is split by one straight cut (a rip or a crosscut), the kerf between. A blank no open board holds opens a
 new board of the largest size sold. Boards already bought (`offcuts`: a thicker quarter's of the same species, the
@@ -22,8 +22,8 @@ each came from.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad import board_rules
-from aicad.board_rules import Piece, nest, sizes_of
+from aicad.processes.board import board_rules as board_rules
+from aicad.processes.board.board_rules import Piece, nest, sizes_of
 
 
 @dataclass(frozen=True)

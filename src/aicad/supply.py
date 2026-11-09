@@ -21,7 +21,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from aicad.cnc_rules import METALS, WOODS
+from aicad.processes.cnc.cnc_rules import METALS, WOODS
 
 OK, MARGINAL, NONE = "ok", "marginal", "none"
 PLASTICS = ("pla", "petg", "abs", "asa", "pa", "nylon", "pom", "acetal", "hdpe", "uhmw", "pc", "acrylic", "pmma")

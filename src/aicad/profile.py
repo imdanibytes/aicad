@@ -15,34 +15,34 @@ FDM printer's settings, the fit allowances and the materials.
   (`aicad.process.shop_of`); `cutter = "6mm"`, the cutter's diameter the inside-corner lint holds a corner's radius
   to (1.25 x its radius, Hubs' worked example), else unset; `tolerance = "ISO 2768-m"` (F1), the general tolerance
   the fab pack's hole tables head states, passed through as written.
-- `[cast]` (the vise example): a sand casting's design rules, each typical (`aicad.cast_rules` gives the sources):
+- `[cast]` (the vise example): a sand casting's design rules, each typical (`aicad.processes.cast.cast_rules` gives the sources):
   `min_wall = "4mm"` (grey iron 3 to 6mm), `draft = "1deg"` (the least draft a pattern draws with), `fillet = "3mm"`
   (the least inside-corner radius, aicad's choice), `allowance = "3mm"` (the machining stock on a machined face, 2 to
   4mm), `shrinkage = 0.01` (the pattern maker's contraction allowance, a fraction from 0 to 0.05: the fab pack's
   pattern STEP is the casting scaled up by it) and `pull_direction = [0, 0, 1]`, the direction the pattern is drawn
   from the mould, in each part's own axes (a part's class `pull_direction` overrides it, as `print_direction` does
   for FDM).
-- `[mould]` (the tire example): a moulded elastomer's rules, each typical (`aicad.mould_rules` gives the sources):
+- `[mould]` (the tire example): a moulded elastomer's rules, each typical (`aicad.processes.mould.mould_rules` gives the sources):
   `min_wall = "1mm"`, `draft = "0.5deg"` (the least draft a rubber part strips with), `fillet = "0.5mm"` (the least
   inside-corner radius), `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
-  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`), `shrinkage =
+  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.processes.mould.mould`), `shrinkage =
   0.025` (the mould's contraction allowance, a fraction from 0 to 0.05: liquid silicone's 2.5%; ABS's is about 0.005:
   the fab pack's mould pieces are cut round the part scaled up by it), `sink = 0.6` (a rib or boss wall thicker than
   this times the wall it stands on sinks the face opposite: `mould-sink`) and `shutoff = "3deg"` (the draft of a
   stepped parting surface's risers, the shut-offs, in the fab pack's mould pieces).
-- `[sheet]` (the PC case): sheet metal, cut flat and bent on a press brake (`aicad.sheet_rules` gives the sources):
+- `[sheet]` (the PC case): sheet metal, cut flat and bent on a press brake (`aicad.processes.sheet.sheet_rules` gives the sources):
   `radius = "1mm"`, a `Flange`'s inside bend radius when it gives none (else the sheet's thickness), read while a
   part records; `k_factor = 0.33`, the neutral layer's place as a share of the thickness (0.2 to 0.5; else DIN
   6935's figure from each bend's radius over its thickness); `sheet_size = ["1250mm", "2500mm"]`, the stock sheet
   the flat patterns are nested on; `brake_length = "1250mm"`, the longest bend the press brake makes.
-- `[cut]` (profile cutting from plate; `aicad.cut_rules` gives the sources): `method = "laser"` ("waterjet" or
+- `[cut]` (profile cutting from plate; `aicad.processes.cut.cut_rules` gives the sources): `method = "laser"` ("waterjet" or
   "plasma"), what the cut lints read the least hole and the thickest plate for; `kerf = "0.2mm"` (else the method's
   typical), which `cut.md` names (the shop offsets its path by half of it) and no hole may be narrower than;
   `thickest = { steel = "12mm" }`, the thickest plate the shop cuts, by material name or family (steel, stainless,
   aluminium, brass), over the method's typical.
 - `[sewn]` (sewn textile, `aicad.kits.sewn`): `roll_width = "1524mm"` (60in, typical), the width of the fabric
   roll the panels are cut from: `sewn-width` warns of a panel wider, and `sewn.md` buys the length of roll each takes.
-- `[wood]` (the table): solid wood's seasonal movement (`aicad.wood_rules` gives the sources): `rh = ["30%",
+- `[wood]` (the table): solid wood's seasonal movement (`aicad.processes.wood.wood_rules` gives the sources): `rh = ["30%",
   "65%"]`, the indoor relative humidity's range over the year (a heated home's dry winter to a humid summer,
   typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
   furniture stock): a board shrinks from `made` to the driest season's equilibrium moisture content and swells to
@@ -173,7 +173,7 @@ class Profile:
     # F1: `[cnc] tolerance`, the general tolerance the fab pack's hole tables state, passed through as written
     cnc_tolerance: str = "ISO 2768-m"
     # `[cast]`: the casting lints' minimum wall, least draft, least inside-corner radius, the machining stock on a
-    # machined face and the pull direction (`aicad.cast_rules`)
+    # machined face and the pull direction (`aicad.processes.cast.cast_rules`)
     cast_min_wall: Quantity = 4 * mm
     cast_draft: Quantity = 1 * deg
     cast_fillet: Quantity = 3 * mm
@@ -181,7 +181,7 @@ class Profile:
     cast_shrinkage: float = 0.01
     cast_pull: tuple = (0, 0, 1)
     # `[mould]`: the moulding lints' least wall, least draft, least inside-corner radius and a two-plate mould's pull
-    # direction (`aicad.mould_rules`)
+    # direction (`aicad.processes.mould.mould_rules`)
     mould_min_wall: Quantity = 1 * mm
     mould_draft: Quantity = 0.5 * deg
     mould_fillet: Quantity = 0.5 * mm
@@ -190,23 +190,23 @@ class Profile:
     mould_sink: float = 0.6
     mould_shutoff: Quantity = 3 * deg
     # `[sheet]` (the PC case): a Flange's default inside radius (None: the sheet's thickness), the K-factor (None: DIN
-    # 6935's, by each bend's r/t), the stock sheet and the press brake's longest bend (`aicad.sheet_rules`)
+    # 6935's, by each bend's r/t), the stock sheet and the press brake's longest bend (`aicad.processes.sheet.sheet_rules`)
     sheet_radius: Quantity | None = None
     sheet_k_factor: float | None = None
     sheet_size: tuple = (1250 * mm, 2500 * mm)
     sheet_brake: Quantity = 1250 * mm
     # `[cut]` (profile cutting): the method ("laser", "waterjet", "plasma"), its kerf (None: the method's typical) and
-    # the thickest plate the shop cuts, `(name, Quantity)` pairs by material or family (`aicad.cut_rules`)
+    # the thickest plate the shop cuts, `(name, Quantity)` pairs by material or family (`aicad.processes.cut.cut_rules`)
     cut_method: str = "laser"
     cut_kerf: Quantity | None = None
     cut_thickest: tuple = ()
-    # round two (spec 2026-10-28): the press brake's punches (`aicad.sheet_rules.PUNCHES`), its force, and the gap
+    # round two (spec 2026-10-28): the press brake's punches (`aicad.processes.sheet.sheet_rules.PUNCHES`), its force, and the gap
     # nested parts keep apart and from the sheet's edge
     sheet_tooling: tuple = ("straight", "gooseneck")
     sheet_brake_force: Quantity = 400 * kN
     sheet_nest_gap: Quantity = 5 * mm
     # `[wood]` (the table): the indoor humidity's seasonal range (%), the temperature (°C) and the moisture content the
-    # wood is worked at (%) (`aicad.wood_rules`)
+    # wood is worked at (%) (`aicad.processes.wood.wood_rules`)
     wood_rh: tuple = (30.0, 65.0)
     wood_temperature: float = 21.0
     wood_made: float = 8.0
@@ -216,7 +216,7 @@ class Profile:
     # `[timber]` (the shed): the longest length the cut list buys (None: any length sold)
     timber_longest: Quantity | None = None
     # `[board]` (sheet goods): the sheet sizes sold, `(length, width)` pairs (None: each product's own, else
-    # `board_rules.SHEETS`), and the saw's kerf (`aicad.board_rules`)
+    # `board_rules.SHEETS`), and the saw's kerf (`aicad.processes.board.board_rules`)
     board_sheets: tuple | None = None
     board_kerf: Quantity = 3 * mm
     # `[sewn]` (sewn textile): the fabric roll's width (`aicad.kits.sewn.ROLL_WIDTH`, 60in, typical)
@@ -349,7 +349,7 @@ DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS 
 _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length", "tooling", "brake_force", "nest_gap")
-SHEET_PUNCHES = ("straight", "gooseneck")  # aicad.sheet_rules.PUNCH_NAMES (a test keeps them one)
+SHEET_PUNCHES = ("straight", "gooseneck")  # aicad.processes.sheet.sheet_rules.PUNCH_NAMES (a test keeps them one)
 _CUT_KEYS = ("method", "kerf", "thickest")
 _WOOD_KEYS = ("rh", "temperature", "made", "stock")
 _TIMBER_KEYS = ("longest",)
@@ -455,7 +455,7 @@ def _bad_safety(safety: object) -> str | None:
 
 
 def _bad_shop(shop: object) -> str | None:
-    from aicad.cnc_rules import shop_problem
+    from aicad.processes.cnc.cnc_rules import shop_problem
 
     return shop_problem(shop)
 
@@ -1002,7 +1002,7 @@ _STOCK_TEXT = ("expected the boards sold, each a table of quarter (4/4 to 16/4),
 
 def _bad_wood_stock(value) -> str | None:
     """Why a `[wood] stock` is not one: None, or one or more `(quarter, width, length, species or None)`."""
-    from aicad.wood_rules import QUARTERS
+    from aicad.processes.wood.wood_rules import QUARTERS
 
     if value is None:
         return None
@@ -1098,7 +1098,7 @@ def _bad_board_sheets(value) -> str | None:
 
 
 def _bad_cut_method(value) -> str | None:
-    from aicad.cut_rules import METHODS
+    from aicad.processes.cut.cut_rules import METHODS
 
     if not isinstance(value, str) or value not in METHODS:
         return f"expected one of {', '.join(METHODS)}, got {value!r}" if isinstance(value, str) else \

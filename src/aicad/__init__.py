@@ -37,7 +37,7 @@ _LAZY = {
     **dict.fromkeys(("xyz",), "aicad.core.xyz"),
     **dict.fromkeys(("Pose", "grid", "pitched", "polar"), "aicad.core.pattern"),
     **dict.fromkeys(("Layup",), "aicad.core.layup"),  # the tire example: layered sections
-    **dict.fromkeys(("Mould", "Parting"), "aicad.mould"),  # the tire example: a moulded part's mould; its parting surface
+    **dict.fromkeys(("Mould", "Parting"), "aicad.processes.mould.mould"),  # the tire example: a moulded part's mould; its parting surface
     **dict.fromkeys(("Flange", "Louvres", "Corner", "Hem", "Jog", "Embosses", "ExtrudedHoles", "Perforation"),
                    "aicad.core.sheet"),  # the PC case: sheet metal; round two
     **dict.fromkeys(("WrenchFlats", "spanner", "spanner_fits"), "aicad.core.flats"),  # wrench flats (hardware §4)

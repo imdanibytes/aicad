@@ -135,7 +135,7 @@ def test_the_page_says_each_reason_a_proposal_gives_none_and_a_stand_off_recipe_
     face under the span there is no offer; with a block placed under it (top face a clip's axis height below the cable's
     axis) the span offers an HT_MB4A on the block's +z face."""
     page = _flat(clips_text())
-    code = " ".join((REPO / "src" / "aicad" / "kernel" / "span_checks.py").read_text(encoding="utf-8").split())
+    code = " ".join((REPO / "src" / "aicad" / "cables" / "kernel" / "span_measured.py").read_text(encoding="utf-8").split())
     for fragment in ("no straight near", "no face under it within its clip's axis height and",
                      "is an edge (a slot's lip, or a corner)", "whose clip", "via can't name",
                      "under it as a Clip line puts it", "no row mounts on", "no row's axis reaches the cable on",

@@ -52,7 +52,7 @@ from aicad.electrics.electrics_ok import ElectricsRule, electrics_ok, estop_ok
 from aicad.electrics.wiring_ok import WiringRule, wiring_ok
 from aicad.electrics.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                                MainsButton, Splice)
-from aicad.electrics.controller_ok import ControllerOk, controller_ok
+from aicad.parts.controller import ControllerOk, controller_ok  # the old path: keeps `aicad.parts.controller` the module, not elec_data.controller
 from aicad.parts.pins import DowelPin
 from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
                                    SolidRivet, Washer, grip, grips)

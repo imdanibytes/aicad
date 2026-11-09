@@ -50,6 +50,7 @@ from aicad.kernel.faces import FaceKey, edges_of, extent_along, faces_of, is_pla
 from aicad.kernel.history import shapes_of
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
+from aicad.kernel.common import xyz_array as _v
 
 FLAT = 1e-6  # mm: a rim lies at one height when its extent along n is within this
 ALONG = 1e-6  # the sine of the angle by which a face's normal may lean off square to n and still be ruled along it
@@ -57,10 +58,6 @@ TANGENT = 1e-5  # rad: two drafted faces meet tangent along a ruling within this
 SEW = 1e-6  # mm
 FIT = 1e-7  # mm: how far an offset rim fitted as a B-spline may stray from the true offset
 ANGLE_TOL = 0.01  # deg: each drafted face's normal reads `angle` off square to n within this
-
-
-def _v(p) -> np.ndarray:
-    return np.array((p.X(), p.Y(), p.Z()), float)
 
 
 def ruled_along(face, n) -> bool:

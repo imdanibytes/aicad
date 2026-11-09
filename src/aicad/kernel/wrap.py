@@ -49,6 +49,7 @@ from OCP.BRepClass import BRepClass_FaceClassifier
 from aicad.kernel.faces import FaceKey, faces_of, is_valid, volume, volume_props
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
+from aicad.kernel.common import xyz_array as _v
 
 TABLE = 400  # points along each of the anchor's u and v lines, for the arc-length maps
 SAMPLES = 16  # points along a sketch edge (a line: 8)
@@ -57,10 +58,6 @@ ON_FACE = 1e-7  # the face classifier's tolerance, in the face's parameters
 MARGIN = 0.05  # the fitted offset patches reach this fraction of the pattern's (u, v) size past it each way
 FIT = 1e-5  # mm: how far a fitted offset patch may stray from the true offset
 VOLUME_TOL = 1e-3  # of the pattern's volume: how far the body's change may be from the material (`joined`)
-
-
-def _v(p) -> np.ndarray:
-    return np.array((p.X(), p.Y(), p.Z()), float)
 
 
 class _ArcMap:

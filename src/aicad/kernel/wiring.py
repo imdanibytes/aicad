@@ -3,12 +3,7 @@
 root (`kernel.measure.landings_for`, `nets_for`). A failure carries no code but a landing's refusal (`bad-wiring`); a
 passing `polarity` with a reversed winding warns `winding-reversed`."""
 from aicad.checks import FAIL
-
-
-def _root(part):
-    while part.owner is not None:
-        part = part.owner
-    return part
+from aicad.core.graph import root_of as _root
 
 
 def measure_wiring(node, decl):

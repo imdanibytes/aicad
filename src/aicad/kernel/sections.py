@@ -38,8 +38,8 @@ from OCP.GC import GC_MakeArcOfCircle
 from OCP.collections import List_TopoDS_Shape
 from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Circle, GeomAbs_Intersection, GeomAbs_Line, GeomAbs_Plane
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED, TopAbs_WIRE
-from OCP.TopExp import TopExp, TopExp_Explorer
+from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
+from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
@@ -48,6 +48,7 @@ from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
 from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull, hull_area, make, principal,
                                      torsion, wall_circuit, walls)
+from aicad.kernel.common import wires as _wires
 
 # numeric tolerances (design choice: sampling and geometry tolerances, not sourced engineering data)
 MERGE = 0.05  # mm: breakpoints closer than this are one
@@ -77,15 +78,6 @@ def _length(shape) -> float:
     p = GProp_GProps()
     BRepGProp.LinearProperties_s(shape, p)
     return p.Mass()
-
-
-def _wires(shape) -> list:
-    out = []
-    explorer = TopExp_Explorer(shape, TopAbs_WIRE)
-    while explorer.More():
-        out.append(TopoDS.Wire(explorer.Current()))
-        explorer.Next()
-    return out
 
 
 def breakpoints(shape, axis) -> list[float]:

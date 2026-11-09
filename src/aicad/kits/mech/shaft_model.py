@@ -27,17 +27,11 @@ from aicad.core.part import Assembly, Part, Port
 from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.kits import _frame_of, frame_in
 from aicad.kits.mech.spec import GearError
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import sub as _sub
 
 AXIS_TOL = 0.01  # mm: how far off the shaft's axis a gear's or a bearing's axis may sit
 PARALLEL_TOL = 1e-6  # 1 - cos of the angle between two axes taken as parallel
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _sub(a, b) -> tuple:
-    return tuple(x - y for x, y in zip(a, b))
 
 
 def world_frame(assembly, part: Part, call: str, source) -> tuple:

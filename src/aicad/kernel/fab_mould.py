@@ -49,6 +49,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from aicad.fab.gaps import Gap
 from aicad.kernel.faces import FaceKey, faces_of, solids_of
 from aicad.kernel.nondestructive import non_destructive
+from aicad.core.graph import walk as _nodes
 
 DIR = "mould"
 INDEX = "mould.md"
@@ -669,8 +670,3 @@ def pack(root, bom, out: Path, profile) -> tuple:
     files, text, gaps = write_moulds(root, made, bom.members, out, profile)
     return (text if files else None), bool(files), gaps
 
-
-def _nodes(node):
-    yield node
-    for child in node.children.values():
-        yield from _nodes(child)

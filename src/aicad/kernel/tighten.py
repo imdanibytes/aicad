@@ -43,6 +43,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge, TopoDS_Vertex
 
 from aicad.kernel.history import shapes_of
+from aicad.kernel.common import edge_faces as faces_of_edges
 
 # A vertex this far off the edge's curve (mm) is not "on its line": the
 # edge is not merely mis-ranged, and is left loose. The vertices found lie
@@ -64,12 +65,6 @@ def loose_edges(shape, limit: float) -> list[TopoDS_Edge]:
         if BRep_Tool.Tolerance_s(edge) > limit:
             out.append(edge)
     return sorted(out, key=lambda e: -BRep_Tool.Tolerance_s(e))
-
-
-def faces_of_edges(shape) -> AncestorMap:
-    ancestors = AncestorMap()
-    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    return ancestors
 
 
 def _vertices(edge):

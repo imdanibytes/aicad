@@ -34,17 +34,10 @@ from aicad.core.directions import direction, direction_name
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import unit as _unit
 
 Vec = tuple[float, float, float]
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _unit(v) -> Vec:
-    n = math.sqrt(_dot(v, v))
-    return tuple(c / n for c in v)
 
 
 @dataclass(frozen=True)

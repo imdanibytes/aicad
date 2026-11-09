@@ -9,6 +9,8 @@
   hems (each end's sleeve or hem, the sides' hems) and how each is sewn; and the fabric to buy, by material and roll
   width (the pieces' lengths of roll, laid end to end: no nesting)."""
 from pathlib import Path
+from aicad.core.wording import xml_escape as _esc
+from aicad.core.graph import walk as _nodes
 
 DIR = "sewn"
 INDEX = "sewn.md"
@@ -19,16 +21,6 @@ README = (("sewn/", "each sewn panel's cut pattern at 1:1 in mm (SVG: the cut li
 STYLE = {"cut": 'stroke="#000" stroke-width="0.5"', "fold": 'stroke="#1f5fbf" stroke-width="0.35" '
                                                              'stroke-dasharray="6 2 1 2"',
          "sew": 'stroke="#c0392b" stroke-width="0.35" stroke-dasharray="3 2"'}
-
-
-def _nodes(node):
-    yield node
-    for child in node.children.values():
-        yield from _nodes(child)
-
-
-def _esc(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def pattern_svg(part, d: dict, label: str) -> str:

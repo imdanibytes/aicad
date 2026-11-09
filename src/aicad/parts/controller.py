@@ -16,10 +16,10 @@ from dataclasses import dataclass
 
 from aicad.cards._core import Source
 from aicad.checks import Declaration, Measured, declares, short_name
-from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
 from aicad.core.units import value_text
 from aicad.errors import caller_source
+from aicad.core.graph import bad_check_args as _bad
 
 GRBL_README = Source("gnea/grbl README", "'It is able to maintain up to 30kHz of stable, jitter free control pulses'",
                      "maker", url="https://github.com/gnea/grbl/blob/master/README.md", note="retrieved 2026-10-26")
@@ -102,10 +102,6 @@ class ControllerOk(Declaration):
         from aicad.kits.mech.trips import Trips
 
         return [d for d in declared if isinstance(d, (Drives, Trips))]
-
-
-def _bad(message: str, source) -> ModelError:
-    return ModelError(message, code="bad-check-args", source=source)
 
 
 def step_ports(board) -> list:

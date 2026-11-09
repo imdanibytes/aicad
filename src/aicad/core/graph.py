@@ -463,3 +463,39 @@ class FeatureInstance:
             f"{self.path} has no face '{name}' (faces: {role_listing(self.feature)})", path=self.path,
             source=caller_source(),
         )
+
+
+# --- shared helpers over the node tree and its errors ---------------------------------------------------------------
+
+
+def walk(node):
+    """`node` and every node below it (`.children`, a dict), depth first: a part tree or a built tree."""
+    yield node
+    for child in node.children.values():
+        yield from walk(child)
+
+
+def root_of(node):
+    """The top of `node`'s owner chain."""
+    while node.owner is not None:
+        node = node.owner
+    return node
+
+
+def is_below(node, top) -> bool:
+    """Whether `top` is `node` or one of its owners."""
+    while node is not None:
+        if node is top:
+            return True
+        node = node.owner
+    return False
+
+
+def bad_check_args(message: str, source: str | None) -> ModelError:
+    """A check's arguments are wrong (`bad-check-args`), at `source`."""
+    return ModelError(message, code="bad-check-args", source=source)
+
+
+def bad_feature_args(message: str, source: str | None) -> ModelError:
+    """A feature's arguments are wrong (`bad-feature-args`), at `source`."""
+    return ModelError(message, code="bad-feature-args", source=source)

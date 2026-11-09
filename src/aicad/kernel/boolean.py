@@ -22,13 +22,11 @@ within the target, and leave no material inside the tools."""
 import math
 from dataclasses import dataclass, field
 
-from OCP.BRep import BRep_Builder
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.Bnd import Bnd_Box
-from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
@@ -44,6 +42,7 @@ from aicad.kernel.serialize import prune_frames, share_local, shared_local
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.refs.tags import Tag
+from aicad.kernel.common import compound as _compound
 
 __all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "made_frame", "meeting_records",
            "meeting_region", "removed_region", "removed_volume", "removed_volumes"]
@@ -346,14 +345,6 @@ def _bounds(shape) -> tuple[list[float], list[float]]:
 
 def _make_box(lo, hi):
     return BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
-
-
-def _compound(shapes) -> TopoDS_Compound:
-    builder, out = BRep_Builder(), TopoDS_Compound()
-    builder.MakeCompound(out)
-    for shape in shapes:
-        builder.Add(out, shape)
-    return out
 
 
 def _mm(value: float) -> str:

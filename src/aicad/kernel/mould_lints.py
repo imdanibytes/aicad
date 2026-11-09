@@ -60,6 +60,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kernel.cast_lints import _corners, _walls, cored_test, machined_test
 from aicad.kernel.faces import FaceKey
 from aicad.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
+from aicad.kernel.common import findings_lint
 
 CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin", "mould-sink",
          "mould-rib", "mould-boss-sink")
@@ -792,10 +793,4 @@ def _point(brep, f):
 
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
-    def run(shape, part, names, sources, profile):
-        node = getattr(sources, "node", None)
-        if node is None:
-            return []
-        return [d for d in findings(node, profile) if d.code == code]
-
-    return run
+    return findings_lint(findings, code)

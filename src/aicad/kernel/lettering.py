@@ -36,7 +36,7 @@ from OCP.Geom import Geom_TrimmedCurve
 from OCP.GeomConvert import GeomConvert
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeFix import ShapeFix_Solid
-from OCP.TopAbs import TopAbs_REVERSED, TopAbs_SHELL, TopAbs_WIRE
+from OCP.TopAbs import TopAbs_REVERSED, TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
@@ -44,6 +44,7 @@ from aicad.kernel.faces import FaceKey, area, edges_of, faces_of, is_valid, plan
 from aicad.kernel.frames import Frame
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
+from aicad.kernel.common import wires as _wires
 
 FONT_FILES = {"sans-bold": "DejaVuSans-Bold.ttf", "sans": "DejaVuSans.ttf", "serif": "DejaVuSerif.ttf",
               "mono": "DejaVuSansMono.ttf"}
@@ -244,11 +245,3 @@ def _drafted_glyph(feature: Hashable, face, frame: Frame, length: float, d: floa
              for f in faces_of(solid)}
     return TaggedShape(solid, TagTable(table))
 
-
-def _wires(face) -> list:
-    out = []
-    explorer = TopExp_Explorer(face, TopAbs_WIRE)
-    while explorer.More():
-        out.append(TopoDS.Wire(explorer.Current()))
-        explorer.Next()
-    return out

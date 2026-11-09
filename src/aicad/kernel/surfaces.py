@@ -28,14 +28,11 @@ from OCP.TopoDS import TopoDS
 
 from aicad.kernel.faces import edges_of
 from aicad.kernel.history import shapes_of
+from aicad.kernel.common import xyz_array as _v
 
 GRID = 9  # samples a side over a face's parameters (`curvature`)
 EDGE_SAMPLES = 21  # samples along an edge (`continuity`), its ends included
 FLAT = 1e-9  # 1/mm: a curvature this small is none (a radius past 1000km)
-
-
-def _v(p) -> np.ndarray:
-    return np.array((p.X(), p.Y(), p.Z()), float)
 
 
 def normal(face, u: float, v: float) -> tuple[np.ndarray, np.ndarray | None]:

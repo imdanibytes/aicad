@@ -16,7 +16,6 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
 SUBPACKAGES = ("core", "catalog", "cards", "refs", "thread", "hole", "parts", "kits", "structure", "fab", "drawing",
                "sim", "kernel", "skills", "guides")
 
-VECTOR_HELPERS = frozenset({"_dot", "_cross", "_unit", "_norm", "_normalise", "_normalize", "_sub", "_add"})
 MILESTONE_TAG = re.compile(r"\b(R[1-3] (?:fix|batch)|batch \d+|probe [a-z]\b|fix batch|review:)")
 
 
@@ -157,6 +156,25 @@ def reused_basenames() -> dict[str, list[str]]:
     return {k: v for k, v in sorted(seen.items()) if len(v) > 1}
 
 
+def copied_functions() -> list[list[tuple[str, str]]]:
+    """Module-level functions whose bodies are the same in more than one module (docstrings left out, parameters and
+    the function's own name renamed, bodies under 40 characters ignored): each group as `[(module, name), ...]`."""
+    found: dict[tuple[str, str], list] = {}
+    for m in modules().values():
+        for d in defs(m, ast.FunctionDef):
+            body = [b for b in d.body if not (isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant))]
+            if not body or d.decorator_list:
+                continue
+            text, sig = ast.unparse(ast.Module(body=body, type_ignores=[])), ast.unparse(d.args)
+            names = [a.arg for a in d.args.posonlyargs + d.args.args + d.args.kwonlyargs]
+            for i, a in enumerate(names):
+                text, sig = re.sub(rf"\b{a}\b", f"_a{i}", text), re.sub(rf"\b{a}\b", f"_a{i}", sig)
+            text = re.sub(rf"\b{d.name}\b", "_self", text)
+            if len(text) >= 40:
+                found.setdefault((sig, text), []).append((m.name, d.name))
+    return [v for v in found.values() if len({mod for mod, _ in v}) > 1]
+
+
 def context_var_modules() -> dict[str, int]:
     out = {}
     for m in modules().values():
@@ -188,9 +206,7 @@ def measures() -> dict[str, int]:
         "getattr_default_calls": len(gets),
         "getattr_default_names": len({g[2] for g in gets}),
         "modules_over_1500_lines": sum(1 for m in mods if m.lines > 1500),
-        "vector_helper_defs": sum(1 for m in mods for d in defs(m) if d.name in VECTOR_HELPERS),
-        "mm_formatter_defs": sum(1 for m in mods for d in defs(m) if d.name == "_mm"),
-        "bnd_box_modules": sum(1 for m in mods if "BRepBndLib.Add_s" in m.text),
+        "copied_functions": sum(len(g) for g in copied_functions()),
         "context_var_modules": len(context_var_modules()),
         "milestone_tags": sum(milestone_tags().values()),
         "kernel_line_share_pct": round(100 * sum(m.lines for m in mods if m.name.startswith("aicad.kernel"))

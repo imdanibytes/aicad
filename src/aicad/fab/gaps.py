@@ -3,6 +3,7 @@ it is, what is missing and what would fill it."""
 from dataclasses import dataclass
 
 from aicad.errors import AicadError
+from aicad.core.wording import md_cell as _cell
 
 
 class GapNoFill(AicadError, ValueError):
@@ -19,10 +20,6 @@ class Gap:
     where: str
     what: str
     fill: str
-
-
-def _cell(text) -> str:
-    return " ".join(str(text).replace("|", "\\|").split()) or " "
 
 
 def _from_root(where: str, root: str | None) -> str:

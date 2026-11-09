@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES
+from aicad.core.wording import count_text as _count
 
 # The version of the structured output (`BuildResult.to_dict()` and every
 # worker message carry it as `"schema"`); spec §4.3, §5.6.
@@ -447,10 +448,6 @@ def display_source(source: str | None, root: str | os.PathLike | None = None) ->
 
 def _one_line(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", " ⏎ ")
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 def _error_count(codes: list[str]) -> str | None:

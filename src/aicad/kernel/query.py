@@ -64,6 +64,7 @@ from aicad.kernel.frames import face_frame
 from aicad.paths import _derived_roles, resolve_from_root
 from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
 from aicad.refs.tags import Tag, most_specific
+from aicad.kernel.common import find_node
 
 BAD_QUERY_CODE = "bad-query"
 TOL = 1e-6  # unit-normal components, mm and mm2: closer than this agree
@@ -97,17 +98,6 @@ def resolve_path(built: Built, text: str) -> tuple[str, object]:
     """`(full path, the part, feature, ref or port)` of `text`: a full path
     under the build's root, else one relative to the root."""
     return resolve_from_root(built.part, text)
-
-
-def find_node(built: Built, part: Part) -> Built | None:
-    """The evaluated node of `part` in `built`'s tree, or None."""
-    if built.part is part:
-        return built
-    for child in built.children.values():
-        found = find_node(child, part)
-        if found is not None:
-            return found
-    return None
 
 
 def part_node(built: Built, part, code: str = "bad-export-args") -> Built:

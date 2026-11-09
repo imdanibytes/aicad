@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from aicad.core.units import Quantity
+from aicad.core.vec import add, cross, dot, norm, scale, sub  # noqa: F401  (re-exported for the card rules)
 
 Vec = tuple[float, float, float]
 _EPS = 1e-9  # mm: below this a length is nothing (coincident points, collinear corners)
@@ -30,31 +31,6 @@ def xyz(point) -> Vec:
 def as_point(v: Vec) -> tuple[Quantity, Quantity, Quantity]:
     """A plain vector (mm) as a `Measure` point, three lengths: for `Measure.inside` and `Measure.in_body`."""
     return tuple(Quantity(c, "length") for c in v)
-
-
-def add(a: Vec, b: Vec) -> Vec:
-    return tuple(x + y for x, y in zip(a, b))
-
-
-def sub(a: Vec, b: Vec) -> Vec:
-    return tuple(x - y for x, y in zip(a, b))
-
-
-def scale(a: Vec, k: float) -> Vec:
-    return tuple(x * k for x in a)
-
-
-def dot(a: Vec, b: Vec) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def cross(a: Vec, b: Vec) -> Vec:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def norm(a: Vec) -> float:
-    """The vector's length."""
-    return math.sqrt(dot(a, a))
 
 
 def unit_vector(a: Vec) -> Vec:

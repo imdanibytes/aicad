@@ -83,6 +83,7 @@ from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
+from aicad.core.vec import cross as _cross
 
 __all__ = ["Button", "ButtHinge", "Movement", "Peg", "Wedge", "butt", "butt_hinge", "checks", "dado", "dado_depth",
            "dovetail", "finger_joint", "groove", "groove_depth", "mitre", "mortise_tenon", "movement", "rebate",
@@ -639,10 +640,6 @@ def _p(values: dict) -> tuple:
 def _u(axis: int, sign: float = 1.0) -> tuple:
     """The unit vector along `axis`, signed."""
     return tuple(float(sign) if i == axis else 0.0 for i in range(3))
-
-
-def _cross(a, b) -> tuple:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _sign(face: str) -> float:

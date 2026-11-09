@@ -30,7 +30,7 @@ from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_WIRE
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
@@ -39,6 +39,9 @@ from aicad import sheet_rules as rules
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, plane_normal
 from aicad.kernel.frames import face_frame
+from aicad.kernel.common import np_unit as _unit
+from aicad.kernel.common import xyz_array as _v
+from aicad.kernel.common import wires as _wires
 
 SMOOTH = 1e-5  # rad: two faces whose normals along their edge agree this closely meet smoothly
 TOL = 1e-4  # mm
@@ -157,15 +160,6 @@ def formless(node):
 
 
 # --- geometry helpers -------------------------------------------------------------------------------------------
-
-
-def _v(p) -> np.ndarray:
-    return np.array([p.X(), p.Y(), p.Z()], float)
-
-
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, float)
-    return v / float(np.linalg.norm(v))
 
 
 def _apply(trsf: gp_Trsf, p) -> np.ndarray:
@@ -475,15 +469,6 @@ def _end_bend(bend: _Bend, plane) -> gp_Trsf:
     slide = gp_Trsf()
     slide.SetTranslation(gp_Vec(*map(float, angle * (bend.ri + bend.k * bend.t) * bend.t0)))
     return bend.trsf.Multiplied(slide).Multiplied(turn)  # turned, then slid, then as the parent
-
-
-def _wires(face) -> list:
-    out = []
-    explorer = TopExp_Explorer(face, TopAbs_WIRE)
-    while explorer.More():
-        out.append(TopoDS.Wire(explorer.Current()))
-        explorer.Next()
-    return out
 
 
 def _ordered(wire, face) -> list:

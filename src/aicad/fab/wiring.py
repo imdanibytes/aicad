@@ -31,6 +31,7 @@ from aicad.parts.landing import (  # noqa: F401 (re-exported)
     sheet_words,
 )
 from aicad.parts.nets import port_label
+from aicad.core.wording import md_cell as _cell
 
 FILE = "wiring.md"
 NO_TERMINALS = "not read: no cables_ok (its records name each end's terminal)"
@@ -55,10 +56,6 @@ def cable_label(cable) -> str:
 
 def term_text(t) -> str:
     return f"{port_label(t.port)} {t.pin.name}"
-
-
-def _cell(text) -> str:
-    return " ".join(str(text).replace("|", "\\|").split()) or " "
 
 
 def _core_name(ld, c) -> str:

@@ -16,6 +16,8 @@ from pathlib import Path
 
 from aicad.drawing.model import Arc, Poly, Seg, Text, View2D
 from aicad.errors import AicadError
+from aicad.core.graph import walk as _nodes
+from aicad.core.wording import xml_escape as _xml
 
 DIR = "sheet"
 # the pack's README rows for what `pack` writes
@@ -90,10 +92,6 @@ def flat_svg(flat, title: str) -> str:
             out.append(_path(Seg(*form.lance), pt, 'stroke="#404040" stroke-width="0.3"'))
     out.append("</svg>")
     return "\n".join(out) + "\n"
-
-
-def _xml(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _path(p, pt, style: str) -> str:
@@ -331,8 +329,3 @@ def _find(node, path: str):
             return n
     raise AicadError(f"no part {path} under {root}", code="bad-export-args")
 
-
-def _nodes(node):
-    yield node
-    for child in node.children.values():
-        yield from _nodes(child)

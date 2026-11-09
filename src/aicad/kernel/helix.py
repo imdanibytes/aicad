@@ -28,10 +28,7 @@ from aicad.kernel.frames import Frame
 from aicad.kernel.sketch import SketchFace
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
-
-
-def _cross(a, b) -> tuple:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+from aicad.core.vec import cross as _cross
 
 
 def helix_wire(origin, axis, x_dir, radius: float, pitch: float, s0: float, s1: float, *, right: bool = True):

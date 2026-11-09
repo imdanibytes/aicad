@@ -20,19 +20,13 @@ from aicad.kernel.faces import is_planar, plane_normal
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import LocalBody, TaggedShape
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import sub as _sub
 
 SQUARE = 1e-6  # a face is square to a hole axis when 1 - |cos| of their angle is within this (spec §2)
 LEVEL = 1e-6  # mm: the faces one drill's holes start on share one plane within this
 HIT = 1e-7  # mm: crossings of an axis this close along it are one crossing
 FORMAT = 1  # the drill cache entry's layout: bump on a change to what it holds
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _sub(a, b) -> tuple:
-    return tuple(x - y for x, y in zip(a, b))
 
 
 def _shown(p) -> str:

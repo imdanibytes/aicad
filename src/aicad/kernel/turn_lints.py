@@ -27,6 +27,7 @@ from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
 from aicad import turn_rules as rules
 from aicad.diagnostics import INFO, Diagnostic
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
+from aicad.kernel.common import findings_lint
 
 CODES = ("turn-stock", "turn-off-axis")
 PARALLEL = 1 - 1e-6  # |cos| of two directions this close: the same line's
@@ -45,13 +46,7 @@ def findings(node, profile) -> list[Diagnostic]:
 
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
-    def run(shape, part, names, sources, profile):
-        node = getattr(sources, "node", None)
-        if node is None:
-            return []
-        return [d for d in findings(node, profile) if d.code == code]
-
-    return run
+    return findings_lint(findings, code)
 
 
 def _made(node, profile) -> list[Diagnostic]:

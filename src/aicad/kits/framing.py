@@ -138,6 +138,8 @@ from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, v
 from aicad.errors import caller_source
 from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import unit as _unit
 
 __all__ = ["Anchor", "AnchorLeg", "Board", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint",
            "TrimTool", "Uplift", "checks", "end_cut", "member", "nail", "notch", "sheet", "span", "tie", "trim", "under",
@@ -264,15 +266,6 @@ class Anchor(AnchorLeg):
 
 
 # --- placing a member ---------------------------------------------------------------------------------------------
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _unit(v) -> tuple:
-    n = math.sqrt(_dot(v, v))
-    return tuple(c / n for c in v)
-
 
 def _point(p, what: str, source, call: str = "member") -> tuple:
     if not (isinstance(p, (tuple, list)) and len(p) == 3):

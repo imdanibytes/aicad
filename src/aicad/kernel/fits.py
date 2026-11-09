@@ -28,6 +28,7 @@ from aicad.checks import FAIL, PASS
 from aicad.drawing.tolerance import ToleranceError, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
+from aicad.kernel.common import xyz_array as _vec
 
 
 @dataclass
@@ -54,10 +55,6 @@ class _Round:
     target: object
     declared: bool = False
     machined: bool = False  # its part is cut on a machine (`process.machined`): a bore there takes a class
-
-
-def _vec(v) -> np.ndarray:
-    return np.array([v.X(), v.Y(), v.Z()], float)
 
 
 def _bearing_spec(part):

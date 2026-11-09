@@ -32,6 +32,7 @@ from pathlib import Path
 
 from aicad.diagnostics import ERROR, WARNING, display_source, partial_text, range_text
 from aicad.profile import find_root
+from aicad.core.wording import count_text as _count
 
 _SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³", "N*m": "N·m", "mm/s2": "mm/s²", "g*cm2": "g·cm²"}
 
@@ -64,10 +65,6 @@ def fmt(value) -> str:
 
 def _params(params: dict) -> str:
     return " ".join(f"{name}={fmt(value)}" for name, value in params.items())
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 def _short_own(node: dict, level: int, kinds, n: int | None) -> list[str]:

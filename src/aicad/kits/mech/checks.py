@@ -65,6 +65,7 @@ from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.train import Train, order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
 from aicad.checks import declares
+from aicad.core.wording import and_list as _listed
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
 # The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
@@ -1169,11 +1170,6 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)
     return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=_named(extra) + _allowed_parts(allow),
                  allow=allow, name=label)
-
-
-def _listed(names) -> str:
-    """`x and y`, `x, y and z`."""
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _movers(slides) -> tuple:

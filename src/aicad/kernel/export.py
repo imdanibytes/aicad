@@ -66,7 +66,7 @@ from xml.sax.saxutils import quoteattr
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
 from OCP.Bnd import Bnd_Box
-from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRep import BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -81,7 +81,6 @@ from OCP.StepBasic import StepBasic_Product
 from OCP.StlAPI import StlAPI_Writer
 from OCP.TCollection import TCollection_HAsciiString
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS_Compound
 
 from aicad.core.units import value_text
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
@@ -90,6 +89,7 @@ from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, ver
 from aicad.kernel.query import part_node
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
+from aicad.kernel.common import compound as _compound
 
 FORMATS = ("stl", "3mf", "step")  # the geometry formats; W1's "cables" is `kernel.cable_export`'s
 BAD_ARGS_CODE = "bad-export-args"
@@ -461,14 +461,6 @@ def _write(path: Path, data: bytes) -> None:
 
 
 # --- meshing ------------------------------------------------------------------------------------------
-
-
-def _compound(shapes) -> TopoDS_Compound:
-    builder, out = BRep_Builder(), TopoDS_Compound()
-    builder.MakeCompound(out)
-    for shape in shapes:
-        builder.Add(out, shape)
-    return out
 
 
 @timed("export.mesh")

@@ -41,6 +41,7 @@ from aicad.fab.wiring import FILE as WIRING_FILE
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
 from aicad.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
 from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
+from aicad.core.graph import walk as _walk
 
 FAB_DIR = "fab"
 NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
@@ -55,12 +56,6 @@ class FabBlocked(AicadError):
     """The build has a failing check: a pack from it would carry what the check found wrong."""
 
     code = "export-blocked"
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def _refuse(result, part, each) -> None:

@@ -65,6 +65,8 @@ from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.parts.landing import NEUTRAL_RULE, RAILS
 from aicad.parts.nets import node_label, port_label
+from aicad.core.graph import is_below as _below
+from aicad.core.graph import root_of as _root
 
 RULES = ("landed", "cores", "polarity", "levels", "reference", "firmware", "rated")
 CABLE_RULES = ("landed", "cores")
@@ -101,20 +103,6 @@ def subject_text(machine, subject) -> str:
     if isinstance(subject, str):
         return subject
     return short_name(subject)
-
-
-def _root(part):
-    while part.owner is not None:
-        part = part.owner
-    return part
-
-
-def _below(part, machine) -> bool:
-    while part is not None:
-        if part is machine:
-            return True
-        part = part.owner
-    return False
 
 
 def subjects(machine, nets) -> list:

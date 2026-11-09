@@ -10,7 +10,6 @@ on feet stands on a desk: the plane under its lowest foot is solid (A1), unless 
 import math
 from dataclasses import dataclass
 
-from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
@@ -30,6 +29,9 @@ from aicad.kernel.sizing import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
 from aicad.traits import has
+from aicad.kernel.common import bnd_box as _box
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import unit as _unit
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
 LONGEST = 150.0  # mm: a longer key is offered up to this room
@@ -63,12 +65,6 @@ class _Hit:
 def _cylinder(point, axis, piece: Piece):
     start = tuple(p + piece.start * a for p, a in zip(point, axis))
     return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*start), gp_Dir(*axis)), piece.d / 2, piece.length).Shape()
-
-
-def _box(shape) -> Bnd_Box:
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape, box, False)
-    return box
 
 
 def _move(point, trsf):
@@ -352,15 +348,6 @@ def _tilted(node, head: _Head, pieces, bodies, angle: float):
             if _clear(head.point, axis, pieces, bodies, last):
                 return tilt, side
     return None
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def _unit(v):
-    n = math.sqrt(sum(c * c for c in v))
-    return tuple(c / n for c in v)
 
 
 def _direction_text(v) -> str:

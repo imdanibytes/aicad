@@ -13,6 +13,8 @@ model with a length, a count and a source, read from the connection graph and ne
 from dataclasses import dataclass, field
 
 from aicad.fab.gaps import Gap
+from aicad.core.vec import dot as _dot
+from aicad.core.graph import walk as _walk
 
 RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
 STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
@@ -65,16 +67,6 @@ class Fastener:
 
 def _mm(x: float) -> str:
     return f"{round(x, 2) + 0.0:g}"
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def _quiet(err):

@@ -41,6 +41,7 @@ from aicad import gear_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
 from aicad.kernel.turn_lints import PARALLEL, _direction, turned
+from aicad.kernel.common import findings_lint
 
 CODES = ("gear-runout", "gear-keyway", "gear-teeth")
 MIN_FACES = 12  # a band has at least this many faces: six teeth's two flanks (a hex is six faces)
@@ -103,13 +104,7 @@ def findings(node, profile) -> list[Diagnostic]:
 
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
-    def run(shape, part, names, sources, profile):
-        node = getattr(sources, "node", None)
-        if node is None:
-            return []
-        return [d for d in findings(node, profile) if d.code == code]
-
-    return run
+    return findings_lint(findings, code)
 
 
 # --- reading the body -------------------------------------------------------------------------------------------

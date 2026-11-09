@@ -25,6 +25,7 @@ from aicad.kernel.units import _below, rel
 from aicad.parts import clip_rules as clr
 from aicad.parts.cable_path import Line, Way, span
 from aicad.traits import has
+from aicad.core.wording import and_list as _and
 
 BASES = ("adhesive_base", "screw_base", "tie_slot")  # Decision 25: the rows a proposal falls back to, a base
 
@@ -821,10 +822,6 @@ def _by_hand(fr, members, a, b, why: str) -> str:
     return (f"No clip offered for {_span_text(fr)}, which {names} share: {why}: share a clip by hand: one Clip(...) on "
             f"a face under it, sized for the bundle, declared where each of them can name it, then that one clip in "
             f"each one's via between {a.name} and {b.name} (never one each).")
-
-
-def _and(words) -> str:
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _check_offers(node, ask, view, fr, offers, limit, only=None) -> tuple:

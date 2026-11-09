@@ -68,6 +68,7 @@ from aicad.kernel.drawing_views import (
     _projector,
     view_axes,
 )
+from aicad.core.graph import walk as _walk
 
 PIXEL = 0.2  # sheet mm a z-buffer pixel covers
 MIN_DEPTH = 4  # px: an anchor lies this far inside its part's outline (0.8 sheet mm), on at least
@@ -88,12 +89,6 @@ _ISO_STD = ("ISO", "DIN", "EN")
 
 
 # --- the bodies ----------------------------------------------------------------------------------------------------
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def find_node(result, path: str | None):

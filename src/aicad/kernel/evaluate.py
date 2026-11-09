@@ -59,6 +59,9 @@ from aicad.core.freeform import Skin
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
 from aicad.traits import has
+from aicad.core.vec import dot as _dot
+from aicad.core.wording import and_list as _listed
+from aicad.core.vec import sub as _sub
 
 on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
 on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
@@ -354,12 +357,6 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
         except ReferenceDiagnostic:
             pass
     return why
-
-
-def _listed(names) -> str:
-    """`a`, `a and b`, `a, b and c`."""
-    names = list(names)
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Ref:
@@ -1967,14 +1964,6 @@ def port_frame(built: Built, port: Port) -> PortFrame:
 
 
 _PLANE_TOL = 1e-6  # mm: the drilled faces of one hole-pattern port share one plane within this
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _sub(a, b) -> tuple[float, float, float]:
-    return tuple(x - y for x, y in zip(a, b))
 
 
 def _level_text(frame: Frame, n) -> str:

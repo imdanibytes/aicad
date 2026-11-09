@@ -92,6 +92,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
 from aicad.kernel.faces import FaceKey, Rays, faces_of, plane_normal, ray_inside
+from aicad.kernel.common import bnd_box as _box
 
 AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
 AXIS_NAMES = ("+z", "-z", "+x", "-x", "+y", "-y")
@@ -111,12 +112,6 @@ def _v(p) -> np.ndarray:
 def _unit(v) -> np.ndarray:
     n = float(np.linalg.norm(v))
     return v / n if n > 0 else v
-
-
-def _box(shape) -> Bnd_Box:
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape, box, False)
-    return box
 
 
 @dataclass(eq=False)

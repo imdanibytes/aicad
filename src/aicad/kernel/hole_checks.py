@@ -30,6 +30,7 @@ from aicad.kernel.holes import Outline, hole_outline
 from aicad.kernel.points import hole_offsets
 from aicad.kernel.units import resolve
 from aicad.process import print_direction_of, process_of
+from aicad.core.wording import count_text as _count
 
 RAY_ANGLES = 36  # radial rays round a hole, every 10deg
 RAY_DEPTHS = (0.1, 0.25, 0.5, 0.75)  # of its depth (0.1: the mouth, where an insert's knurl starts)
@@ -619,10 +620,6 @@ def _slot_note(t_built: Built, through, t_holes: list, i_holes: list) -> str:
     half = slots[0][1]
     return (f"; through {through.path}'s slots ({2 * half:g}mm free, +/-{half:g}mm), the screws {where} along them "
             f"from their centres")
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *, either_way: bool):

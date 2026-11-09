@@ -27,7 +27,6 @@ import math
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.collections import (
     IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap,
 )
@@ -49,6 +48,7 @@ from aicad.kernel.faces import (
     volume_props,
 )
 from aicad.kernel.history import shapes_of
+from aicad.kernel.common import distance as _distance
 
 SAMPLES = 720  # generators read round a cope
 TOUCH = 0.02  # mm: a joint's parts this near touch (the kit's 0.01mm fit-up gap, read loosely)
@@ -246,12 +246,6 @@ def template(end: int, data: dict) -> tuple[np.ndarray, np.ndarray]:
 
 
 # --- as built -----------------------------------------------------------------------------------------------------
-
-def _distance(a, b) -> float:
-    d = BRepExtrema_DistShapeShape(a, b)
-    d.Perform()
-    return d.Value() if d.IsDone() else math.inf
-
 
 def _gap(a, b) -> float:
     """How far shape `a` lies from shape `b` (mm), read first at `a`'s vertices: a coped branch's cope edges end on

@@ -80,6 +80,8 @@ from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, face_label
 from aicad.timing import span
 from aicad.traits import has
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import dot as _dot
 
 Vec = tuple[float, float, float]
 
@@ -338,14 +340,6 @@ def _diag(level: str, code: str, part: Part, message: str, source: str | None = 
 
 
 # --- vector helpers ----------------------------------------------------------
-
-
-def _dot(a: Vec, b: Vec) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _cross(a: Vec, b: Vec) -> Vec:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _unit(a) -> Vec:

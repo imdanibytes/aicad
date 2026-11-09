@@ -35,6 +35,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from aicad.cast_rules import AICAD_FILLET, AICAD_UNDERCUT, BOWMANVILLE, ENGINEERS_EDGE
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
+from aicad.kernel.common import findings_lint
 
 CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt")
 TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
@@ -333,13 +334,7 @@ def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:
 
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
-    def run(shape, part, names, sources, profile):
-        node = getattr(sources, "node", None)
-        if node is None:
-            return []
-        return [d for d in findings(node, profile) if d.code == code]
-
-    return run
+    return findings_lint(findings, code)
 
 
 def blank(node, frame, text: str, material: str, profile) -> str:

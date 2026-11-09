@@ -12,15 +12,14 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.cable_common import _obstacles, _stop_motions, _store
 from aicad.kernel.units import rel
+from aicad.kernel.common import bnd_box as _box
 
 
 @dataclass(eq=False)
@@ -35,12 +34,6 @@ class Near:
     pipe: bool = False
     cable: object = None
     holds: frozenset = frozenset()
-
-
-def _box(shape) -> Bnd_Box:
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape, box, False)
-    return box
 
 
 def _volume(a, b) -> float:

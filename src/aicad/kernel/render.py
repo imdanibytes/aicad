@@ -137,6 +137,7 @@ from aicad.kernel.ops import _box, _shape_or_raise
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import face_label
 from aicad.timing import timed
+from aicad.kernel.common import np_unit as _unit
 
 # --- look ---------------------------------------------------------------------------------------
 
@@ -289,11 +290,6 @@ class _Scene:
     body_spans: list = field(default_factory=list)  # each body's `fields.Span` (None: not coloured by the field)
     trails: list = field(default_factory=list)  # (k, 3) world polylines drawn over the picture (a leak's path)
     caption: str | None = None  # a line drawn under the view name (an animation's pose)
-
-
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, dtype=float)
-    return v / np.linalg.norm(v)
 
 
 def _bodies(built: Built) -> list[tuple[Built, object]]:

@@ -25,7 +25,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.checks import FAIL, PASS
-from aicad.drawing.tolerance import ToleranceError, limits, num, signed
+from aicad.core.iso286 import ToleranceError, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
 from aicad.kernel.common import xyz_array as _vec

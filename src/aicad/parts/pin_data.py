@@ -90,7 +90,7 @@ class DowelPinSpec(_BoughtIn):
 
     def limits(self) -> tuple[float, float]:
         """Its diameter's `(least, largest)` (mm), by its class (ISO 286, `drawing.tolerance.limits`)."""
-        from aicad.drawing.tolerance import limits
+        from aicad.core.iso286 import limits
 
         hi, lo = limits(self.fit, self.d.value)
         return self.d.value + lo, self.d.value + hi

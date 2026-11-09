@@ -758,7 +758,7 @@ class Part(Node):
     @property
     def mass(self):
         """The evaluated mass inside `checks()` (G2b: `aicad.checks.mass(self)`); reserved, as every property is."""
-        from aicad.checks import mass
+        from aicad.core.declaration import mass
 
         return mass(self)
 
@@ -1800,7 +1800,7 @@ class Part(Node):
         diameter's mates ask for when no rule of `fits_ok` knows it (a bearing's inner ring: transition or
         interference; a hub on a keyed seat: transition; anything else: clearance), a pressed-on hub's
         `needs="interference"`. Anything not of this part is `bad-allow`."""
-        from aicad.drawing.tolerance import ToleranceError, parse_fit
+        from aicad.core.iso286 import ToleranceError, parse_fit
 
         source = caller_source()
         if _recording.get() is not self:
@@ -1950,7 +1950,7 @@ class Part(Node):
         grandchild's. Every required role must be bound; `follows()` may be called again for another spec. The
         build then checks the card's rules against what is bound (M2e). Anything wrong is `bad-follows`, at this
         line."""
-        from aicad.cards import Spec  # cards imports core.units, never this module, but import lazily all the same
+        from aicad.core.sources import SpecBase
 
         source = caller_source()
 
@@ -1960,7 +1960,7 @@ class Part(Node):
         if _recording.get() is not self:
             raise bad("follows() can only be called inside build(), on the part being built (self.follows(spec, "
                       "role=...)); a part states what it follows as it is recorded")
-        if not isinstance(spec, Spec):
+        if not isinstance(spec, SpecBase):
             raise bad(f"follows() takes a Spec, a card's spec such as vesa.MIS_D(100), as its first argument, got "
                       f"{_what(spec)}; the cards are listed by `aicad card`")
         by_name = {role.name: role for role in spec.roles}
@@ -2101,7 +2101,7 @@ class PartPattern(PatternMixin):
     @property
     def mass(self):
         """The evaluated mass of its instances inside `checks()` (G2b: `aicad.checks.mass(self)`)."""
-        from aicad.checks import mass
+        from aicad.core.declaration import mass
 
         return mass(self)
 
@@ -2695,7 +2695,7 @@ def drill(target: object, name: str, spec: object, depth: Quantity | None = None
     assembly, a mate that is no hole of a placed part, a plain diameter; a name the target uses is `duplicate-name`.
     Returns the `Holes`."""
     from aicad.core.features import Holes  # features imports this module
-    from aicad.hole.spec import HoleSpec
+    from aicad.core.hole_base import HoleSpecBase
 
     source = caller_source()
     assembly = _recording.get()
@@ -2723,7 +2723,7 @@ def drill(target: object, name: str, spec: object, depth: Quantity | None = None
                   f"(exported: self.port(\"plate\", self.plate), then self.{part.name}.plate)")
     if isinstance(spec, tuple) and len(spec) == 2 and depth is None:  # `tap(M5, 10*mm)`'s pair, unpacked or not
         spec, depth = spec
-    if not isinstance(spec, HoleSpec):
+    if not isinstance(spec, HoleSpecBase):
         raise bad(f"the holes are a hole spec, hole.tapped(M4) or hole.clearance(M5, seat=\"counterbore\"), got "
                   f"{value_text(spec)}: a plain diameter says nothing of what the hole is for, which every reader of "
                   f"a matched hole needs (its screw, its engagement, its callout)")

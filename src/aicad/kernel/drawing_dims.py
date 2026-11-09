@@ -51,7 +51,7 @@ from contextvars import ContextVar
 
 import numpy as np
 
-from aicad.drawing import tolerance
+from aicad.core import iso286 as tolerance
 from aicad.drawing.decl import AXES, DECLARATIONS, Dim, Section, refused
 from aicad.drawing.dimension import DimMark
 from aicad.errors import AicadError

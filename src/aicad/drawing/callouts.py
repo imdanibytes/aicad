@@ -19,7 +19,7 @@ back out of those cells. Pure.
 - `edge_text(kind, size, n)`: a fillet's `4× R3`, a chamfer's `C1`."""
 from dataclasses import dataclass
 
-from aicad.drawing import tolerance
+from aicad.core import iso286 as tolerance
 from aicad.hole.spec import BORE_FITS
 
 TIMES = "×"

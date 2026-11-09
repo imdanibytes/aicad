@@ -145,7 +145,7 @@ class Stack:
         instance), as placed, spans exactly `layer` along the axis, within `tol`, in the checking part's frame;
         `within=True` passes a part that lies inside its level (a button shorter than the OLED beside it).
         Its failure names both ends."""
-        from aicad.checks import StackCheck, check_part
+        from aicad.core.declaration import StackCheck, check_part
 
         source = caller_source()
         self._index(layer)

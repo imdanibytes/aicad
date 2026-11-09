@@ -15,45 +15,15 @@ from dataclasses import dataclass, field, fields
 from typing import ClassVar, Protocol
 
 from aicad.core.sketch import Sketch
+from aicad.core.sources import SOURCE_KINDS, CardError, Source, SpecBase  # noqa: F401  (re-exported)
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
 from aicad.profile import active_profile
 
-SOURCE_KINDS = ("standard", "maker", "public", "typical")
 ROLE_KINDS = ("face", "pattern", "feature", "part")
 # the card modules, each imported by `card_index()` when it exists
 CARD_MODULES = ("vesa", "nema_wd6", "iso_1222", "arca", "cells", "wood_screws", "timber", "nema_motor", "gridfinity")
 _EPS = 1e-9  # a value exactly on a limit passes, whatever float rounding did to it
-
-
-class CardError(AicadError):
-    """A malformed card (`bad-card`), a card that does not exist (`unknown-card`), a size a spec constructor has
-    none of (`unknown-spec`: `vesa.MIS_D(90)`, naming the sizes it has), or a value a rule cannot measure
-    (`not-measurable`)."""
-
-    code = "bad-card"
-
-
-@dataclass(frozen=True)
-class Source:
-    """Where a card value, rule or convention comes from. `title` names the publication, `where` the section,
-    table or figure, `kind` is one of `SOURCE_KINDS`: `standard`, `maker` (a manufacturer's published drawing or
-    datasheet), `public` (a public summary, only where no standard or maker source is open) or `typical`
-    (common practice, `note` names the sources it is drawn from). `str()` reads `<title>, <where>`."""
-
-    title: str
-    where: str
-    kind: str
-    url: str | None = None
-    note: str | None = None
-
-    def __post_init__(self):
-        if self.kind not in SOURCE_KINDS:
-            raise CardError(f"source kind {self.kind!r} of {self.title!r} is not one of {', '.join(SOURCE_KINDS)}",
-                            code="bad-card")
-
-    def __str__(self) -> str:
-        return f"{self.title}, {self.where}"
 
 
 @dataclass(frozen=True)
@@ -218,7 +188,7 @@ class Convention:
 
 
 @dataclass(frozen=True)
-class Spec:
+class Spec(SpecBase):
     """The base of every spec: a frozen dataclass whose `Sourced` fields are its values. A subclass sets the class
     attributes `card`, `roles`, `rules` and `conventions`. `label` names the instance (`MIS-D 100`)."""
 

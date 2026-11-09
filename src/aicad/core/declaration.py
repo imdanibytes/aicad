@@ -1,0 +1,160 @@
+"""The check declaration protocol's base (spec §4.2): what a check declaration is (`Declaration`, measured where
+`Measured` says), the generic `Check`, the stack check `Stack.check` makes, the part a check names (`check_part`,
+`short_name`) and the evaluated `mass` a part reads inside `checks()`. It lives in the core layer so core features
+can make checks without importing `aicad.checks`, which re-exports all of it (the design audit's layering, phase 2).
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import ClassVar, NamedTuple
+
+from aicad.core.graph import ModelError
+from aicad.core.part import Part, PartPattern, Port, export_target
+from aicad.core.units import Quantity, value_text
+from aicad.errors import caller_source
+
+
+class Measured(NamedTuple):
+    """Where the kernel measures a declaration type (`Declaration.measured_by`), as `"module:function"` strings the
+    kernel imports on first use (this layer never imports it). Each is called `fn(node, decl, call)`
+    (`kernel.measure.Call`). `names`, when given, runs first and outside the guard: it refuses a part the check names
+    that the checking node cannot reach, as a bad declaration is reported, and what it returns is `call.named`.
+    `measure` runs guarded: an `AicadError` fails the check in its own words, any other exception as the kernel's
+    failure to measure it. `guarded=False` lets every error through to the build's `on_error` (a `check()`, whose
+    function is the user's)."""
+
+    measure: str
+    names: str | None = None
+    guarded: bool = True
+
+
+@dataclass(frozen=True)
+class Declaration:
+    """Base of every check declaration. `name` is the display name, or None
+    for the helper's default.
+
+    A declaration type says where it is measured (`measured_by`) and which declarations of the same `checks()` it
+    depends on (`depends_on`): the check cache keys a check on exactly those."""
+
+    measured_by: ClassVar[Measured | None] = None
+
+    name: str | None = field(default=None, kw_only=True)
+    source: str | None = field(default=None, kw_only=True)
+    # R2 fix H1 (the after-probe's stuck point #12): the check function that declared it (`@declares`: "tip_ok"), which
+    # `--only`/`--skip` match beside its name; None for a generic `check()` and a declaration made without one
+    function: str | None = field(default=None, kw_only=True, compare=False, repr=False)
+
+    @property
+    def label(self) -> str:
+        return self.name if self.name is not None else self.default_name()
+
+    def default_name(self) -> str:
+        raise NotImplementedError  # builtin-ok: abstract; every declaration type overrides it
+
+    def depends_on(self, declared: list) -> list:
+        """The declarations of the same `checks()` (`declared`, in order) this check reads as it measures: a
+        subsequence of `declared`, none by default. The check cache keys the check on them."""
+        return []
+
+
+# A1: the part whose checks() run (`kernel.measure._run_part` sets it while it declares and measures them)
+_CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
+
+
+def short_name(part: "Part | PartPattern") -> str:
+    """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
+    it (`mech.meshes`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
+    from there (`x.carriage`), so the two axes' carriages are told apart; the checking part itself by its own name."""
+    checking = _CHECKING.get()
+    owner = part.owner if isinstance(part, PartPattern) else part._owner
+    if checking is not None and owner is not None and owner is not checking and part is not checking:
+        names, p = [], part
+        while p is not None and p is not checking:
+            names.append(p.name if isinstance(p, PartPattern) else p._name)
+            p = p.owner if isinstance(p, PartPattern) else p._owner
+        if p is checking and all(names):
+            return ".".join(reversed(names))
+    return part._name or part.path
+
+
+@dataclass(frozen=True, eq=False)
+class StackCheck(Declaration):
+    """`levels.check(layer, part, tol, within=False)` (L1 spec §2; `aicad.core.stack.Stack.check`): the direct child
+    `part` (or a part pattern: each instance), as placed, spans exactly `layer` along the stack's axis, within `tol`,
+    in the checking part's frame (`kernel.measure._stack_check`); `within`, it lies inside the level instead."""
+
+    measured_by = Measured("aicad.kernel.measure:run_stack_check", names="aicad.kernel.measure:name_stack")
+
+    stack: object = None
+    layer: str = ""
+    part: object = None
+    tol: Quantity | None = None
+    within: bool = False
+
+    def default_name(self) -> str:
+        return f"stack({self.layer}, {short_name(self.part)})"
+
+
+@dataclass(frozen=True, eq=False)
+class Check(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_check", guarded=False)  # its function is the user's
+
+    ok: bool = False
+    measured: object = None
+    expected: object = None
+    # a failed check's message ends ": <fix>"; a passed one's message is its `note`, else "measured <measured>,
+    # expected <expected>", else "passed" (G1: a kit's analytic checks, `aicad.kits.mech.check_of`)
+    fix: str | None = field(default=None, kw_only=True)
+    note: str | None = field(default=None, kw_only=True)
+
+    def default_name(self) -> str:
+        return "check"
+
+
+def check_part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":
+    """A part (an `Assembly` too: all its bodies) or a part pattern (every
+    instance); anything else is `not-a-child`, and a `Tool` (or a pattern
+    of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
+    checks a tool's envelope). Kits validate their checks' parts with it
+    (`mech.meshes`, `mech.turns`)."""
+
+    value = export_target(value) if isinstance(value, Port) and value.kind == "part" else value  # A1: a part port
+    if not isinstance(value, (Part, PartPattern)):
+        raise ModelError(
+            f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
+            code="not-a-child", source=source,
+        )
+    if not tool:
+        _not_a_tool(value.prototype if isinstance(value, PartPattern) else value, value, source)
+    return value
+
+
+def _not_a_tool(part: Part, named: object, source: str | None) -> None:
+    from aicad.core.boolean import TOOL_CHECK  # boolean imports part, which imports nothing of this module
+
+    if part.kind == "tool":
+        raise ModelError(f"{named.path} {TOOL_CHECK}", path=named.path, code="bad-check-args", source=source)
+
+
+def mass(part, *more) -> Quantity:
+    """The evaluated mass of `part` and `more` (child parts, part patterns, any part of the build) inside `checks()`
+    (G2b spec §3): each body's volume times its material's density, as `aicad measure`'s `mass()`; `part.mass` is
+    the same. Outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
+    from aicad.check_run import current
+
+    run = current()  # G2b: the run's `kernel.mass.MassReader` of the evaluated tree
+    reader = None if run is None else run.mass
+    source = caller_source()
+    if reader is None:
+        raise ModelError("mass(...) reads the evaluated model: call it inside checks() while a build runs; outside "
+                         "one, aicad measure FILE \"mass(<path>)\"", code="bad-check-args", source=source)
+    total = 0.0
+    for p in (part, *more):
+        if not isinstance(p, (Part, PartPattern)):
+            raise ModelError(f"mass takes parts or part patterns (self.gantry), got {value_text(p)}",
+                             code="bad-check-args", source=source)
+        try:
+            total += reader(p)
+        except ModelError as err:
+            raise ModelError(err.message, code="bad-check-args", source=source) from None
+    return Quantity(total, "mass")

@@ -27,11 +27,11 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
-from aicad.catalog import tolerances as tab
+from aicad.core import iso286_tables as tab
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.graph import ModelError
 from aicad.core.units import mm, require, value_text
-from aicad.drawing.tolerance import ToleranceError, limits, num, signed
+from aicad.core.iso286 import ToleranceError, limits, num, signed
 from aicad.errors import caller_source
 
 KINDS = ("clearance", "transition", "interference")

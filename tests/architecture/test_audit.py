@@ -26,7 +26,7 @@ CEILINGS = Path(__file__).with_name("ceilings.json")
 
 # target -> the audit finding it codifies; a target listed here is expected to fail today (strict xfail)
 RED = {
-    "test_core_imports_only_core": "P1-2: core imports cards, hole, drawing, checks, profile, refs",
+    "test_foundation_imports_only_foundation": "P1-2: process and profile reach up to the process rules (phase 4)",
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
     "test_each_process_lives_in_one_package": "P1-1: a process's rules, lints and fab writer sit in 3 folders",
@@ -75,14 +75,31 @@ def test_every_red_entry_is_a_test():
 
 # --- P1-2 layering -------------------------------------------------------------------------------------------------
 
-CORE_MAY_IMPORT = ("aicad.core", "aicad.errors", "aicad.diagnostics")
+# The layers, bottom up (phase 2's layer order). The foundation is pure vocabulary and settings every layer reads:
+# errors and diagnostics, the process and material registry, the project profile, the measure grammar, face tags and
+# the run context. Core is the model (parts, features, the check protocol); everything else sits above it.
+FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.measure_parse",
+              "aicad.refs", "aicad.store_gc", "aicad.check_run")
+# core modules that import nothing of aicad above the foundation, which the foundation may use
+CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec")
+
+
+def _within(name: str, prefixes) -> bool:
+    return any(name == p or name.startswith(p + ".") for p in prefixes)
 
 
 def test_core_imports_only_core():
-    """The bottom layer imports nothing above it, lazily or not."""
+    """The core layer imports only itself and the foundation, lazily or not."""
     _fail("core imports from above it", {
         (m.name, i) for m in s.modules().values() if m.name.startswith("aicad.core")
-        for i in s.internal(m.top | m.lazy) if not any(i == p or i.startswith(p + ".") for p in CORE_MAY_IMPORT)})
+        for i in s.internal(m.top | m.lazy) if not _within(i, ("aicad.core", *FOUNDATION))})
+
+
+def test_foundation_imports_only_foundation():
+    """The foundation imports only itself and core's leaves, lazily or not."""
+    _fail("foundation imports from above it", {
+        (m.name, i) for m in s.modules().values() if _within(m.name, FOUNDATION)
+        for i in s.internal(m.top | m.lazy) if not _within(i, (*FOUNDATION, *CORE_LEAVES))})
 
 
 def test_no_cycles_between_subpackages():

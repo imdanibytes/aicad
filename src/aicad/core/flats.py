@@ -24,7 +24,7 @@ tool: reach sweeps a tool along a screw's axis, and a spanner comes at the flats
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.core.sources import Source
 from aicad.core.features import SinglePlacement
 from aicad.core.graph import Feature, ModelError
 from aicad.core.units import Quantity, deg, mm, positive, require, value_text
@@ -147,7 +147,7 @@ class WrenchFlats(Feature, SinglePlacement):
 def spanner_fits(flats: WrenchFlats, name: str | None = None):
     """A check (in `checks()`): `flats` take their open-end spanner, its jaw (`spanner(af).h` thick, typical) wholly
     on them: the flats at least that long."""
-    from aicad.checks import Check
+    from aicad.core.declaration import Check
     from aicad.errors import caller_source
 
     if not isinstance(flats, WrenchFlats):

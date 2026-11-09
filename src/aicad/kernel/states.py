@@ -378,7 +378,6 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
     """The units that come off with `movers`: each jointed to one of them and linked to nothing else that remains
     (`g`, the flat graph), or a key (`aicad.traits` "key": pressed into its shaft, it slides through its hub with it),
     to a fixed point; the clips on any of them, and what rides on them (`Assembly.ride`, `_riding`)."""
-    from aicad.parts.clips import is_clip
 
     found = set()
     while True:
@@ -393,7 +392,7 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
     gone = movers | found
     every = _units_of(node)
     for key, unit in every.items():
-        if is_clip(unit.part) and key not in left and rel(node, unit.part.host) in gone:
+        if has(unit.part, "clip") and key not in left and rel(node, unit.part.host) in gone:
             found.add(key)
     found |= _riding(every, movers | found, left)
     return frozenset(found)
@@ -653,9 +652,8 @@ def _clear_length(mine: list, guide_bodies: list, d) -> float:
 
 def _belts(node) -> frozenset:
     """F1 (Decision 23): the belts' keys below `node`, left out of every sweep as the cables are (fitted last)."""
-    from aicad.kits.mech.belt import Belt
 
-    return frozenset(k for k, u in _units_of(node).items() if isinstance(u.part, Belt))
+    return frozenset(k for k, u in _units_of(node).items() if has(u.part, "belt"))
 
 
 def _holding(g, movers: frozenset, left: frozenset, skip=frozenset()) -> list:

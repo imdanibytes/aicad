@@ -12,6 +12,7 @@ import math
 from aicad import framing_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import area, bounds, faces_of, is_planar, plane_normal, volume, vertices_of
+from aicad.core.part_fields import optional
 
 SIDE = 1e-3  # mm: a face this near one of the section's four sides lies on it
 END = 1e-3  # mm: a vertex this near the body's end is at it
@@ -64,7 +65,7 @@ def describe(part, shape, density: float | None = None) -> dict:
 
 def longest(part) -> float | None:
     """The longest length (mm) `part`'s stock is sold in, or None with no spec."""
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     return max(q.value for q in spec.stock_lengths) if spec is not None else None
 
 

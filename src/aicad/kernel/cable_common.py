@@ -117,21 +117,20 @@ def _obstacles(node: Built) -> list:
     and no `Tool`. A drag chain a slide rolls, and a belt whose holders move apart, bend: `turns` sweeps them."""
     from aicad.kernel.measure import _units
     from aicad.kernel.units import units
-    from aicad.kits.mech.belt import Belt
-    from aicad.parts.cables import Cable, motions_of
+    from aicad.parts.cables import motions_of
 
     store = _store(node)
     if "obstacles" not in store:
         out = []
         for b in units(node).values():
-            if isinstance(b.part, Cable) or b.part.kind == "tool":
+            if has(b.part, "cable") or b.part.kind == "tool":
                 continue
             for u in _units(b):
                 part = u.part
                 if has(part, "cable-carrier"):
                     moving, rolling = motions_of(part, node.part)
                     moved = None if rolling else moving
-                elif isinstance(part, Belt):
+                elif has(part, "belt"):
                     held = {_motions(node, p) for p in (*part.wrap_parts, *part.clamp_owners)}
                     moved = next(iter(held)) if len(held) == 1 else None
                 else:

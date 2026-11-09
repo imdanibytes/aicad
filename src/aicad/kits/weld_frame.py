@@ -54,6 +54,7 @@ from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import bad_check_args as _err
 from aicad.core.vec import sub as _sub
+from aicad.core.part_fields import optional
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
 REACH = 1.0  # mm past a tube's outside a load or hold without on= may lie and still be on it
@@ -219,7 +220,7 @@ class _Run:
         self.stations = {}  # arc position -> point
         for p in pts:
             self.station(p)
-        if getattr(part, "butt", ()):  # a butted tube: a station where each butt, taper and the middle meet
+        if optional(part, "butt"):  # a butted tube: a station where each butt, taper and the middle meet
             from aicad.kits.weld import butt_stations
 
             for at, _ in butt_stations(part):
@@ -240,7 +241,7 @@ class _Run:
         """The tube's wall (mm) between arc positions `s0` and `s1`: its one wall, or a butted tube's least there
         (`weld.wall_at` at both ends and at any butt station within MERGE of the stretch: the wall runs linearly
         between the butt stations, each a station of the run unless it merged into one nearby)."""
-        if not getattr(self.part, "butt", ()):
+        if not optional(self.part, "butt"):
             return self.part.wall.value
         from aicad.kits.weld import butt_stations, wall_at
 

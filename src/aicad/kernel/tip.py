@@ -39,6 +39,7 @@ from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
 from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie
 from aicad.traits import has
+from aicad.core.part_fields import optional
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")
@@ -66,10 +67,8 @@ def _kind(part) -> str:
     """What a loop part is: "carriage", "rail", "drive" (a drive train's), "tool" (an end mill), "block" (a bought
     block: rigid), "skip" (never on the loop) or "member"."""
     from aicad.kernel.cables import is_wiring
-    from aicad.kits.mech.belt import Belt
-    from aicad.parts.clips import is_clip
 
-    if is_wiring(part) or is_clip(part) or isinstance(part, Belt) or has(part, "cable-carrier", "foot"):
+    if is_wiring(part) or has(part, "clip") or has(part, "belt") or has(part, "cable-carrier", "foot"):
         return "skip"
     if has(part, "carriage"):
         return "carriage"
@@ -195,10 +194,9 @@ def _belted(node, loop: set, slides=(), moving=()) -> tuple | None:
     clamped to any part on the loop refused it)."""
     from aicad.kernel.covers import _carried
     from aicad.kernel.loads import units_of
-    from aicad.kits.mech.belt import Belt
 
     for name, child in sorted(node.children.items()):
-        if isinstance(child.part, Belt) and child.part.ends:
+        if has(child.part, "belt") and child.part.ends:
             for port in child.part.ends:
                 for unit in units_of(node, port.owner):
                     if (any(_carried(node.children[unit].part, s, node.part) for s in slides) if slides else
@@ -985,7 +983,7 @@ def _shape(node, decl, profile) -> Loop:
             spec = node.children[blocks[0][0]].part.spec
             for c, r, point in blocks:
                 part = node.children[c].part
-                band = sp.guide(part.spec, getattr(part, "preload", "Z0") if has(part, "carriage") else "Z0")
+                band = sp.guide(part.spec, optional(part, "preload") if has(part, "carriage") else "Z0")
                 ia = at(hr, point + shift[(c, k)] - shift[(r, k)])
                 ib = at(hc, point)
                 along = _axes_of(node, r)[0]
@@ -1027,7 +1025,7 @@ def _shape(node, decl, profile) -> Loop:
     for s_ in per_pose[0] if per_pose else []:
         if "carriage" in s_.extra and s_.term not in loop_.guide_rows:
             part = node.children[s_.extra["carriage"]].part
-            loop_.guide_rows[s_.term] = (getattr(part, "preload", "Z0"), s_.rows)
+            loop_.guide_rows[s_.term] = (optional(part, "preload"), s_.rows)
     loop_.tip_unit, loop_.tip_holder, loop_.tip_point, loop_.is_tool = tip_u, holder, tip_point, is_tool
     loop_.plates = sorted(((t.key, t.plate) for t in terms.values() if t is not None and t.plate is not None),
                           key=lambda kv: kv[1].index)
@@ -1207,7 +1205,7 @@ def _holding(node, g, d) -> float | None:
     """The motor's holding stiffness (N·mm/rad) in a drive's train, when stated (`Nema(..., holding=)`)."""
     for u in d.units:
         part = node.children[u].part
-        if has(part, "motor") and getattr(part, "holding", None) is not None:
+        if has(part, "motor") and optional(part, "holding") is not None:
             return part.holding.value * 1000
     return None
 

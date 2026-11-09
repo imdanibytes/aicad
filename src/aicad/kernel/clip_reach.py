@@ -7,6 +7,7 @@ the clip itself (the screw goes down through it). Where a part is in the way, it
 again, up to `TRIES` parts: those are the parts the clip must go on before. A machine on feet stands on its desk
 (A1), as `reach` reads it."""
 from dataclasses import dataclass
+from aicad.traits import has
 
 TRIES = 3  # parts taken out of a blocked clip screw's way, at most, before it is called blocked
 
@@ -97,9 +98,8 @@ def _units(root):
 
 
 def _sheathed(part) -> bool:
-    from aicad.parts.sheaths import is_sheath
 
-    return is_sheath(part)
+    return has(part, "sheath")
 
 
 def _path(root, unit) -> str:

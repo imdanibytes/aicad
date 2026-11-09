@@ -23,6 +23,7 @@ import math
 
 from aicad.cards._core import Source
 from aicad.errors import AicadError
+from aicad.core.part_fields import optional
 
 METHODS = ("hob", "shape")  # `gear_method`'s values
 
@@ -84,7 +85,7 @@ def _bad(where, name: str, message: str) -> AicadError:
 
 def internal(part) -> bool:
     """Whether `part`'s spec (a `mech.GearSpec`: a `RingGear`'s) is of internal teeth."""
-    return bool(getattr(getattr(part, "spec", None), "internal", False))
+    return bool(getattr(optional(part, "spec"), "internal", False))
 
 
 def method_of(part) -> str:

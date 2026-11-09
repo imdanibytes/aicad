@@ -30,6 +30,7 @@ from aicad.kernel.faces import volume
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of
 from aicad.kernel.measure.distance import (_box_gap, _compound, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
+from aicad.traits import has
 
 
 @dataclass(frozen=True)
@@ -1416,11 +1417,10 @@ def _mount_end(chain: Built, part: Built) -> tuple[str, str] | None:
     proved once from its bracket only while it moves with it at every step (`_mounted`): a mount the bracket does not
     carry is swept as any part, and so is every cable and belt."""
     from aicad.kernel.chains import is_chain
-    from aicad.kits.mech.belt import Belt
 
     if not is_chain(chain.part) or part.part.kind == "assembly" or is_chain(part.part):
         return None
-    if isinstance(part.part, Belt) or _is_cable(part.part):
+    if has(part.part, "belt") or _is_cable(part.part):
         return None
     end = _mount_of(chain.part, part.part)
     if end is not None:

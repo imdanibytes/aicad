@@ -29,6 +29,7 @@ from aicad.core.iso286 import ToleranceError, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
 from aicad.kernel.common import xyz_array as _vec
+from aicad.core.part_fields import optional
 
 
 @dataclass
@@ -60,7 +61,7 @@ class _Round:
 def _bearing_spec(part):
     from aicad.parts.data import BallBearingSpec
 
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     return spec if isinstance(spec, BallBearingSpec) else None
 
 
@@ -68,7 +69,7 @@ def _pin_spec(part):
     """A catalogue part's own class on its round (a dowel pin's m6 or h8: `DowelPinSpec.fit`), None for none."""
     from aicad.parts.pin_data import DowelPinSpec
 
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     return spec if isinstance(spec, DowelPinSpec) else None
 
 
@@ -76,7 +77,7 @@ def _seal_spec(part):
     """A lip seal's spec (`aicad.parts.LipSeal`, hardware spec §5), else None."""
     from aicad.parts.gearbox_data import LipSealSpec
 
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     return spec if isinstance(spec, LipSealSpec) else None
 
 

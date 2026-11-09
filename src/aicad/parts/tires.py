@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from aicad.cards._core import Source
 from aicad.core.units import Quantity, mm
 from aicad.errors import AicadError
+from aicad.core.part_fields import optional
 
 TIRE_CODE = Source("Wikipedia, Tire code", "ISO metric sizing: the load index table (60 to 110: 250 to 1060kg), the "
                    "speed symbols (L 120 to Y 300km/h, H 210km/h) and the overall diameter 2·T·A/100 + 25.4·W mm",
@@ -173,7 +174,7 @@ class PlyPart:
 
 def cord_mass(part, mass: Quantity) -> Quantity:
     """The cords' share of `mass` (a `PlyPart`'s own, from `aicad.mass`); 0 for any other part."""
-    ply = getattr(part, "ply", None)
+    ply = optional(part, "ply")
     if not isinstance(ply, CordPly):
         return mass * 0
     return mass * ply.cord_mass_fraction

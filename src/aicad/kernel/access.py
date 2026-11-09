@@ -425,10 +425,9 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
                 fixes.append(f"a ball-end key gripped {r:g}mm out, {toward}, clears it "
                              f"(tool={call}room={r:g}*mm))")
             break
-    from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.checks import _is_cable
 
-    if isinstance(hit.unit.part, Belt):  # a belt is not drilled: the screw or the run moves
+    if has(hit.unit.part, "belt"):  # a belt is not drilled: the screw or the run moves
         access = f"the screw moved off {name}'s run, or the run off the screw's axis (a pulley or clamp elsewhere)"
     elif _is_cable(hit.unit.part):  # nor a cable (reach(cables=True)): it is routed elsewhere
         access = f"{name} routed off the screw's axis (a clip elsewhere), or fitted after it (reach(..., cables=False))"

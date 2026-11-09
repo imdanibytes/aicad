@@ -24,6 +24,7 @@ from aicad.kernel.units import _below, rel
 from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_spans, reversed_piece
 from aicad.parts.cables import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
+from aicad.traits import has
 
 VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
 # mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-051: MakePipe along a spine
@@ -32,17 +33,15 @@ DRAW_TOL = 1e-3
 
 
 def is_cable(part) -> bool:
-    from aicad.parts.cables import Cable
 
-    return isinstance(part, Cable)
+    return has(part, "cable")
 
 
 def is_wiring(part) -> bool:
     """A cable or a sheath (sheaths spec §1): a body its assembly solves after placing the rest, fitted last, carrying
     no load and joining nothing."""
-    from aicad.parts.sheaths import is_sheath
 
-    return is_cable(part) or is_sheath(part)
+    return is_cable(part) or has(part, "sheath")
 
 
 def _moved(point, direction, trsf):
@@ -74,9 +73,9 @@ def clip_lift(node: Built, part):
     """`(mm, z)`: how far a catalogue clip's cable port is lifted to the cable's axis (half the bundle through it, a
     clip the cable rests on: W2 spec §4; 0 for one that holds it in its opening) and its face's normal in `node`'s
     frame; None for any other part."""
-    from aicad.parts.clips import clip_bundle, is_clip
+    from aicad.parts.clips import clip_bundle
 
-    if not is_clip(part):
+    if not has(part, "clip"):
         return None
     built = _below(node, part)
     z = gp_Dir(0, 0, 1)
@@ -523,9 +522,8 @@ def _parts(node: Built, stops, plan, found) -> list:
 
 
 def _is_clip(item) -> bool:
-    from aicad.parts.clips import is_clip
 
-    return is_clip(item)
+    return has(item, "clip")
 
 
 def _edge(piece):

@@ -16,6 +16,7 @@ from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.sizing import torque_text
 from aicad.parts import drive_data as dd
 from aicad.traits import has
+from aicad.core.part_fields import optional
 
 G_MM = dd.G.value  # mm/s²
 
@@ -137,9 +138,8 @@ class _Drive:
 def _drive(decl) -> _Drive:
     """A belt's pulley (its pitch radius; Oriental's belt and rack η), or a lead screw (lead / 2π; the power screw's
     η from its lead angle and its nut's friction)."""
-    from aicad.kits.mech.belt import Belt
 
-    if isinstance(decl.link, Belt):
+    if has(decl.link, "belt"):
         r = decl.pulley.spec.pd.value / 2
         inputs = (Input("r", r * mm, "datasheet", "the GT2 profile: PD = teeth x 2mm / pi"),
                   Input("η", dd.ETA.value, "datasheet", f"{dd.ETA.source} (a belt or rack drive)"))
@@ -236,11 +236,10 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
     length (at most the moved parts' along the slide, so h/L is at least the figure) against 1/(2μ) (the 2:1 rule);
     the rods' span against 1m for a driven-follower gantry (Linear Motion Tips)."""
     from aicad.kernel.belts import solve_belt
-    from aicad.kits.mech.belt import Belt
 
     slide = decl.slide
     rods = [r for r in slide.rides if has(r, "rod")]
-    if not isinstance(decl.link, Belt) or len(rods) < 2 or centre is None:
+    if not has(decl.link, "belt") or len(rods) < 2 or centre is None:
         return ""
     v = placed_direction(frame_of(node, slide), slide.vector)  # the rods' ports and the bodies are placed: world axes
     solved = solve_belt(node, decl.link)
@@ -382,11 +381,10 @@ class _Axis:
 def _axis(node: Built, decl, reader, axes: Built | None = None) -> _Axis:
     """The axis read at `node` (where its parts are measured); `axes` the node of the assembly that declared the
     check (a `Load`'s (x, y, z) is in its axes: batch 7, audit I2), `node` when None."""
-    from aicad.kits.mech.belt import Belt
 
     slide = decl.slide
     carried = list(slide.moving)
-    if isinstance(decl.link, Belt):
+    if has(decl.link, "belt"):
         carried.append(decl.link)  # the band, counted whole: clamped to the carriage, all of it moves at its speed
     chains = list(getattr(slide, "chains", ()))  # R1 batch 6: a drag chain whole, at the slide's speed (`CHAIN_WHOLE`)
     parts = carried + chains
@@ -462,7 +460,6 @@ def _no_torque(decl) -> str:
 
 def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     from aicad.kernel.measure import _result
-    from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import BallScrewPair
 
     parts, grams, centre, drive = axis.parts, axis.grams, axis.centre, axis.drive
@@ -519,7 +516,7 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
         f"proportion to the phase current under the rating, {dd.CURRENT_TORQUE.title}, assumed)")
     head = (f"{torque_text(Quantity(need / 1000, 'torque'))} needed (x{sf:g}) at {speed_rpm:.0f}rpm, "
             f"{torque_text(Quantity(avail / 1000, 'torque'))} available{at}: {_times(avail, need, 1)}")
-    unchecked = ("belt dynamics" if isinstance(decl.link, Belt) else
+    unchecked = ("belt dynamics" if has(decl.link, "belt") else
                  "the screw's preload drag and its supports' friction (unpublished)" if screw_j else
                  "the screw's own inertia (about 10 to 15% of the acceleration torque at NEMA 17 scale)")
     # router probe: the weight along a vertical slide is drives' own; friction= given it as well counted it twice
@@ -557,7 +554,7 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
                     f"motor, {drive.less}{driver}")
         warns = "inertia-ratio"
     belt = ""
-    if isinstance(decl.link, Belt):
+    if has(decl.link, "belt"):
         from aicad.kernel.belts import solve_belt
 
         solved = solve_belt(node, decl.link)
@@ -583,12 +580,11 @@ def _short(node: Built, decl, axis: _Axis, torque, terms) -> str:
     F·l/(2πη) + J·α·2π/l: a coarser lead lowers it while J·α is the larger term (its derivative in l), so it is named
     then (for a ball screw, the catalogue's first coarser screw that passes, read as this rule reads the axis), a finer
     lead only when F·l/(2πη) is."""
-    from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import BallScrewPair
 
     drive = axis.drive
     force, t_spin, rotor, screw_j, sf = terms
-    if isinstance(decl.link, Belt):
+    if has(decl.link, "belt"):
         return drive.short
     if t_spin > force * drive.r / drive.eta:
         why = "(J·α is most of the torque: a coarser lead turns the rotor slower)"
@@ -682,7 +678,7 @@ def _line_text(d) -> str:
 def _turn_to(part, label: str | None) -> str:
     """The placement that turns a support unit's bore (a flange unit's own +z, a block unit's +y) along the slide's
     `label` ("+x", ...) in its assembly's axes, as a call; "" when none is simple to say."""
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     call = getattr(spec, "part", None) or f"{type(part).__name__}(...)"
     if label is None:
         return ""
@@ -1435,7 +1431,6 @@ def _engineering(node, decl, call, kind: str):
     then measured where the mechanism lives (`kernel.measure._home`) and reported at the checking part."""
     from aicad.kernel.mass import run_reader
     from aicad.kernel.measure import _child, _exported, _home, _reported
-    from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide
     from aicad.structure.holds import Load
 
@@ -1443,7 +1438,7 @@ def _engineering(node, decl, call, kind: str):
     # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
     motion = decl.slide if kind == "drives" else decl.load if isinstance(decl.load, Exported) else None
     _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
-    if kind == "drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
+    if kind == "drives" and isinstance(decl.load, Slide) and has(decl.link, "belt"):
         _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
     named_parts = decl.link.parts if kind == "drives" and isinstance(decl.link, LeadScrewPair) else ()
     # batch 7 (audit I11): a Train a sub-assembly exports vouches for its pairs' parts (`Train.pair_parts`), as for a

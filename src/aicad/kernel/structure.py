@@ -133,19 +133,18 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
     by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
     kept in `lost` (R1 batch 9: `measure_holds` fails on them when no case is left)."""
-    from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.sizing import Drives
     from aicad.structure.holds import WEIGHT, Load
 
     on = set(path)
     chosen = decl.loads
-    belts = [c.part for c in node.children.values() if isinstance(c.part, Belt)]
+    belts = [c.part for c in node.children.values() if has(c.part, "belt")]
     drives = [x for x in declared if isinstance(x, Drives) and not x.rule]  # R1: a screw drive's torque, once
     loads = [x for x in (chosen or ()) if isinstance(x, Load)]
     if chosen is None:
         want_belts, want_weight, want_drives = belts, True, drives
     else:
-        want_belts = [x for x in chosen if isinstance(x, Belt)]
+        want_belts = [x for x in chosen if has(x, "belt")]
         want_weight = any(x == WEIGHT for x in chosen)
         want_drives = [x for x in chosen if isinstance(x, Drives)]
     cases = []
@@ -171,7 +170,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
         name = belt_name(node, belt)
         case(f"{name}'s tension", "sustained", belt_forces(node, belt, tension, name), belt, tension)
     if want_weight:
-        names = [n for n, c in g.kids.items() if not isinstance(c.part, Belt)]
+        names = [n for n, c in g.kids.items() if not has(c.part, "belt")]
         case("the weight", "sustained", weight_forces(node, reader, names))
     for x in want_drives:
         case(f"{x.label}'s peak", "short", drive_forces(node, x, reader, x.label))
@@ -808,11 +807,10 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     """`decl` (a `Holds`) on `node`'s placed children."""
     from aicad.kernel.measure import _result
     from aicad.kernel.units import resolve
-    from aicad.kits.mech.belt import Belt
     from aicad.structure.holds import Load, LoadError
 
     for x in decl.loads or ():  # A1: a load's port and a belt named by the user, each exported up to a direct child
-        if isinstance(x, (Load, Belt)):
+        if (isinstance(x, Load) or has(x, "belt")):
             resolve(node.whole or node, x.port.owner if isinstance(x, Load) else x, decl)
     path = _units_on(node, decl.path)  # A1: `node` is the checking node's flat view
     g = graph(node)

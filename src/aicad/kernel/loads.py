@@ -211,9 +211,8 @@ def _node_of(b: Built, part) -> Built | None:
 
 def _structural(graph, name: str) -> bool:
     """Whether loads may pass through child `name`: not a belt (its band touches its pulleys and clamps)."""
-    from aicad.kits.mech.belt import Belt
 
-    return not isinstance(graph.kids[name].part, Belt)
+    return not has(graph.kids[name].part, "belt")
 
 
 def entry(link) -> np.ndarray:

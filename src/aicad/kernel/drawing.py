@@ -82,6 +82,7 @@ from aicad.kernel.drawing_views import (
     view_axes,
 )
 from aicad.process import PROCESSES
+from aicad.traits import has
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
 PLATE = 5  # a plate's thickness is under 1/PLATE of both its other sides
@@ -299,7 +300,6 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
              projection, band):
     from aicad.kernel.fab_holes import hole_rows
     from aicad.kernel.fab_welds import drawing_notes as tube_notes_of
-    from aicad.kits.weld import Tube
 
     where = node.part.path
     threads = thread_sites(node, frame)  # its external threads, drawn cosmetic (ISO 6410-1)
@@ -388,7 +388,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
     tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
     cuts = cut_items(result, node, frame, parent, templated)  # a tube's copes are its templates', never dimensioned
-    bore = node.part.bore if isinstance(node.part, Tube) else None
+    bore = node.part.bore if has(node.part, "tube") else None
     if bore is not None:  # a welded tube's bore is its stock's (its note), never a pocket
         cuts = ([c for c in cuts[0] if c["feature"] != bore.path], [n for n in cuts[1] if bore.path not in n])
     bodies = solid_items(result, node, frame)

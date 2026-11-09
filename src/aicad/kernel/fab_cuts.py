@@ -23,6 +23,7 @@ from aicad.fab.gaps import Gap
 from aicad.fab.tables import CutRow
 from aicad.kernel.fab_bom import _designation, _leaves, _words, belt_length
 from aicad.traits import has
+from aicad.core.part_fields import optional
 
 ROUND = 3  # mm: end distances and lengths to a thousandth
 
@@ -271,7 +272,6 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
     extrusions' access holes, and the cables' crimp contacts. `ids` maps a BOM designation to its C id."""
     from aicad.kernel.cables import is_wiring
     from aicad.kernel.cable_export import _records
-    from aicad.kits.mech.belt import Belt
     from aicad.process import machined, process_of
 
     root = result.built
@@ -280,7 +280,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         part = node.part
         if process_of(part, profile).value != "none" or machined(part, profile) or is_wiring(part):
             continue
-        length = getattr(part, "length", None)
+        length = optional(part, "length")
         belt = belt_length(node, parent)
         if belt is not None:
             desig = f"{_designation(part)} {_words(type(part).__name__)} {belt:g}mm{' loop' if part.closed else ''}"
@@ -288,8 +288,8 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             continue
         if not isinstance(length, Quantity):
             continue
-        if getattr(part, "sold_by_size", False):  # a bolt's or a pin's length is in its designation: bought as is
-            if getattr(part, "hardware_kind", "") == "sleeve":  # a sleeve is cut from tube (its designation says so)
+        if optional(part, "sold_by_size"):  # a bolt's or a pin's length is in its designation: bought as is
+            if optional(part, "hardware_kind") == "sleeve":  # a sleeve is cut from tube (its designation says so)
                 groups.setdefault(_designation(part), []).append((node, parent, length.value))
             continue
         desig = f"{_designation(part)} {_words(type(part).__name__)} {length.value:g}mm"
@@ -302,7 +302,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         a = b = ""
         stock = None
         shown = _g(length)
-        if isinstance(part, Belt):  # F1 Task 11: an open belt clamped at both ends, a closed one a loop
+        if has(part, "belt"):  # F1 Task 11: an open belt clamped at both ends, a closed one a loop
             a = b = "" if part.closed else "clamped: its engagement in the length"
             if part.closed:
                 stock = "a closed loop of its pitch length"
@@ -316,15 +316,15 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         elif has(part, "cable-carrier"):
             shown = f"{part.links} links ({_g(length)}mm)"
             stock = "links of its spec"
-        elif getattr(part, "hardware_kind", "") == "sleeve":
+        elif optional(part, "hardware_kind") == "sleeve":
             a = b = "square, deburred"
             stock = part.spec.stock
         if has(part, "rail") or has(part, "ball-screw"):
             stock = _order(node, desig, length, diags)
-        elif stock is None and isinstance(getattr(part, "stock_length", None), Quantity):
+        elif stock is None and isinstance(optional(part, "stock_length"), Quantity):
             # fab gaps 2026-11-07: a part of its own kind states the bar it is cut from (a DIN rail's 2m)
             bar = part.stock_length
-            src = getattr(part, "stock_source", None)
+            src = optional(part, "stock_source")
             stock = f"cut from a {_g(bar.value)}mm bar" + (f" ({src})" if src is not None else "")
             a = b = a or "square, deburred"
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank

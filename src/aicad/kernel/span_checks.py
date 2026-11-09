@@ -42,12 +42,11 @@ def _label(fr) -> str:
 
 def _clip_of(stop):
     """The catalogue clip a free span's stop is, or None."""
-    from aicad.parts.clips import is_clip
 
     if stop[0] != "port":
         return None
     owner = port_origin(stop[1]).owner
-    return owner if is_clip(owner) else None
+    return owner if has(owner, "clip") else None
 
 
 def _members(cable, fr) -> list:
@@ -376,11 +375,9 @@ def _hosts(node, ask) -> tuple:
     """`(reachable, others)`: the parts a proposed clip may sit on: every unit `cables_ok`'s clear reads that the span's
     own motions move (a still span's: the still frame), but chains, clips and belts (no cable or tool is among them);
     those one clip on can be pasted for its members (`_reachable`) and the rest."""
-    from aicad.kits.mech.belt import Belt
-    from aicad.parts.clips import is_clip
 
-    found = [u for u, how in _obstacles(node) if how == ask.motions and not is_clip(u.part)
-             and not has(u.part, "cable-carrier") and not isinstance(u.part, Belt)]
+    found = [u for u, how in _obstacles(node) if how == ask.motions and not has(u.part, "clip")
+             and not has(u.part, "cable-carrier") and not has(u.part, "belt")]
     return [u for u in found if _reachable(u.part, ask.members)], [u for u in found if not
                                                                    _reachable(u.part, ask.members)]
 

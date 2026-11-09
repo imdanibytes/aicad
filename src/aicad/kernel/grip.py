@@ -167,12 +167,12 @@ def _short(node: Built, path: str) -> str:
 def placed_axes(root: Built) -> list[tuple[np.ndarray, np.ndarray, float]]:
     """`(origin, unit axis, length)` of every placed fastener part below `root` (a bolt with its nut is a placed
     part, so the fab pack's screws inferred from holes on its axis are its, not more screws)."""
-    from aicad.parts.fasteners import _Fastener
+    from aicad.core.part_fields import optional
 
     out = []
 
     def walk(node):
-        if isinstance(node.part, _Fastener) and node.body is not None:
+        if optional(node.part, "hardware_kind") == "fastener" and node.body is not None:
             o, e = axis_of(node)
             out.append((o, e / np.linalg.norm(e), float(node.part.length.value)))
         for child in node.children.values():

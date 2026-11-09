@@ -266,6 +266,8 @@ class Worm(Part):
 
     Its check, with a bore: `bore inside the root`, as `SpurGear`'s, against the worm's root diameter."""
 
+    traits = frozenset({"teeth"})  # `aicad.traits`: meshes, its overlap there by design
+
     pair: WormPair = WormPair(1.5 * mm, 1, 30, 14 * mm)
     length: Length = 30 * mm
 
@@ -300,6 +302,8 @@ class WormWheel(Part):
     contact with the worm (a throated wheel is later). Ports `bottom`, `top`, `axis`; a `bore` as `SpurGear`'s,
     cut in the wheel's own (untwisted) axes, and its check."""
 
+    traits = frozenset({"teeth"})  # `aicad.traits`: meshes, its overlap there by design
+
     pair: WormPair = WormPair(1.5 * mm, 1, 30, 14 * mm)
     width: Length = 8 * mm
 
@@ -331,6 +335,8 @@ class RackPiece(Part):
     """One printable piece of a `Rack`, from x = `start` to `end` in the rack's frame (the rack places it), with
     its share of the rack's `back_holes`: `holes` `(hole, (x, ...), depth)` (mm), drilled into its back face
     (`bar.side["back"]`) at mid-width, `back_holes` the feature."""
+
+    traits = frozenset({"teeth"})  # `aicad.traits`: meshes, its overlap there by design
 
     spec: RackSpec = RackSpec(1.5 * mm)
     start: Length = 0 * mm

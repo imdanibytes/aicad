@@ -545,14 +545,13 @@ def _seated(node, decl, f: Facts):
         for stop, way in ((fr.stop_a, fr.way_a), (fr.stop_b, fr.way_b)):
             if stop[0] == "port":
                 points.setdefault(id(stop[1]), (stop[1], way.point))
-    from aicad.parts.clips import is_clip
 
     lines, bad = [], []
     for port in cable.stops:
         port, point = points.get(id(port), (port, None))
         if point is None:
             continue
-        if is_clip(port_origin(port).owner):  # W2 spec §4: a catalogue clip sits on its host by construction
+        if has(port_origin(port).owner, "clip"):  # W2 spec §4: a catalogue clip sits on its host by construction
             clip_ = port_origin(port).owner
             lines.append(f"{label(node, port)} in {clip_.spec.name} on {rel(node, clip_.host)} (a catalogue clip: "
                          f"on its face by construction, the cable at its axis)")
@@ -970,13 +969,13 @@ def span_lanes(cable, fr, turns: float | None = None) -> float:
     several cables share, and, on a span its bundle shares (`fr.rho` its D/2), (D - d)/2 x its arcs' turn as drawn
     (a hump's ramps in: crossings spec §2; `turns`, the most it turns at the poses its humps were read at)."""
     from aicad.parts.clip_rules import span_lane
-    from aicad.parts.clips import clip_bundle, clip_cables, is_clip
+    from aicad.parts.clips import clip_bundle, clip_cables
 
     d = cable.spec.od.value
     ends = []
     for stop in (fr.stop_a, fr.stop_b):
         owner = port_origin(stop[1]).owner if stop[0] == "port" else None
-        if owner is not None and is_clip(owner) and len(clip_cables(owner)) > 1:
+        if owner is not None and has(owner, "clip") and len(clip_cables(owner)) > 1:
             ends.append(clip_bundle(owner))
     D = 2 * fr.rho if fr.rho is not None else d
     return span_lane(d, ends, D, _turned(fr) if turns is None else turns)

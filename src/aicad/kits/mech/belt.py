@@ -141,6 +141,8 @@ class Belt(Part):
     pulley's grooves). `tension` (E1) the span tension it is set to (a force), else Gates' general for its width: what
     `holds` and belt_ok's frame rule load the frame with. Errors are `bad-belt`, at this line."""
 
+    traits = frozenset({"belt"})  # `aicad.traits`
+
     process = "none"
     material = "gt2_belt"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.belts.band_step`)

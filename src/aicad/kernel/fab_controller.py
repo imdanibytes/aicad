@@ -9,6 +9,7 @@ from aicad.fab.controller import AxisSettings, Settings
 from aicad.fab.gaps import Gap
 from aicad.kernel.fab_electrics import _switch_trips
 from aicad.parts import controller as ct
+from aicad.core.part_fields import optional
 
 
 def _value(v):
@@ -362,7 +363,7 @@ def commissioning(result, settings: Settings | None):
                            f"from its maker's switch table (peak or RMS as the table says: GAPS.md)")
         for ld, s in _ends(nets, a.driver):
             owner = ld.ends[s].owner
-            driver_what = getattr(getattr(owner, "spec", None), "name", "") or type(owner).__name__
+            driver_what = getattr(optional(owner, "spec"), "name", "") or type(owner).__name__
             power = getattr(ld.ends[s], "power", None)
             if getattr(power, "set_by", None) == "motor":
                 cable = cable_label(ld.cable)

@@ -24,6 +24,7 @@ from aicad.structure import springs as sp
 from aicad.structure import tip_data as td
 from aicad.structure.frame import IllConditioned
 from aicad.structure.joint_springs import SLIP_MU
+from aicad.core.part_fields import optional
 
 TOP = 5  # terms printed; the record carries all
 # the warnings' order: the straddle first, the code a check warns with the first of them (`_warned`)
@@ -115,7 +116,7 @@ def _fix(node, decl, loop, key) -> tuple[str, str]:
     cls = loop.terms[key].cls if key in loop.terms else "member"
     fix, test = td.FIXES.get(cls, td.FIXES["member"])
     part = node.children[key].part if cls == "cutter" and key in node.children else None
-    if part is None or getattr(part, "spec", None) is None or not hasattr(part, "collet"):
+    if part is None or optional(part, "spec") is None or not hasattr(part, "collet"):
         return fix, test
     from aicad.parts.tool_data import END_MILLS, stickout
 
@@ -615,7 +616,7 @@ def _guides(sol, springs: list, node, c: int, label: str, warns: list) -> None:
         if "carriage" not in s.extra:
             continue
         part = node.children[s.extra["carriage"]].part
-        preload = getattr(part, "preload", "Z0")
+        preload = optional(part, "preload")
         across = float(abs(force[1]) + abs(force[2]))
         if sp.preload_exceeded(part.spec, preload, across):
             warns.append(("preload-exceeded", f"{s.extra['carriage']} ({label}, at the worst pose for the tip): "

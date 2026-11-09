@@ -20,6 +20,8 @@ from aicad.fab.bom import Row, ids, key as row_key
 from aicad.fab.gaps import Gap
 from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
 from aicad.kernel.shop_frame import file_label
+from aicad.core.part_fields import optional
+from aicad.traits import has
 
 NO_SOURCE = "your own (no source given)"
 NO_SPEC = "no spec: the part's own model"
@@ -28,7 +30,7 @@ NO_SPEC = "no spec: the part's own model"
 def _leaves(node, parent=None):
     """`(node, its parent)` for every part with a body of its own below `node`, in tree order (a Tool included: a
     cutter is bought, unless its class says `bought = False`: a weld cope's envelope)."""
-    if node.local_body is not None and getattr(node.part, "bought", True):
+    if node.local_body is not None and optional(node.part, "bought"):
         yield node, parent
     for child in node.children.values():
         yield from _leaves(child, node)
@@ -54,7 +56,7 @@ def _designation(part) -> str:
     given = getattr(part, "designation", None)
     if given:
         return given
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     if spec is None:
         return type(part).__name__
     model = getattr(spec, "model", "")
@@ -64,7 +66,7 @@ def _designation(part) -> str:
 def _spec_source(part) -> str:
     """A bought part's source: an electrical spec's `origin` (its row's `Source`), else its spec's first sourced value's `Source` (its URL first, then its title and place), else
     the spec's own source text, else the plain statement that it has none."""
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     if spec is None:
         given = getattr(part, "bought_source", None)  # W3 fix batch 14: a part of your own states its source
         if given is None or given == "":
@@ -184,9 +186,8 @@ def belt_length(node, parent) -> float | None:
     """A `mech.Belt`'s length to buy (mm), solved in its assembly (`parent`) as placed: an open belt's cut (its path
     and both clamps' engagement, in whole teeth: `Solved.purchase`, belt_ok's), a closed loop's pitch length; None for
     any other part. F1 Task 11: a belt is bought by its length, so it is a stock row and a cut-list row."""
-    from aicad.kits.mech.belt import Belt
 
-    if not isinstance(node.part, Belt) or parent is None:
+    if not has(node.part, "belt") or parent is None:
         return None
     from aicad.kernel.belts import solve_belt
 
@@ -197,8 +198,6 @@ def _bought(root, leaves, result, profile):
     """`(bought rows, stock rows, host of each, where each bought part is)`: the drawn bought parts grouped by
     designation, a part with a `length` (rail, ball screw, chain, extrusion) as stock by that length, cables by the
     metre; `hosts[key]` the keys of the rows a row comes with; `at[path]` a part's row key; and the gaps."""
-    from aicad.kernel.cables import is_cable
-    from aicad.parts.sheaths import is_sheath
     from aicad.process import machined, process_of
 
     bought: dict = {}
@@ -212,11 +211,11 @@ def _bought(root, leaves, result, profile):
         part = node.part
         if process_of(part, profile).value != "none" or machined(part, profile):
             continue
-        if is_sheath(part):  # sheaths spec §1: its cables are listed, its ties are its clips' rows
+        if has(part, "sheath"):  # sheaths spec §1: its cables are listed, its ties are its clips' rows
             continue
         label = _label(root, node)
-        if is_cable(part):
-            spec = str(getattr(getattr(part, "spec", None), "name", type(part).__name__))
+        if has(part, "cable"):
+            spec = str(getattr(optional(part, "spec"), "name", type(part).__name__))
             rec = records.get(part.path)
             if rec is None:
                 key, name, unit, qty = ("stock", f"{spec} cable"), f"{spec} cable", "each", 1.0
@@ -243,7 +242,7 @@ def _bought(root, leaves, result, profile):
             at[part.path] = key
             nodes[part.path] = (key, node, parent)
             continue
-        length = getattr(part, "length", None)
+        length = optional(part, "length")
         base = _designation(part)
         colour = _colour(part)
         hue = (colour,) if colour else ()  # alike parts of two colours are two rows (`aicad.fab.bom.key`)
@@ -255,7 +254,7 @@ def _bought(root, leaves, result, profile):
             entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
                                            "note": "" if loop else "open: its path and both clamps' engagement",
                                            "stock": "a closed loop" if loop else "cut to length"})
-        elif isinstance(length, Quantity) and not getattr(part, "sold_by_size", False):
+        elif isinstance(length, Quantity) and not optional(part, "sold_by_size"):
             # (hardware spec §2: a bolt's or a sleeve's length is in its designation, a row of its own, not stock)
             name = f"{base} {_words(type(part).__name__)} {length.value:g}mm"
             key = ("stock", name, *hue)
@@ -405,7 +404,7 @@ def _placed_hardware(root) -> set:
     out = set()
 
     def walk(node):
-        kind = getattr(node.part, "hardware_kind", "")
+        kind = optional(node.part, "hardware_kind")
         if kind and node.body is not None:
             out.add(kind)
         for child in node.children.values():

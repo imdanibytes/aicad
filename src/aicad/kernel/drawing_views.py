@@ -57,6 +57,7 @@ from aicad.drawing.model import (
     samples,
     sort_key,
 )
+from aicad.traits import has
 
 VIEWS = {
     "front": ((0, 1, 0), (0, 0, 1)),
@@ -491,11 +492,10 @@ def hole_sites(node, frame, profile, assembly=None) -> list[HoleSite]:
                                 group))
     if assembly is not None:
         from aicad.kernel.clips import mount_hole
-        from aicad.parts.clips import is_clip
 
         for child in assembly.children.values():
             clip = child.part
-            if is_clip(clip) and clip.host.path == node.part.path:
+            if has(clip, "clip") and clip.host.path == node.part.path:
                 mount = mount_hole(assembly, clip)
                 if mount is not None:
                     out.append(HoleSite(f"{clip.path} mount", frame.apply(mount.point), turn(mount.axis),

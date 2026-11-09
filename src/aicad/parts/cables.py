@@ -169,6 +169,8 @@ class Cable(Part):
     its walk. A child part (`process = "none"`); its body is the
     kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
+    traits = frozenset({"cable"})  # `aicad.traits`
+
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
 

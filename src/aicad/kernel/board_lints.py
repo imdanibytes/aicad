@@ -13,6 +13,7 @@ in its own axes, its cut size the other two (the longer its length), its product
 from aicad import board_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import volume
+from aicad.core.part_fields import optional
 
 CODES = ("board-stock", "board-size")  # the process registry's interface (`aicad.process.Process.lints_module`)
 
@@ -22,7 +23,7 @@ def sheets_for(part, profile) -> tuple:
     else its spec's own sheet (the timber card's plywood and OSB), else `board_rules.SHEETS`."""
     if profile is not None and profile.board_sheets is not None:
         return rules.sizes_of((a.value, b.value) for a, b in profile.board_sheets)
-    spec = getattr(part, "spec", None)
+    spec = optional(part, "spec")
     sheet = getattr(spec, "sheet", None)
     if sheet is not None:
         return rules.sizes_of([(sheet[0].value, sheet[1].value)])
@@ -51,7 +52,7 @@ def describe(part, shape, profile, density: float | None = None) -> dict:
     else:
         t, w, L = sorted(extents(shape))
         openings, shaped = 0, vol < t * w * L * (1 - 1e-4)
-        turns = not getattr(part, "grain", False)
+        turns = not optional(part, "grain")
         product = None
     if product is None:
         name = material_of(part, profile).value

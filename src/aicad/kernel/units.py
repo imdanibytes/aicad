@@ -19,6 +19,7 @@ from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import PartPattern, export_gap, export_hint
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import Built
+from aicad.traits import has
 
 
 # a run's memo (W3 speed pass; `CheckRun.memo`): `(what, id(node), id(part)) -> (node, part, value)`, the node and
@@ -144,7 +145,6 @@ def units(node: Built) -> dict:
     own units, recursively (A1 spec §3: a sweep's and reach's obstacles; a `Tool` is kept, for the caller to leave
     out). A direct child part is its own unit, as before. A sheath is none (sheaths spec §1: its members stand for it,
     read at its bundle's D/2 where they share a span; `cables_ok` reads it itself)."""
-    from aicad.parts.sheaths import is_sheath
 
     out = {}
 
@@ -152,7 +152,7 @@ def units(node: Built) -> dict:
         for c in b.children.values():
             if c.part.kind == "assembly":
                 walk(c)
-            elif is_sheath(c.part):
+            elif has(c.part, "sheath"):
                 continue
             else:
                 out[rel(node, c.part)] = c

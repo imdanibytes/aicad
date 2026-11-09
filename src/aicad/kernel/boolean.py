@@ -43,6 +43,7 @@ from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.refs.tags import Tag
 from aicad.kernel.common import compound as _compound
+from aicad.traits import has
 
 __all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "made_frame", "meeting_records",
            "meeting_region", "removed_region", "removed_volume", "removed_volumes"]
@@ -144,10 +145,9 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
     first cut of a key in the build is kept there and each later cut of the
     key takes its result from it, the same shapes (M6c Task 3b)."""
     from aicad.cache import cut_paths
-    from aicad.parts.clips import is_clip
 
     target = built.children[cut.target.name]
-    nodes = [built.children[t.name] for t in cut.parts if not is_clip(t)]  # W2: a clip cuts with its mount, not a body
+    nodes = [built.children[t.name] for t in cut.parts if not has(t, "clip")]  # W2: a clip cuts with its mount, not a body
     for node in (target, *nodes):
         if node.local_body is None:
             raise ModelError(f"{cut.path}: {node.part.path} has no body", path=cut.path, code="needs-body",
@@ -175,7 +175,7 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
                 owners.append(index)
             relative.append(rel)
             tool_keys.append(own)
-        elif is_clip(tool):  # W2: its mount (`kernel.clips.mount_solid`), keyed by what sizes it
+        elif has(tool, "clip"):  # W2: its mount (`kernel.clips.mount_solid`), keyed by what sizes it
             from aicad.kernel.clips import mount_key, mount_solid
 
             node = built.children[tool.name]

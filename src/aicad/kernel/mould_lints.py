@@ -61,6 +61,7 @@ from aicad.kernel.cast_lints import _corners, _walls, cored_test, machined_test
 from aicad.kernel.faces import FaceKey
 from aicad.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
 from aicad.kernel.common import findings_lint
+from aicad.traits import has
 
 CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin", "mould-sink",
          "mould-rib", "mould-boss-sink")
@@ -769,7 +770,6 @@ def _inserted_test(node):
     from aicad.core.boolean import Cut, Tool
     from aicad.core.part import Part
     from aicad.kernel.faces import FaceKey
-    from aicad.parts.clips import is_clip
 
     table = node.local_body.table.faces
 
@@ -778,7 +778,7 @@ def _inserted_test(node):
         if not isinstance(tag.feature, Cut):
             return False
         tool = next((t for t in tag.feature.tools if getattr(t, "name", None) == tag.key), None)
-        return isinstance(tool, Part) and not isinstance(tool, Tool) and not is_clip(tool)
+        return isinstance(tool, Part) and not isinstance(tool, Tool) and not has(tool, "clip")
 
     def inserted(face) -> bool:
         return any(insert(tag) for tag in table.get(FaceKey(face), ()))

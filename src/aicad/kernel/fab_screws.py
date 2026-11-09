@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from aicad.fab.gaps import Gap
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import walk as _walk
+from aicad.core.part_fields import optional
+from aicad.traits import has
 
 RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
 STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
@@ -446,11 +448,10 @@ def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow]
 
 def _clips(root):
     """`(clip, its assembly's Built)` for every clip in the tree, in tree order."""
-    from aicad.parts.clips import is_clip
 
     for node in _walk(root):
         for child in node.children.values():
-            if is_clip(child.part):
+            if has(child.part, "clip"):
                 yield child.part, node
 
 
@@ -499,7 +500,7 @@ def supplied_rows(root) -> list:
     """`(path, Supplied)` for what each bought part below `root` comes with (`_BoughtIn.supplied()`), in tree order."""
     out = []
     for node in _walk(root):
-        spec = getattr(node.part, "spec", None)
+        spec = optional(node.part, "spec")
         supplied = getattr(spec, "supplied", None)
         if node.children or not callable(supplied):
             continue

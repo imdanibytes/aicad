@@ -1,5 +1,5 @@
 """Pressure-cycled walls' fatigue by hand (loads and structural checks, 2026-10-28): what `fluid.walls(...,
-cycles=)` reads at each wetted wall, the kernel measuring the walls (`aicad.kernel.fluid_checks`).
+cycles=)` reads at each wetted wall, the kernel measuring the walls (`aicad.kits.fluid.kernel.fluid_checks`).
 
 A wall filled and emptied `cycles` times sees its stress go from 0 to its peak sigma and back: an amplitude and a mean
 of Kt sigma / 2 each. Kt is 1 on a plain wall, `PORT_KT` where a drilled hole pierces it (a cross-bore in a turned

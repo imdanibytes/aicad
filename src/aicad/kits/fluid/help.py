@@ -29,7 +29,7 @@ _LINES = (
     "ORing draws it four-lobed",
     "  not in aicad yet: other hardnesses, rotary seals, lip seals",
     "",
-    "Chambers (in an assembly's checks(): the placed model, aicad.kernel.fluid_checks)",
+    "Chambers (in an assembly's checks(): the placed model, aicad.kits.fluid.kernel.fluid_checks)",
     "  inlet = fluid.opening(self.body.inlet, 24 * mm)   at a frame port of a child, its n out of the fluid; a disc of "
     "24mm closes it (what the washer or the spout seals on)",
     "  yield fluid.passages(inlet, outlet, vents=[self.bonnet.vent])   the box round the assembly less every body and "

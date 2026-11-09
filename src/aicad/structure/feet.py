@@ -1,6 +1,6 @@
 """`feet_ok` (R1 spec §2): a machine's weight shared over its feet, each foot's share against its load window (the
 maker's: Sorbothane, Newport, RS PRO; `aicad.parts.drive_data.RATED_FEET`). The kernel measures it
-(`aicad.kernel.feet`): the built machine's mass and centre of mass, each `aicad.parts.Foot`'s contact point, the
+(`aicad.structure.kernel.feet_measured`): the built machine's mass and centre of mass, each `aicad.parts.Foot`'s contact point, the
 shares of equal-stiffness feet under a rigid machine. Pure Python."""
 from dataclasses import dataclass
 
@@ -18,7 +18,7 @@ __all__ = ["FeetOk", "feet_ok"]
 class FeetOk(Declaration):
     """`feet_ok(self)`'s declaration: `machine`, the assembly standing on its feet (the checking part)."""
 
-    measured_by = Measured("aicad.kernel.feet:run_feet")
+    measured_by = Measured("aicad.structure.kernel.feet_measured:run_feet")
 
     machine: object = None
 

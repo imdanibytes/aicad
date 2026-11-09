@@ -6,7 +6,8 @@ import pytest
 
 from tests.test_meta import _imports, _modules
 
-HOLE = [(name, path) for name, path in _modules() if name == "aicad.hole" or name.startswith("aicad.hole.")]
+HOLE = [(name, path) for name, path in _modules() if (name == "aicad.hole" or name.startswith("aicad.hole."))
+        and ".kernel" not in name]  # its kernel side, `aicad.hole.kernel`, is not pure
 
 
 def test_aicad_hole_has_modules():

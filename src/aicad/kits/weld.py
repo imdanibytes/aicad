@@ -58,7 +58,7 @@ ranges a 4130 butted set's tubes fall in (`tube_rules.BUTTED_TUBE`); the mass is
   outside as a profile cut square through the plate (a `TabFit`), so a laser-cut tab (`process = "cut"`) stays one;
   the weld runs down both sides.
 
-**Checks.** `weld.checks(self)` declares one check per joint (`aicad.kernel.welds`): the tube (or tab) touches what it
+**Checks.** `weld.checks(self)` declares one check per joint (`aicad.processes.tube.kernel.welds`): the tube (or tab) touches what it
 is welded to and leaves no stub past it; a cope's weld length and its smallest and largest dihedral angle (the angle
 between the two tubes' surfaces along the weld, which a fillet weld fills: under 30deg warns `weld-acute`, under 15deg
 fails, Dowswell / AWS D1.1), a tab's down its two sides; and `weld vents`: a tube both of whose ends are sealed by
@@ -1111,10 +1111,10 @@ def tab(tab: Part, *, onto: Part, normal=(0, 0, 1), reason: str | None = None) -
 
 @dataclasses.dataclass(frozen=True)
 class WeldJoint(Declaration):
-    """One weld kit joint of the checking assembly (`aicad.kernel.welds.run_joint`): `kind` ("cope", "slot",
+    """One weld kit joint of the checking assembly (`aicad.processes.tube.kernel.welds.run_joint`): `kind` ("cope", "slot",
     "socket"), the `branch` tube, the parts it is welded `onto`, and the kit call's `call` name."""
 
-    measured_by = Measured("aicad.kernel.welds:run_joint")
+    measured_by = Measured("aicad.processes.tube.kernel.welds:run_joint")
 
     kind: str = "cope"
     branch: object = None
@@ -1129,10 +1129,10 @@ class WeldJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class WeldVents(Declaration):
-    """`weld vents` (`aicad.kernel.welds.run_vents`): every tube of the checking assembly's weld joints has a way
+    """`weld vents` (`aicad.processes.tube.kernel.welds.run_vents`): every tube of the checking assembly's weld joints has a way
     out for its air: an end no joint seals, a hole into it, or a vent a cope drilled."""
 
-    measured_by = Measured("aicad.kernel.welds:run_vents")
+    measured_by = Measured("aicad.processes.tube.kernel.welds:run_vents")
 
     joints: tuple = ()  # `(kind, branch, onto parts, vent)` of each joint
 

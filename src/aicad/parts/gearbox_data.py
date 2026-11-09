@@ -10,7 +10,7 @@ sheets (the thickness and diameter tolerances, the inside diameters) with Lemu's
 and Ganter's GN 552.1 page.
 
 The parts that place them are `aicad.parts.gearbox`; `mech.fits_ok` reads a seal's outside against its bore and the
-journal it runs on (`aicad.kernel.fits`). Pure Python: never imports OCP or `aicad.kernel`."""
+journal it runs on (`aicad.kits.mech.kernel.fits_measured`). Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass, field
 from typing import ClassVar

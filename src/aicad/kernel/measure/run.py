@@ -604,7 +604,7 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
 
 def _mate(node: Built, decl, mates: dict | None):
     """`decl`'s (a `ThreadsMate`) outcome, measured once per checks() (`mates`: decl -> Outcome or None)."""
-    from aicad.kernel.thread_checks import measure_threads_mate
+    from aicad.thread.kernel.thread_checks import measure_threads_mate
 
     if mates is None:
         return measure_threads_mate(node, decl)
@@ -804,7 +804,7 @@ def _pressed(decl: "RigidSweep | Swept") -> bool:
 
 def run_rigid_sweep(node: Built, decl: RigidSweep, call: Call) -> CheckResult:
     if _pressed(decl):
-        from aicad.kernel.trips import sweep_pressed
+        from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
         return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
     return _allow_note(_rigid_sweep(node, decl), decl.allow)
@@ -813,7 +813,7 @@ def run_rigid_sweep(node: Built, decl: RigidSweep, call: Call) -> CheckResult:
 def run_swept(node: Built, decl: Swept, call: Call) -> CheckResult:
     """G2b: two slides, each pair along its own relative motion."""
     if _pressed(decl):
-        from aicad.kernel.trips import sweep_pressed
+        from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
         return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
     return _allow_note(_swept(node, decl), decl.allow)

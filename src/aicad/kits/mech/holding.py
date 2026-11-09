@@ -1,7 +1,7 @@
 """What holds a linkage at its ends, how flat it folds, and how well it moves (mechanisms round two): a linkage's
 `Catch`es checked to seat and swept clear (`holds`), its folded size measured on a pose (`folds`) and its
 transmission angle read over the range (`transmission`). Pure Python: the kernel measures `Folds`
-(`aicad.kernel.linkage_checks`) and the sweeps (`RigidSweep`).
+(`aicad.kits.mech.kernel.linkage_checks`) and the sweeps (`RigidSweep`).
 
     lk = mech.Linkage(..., catches=[
         mech.Catch("open stop", self.seat, (412, 425), self.rear, at=0 * deg, normal=(0, -1),
@@ -158,7 +158,7 @@ class Folds(Declaration):
     deg, `pose` its label), the plane's `origin` and `axes` (u, v, n: the assembly's), and the limits (mm, None: not
     checked)."""
 
-    measured_by = Measured("aicad.kernel.linkage_checks:run_folds")
+    measured_by = Measured("aicad.kits.mech.kernel.linkage_checks:run_folds")
 
     moves: tuple = ()
     at: float = 0.0

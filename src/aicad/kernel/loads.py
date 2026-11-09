@@ -148,7 +148,7 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     off: it reacts on the frame through its own anchor, relieving the screw, not the frame, so the frame carries
     m·(g + a) + friction + the force whatever it is (drives' thrust, torque and holding rules count it)."""
     from aicad.kernel.mass import mass_and_centre
-    from aicad.kernel.sizing import _axis
+    from aicad.kits.mech.kernel.sizing_measured import _axis
 
     axis = _axis(node, decl, reader)  # drives' own figures: the moved mass, friction, weight and force along it
     _, centre = mass_and_centre([n for p in decl.slide.moving for n in reader.nodes(p)], reader.profile)

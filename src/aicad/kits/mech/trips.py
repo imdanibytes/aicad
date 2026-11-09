@@ -1,6 +1,6 @@
 """`mech.trips` (W3 spec §6; plan Decisions 22 to 28): where a limit switch trips on its slide, held to the research's
 four inequalities (`Limit switches and homing.md`, "The check: four inequalities per switch") at the axis's speed.
-The kernel measures it (`aicad.kernel.trips`): the actuator's depression along its contact line at each pose of the
+The kernel measures it (`aicad.kits.mech.kernel.trips_measured`): the actuator's depression along its contact line at each pose of the
 slide past the travel's end, the hard stop by the stroke sweep, the trip tolerance by the switch's host. This module
 holds the declaration, its refusals, and the sourced figures the kernel reads (the mount tolerances, grbl's homing
 defaults, the stopping distance). Pure Python: never imports OCP or `aicad.kernel`."""
@@ -97,7 +97,7 @@ class Trips(Declaration):
     `end` "low" or "high", `striker` the parts that press it (None: the slide's part and carried), `speed` and
     `accel` (Quantities, or None: the `drives` on the slide, `seek_only` grbl's seek), `pull_off` (mm), `seek_only`."""
 
-    measured_by = Measured("aicad.kernel.trips:run_trips")
+    measured_by = Measured("aicad.kits.mech.kernel.trips_measured:run_trips")
 
     switch: object = None
     slide: object = None

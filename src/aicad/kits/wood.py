@@ -55,7 +55,7 @@ across its glue line (over 1mm warns `wood-tenon-width`: twin tenons); and
 `wood.movement(top, held_by=[...], moves_with=[...])` moves the board
 through its year, across its width and in its thickness, against every part
 that holds it, each solid-wood holder moving too about its own fixed line
-(`aicad.kernel.wood_checks`): a slot, a groove or a button's gap too short
+(`aicad.processes.wood.kernel.wood_checks`): a slot, a groove or a button's gap too short
 fails, and so does a button whose tongue leaves its groove. A flatsawn board
 cups (`wood-cup` over 1mm, unless a `wood.movement` names it: held flat).
 
@@ -1619,10 +1619,10 @@ _GLUED = ("wood.finger_joint", "wood.rebate", "wood.dado", "wood.mitre", "wood.m
 
 @dataclasses.dataclass(frozen=True)
 class WoodJoint(Declaration):
-    """One glued wood kit joint of the checking assembly (`aicad.kernel.wood_checks.run_joint`): its `call` name,
+    """One glued wood kit joint of the checking assembly (`aicad.processes.wood.kernel.wood_checks.run_joint`): its `call` name,
     `kind` (`"wood.mortise_tenon"` ...), its parts `a` and `b`, and its `meeting` node."""
 
-    measured_by = Measured("aicad.kernel.wood_checks:run_joint")
+    measured_by = Measured("aicad.processes.wood.kernel.wood_checks:run_joint")
 
     call: str = ""
     kind: str = ""
@@ -1642,11 +1642,11 @@ class WoodJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class WoodMovement(Declaration):
-    """`wood.movement` (`aicad.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
+    """`wood.movement` (`aicad.processes.wood.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
     `moves_with` carried with it; `fixed_at` the part on its fixed line across its width (None: its middle); `bite`
     (mm). Naming a board here holds it flat: its `wood-cup` warning is dropped."""
 
-    measured_by = Measured("aicad.kernel.wood_checks:run_movement")
+    measured_by = Measured("aicad.processes.wood.kernel.wood_checks:run_movement")
 
     board: object = None
     held_by: tuple = ()
@@ -1726,7 +1726,7 @@ def movement(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = Non
     Nothing may run into a holder (a tongue in its groove, a top over a button's tongue); a carried part reaching
     into a holder (a button's tongue in its groove) must keep `bite` in it, where it enters, through the year. Each
     fixing that blocks it fails, with how far it must move and how far it can
-    (`aicad.kernel.wood_checks.run_movement`). Naming the board here holds it flat: its `wood-cup` warning is
+    (`aicad.processes.wood.kernel.wood_checks.run_movement`). Naming the board here holds it flat: its `wood-cup` warning is
     dropped."""
     source = caller_source()
     if not isinstance(board, Part) or isinstance(board, PartPattern):

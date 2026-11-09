@@ -528,7 +528,7 @@ def _envelope(unit, shape):
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
     from aicad.kernel.nondestructive import nd_cut, nd_fuse
-    from aicad.kernel.thread_checks import _direction
+    from aicad.thread.kernel.thread_checks import _direction
     from aicad.thread.feature import Thread
 
     threads = [f for f in getattr(unit.part, "features", ()) if isinstance(f, Thread)]
@@ -575,8 +575,8 @@ def _thread_pair(a, b) -> tuple | None:
     axis, as the valve's bonnet does): a made lead screw in its nut, which a turn of the screw takes it out of along
     that axis (the vise's screw in its jaw); else None."""
     from aicad.core.features import Holes
-    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
-    from aicad.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
+    from aicad.hole.kernel.hole_checks import _off_axis, _world, hole_axes
+    from aicad.thread.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
     from aicad.thread import mate_fault, thread_of
     from aicad.thread.feature import Thread
 
@@ -698,7 +698,7 @@ def never_screwed(empty, declared) -> tuple:
     reach left it empty at its own step (the router's mains box, its four M5 not yet in while the panel's screws
     are reached): the BOM counts them (the fab pack's `fab_screws.declarations`)."""
     from aicad.checks import ScrewFits
-    from aicad.kernel.hole_checks import _group
+    from aicad.hole.kernel.hole_checks import _group
 
     named = set()
     for d in declared:
@@ -721,7 +721,7 @@ def _screw_heads(node, flat, screws, tools=None, profile=None):
     part it is driven into, where `moves` puts its part. `tools` (W3 Task 11): a clearance Holes' path to the
     `(tool, room)` the model's own `reach` drives its screws with."""
     from aicad.kernel.fab_screws import head_at
-    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth
+    from aicad.hole.kernel.hole_checks import _world, hole_axes, screw_mouth
 
     placed = []
     for s in screws:

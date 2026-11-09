@@ -29,7 +29,7 @@ from aicad.errors import AicadError
 
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
-from aicad.kernel.sections import _boundary, props
+from aicad.structure.kernel.sections_solved import _boundary, props
 from aicad.kernel.units import uname, unit_of
 from aicad.traits import has
 
@@ -222,7 +222,7 @@ def _bores(kids: dict) -> list[_Bore]:
     """Every screw hole (clearance or one a screw takes) of each child in `kids` (name -> Built) and its
     descendants, as placed."""
     from aicad.core.features import Holes
-    from aicad.kernel.hole_checks import _world, hole_axes, slot_world
+    from aicad.hole.kernel.hole_checks import _world, hole_axes, slot_world
 
     out = []
     for name, kid in kids.items():

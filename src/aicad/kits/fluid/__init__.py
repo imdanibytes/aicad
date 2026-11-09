@@ -9,7 +9,7 @@
     yield from HEAD.checks(10 * fluid.bar)                   # squeeze, stretch, fill, extrusion gap
     HEAD.friction(3 * fluid.bar)                             # its sliding friction (typical)
 
-In an assembly's checks(), the chambers of the placed model (`aicad.kernel.fluid_checks`):
+In an assembly's checks(), the chambers of the placed model (`aicad.kits.fluid.kernel.fluid_checks`):
 
     inlet = fluid.opening(self.body.inlet, 24 * mm)          # a frame port, n out of the fluid; the disc closing it
     outlet = fluid.opening(self.bonnet.outlet, 20 * mm)

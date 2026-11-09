@@ -1,5 +1,5 @@
 """Loads, supports and `holds()` (E1 spec §2, §3): the declarations a part yields from `checks()`; the kernel
-measures them (`aicad.kernel.structure`).
+measures them (`aicad.structure.kernel.structure_measured`).
 
     yield holds(self.x_motor_tower, self.base, self.x_idler_tower,      # the parts on the load path
                 loads=self.x_belt, deflection=0.5 * mm)                  # or loads=all (the default)
@@ -108,7 +108,7 @@ class Holds(Declaration):
     `loads` (None: all the model's; else belts, `Load`s, drives checks and "weight"), `supports` (`Support`s; () for
     the defaults), `deflection` (a limit, or None)."""
 
-    measured_by = Measured("aicad.kernel.structure:run_holds")
+    measured_by = Measured("aicad.structure.kernel.structure_measured:run_holds")
 
     path: tuple = ()
     loads: tuple | None = None

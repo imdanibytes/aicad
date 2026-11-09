@@ -8,7 +8,7 @@ hole, its collar or cap along -z (port `seat`, n -z). The thread is drawn at the
 size a cosmetic tapped hole is cut at, so it sits in its hole touching and not overlapping.
 
 A seal's outside is read against its bore and its bore against the journal it runs on by `mech.fits_ok` (the bore H8,
-the journal h11: `aicad.kernel.fits`). Pure Python."""
+the journal h11: `aicad.kits.mech.kernel.fits_measured`). Pure Python."""
 from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Extrude, Holes, Revolve
 from aicad.core.graph import ModelError

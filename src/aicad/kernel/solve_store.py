@@ -1,5 +1,5 @@
 """The solve store (R3 plan Decision 2): a persistent cache of the kernel's costly solves, shared across builds and
-projects. A section's warping solve (`aicad.kernel.warping`, spec §2) and a plate's condensed stiffness (spec §1)
+projects. A section's warping solve (`aicad.structure.kernel.warping`, spec §2) and a plate's condensed stiffness (spec §1)
 depend only on their geometry and the solver, not on any design state, so they live beside the user's other caches,
 not in a project's `.aicad` (spec Decisions: "cold build" keeps meaning "this project's checks re-run", not "every
 section on this machine re-solved").

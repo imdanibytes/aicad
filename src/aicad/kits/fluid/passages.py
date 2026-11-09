@@ -1,5 +1,5 @@
 """Fluid passages as declarations (the hose valve, 2026-10-28): the openings a device's fluid comes in and goes out
-by, and two checks the kernel measures on the placed assembly (`aicad.kernel.fluid_checks`).
+by, and two checks the kernel measures on the placed assembly (`aicad.kits.fluid.kernel.fluid_checks`).
 
 `passages(...)`: the space inside the assembly is the air box round it less every placed body, each opening closed by
 a thin disc on its outward side; its connected pieces are the device's chambers. The openings named together in
@@ -93,7 +93,7 @@ def _openings(openings, what: str, source) -> tuple:
 
 @dataclass(frozen=True, eq=False)
 class Passages(Declaration):
-    measured_by = Measured("aicad.kernel.fluid_checks:run_passages")
+    measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_passages")
 
     openings: tuple = ()
     joined: tuple = ()
@@ -108,7 +108,7 @@ class Passages(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Walls(Declaration):
-    measured_by = Measured("aicad.kernel.fluid_checks:run_walls")
+    measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_walls")
 
     openings: tuple = ()
     pressure: Quantity | None = None

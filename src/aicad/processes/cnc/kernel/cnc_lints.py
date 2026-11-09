@@ -95,7 +95,7 @@ def findings(node, profile) -> list[Diagnostic]:
 def _made(node, profile, store, key) -> list[Diagnostic]:
     """The findings made from the body, stored under `key` when they read no field outside `LINT_FIELDS` and every
     value and face has an exact stored form."""
-    from aicad.kernel import hole_edge
+    from aicad.hole.kernel import hole_edge
     from aicad.profile import _reads, recording_reads
 
     made: list = []
@@ -232,7 +232,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
     """The four feature lints over `node`'s `Holes` (see the module's docstring)."""
     from aicad.core.features import Holes
     from aicad.hole.checks import size_name
-    from aicad.kernel.hole_checks import Rays, hole_axes
+    from aicad.hole.kernel.hole_checks import Rays, hole_axes
     from aicad.kernel.lint import _face_sources
     from aicad.process import shop_of
 

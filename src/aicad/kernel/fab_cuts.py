@@ -66,7 +66,7 @@ def _centred(spec, length: float) -> float:
 
 def _rail(node, desig, count, gaps, diags):
     """`(end_a, end_b)` of a rail and its findings."""
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     spec, length = node.part.spec, node.part.length.value
     holes = _first_holes(node.part)
@@ -150,7 +150,7 @@ def _access(node, desig, ids, count) -> list:
     """A row for each of an extrusion's `Holes` other than its end taps: its access holes, at their mouths in the
     extrusion's own axes."""
     from aicad.core.features import Holes
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     rows = []
     for holes in node.part.features:

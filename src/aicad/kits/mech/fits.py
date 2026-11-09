@@ -15,7 +15,7 @@ transition, interference). It passes when that is the kind the pair asks for: a 
 transition or interference (the makers' k5/k6/m6 for normal loads, JTEKT's table named beside it), its stationary
 outer ring a clearance or transition, a hub on a keyed seat a transition, anything else a clearance unless the
 shaft's `fit(needs=)` says. A bearing on a diameter with no declared fit is a finding ("no fit declared"), as is a
-declared fit whose bore has no class. Measured by `aicad.kernel.fits`.
+declared fit whose bore has no class. Measured by `aicad.kits.mech.kernel.fits_measured`.
 
 `keyseat(self, "key", d=25*mm, z0=2*mm, z1=18*mm)` mills DIN 6885-1's keyseat for `d` on +y of the part's own z
 axis: the cut feature `<name>`, its floor frame `<name>_floor` (and `<name>_at`, on the diameter), the port
@@ -123,9 +123,9 @@ def needs_text(kinds: tuple) -> str:
 @dataclass(frozen=True, eq=False)
 class FitsOk(Declaration):
     """`fits_ok(self)`'s declaration: every declared fit, and every bearing's rings, among the checking assembly's
-    children read against their mates (`aicad.kernel.fits`)."""
+    children read against their mates (`aicad.kits.mech.kernel.fits_measured`)."""
 
-    measured_by = Measured("aicad.kernel.fits:run_fits_ok")
+    measured_by = Measured("aicad.kits.mech.kernel.fits_measured:run_fits_ok")
 
     def default_name(self) -> str:
         return "fits_ok"

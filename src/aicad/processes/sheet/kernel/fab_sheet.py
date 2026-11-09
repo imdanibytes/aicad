@@ -1,4 +1,4 @@
-"""The flat patterns of sheet-metal parts (spec 2026-10-27 §3, §5): each `sheet` part's flat (`aicad.kernel.unfold`)
+"""The flat patterns of sheet-metal parts (spec 2026-10-27 §3, §5): each `sheet` part's flat (`aicad.processes.sheet.kernel.unfold`)
 as the shop is sent it.
 
 - `<stem>.dxf`: the flat at 1:1 in mm, as ASCII DXF R12 (the drawing writer's, `aicad.drawing.dxf`): the cut outline
@@ -157,7 +157,7 @@ def _form_text(form, t: float) -> str:
     if form.kind == "emboss":
         what = f"Ø{f.d:g}mm" if f.d is not None else f"{f.size[0]:g} x {f.size[1]:g}mm"
         return f"emboss {what} at the base, {abs(f.height):g}mm {'out' if f.height > 0 else 'in'}, walls {f.angle:g}deg"
-    from aicad.kernel.sheet import collar_sizes
+    from aicad.processes.sheet.kernel.sheet_features import collar_sizes
 
     _, _, d0 = collar_sizes(f, t)
     return f"extruded hole Ø{f.d:g}mm inside, {f.height:g}mm high, pre-pierced Ø{d0:.2f}mm (cut on VISIBLE)"
@@ -186,7 +186,7 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
     from aicad.fab.gaps import Gap
     from aicad.kernel.export import _write
     from aicad.processes.sheet.kernel.sheet_lints import flat_of, plan_of
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of, process_of
 
     by_path, nestable = {}, []
@@ -284,7 +284,7 @@ def export_flat(result, part=None, out_dir=None, profile=None) -> dict:
     `flat.md`; the reply is export's, `{"format": "flat", "files": [...]}`."""
     from aicad.kernel.export import _write, blocked, out_root
     from aicad.processes.sheet.kernel.sheet_lints import flat_of, plan_of
-    from aicad.kernel.unfold import NotASheet
+    from aicad.processes.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
 
     blocked(result)

@@ -357,7 +357,7 @@ ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "
 # worker failed to start, broke the protocol or hit an aicad bug). Unlike the
 # others, `worker-error` does reach the AI: the MCP server shows it as the
 # one error of a crash-shaped reply, with `isError` set (spec §6). And
-# `not-a-sheet` (`aicad.kernel.unfold`): its reason only ever reaches the AI
+# `not-a-sheet` (`aicad.processes.sheet.kernel.unfold`): its reason only ever reaches the AI
 # inside a `sheet-unfold` lint or a fab pack gap.
 INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch",
                       "worker-error", "not-a-sheet"})

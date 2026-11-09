@@ -73,7 +73,7 @@ def clip_lift(node: Built, part):
     """`(mm, z)`: how far a catalogue clip's cable port is lifted to the cable's axis (half the bundle through it, a
     clip the cable rests on: W2 spec §4; 0 for one that holds it in its opening) and its face's normal in `node`'s
     frame; None for any other part."""
-    from aicad.parts.clips import clip_bundle
+    from aicad.cables.clips import clip_bundle
 
     if not has(part, "clip"):
         return None
@@ -102,8 +102,8 @@ def lanes(node: Built, clip) -> dict:
     import numpy as np
 
     from aicad.cables.cable import model_cables
-    from aicad.parts.clips import clip_bundle, clip_cables
-    from aicad.parts.sheaths import passes
+    from aicad.cables.clips import clip_bundle, clip_cables
+    from aicad.cables.sheaths import passes
 
     store = node.__dict__.setdefault("_lanes", {})
     key = id(clip)
@@ -450,7 +450,7 @@ def solve_cables(node: Built, cable, poses, plan=None, decl=None) -> list:
     """`solve_cable` at each moves of `poses`, every free span of them all solved at once (`moved_spans`: W1 review
     fixes, a sweep's cell reads a cable at nine poses); each humped where it lies over another (crossings spec §2,
     `kernel.crossings.lay`: as solved when neither it nor a span-sheath mate declares `over=`)."""
-    from aicad.kernel.crossings import lay
+    from aicad.cables.kernel.crossings import lay
 
     plan = cable_plan(node, cable) if plan is None else plan
     stopped = [_stops(node, cable, moves, plan, decl) for moves in poses]

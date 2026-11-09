@@ -32,7 +32,7 @@ from pathlib import Path
 from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
 from aicad.kernel.export import BAD_ARGS_CODE, _tail, _write, blocked, out_root
-from aicad.parts.clip_rules import KINDS
+from aicad.cables.clip_rules import KINDS
 
 DIR = "cables"
 TEMPLATE_SEPARATOR = "~"  # WireViz's template separator, "." by default: a character no aicad path holds

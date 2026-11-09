@@ -78,7 +78,7 @@ class Process:
       that implements its own (`CODES`, and `lint(code)`, a body lint: `aicad.kernel.lint.BODY_LINTS`).
     - `machined`: whether its parts are cut on a machine (a STEP in the shop frame, a hole table, a drawing; `machined`
       below); None: only a part whose own `shop = "self"` is (a bought part's process, `none`).
-    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.parts.clip_rules`).
+    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.cables.clip_rules`).
     - `part_file`: the fab pack's `parts/` file for a part not machined: `"stl"` (printed, in its print pose, with a
       3MF), `"step"`, None (no file and no made row: `part_file_of`).
     - `own_axes`: its parts have no shop frame: a STEP and a blank in the part's own axes (a moulded part, as its mould

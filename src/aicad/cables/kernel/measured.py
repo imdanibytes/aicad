@@ -20,7 +20,7 @@ from aicad.cables.kernel.shared import (_motions, _obstacles, _pipes, _span_text
                                         _store, _trimmed, _worst, seats, span_meets)
 from aicad.cables.kernel.solve import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.span_checks import _lead_in, _span  # W2: the span rules
+from aicad.cables.kernel.span_measured import _lead_in, _span  # W2: the span rules
 from aicad.kernel.units import rel
 from aicad.cables import rules as cr
 from aicad.cables.catalogue import KABELSCHLEPP_10D, TERMINALS
@@ -117,7 +117,7 @@ def facts(node: Built, cable, motions) -> Facts:
     sampler solves bare spans: where the cable lies over another (crossings spec §5), the spans that move relative to
     a cable they lie over are humped at the poses `kernel.crossings.read_cable` reads, and each such span's longest
     adds the most its humps add at those poses and as built, its shortest the least."""
-    from aicad.kernel.crossings import read_cable
+    from aicad.cables.kernel.crossings import read_cable
     from aicad.kits.mech.swing import Swing
 
     store = run_memo("facts")  # one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts
@@ -968,8 +968,8 @@ def span_lanes(cable, fr, turns: float | None = None) -> float:
     """mm: free span `fr`'s part of `lane_bound` (`clip_rules.span_lane`): (D - d)/2 at each of its ends in a clip
     several cables share, and, on a span its bundle shares (`fr.rho` its D/2), (D - d)/2 x its arcs' turn as drawn
     (a hump's ramps in: crossings spec §2; `turns`, the most it turns at the poses its humps were read at)."""
-    from aicad.parts.clip_rules import span_lane
-    from aicad.parts.clips import clip_bundle, clip_cables
+    from aicad.cables.clip_rules import span_lane
+    from aicad.cables.clips import clip_bundle, clip_cables
 
     d = cable.spec.od.value
     ends = []
@@ -1478,14 +1478,14 @@ def _cables_below(node: Built, decl) -> tuple:
 
 def _apart_rule(node, decl, f):
     """`apart` (sheaths spec §3, `kernel.sheath_checks._apart`)."""
-    from aicad.kernel.sheath_checks import _apart
+    from aicad.cables.kernel.sheath_measured import _apart
 
     return _apart(node, decl, f)
 
 
 def _crossing_rule(node, decl, f):
     """`crossing` (crossings spec §4, `kernel.crossings.crossing_rule`)."""
-    from aicad.kernel.crossings import crossing_rule
+    from aicad.cables.kernel.crossings import crossing_rule
 
     return crossing_rule(node, decl, f)
 

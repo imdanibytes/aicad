@@ -1885,7 +1885,7 @@ def _frame_in(built: Built, ref, owner) -> Frame:
     if isinstance(ref, MeetingFrame):
         return edge_frame(built, ref)
     if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip on its host's face (`kernel.clips.clip_frame`)
-        from aicad.kernel.clips import clip_frame
+        from aicad.cables.kernel.clip_bodies import clip_frame
 
         return clip_frame(built, ref)
     (dref,) = frame_refs(ref, "on", None)
@@ -2509,7 +2509,7 @@ def _belt_steps(part: Part, built: Built) -> None:
     if not belts:
         return
     from aicad.kernel.belts import band_step
-    from aicad.kernel.sheaths import wiring_steps
+    from aicad.cables.kernel.sheath_bodies import wiring_steps
     from aicad.kits.mech.belt import BeltError
     from aicad.cables.cable import CableError
 

@@ -330,7 +330,7 @@ def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
     from aicad.core.boolean import Cut
     from aicad.core.features import Extrude, Holes
     from aicad.kernel.drawing_regions import RegionError, region_items
-    from aicad.parts.clips import MountCut
+    from aicad.cables.clips import MountCut
 
     a = _Auto(result, node, frame, ())
     out, notes = [], []
@@ -1054,7 +1054,7 @@ def features(node, parent, rows, cuts) -> list:
     from aicad.core.boolean import Cut
     from aicad.core.features import Chamfer, Fillet, Holes, Revolve
     from aicad.drawing.lint import Feature
-    from aicad.parts.clips import MountCut
+    from aicad.cables.clips import MountCut
     from aicad.core.flats import WrenchFlats
     from aicad.thread.feature import Thread
 
@@ -1106,7 +1106,7 @@ def guests(node, parent) -> tuple[dict, tuple]:
     the part itself (fix batch 6): each clip screwed to it and each `Cut` of it (`paths`); `mounts` maps a clip's
     path and its mount cut's to its mount's feature (`<clip> mount`, the hole table's)."""
     from aicad.core.boolean import Cut
-    from aicad.parts.clips import MountCut
+    from aicad.cables.clips import MountCut
 
     if parent is None:
         return {}, ()

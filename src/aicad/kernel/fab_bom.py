@@ -347,7 +347,7 @@ def _fastener_rows(root, profile):
     screws, gaps = screw_rows(root, profile, diags)
     clips = clip_screws(root)
     specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # F1 Task 11: the gap names the clip's spec
-    from aicad.kernel.clip_reach import clip_screw_reach
+    from aicad.cables.kernel.clip_reach import clip_screw_reach
 
     # fab gaps 2026-11-07: each clip screw's key cut against the finished machine (`kernel.clip_reach`); a gap only
     # where a part stays in its way after three are taken out

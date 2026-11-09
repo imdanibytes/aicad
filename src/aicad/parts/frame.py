@@ -583,7 +583,7 @@ class ChainEnvelope(DragChain):
 class SlotPort:
     """`DragChain.slot(cable, end)` (W2 spec §6): where a cable leaves a chain's bracket on its slot, a place for
     reading and for placing a clip (`Clip(at=)`); no waypoint. `cable` a `Cable` or its name; the kernel reads it in a
-    node's frame (`aicad.kernel.clips.slot_way`)."""
+    node's frame (`aicad.cables.kernel.clip_bodies.slot_way`)."""
 
     _aicad_slot_port = True
 

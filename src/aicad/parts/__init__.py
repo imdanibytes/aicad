@@ -16,8 +16,8 @@ from aicad.parts import elec_data  # W3: sockets, switches, supplies, drivers an
 from aicad.parts.elec_data import *  # noqa: F403
 from aicad.parts import mains_data  # W4: inlets, fuses, pushbuttons, contactors
 from aicad.parts.mains_data import *  # noqa: F403
-from aicad.parts import clip_data  # W2: clips and ties
-from aicad.parts.clip_data import *  # noqa: F403
+from aicad.cables import clip_catalogue as clip_data  # W2: clips and ties
+from aicad.cables.clip_catalogue import *  # noqa: F403
 from aicad.parts import fastener_data  # hardware spec §2: pivot hardware
 from aicad.parts.fastener_data import *  # noqa: F403
 from aicad.parts import pin_data  # hardware spec §3: dowel pins
@@ -45,8 +45,8 @@ from aicad.parts.elec import (LimitSwitch, PowerSupply, SpeedController, Stepper
                               SwitchCase)
 from aicad.parts.cutting import cutting_force
 from aicad.cables.cable import Cable, CableError, WiringError
-from aicad.parts.clips import Clip, ClipError, MountCut
-from aicad.parts.sheaths import Sheath
+from aicad.cables.clips import Clip, ClipError, MountCut
+from aicad.cables.sheaths import Sheath
 from aicad.cables.ok import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
 from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
 from aicad.parts.wiring import WiringRule, wiring_ok

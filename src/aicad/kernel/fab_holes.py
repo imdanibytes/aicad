@@ -296,7 +296,7 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
 def _mount_row(node, frame, assembly, clip, screw_ids):
     """The row of `clip`'s mount hole in `node`'s part, or None where its mount cuts none."""
     from aicad.hole.checks import size_name
-    from aicad.kernel.clips import mount_hole, plan_of_mount, seat_of
+    from aicad.cables.kernel.clip_bodies import mount_hole, plan_of_mount, seat_of
 
     mount = mount_hole(assembly, clip)
     if mount is None:

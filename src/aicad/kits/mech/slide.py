@@ -394,7 +394,7 @@ def carrying(part, carried) -> tuple:
     piston's groove) and the clips on them all (W2 spec §2: a clip moves with its host, so a motion carrying the host
     carries it; a clip inside a carried sub-assembly moves with it already)."""
     from aicad.core.part import riders_on
-    from aicad.parts.clips import clips_on
+    from aicad.cables.clips import clips_on
 
     moved = (part, *carried)
     moved = (*moved, *riders_on(moved))

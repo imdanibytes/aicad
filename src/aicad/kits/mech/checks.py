@@ -250,7 +250,7 @@ def _undrawn(part) -> bool:
     the class first, never as `getattr(part, "drawn", True)`: a part's `__getattr__` lists its whole roster and reads
     the caller's source to refuse a missing name, and the sweep asks this of every unit at every step (+16s on the
     router)."""
-    from aicad.parts.clips import Clip
+    from aicad.cables.clips import Clip
 
     return isinstance(part, Clip) and not part.drawn
 
@@ -260,7 +260,7 @@ def _units(assembly) -> tuple:
     by its own parts, recursively; `Tool`s left out, and sheaths (sheaths spec §1: its members stand for it, read at
     its bundle's D/2 where they share a span, as `kernel.units` reads them). A direct child part is its own unit, as
     before."""
-    from aicad.parts.sheaths import Sheath
+    from aicad.cables.sheaths import Sheath
 
     out = []
 

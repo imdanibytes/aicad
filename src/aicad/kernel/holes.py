@@ -36,7 +36,7 @@ from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.kernel.walls import (
     EXIT_MARGIN, NAMED_BEYOND, RAY_STEP, SECOND_WALL_CODE, AxialRays, faces_named, ring_starts, second_wall, wall_end,
 )
-from aicad.parts.clip_rules import BRIDGE_SPAN
+from aicad.cables.clip_rules import BRIDGE_SPAN
 from aicad.process import print_direction_of, process_of
 from aicad.refs.tags import Tag, TagTable
 from aicad.thread.spec import ThreadError

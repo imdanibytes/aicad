@@ -67,7 +67,7 @@ class ClipRule(Declaration):
     """One of `cables_ok`'s per-clip rules (`CLIP_RULES`, W2 spec §7) for `clip` (a `Clip` below `machine`), the
     `cables` through it, sampled over `motions`, gravity `down` (a direction in `machine`'s axes)."""
 
-    measured_by = Measured("aicad.kernel.clip_checks:run_clip_rule")
+    measured_by = Measured("aicad.cables.kernel.clip_measured:run_clip_rule")
 
     machine: object = None
     clip: object = None
@@ -85,7 +85,7 @@ class SheathRule(Declaration):
     """One of `cables_ok`'s per-sheath rules (`SHEATH_RULES`, sheaths spec §2) for `sheath` (a `Sheath` below
     `machine`) and its `members`, sampled over `motions`."""
 
-    measured_by = Measured("aicad.kernel.sheath_checks:run_sheath_rule")
+    measured_by = Measured("aicad.cables.kernel.sheath_measured:run_sheath_rule")
 
     machine: object = None
     sheath: object = None
@@ -99,7 +99,7 @@ class SheathRule(Declaration):
 
 def sheaths_below(machine) -> tuple:
     """Every `Sheath` below `machine`, at any depth, in tree order."""
-    from aicad.parts.sheaths import is_sheath
+    from aicad.cables.sheaths import is_sheath
 
     out = []
 
@@ -117,7 +117,7 @@ def sheaths_below(machine) -> tuple:
 def clips_below(machine) -> tuple:
     """Every `Clip` below `machine`, at any depth, in tree order (W2: each is checked, a clip no cable passes said
     so)."""
-    from aicad.parts.clips import Clip
+    from aicad.cables.clips import Clip
 
     out = []
 
@@ -174,7 +174,7 @@ def alongside(cable) -> tuple:
 def _alongside(cable, others) -> tuple:
     """`alongside` less the crossings: the cables through its clips, on its chains and joined to it."""
     from aicad.cables.cable import _same
-    from aicad.parts.clips import is_clip
+    from aicad.cables.clips import is_clip
 
     clips = [v for v in cable.via if is_clip(v)]
     joined, todo = {id(cable)}, [cable]
@@ -193,8 +193,8 @@ def span_mates(cable) -> tuple:
     """The other cables of `cable`'s assembly that run straight between two catalogue clips with it (a span sheath's
     members: sheaths spec §1)."""
     from aicad.cables.cable import Cable
-    from aicad.parts.clips import is_clip
-    from aicad.parts.sheaths import passes
+    from aicad.cables.clips import is_clip
+    from aicad.cables.sheaths import passes
 
     pairs = [(x, y) for x, y in zip(cable.via, cable.via[1:]) if is_clip(x) and is_clip(y)]
     if not pairs or cable.owner is None:
@@ -318,7 +318,7 @@ def sits_on(port, top, motions=None) -> tuple:
         def motions(p):
             return motions_of(p, top)[0]
 
-    from aicad.parts.clips import is_clip
+    from aicad.cables.clips import is_clip
 
     own = port_origin(port).owner
     moved = motions(own)
@@ -596,7 +596,7 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
     for chain in chains_of(cables):
         out += [ChainRule(machine, chain, chain_cables(chain), rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)
                 for rule in CHAIN_RULES]
-    from aicad.parts.clips import clip_cables
+    from aicad.cables.clips import clip_cables
 
     for clip_ in clips_below(machine):  # W2 spec §7
         out += [ClipRule(machine, clip_, clip_cables(clip_), rule, motions, down_v,

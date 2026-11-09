@@ -900,7 +900,7 @@ def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: floa
     pairs' grips `low` to `high`, within the part's thickness along the hole, `wall_of()`, read only here); None
     otherwise. A warning only: IFI's 1.3·d failure line for 8.8 into light alloys is a search summary, unfetched (the
     spec)."""
-    from aicad.parts.clip_rules import ENGAGE_ALU
+    from aicad.cables.clip_rules import ENGAGE_ALU
     from aicad.process import material_of
 
     if kind != "tapped" or not str(material_of(i_built.part, profile).value).startswith("aluminium"):

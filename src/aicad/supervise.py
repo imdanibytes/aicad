@@ -121,7 +121,7 @@ def supervised(run: Callable[[], int], *, timeout: float | None, command: str, t
     limit, and return the exit code (see the module docstring). `command`
     names it (`build`), `target` is what it builds (a test's directory),
     `root` the project root for the text form (or None). `trace` is the
-    command's `aicad.trace.Call` (or None): a build the parent stopped or saw
+    command's `aicad.trace.TracedCall` (or None): a build the parent stopped or saw
     crash is recorded through it, as the child never wrote its own record."""
     if timeout is None:
         return run()
@@ -625,7 +625,7 @@ def _report(diagnostic, *, command: str, target: str, root, json_out: bool, trac
     `BuildResult`'s shape (`build`), `{"schema", "error", "build"}` (the
     actions that build) or `{"schema", "error"}` (`test`: the files it
     finished are not reported). With a `trace` (the command's
-    `aicad.trace.Call`) it then records the call, with `exit_code`."""
+    `aicad.trace.TracedCall`) it then records the call, with `exit_code`."""
     from aicad.client import _Result, project_root, synthetic_reply
     from aicad.diagnostics import SCHEMA, format_result
     from aicad.replies import build_summary, test_dir

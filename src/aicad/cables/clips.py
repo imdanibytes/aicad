@@ -115,11 +115,11 @@ def _tie(value, spec: ClipSpec, source) -> TieSpec | None:
 
 def _rows(**kw) -> list:
     """The catalogue rows a refusal at a `Clip` line names (`clip_rules.rows_for`, the helper every refusal uses): the
-    host's wall is not built yet there (`Case.wall` None), so a row is chosen by its fixing, its tie and its windows,
+    host's wall is not built yet there (`ClipCase.wall` None), so a row is chosen by its fixing, its tie and its windows,
     and the mount rule checks its mount where it sits (`cables_ok`'s mount, with that case's own offers)."""
-    from aicad.cables.clip_rules import Case, rows_for
+    from aicad.cables.clip_rules import ClipCase, rows_for
 
-    return rows_for(Case(process="", wall=None), **kw)
+    return rows_for(ClipCase(process="", wall=None), **kw)
 
 
 def _fix(value, spec: ClipSpec, source) -> str | None:

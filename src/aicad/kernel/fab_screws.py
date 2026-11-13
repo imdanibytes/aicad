@@ -12,7 +12,7 @@ model with a length, a count and a source, read from the connection graph and ne
   washers row."""
 from dataclasses import dataclass, field
 
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import walk as _walk
 from aicad.core.part_fields import optional
@@ -370,11 +370,11 @@ def _length_diag(level: str, s, where: str, message: str, source=None):
                       source=source or getattr(owner, "_source", None))
 
 
-def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow], list[Gap]]:
+def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow], list[FabGap]]:
     """Every graph screw below `root` (a `Built`) with its length (spec §1.3), one `ScrewRow` per joint and size in
-    graph order, and a `Gap` for each joint whose screws no stock length fits. With `diags` (the fab pack's, Decisions
+    graph order, and a `FabGap` for each joint whose screws no stock length fits. With `diags` (the fab pack's, Decisions
     4 and 5) each finding is a `fab-screw-length` diagnostic appended there instead: a warning where no stock length
-    fits (no `Gap`: the pack lists it in GAPS through the model's allows), an info where the derived length is short
+    fits (no `FabGap`: the pack lists it in GAPS through the model's allows), an info where the derived length is short
     or a declared one differs from it."""
     from aicad.diagnostics import INFO, WARNING
     from aicad.kernel.connections import Graph
@@ -437,7 +437,7 @@ def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow]
             fill = got.fill or (f"a deeper tap, a thinner clamped part, or screw_fits({bolt.name}, <length>, "
                                 f"through=..., into=...) for a length you choose")
             if diags is None:
-                gaps.setdefault((where, got.gap), Gap(where, got.gap, fill))
+                gaps.setdefault((where, got.gap), FabGap(where, got.gap, fill))
             else:
                 say(WARNING, s, where, f"{got.gap}; fix: {fill}, or allow('fab-screw-length', reason=...) if it is "
                                        f"right")

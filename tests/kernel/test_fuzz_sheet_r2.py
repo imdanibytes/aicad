@@ -13,7 +13,7 @@ from shapely.geometry import Polygon, box
 
 from aicad import Corner, Extrude, Flange, Jog, Part, Sketch, build, deg, mm
 from aicad.kernel.bend_order import _hits, _Model, plan
-from aicad.kernel.nest import Item, nest
+from aicad.kernel.nest import NestItem, nest
 from aicad.kernel.sheet_lints import flat_of
 from aicad.kernel.unfold import NotASheet
 from aicad.profile import Profile
@@ -84,7 +84,7 @@ _shape = st.one_of(
 @given(st.lists(_shape, min_size=1, max_size=14), st.floats(0, 10),
        st.tuples(st.floats(250, 800), st.floats(250, 600)))
 def test_nests_never_overlap_and_stay_on_the_sheet(shapes, gap, sheet):
-    items = [Item(f"P{i}", s) for i, s in enumerate(shapes)]
+    items = [NestItem(f"P{i}", s) for i, s in enumerate(shapes)]
     got = nest(items, sheet, gap)
     assert len(got.unplaced) + sum(len(s.placed) for s in got.sheets) == len(items)
     for s in got.sheets:

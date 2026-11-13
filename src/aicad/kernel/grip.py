@@ -5,7 +5,7 @@ Along the fastener's axis (its own +z, from its head's bearing face at z = 0) ev
 assembly is met with a thin ring round the axis: from just outside the fastener's body (a layer's hole, a washer's
 bore, a nut's thread are wider) to its head's bearing radius. Each body the ring meets spans (t0, t1) along the axis;
 a nut's t0 is the hex bolt's grip, and the far faces of the layers, washers and sleeves before it are its stack
-(`aicad.parts.grip_rules.Stack`). The layers that turn on a pivot's fastener are every one that is not hardware."""
+(`aicad.parts.grip_rules.GripStack`). The layers that turn on a pivot's fastener are every one that is not hardware."""
 import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
@@ -130,12 +130,12 @@ def stack_of(node: Built, fastener: Built):
     last = max((t1 for _, _, t1 in before), default=0.0)
     if kind == "hex" and nut is not None:
         last = nut[1]
-    stack = gr.Stack(nut=None if nut is None else nut[1], nut_h=0.0 if nut is None else nut[0].part.spec.height.value,
+    stack = gr.GripStack(nut=None if nut is None else nut[1], nut_h=0.0 if nut is None else nut[0].part.spec.height.value,
                      last=last, turning=max((t1 for _, _, t1 in layers), default=None) if part.pivot else None,
                      play=float(part.play))
     if kind != "hex":  # a shoulder bolt's nut seats on its shoulder: its stack is what lies before
         last = max((t1 for _, _, t1 in before), default=0.0)
-        stack = gr.Stack(nut=stack.nut, nut_h=stack.nut_h, last=last, turning=stack.turning, play=stack.play)
+        stack = gr.GripStack(nut=stack.nut, nut_h=stack.nut_h, last=last, turning=stack.turning, play=stack.play)
     return stack, found, None if nut is None else nut[0]
 
 

@@ -8,7 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import mm
-from aicad.kernel.plates import Source
+from aicad.kernel.plates import PlateAttachment
 from aicad.kernel.tip import _member_band, _warping
 from aicad.parts import EXTRUSIONS, Extrusion
 from aicad.structure import member_bands as mb
@@ -32,7 +32,7 @@ def _points(draw_xs, length):
 def test_warping_never_raises_the_stiff_end(length, j, cw, depth, joints, entries):
     m = _member(length)
     js = [(p, pat) for p, (_, pat) in zip(_points([x for x, _ in joints], length), joints)]
-    at = [(p, Source(k)) for p, (_, k) in zip(_points([x for x, _ in entries], length), entries)]
+    at = [(p, PlateAttachment(k)) for p, (_, k) in zip(_points([x for x, _ in entries], length), entries)]
     band = _warping(m, j, cw, depth, js, at)
     if band is not None:
         assert 0 < band.torsion[0] <= 1.0 and band.torsion[1] == 1.0
@@ -47,7 +47,7 @@ def test_a_catalogue_members_stiff_end_is_at_most_its_fixtures(name, length, joi
     m = _member(length)
     beam = SimpleNamespace(part=Extrusion(name, length=length * mm))
     js = [(p, pat) for p, (_, pat) in zip(_points([x for x, _ in joints], length), joints)]
-    at = [(p, Source(k)) for p, (_, k) in zip(_points([x for x, _ in entries], length), entries)]
+    at = [(p, PlateAttachment(k)) for p, (_, k) in zip(_points([x for x, _ in entries], length), entries)]
     band, _ = _member_band(m, beam, js, at)
     bare, _ = _member_band(m, beam, (), ())
     assert band.torsion[1] == bare.torsion[1] and band.torsion[0] <= bare.torsion[0]

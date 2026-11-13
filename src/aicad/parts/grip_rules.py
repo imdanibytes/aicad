@@ -19,7 +19,7 @@ TOL = 1e-6  # mm: a rule's comparisons (a stack read from the build is good to a
 
 
 @dataclass(frozen=True)
-class Stack:
+class GripStack:
     """What a fastener passes, along its axis from its head's bearing face (mm): `nut` the nut's bearing face (None:
     no nut), `nut_h` its height, `last` the far face of the last item before the nut (or the end: a rivet's or a
     shoulder's stack), `turning` the far face of the last layer that turns on it (None: none does, or not a pivot),
@@ -33,7 +33,7 @@ class Stack:
 
 
 @dataclass(frozen=True)
-class Verdict:
+class GripVerdict:
     """One fastener's grip: `ok`, `message` (plain sentences with numbers), `fits` the stock length that fits (None:
     none does), `grip` (mm) the length it is held against."""
 
@@ -55,12 +55,12 @@ def kind_of(spec) -> str:
             "BlindRivetSpec": "blind"}[name]
 
 
-def grip_of(spec, stack: Stack) -> float:
+def grip_of(spec, stack: GripStack) -> float:
     """The length a fastener is held against: a hex bolt's head face to nut face; any other's stack."""
     return stack.nut if kind_of(spec) == "hex" and stack.nut is not None else stack.last
 
 
-def _hex(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
+def _hex(spec, length: float, s: GripStack, pivot: bool) -> list[tuple[bool, str]]:
     p = spec.pitch.value
     out = []
     if s.nut is None:
@@ -91,7 +91,7 @@ def _hex(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
     return out
 
 
-def _shoulder(spec, length: float, s: Stack, pivot: bool, placed: bool = True) -> list[tuple[bool, str]]:
+def _shoulder(spec, length: float, s: GripStack, pivot: bool, placed: bool = True) -> list[tuple[bool, str]]:
     free = length - s.last
     out = [(free >= s.play - TOL, f"its {length:g}mm shoulder is {_mm(free)} longer than the stack it passes "
                                   f"({_mm(s.last)}; at least the {_mm(s.play)} play)" if free >= -TOL else
@@ -109,7 +109,7 @@ def _shoulder(spec, length: float, s: Stack, pivot: bool, placed: bool = True) -
     return out
 
 
-def _chicago(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
+def _chicago(spec, length: float, s: GripStack, pivot: bool) -> list[tuple[bool, str]]:
     if pivot:
         free = length - s.last
         return [(free >= s.play - TOL, f"its {length:g}mm post is {_mm(free)} longer than the stack it passes "
@@ -129,7 +129,7 @@ def _chicago(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str
     return out
 
 
-def _rivet(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
+def _rivet(spec, length: float, s: GripStack, pivot: bool) -> list[tuple[bool, str]]:
     d = spec.d.value
     lo, hi = spec.allowance
     past = length - s.last
@@ -137,7 +137,7 @@ def _rivet(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]
                                    f"({lo:g} to {hi:g} d: {_mm(lo * d)} to {_mm(hi * d)})")]
 
 
-def _blind(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
+def _blind(spec, length: float, s: GripStack, pivot: bool) -> list[tuple[bool, str]]:
     row = next((g for g in spec.grips if abs(g[0] - length) < TOL), None)
     if row is None:
         return [(False, f"{length:g}mm is not a stock length of {spec.name} ({', '.join(f'{g[0]:g}' for g in spec.grips)}mm)")]
@@ -150,7 +150,7 @@ def _blind(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]
 RULES = {"hex": _hex, "shoulder": _shoulder, "chicago": _chicago, "rivet": _rivet, "blind": _blind}
 
 
-def reasons(spec, length: float, stack: Stack, pivot: bool = False, placed: bool = True) -> list[tuple[bool, str]]:
+def reasons(spec, length: float, stack: GripStack, pivot: bool = False, placed: bool = True) -> list[tuple[bool, str]]:
     """Each rule's `(passes, sentence)` for `spec` at `length` (mm) on `stack`; `placed` False leaves out where the
     parts sit (a shoulder bolt's nut off its shoulder's end), which no length mends."""
     if kind_of(spec) == "shoulder":
@@ -158,11 +158,11 @@ def reasons(spec, length: float, stack: Stack, pivot: bool = False, placed: bool
     return RULES[kind_of(spec)](spec, float(length), stack, pivot)
 
 
-def meets(spec, length: float, stack: Stack, pivot: bool = False) -> bool:
+def meets(spec, length: float, stack: GripStack, pivot: bool = False) -> bool:
     return all(ok for ok, _ in reasons(spec, length, stack, pivot, placed=False))
 
 
-def fits(spec, stack: Stack, pivot: bool = False) -> float | None:
+def fits(spec, stack: GripStack, pivot: bool = False) -> float | None:
     """The stock length that fits: the shortest of `spec.lengths` that meets every rule (a clamping Chicago screw's,
     the longest), or None."""
     lengths = sorted(spec.lengths, reverse=kind_of(spec) == "chicago" and not pivot)
@@ -174,7 +174,7 @@ def designation(spec, length: float) -> str:
     return f"{spec.name} x {length:g}"
 
 
-def judge(spec, length: float, stack: Stack, pivot: bool = False) -> Verdict:
+def judge(spec, length: float, stack: GripStack, pivot: bool = False) -> GripVerdict:
     """The grip check's verdict: each rule's sentence; a short or long one says which stock length fits."""
     length = float(length)
     said = reasons(spec, length, stack, pivot)
@@ -188,14 +188,14 @@ def judge(spec, length: float, stack: Stack, pivot: bool = False) -> Verdict:
         where = (f"{designation(spec, fit)} fits, the {'longest' if kind_of(spec) == 'chicago' and not pivot else 'shortest'}"
                  f" stock length that does" if fit is not None else
                  _none_fits(spec, stack, pivot))
-        return Verdict(False, f"{head}; {'; '.join(bad)}: {where}", fit, grip)
+        return GripVerdict(False, f"{head}; {'; '.join(bad)}: {where}", fit, grip)
     if fit is not None and fit < length - TOL and kind_of(spec) != "blind":
-        return Verdict(False, f"{head}; {'; '.join(good)}; but it is long: {designation(spec, fit)} fits too, "
+        return GripVerdict(False, f"{head}; {'; '.join(good)}; but it is long: {designation(spec, fit)} fits too, "
                               f"{length - fit:g}mm shorter", fit, grip)
-    return Verdict(True, f"{head}; {'; '.join(good)}", fit, grip)
+    return GripVerdict(True, f"{head}; {'; '.join(good)}", fit, grip)
 
 
-def _none_fits(spec, stack: Stack, pivot: bool) -> str:
+def _none_fits(spec, stack: GripStack, pivot: bool) -> str:
     lengths = ", ".join(f"{l:g}" for l in spec.lengths)
     hint = ""
     if kind_of(spec) == "hex" and spec.thread_length is not None and pivot:

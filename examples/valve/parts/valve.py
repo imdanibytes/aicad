@@ -203,7 +203,7 @@ class Regulator(Assembly):
 
     def build(self):
         self.body = Body()
-        self.washer = fluid.Washer(WASHER, 14 * mm)
+        self.washer = fluid.SealWasher(WASHER, 14 * mm)
         self.seat = Seat()
         self.pad = Pad()
         self.guide = Guide()

@@ -6,7 +6,7 @@ the motor directions). A model with no `controller_ok` has no `controller/`. Ker
 import math
 
 from aicad.electrics.controller_tables import AxisSettings, Settings
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.electrics.kernel.fab_electrics import _switch_trips
 from aicad.electrics import controller_ok as ct
 from aicad.core.part_fields import optional
@@ -65,14 +65,14 @@ def controller_gaps(settings: Settings | None, pins=None) -> list:
     if settings is None:
         return []
     root = settings.root
-    gaps = [Gap(a.driver, f"not read: {a.driver.rsplit('.', 1)[-1]}'s microstep switch table (controller/ sets "
+    gaps = [FabGap(a.driver, f"not read: {a.driver.rsplit('.', 1)[-1]}'s microstep switch table (controller/ sets "
                           f"{a.microsteps} microsteps)",
                 "set its switches to that many microsteps from its maker's table, and check the table offers it")
             for a in settings.axes]
-    gaps += [Gap(root, "not modelled: the motors' directions (grbl's $3; a coil pair's order is not in the model)",
+    gaps += [FabGap(root, "not modelled: the motors' directions (grbl's $3; a coil pair's order is not in the model)",
                  "jog each axis +1mm and set $3 where it moves the wrong way (controller/README.md, step 4)")]
     if pins is None:
-        gaps.append(Gap(root, "not modelled: the board's pins in controller/fluidnc-axes.yaml (NO_PIN)",
+        gaps.append(FabGap(root, "not modelled: the board's pins in controller/fluidnc-axes.yaml (NO_PIN)",
                         "take the step, direction and limit pins from your board's FluidNC config, or use "
                         "controller/grbl-settings.txt on its stock firmware"))
         return gaps
@@ -80,7 +80,7 @@ def controller_gaps(settings: Settings | None, pins=None) -> list:
         p = pins.axes.get(a.letter)
         missing = [k for k in ("step", "direction", "limit") if p is None or getattr(p, k) is None]
         if missing:
-            gaps.append(Gap(root, f"not landed: {a.letter.upper()}'s {', '.join(missing)} pin in "
+            gaps.append(FabGap(root, f"not landed: {a.letter.upper()}'s {', '.join(missing)} pin in "
                                   f"controller/fluidnc-axes.yaml (NO_PIN)",
                             "cable the board's pin to it (wiring.md), or take it from your board's FluidNC config"))
     return gaps

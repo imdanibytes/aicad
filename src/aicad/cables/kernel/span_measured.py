@@ -23,7 +23,7 @@ from aicad.cables.kernel import clip_clear as cc
 from aicad.cables.kernel.shared import _obstacles, _span_text, _stop_motions, _store, _worst, seats, span_meets
 from aicad.kernel.units import _below, rel
 from aicad.cables import clip_rules as clr
-from aicad.cables.path import Line, Way, span
+from aicad.cables.path import PathLine, Way, span
 from aicad.traits import has
 from aicad.core.wording import and_list as _and
 
@@ -141,7 +141,7 @@ def _span(node, decl, f, facts_of):
 
 
 @dataclass
-class Plan:
+class _Plan:
     """A `cables_ok`'s proposals, made once for its node (W2 fix E2): each over-long still span's text, by `(id(cable),
     span index)`; the names offered (never two alike); what was offered so far (`kernel.clip_clear.Near`: each clip's
     body and the spans it makes), which every later proposal is read against; a shared span's text, by its clips; and
@@ -160,7 +160,7 @@ class _Decl:
     down: tuple
 
 
-def _plan(node, decl, facts_of) -> Plan:
+def _plan(node, decl, facts_of) -> _Plan:
     """Every over-long still span's proposal below `node` (W2 fix E2), for `decl`'s motions and gravity: each cable
     below it in tree order, each of its spans in order, each proposal read against the ones made before it (so the
     lines printed in one build never collide, whichever of them are pasted); a span its clips' cables share made once,
@@ -171,7 +171,7 @@ def _plan(node, decl, facts_of) -> Plan:
     key = ("span plan", tuple(id(m) for m in decl.motions), tuple(getattr(decl, "down", (0.0, 0.0, -1.0))))
     if key in store:
         return store[key]
-    plan = Plan({}, set(), [], {}, facts_of)
+    plan = _Plan({}, set(), [], {}, facts_of)
     store[key] = plan
     down = getattr(decl, "down", (0.0, 0.0, -1.0))
     for cable in cables_below(node.part):
@@ -270,7 +270,7 @@ class Ask:
     """What a span's proposal is for: the cable whose rule asks, the span's members (one: the cable alone), the
     bundle's D, the motions moving its stops, gravity, whether it is vertical (a vertical span's lower piece hangs from
     the clip), the spacing between its clips, the clips its members already pass, nearest first, and the node's
-    `Plan` (what was offered before it)."""
+    `_Plan` (what was offered before it)."""
 
     cable: object
     members: tuple
@@ -297,14 +297,14 @@ def _grounded(fr) -> tuple:
     is never offered on a hump."""
     if not fr.extra or fr.span is None:
         return tuple(fr.pieces)
-    straights = [p for p in fr.span.pieces if isinstance(p, Line)]
+    straights = [p for p in fr.span.pieces if isinstance(p, PathLine)]
 
     def on(q, line) -> bool:
         t = np.asarray(line.tangent)
         v = np.subtract(q, line.start)
         return float(np.linalg.norm(v - np.dot(v, t) * t)) <= 1e-6
 
-    return tuple(p if isinstance(p, Line) and any(on(p.start, s) and on(p.end, s) for s in straights)
+    return tuple(p if isinstance(p, PathLine) and any(on(p.start, s) and on(p.end, s) for s in straights)
                  else Lifted(p.start, p.end, p.length) for p in fr.pieces)
 
 
@@ -340,7 +340,7 @@ def _at_length(pieces, s: float) -> tuple | None:
     run = 0.0
     for p in pieces:
         if run + p.length >= s - 1e-9:
-            if not isinstance(p, Line):
+            if not isinstance(p, PathLine):
                 return None
             u = (s - run) / p.length if p.length else 0.0
             point = np.asarray(p.start) + u * (np.asarray(p.end) - np.asarray(p.start))
@@ -550,7 +550,7 @@ def _seat(host_built, foot, n, tangent) -> tuple | None:
 
 
 def _case(node, ask, host_built, seat, width: float):
-    """What a proposed clip meets where its line puts it (`clip_rules.Case`), as the clip rules read it once pasted
+    """What a proposed clip meets where its line puts it (`clip_rules.ClipCase`), as the clip rules read it once pasted
     (`kernel.clips.case_of`, `kernel.clip_checks._offer_case`): its host's process, its wall, a T-slot extrusion's slot,
     the printed-hole allowance, whether the face prints up, the bundle, the face's extent and where a footprint leaves
     it, the host's service temperature and material, the steady load (each member's g/m over its width and the spacing
@@ -569,7 +569,7 @@ def _case(node, ask, host_built, seat, width: float):
     temp, _ = service_temp(Graph(holder), host.name, host, profile)
     material = material_of(host, profile, strict=False).value
     grams = sum(m.spec.g_per_m.value for m in ask.members if m.spec.g_per_m is not None) * (width + ask.spacing) / 1000
-    return clr.Case(process_of(host, profile).value, seat.wall,
+    return clr.ClipCase(process_of(host, profile).value, seat.wall,
                     host.spec.slot.value if has(host, "slotted") else None, profile.hole_allowance.value,
                     abs(float(np.dot(seat.n, up))) / norm > clr.UPRIGHT.value, ask.D, edge=across, temp=temp,
                         load=grams, edge_along=along, off_face=lambda a, b: footprint_off(seat, a, b),

@@ -31,7 +31,7 @@ GROW = 0.05  # mm, past half the thickness: the tools' clearance
 
 
 @dataclass(frozen=True)
-class Step:
+class BendStep:
     """One bend in the order: the flat's `Bend`, the `punch` it takes ("straight", "gooseneck", or "hem": a
     flattening tool), whether the part is turned end for end on the punch (`turned`), and its bending `force` (N)."""
 
@@ -42,7 +42,7 @@ class Step:
 
 
 @dataclass
-class Plan:
+class BendPlan:
     """A part's bend order: `steps` in order (None when no order makes every bend), `reason` why not (None when one
     does, or when the flat cannot be read: then `readable` is False), and `blocked` the bend no state reached made,
     with `hits` what it met (`(what of the part, the tool)`)."""
@@ -284,13 +284,13 @@ def _slab(piece, gz, z0: float, span):
     return piece.intersection(strip)
 
 
-def plan(flat, tooling=rules.PUNCH_NAMES, material: str | None = None) -> Plan:
+def plan(flat, tooling=rules.PUNCH_NAMES, material: str | None = None) -> BendPlan:
     """The bend order of `flat` with the punches `tooling` (the module's docstring)."""
     if not flat.bends:
-        return Plan([])
+        return BendPlan([])
     model = _Model(flat)
     if not model.ok:
-        return Plan(None, f"the bend order is not read: {model.reason}", readable=False)
+        return BendPlan(None, f"the bend order is not read: {model.reason}", readable=False)
     t = flat.thickness
     n = len(flat.bends)
     failed: set = set()
@@ -313,7 +313,7 @@ def plan(flat, tooling=rules.PUNCH_NAMES, material: str | None = None) -> Plan:
             if bend.angle > HEM_ANGLE:
                 tail = search(done + [i])
                 if tail is not None:
-                    return [Step(bend, "hem", False, force)] + tail
+                    return [BendStep(bend, "hem", False, force)] + tail
                 continue
             chosen, hits = None, []
             for punch in tooling:
@@ -331,16 +331,16 @@ def plan(flat, tooling=rules.PUNCH_NAMES, material: str | None = None) -> Plan:
                 continue
             tail = search(done + [i])
             if tail is not None:
-                return [Step(bend, chosen[0], chosen[1], force)] + tail
+                return [BendStep(bend, chosen[0], chosen[1], force)] + tail
         failed.add(key)
         return None
 
     steps = search([])
     if steps is not None:
-        return Plan(steps)
+        return BendPlan(steps)
     blocked = best["blocked"]
     hits = best["hits"]
     what = "; ".join(f"{a} meets {b}" for a, b in hits[:3]) or "every order runs into the tools"
     name = f"{blocked.flange}'s bend" if blocked is not None and blocked.flange is not None else "a bend"
-    return Plan(None, f"no order makes every bend with {', '.join(tooling)}: {name} is made in no state "
+    return BendPlan(None, f"no order makes every bend with {', '.join(tooling)}: {name} is made in no state "
                       f"({len(best['done'])} of {n} bends before it): {what}", blocked, hits)

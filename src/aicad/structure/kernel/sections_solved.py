@@ -1,5 +1,5 @@
 """Slicing a placed part (E1 spec §3, Task 2): the stations along an axis where a member is read, and each station's
-regions as `aicad.structure.sections.Section`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
+regions as `aicad.structure.sections.StationSection`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
 plane face, its area, centroid and second moments by `BRepGProp.SurfaceProperties` (exact for the face), its class
 from its loops (a circle round a concentric circle, or none: round; holes: closed, Bredt with the wall's ∮ds/t read
 round it; else solid when convex or not thin, else thin open, ½∮t³/3 with the wall's inscribed circle read round
@@ -46,7 +46,7 @@ from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
-from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull, hull_area, make, principal,
+from aicad.structure.sections import (CONVEX, THIN, StationSection, _basis, effective, hull, hull_area, make, principal,
                                      torsion, wall_circuit, walls)
 from aicad.kernel.common import wires as _wires
 
@@ -782,7 +782,7 @@ def _rectangle(face, area: float, normal) -> bool:
     return abs(least - area) <= RECTANGLE * area
 
 
-def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None) -> Section:
+def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None) -> StationSection:
     """One region of a slice as a `Section`: its integrals, its class and J, its effective section under `walls_t` of
     walls and a core of stiffness share `phi` (`name` the part it is a slice of and `source` its line, for a
     refusal). R3 (spec §2): J is the warping solve's (`aicad.structure.kernel.warping`, with its C_w and shear centre) on every
@@ -886,7 +886,7 @@ def _unread(name: str, source: str | None, walls_t: float, centre, normal) -> Ai
 
 
 def slice_regions(shape, axis, s: float, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
-                  source: str | None = None) -> list[Section]:
+                  source: str | None = None) -> list[StationSection]:
     """The regions of `shape` (placed, world) on the plane `s` along the unit `axis`, each a `Section` (`name` the
     part's and `source` its line, for a refusal)."""
     a = np.asarray(axis, float)

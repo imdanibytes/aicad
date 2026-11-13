@@ -262,7 +262,7 @@ def lego_colour(name: str | None) -> str | None:
 
 
 @dataclass(frozen=True)
-class Placed:
+class PlacedElement:
     """One element of a `Layout`: `kind` (its class) with its footprint's low corner at stud cell (`i`, `j`), its
     underside at `level` (plates above the baseplate's top), turned `turn` degrees about +z, in `colour` (a name of
     `LEGO_COLOURS`, or any colour `aicad.colour` reads; None: none)."""
@@ -319,7 +319,7 @@ class Layout:
     items: list = field(default_factory=list)
     base_colour: str | None = None  # the baseplate's (a name of `LEGO_COLOURS`, or any colour)
 
-    def add(self, kind: type, i: int, j: int, level: int, turn: int = 0, colour: str | None = None) -> Placed:
+    def add(self, kind: type, i: int, j: int, level: int, turn: int = 0, colour: str | None = None) -> PlacedElement:
         if not (isinstance(kind, type) and issubclass(kind, LegoPart)) or issubclass(kind, Baseplate):
             raise LegoError(f"Layout.add places a LEGO element class (Brick2x4, Slope2x2 ...), got {kind!r}")
         if turn not in TURNS:
@@ -331,7 +331,7 @@ class Layout:
             from aicad.colour import parse
 
             parse(lego_colour(colour))  # bad-colour where it is added, not at the build
-        placed = Placed(kind, i, j, level, turn, colour)
+        placed = PlacedElement(kind, i, j, level, turn, colour)
         self.items.append(placed)
         return placed
 

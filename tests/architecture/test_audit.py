@@ -30,7 +30,6 @@ RED = {
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
-    "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
     "test_no_copied_functions": "P2-3: helper functions copied between modules",
     "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
     "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
@@ -283,9 +282,14 @@ def test_old_check_names_warn():
 
 
 def test_public_class_names_are_unique():
-    """Each public class name names one class across aicad (five `Load`s are five meanings)."""
+    """Each public class name names one class across aicad (five `Load`s are five meanings).
+
+    The skills' example projects (`aicad.skills.<skill>.example...`) are left out: they are user projects shipped
+    beside a skill, not library classes, and a project's `Plate` or `Stand` is the user's own name to pick."""
     seen = {}
     for m in s.modules().values():
+        if m.name.startswith("aicad.skills.") and ".example" in m.name:
+            continue
         for d in s.defs(m, ast.ClassDef):
             if not d.name.startswith("_"):
                 seen.setdefault(d.name, []).append(m.name)

@@ -39,7 +39,7 @@ def _mm(x: float) -> str:
 # --- what is drawn ----------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class Seg:
+class _Seg:
     """One drawn run of pieces (sheaths spec §3): its `owner` (a cable or a sheath), `tag`, `pieces` in order, `r`
     (its pipe's radius), `ends` (the gather at its first and its last piece's end, or None) and `members` (the ids of
     the cables it holds: a cable itself)."""
@@ -132,7 +132,7 @@ def wiring(node: Built, cables) -> tuple:
             if name == "Free":
                 tag = f"span{part.index}"
                 ends = (key_of(part.stop_a), key_of(part.stop_b))
-            elif name == "Held":
+            elif name == "ClipHeld":
                 tag, k = f"clip{k}", k + 1
                 g = gather_key(part.port)
                 ends = (g if g in found else None,) * 2
@@ -140,7 +140,7 @@ def wiring(node: Built, cables) -> tuple:
                 tag, j = f"chain{j}", j + 1
                 ends = (None, None)
             if tag not in drop:
-                segs.append(Seg(c, tag, tuple(part.pieces), r, ends, frozenset({id(c)})))
+                segs.append(_Seg(c, tag, tuple(part.pieces), r, ends, frozenset({id(c)})))
     for item in laid:
         if item.pieces is None:
             continue
@@ -152,7 +152,7 @@ def wiring(node: Built, cables) -> tuple:
             if seat and math.dist(seat[1], item.pieces[0].start) < math.dist(seat[0], item.pieces[0].start):
                 ks = ks[::-1]
         ends = (ks[0] if ks[0] in found else None, ks[-1] if ks[-1] in found else None)
-        segs.append(Seg(sheath, "span" if sheath.span else "clip", item.pieces, sheath.bundle / 2, ends,
+        segs.append(_Seg(sheath, "span" if sheath.span else "clip", item.pieces, sheath.bundle / 2, ends,
                         frozenset(id(m) for m in item.members)))
     store[key] = (segs, laid, found)
     return store[key]
@@ -162,11 +162,11 @@ def wiring(node: Built, cables) -> tuple:
 
 @dataclass(frozen=True)
 class Meet:
-    """Two drawn runs that reach into each other: `a`, `b` (`Seg`s), `at` (a point near it), `mates` (their owners
+    """Two drawn runs that reach into each other: `a`, `b` (`_Seg`s), `at` (a point near it), `mates` (their owners
     share a stop: bundle mates drawn through each other as they gather into it)."""
 
-    a: Seg
-    b: Seg
+    a: _Seg
+    b: _Seg
     at: tuple
     mates: bool = False
 
@@ -229,7 +229,7 @@ def cable_meets(node: Built, cables) -> tuple:
     return store[key]
 
 
-def _fanned(seg: Seg, shared: set, found: dict, made: dict):
+def _fanned(seg: _Seg, shared: set, found: dict, made: dict):
     """`seg`'s pieces less its fan-out at the gathers in `shared`, swept at its radius less CONTACT (a `_Pieces`), or
     None when nothing is left; made once per (run, trim)."""
     t0 = found[seg.ends[0]] if seg.ends[0] in shared else 0.0
@@ -243,7 +243,7 @@ def _fanned(seg: Seg, shared: set, found: dict, made: dict):
     return made[key]
 
 
-def _seg_name(node: Built, seg: Seg) -> str:
+def _seg_name(node: Built, seg: _Seg) -> str:
 
     name = rel(node, seg.owner)
     if has(seg.owner, "sheath"):

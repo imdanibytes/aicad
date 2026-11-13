@@ -74,15 +74,15 @@ def test_the_guard_sweeps_occt_049s_own_kinked_path_whole():
     joined path stops at the kink, half of it."""
     from types import SimpleNamespace
 
-    from aicad.kernel.cables import Free, Solved, cable_shape
-    from aicad.parts.cable_path import Line, Way
+    from aicad.kernel.cables import Free, SolvedCable, cable_shape
+    from aicad.parts.cable_path import PathLine, Way
 
     spine = ((0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 100.0, 0.0))
-    pieces = tuple(Line(a, b) for a, b in zip(spine, spine[1:]))
+    pieces = tuple(PathLine(a, b) for a, b in zip(spine, spine[1:]))
     cable = SimpleNamespace(spec=SimpleNamespace(od=7 * mm), path="spine", source=None)
     free = Free(0, "a", "b", ("port", None), ("port", None), Way(spine[0], (1.0, 0.0, 0.0)),
                 Way(spine[-1], (0.0, 1.0, 0.0)), 35.0, False, None, pieces)
-    shape, _, pipes = cable_shape(Solved(cable, (free,)))
+    shape, _, pipes = cable_shape(SolvedCable(cable, (free,)))
     assert len(pipes) == 2
     assert volume(shape) == pytest.approx(math.pi * 3.5 ** 2 * 200, rel=0.01)
 
@@ -90,11 +90,11 @@ def test_the_guard_sweeps_occt_049s_own_kinked_path_whole():
 def test_a_short_sweep_is_refused_naming_the_cable(monkeypatch):
     """The guard's check: a piece's pipe more than 1% short of πr²·its length is `bad-cable` (never a silent stub)."""
     from aicad.kernel import cables
-    from aicad.parts.cable_path import Line
+    from aicad.parts.cable_path import PathLine
 
     real = cables._pipe
-    monkeypatch.setattr(cables, "_pipe", lambda piece, r: real(Line(piece.start, tuple(
-        (a + b) / 2 for a, b in zip(piece.start, piece.end))) if isinstance(piece, Line) else piece, r))
+    monkeypatch.setattr(cables, "_pipe", lambda piece, r: real(PathLine(piece.start, tuple(
+        (a + b) / 2 for a, b in zip(piece.start, piece.end))) if isinstance(piece, PathLine) else piece, r))
     result = build(Tight())
     [error] = [d for d in result.diagnostics if d.level == "error"]
     assert error.code == "bad-cable" and "OpenCascade swept tight.cable's span0 short (50% of its volume, OCCT-049)" \

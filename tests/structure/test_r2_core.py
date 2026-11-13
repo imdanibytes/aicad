@@ -486,7 +486,7 @@ def test_a_members_refusal_is_at_its_parts_line(monkeypatch):
     from aicad import Box, Holes, Part, build, mm
     from aicad.core.part import source_of
     from aicad.kernel.members import build_member
-    from aicad.structure.frame import Frame
+    from aicad.structure.frame import BeamFrame
 
     class Plate(Part):
         process = "fdm"
@@ -499,7 +499,7 @@ def test_a_members_refusal_is_at_its_parts_line(monkeypatch):
     for name in ("_loops_core", "_core", "_eroded"):
         monkeypatch.setattr(sections, name, lambda face, t: None)
     with pytest.raises(AicadError) as err:
-        build_member(Frame(), built, 1500.0, [(0, 0, 0), (0, 0, 40)], walls_t=1.2, phi=0.563)
+        build_member(BeamFrame(), built, 1500.0, [(0, 0, 0), (0, 0, 40)], walls_t=1.2, phi=0.563)
     assert err.value.code == "feature-failed" and err.value.source == source_of(built.part)
     assert err.value.source.startswith(__file__)
 

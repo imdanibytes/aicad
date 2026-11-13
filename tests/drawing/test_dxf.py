@@ -12,7 +12,7 @@ from aicad.drawing.dxf import dxf_text, num, placements, write_dxf
 from aicad.drawing.model import (
     Arc,
     Hatch,
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -115,8 +115,8 @@ def _sheet(scale="1:5", k=0.2):
              Symbol("diameter", at(0, 40), 3.5), Text(at(50, 50), "⌀3.2 ±0.1 50% 30°", 3.5, "middle", 90.0),
              Text(at(0, 60), "⌴ M5", 2.5, "end", 0.0, "dims"))
     side = (Seg((10.0, 50.0), (10.0 + 40 * k, 50.0)),)
-    views = (Placed("top", "", o, k, prims, None), Placed("front", "", (100.0, 80.0), k, side, None),
-             Placed("left", "", (10.0, 50.0), k, side, None))
+    views = (PlacedView("top", "", o, k, prims, None), PlacedView("front", "", (100.0, 80.0), k, side, None),
+             PlacedView("left", "", (10.0, 50.0), k, side, None))
     return Sheet("A4", 297.0, 210.0, scale, views, (Seg((20.0, 10.0), (287.0, 10.0), "thin"),))
 
 

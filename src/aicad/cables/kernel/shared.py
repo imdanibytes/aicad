@@ -66,7 +66,7 @@ def seats(node: Built, port) -> list:
 
 def _trimmed(pieces, t0: float, t1: float) -> list:
     """`pieces` (a span's, in order) less their first `t0` and last `t1` mm (a stop's own contact, `_clear`)."""
-    from aicad.cables.path import Arc, Line
+    from aicad.cables.path import PathArc, PathLine
 
     total = sum(p.length for p in pieces)
     lo, hi = t0, total - t1
@@ -76,9 +76,9 @@ def _trimmed(pieces, t0: float, t1: float) -> list:
         at += p.length
         if b - a <= 0:
             continue
-        if isinstance(p, Line):
+        if isinstance(p, PathLine):
             t = np.asarray(p.tangent)
-            out.append(Line(tuple(float(c) for c in np.asarray(p.start) + a * t),
+            out.append(PathLine(tuple(float(c) for c in np.asarray(p.start) + a * t),
                             tuple(float(c) for c in np.asarray(p.start) + b * t)))
             continue
         side = (np.asarray(p.centre) - np.asarray(p.start)) / p.radius
@@ -89,7 +89,7 @@ def _trimmed(pieces, t0: float, t1: float) -> list:
 
         a0, a1 = a / p.radius, b / p.radius
         tangent = math.sin(a0) * side + math.cos(a0) * t
-        out.append(Arc(*(tuple(float(c) for c in at_angle(x)) for x in (a0, (a0 + a1) / 2, a1)), p.centre, a1 - a0,
+        out.append(PathArc(*(tuple(float(c) for c in at_angle(x)) for x in (a0, (a0 + a1) / 2, a1)), p.centre, a1 - a0,
                        p.radius, tuple(float(c) for c in tangent / np.linalg.norm(tangent))))
     return out
 

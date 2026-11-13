@@ -274,7 +274,7 @@ def findings(node, profile) -> list[Diagnostic]:
 def _stages(holes, resolved, outline, depth: float) -> list[tuple[str, object, float, float]]:
     """`(what, outline, from, to)` of each stage of one hole down its axis (mm from its mouth): a seat's widest circle
     over the seat, then the bore below it to `depth` (the hole's own, or a through hole's run beside it)."""
-    from aicad.hole.kernel.holes import Outline
+    from aicad.hole.kernel.holes import HoleOutline
 
     if resolved is None:
         return [("bore", outline, 0.0, depth)]
@@ -283,7 +283,7 @@ def _stages(holes, resolved, outline, depth: float) -> list[tuple[str, object, f
     out = []
     if seat and top > 1e-6:
         widest = max(max(s.d, s.d_end or 0.0) for s in seat) / 2
-        out.append(("seat", Outline(widest), 0.0, top))
+        out.append(("seat", HoleOutline(widest), 0.0, top))
     if depth > top + 1e-6:
         out.append(("bore", outline, top, depth))
     return out
@@ -528,7 +528,7 @@ def _made(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
     from aicad.processes.cnc.kernel.cnc_lints import SKIPPED, _diag, _feature_faces
     from aicad.hole.kernel.hole_checks import _outline, hole_axes
-    from aicad.hole.kernel.holes import Outline
+    from aicad.hole.kernel.holes import HoleOutline
     from aicad.kernel.lint_common import _face_sources
     from aicad.process import print_direction_of, process_of, turn_axis_of
 
@@ -559,10 +559,10 @@ def _made(node, profile) -> list[Diagnostic]:
         for a in hole_axes(node, h):
             n += 1
             plate = fastener and not (turn is not None and _coaxial(a, turn))  # EN 1993-1-8's edge rule applies
-            outline = Outline(h.r) if resolved is None else _outline(a, h, resolved, direction)
+            outline = HoleOutline(h.r) if resolved is None else _outline(a, h, resolved, direction)
             if resolved is not None and resolved.thread is not None:  # a modelled thread: read from past its roots
                 t = resolved.thread
-                outline = Outline(max(t.crest_r, t.root_r) + abs(t.clearance) + OFF)
+                outline = HoleOutline(max(t.crest_r, t.root_r) + abs(t.clearance) + OFF)
             beside = _beside(outline)
             depth = h.depth if h.depth is not None else _own_depth(walls, a)
             if depth is None:
@@ -622,7 +622,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     the plate's mid-depth (no load direction is known here: `mech.stands_ok` reads a pin's along its force)."""
     from aicad.core.features import Holes
     from aicad.processes.cnc.kernel.cnc_lints import _diag, _feature_faces
-    from aicad.hole.kernel.holes import Outline
+    from aicad.hole.kernel.holes import HoleOutline
     from aicad.kernel.lint_common import _face_sources
 
     if process not in PLATE_PROCESSES:
@@ -639,7 +639,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
         need = EDGE_D * a.d0
         pad = need + 0.5
         rays = near.around([a.at(0.0), a.at(a.t)], pad)
-        outline = Outline(a.r)
+        outline = HoleOutline(a.r)
         wall, point, at = _wall(rays, a, outline, 0.0, a.t, pad, ROUGH)
         if wall is not None and at < need * (1 + SLACK):
             wall, point, at = _wall(rays, a, outline, 0.0, a.t, pad)

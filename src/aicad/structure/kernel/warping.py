@@ -67,7 +67,7 @@ class SolveFailed(Exception):
 
 
 @dataclass(frozen=True)
-class Solved:
+class _Solved:
     """A section's warping solve: its torsion constant `j` (mm⁴), warping constant `cw` (mm⁶, about the shear
     centre), `shear_centre` the shear centre's offset from the centroid (mm, world: along the slicing plane's a and
     b), `mesh` the elements it was solved on, and `source` in words (the solver, its version, the mesh)."""
@@ -181,7 +181,7 @@ CATALOGUE_MESH = 2000  # a catalogue outline's mesh (A/2000): solved once, not p
 # within 0.2% of the research's 0.1mm² solves on the six Misumi profiles, where A/200 read 0.3 to 1.0% stiff
 
 
-def solve_outline(outer, holes=(), mesh: float = CATALOGUE_MESH) -> Solved:
+def solve_outline(outer, holes=(), mesh: float = CATALOGUE_MESH) -> _Solved:
     """R3 Task 6: a traced outline's warping solve (`outline_polygon`), fresh (never the store's: the catalogue's
     data are made from it once, `tools/solve_extrusions.py`, and tested against it), at A/`mesh`; its shear centre's
     offset in the outline's own axes."""
@@ -189,7 +189,7 @@ def solve_outline(outer, holes=(), mesh: float = CATALOGUE_MESH) -> Solved:
     canonical, (mx, my) = normalised(poly)
     _apart(canonical)
     j, cw, scx, scy, n = _solve(canonical, mesh)
-    return Solved(j, max(float(cw), 0.0), (mx * scx, my * scy), n,
+    return _Solved(j, max(float(cw), 0.0), (mx * scx, my * scy), n,
                   f"the warping solve (sectionproperties {_solver()}, mesh A/{mesh:g}: {n} elements)")
 
 
@@ -272,8 +272,8 @@ def _lookup(canonical) -> tuple:
     return hit
 
 
-def solve_section(face, normal, area: float | None = None) -> Solved:
-    """The warping solve of a planar slice `face` square to `normal` (its J, C_w and shear centre, `Solved`), stored
+def solve_section(face, normal, area: float | None = None) -> _Solved:
+    """The warping solve of a planar slice `face` square to `normal` (its J, C_w and shear centre, `_Solved`), stored
     by its normalised polygon; `area` the face's own (OCCT's), checked against the polygon's. Raises where the
     conversion refuses (`SolveFailed`) or the solver does, J not positive and finite among it: the caller falls back
     (R3 plan Decision 7)."""
@@ -287,6 +287,6 @@ def solve_section(face, normal, area: float | None = None) -> Solved:
         raise SolveFailed(f"the solve's J is {j:.3g}mm⁴")
     a, b = _basis(np.asarray(normal, float))
     offset = mx * scx * a + my * scy * b  # the canonical is the centred polygon mirrored by (mx, my): mapped back
-    return Solved(j, max(float(cw), 0.0), tuple(float(v) for v in offset), n,
+    return _Solved(j, max(float(cw), 0.0), tuple(float(v) for v in offset), n,
                   f"the warping solve (sectionproperties {_solver()}, mesh A/{MESH}: {n} "
                   f"elements)")

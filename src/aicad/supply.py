@@ -97,7 +97,7 @@ class Need:
 
 
 @dataclass(frozen=True)
-class Match:
+class MakerMatch:
     """A need and its best maker (`machine`, None: no machine in the set), its `grade` ("ok", "marginal", "none")
     and `reasons`: the maker's caveats, or every machine's refusal when none makes it."""
 
@@ -143,7 +143,7 @@ def can_make(cap: Capability, need: Need) -> tuple[str, list[str]]:
 _RANK = {OK: 0, MARGINAL: 1, NONE: 2}
 
 
-def match(needs, caps) -> list[Match]:
+def match(needs, caps) -> list[MakerMatch]:
     """Each need's best maker among `caps` (ok before marginal; ties by machine name), or none with every machine's
     refusal (a need whose process no machine runs says so once)."""
     out = []
@@ -151,12 +151,12 @@ def match(needs, caps) -> list[Match]:
         graded = sorted(((can_make(c, need), c.machine) for c in caps), key=lambda g: (_RANK[g[0][0]], g[1]))
         if graded and graded[0][0][0] != NONE:
             (grade, reasons), machine = graded[0]
-            out.append(Match(need, machine, grade, tuple(reasons)))
+            out.append(MakerMatch(need, machine, grade, tuple(reasons)))
             continue
         runs = [(g, m) for g, m in graded if not g[1][0].startswith(f"{m} runs ")]
         reasons = tuple(f"{m}: {'; '.join(r)}" for (_, r), m in runs) or \
             (f"no machine in the set runs {need.process}",)
-        out.append(Match(need, None, NONE, reasons))
+        out.append(MakerMatch(need, None, NONE, reasons))
     return out
 
 
@@ -170,7 +170,7 @@ class Design:
     offers: list[Capability] = field(default_factory=list)
 
 
-def chain(designs, start: str) -> dict[str, list[Match]]:
+def chain(designs, start: str) -> dict[str, list[MakerMatch]]:
     """Each design reached from `start` -> its needs' matches: `start`'s parts, then the parts of every machine that
     makes one of them, and so on (a machine that makes its own parts closes on itself: it is walked once)."""
     by_name = {d.name: d for d in designs}
@@ -186,7 +186,7 @@ def chain(designs, start: str) -> dict[str, list[Match]]:
     return out
 
 
-def report(walk: dict[str, list[Match]]) -> str:
+def report(walk: dict[str, list[MakerMatch]]) -> str:
     """The chain as text: per design, its needs grouped by maker and grade, then what nothing makes."""
     lines = []
     for design, matches in walk.items():

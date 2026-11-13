@@ -145,10 +145,10 @@ def test_a_part_reaching_into_a_span_not_its_stops_fails_turns_or_clear(ox, oy, 
     clear = next(c for c in result.checks if c.name.endswith("clear"))
 
     from aicad.kernel.cables import solve_cable
-    from aicad.parts.cable_path import Line
+    from aicad.parts.cable_path import PathLine
 
     [line] = solve_cable(result.built, rig.cable).free[1].pieces  # the base span: straight, still
-    assert isinstance(line, Line) and math.dist(line.start, (200, 0, R)) < 1e-6 and \
+    assert isinstance(line, PathLine) and math.dist(line.start, (200, 0, R)) < 1e-6 and \
         math.dist(line.end, (-250, 0, R)) < 1e-6, line
     s_lo, s_hi = _box(result.built, rig.skirt.path) if jointed else (
         (100 + ox - wx / 2, oy - wy / 2, zb), (100 + ox + wx / 2, oy + wy / 2, PLATE_Z))

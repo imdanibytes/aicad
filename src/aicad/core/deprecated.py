@@ -1,5 +1,5 @@
-"""Names kept for a while after a rename (the design audit's phase 5: every check ends in `_ok`). Reading an old
-name from its namespace warns (`DeprecationWarning`) and gives the new name's value: `mech.turns` is
+"""Names kept for a while after a rename (the design audit's phase 5: every check ends in `_ok`; and each public
+class name names one class, so `flex.Design` is `flex.FlexDesign`). Reading an old name from its namespace warns (`DeprecationWarning`) and gives the new name's value: `mech.turns` is
 `mech.turns_ok`, `aicad.holds` is `aicad.holds_ok`, `mech.Pin` is `mech.LinkPin`. The old names are not in any `__all__` and not defined in their
 modules, so a kit's names never shadow `aicad`'s (`mech.holds`, a linkage's catches, is now `mech.catches_ok`).
 
@@ -11,7 +11,9 @@ _MECH = {"holds": "catches_ok", "folds": "folds_ok", "transmission": "transmissi
          "drives": "drives_ok", "lifts": "lifts_ok", "sag": "sag_ok", "meshes": "meshes_ok", "turns": "turns_ok",
          "stands": "stands_ok", "trips": "trips_ok", "split_bores": "split_bores_ok",
          # a kit's class named like one of aicad's: a linkage's pin is not a wiring `aicad.Pin`
-         "Pin": "LinkPin", "Shaft": "ShaftLoads"}
+         "Pin": "LinkPin", "Shaft": "ShaftLoads",
+         # a stack of bearings a belt wraps is not a bought `aicad.parts.Idler`
+         "Idler": "IdlerStack"}
 
 RENAMED = {  # namespace -> {old name: new name}
     "aicad": {"holds": "holds_ok", "grip": "grip_ok", "grips": "grips_ok"},
@@ -19,13 +21,18 @@ RENAMED = {  # namespace -> {old name: new name}
     "aicad.parts": {"grip": "grip_ok", "grips": "grips_ok"},
     "aicad.kits.mech": _MECH,
     "aicad.kits.fluid": {"passages": "passages_ok", "walls": "walls_ok", "seated": "seated_ok",
-                         "thread_holds": "thread_holds_ok"},
+                         "thread_holds": "thread_holds_ok",
+                         # a hose washer is not a bought `aicad.parts.Washer`
+                         "Washer": "SealWasher", "WasherSpec": "SealWasherSpec"},
     "aicad.kits.wood": {"movement": "movement_ok"},
     "aicad.kits.framing": {"span": "span_ok", "uplift": "uplift_ok", "nails_hold": "nails_hold_ok",
-                           "racking": "racking_ok", "Load": "TimberLoad"},
+                           "racking": "racking_ok", "Load": "TimberLoad",
+                           "Board": "SheetPanel"},  # a sheet-goods panel is not a controller `aicad.parts.Board`
     "aicad.kits.weld": {"Load": "FrameLoad"},
     "aicad.kits.composite": {"Cylinder": "VesselCylinder"},
     "aicad.kits.fdm": {"Split": "PrintSplit"},
+    # a class named like another of aicad's (each public class name names one class)
+    "aicad.kits.flex": {"Design": "FlexDesign"},
 }
 
 
@@ -33,7 +40,8 @@ def renamed(namespace: str, name: str) -> str | None:
     """`name`'s new name in `namespace`, warning that the old one is deprecated; None if it was never renamed."""
     new = RENAMED.get(namespace, {}).get(name)
     if new is not None:
-        warnings.warn(f"{namespace}.{name} is now {namespace}.{new} (every check ends in _ok); the old name will go",
+        why = "every check ends in _ok" if new.endswith("_ok") else "each public class name names one class"
+        warnings.warn(f"{namespace}.{name} is now {namespace}.{new} ({why}); the old name will go",
                       DeprecationWarning, stacklevel=3)
     return new
 

@@ -90,11 +90,11 @@ def _way(x, y, a):
 def _word(found) -> tuple:
     """A planar span's word: the side each of its arcs turns to (+1 left, -1 right), arcs turning under 1e-3 rad
     left out."""
-    from aicad.parts.cable_path import Arc
+    from aicad.parts.cable_path import PathArc
 
     out = []
     for p in found.pieces:
-        if isinstance(p, Arc) and p.angle > 1e-3:
+        if isinstance(p, PathArc) and p.angle > 1e-3:
             t, c, s0 = p.tangent, p.centre, p.start
             out.append(1 if t[0] * (c[1] - s0[1]) - t[1] * (c[0] - s0[0]) > 0 else -1)
     return tuple(out)

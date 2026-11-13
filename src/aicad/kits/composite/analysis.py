@@ -96,7 +96,7 @@ def bridging(vessel: Vessel) -> tuple[float, float]:
 
 # --- the cylinder's layers ------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
-class Layer:
+class WallLayer:
     """One ring of the cylinder's wall: `name`, its mid radius `r` and thickness `t` (mm), and its lamina and fibre
     angle from the axis (radians; None for the liner)."""
 
@@ -155,16 +155,16 @@ class VesselCylinder:
         self.metal = metal
         R = vessel.radius
         self.inner = R - vessel.liner.wall  # the pressure acts here
-        layers = [Layer("liner", R - vessel.liner.wall / 2, vessel.liner.wall)]
+        layers = [WallLayer("liner", R - vessel.liner.wall / 2, vessel.liner.wall)]
         r = R + GAP
-        layers.append(Layer("helical", r + vessel.helical.total / 2, vessel.helical.total, vessel.helical.lamina,
+        layers.append(WallLayer("helical", r + vessel.helical.total / 2, vessel.helical.total, vessel.helical.lamina,
                             vessel.angle()))
         if vessel.hoop:
             r0 = vessel.hoop_r()[0]
-            layers.append(Layer("hoop", r0 + vessel.hoop.total / 2, vessel.hoop.total, vessel.hoop.lamina, math.pi / 2))
+            layers.append(WallLayer("hoop", r0 + vessel.hoop.total / 2, vessel.hoop.total, vessel.hoop.lamina, math.pi / 2))
         if vessel.cover:
             r0 = vessel.cover_r()[0]
-            layers.append(Layer("cover", r0 + vessel.cover.total / 2, vessel.cover.total, vessel.cover.lamina,
+            layers.append(WallLayer("cover", r0 + vessel.cover.total / 2, vessel.cover.total, vessel.cover.lamina,
                                 math.pi / 2))
         self.layers = layers
         e, nu = metal.e, metal.nu

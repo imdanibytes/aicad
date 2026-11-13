@@ -7,7 +7,7 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Unsolved, solve
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Linear, Spring, Tie, Unsolved, solve
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _frame, _section, pairs, stiff, trans
 
 ZERO = (0.0,) * 6
@@ -90,7 +90,7 @@ def _chain(angles, joints, at, load):
     x, y = R[:, 0], R[:, 1]
     rows = tuple(map(tuple, R.T))
     A, Iy, Iz, J = _section(20.0, 40.0)
-    f = Frame()
+    f = BeamFrame()
     nodes = [f.node((0, 0, 0))]
     for i, (held, k) in enumerate(joints):
         a = f.node(tuple(100.0 * i * x))
@@ -133,7 +133,7 @@ def slender(R, rod=(1000.0, 8.0), block=(20.0, 100.0), free=(), at=2, soft=1.0):
     R = np.asarray(R, float)
     x, y = R[:, 0], R[:, 1]
     rows = tuple(map(tuple, R.T))
-    f = Frame()
+    f = BeamFrame()
     nodes = [f.node((0, 0, 0))]
     pos = 0.0
     for i, (L, side) in enumerate((rod, block, rod)):

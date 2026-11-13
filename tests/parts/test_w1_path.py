@@ -8,7 +8,7 @@ import pytest
 
 from aicad import mm
 from aicad.parts import DragChain
-from aicad.parts.cable_path import (Arc, Line, Motion, Way, chain_line, moved_span, reversed_piece, room, sample,
+from aicad.parts.cable_path import (PathArc, PathLine, Motion, Way, chain_line, moved_span, reversed_piece, room, sample,
                                     solve, span)
 
 
@@ -16,7 +16,7 @@ def test_a_quarter_turn_off_an_end_is_an_arc_and_a_line():
     """Spec §10: an end leaving +x and a clip 35mm ahead and 200mm to its side running +y, at R35: a quarter arc and
     165mm of line, 220.0mm (the draft's filleted polyline gave 193.1, 27mm short)."""
     s = span(Way((0, 0, 0), (1, 0, 0)), Way((35, 200, 0), (0, 1, 0)), 35)
-    assert [type(p) for p in s.pieces] == [Arc, Line]
+    assert [type(p) for p in s.pieces] == [PathArc, PathLine]
     assert s.pieces[0].length == pytest.approx(35 * math.pi / 2) and s.pieces[1].length == pytest.approx(165)
     assert round(s.length, 1) == 220.0
     assert s.pieces[-1].end == pytest.approx((35, 200, 0))  # through the clip, along it
@@ -29,7 +29,7 @@ def test_a_u_turn_with_too_little_room_has_no_span_and_says_how_much_it_needs():
     assert span(a, b, 45) is None
     assert room(a, b, 45) == 90.0
     half = span(Way((0, 0, 0), (1, 0, 0)), Way((0, 90, 0), (-1, 0, 0)), 45)  # at 2R: a half turn, drawn
-    assert half.length == pytest.approx(45 * math.pi) and [type(p) for p in half.pieces] == [Arc]
+    assert half.length == pytest.approx(45 * math.pi) and [type(p) for p in half.pieces] == [PathArc]
     assert half.pieces[0].mid == pytest.approx((45, 45, 0)) and half.pieces[0].end == pytest.approx((0, 90, 0))
 
 
@@ -37,7 +37,7 @@ def test_a_half_turn_each_way_is_drawn_round_its_own_centres():
     """Found by the FUZZ task's path property: an end 1mm behind the other, both along +x, at R5: two half turns and
     the 1mm between (LSL, 2πR + 1); u + d = 0 says no side, the word does."""
     s = span(Way((1, 0, 0), (1, 0, 0)), Way((0, 0, 0), (1, 0, 0)), 5)
-    assert s.length == pytest.approx(10 * math.pi + 1) and [type(p) for p in s.pieces] == [Arc, Line, Arc]
+    assert s.length == pytest.approx(10 * math.pi + 1) and [type(p) for p in s.pieces] == [PathArc, PathLine, PathArc]
     assert all(np.isfinite(p.end).all() for p in s.pieces) and s.pieces[-1].end == pytest.approx((0, 0, 0))
     assert s.pieces[0].end_tangent == pytest.approx((-1, 0, 0)) and s.pieces[-1].end_tangent == pytest.approx((1, 0, 0))
 

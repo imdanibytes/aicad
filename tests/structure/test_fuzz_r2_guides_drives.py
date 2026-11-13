@@ -62,7 +62,7 @@ coords = st.floats(-300, 300)
 # R2 fix D: a couple across holders 0.0625mm apart, 1128N a share of an 11N force (the fuzz profile's 1.1e-9)
 @example(point=(0.0, 7.0, 77.0), force=(0.0, 0.0, 11.0), entries=[(55.0, 0.0, 0.0), (55.0, 0.0625, 0.0)])
 def test_carry_keeps_a_loads_force_and_moment(point, force, entries):
-    from aicad.kernel.loads import Force, carry
+    from aicad.kernel.loads import PointLoad, carry
 
     names = [f"h{i}" for i in range(len(entries))]
     links = {frozenset(("tool", n)): SimpleNamespace(screws=[SimpleNamespace(point=np.array(p, float))],
@@ -72,7 +72,7 @@ def test_carry_keeps_a_loads_force_and_moment(point, force, entries):
     g = SimpleNamespace(kids={n: SimpleNamespace(part=part) for n in ("tool", *names)},
                         neighbours=lambda n: names if n == "tool" else ["tool"],
                         link=lambda x, y: links[frozenset((x, y))], __dict__={})
-    f = Force("tool", np.array(point, float), np.array(force, float), np.zeros(3), "short", "c", "c")
+    f = PointLoad("tool", np.array(point, float), np.array(force, float), np.zeros(3), "short", "c", "c")
     got = carry(g, f, set(names))
     # the sums cancel shares that may be far larger than the load (a couple across holders 0.0625mm apart carries
     # 1128N each of an 11N force), so their rounding scales with the shares, not the load: 1e-12 of the shares' own

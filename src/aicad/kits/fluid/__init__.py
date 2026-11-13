@@ -49,7 +49,7 @@ from aicad.kits.fluid.seals import (
            quad_ring,
            xring,
 )
-from aicad.kits.fluid.washers import Seated, Washer, WasherSpec, seated_ok, washer
+from aicad.kits.fluid.washers import Seated, SealWasher, SealWasherSpec, seated_ok, washer
 
 __all__ = [
            "SECTIONS",
@@ -66,10 +66,10 @@ __all__ = [
            "Passages",
            "Regulator",
            "SealError",
+           "SealWasher",
+           "SealWasherSpec",
            "Seated",
            "Walls",
-           "Washer",
-           "WasherSpec",
            "bar",
            "diaphragm",
            "fitting",

@@ -12,7 +12,7 @@ SVG, PDF, PNG and DXF writers only print. Pure: no OCP, no kernel.
 - `View2D`: one view's primitives, its box, label and whether its lines are approximate (polygonal HLR).
 - Geometry the views, sections and details share: `box_of`, `distance` (a point to a primitive), `samples`,
   `moved`.
-- `Placed` (a view on the sheet, in sheet mm) and `Sheet` (one drawing sheet: its views, its frame and title block,
+- `PlacedView` (a view on the sheet, in sheet mm) and `Sheet` (one drawing sheet: its views, its frame and title block,
   its notes), which `aicad.drawing.sheet` lays out and the writers print."""
 import math
 from dataclasses import dataclass, fields, replace
@@ -312,7 +312,7 @@ class View2D:
 
 
 @dataclass(frozen=True)
-class Placed:
+class PlacedView:
     """A view on the sheet: its `key` (a view name, a section's or a detail's label), its `label` as printed, the
     sheet point its own (0, 0) went to (`origin`), its `scale` (sheet mm per model mm), and its primitives moved
     there (`prims`, sheet mm, canonical, its marks and label included) and their `box`."""
@@ -328,7 +328,7 @@ class Placed:
 @dataclass(frozen=True)
 class Sheet:
     """One drawing sheet, in sheet mm with (0, 0) at its lower left: its `size` (`A3`), `width` and `height` (as
-    turned: an A4 portrait is 210 wide), its `scale` (`1:2`), its `views` (`Placed`, in layout order), its `frame`
+    turned: an A4 portrait is 210 wide), its `scale` (`1:2`), its `views` (`PlacedView`, in layout order), its `frame`
     (the border, centring marks and title block: the writers' `frame` layer), its `number` of `of` sheets, and its
     `notes` (what a reader should know that the views do not show: a view left out, a mark not placed), and its
     declared `dims` (M9b: `kernel.drawing_dims`' records, plain dicts, in declaration order) and its `auto` ones
@@ -355,5 +355,5 @@ class Sheet:
         """Every primitive on the sheet: the views' then the frame's."""
         return tuple(p for v in self.views for p in v.prims) + tuple(self.frame)
 
-    def view(self, key: str) -> Placed:
+    def view(self, key: str) -> PlacedView:
         return next(v for v in self.views if v.key == key)

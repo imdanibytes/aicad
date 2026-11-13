@@ -155,7 +155,7 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
 
 def write_timber(root, bom, profile) -> tuple[str, list]:
     """`(timber.md text, gaps)`: "" when `root` has no timber member."""
-    from aicad.fab.gaps import Gap
+    from aicad.fab.gaps import FabGap
 
     nodes = members(root, profile)
     if not nodes:
@@ -195,14 +195,14 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
     for section, (spec, cuts) in by_section.items():
         stock = [q.value for q in spec.stock_lengths] if spec is not None else []
         if not stock:
-            gaps.append(Gap(section, f"{section}: no stock lengths known", "use a timber card stock"))
+            gaps.append(FabGap(section, f"{section}: no stock lengths known", "use a timber card stock"))
             continue
         laid = rules.lay_out(cuts, stock, cap)
         over += [(section, x) for x in rules.over_longest(laid, cap)]
         groups: dict = {}
         for length, ps in laid:
             if length is None:
-                gaps.append(Gap(section, f"a {ps[0]}mm piece of {section} is longer than the longest length sold "
+                gaps.append(FabGap(section, f"a {ps[0]}mm piece of {section} is longer than the longest length sold "
                                          f"({max(stock) / 1000:g}m)", "splice it over a support, or buy longer stock"))
                 continue
             key = (length, tuple(ps))

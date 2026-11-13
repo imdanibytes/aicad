@@ -275,10 +275,10 @@ class Bridged(Assembly):
 def test_a_load_shared_by_several_holders_shares_its_moment():
     # m8: a load on a part off the path that hangs on two path parts: each takes half its force and half its moment
     # (the moment was dropped)
-    from aicad.kernel.loads import Force
+    from aicad.kernel.loads import PointLoad
 
     g = Graph(build(Bridged(), PETG).built)
-    f = Force("plate", np.array([0.0, 0.0, 15.0]), np.array([0.0, 0.0, -4.0]), np.array([10.0, 0.0, 0.0]), "short",
+    f = PointLoad("plate", np.array([0.0, 0.0, 15.0]), np.array([0.0, 0.0, -4.0]), np.array([10.0, 0.0, 0.0]), "short",
               "loads", "")
     got = carry(g, f, {"left", "right"})
     assert {c.holder for c in got} == {"left", "right"}

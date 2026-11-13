@@ -16,7 +16,7 @@ A point is a leaf's when it lies within the leaf's half thickness of the bent ce
 body's when it lies in (or within `tol` of) one of the body's moved outline sketches. A face of the part that is
 neither (a cut's wall far inside a body is still inside it) has no value and is drawn grey.
 
-`field_of(built, name, profile)` reads the field over the rendered subtree: a `Field` with one `Span` per part it
+`field_of(built, name, profile)` reads the field over the rendered subtree: a `Field` with one `PartField` per part it
 colours, and its range (0 to the largest value of any node or body corner, so every view shares one scale)."""
 import math
 from dataclasses import dataclass, field
@@ -39,7 +39,7 @@ EDGE_STEP = 0.2  # mm: the deflection a body's outline is sampled to
 
 
 @dataclass(frozen=True)
-class Span:
+class PartField:
     """One part's field: `path` the part, `placement` its local-to-world `gp_Trsf` (None: none), and `values(points,
     tol)`, the field at (n, 2) points of the part's own xy (NaN where it has none; `tol` mm the reach onto a flank)."""
 
@@ -255,7 +255,7 @@ def _flex_span(node, name: str, profile):
         peak, where = max(corner + tips, key=lambda p: p[0]) if corner or tips else (0.0, "")
         words = where
         note = f"{part.path}: how far each point moved from the print (rest) to {design.drive.text(travel, 'g')}"
-    return Span(part.path, node.placement, values), peak, words, note
+    return PartField(part.path, node.placement, values), peak, words, note
 
 
 def _where(leaf: _Leaf, k: int) -> str:

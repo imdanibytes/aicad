@@ -528,7 +528,7 @@ def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_nam
 
 
 @dataclass(frozen=True)
-class BallBearing:
+class BearingBalls:
     """A deep-groove ball bearing's balls (spindle nose, fab gaps 2026-11-08): `balls` how many, `ball_d` their
     diameter (mm), each read from its maker's sheet (`source`)."""
 
@@ -542,7 +542,7 @@ GMN_608 = Source("GMN deep groove ball bearing 608 data sheet", "Number of Balls
                  url="https://www.gmnbt.com/assets/pdf/Radial/608.pdf?r=false")
 GMN_6001 = Source("GMN deep groove ball bearing 6001 data sheet", "Number of Balls Z 8, Ball Diameter Dw 4.762",
                   "maker", url="https://www.gmnbt.com/assets/pdf/Radial/6001.pdf?r=false")
-BALL_BEARINGS = {b.name: b for b in (BallBearing("608", 7, 3.969, GMN_608), BallBearing("6001", 8, 4.762, GMN_6001))}
+BALL_BEARINGS = {b.name: b for b in (BearingBalls("608", 7, 3.969, GMN_608), BearingBalls("6001", 8, 4.762, GMN_6001))}
 
 
 @dataclass(frozen=True)
@@ -641,6 +641,6 @@ def spindle(name: str = "DC52_500W") -> ToolSpec:
 
 ITEMS = [*SPINDLES.values(), *COLLETS.values(), *END_MILLS.values()]
 
-__all__ = ["BALL_BEARINGS", "BallBearing", "SpindleShaft", "COLLETS", "ColletSpec", "END_MILLS", "EndMillSpec", "SPINDLES", "ToolSpec", *COLLETS, *END_MILLS,
+__all__ = ["BALL_BEARINGS", "BearingBalls", "SpindleShaft", "COLLETS", "ColletSpec", "END_MILLS", "EndMillSpec", "SPINDLES", "ToolSpec", *COLLETS, *END_MILLS,
            *SPINDLES, "collet", "end_mill", "spindle", "stickout"]
 __all__ = [n for n in dict.fromkeys(__all__) if n.isidentifier() and n in globals()]

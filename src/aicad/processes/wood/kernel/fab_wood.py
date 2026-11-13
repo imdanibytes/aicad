@@ -21,7 +21,7 @@ from pathlib import Path
 
 from aicad import wood_layout
 from aicad.processes.wood import wood_rules as rules
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.core.graph import walk as _walk
 from aicad.core.wording import xml_escape as _xml
 
@@ -176,7 +176,7 @@ def write_wood(root, bom, tmp: Path, profile) -> tuple[str, list]:
                     blanks.setdefault((wood, q, d["material"], d["species"]), []).append(
                         wood_layout.Blank((rid, short(p)), label, rough_l, w + rules.WIDTH_ALLOWANCE, panel, i))
         if q is None and not stable:
-            gaps.append(Gap(short(p), f"{short(p)}: {d['thickness']:.4g}mm is thicker than {rules.QUARTERS[-1][0]} "
+            gaps.append(FabGap(short(p), f"{short(p)}: {d['thickness']:.4g}mm is thicker than {rules.QUARTERS[-1][0]} "
                                       f"dresses to", "laminate it from thinner boards, or name its stock"))
     laid = []  # (wood, quarter, Board), in the order bought: each species' thickest quarter first
     quarter_of: dict = {}  # blank -> its own quarter
@@ -186,7 +186,7 @@ def write_wood(root, bom, tmp: Path, profile) -> tuple[str, list]:
         quarter_of.update((b, q) for b in group)
         sizes, named = stock_sizes(profile, material, sp, q[0])
         if not named:
-            gaps.append(Gap("[wood] stock", f"[wood] stock sells no {q[0]} {wood}: its boards are laid out on the "
+            gaps.append(FabGap("[wood] stock", f"[wood] stock sells no {q[0]} {wood}: its boards are laid out on the "
                                             f"default sizes", f"add {q[0]} {wood} boards to [wood] stock"))
         thicker = [b for w, bq, b in laid if w == wood and q[1] < bq[1] <= THICKER * q[1]]
         before = sum(len(b.cuts) for b in thicker)
@@ -198,7 +198,7 @@ def write_wood(root, bom, tmp: Path, profile) -> tuple[str, list]:
         laid += [(wood, q, b) for b in layout.boards]
         for blank in layout.unplaced:
             sold = ", ".join(f"{a:g} x {b:g}" for a, b in sizes)
-            gaps.append(Gap(blank.key[1], f"{blank.label} ({blank.key[1]}): its rough blank, {blank.length:.0f} x "
+            gaps.append(FabGap(blank.key[1], f"{blank.label} ({blank.key[1]}): its rough blank, {blank.length:.0f} x "
                                           f"{blank.width:.0f}mm, is longer or wider than every {q[0]} board sold "
                                           f"({sold}mm)", "glue it up from narrower boards (boards = n on the part), "
                                                          "or name a bigger board in [wood] stock"))

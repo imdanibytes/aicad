@@ -763,10 +763,10 @@ SPAN_POINTS = 33  # a span's points read for its motion between two poses (`_cab
 
 def _piece_at(piece, f):
     """The points of a cable piece's centre line at the fractions `f` of it, (len(f), 3)."""
-    from aicad.cables.path import Line
+    from aicad.cables.path import PathLine
 
     f = np.asarray(f, dtype=float)[:, None]
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         return np.asarray(piece.start) + f * (np.asarray(piece.end) - np.asarray(piece.start))
     centre, start, t = (np.asarray(v, dtype=float) for v in (piece.centre, piece.start, piece.tangent))
     side = (centre - start) / piece.radius

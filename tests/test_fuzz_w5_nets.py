@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Pin
-from aicad.parts.landing import Core, Term
+from aicad.parts.landing import Core, LandedPin
 from aicad.parts.nets import Nets, nets, node_label
 
 ROLES = ("+", "-", "out", "in", "coil")
@@ -31,7 +31,7 @@ def _pin(name, role):
     return Pin(name, role, net=net, source="fuzz")
 
 
-terms = st.builds(lambda p, n, r: Term(PORTS[p], _pin(f"{n}", r)), st.integers(0, 4), st.integers(1, 4),
+terms = st.builds(lambda p, n, r: LandedPin(PORTS[p], _pin(f"{n}", r)), st.integers(0, 4), st.integers(1, 4),
                   st.sampled_from(ROLES))
 cores = st.builds(lambda a, b, spare: Core(1, None, tuple(a), tuple(b), "spare" if spare else "declared",
                                            "spare" if spare else "declared"),
@@ -126,7 +126,7 @@ def owned(draw):
                              isolated=draw(st.booleans()), common=draw(st.booleans()))
             part._ports[port.name] = port
             ports.append(port)
-    every = [Term(p, pin) for p in ports for pin in p.pins]
+    every = [LandedPin(p, pin) for p in ports for pin in p.pins]
     picks = st.lists(st.sampled_from(every), min_size=1, max_size=2)
     landed = draw(st.lists(st.builds(lambda a, b: Core(1, None, tuple(a), tuple(b), "declared", "declared"),
                                      picks, picks), min_size=1, max_size=6))

@@ -17,7 +17,7 @@ from aicad.parts import Carriage
 from aicad.parts.data import MGN12H
 from aicad.parts.screw_data import BF10, BK10, SFU1204
 from aicad.structure import springs as sp
-from aicad.structure.frame import Frame, Linear, Spring, Tie
+from aicad.structure.frame import BeamFrame, Linear, Spring, Tie
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -45,7 +45,7 @@ def _pitch(moments: bool, end: str = "centre") -> float:
     """2 x 2 MGN12H Z0 blocks 50mm apart along their rails, 92mm across, under a rigid plate, the tip 145mm out from
     the blocks along z (normal to the plate), 50N along the rails: the tip's motion (mm), each block at its band's
     `end`."""
-    f = Frame()
+    f = BeamFrame()
     plate = f.node((0, 0, 0))
     ground = f.node((0, 0, 0))
     tip = f.node((0, 0, 145.0))
@@ -215,7 +215,7 @@ def test_split_weighs_moments_at_a_tenth_of_the_holders_spread():
 
 def test_carry_keeps_a_split_loads_moment():
     """A load reaching two holders keeps, at each share, the moment of its force about where it enters."""
-    from aicad.kernel.loads import Force, carry
+    from aicad.kernel.loads import PointLoad, carry
 
     link = lambda p: SimpleNamespace(screws=[SimpleNamespace(point=np.array(p, float))], contacts=[], touch=None,  # noqa: E731
                                      slides=[], jointed=None)
@@ -224,7 +224,7 @@ def test_carry_keeps_a_split_loads_moment():
     g = SimpleNamespace(kids={n: SimpleNamespace(part=part) for n in ("tool", "a", "b")},
                         neighbours=lambda n: {"tool": ["a", "b"], "a": ["tool"], "b": ["tool"]}[n],
                         link=lambda x, y: links[frozenset((x, y))], __dict__={})
-    force = Force("tool", np.array([0, 0, -143.5]), np.array([0.0, 30.0, 0.0]), np.zeros(3), "short", "cut", "cut")
+    force = PointLoad("tool", np.array([0, 0, -143.5]), np.array([0.0, 30.0, 0.0]), np.zeros(3), "short", "cut", "cut")
     got = carry(g, force, {"a", "b"})
     total_f = sum(c.force for c in got)
     total_m = sum(c.moment + np.cross(c.point, c.force) for c in got)

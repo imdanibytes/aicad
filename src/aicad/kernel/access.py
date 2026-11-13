@@ -27,7 +27,7 @@ from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
 from aicad.kits.mech.kernel.sizing_measured import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
-from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
+from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, ReachPiece, _key, envelope, head_top, screw_of, tool_for, tool_text
 from aicad.traits import has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import cross as _cross
@@ -53,7 +53,7 @@ class _Head:
 
 @dataclass(frozen=True)
 class _Hit:
-    piece: Piece
+    piece: ReachPiece
     unit: object  # the Built in the way
     volume: float
     centre: tuple
@@ -62,7 +62,7 @@ class _Hit:
     move: object  # the `at=` move of the unit in the way (gp_Trsf), or None: as placed
 
 
-def _cylinder(point, axis, piece: Piece):
+def _cylinder(point, axis, piece: ReachPiece):
     start = tuple(p + piece.start * a for p, a in zip(point, axis))
     return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*start), gp_Dir(*axis)), piece.d / 2, piece.length).Shape()
 
@@ -372,7 +372,7 @@ def _rooms(head: _Head, key, bodies) -> list[tuple[float, str]]:
     its as-built place)."""
     from aicad.parts.data import HAND_D, HAND_L
 
-    region = _cylinder(head.point, head.out, Piece(0.0, LONGEST + HAND_L.value, HAND_D.value, "region"))
+    region = _cylinder(head.point, head.out, ReachPiece(0.0, LONGEST + HAND_L.value, HAND_D.value, "region"))
     rooms = {key.l2.value: "", key.l1.value: ""}
     for unit, shape, ubox, trsf in bodies:
         moved = region if trsf is None else region.Moved(TopLoc_Location(trsf.Inverted()))

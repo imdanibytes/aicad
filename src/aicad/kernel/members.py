@@ -17,7 +17,7 @@ from aicad.kernel.evaluate import Built
 from aicad.structure.kernel.sections_solved import slice_regions, stations
 from aicad.kernel.units import uname
 from aicad.structure.data import KAPPA, NU, core_stiffness
-from aicad.structure.frame import Beam, Frame, Tie
+from aicad.structure.frame import Beam, BeamFrame, Tie
 from aicad.structure.sections import about, composite, overlaps, principal
 
 SPAN_NODES = 10  # about this many nodes along a chain (spec: about 10 stations)
@@ -70,7 +70,7 @@ class MemberBeam:
 
 
 @dataclass
-class Member:
+class PathMember:
     """A path part made frame members: `name`, `built`, `axis`, `e` and `g` (MPa), its `groups` (per station, its
     `Group`s), `nodes` ((chain's first group key, height) -> frame node), `beams` (`MemberBeam`s), `slices` (how many
     stations it cut), `chains` (per chain: its group keys, its node heights, its nodes), `torsion` (R3: how its
@@ -100,7 +100,7 @@ class Member:
         """Its first face's position along its axis: where "along it" is measured from."""
         return self.groups[0][0].s - self.groups[0][0].w / 2 if self.groups else 0.0
 
-    def nearest(self, frame: Frame, p) -> int:
+    def nearest(self, frame: BeamFrame, p) -> int:
         """The member node nearest the point `p` at its own height along the axis (a point in a plate above a leg is
         the plate's; a lap's patch corner its ply's at that station), else the nearest of all."""
         p = np.asarray(p, float)
@@ -108,7 +108,7 @@ class Member:
         level = [k for (_, hk), k in self.nodes.items() if abs(hk - h) <= LEVEL]
         return min(level or self.nodes.values(), key=lambda k: float(np.linalg.norm(np.subtract(frame.nodes[k], p))))
 
-    def attach(self, frame: Frame, p, tag=None) -> int:
+    def attach(self, frame: BeamFrame, p, tag=None) -> int:
         """A frame node at `p`, held to the nearest member node by a rigid arm (the node itself when it is there)."""
         n0 = self.nearest(frame, p)
         if float(np.linalg.norm(np.subtract(frame.nodes[n0], p))) < 1e-6:
@@ -208,7 +208,7 @@ def _cited(source) -> str:
 
 
 def catalog_region(b: Built, sec: dict, axis, s: float):
-    """R1: a bought part's catalog section at station `s` along `axis` (world) as a `Section`: its own x and y the
+    """R1: a bought part's catalog section at station `s` along `axis` (world) as a `StationSection`: its own x and y the
     section's axes (`ix` about x, `iy` about y), its centre on its own z axis, its outline its `w` x `h`, its J the
     spec's (kind "catalog"); `cite` names the section's source and its J's (a typical J says so)."""
     import dataclasses
@@ -230,8 +230,8 @@ def catalog_region(b: Built, sec: dict, axis, s: float):
                                cite=(how, _cited(sec.get("j_source"))))
 
 
-def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
-                 axis=None, n: int = SPAN_NODES, g: float | None = None, strength: bool = False) -> Member:
+def build_member(frame: BeamFrame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
+                 axis=None, n: int = SPAN_NODES, g: float | None = None, strength: bool = False) -> PathMember:
     """`b` (a placed child) as frame members in `frame`: slice it (`walls_t` of walls over a core of stiffness share
     `phi`), group, link, chain. Each chain covers its stations' extent (to the part's faces at its ends); its nodes
     lie on its centroid line at its ends, at each attach point's height along it and about every span/n between;
@@ -240,7 +240,7 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     and supports attach at. `strength` (holds', R3): a catalogue extrusion's J is its torsion band's conservative end
     (`ExtrusionSpec.strength_j`), not the J tip_ok bands."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
-    m = Member(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
+    m = PathMember(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
     # the class's, not the part's: a plain part's __getattr__ would record it and read its caller per member
     catalog = getattr(type(b.part), "catalog_section", None)
     if catalog is not None:  # R1: a bought extrusion is its catalog section: a slice would read its bore as closed
@@ -303,7 +303,7 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     return m
 
 
-def _node_at(frame: Frame, m: Member, chain: list, groups: list, h: float) -> int:
+def _node_at(frame: BeamFrame, m: PathMember, chain: list, groups: list, h: float) -> int:
     """A node on a chain's centroid line at height `h` along the axis: the centroid of the station whose interval
     holds it, moved along the axis to `h`."""
     g = min(groups, key=lambda g: 0.0 if abs(h - g.s) <= g.w / 2 + 1e-9 else abs(h - g.s))
@@ -313,7 +313,7 @@ def _node_at(frame: Frame, m: Member, chain: list, groups: list, h: float) -> in
     return k
 
 
-def _beam(frame: Frame, m: Member, groups: list, h0: float, h1: float, n0: int, n1: int) -> None:
+def _beam(frame: BeamFrame, m: PathMember, groups: list, h0: float, h1: float, n0: int, n1: int) -> None:
     """A beam from height `h0` to `h1` along a chain, its compliance integrated over the stations it spans, each
     station's second moments taken about the beam's own y and z (at a step the principal axes may turn: a foot's are
     not its post's). The beam's y is the first station's e1, unless the stations' summed second moments turn it."""

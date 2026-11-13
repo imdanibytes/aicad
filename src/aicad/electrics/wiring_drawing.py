@@ -42,7 +42,7 @@ from aicad.core.pins import pins_of
 from aicad.drawing import sheet as sheets
 from aicad.drawing import text as metrics
 from aicad.drawing.model import (
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -53,7 +53,7 @@ from aicad.drawing.model import (
 )
 from aicad.core.pins import needed, offered
 from aicad.electrics.wiring_tables import cable_label
-from aicad.electrics.landing import Term, open_reason
+from aicad.electrics.landing import LandedPin, open_reason
 from aicad.electrics.nets import port_label
 from aicad.core.part_fields import optional
 
@@ -313,7 +313,7 @@ def _boxes(root, landings) -> tuple[list, list, dict]:
                     term = opens.get(key) or terms.get(name)
                     if term is None:
                         pin = next(p for p in pins if p.name == name)
-                        term = Term(port, pin, needed(port, pin), offered(port, pin))
+                        term = LandedPin(port, pin, needed(port, pin), offered(port, pin))
                     box.rows.append(_Row("pin", name, _open_reason(term, landings), key))
                     continue
                 for i, (ld, core, end) in enumerate(got):
@@ -909,9 +909,9 @@ def diagram(root, landings=None, fields=None) -> Diagram:
                    tuple((label, tuple(b.label for b in col)) for label, col in columns))
 
 
-def _placed(key, prims) -> Placed:
+def _placed(key, prims) -> PlacedView:
     prims = canonical(prims)
-    return Placed(key, "", (0.0, 0.0), 1.0, prims, box_of(prims))
+    return PlacedView(key, "", (0.0, 0.0), 1.0, prims, box_of(prims))
 
 
 __all__ = ["Dest", "Diagram", "diagram", "stages"]

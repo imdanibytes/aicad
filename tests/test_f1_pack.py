@@ -541,10 +541,10 @@ def test_gaps_where_is_one_form_from_the_root():
     joint's both ends, the root itself by its name, and allowed warnings' paths likewise."""
     from types import SimpleNamespace
 
-    from aicad.fab.gaps import Gap, gaps_md
+    from aicad.fab.gaps import FabGap, gaps_md
 
-    gaps = [Gap("router.x.rails[0]", "stock", "a"), Gap("x.beam_clip", "clip", "b"),
-            Gap("router.x.left–router.x.bed", "length", "c")]
+    gaps = [FabGap("router.x.rails[0]", "stock", "a"), FabGap("x.beam_clip", "clip", "b"),
+            FabGap("router.x.left–router.x.bed", "length", "c")]
     allowed = [SimpleNamespace(code="c", path="router", suppressed_reason="r"),
                SimpleNamespace(code="c", path="router.x", suppressed_reason="r")]
     text = gaps_md(gaps, allowed, "router")

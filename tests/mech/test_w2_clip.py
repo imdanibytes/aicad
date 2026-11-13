@@ -498,7 +498,7 @@ def test_a_refusals_rows_pass_where_the_refused_one_does_not():
     from aicad.parts import CLIPS
 
     def passing(name, plan_args):
-        return any(clr.passes(CLIPS[name], clr.Case(**plan_args), fix=f) for f in (None, "adhesive", "screw"))
+        return any(clr.passes(CLIPS[name], clr.ClipCase(**plan_args), fix=f) for f in (None, "adhesive", "screw"))
 
     # an M3 base on a slot-8 extrusion: no catalogue T-nut takes an M3 there; HT_MB2 (the maker's M4) has none either,
     # and the slot-6 HFCN5 does not fit: neither is offered
@@ -528,12 +528,12 @@ def test_a_reads_right():
 def test_the_rows_a_case_takes():
     """The helper every refusal uses: a heavy load no adhesive base holds is none (never the failing row); the rows
     for a slot are its own; a bundle a row's window does not hold never passes."""
-    heavy = clr.Case(process="cnc", wall=10.0, load=300.0)
+    heavy = clr.ClipCase(process="cnc", wall=10.0, load=300.0)
     assert clr.rows_for(heavy, families=("adhesive_base",), fix="adhesive", not_=("HT_MB5A",)) == []
-    assert [c.name for c in clr.rows_for(clr.Case(process="cnc", wall=10.0, load=100.0), families=("adhesive_base",),
+    assert [c.name for c in clr.rows_for(clr.ClipCase(process="cnc", wall=10.0, load=100.0), families=("adhesive_base",),
                                          fix="adhesive", not_=("HT_MB3A",))][:1] == ["HT_MB4A"]
-    assert {c.slot.value for c in clr.rows_for(clr.Case(process="cnc", slot=8.0), families=("t_slot",))} == {8.0}
-    assert "HT_RB5" not in [c.name for c in clr.rows_for(clr.Case(process="cnc", bundle=9.0))]
+    assert {c.slot.value for c in clr.rows_for(clr.ClipCase(process="cnc", slot=8.0), families=("t_slot",))} == {8.0}
+    assert "HT_RB5" not in [c.name for c in clr.rows_for(clr.ClipCase(process="cnc", bundle=9.0))]
     assert clr.offer(heavy, ("a larger base", {"families": ("adhesive_base",), "fix": "adhesive"})).startswith(
         "a ClipSpec of your own")
 

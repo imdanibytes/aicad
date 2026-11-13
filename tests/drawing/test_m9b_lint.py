@@ -19,7 +19,7 @@ from OCP.TopoDS import TopoDS
 from aicad import Assembly, Auto, Box, Dim, Holes, Part, Pose, Section, build, hole, mm, xyz
 from aicad import M4
 from aicad.cli import main
-from aicad.drawing.lint import CODE, Feature, undimensioned
+from aicad.drawing.lint import CODE, LintFeature, undimensioned
 from aicad.kernel.drawing import part_drawing
 from aicad.kernel.drawing_export import write_drawings
 from aicad.replies import drawing_text
@@ -97,7 +97,7 @@ def _ordinate(axis, hole_id, placed="drawn"):
 
 
 CALL = {"kind": "callout", "covers": ("sized A1",), "placed": "drawn"}
-H = Feature("p.h", ("A1",), "f.py:3", (((("located A1 x"),),), ((("located A1 y"),),)), (((("sized A1"),),),))
+H = LintFeature("p.h", ("A1",), "f.py:3", (((("located A1 x"),),), ((("located A1 y"),),)), (((("sized A1"),),),))
 
 
 @pytest.mark.parametrize("auto, dims, what", [

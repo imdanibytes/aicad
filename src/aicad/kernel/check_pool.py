@@ -70,7 +70,7 @@ class Task:
     node: int
     index: int
     label: str
-    part: int | None = None  # a piece of it (`Split`): sweep `part` of a `Swept`
+    part: int | None = None  # a piece of it (`SplitCheck`): sweep `part` of a `Swept`
     key: str | None = None  # its check-cache key in the parent: a worker's own must be the same (the same tree)
 
 
@@ -88,9 +88,9 @@ class Done:
 
 
 @dataclass
-class Split:
+class SplitCheck:
     """A check measured in pieces (spec §7, C2): a `Swept`'s sweeps, each its own task. `only` set: measure sweep
-    `only` alone, into `got`, and stop (`Piece`); `only` None: the whole check, each sweep in `got` taken as
+    `only` alone, into `got`, and stop (`PieceMeasured`); `only` None: the whole check, each sweep in `got` taken as
     measured. `label`: the check's (only its own sweeps are pieces)."""
 
     label: str
@@ -98,8 +98,8 @@ class Split:
     got: dict = field(default_factory=dict)
 
 
-class Piece(BaseException):
-    """A piece measured (`Split.only`): not an error, so no measurer's guard catches it."""
+class PieceMeasured(BaseException):
+    """A piece measured (`SplitCheck.only`): not an error, so no measurer's guard catches it."""
 
 
 def wanted() -> int:

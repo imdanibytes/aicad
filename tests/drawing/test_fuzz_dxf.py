@@ -13,7 +13,7 @@ from aicad.drawing.model import (
     KINDS,
     Arc,
     Hatch,
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -43,8 +43,8 @@ scale = st.sampled_from([s for s in SCALES if scale_value(s) <= 2])
 
 def _sheet(s, top, front, frame, origin):
     k = scale_value(s)
-    views = (Placed("front", "", (origin[0], origin[1] + 40.0), k, tuple(front), None),
-             Placed("top", "", origin, k, tuple(top), None))
+    views = (PlacedView("front", "", (origin[0], origin[1] + 40.0), k, tuple(front), None),
+             PlacedView("top", "", origin, k, tuple(top), None))
     return Sheet("A4", 297.0, 210.0, scale_text(s), views, tuple(frame))
 
 

@@ -9,7 +9,7 @@ import math
 import pytest
 
 from aicad.parts import cable_path
-from aicad.parts.cable_path import Arc, Line, Motion, Way, moved_span, room, sample, span
+from aicad.parts.cable_path import PathArc, PathLine, Motion, Way, moved_span, room, sample, span
 
 
 def _closes(s, a: Way, b: Way) -> None:
@@ -17,7 +17,7 @@ def _closes(s, a: Way, b: Way) -> None:
     assert s.pieces[0].tangent == pytest.approx(a.direction, abs=1e-6)
     assert s.pieces[-1].end == pytest.approx(b.point, abs=1e-6)
     assert s.pieces[-1].end_tangent == pytest.approx(b.direction, abs=1e-6)
-    assert all(p.angle <= math.pi for p in s.pieces if isinstance(p, Arc))
+    assert all(p.angle <= math.pi for p in s.pieces if isinstance(p, PathArc))
     assert sum(p.length for p in s.pieces) == pytest.approx(s.length, abs=1e-6)
 
 
@@ -49,14 +49,14 @@ def test_a_straight_span_off_the_axes_is_one_line():
     u = (0.6639146003258037, 0.7470264646718457, 0.034188661192157396)
     a, b = Way((0, 0, 0), u), Way((167.81317404193064, 188.82079422321195, 8.641635156215319), u)
     s = moved_span(a, b, 68.25)
-    assert [type(p) for p in s.pieces] == [Line] and s.turns == (0.0, 0.0)
+    assert [type(p) for p in s.pieces] == [PathLine] and s.turns == (0.0, 0.0)
     assert s.length == pytest.approx(252.76319267493142, abs=1e-9) and s.pieces[0].end == pytest.approx(b.point)
 
 
 def test_a_turn_under_the_tolerance_is_straight_and_keeps_the_length():
     """A 1e-5mm offset over 200mm (an S of 4.9e-8rad turns at R27.5): one line, the span's length kept."""
     s = span(Way((0, 0, 0), (1, 0, 0)), Way((200, 1e-5, 0), (1, 0, 0)), 27.5)
-    assert [type(p) for p in s.pieces] == [Line] and max(s.turns) < getattr(cable_path, "STRAIGHT_TOL", 1e-7)
+    assert [type(p) for p in s.pieces] == [PathLine] and max(s.turns) < getattr(cable_path, "STRAIGHT_TOL", 1e-7)
     assert s.length == pytest.approx(200, abs=1e-9) and s.pieces[0].end == pytest.approx((200, 1e-5, 0), abs=1e-9)
 
 

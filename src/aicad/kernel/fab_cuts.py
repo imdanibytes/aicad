@@ -11,15 +11,15 @@ row for each crimp contact the catalogue names.
   other part with a `length`: its length. A rail's and a ball screw's order comes from its spec's `cut` (`parts.stock_data.CutStock`, spec §6: the
   length, the maker's cut tolerance, a ball screw's machined ends, the piece it is cut from; past the maker's longest
   piece, `fab-stock-length`); any other part's stock length is in no spec yet: its row says "gap: see GAPS.md" and has
-  a `Gap` of its own.
+  a `FabGap` of its own.
 
 `ids` maps a BOM designation ("MGN12 rail 500mm") to its C id (`fab_bom.bom_rows`' stock rows). A value the catalogue
-does not give (a crimp contact's part number, a spec's maker bounds) is a `Gap`, never a typed-in number."""
+does not give (a crimp contact's part number, a spec's maker bounds) is a `FabGap`, never a typed-in number."""
 from collections import Counter
 
 from aicad.core.units import Quantity
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.fab.tables import CutRow
 from aicad.kernel.fab_bom import _designation, _leaves, _words, belt_length
 from aicad.traits import has
@@ -74,7 +74,7 @@ def _rail(node, desig, count, gaps, diags):
     e = (xs[0], length - xs[-1])
     lo, hi, who = _bounds(spec)
     if lo is None:
-        gaps.append(Gap(node.part.path, f"{spec.name} rail: the maker's first-hole distances are not "
+        gaps.append(FabGap(node.part.path, f"{spec.name} rail: the maker's first-hole distances are not "
                                                     f"in its spec",
                         "give the RailSpec end_min= and end_max= from its catalogue (with a Source)"))
         return tuple(f"E {_g(v)}mm (maker's bounds unpublished)" for v in e)
@@ -260,14 +260,14 @@ def _contacts(result, records) -> tuple[list, list, list]:
     for name, term in seen.items():
         if not term.crimp_contacts() and term.form != "plug":  # fab gaps 2026-11-07: a soldered plug crimps nothing
             n = housings[name]
-            gaps.append(Gap(name, f"{name}: its crimp contact's part number is not in aicad's catalogue "
+            gaps.append(FabGap(name, f"{name}: its crimp contact's part number is not in aicad's catalogue "
                                   f"({n} housing{'s' if n != 1 else ''} used)",
                             "Terminal(..., contacts=(CrimpContact(\"<part number>\", wire=(low, high), "
                             "source=Source(...)),)) from the housing's maker, or read it from its catalogue page"))
     return rows, gaps, diags
 
 
-def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list[Gap]]:
+def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list[FabGap]]:
     """`(rows, findings, gaps)` for the build `result`: the bought-by-length rows grouped by BOM designation, the
     extrusions' access holes, and the cables' crimp contacts. `ids` maps a BOM designation to its C id."""
     from aicad.cables.kernel.solve import is_wiring
@@ -329,7 +329,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             a = b = a or "square, deburred"
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
             stock = "gap: see GAPS.md"
-            gaps.append(Gap(node.part.path, f"{desig}: the stock length it is cut from is not in its spec",
+            gaps.append(FabGap(node.part.path, f"{desig}: the stock length it is cut from is not in its spec",
                             "order it from a stated stock length and say so with buy(...)'s why=, or give the spec "
                             "a stock length from its catalogue"))
         rows.append(CutRow(ids.get(desig, ""), "bought", desig, shown, a, b, stock, count))

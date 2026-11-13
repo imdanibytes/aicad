@@ -69,7 +69,7 @@ def _sewing(d: dict) -> list:
 def write_sewn(root, bom, out: Path, profile) -> tuple[list, str, list]:
     """`(files, sewn.md's text, gaps)` for each made row whose part is a sewn panel: its pattern in `out/sewn/` and
     its row of `sewn.md`; nothing when there is none."""
-    from aicad.fab.gaps import Gap
+    from aicad.fab.gaps import FabGap
     from aicad.kernel.export import _write
     from aicad.processes.sewn.kernel.sewn_lints import describe, ends_text
     from aicad.process import process_of
@@ -85,7 +85,7 @@ def write_sewn(root, bom, out: Path, profile) -> tuple[list, str, list]:
             continue
         d = describe(node.part, profile)
         if d is None:
-            gaps.append(Gap(path, f"{row.id}: process \"sewn\" but not a sewn.panel, so it has no cut pattern",
+            gaps.append(FabGap(path, f"{row.id}: process \"sewn\" but not a sewn.panel, so it has no cut pattern",
                             "make it with sewn.panel(...) (aicad help lints: sewn-stock)"))
             continue
         stem = Path(row.file).stem
@@ -95,7 +95,7 @@ def write_sewn(root, bom, out: Path, profile) -> tuple[list, str, list]:
         count = len(bom.members[row.id])
         (fl, fw), (cl, cw) = d["finished"], d["cut"]
         if d["roll_length"] is None:
-            gaps.append(Gap(path, f"{row.id}: its cut piece ({cl:.0f} x {cw:.0f}mm) is wider than the "
+            gaps.append(FabGap(path, f"{row.id}: its cut piece ({cl:.0f} x {cw:.0f}mm) is wider than the "
                                   f"{d['roll']:.0f}mm roll", "narrow it or seam two panels (aicad help lints: "
                                                              "sewn-width)"))
         took = "too wide" if d["roll_length"] is None else f"{d['roll_length']:.0f}"

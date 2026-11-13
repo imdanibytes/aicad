@@ -20,7 +20,7 @@ The frame's distortion and the order of tacking are not given: `welds.md` says s
 import math
 from pathlib import Path
 
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.core.graph import walk as _walk
 from aicad.core.part_fields import optional
 from aicad.traits import has
@@ -221,7 +221,7 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
         key = stock_text(d)
         buy[key] = buy.get(key, 0.0) + d["cut"]
         if d["stock"] is None:
-            gaps.append(Gap(short(p), f"{short(p)}: Ø{d['od']:.4g} x {d['wall']:.3g}mm is not a listed tube size",
+            gaps.append(FabGap(short(p), f"{short(p)}: Ø{d['od']:.4g} x {d['wall']:.3g}mm is not a listed tube size",
                             "name its stock (a bought shell, a machined bar) or pick a listed size"))
     lines += ["", "A tube's own +x is its 0deg line (`weld.tube` lays it toward `up`, the world's +z by default): "
               "scribe it along the tube before cutting; both ends' templates start on it. A bent tube is cut to its "

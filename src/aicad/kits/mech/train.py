@@ -139,7 +139,7 @@ class _Poses(dict):
 
 
 @dataclass(frozen=True, eq=False)
-class Link:
+class TrainLink:
     """One pair of a `Train`: `pair` (a `Mesh` of gears or a rack, a `WormPair`), its driving member `a` and
     driven member `b` (child parts), b in direction `at` from a."""
 
@@ -236,7 +236,7 @@ class Train(Exported):
                 raise GearError(f"a Train link is (pair, a, b): {fault}, ({_pair_name(pair)}, self.{short_name(b)}, "
                                 f"self.{short_name(a)}{', at' if rest else ''})", source=source)
             at = require(rest[0], "angle", "Train link at", source) if rest else 0 * deg
-            made.append(Link(pair, a, b, at))
+            made.append(TrainLink(pair, a, b, at))
         if not isinstance(same_shaft, (list, tuple)):
             raise GearError(f"Train same_shaft takes a list of (x, y) or (x, y, n), got {value_text(same_shaft)}",
                             source=source)

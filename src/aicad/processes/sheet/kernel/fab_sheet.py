@@ -183,7 +183,7 @@ def sheet_nodes(node, profile):
 def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, list]:
     """`(files, sheet.md's text, gaps)` for each made row whose part is sheet metal: its flat's DXF and SVG in
     `out/sheet/` and its section of `sheet.md`. `rows` are the BOM's made rows, `members` each row's part paths."""
-    from aicad.fab.gaps import Gap
+    from aicad.fab.gaps import FabGap
     from aicad.kernel.export import _write
     from aicad.processes.sheet.kernel.sheet_lints import flat_of, plan_of
     from aicad.processes.sheet.kernel.unfold import NotASheet
@@ -205,7 +205,7 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
             continue
         flat = flat_of(node, profile)
         if isinstance(flat, NotASheet):
-            gaps.append(Gap(path, f"{row.id} flat pattern: {flat.message}", "model the part as one sheet (aicad "
+            gaps.append(FabGap(path, f"{row.id} flat pattern: {flat.message}", "model the part as one sheet (aicad "
                                                                              "help lints: sheet-unfold)"))
             continue
         stem = Path(row.file).stem
@@ -218,7 +218,7 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
                          [f"{DIR}/{stem}.dxf", f"{DIR}/{stem}.svg"], plan_of(node, profile))
         nestable.append((row, material, flat))
         if flat.overlap:
-            gaps.append(Gap(path, f"{row.id} flat pattern overlaps itself ({flat.overlap:.3g}mm²)",
+            gaps.append(FabGap(path, f"{row.id} flat pattern overlaps itself ({flat.overlap:.3g}mm²)",
                             "inset the flange that lies on another (ends=), or make it a separate part"))
     if nestable:
         more, text, short = nested(nestable, out, profile)
@@ -233,9 +233,9 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     quantity, nested on stock sheets of its material and thickness (`aicad.kernel.nest`): `sheet/nest-<material>-<t>-
     <n>.dxf` for each sheet used."""
     from aicad.drawing.dxf import write_dxf
-    from aicad.fab.gaps import Gap
+    from aicad.fab.gaps import FabGap
     from aicad.kernel.export import _write
-    from aicad.kernel.nest import Item, nest, nest_view
+    from aicad.kernel.nest import NestItem, nest, nest_view
 
     size = tuple(sorted((float(q.value) for q in profile.sheet_size), reverse=True))
     gap = float(profile.sheet_nest_gap.value)
@@ -243,7 +243,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     for row, material, flat in rows:
         key = (material or "sheet", round(flat.thickness, 4))
         for k in range(max(1, int(round(row.qty)))):
-            groups.setdefault(key, []).append(Item(row.id if row.qty <= 1 else f"{row.id}-{k + 1}", flat.polygon,
+            groups.setdefault(key, []).append(NestItem(row.id if row.qty <= 1 else f"{row.id}-{k + 1}", flat.polygon,
                                                    [e for e in flat.edges]))
     files, gaps = [], []
     lines = ["## Nesting", "",
@@ -265,7 +265,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
         lines.append(f"| {material} | {t:g}mm | {len(items)} | {len(got.sheets)} | {use} | "
                      f"{', '.join(names) or '-'} |")
         for item in got.unplaced:
-            gaps.append(Gap(item.id, f"{item.id} flat does not fit a {size[0]:g} x {size[1]:g}mm sheet with "
+            gaps.append(FabGap(item.id, f"{item.id} flat does not fit a {size[0]:g} x {size[1]:g}mm sheet with "
                                      f"{gap:g}mm round it", "split the part, or set a larger [sheet] sheet_size"))
     lines.append("")
     return files, lines, gaps

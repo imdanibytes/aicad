@@ -128,7 +128,7 @@ class Series:
 
 
 @dataclass
-class Step:
+class SweepStep:
     """One step: the override `text`, its `x`, the build's `ok` (None without checks), the failed checks' names and
     the errors (`{"code", "message", "path"?}`: the build's, a probe's or a measure's)."""
 
@@ -176,7 +176,7 @@ def run(target: str, root, sweep: Range, *, overrides: dict | None = None, cache
         return only is None or any(name.startswith(p) for p in only)
 
     for k, text in enumerate(sweep.texts):
-        step = Step(text, None if sweep.xs is None else sweep.xs[k])
+        step = SweepStep(text, None if sweep.xs is None else sweep.xs[k])
         t0 = time.perf_counter()
         result = build_file(target, overrides={**(overrides or {}), sweep.key: text}, root=root, cache=cache,
                             debug=debug, checks=checks, spread=True)

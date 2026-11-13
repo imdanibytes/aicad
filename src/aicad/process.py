@@ -389,7 +389,7 @@ def is_printed(kind: str) -> bool:
 
 
 @dataclass(frozen=True)
-class Resolved:
+class ResolvedValue:
     """A part's effective `value` and where it comes from: `"own"` (the
     part's class sets it), an ancestor's path, or `"project"` (the project
     default in `project.toml`, or aicad's own default without one).
@@ -453,18 +453,18 @@ def _setter_source(part, attr: str) -> str | None:
     return source_of(part)
 
 
-def process_of(part, profile, *, strict: bool = True) -> Resolved:
+def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     """`part`'s effective process under `profile`. With `strict`, an unknown
     kind raises `unknown-process`; without, it is returned as is."""
     value, where = _declared(part, "process")
     if where is None:
-        return Resolved(profile.process, "project")
+        return ResolvedValue(profile.process, "project")
     if strict and (not isinstance(value, str) or value not in PROCESSES):
         raise UnknownProcessError(
             f"unknown process {_shown(value)} (kinds: {process_kinds()})",
             path=where.path, source=_setter_source(where, "process"),
         )
-    return Resolved(value, _origin(part, where))
+    return ResolvedValue(value, _origin(part, where))
 
 
 def material_density(name: str, profile) -> Quantity | None:
@@ -492,7 +492,7 @@ def _own_density(part, name: str) -> Quantity | None:
     return own(part, name) if callable(own) else None
 
 
-def material_of(part, profile, *, strict: bool = True) -> Resolved:
+def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     """`part`'s effective material under `profile`, with its density (the
     project's, the built-in, or one the part carries itself: `_own_density`). No
     material named anywhere is the project's anonymous material (name None,
@@ -502,8 +502,8 @@ def material_of(part, profile, *, strict: bool = True) -> Resolved:
     if where is None:
         name = profile.material
         if name is None:
-            return Resolved(ANONYMOUS, "project", profile.density)
-        return Resolved(name, "project", material_density(name, profile))
+            return ResolvedValue(ANONYMOUS, "project", profile.density)
+        return ResolvedValue(name, "project", material_density(name, profile))
     density = material_density(value, profile) if isinstance(value, str) else None
     if density is None and isinstance(value, str):
         density = _own_density(where, value)
@@ -513,7 +513,7 @@ def material_of(part, profile, *, strict: bool = True) -> Resolved:
             f"define others in project.toml as [materials.<name>] density = \"1.2g/cm3\")",
             path=where.path, source=_setter_source(where, "material"),
         )
-    return Resolved(value, _origin(part, where), density)
+    return ResolvedValue(value, _origin(part, where), density)
 
 
 def _direction_ok(value: object) -> bool:
@@ -530,47 +530,47 @@ def _shown_direction(value) -> str:
     return f"(expected three numbers, got {type(value).__name__})"
 
 
-def print_direction_of(part, profile) -> Resolved:
+def print_direction_of(part, profile) -> ResolvedValue:
     """`part`'s effective print direction (L1 spec §7): its class's `print_direction`, else its nearest ancestor's,
     else the profile's `[fdm] print_direction`, as a tuple of three floats in the part's own axes: an ancestor's is
     read in each part's own axes, as the profile's is, not turned through its placement. A value that is not three
     numbers, not all zero, is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "print_direction")
     if where is None:
-        return Resolved(tuple(float(c) for c in profile.print_direction), "project")
+        return ResolvedValue(tuple(float(c) for c in profile.print_direction), "project")
     if not _direction_ok(value):
         raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,
                          source=_setter_source(where, "print_direction"), code="bad-profile")
-    return Resolved(tuple(float(c) for c in value), _origin(part, where))
+    return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
 
 
-def pull_direction_of(part, profile) -> Resolved:
+def pull_direction_of(part, profile) -> ResolvedValue:
     """`part`'s effective pull direction (a casting's): its class's `pull_direction`, else its nearest ancestor's, else
     the profile's `[cast] pull_direction`, as three floats in the part's own axes, read as `print_direction_of` reads
     a print direction; a bad value is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "pull_direction")
     if where is None:
-        return Resolved(tuple(float(c) for c in profile.cast_pull), "project")
+        return ResolvedValue(tuple(float(c) for c in profile.cast_pull), "project")
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
                          source=_setter_source(where, "pull_direction"), code="bad-profile")
-    return Resolved(tuple(float(c) for c in value), _origin(part, where))
+    return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
 
 
-def turn_axis_of(part, profile) -> Resolved:
+def turn_axis_of(part, profile) -> ResolvedValue:
     """`part`'s effective turn axis (a turned or gear part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
     nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class
     line that set it."""
     value, where = _declared(part, "turn_axis")
     if where is None:
-        return Resolved((0.0, 0.0, 1.0), "project")
+        return ResolvedValue((0.0, 0.0, 1.0), "project")
     if not _direction_ok(value):
         raise AicadError(f"turn_axis must be three numbers, not all zero, in the part's own axes, like (0, 0, 1), got "
                          f"{_shown_direction(value)}", path=where.path, source=_setter_source(where, "turn_axis"),
                          code="bad-profile")
-    return Resolved(tuple(float(c) for c in value), _origin(part, where))
+    return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
 
 
 def mechanical_of(part, profile):
@@ -586,33 +586,33 @@ def _temp_ok(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and -50 <= value <= 300
 
 
-def service_temp_of(part, profile) -> Resolved:
+def service_temp_of(part, profile) -> ResolvedValue:
     """`part`'s service temperature in °C (E1 spec §1): its class's `service_temp`, else its nearest ancestor's, else
     25°C (`"project"`: aicad's default). A value that is not a number from -50 to 300 is `bad-profile` at the class
     line that set it."""
     value, where = _declared(part, "service_temp")
     if where is None:
-        return Resolved(25.0, "project")
+        return ResolvedValue(25.0, "project")
     if not _temp_ok(value):
         raise AicadError(f"service_temp is the part's temperature in use, in °C, a number like 50 (beside a stepper's "
                          f"40-60°C case), got {_temp_shown(value)}",
                          path=where.path, source=_setter_source(where, "service_temp"), code="bad-profile")
-    return Resolved(float(value), _origin(part, where))
+    return ResolvedValue(float(value), _origin(part, where))
 
 
-def shop_of(part, profile) -> Resolved:
+def shop_of(part, profile) -> ResolvedValue:
     """`part`'s shop (R2 spec §6), for the CNC lints: its class's `shop` ("send-out" or "self": the spoilboard, cut on
     the machine as its first job), else its nearest ancestor's, else the profile's `[cnc] shop` ("send-out" by
     default). Anything else is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "shop")
     if where is None:
-        return Resolved(profile.cnc_shop, "project")
+        return ResolvedValue(profile.cnc_shop, "project")
     from aicad.processes.cnc.cnc_rules import shop_problem
 
     problem = shop_problem(value)
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
-    return Resolved(value, _origin(part, where))
+    return ResolvedValue(value, _origin(part, where))
 
 
 def machined(part, profile) -> bool:

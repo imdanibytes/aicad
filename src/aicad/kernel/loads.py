@@ -17,7 +17,7 @@ G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
 
 @dataclass(eq=False)
-class Force:
+class PointLoad:
     """A load on the child `part`: `force` (N) and `moment` (N·mm) at the world `point` (mm), its `kind` ("sustained"
     or "short"), the `case` it belongs to, and `what` it is in words."""
 
@@ -40,7 +40,7 @@ class Carried:
     force: np.ndarray
     moment: np.ndarray
     via: tuple
-    of: Force
+    of: PointLoad
 
 
 def _n(newtons: float) -> str:
@@ -97,7 +97,7 @@ def belt_name(node: Built, belt) -> str:
     return child_of(node, belt) or belt.name
 
 
-def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
+def belt_forces(node: Built, belt, tension: float, case: str) -> list[PointLoad]:
     """`belt`'s span tension `tension` (N) on each wrap (the two spans' pulls, at the wrap's centre) and each clamp
     (its span's pull, at its exit point): sustained. The pulls of one belt balance."""
     from aicad.kernel.belts import solve_belt, wrap_frame
@@ -115,17 +115,17 @@ def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
         inc, outg = (spans[k], spans[k + 1]) if not belt.closed else (spans[k - 1], spans[k])
         pull = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
         origin, _ = wrap_frame(node, w)
-        out.append(Force(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
+        out.append(PointLoad(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
                          f"{name}'s {_n(tension)} spans on {w.spec.label}"))
     for i, end in enumerate(solved.ends):
         span = spans[0] if i == 0 else spans[-1]
         a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
-        out.append(Force(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
+        out.append(PointLoad(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
                          np.zeros(3), "sustained", case, f"{name}'s {_n(tension)} span at {end.port}"))
     return out
 
 
-def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Force]:
+def weight_forces(node: Built, reader, names, case: str = "weight") -> list[PointLoad]:
     """Each child's (of `names`) weight at its centre of mass, along the world's -z: sustained."""
     from aicad.kernel.mass import mass_and_centre
 
@@ -135,12 +135,12 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Forc
         grams, centre = mass_and_centre([b], reader.profile)
         if centre is None or grams <= 0:
             continue
-        out.append(Force(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * G_MM / 1000)),
+        out.append(PointLoad(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * G_MM / 1000)),
                          np.zeros(3), "sustained", case, f"{name}'s weight, {record_text(Quantity(grams, 'mass'))}"))
     return out
 
 
-def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
+def drive_forces(node: Built, decl, reader, case: str) -> list[PointLoad]:
     """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
     driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
     short. R1 batch 4: also the weight along a slide off level and its `force=` along the slide: what the drive
@@ -162,7 +162,7 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     if decl.counter is not None and decl.counter.value > 0:
         words += ("; its counter= relieves the screw, not the frame" if axis.rise else
                   "; its counter= not counted: the slide is level, with no weight along it to offset")
-    return [Force(child_of(node, decl.slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
+    return [PointLoad(child_of(node, decl.slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
                   f"{decl.label}'s peak {_n(peak)} ({words})")]
 
 
@@ -173,8 +173,8 @@ def _placed(node: Built, vector) -> np.ndarray:
     return np.zeros(3) if size < 1e-12 else np.asarray(placed_direction(node, tuple(v / size)), float) * size
 
 
-def user_force(node: Built, load, case: str, axes: Built | None = None) -> Force:
-    """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z), and
+def user_force(node: Built, load, case: str, axes: Built | None = None) -> PointLoad:
+    """A `Load` as a `PointLoad`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z), and
     its moment, in the axes of the assembly that declared it (batch 7, audit I2: `axes`, default `node`), placed into
     the world's as every port and the gravity are."""
     from aicad.structure.holds import LoadError
@@ -195,7 +195,7 @@ def user_force(node: Built, load, case: str, axes: Built | None = None) -> Force
             d = -np.asarray(frame.n, float)
         f = load.force.value * d / np.linalg.norm(d)
     moment = np.zeros(3) if load.moment is None else _placed(axes, [t.value * 1000 for t in load.moment])  # N·mm
-    return Force(holder, np.asarray(frame.origin, float), f, moment, load.kind, case, f"the Load on {load.port}")
+    return PointLoad(holder, np.asarray(frame.origin, float), f, moment, load.kind, case, f"the Load on {load.port}")
 
 
 def _node_of(b: Built, part) -> Built | None:
@@ -229,7 +229,7 @@ def entry(link) -> np.ndarray:
     return np.asarray(link.jointed.point, float)
 
 
-def carry(graph, force: Force, path: set) -> list[Carried]:
+def carry(graph, force: PointLoad, path: set) -> list[Carried]:
     """Where `force` reaches the path: on its own part when that is on it; else on the path parts reached in the
     fewest steps through the parts off it that hang on it (belts left out; a part off the path that stands on feet is
     ground: a load reaching it goes to the floor, not the path); one holder, at the load's own point (an arm to it);
@@ -301,7 +301,7 @@ def split(point, force, moment, at: list) -> list:
 
 
 @dataclass(eq=False)
-class Held:
+class GroundHold:
     """A support: path part `holder` held at `point` by the ground, through a tie in `frame` (rows) holding `dofs` (0-2
     along, 3-5 about its rows) in the rigid bound and `pinned_dofs` in the pinned one (a row of screws is free to
     turn about its line, one screw every way); `what` it is (a foot, a part standing on feet, a Support); `by` the
@@ -321,7 +321,7 @@ class Held:
     rated: bool = False
 
 
-def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
+def held_at(graph, p: str, nb: str, what: str) -> list[GroundHold]:
     """The supports where path part `p` joins `nb` (a part off the path that holds it): one per screw group (the
     screws through one contact patch: fixed in the rigid bound; pinned, free to turn about a row's line, or every way
     for one screw), else one at the link (held in place, free to turn in the pinned bound). A1: a sliding joint
@@ -339,19 +339,19 @@ def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
     out = []
     for screws, contact in _group(link.screws, link.contacts):
         j = _joint(p, nb, screws, contact)
-        out.append(Held(p, j.point, (0, 1, 2, 3, 4, 5), j.held("pinned"), what, frame=j.frame, by=nb,
+        out.append(GroundHold(p, j.point, (0, 1, 2, 3, 4, 5), j.held("pinned"), what, frame=j.frame, by=nb,
                         screws=tuple(screws), contact=contact))
     if not out:
-        out.append(Held(p, entry(link), (0, 1, 2, 3, 4, 5), (0, 1, 2), what, by=nb))
+        out.append(GroundHold(p, entry(link), (0, 1, 2, 3, 4, 5), (0, 1, 2), what, by=nb))
     return out
 
 
-def _slid_held(p: str, point, axis, what: str, nb: str) -> Held:
+def _slid_held(p: str, point, axis, what: str, nb: str) -> GroundHold:
     """A support through a sliding joint along `axis`: across it only, its rows the joint's (`frame_model`'s slide
     bond: (1, 2, 4, 5) rigid, (1, 2) pinned)."""
     from aicad.kernel.frame_model import _frame_of
 
-    return Held(p, np.asarray(point, float), (1, 2, 4, 5), (1, 2), what, frame=_frame_of(axis), by=nb)
+    return GroundHold(p, np.asarray(point, float), (1, 2, 4, 5), (1, 2), what, frame=_frame_of(axis), by=nb)
 
 
 def _rides_on(graph, name: str) -> list:
@@ -368,7 +368,7 @@ def is_joint(graph, name: str, path) -> bool:
     return bool(rides) and any(nb in path and nb not in rides for nb in graph.neighbours(name))
 
 
-def default_supports(graph, path: set) -> list[Held]:
+def default_supports(graph, path: set) -> list[GroundHold]:
     """The feet under the path (each `aicad.parts.Foot` touching a path part: held in place at its contact), then
     the parts off the path that stand on feet (each held where it joins the path: `held_at`)."""
     out = []
@@ -377,7 +377,7 @@ def default_supports(graph, path: set) -> list[Held]:
             if nb in path or not _structural(graph, nb) or is_joint(graph, nb, path):
                 continue
             if has(graph.kids[nb].part, "foot"):
-                out.append(Held(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
+                out.append(GroundHold(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
             elif stands(graph, nb, path):
                 out += held_at(graph, p, nb, f"{nb} (it stands on feet)")
     return out
@@ -404,7 +404,7 @@ def stands(graph, start: str, path: set) -> bool:
     return found
 
 
-def neighbour_supports(graph, path: set) -> list[Held]:
+def neighbour_supports(graph, path: set) -> list[GroundHold]:
     """Every part off the path that joins it, held where it joins (`held_at`): the fallback when nothing stands on
     feet."""
     out = []

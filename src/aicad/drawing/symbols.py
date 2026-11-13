@@ -2,7 +2,7 @@
 bundled one, so every writer draws them, and ⌀ and □ with them, from these paths, the same way.
 
 A symbol is drawn in units of the text height h (the capital height, ISO 3098-0's h), its box `[0, width] x [0,
-height]` with the text's baseline at y = 0: the text symbols are one h tall, the projection symbols two. `Symbol`
+height]` with the text's baseline at y = 0: the text symbols are one h tall, the projection symbols two. `SymbolPaths`
 holds `lines` (open or closed polylines of `(x, y)`), `circles` (`(cx, cy, r)`), `fills` (closed polygons drawn
 filled, the depth arrow's head) and `centre` (chain lines); `scaled(h, x, y)` maps it onto the sheet.
 
@@ -25,7 +25,7 @@ Point = tuple[float, float]
 
 
 @dataclass(frozen=True)
-class Symbol:
+class SymbolPaths:
     """One symbol's paths in its box `[0, width] x [0, height]` (see the module docstring)."""
 
     name: str
@@ -36,11 +36,11 @@ class Symbol:
     fills: tuple[tuple[Point, ...], ...] = ()
     centre: tuple[tuple[Point, ...], ...] = ()
 
-    def scaled(self, h: float, x: float = 0.0, y: float = 0.0) -> "Symbol":
+    def scaled(self, h: float, x: float = 0.0, y: float = 0.0) -> "SymbolPaths":
         """This symbol at text height `h`, its box's lower left at `(x, y)` (the baseline's start)."""
         def pts(path):
             return tuple((round(x + px * h, 9), round(y + py * h, 9)) for px, py in path)
-        return Symbol(self.name, self.width * h, self.height * h, tuple(pts(p) for p in self.lines),
+        return SymbolPaths(self.name, self.width * h, self.height * h, tuple(pts(p) for p in self.lines),
                       tuple((round(x + cx * h, 9), round(y + cy * h, 9), round(r * h, 9)) for cx, cy, r in self.circles),
                       tuple(pts(p) for p in self.fills), tuple(pts(p) for p in self.centre))
 
@@ -58,7 +58,7 @@ def _stroke(angle_deg: float, cx: float, cy: float, half: float) -> tuple[Point,
     return (cx - dx, cy - dy), (cx + dx, cy + dy)
 
 
-def _projection(first: bool) -> Symbol:
+def _projection(first: bool) -> SymbolPaths:
     """ISO 5456-2's symbol: the trapezoid (large end 2, small end 1, length 2) and the circles (diameters 2 and 1),
     1 apart, in units of h; the end view sits beside the front view's small end (third angle) or its large end
     (first angle), so it shows both circles."""
@@ -70,26 +70,26 @@ def _projection(first: bool) -> Symbol:
     else:       # end view on the left; front view on the right, its small end facing the end view
         ex, tx = 0.25 + 1.0, 0.25 + 2.0 + gap
         trap = ((tx, cy - 0.5), (tx + length, cy - 1.0), (tx + length, cy + 1.0), (tx, cy + 0.5), (tx, cy - 0.5))
-    return Symbol("first-angle" if first else "third-angle", width, 2.0, lines=(trap,),
+    return SymbolPaths("first-angle" if first else "third-angle", width, 2.0, lines=(trap,),
                   circles=((ex, cy, 1.0), (ex, cy, 0.5)), centre=(((0.0, cy), (width, cy)), ((ex, 0.0), (ex, 2.0))))
 
 
 SYMBOLS = {
-    "diameter": Symbol("diameter", 1.0, 1.0, lines=(_stroke(75, 0.5, 0.5, 0.5 / math.sin(math.radians(75))),),
+    "diameter": SymbolPaths("diameter", 1.0, 1.0, lines=(_stroke(75, 0.5, 0.5, 0.5 / math.sin(math.radians(75))),),
                        circles=((0.5, 0.5, 0.4),)),
-    "counterbore": Symbol("counterbore", 1.0, 1.0, lines=(((0.1, 0.8), (0.1, 0.1), (0.9, 0.1), (0.9, 0.8)),)),
-    "countersink": Symbol("countersink", 1.0, 1.0, lines=(((0.1, 0.8), (0.5, 0.4), (0.9, 0.8)),)),
-    "depth": Symbol("depth", 0.8, 1.0, lines=(((0.4, 1.0), (0.4, 0.3)), ((0.1, 0.0), (0.7, 0.0))),
+    "counterbore": SymbolPaths("counterbore", 1.0, 1.0, lines=(((0.1, 0.8), (0.1, 0.1), (0.9, 0.1), (0.9, 0.8)),)),
+    "countersink": SymbolPaths("countersink", 1.0, 1.0, lines=(((0.1, 0.8), (0.5, 0.4), (0.9, 0.8)),)),
+    "depth": SymbolPaths("depth", 0.8, 1.0, lines=(((0.4, 1.0), (0.4, 0.3)), ((0.1, 0.0), (0.7, 0.0))),
                     fills=(((0.4, 0.0), (0.4 - 0.3 * math.tan(math.radians(15)), 0.3),
                             (0.4 + 0.3 * math.tan(math.radians(15)), 0.3), (0.4, 0.0)),)),
-    "square": Symbol("square", 1.0, 1.0, lines=(((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9), (0.1, 0.1)),)),
+    "square": SymbolPaths("square", 1.0, 1.0, lines=(((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9), (0.1, 0.1)),)),
     "first-angle": _projection(True),
     "third-angle": _projection(False),
     # W5's wiring diagram: a destination's arrow (→), its shaft at the text's middle and its head filled
-    "arrow": Symbol("arrow", 1.2, 1.0, lines=(((0.05, 0.5), (0.85, 0.5)),),
+    "arrow": SymbolPaths("arrow", 1.2, 1.0, lines=(((0.05, 0.5), (0.85, 0.5)),),
                     fills=(((1.15, 0.5), (0.75, 0.72), (0.75, 0.28), (1.15, 0.5)),)),
     # a leader's end on a part (ISO 6433, ISO 128-22's dot): a filled disc one h across (a 16-gon in its circle)
-    "dot": Symbol("dot", 1.0, 1.0, circles=((0.5, 0.5, 0.5),), fills=(tuple((round(0.5 + 0.5 * math.cos(math.pi * k / 8), 9),
+    "dot": SymbolPaths("dot", 1.0, 1.0, circles=((0.5, 0.5, 0.5),), fills=(tuple((round(0.5 + 0.5 * math.cos(math.pi * k / 8), 9),
                                                   round(0.5 + 0.5 * math.sin(math.pi * k / 8), 9))
                                                  for k in range(17)),)),
 }
@@ -98,7 +98,7 @@ SYMBOL_CHARS = {"⌀": "diameter", "⌴": "counterbore", "⌵": "countersink", "
 GAP = 0.15  # h of space a writer leaves after a symbol in a text, so `⌀8` does not touch
 
 
-def symbol(name: str, h: float = 1.0, x: float = 0.0, y: float = 0.0) -> Symbol:
+def symbol(name: str, h: float = 1.0, x: float = 0.0, y: float = 0.0) -> SymbolPaths:
     """The symbol `name` (a `SYMBOLS` key, or a `SYMBOL_CHARS` character) at text height `h`, placed at `(x, y)`."""
     return SYMBOLS[SYMBOL_CHARS.get(name, name)].scaled(h, x, y)
 

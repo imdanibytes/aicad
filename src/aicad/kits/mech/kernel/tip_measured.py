@@ -37,7 +37,7 @@ from aicad.checks import FAIL, Input
 from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Linear, Spring, Tie
 from aicad.traits import has
 from aicad.core.part_fields import optional
 
@@ -388,7 +388,7 @@ class Loop:
     nodes' places (`at`: node -> point, the moved parts' nodes) and the work's load node; the `tip` node; `units` on
     the loop; what is `rigid` (named blocks) and `omitted` (what has no data: (what, why))."""
 
-    frame: Frame
+    frame: BeamFrame
     fixed: dict
     linear: Linear
     terms: dict
@@ -701,9 +701,9 @@ def _shape(node, decl, profile) -> Loop:
 
     attach: dict = {u: [] for u in units}
     sources: dict = {u: [] for u in units}  # R3: what attaches at each point (a plate's patch, `kernel.plates`)
-    from aicad.structure.kernel.plate_measured import Source
+    from aicad.structure.kernel.plate_measured import PlateAttachment
 
-    point = Source("point")
+    point = PlateAttachment("point")
 
     def add(u, p, src=point):
         attach[u].append(np.asarray(p, float))
@@ -722,22 +722,22 @@ def _shape(node, decl, profile) -> Loop:
                 j = _joint(a, b, ss, contact)
                 j.edge = _edge(j)
                 groups.append(j)
-                src = Source("joint", tuple(j.screws), f"the joint {j.name}")
+                src = PlateAttachment("joint", tuple(j.screws), f"the joint {j.name}")
                 add(j.a, j.point, src)
                 add(j.b, j.point, src)
             if link.touch is not None:
-                src = Source("point", (), "a press fit")
+                src = PlateAttachment("point", (), "a press fit")
                 add(link.touch.a, link.touch.point, src)
                 add(link.touch.b, link.touch.point, src)
             for t in link.slides:  # a sliding joint: its riding side where it is built, the other at every pose's
                 held, placed = _rider(node, t)
-                src = Source("point", (), "a sliding joint")
+                src = PlateAttachment("point", (), "a sliding joint")
                 add(held, t.point, src)
                 for k in range(len(poses)):
                     add(placed, np.asarray(t.point, float) + shift[(held, k)] - shift[(placed, k)], src)
                 slid.append((t, held, placed))
             if link.jointed is not None and not (link.screws or link.touch or link.slides):
-                src = Source("point", (), "a joint()")
+                src = PlateAttachment("point", (), "a joint()")
                 add(a, link.jointed.point, src)
                 add(b, link.jointed.point, src)
     # guides: the plate side at the block's contact, the bed side at every pose's
@@ -746,9 +746,9 @@ def _shape(node, decl, profile) -> Loop:
         link = g.link(c, r)
         point = np.asarray(max(link.contacts, key=lambda x: x.area).centre, float)
         hc, hr = _holder_of(g, c, kinds), _holder_of(g, r, kinds)
-        add(hc, point, Source("screws", tuple(g.link(c, hc).screws), f"{c}'s screws"))
+        add(hc, point, PlateAttachment("screws", tuple(g.link(c, hc).screws), f"{c}'s screws"))
         for k in range(len(poses)):
-            add(hr, point + shift[(c, k)] - shift[(r, k)], Source("rail", tuple(g.link(r, hr).screws),
+            add(hr, point + shift[(c, k)] - shift[(r, k)], PlateAttachment("rail", tuple(g.link(r, hr).screws),
                                                                   f"{r}'s screws"))
         guide_at.append((c, r, hc, hr, point))
     # drives: the fixed support's part at its centre on the screw's axis; the nut's part there at every pose
@@ -762,10 +762,10 @@ def _shape(node, decl, profile) -> Loop:
         on_axis = lambda p: origin + saxis * float((np.asarray(p, float) - origin) @ saxis)  # noqa: E731
         bk = on_axis(node.children[d.fixed[0]].to_world((0.0, 0.0, 0.0)))
         nut = on_axis(node.children[d.nut].to_world((0.0, 0.0, 0.0)))
-        add(d.a, bk, Source("screws", tuple(s for f in d.fixed for s in g.link(f, d.a).screws),
+        add(d.a, bk, PlateAttachment("screws", tuple(s for f in d.fixed for s in g.link(f, d.a).screws),
                             f"{d.screw}'s fixed support's screws"))
         for k in range(len(poses)):
-            add(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)], Source("screws", tuple(g.link(d.nut, d.b).screws),
+            add(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)], PlateAttachment("screws", tuple(g.link(d.nut, d.b).screws),
                                                                     f"{d.nut}'s screws"))
         drive_at.append((d, bk, nut, saxis))
     # the tool: the spindle (the block the cutter is jointed to) at the tip and the nut; a tip on any other part (a
@@ -780,21 +780,21 @@ def _shape(node, decl, profile) -> Loop:
     # R3 after-probe: a dial at the collet (tip=<head>.nut) reads the nose too: it stands between the spindle's body
     # and the nut, a spring there when stated, else omitted with its break-even (as a cutter's tip)
     at_nut = not is_tool and has(spindle, "tool-holder") and port_origin(decl.tip).name == "nut"
-    add(holder, tip_point, Source("point", (), "the tip"))
+    add(holder, tip_point, PlateAttachment("point", (), "the tip"))
     nut_point = None
     nose_band = _nose_band(spindle, decl)  # fab gaps 2026-11-08: given, else from its shaft and bearings, else None
     if is_tool and nose_band is not None:
         nut_point = tip_point + axis * float(tool.stickout.value)
-        add(holder, nut_point, Source("point", (), "the spindle's nut"))
+        add(holder, nut_point, PlateAttachment("point", (), "the spindle's nut"))
     # the work: the tip's point at every pose
     for k in range(len(poses)):
-        add(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)], Source("point", (), "the load point"))
+        add(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)], PlateAttachment("point", (), "the load point"))
 
     joints_of: dict = {}  # R3: each part's screw groups, `(point, pattern)`: where its warping is held (`_warping`)
     for j in groups:
         for x in (j.a, j.b):
             joints_of.setdefault(x, []).append((np.asarray(j.point, float), j.pattern))
-    frame = Frame()
+    frame = BeamFrame()
     members, bodies, terms = {}, {}, {}
     for u in units:
         if role[u] == "member":
@@ -1262,7 +1262,7 @@ def _warping(m, j: float, cw: float, depth: float, joints, attach):
     section's depth of the end face: one further in leaves the end free to warp).
 
     The torque's entry (the spec's "where the loop's torque enters", `attach` the member's `(point, Source)` pairs,
-    `kernel.plates.Source`): the attach points between those end zones where the tip's load comes into the member,
+    `kernel.plates.PlateAttachment`): the attach points between those end zones where the tip's load comes into the member,
     read from what attaches there: a carriage or its rail at each pose, a drive's support or nut, a sliding joint, the
     tip, the load point; never a screw group to another part, which is where the load passes on (a member with no such
     point reads its interior screw groups instead). Which of them carries the tip's moment at a pose is not read: that

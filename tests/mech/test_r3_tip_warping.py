@@ -2,7 +2,7 @@
 thin-walled member whose ends are both joined to the loop by a spread screw group within its section's depth of its
 end faces, the torque's form read from where the tip's load comes into it (a carriage, its rail, a drive, the tip;
 never a screw group to another part). A member here is a 500mm stand-in on x (its start, length, axis, E and G, what
-`_warping` reads of a `kernel.members.Member`); the 2020 is a catalogue `Extrusion` on it (`_member_band`). The router's
+`_warping` reads of a `kernel.members.PathMember`); the 2020 is a catalogue `Extrusion` on it (`_member_band`). The router's
 own X bed: tests/test_router.py."""
 from types import SimpleNamespace
 
@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from aicad import mm
-from aicad.kernel.plates import Source
+from aicad.kernel.plates import PlateAttachment
 from aicad.kernel.tip import _member_band, _warping
 from aicad.parts import Extrusion
 from aicad.parts import frame_data as fd
@@ -19,7 +19,7 @@ from aicad.structure import member_bands as mb
 E, G = 69000.0, 26000.0
 U = (6.063e5, 1.787e9, 120.0)  # the X bed U: J, C_w, its depth
 L = 500.0
-RAIL, JOINT = Source("rail"), Source("joint")
+RAIL, JOINT = PlateAttachment("rail"), PlateAttachment("joint")
 
 
 def _member(length=L):

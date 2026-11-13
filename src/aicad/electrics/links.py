@@ -1,6 +1,6 @@
 """The links a cable's current passes (W3 spec §4, plan Decisions 3, 6, 7, 9, 13 to 15): the conductor, each end's
 terminal, each end's socket (a device's block or header), the conductors a socket takes, and a junction's mate. Each
-`Link` says what it is rated for at the cable's current and whether it fits what it holds:
+`ElectricLink` says what it is rated for at the cable's current and whether it fits what it holds:
 
 1. **conductor:** `ampacity.rated_amps` at the ambient, its loaded cores and the grouping (0.8 where another loaded
    cable rides the same chain); over the current: the smallest-od catalogue cable whose rating carries it at the same
@@ -31,7 +31,7 @@ EPS = 1e-9
 
 
 @dataclass(frozen=True)
-class Link:
+class ElectricLink:
     """One link: `kind` ("conductor", "terminal", "socket", "conductors" or "mate"), `name` what it is (and where),
     `rating` the amps it is rated for (None: not rated, or not read on a signal circuit), `amps` the current it is held
     to, `fits` None where it holds what it takes (or its fit is not read), else the `cable-fit` sentence naming the
@@ -88,7 +88,7 @@ class Link:
 
 
 @dataclass(frozen=True)
-class End:
+class CableEnd:
     """A cable's end as its links read it: `label` the port as the record names it, `terminal` what the end is
     crimped with (None: none), `why` how that was chosen, `socket` the port's `Socket` (None: a `Terminal` port or no
     hardware), `power` the port's `Power` (None), `conductors` the loaded cores of every cable landing at the socket,
@@ -185,15 +185,15 @@ def socket_for(sock, term, mm2, amps, count, maker: bool = False) -> object | No
     return min(found, key=lambda s: (s.pitch is None, s.pitch or 0.0, s.name), default=None)
 
 
-def _conductor(spec, amps, *, ambient, grouped, riding, needs, signal, unknown=()) -> Link:
+def _conductor(spec, amps, *, ambient, grouped, riding, needs, signal, unknown=()) -> ElectricLink:
     if signal:
-        return Link("conductor", spec.name, None, amps, None, basis="fit only (a signal is not rated)")
+        return ElectricLink("conductor", spec.name, None, amps, None, basis="fit only (a signal is not rated)")
     r = rated_amps(spec, ambient=ambient, grouped=grouped)
     if r is None:
         why = ("past Kollmorgen's table (60°C)" if ambient_factor(ambient) is None
                else "its core section is unpublished and no maker's figure was read" if spec.mm2 is None
                else f"no table for {spec.mm2.value:g}mm²")
-        return Link("conductor", spec.name, None, amps, None, basis=f"not rated: {why}")
+        return ElectricLink("conductor", spec.name, None, amps, None, basis=f"not rated: {why}")
     more = "; two given, more not sourced" if grouped < 1 and riding >= 2 else ""
     if unknown:  # a chain-mate with no known current is named, never silently taken as unloaded
         more += (f"; {', '.join(unknown)} on its chain {'carries' if len(unknown) == 1 else 'carry'} no known "
@@ -208,17 +208,17 @@ def _conductor(spec, amps, *, ambient, grouped, riding, needs, signal, unknown=(
                "junction by the motor and a cable rated for it on from there" if spec.stock is not None else
                "no catalogue cable carries it: a cable of your own (CableSpec(..., amps=)) or less current")
         over = f"on {spec.name}, rated {r.amps:.3g}A at {ambient:g}°C ({r.basis}{more}): {fix}"
-    return Link("conductor", spec.name, r.amps, amps, None, r.source.title, basis, over,
+    return ElectricLink("conductor", spec.name, r.amps, amps, None, r.source.title, basis, over,
                 provenance=_provenance(r.source))
 
 
-def _terminal(spec, end: End, amps, cores, signal) -> list:
+def _terminal(spec, end: CableEnd, amps, cores, signal) -> list:
     term, mm2 = end.terminal, _mm2(spec)
     if end.exit:
-        return [Link("terminal", end.label, None, amps, None, basis="its own lead: no terminal", exit=True)]
+        return [ElectricLink("terminal", end.label, None, amps, None, basis="its own lead: no terminal", exit=True)]
     if term is None:
         why = f" ({end.why})" if end.why else ""
-        return [Link("terminal", end.label, None, amps, None, basis=f"no terminal, not checked{why}")]
+        return [ElectricLink("terminal", end.label, None, amps, None, basis=f"no terminal, not checked{why}")]
     name = term.name
     holds = _holds(term, mm2)
     # the fit as a field: read, the terminal's range unpublished, or the core's section unpublished (the conductor's)
@@ -237,11 +237,11 @@ def _terminal(spec, end: End, amps, cores, signal) -> list:
             basis = f"a {term.form} passes to its socket ({end.socket.name})"
         else:
             basis = f"no rating published, not checked (a {term.form} passes to its socket, and {end.label} names none)"
-        return [Link("terminal", name, None, amps, fits, basis="; ".join(x for x in (basis, fit_note) if x),
+        return [ElectricLink("terminal", name, None, amps, fits, basis="; ".join(x for x in (basis, fit_note) if x),
                      to_socket=end.socket is not None, wire_read=wire_read, hardware=term)]
     if signal or term.rating is None:
         basis = "no rating published, not checked" if term.rating is None else "fit only (a signal is not rated)"
-        return [Link("terminal", name, None, amps, fits, basis="; ".join(x for x in (basis, fit_note) if x),
+        return [ElectricLink("terminal", name, None, amps, fits, basis="; ".join(x for x in (basis, fit_note) if x),
                      wire_read=wire_read, hardware=term)]
     source = term.rating_source.title if term.rating_source is not None else (term.source or "given")
     over = None
@@ -249,11 +249,11 @@ def _terminal(spec, end: End, amps, cores, signal) -> list:
         fix = terminal_for(term, mm2, amps, cores)
         use = f"{fix.name} ({fix.rating:g}A)" if fix else "a terminal rated for it"
         over = f"on {name}, rated {term.rating:g}A ({source}): {use}"
-    return [Link("terminal", name, term.rating, amps, fits, source, fit_note, over,
+    return [ElectricLink("terminal", name, term.rating, amps, fits, source, fit_note, over,
                  provenance=_provenance(term.rating_source), wire_read=wire_read, hardware=term)]
 
 
-def _socket(spec, end: End, amps, signal) -> list:
+def _socket(spec, end: CableEnd, amps, signal) -> list:
     sock, term, mm2 = end.socket, end.terminal, _mm2(spec)
     if sock is None:
         return []
@@ -266,7 +266,7 @@ def _socket(spec, end: End, amps, signal) -> list:
     out = []
     power = end.power
     if signal:
-        out.append(Link("socket", name, None, amps, fits, basis="fit only (a signal is not rated)",
+        out.append(ElectricLink("socket", name, None, amps, fits, basis="fit only (a signal is not rated)",
                         hardware=sock, crimped=term))
     elif sock.rating is not None:
         source = sock.rating_source.title if sock.rating_source is not None else (sock.source or "given")
@@ -276,7 +276,7 @@ def _socket(spec, end: End, amps, signal) -> list:
             use = f"{fix.name} ({fix.rating:g}A)" if fix else "a socket rated for it"
             over = f"on {name}, rated {sock.rating:g}A ({source}): {use}"
         at = "" if sock.at is None else f"at {sock.at:g}mm²"
-        out.append(Link("socket", name, sock.rating, amps, fits, source, at, over,
+        out.append(ElectricLink("socket", name, sock.rating, amps, fits, source, at, over,
                         provenance=_provenance(sock.rating_source), hardware=sock, crimped=term))
     elif power is not None and power.role == "out" and power.amps is not None:
         rating = power.amps.value
@@ -284,11 +284,11 @@ def _socket(spec, end: End, amps, signal) -> list:
         over = None
         if amps is not None and amps > rating + EPS:
             over = f"on {name}, rated {rating:.3g}A ({source}): a source rated for it"
-        out.append(Link("socket", name, rating, amps, fits, source,
+        out.append(ElectricLink("socket", name, rating, amps, fits, source,
                         "the maker's rating of this port (its terminals unrated apart)", over,
                         provenance="datasheet" if power.source else "declared", hardware=sock, crimped=term))
     else:
-        out.append(Link("socket", name, None, amps, fits, basis="not rated (no rating for the block or the port)",
+        out.append(ElectricLink("socket", name, None, amps, fits, basis="not rated (no rating for the block or the port)",
                         hardware=sock, crimped=term))
     if sock.poles is not None and end.conductors:
         cap = sock.poles * sock.per_pole
@@ -297,17 +297,17 @@ def _socket(spec, end: End, amps, signal) -> list:
             fix = socket_for(sock, term, mm2, None, end.conductors)
             use = (f"{fix.name} ({fix.poles} poles)" if fix and fix.poles else f"{fix.name}" if fix else
                    "a block of more poles, or the cables split over more blocks")
-            out.append(Link("conductors", name, None, amps,
+            out.append(ElectricLink("conductors", name, None, amps,
                             f"{sock.name} at {end.label} takes {cap} conductor{'' if cap == 1 else 's'} ({sock.poles} "
                             f"pole{'' if sock.poles == 1 else 's'} x {sock.per_pole}), and the cables there land "
                             f"{end.conductors} loaded cores{paired}: {use}"))
         else:
-            out.append(Link("conductors", name, None, amps, None,
+            out.append(ElectricLink("conductors", name, None, amps, None,
                             basis=f"{end.conductors} of its {cap} conductors{paired}"))
     return out
 
 
-def _mates(spec, end: End, amps) -> list:
+def _mates(spec, end: CableEnd, amps) -> list:
     term = end.terminal
     out = []
     for other, other_spec in end.mates:
@@ -317,18 +317,18 @@ def _mates(spec, end: End, amps) -> list:
         # the fit as a field, as a terminal's: read, the terminal's range unpublished, or the core's section unpublished
         read = True if holds is not None else (None if mm2 is None else False)
         if holds is False:
-            out.append(Link("mate", name, None, amps, f"holds {_wire_text(term.wire)}, not its {mm2:g}mm² core "
+            out.append(ElectricLink("mate", name, None, amps, f"holds {_wire_text(term.wire)}, not its {mm2:g}mm² core "
                                                      f"(that cable's own rule fails it)", counted=False,
                             wire_read=read, hardware=term))
         else:
-            out.append(Link("mate", name, None, amps, None,
+            out.append(ElectricLink("mate", name, None, amps, None,
                             basis=f"its {mm2:g}mm² core held" if holds else "its fit not read", wire_read=read,
                             hardware=term))
     return out
 
 
 def links_of(spec, ends, *, amps, ambient=40, grouped=1.0, riding=0, needs=None, signal=False, unknown=()) -> list:
-    """Every link of a cable of `spec` whose `ends` (`End`s) carry `amps` (a float; None: unknown, the fits still
+    """Every link of a cable of `spec` whose `ends` (`CableEnd`s) carry `amps` (a float; None: unknown, the fits still
     read), at `ambient` °C, `grouped` (0.8 where `riding` other loaded cables share its chain; `unknown` names the
     chain-mates whose current is not known, not counted), `needs` the loaded cores its circuit uses (the cable named
     for a fix has as many; default its own), on a `signal` circuit or not."""
@@ -386,7 +386,7 @@ def links(cable, circ=None, *, amps=None, ambient=40, grouped=1.0, riding=0, unk
                                              f"the rest cut back" for c in there if c.spec.loaded_cores() > 2))
         mates = () if sock is not None else tuple(
             (o.path.split(".", 1)[-1], o.spec) for o in others if any(joins(port, q) for q in o.ends))
-        ends.append(End(label(port), term, why, sock, power, landing, mates, is_exit(port), paired))
+        ends.append(CableEnd(label(port), term, why, sock, power, landing, mates, is_exit(port), paired))
     needs = 2 if dc else None
     return links_of(cable.spec, ends, amps=amps, ambient=ambient, grouped=grouped, riding=riding, needs=needs,
                     signal=signal, unknown=unknown)
@@ -397,4 +397,4 @@ def verdict(found: list) -> tuple:
     return [lk.fits for lk in found if lk.failed], [lk.over for lk in found if lk.over is not None]
 
 
-__all__ = ["SIGNAL_RULE", "End", "Link", "cable_for", "links", "links_of", "socket_for", "terminal_for", "verdict"]
+__all__ = ["SIGNAL_RULE", "CableEnd", "ElectricLink", "cable_for", "links", "links_of", "socket_for", "terminal_for", "verdict"]

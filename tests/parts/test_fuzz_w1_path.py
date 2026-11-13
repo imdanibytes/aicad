@@ -33,7 +33,7 @@ from hypothesis import strategies as st
 from aicad.core.units import mm
 from aicad.parts import DragChain, frame_data as fd
 from aicad.parts import cable_path
-from aicad.parts.cable_path import PIECE_TOL, Arc, Motion, Way, _solve, chain_line, sample, solve, span
+from aicad.parts.cable_path import PIECE_TOL, PathArc, Motion, Way, _solve, chain_line, sample, solve, span
 
 TOL = 1e-6
 
@@ -82,7 +82,7 @@ def test_the_path_is_tangent_at_r_and_never_under_its_chord(ends, radius):
     for p, q in zip(pieces, pieces[1:]):
         assert _close(p.end, q.start, 1e-6) and _close(p.end_tangent, q.tangent, 1e-6)
     for p in pieces:
-        if isinstance(p, Arc):
+        if isinstance(p, PathArc):
             assert p.radius == pytest.approx(radius) and 0 <= p.angle <= math.pi + 1e-9
             assert math.dist(p.start, p.centre) == pytest.approx(radius, abs=1e-6)
             assert math.dist(p.end, p.centre) == pytest.approx(radius, abs=1e-6)

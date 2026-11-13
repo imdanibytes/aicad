@@ -143,8 +143,8 @@ def _label(node: Built, decl: Declaration, own: bool = False) -> str:
 
 def _measure_split(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
                    split) -> CheckResult:
-    """`decl` measured as `_run_declared` measures it, `split` (a `check_pool.Split`) installed: one piece of it
-    (`split.only`; `check_pool.Piece` raised once measured), or the whole, its pieces measured taken as they are."""
+    """`decl` measured as `_run_declared` measures it, `split` (a `check_pool.SplitCheck`) installed: one piece of it
+    (`split.only`; `check_pool.PieceMeasured` raised once measured), or the whole, its pieces measured taken as they are."""
     from aicad.kernel.check_pool import SPLIT
 
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
@@ -157,16 +157,16 @@ def _measure_split(node: Built, decl: Declaration, profile: Profile, on_error: O
 
 def _measure_piece(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
                    k: int) -> tuple[CheckResult | None, list, bool, float]:
-    """`(result, reads, clean, seconds)` of piece `k` of `decl` (`check_pool.Split`): None when it has no such piece,
+    """`(result, reads, clean, seconds)` of piece `k` of `decl` (`check_pool.SplitCheck`): None when it has no such piece,
     or stopped before it (a refusal: the whole check measures that)."""
-    from aicad.kernel.check_pool import Piece, Split
+    from aicad.kernel.check_pool import PieceMeasured, SplitCheck
 
-    split = Split(_label(node, decl, own=True), k)
+    split = SplitCheck(_label(node, decl, own=True), k)
 
     def run():
         try:
             _measure_split(node, decl, profile, on_error, declared, mates, split)
-        except Piece:
+        except PieceMeasured:
             pass
         return split.got.get(k)
 
@@ -214,7 +214,7 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: lis
 def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe) -> list[CheckResult]:
     """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
     keeps it, replayed where `store` holds it, and the rest planned longest first over the processes, a long `Swept`
-    as one task per sweep (`check_pool.Split`, spec §7); this process measures its share while the workers measure
+    as one task per sweep (`check_pool.SplitCheck`, spec §7); this process measures its share while the workers measure
     theirs, then takes their results (stored as `store.measure` stores them), measures what no worker finished, and
     measures each split check whole over its pieces. The results in `_run_part_checks`' order. Serial (each node's
     checks measured in turn) when the checks left are estimated under `check_pool.minimum()`."""
@@ -361,7 +361,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     for (n, i), got in pieces.items():  # each split check whole, over its pieces
         node, (found, _), _ = declared[n]
         decl, label = found[i], _label(node, found[i])
-        split = check_pool.Split(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
+        split = check_pool.SplitCheck(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
         _stage("checks", node.part)
         started = time.perf_counter()
         result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
@@ -635,7 +635,7 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
 
 
 @dataclass
-class Call:
+class MeasureCall:
     """What one measurement is handed (`Measured`'s functions' third argument): what the checks of one `checks()`
     share (the profile; `declared`, every declaration of it; `narrow`, its narrowed `min_wall`s; `mates`, each
     `threads_mate` outcome measured once) and `named`, what the declaration type's `names` returned."""
@@ -669,7 +669,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     if how is None:
         raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check",
                          source=decl.source)
-    call = Call(profile, declared or [], narrow or [], mates)
+    call = MeasureCall(profile, declared or [], narrow or [], mates)
     if how.names is not None:
         call.named = _resolved(how.names)(node, decl, call)
     measure = _resolved(how.measure)
@@ -686,21 +686,21 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 # --- the measurers of `aicad.checks`' own declarations (`Measured`) ---------------------------------------------
 
 
-def run_refused(node: Built, decl: Refused, call: Call) -> CheckResult:
+def run_refused(node: Built, decl: Refused, call: MeasureCall) -> CheckResult:
     """R1 batch 9: refused at its line in checks(): this check's failure alone."""
     raise decl.error
 
 
-def run_check(node: Built, decl: Check, call: Call) -> CheckResult:
+def run_check(node: Built, decl: Check, call: MeasureCall) -> CheckResult:
     return _check(node, decl)
 
 
-def name_pair(node: Built, decl: "NoInterference | PartDistance", call: Call) -> list:
+def name_pair(node: Built, decl: "NoInterference | PartDistance", call: MeasureCall) -> list:
     """The two parts the check names, each placed (a direct child, or exported up to one)."""
     return [_child(node, p, decl) for p in (decl.a, decl.b)]
 
 
-def name_fits(node: Built, decl: Fits, call: Call) -> list:
+def name_fits(node: Built, decl: Fits, call: MeasureCall) -> list:
     placed = [_child(node, p, decl) for p in (decl.x, decl.inside)]
     if decl.inside is node.part and isinstance(node.part, Assembly):
         raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
@@ -708,23 +708,23 @@ def name_fits(node: Built, decl: Fits, call: Call) -> list:
     return placed
 
 
-def name_stack(node: Built, decl: StackCheck, call: Call) -> list:
+def name_stack(node: Built, decl: StackCheck, call: MeasureCall) -> list:
     return [_child(node, decl.part, decl)]
 
 
-def run_no_interference(node: Built, decl: NoInterference, call: Call) -> CheckResult:
+def run_no_interference(node: Built, decl: NoInterference, call: MeasureCall) -> CheckResult:
     return _phase_hint(node, decl, _no_interference(node, decl, *call.named), call.mates)
 
 
-def run_fits(node: Built, decl: Fits, call: Call) -> CheckResult:
+def run_fits(node: Built, decl: Fits, call: MeasureCall) -> CheckResult:
     return _fits(node, decl, *call.named)
 
 
-def run_part_distance(node: Built, decl: PartDistance, call: Call) -> CheckResult:
+def run_part_distance(node: Built, decl: PartDistance, call: MeasureCall) -> CheckResult:
     return _part_distance(node, decl, *call.named)
 
 
-def run_apart(node: Built, decl, call: Call) -> CheckResult:
+def run_apart(node: Built, decl, call: MeasureCall) -> CheckResult:
     """`apart(a, b, at_least)`: the smallest distance between every body of `a` and every body of `b`, as
     placed, against `at_least`, located at the nearest points. The pairs are read nearest box first, and a pair
     whose boxes lie further apart than the nearest distance found so far is not measured (its bodies can't be
@@ -766,32 +766,32 @@ def run_apart(node: Built, decl, call: Call) -> CheckResult:
                    value * mm, Bound(">=", decl.at_least), location=p, said=True)
 
 
-def run_stack_check(node: Built, decl: StackCheck, call: Call) -> CheckResult:
+def run_stack_check(node: Built, decl: StackCheck, call: MeasureCall) -> CheckResult:
     return _stack_check(node, decl, *call.named)
 
 
-def run_min_wall(node: Built, decl: MinWall, call: Call) -> CheckResult:
+def run_min_wall(node: Built, decl: MinWall, call: MeasureCall) -> CheckResult:
     return _min_wall(node, decl, call.profile, call.narrow)
 
 
-def run_max_overhang(node: Built, decl: MaxOverhang, call: Call) -> CheckResult:
+def run_max_overhang(node: Built, decl: MaxOverhang, call: MeasureCall) -> CheckResult:
     return _max_overhang(node, decl, call.profile)
 
 
-def run_gap(node: Built, decl: Gap, call: Call) -> CheckResult:
+def run_gap(node: Built, decl: Gap, call: MeasureCall) -> CheckResult:
     return _gap(node, decl)
 
 
-def run_smooth(node: Built, decl: Smooth, call: Call) -> CheckResult:
+def run_smooth(node: Built, decl: Smooth, call: MeasureCall) -> CheckResult:
     return _smooth(node, decl)
 
 
-def run_threads_mate(node: Built, decl: ThreadsMate, call: Call) -> CheckResult:
+def run_threads_mate(node: Built, decl: ThreadsMate, call: MeasureCall) -> CheckResult:
     o = _mate(node, decl, call.mates)
     return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
 
 
-def name_sweep(node: Built, decl: "RigidSweep | Swept", call: Call) -> None:
+def name_sweep(node: Built, decl: "RigidSweep | Swept", call: MeasureCall) -> None:
     """A1 final fixes: the parts the user named (a pair, also=), exported."""
     for p in decl.named:
         _child(node, p, decl)
@@ -802,7 +802,7 @@ def _pressed(decl: "RigidSweep | Swept") -> bool:
     return bool(getattr(decl, "pressed", ())) or any(w.pressed for w in getattr(decl, "sweeps", ()))
 
 
-def run_rigid_sweep(node: Built, decl: RigidSweep, call: Call) -> CheckResult:
+def run_rigid_sweep(node: Built, decl: RigidSweep, call: MeasureCall) -> CheckResult:
     if _pressed(decl):
         from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
@@ -810,7 +810,7 @@ def run_rigid_sweep(node: Built, decl: RigidSweep, call: Call) -> CheckResult:
     return _allow_note(_rigid_sweep(node, decl), decl.allow)
 
 
-def run_swept(node: Built, decl: Swept, call: Call) -> CheckResult:
+def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:
     """G2b: two slides, each pair along its own relative motion."""
     if _pressed(decl):
         from aicad.kits.mech.kernel.trips_measured import sweep_pressed

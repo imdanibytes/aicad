@@ -77,6 +77,7 @@ from .framing_spans import (  # noqa: F401  (moved; old paths kept)
     notch_box, notch_depth, notch_facts, notches_of, overhang_loads, pattern_reactions, pieces, reactions,
     run_cut, run_span, sags, shear, span_facts, span_of, stretch, thrust, tips, vertices,
 )
+from aicad.processes.timber.framing_rules import fits  # noqa: F401  (old path kept)
 
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it
 AREA = 1.0  # mm2: a contact patch smaller than this is an edge, not a face

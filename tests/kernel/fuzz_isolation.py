@@ -97,12 +97,12 @@ KNOWN_CRASHES = {
 # (review of the M2b hardening: the last note alone covered all of
 # `faceops.draft` after its build).
 KNOWN_SITES = {
-    "fillet": [(("aicad/kernel/ops.py", "_shape_or_raise", r"\bop\.Build\(\)"),
-                ("aicad/kernel/ops.py", "fillet", r"\b_shape_or_raise\(op,"))],
+    "fillet": [(("aicad/kernel/op_guards.py", "_shape_or_raise", r"\bop\.Build\(\)"),
+                ("aicad/kernel/blend_ops.py", "fillet", r"\b_shape_or_raise\(op,"))],
     # `ops.shell` runs the join in `_join_shell` (the mouse: the smooth offset is its fallback)
-    "shell": [(("aicad/kernel/ops.py", "_join_shell", r"\bop\.MakeThickSolidByJoin\("),
-               ("aicad/kernel/ops.py", "shell", r"\b_join_shell\(")),
-              (("aicad/kernel/ops.py", "shell", r"\bop\.MakeThickSolidByJoin\("),)],
+    "shell": [(("aicad/kernel/blend_ops.py", "_join_shell", r"\bop\.MakeThickSolidByJoin\("),
+               ("aicad/kernel/blend_ops.py", "shell", r"\b_join_shell\(")),
+              (("aicad/kernel/blend_ops.py", "shell", r"\bop\.MakeThickSolidByJoin\("),)],
     "draft": [(("aicad/kernel/faceops.py", "draft", r"^\s*op\.Build\(\)\s*$"),)],
 }
 

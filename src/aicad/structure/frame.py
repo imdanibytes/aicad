@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from threadpoolctl import ThreadpoolController
 
-from aicad.errors import AicadError, caller_source
+from aicad.errors import AicadError, UnknownRoleError, caller_source
 
 SINGULAR = 1e-12  # a scaled eigenvalue under this: the frame moves freely (a mechanism)
 # numeric tolerances (design choice: not engineering data): a tie's two nodes this near are one point (mm); a beam
@@ -1259,4 +1259,4 @@ def __getattr__(name: str):
     if name in ("Linear", "LinearSolution"):
         value = globals()[name] = getattr(importlib.import_module("aicad.structure.frame_linear"), name)
         return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError

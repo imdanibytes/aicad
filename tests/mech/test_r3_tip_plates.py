@@ -49,7 +49,7 @@ def router(tmp_path_factory):
     """The router's wood check, its loop and its readings (and the loads they read)."""
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
     got = {}
-    real_shape, real_solve = tip._shape, tip.solve_loop
+    real_shape, real_solve = tip_loops._shape, tip.solve_loop
 
     def shape(node, decl, profile):
         got["loop"] = real_shape(node, decl, profile)
@@ -59,12 +59,12 @@ def router(tmp_path_factory):
         got["readings"], got["forces"] = real_solve(node, loop, decl), [f for _, _, f in decl.loads]
         return got["readings"]
 
-    tip._shape, tip.solve_loop = shape, solve
+    tip_loops._shape, tip.solve_loop = shape, solve
     try:
         [c] = [c for c in build_file("parts/router.py", root=root, only=["tip_ok wood"]).checks
                if c.name == "tip_ok wood"]
     finally:
-        tip._shape, tip.solve_loop = real_shape, real_solve
+        tip_loops._shape, tip.solve_loop = real_shape, real_solve
     return c, got["loop"], got["readings"], got["forces"]
 
 

@@ -72,7 +72,7 @@ tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 # The run being measured (`aicad.check_run.CheckRun`), None outside one.
 check_run: ContextVar["object | None"] = ContextVar("aicad_check_run", default=None)
 # The parallel checks (`kernel.check_pool`): the recipe set by `build_file` and taken by `_build`; the recipe this
-# run may spread over; in a worker its `(tasks, out file)`; the `Split` being measured; and in a worker
+# run may spread over; in a worker its `(tasks, out file)`; the `SplitCheck` being measured; and in a worker
 # `(tasks, out file, root's line)`, taken by the worker's own `build_file` (never one its model code calls while
 # loading).
 check_recipe: ContextVar = ContextVar("aicad_check_recipe", default=None)

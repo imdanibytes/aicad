@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, Frame, Tie, Unsolved, beam_local, solve
+from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, beam_local, solve
 
 E, NU = 1500.0, 0.3
 G = E / (2 * (1 + NU))
@@ -24,7 +24,7 @@ def _bar(frame, p, q, n=1):
 
 @pytest.mark.parametrize("n", [1, 4])
 def test_a_cantilevers_tip_is_pl3_over_3ei_plus_shear(n):
-    f = Frame()
+    f = BeamFrame()
     nodes = _bar(f, (0, 0, 0), (0, 0, 116.5), n)
     P = 44.5
     sol = solve(f, {nodes[0]: range(6)}, {nodes[-1]: np.array([P, 0, 0, 0, 0, 0])})
@@ -42,7 +42,7 @@ def test_the_local_stiffness_is_symmetric_and_has_six_rigid_modes():
 
 def test_a_portal_with_a_rigid_top_sways_as_two_fixed_guided_legs():
     """The research's tower: two legs fixed at the base, joined at the top: δ = F·h³/(24EI) + the shear term."""
-    f = Frame()
+    f = BeamFrame()
     left = _bar(f, (-29, 0, 0), (-29, 0, 116.5), 4)
     right = _bar(f, (29, 0, 0), (29, 0, 116.5), 4)
     f.ties.append(Tie(left[-1], right[-1], arm=True))  # a rigid plate across the tops
@@ -55,7 +55,7 @@ def test_a_portal_with_a_rigid_top_sways_as_two_fixed_guided_legs():
 
 
 def test_an_arm_carries_a_load_from_beside_the_tip():
-    f = Frame()
+    f = BeamFrame()
     nodes = _bar(f, (0, 0, 0), (0, 0, 100))
     side = f.node((0, 0, 115))  # a pulley 15mm above the tip
     f.ties.append(Tie(nodes[-1], side, arm=True))
@@ -65,7 +65,7 @@ def test_an_arm_carries_a_load_from_beside_the_tip():
 
 
 def test_a_joint_pinned_about_y_under_a_moment_is_a_mechanism():
-    f = Frame()
+    f = BeamFrame()
     a = _bar(f, (0, 0, 0), (0, 0, 50))
     b = _bar(f, (0, 0, 50), (0, 0, 100))
     f.ties.append(Tie(a[-1], b[0], held=(0, 1, 2, 3, 5)))  # free about y (dof 4)
@@ -73,7 +73,7 @@ def test_a_joint_pinned_about_y_under_a_moment_is_a_mechanism():
         solve(f, {a[0]: range(6)}, {b[-1]: np.array([1.0, 0, 0, 0, 0, 0])})
     mode = found.value.mode
     assert abs(mode[b[-1]][0]) > 0 and abs(mode[a[0]]).max() == pytest.approx(0)
-    rigid = Frame()
+    rigid = BeamFrame()
     a = _bar(rigid, (0, 0, 0), (0, 0, 50))
     b = _bar(rigid, (0, 0, 50), (0, 0, 100))
     rigid.ties.append(Tie(a[-1], b[0]))
@@ -82,7 +82,7 @@ def test_a_joint_pinned_about_y_under_a_moment_is_a_mechanism():
 
 def test_a_free_motion_the_loads_do_no_work_on_is_left():
     """A rod bearing endwise between two posts slides sideways freely; an end load does no work on that."""
-    f = Frame()
+    f = BeamFrame()
     rod = _bar(f, (0, 0, 0), (100, 0, 0))
     wall = f.node((0, 0, 0))
     f.ties.append(Tie(wall, rod[0], frame=((1, 0, 0), (0, 1, 0), (0, 0, 1)), held=(0,)))
@@ -95,7 +95,7 @@ def test_a_free_motion_the_loads_do_no_work_on_is_left():
 
 def test_a_one_way_contact_holds_in_compression_and_lets_go_in_tension():
     def stack(load):
-        f = Frame()
+        f = BeamFrame()
         low = _bar(f, (0, 0, 0), (0, 0, 50))
         high = _bar(f, (0, 0, 50), (0, 0, 80))
         f.ties.append(Tie(low[-1], high[0], frame=((0, 0, 1), (1, 0, 0), (0, 1, 0)), held=(0,), one_way=True))
@@ -117,7 +117,7 @@ UP = ((0, 0, 1), (1, 0, 0), (0, 1, 0))
 def _on_contacts(xs, loads, engaged=None, passes=None):
     """A beam along x on one-way contacts (ground nodes fixed) at `xs`, held at its first node in x, y and about x and
     y; `engaged` (a mask) makes the contacts plain two-way ties or leaves them out (the brute force's states)."""
-    f = Frame()
+    f = BeamFrame()
     ns = [f.node((x, 0, 0)) for x in xs]
     for a, b in zip(ns, ns[1:]):
         f.beams.append(Beam(a, b, E, G, 300, 2000, 2000, 1000, 250, 250, (0, 1, 0)))
@@ -152,7 +152,7 @@ def _valid_states(xs, loads):
 def test_a_contact_that_pulls_is_released():
     """The upper bar held at its top, the lower one pushed down off it: the contact lets go (released), the lower bar
     carries its load alone (PL/EA)."""
-    f = Frame()
+    f = BeamFrame()
     low = _bar(f, (0, 0, 0), (0, 0, 50))
     high = _bar(f, (0, 0, 50), (0, 0, 80))
     f.ties.append(Tie(low[-1], high[0], frame=UP, held=(0,), one_way=True))
@@ -203,7 +203,7 @@ def test_running_out_of_passes_says_so_and_stays_consistent():
 def test_a_tie_between_nodes_apart_is_refused():
     """A joint or contact holds two nodes at one point; nodes 20mm apart need an arm (statics: −2200 N·mm, not the
     −2000 a point tie silently gave)."""
-    f = Frame()
+    f = BeamFrame()
     a, b = f.node((0, 0, 0)), f.node((0, 0, 100))
     c, d = f.node((0, 0, 120)), f.node((0, 0, 220))
     f.beams += [Beam(a, b, E, G, 700, 1e5, 1e4, 3e4, 580, 580, (1, 0, 0)),
@@ -216,18 +216,18 @@ def test_a_tie_between_nodes_apart_is_refused():
 
 
 def test_bad_frames_are_refused_and_a_held_frame_stands():
-    f = Frame()
+    f = BeamFrame()
     a, b = f.node((0, 0, 0)), f.node((0, 0, 0))
     f.beams.append(Beam(a, b, E, G, 1, 1, 1, 1, 1, 1, (1, 0, 0)))
     with pytest.raises(AicadError, match="zero length"):
         solve(f, {a: range(6)}, {b: np.ones(6)})
-    f = Frame()
+    f = BeamFrame()
     a, b = f.node((0, 0, 0)), f.node((0, 0, 0))
     for held in ((0, 1), (1,)):
         f.ties = [Tie(a, b, frame=UP, held=held, one_way=True)]
         with pytest.raises(AicadError, match="one-way"):
             solve(f, {a: range(6)}, {})
-    f = Frame()  # every dof held: nothing moves, the supports take the load
+    f = BeamFrame()  # every dof held: nothing moves, the supports take the load
     nodes = _bar(f, (0, 0, 0), (0, 0, 100))
     sol = solve(f, {k: range(6) for k in nodes}, {nodes[-1]: np.array([5.0, 0, 0, 0, 0, 0])})
     assert np.abs(sol.u).max() == 0 and sol.reactions[nodes[-1]][0] == pytest.approx(-5.0)
@@ -236,7 +236,7 @@ def test_bad_frames_are_refused_and_a_held_frame_stands():
 def test_the_mode_named_is_the_motion_the_loads_drive():
     """Two hinged bars, only one of them loaded: the named motion moves the loaded one alone (an eigenvector of the
     two free motions can mix them)."""
-    f = Frame()
+    f = BeamFrame()
     a = _bar(f, (0, 0, 0), (0, 0, 50))
     b = _bar(f, (100, 0, 0), (100, 0, 50))
     ga, gb = f.node((0, 0, 0)), f.node((100, 0, 0))
@@ -256,7 +256,7 @@ def test_a_skew_member_bends_about_both_its_axes():
     y /= np.linalg.norm(y)
     z = np.cross(x, y)
     L, Iy, Iz, J, A_ = 120.0, 4000.0, 900.0, 1500.0, 200.0
-    f = Frame()
+    f = BeamFrame()
     p, q = f.node((0, 0, 0)), f.node(tuple(L * x))
     f.beams.append(Beam(p, q, E, G, A_, Iy, Iz, J, KAPPA * A_, KAPPA * A_, tuple(hint)))
     P, T = 3.0, 500.0
@@ -271,7 +271,7 @@ def test_a_skew_member_bends_about_both_its_axes():
 def _block_on_corners():
     """A post on a block bearing on the ground at its four corners (one-way, all on one rigid pair: one of them
     redundant), held in-plane and in twist at its centre."""
-    f = Frame()
+    f = BeamFrame()
     ground, block = f.node((0, 0, 0)), f.node((0, 0, 0))
     up = ((0, 0, 1), (1, 0, 0), (0, 1, 0))
     f.ties.append(Tie(ground, block, up, (1, 2, 3)))
@@ -315,7 +315,7 @@ def test_a_contact_redundant_with_a_rigid_joint_keeps_the_frame_in_balance():
     """E1 Fix C1: a rigid joint and a one-way contact beside it, both on arms between the same two members' nodes.
     The contact holds nothing the joint does not: its row on the joint's free space is rounding only, so the free
     space must not lose a motion to it (it did, and the reactions stopped balancing the load: 19.7N of 20)."""
-    f = Frame()
+    f = BeamFrame()
     a = _bar(f, (0, 0, 0), (0, -1.67, -5.1))  # the base's node, below and beside the joint
     b = _bar(f, (0, 14.61, 0), (0, 14.61, 40))  # the post, its foot's node off the screws
     def tie(p, held, one_way=False):
@@ -357,7 +357,7 @@ def test_a_free_motion_the_loads_do_no_work_on_is_left_out_of_the_answer():
     through its supports' ties is free to twist about its axis; 1N at its slot's mouth (10mm off the axis, on an arm)
     along -x, through the axis, does no work on that twist, so none of it is in the answer. The scaled solve left an
     arbitrary share in (orthogonal to it only in its diagonally scaled space): the mouth moved 1.2e-6mm across."""
-    f = Frame()
+    f = BeamFrame()
     a, mid, b = (f.node((0, 0, z)) for z in (0, 30, 60))
     for p, q in ((a, mid), (mid, b)):
         f.beams.append(Beam(p, q, 69000.0, 26000.0, 183.0, 7420.0, 7420.0, 742.0, KAPPA * 183, KAPPA * 183, (1, 0, 0)))

@@ -46,7 +46,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of, solids_of
 from aicad.kernel.nondestructive import non_destructive
 from aicad.core.graph import walk as _nodes
@@ -542,7 +542,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         try:
             tool = pieces(node, profile)
         except Exception as exc:  # an OCCT failure in one mould is a gap, not the pack's end
-            gaps.append(Gap(path, f"{row.id} mould: not cut ({type(exc).__name__}: {exc})",
+            gaps.append(FabGap(path, f"{row.id} mould: not cut ({type(exc).__name__}: {exc})",
                             "cut its pieces by hand from the part's STEP"))
             lines += [f"## {row.id} {row.designation}", "", f"- not cut: {type(exc).__name__}: {exc} (see GAPS.md)", ""]
             continue
@@ -560,7 +560,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         for p in tool.pieces:
             if p.shape is None:
                 lines.append(f"| {p.what} | {_dir(p.way) if p.way else '-'} | failed | - |")
-                gaps.append(Gap(path, f"{row.id} mould: the {p.name} piece's boolean failed; it is not written",
+                gaps.append(FabGap(path, f"{row.id} mould: the {p.name} piece's boolean failed; it is not written",
                                 "cut it by hand from the block and the part's STEP"))
                 continue
             name = f"{stem}-{p.name}"
@@ -576,7 +576,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         lines += ["", f"- the pieces and the part fill the block: {(total + part_volume) / 1000:.5g} of "
                       f"{block_volume / 1000:.5g} cm3" + ("" if filled else " (they do not: see the gaps)")]
         if not filled and not tool.failed:
-            gaps.append(Gap(path, f"{row.id} mould: the pieces and the part make {(total + part_volume) / 1000:.5g} "
+            gaps.append(FabGap(path, f"{row.id} mould: the pieces and the part make {(total + part_volume) / 1000:.5g} "
                                   f"of the block's {block_volume / 1000:.5g} cm3: pieces overlap or leave a void",
                             "check the pieces' STEPs against the part before cutting steel"))
         if tool.parting is not None:

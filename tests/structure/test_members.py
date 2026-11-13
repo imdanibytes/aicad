@@ -7,7 +7,7 @@ import pytest
 from aicad import M3, M3_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, build, hole, joint, mm, xyz
 from aicad.kernel.connections import Graph, on_face
 from aicad.kernel.members import build_member, member_axis
-from aicad.structure.frame import Frame
+from aicad.structure.frame import BeamFrame
 from aicad.structure.sections import about
 
 
@@ -38,7 +38,7 @@ def portal():
 
 
 def test_a_portals_legs_are_two_chains_meeting_at_its_plate(portal):
-    frame = Frame()
+    frame = BeamFrame()
     m = build_member(frame, portal, 1500.0, [(-29, 0, 0), (29, 0, 0), (0, 0, 115)])
     assert np.allclose(m.axis, (0, 0, 1))
     assert len(m.chains) == 3  # two legs and the plate
@@ -53,7 +53,7 @@ def test_a_portals_legs_are_two_chains_meeting_at_its_plate(portal):
 
 
 def test_nodes_lie_at_attach_heights(portal):
-    frame = Frame()
+    frame = BeamFrame()
     m = build_member(frame, portal, 1500.0, [(-29, 0, 0), (29, 0, 0), (-29, 0, 37.5), (0, 0, 115)])
     heights = {round(frame.nodes[k][2], 6) for k in m.nodes.values()}
     assert 37.5 in heights and 0.0 in heights and 105.0 in heights
@@ -62,7 +62,7 @@ def test_nodes_lie_at_attach_heights(portal):
 def test_a_point_is_held_at_its_own_height_along_the_member(portal):
     # a point in the plate above a leg: the plate holds it there, not the leg's top 4mm below (the nearest node);
     # a lap's patch corner held at the ply's own station (E1 Fix B)
-    frame = Frame()
+    frame = BeamFrame()
     m = build_member(frame, portal, 1500.0, [(-29, 0, 0), (29, 0, 0), (-29, 0, 104)])
     k = m.attach(frame, (-29, 0, 104))
     [arm] = [t for t in frame.ties if t.j == k]
@@ -71,7 +71,7 @@ def test_a_point_is_held_at_its_own_height_along_the_member(portal):
 
 def test_a_hole_split_joins_back(portal):
     result = build(Drilled())
-    frame = Frame()
+    frame = BeamFrame()
     m = build_member(frame, result.built, 1500.0, [(0, 0, 0), (0, 0, 100)])
     assert all(len(station) == 1 for station in m.groups)  # the station through the hole: one composite
     holed = [g[0].section for g in m.groups if g[0].section.area < 199]
@@ -353,7 +353,7 @@ class Cleared(Part):
 def test_a_catalog_holes_split_joins_back_across_its_stations():
     """The split spans two stations: still one chain, each holed station one composite (it made 4 chains: two
     3.4mm strips side by side)."""
-    m = build_member(Frame(), build(Cleared()).built, 1500.0, [(0, 0, 0), (0, 0, 100)])
+    m = build_member(BeamFrame(), build(Cleared()).built, 1500.0, [(0, 0, 0), (0, 0, 100)])
     assert len(m.chains) == 1 and all(len(station) == 1 for station in m.groups)
     holed = [g[0].section for g in m.groups if g[0].section.area < 199]
     assert len(holed) >= 2 and all(h.kind == "composite" for h in holed)
@@ -363,7 +363,7 @@ def test_a_beam_across_a_turned_step_bends_about_its_own_axes():
     """A 20 x 40 foot under a 20 x 10 post: the principal axes turn at the step. Each beam's Iy and Iz are its
     stations' second moments about the beam's own y and z, integrated (the foot's I about the post's axes, not its
     own: the first beam was 3.3x too stiff one way, 2.3x too soft the other)."""
-    frame = Frame()
+    frame = BeamFrame()
     m = build_member(frame, build(Post()).built, 1500.0, [(0, 0, 0), (0, 0, 65)])
     axis = np.asarray(m.axis)
     for mb in m.beams:

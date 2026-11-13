@@ -280,7 +280,7 @@ def _single(method):
 
 
 @dataclass
-class Frame:
+class BeamFrame:
     nodes: list = field(default_factory=list)  # (x, y, z) mm
     beams: list = field(default_factory=list)
     ties: list = field(default_factory=list)
@@ -551,7 +551,7 @@ def _null(C, ncols, scale=None):
     return Vt[rank:].T
 
 
-def _condense(frame: Frame, fixed: dict, n: int) -> tuple[np.ndarray, list]:
+def _condense(frame: BeamFrame, fixed: dict, n: int) -> tuple[np.ndarray, list]:
     """The arms as a map from the kept nodes' dofs: `(P, slaves)`, P (6n x 6m) carrying the kept nodes' motion to every
     node's (a slave node moves rigidly with its arm's master: u_j = u_i + θ_i x r, θ_j = θ_i), `slaves` the arms it
     takes `(tie index, slave node)`, leaves first. Each node is a slave once, never a held one, never in a loop."""
@@ -590,7 +590,7 @@ def _condense(frame: Frame, fixed: dict, n: int) -> tuple[np.ndarray, list]:
     return P, slaves
 
 
-def _checked(frame: Frame) -> None:
+def _checked(frame: BeamFrame) -> None:
     """Refuse a frame the solver cannot stand behind: a beam of no length, a tie (not an arm) between nodes apart,
     a one-way tie holding anything but its normal."""
     for b in frame.beams:
@@ -969,7 +969,7 @@ def _response(K, B):
     return (V @ ((V.T @ (np.asarray(B, float).reshape(len(d), -1) / d[:, None])) / w[:, None])) / d[:, None]
 
 
-def _members(frame: Frame):
+def _members(frame: BeamFrame):
     """K of the members alone (6n x 6n) and each beam's `(T, kl, idx)`."""
     n = len(frame.nodes)
     K = np.zeros((6 * n, 6 * n))
@@ -1007,7 +1007,7 @@ def reference(k, scale) -> np.ndarray:
     return np.where(np.asarray(k, float) > 0, np.asarray(scale, float), 0.0)
 
 
-def _length_scale(frame: Frame) -> float:
+def _length_scale(frame: BeamFrame) -> float:
     """R3 (spec §6): ℓ, the kinematic reference's one length, by which its rotations are scaled to lengths: the
     frame's median beam length (the study's C1: each beam's own length mixed a 0.15mm beam's rotational scale with a
     500mm one's, and a real frame's reference was itself ill-conditioned), or with no beam its node cloud's size (the
@@ -1057,7 +1057,7 @@ def _kinematic_rows(points, ell: float, k=None) -> np.ndarray:
     return np.sqrt(KIN_SCALE) * U.T * D[None, :]
 
 
-def _kinematic_beams(frame: Frame, ell: float) -> list:
+def _kinematic_beams(frame: BeamFrame, ell: float) -> list:
     """Each beam's `(W, idx)` on the kinematic reference (`_kinematic_rows`), its 12 dofs `idx`. A beam with every
     section property positive takes the rigid motions' complement (all of them at once: a stacked SVD); one with a zero
     property its own stiffness's range."""
@@ -1080,13 +1080,13 @@ def _kinematic_beams(frame: Frame, ell: float) -> list:
     return [(W, np.r_[6 * b.i:6 * b.i + 6, 6 * b.j:6 * b.j + 6]) for W, b in zip(out, frame.beams)]
 
 
-def _kinematic_supers(frame: Frame, ell: float) -> list:
+def _kinematic_supers(frame: BeamFrame, ell: float) -> list:
     """R3 (spec §1, §6): each `Super`'s `(W, idx)` on the kinematic reference, as a beam's: s·D·P·D over its nodes, P
     off their rigid motions (its null space, asserted), whatever its K, so a band end's K never moves the reference."""
     return [(_kinematic_rows([frame.nodes[i] for i in e.nodes], ell), _super_idx(e)) for e in frame.supers]
 
 
-def kinematic(frame: Frame, ell: float | None = None) -> np.ndarray:
+def kinematic(frame: BeamFrame, ell: float | None = None) -> np.ndarray:
     """R3 (spec §6): the members' stiffness on the kinematic reference (6n x 6n): each beam at s·D·P·D
     (`_kinematic_rows`), rotations scaled by one global length `ell` (default the frame's, `_length_scale`). Its
     springs enter beside it at `reference(k, _spring_scale(ell))`, per zero pattern; its ties stay exact (the
@@ -1110,7 +1110,7 @@ def _spring_reading(u, s):
 
 
 @_single
-def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) -> Solution:
+def solve(frame: BeamFrame, fixed: dict, loads: dict, *, passes: int | None = None) -> Solution:
     """`fixed` node -> dofs (0..5) held at zero; `loads` node -> (6,) force and moment. One-way ties by a primal
     active set: all engaged first; then each pass either releases the one pulling hardest, or moves toward the
     current state's solution only as far as the first released tie that closes (engaging it). It stops when every
@@ -1300,7 +1300,7 @@ class Linear:
     reduction (`__init__`, `members`: a few large products) on BLAS's own: `members` read 4.1s threaded and 12.4s on
     one thread with one build alone, 9.0s and 11.9s with two at once, so bounding it buys nothing."""
 
-    def __init__(self, frame: Frame, fixed: dict):
+    def __init__(self, frame: BeamFrame, fixed: dict):
         _checked(frame)
         one = [t.tag for t in frame.ties if t.one_way]
         if one:
@@ -1376,7 +1376,7 @@ class Linear:
     def members(self, beams) -> tuple:
         """`(A, kept)`: the reduced stiffness of other members on the same nodes (a band's end: the same beams, other
         sections), and their `(T, kl, idx)` for `solve(..., kept=)`."""
-        Km, kept = _members(Frame(self.frame.nodes, list(beams), []))
+        Km, kept = _members(BeamFrame(self.frame.nodes, list(beams), []))
         return self.Z.T @ Km @ self.Z, kept
 
     def place(self, springs, at: dict | None = None) -> None:

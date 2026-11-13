@@ -232,7 +232,7 @@ def section_at(steps, z: float) -> float | None:
     return max(got) if got else None
 
 
-class Beam:
+class ShaftBeam:
     """A stepped shaft on two pins under point forces: `steps` [(z0, z1, d)], `forces` [((fx, fy, fz), (px, py,
     pz))] (N, mm; the bearings' reactions among them), `torques` [(z, T)] (N·mm, a coupling's), the pins at `pins`
     (z, z), `youngs` and `shear` (MPa). `at(z)` the moment (Mx, My), torque and axial force just right of z;

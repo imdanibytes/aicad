@@ -185,7 +185,7 @@ def _supports(node, decl, g, path: list) -> list:
     """The supports a case that does not balance is held by: `decl.supports`, else the feet under the path and the
     parts off it standing on feet, else every part off it that joins it."""
     from aicad.core.part import Port
-    from aicad.kernel.loads import Held, entry, held_at
+    from aicad.kernel.loads import GroundHold, entry, held_at
     from aicad.kernel.evaluate import port_frame
     from aicad.structure.holds import LoadError
 
@@ -201,7 +201,7 @@ def _supports(node, decl, g, path: list) -> list:
                 raise LoadError(f"Support({s.target}): its part {holder} is not on the path: support a part on it, or "
                                 f"put {holder} on the path", source=s.source)
             dofs = (0, 1, 2, 3, 4, 5) if s.kind == "fixed" else (0, 1, 2)
-            out.append(Held(holder, np.asarray(origin, float), dofs, dofs, f"Support({s.target}, {s.kind!r})"))
+            out.append(GroundHold(holder, np.asarray(origin, float), dofs, dofs, f"Support({s.target}, {s.kind!r})"))
             continue
         names = units_of(node, s.target)  # a pattern's instances; a sub-assembly's units (A1)
         if getattr(s.target, "kind", None) == "assembly" and len(names) > 1:
@@ -218,7 +218,7 @@ def _supports(node, decl, g, path: list) -> list:
                 if name not in on or not feet:
                     raise LoadError(f"Support({name}, 'feet'): {'no Foot touches it' if name in on else 'it is not on the path'}"
                                     f": give the feet under a part on the path", source=s.source)
-                out += [Held(name, entry(g.link(name, f)), (0, 1, 2), (0, 1, 2), f"the foot {f}", foot=True)
+                out += [GroundHold(name, entry(g.link(name, f)), (0, 1, 2), (0, 1, 2), f"the foot {f}", foot=True)
                         for f in feet]
                 continue
             if name in on:

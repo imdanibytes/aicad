@@ -180,7 +180,7 @@ def about(S, n, axis) -> float:
 
 
 @dataclass(frozen=True)
-class Section:
+class StationSection:
     """One station's region as a member reads it (mm): its `area`, `centre`, `normal` (the slicing axis), principal
     `i1` ≥ `i2` about `e1` and `e2` (unit, in its plane), torsion constant `j` and the `kind` that chose it ("solid",
     "open", "closed", "round", "composite"); the effective (walls and infill) `area_eff`, `i1_eff`, `i2_eff`; its
@@ -253,7 +253,7 @@ class Section:
         return min(pa), max(pa), min(pb), max(pb)
 
 
-def overlaps(s: Section, t: Section, axis) -> bool:
+def overlaps(s: StationSection, t: StationSection, axis) -> bool:
     """Whether two regions of neighbouring stations overlap seen along `axis` (their in-plane boxes share more than
     0.01mm both ways): a member runs from one to the other."""
     a, b = _basis(axis)
@@ -301,8 +301,8 @@ def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple
 
 
 def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S_eff, edge_points, holes: int,
-         hole_points=()) -> Section:
-    """A `Section` from a region's integrals: principal axes from `S`, the effective moments about the same axes from
+         hole_points=()) -> StationSection:
+    """A `StationSection` from a region's integrals: principal axes from `S`, the effective moments about the same axes from
     `S_eff`, the boundary points (3D) as (p, q) from the centre, those on a hole's edge too (`hole_points`)."""
     i1, i2, e1, e2 = principal(S, normal)
     c = np.asarray(centre, float)
@@ -311,7 +311,7 @@ def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S
         return tuple((float((np.asarray(p) - c) @ np.asarray(e1)), float((np.asarray(p) - c) @ np.asarray(e2)))
                      for p in points)
 
-    return Section(float(area), tuple(float(x) for x in c), tuple(float(x) for x in normal), i1, i2, e1, e2, float(j),
+    return StationSection(float(area), tuple(float(x) for x in c), tuple(float(x) for x in normal), i1, i2, e1, e2, float(j),
                    kind, float(area_eff), about(S_eff, normal, e1), about(S_eff, normal, e2), pq(edge_points), holes,
                    tuple(map(tuple, np.asarray(S, float))), tuple(map(tuple, np.asarray(S_eff, float))),
                    pq(hole_points))
@@ -320,7 +320,7 @@ def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S
 GAP = 10.0  # mm: a piece's boundary point this near another piece's lies on the edge of the hole between them
 
 
-def composite(sections: list, normal) -> Section:
+def composite(sections: list, normal) -> StationSection:
     """Several regions of one station as one section: areas summed, S about their joint centroid, J summed
     (conservative: each piece twists alone); each piece's boundary points within `GAP` of another piece's are the
     hole's edge (Kt). One section is itself."""

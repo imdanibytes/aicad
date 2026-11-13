@@ -14,8 +14,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.plates import Source, plate_member
-from aicad.structure.frame import Frame, Linear, Tie
+from aicad.kernel.plates import PlateAttachment, plate_member
+from aicad.structure.frame import BeamFrame, Linear, Tie
 from aicad.structure.plates import PlateError
 
 
@@ -53,24 +53,24 @@ def loops(draw):
         kind = draw(st.sampled_from(KINDS))
         p = np.array((x, y, -t / 2 - draw(st.floats(0, 20))))  # the node under the plate, on its patch's axis
         if kind == "point":
-            sources.append((p, Source("point", (), f"point {k}")))
+            sources.append((p, PlateAttachment("point", (), f"point {k}")))
         elif kind == "bore" and holes:  # a footprint whose foot falls in a hole: its ring grows
             hx, hy, _ = holes[0]
-            sources.append((np.array((hx, hy, p[2])), Source("point", (), f"bore {k}")))
+            sources.append((np.array((hx, hy, p[2])), PlateAttachment("point", (), f"bore {k}")))
         elif kind == "edge":  # two screws from the +x edge, their axes in the plate's plane
             q = np.array((w / 2, y, 0.0))
             screws = tuple(_screw(q + (0.0, dy, 0.0), axis=(-1.0, 0.0, 0.0)) for dy in (-8.0, 8.0))
-            sources.append((q + (15.0, 0.0, 0.0), Source("joint", screws, f"edge {k}")))
+            sources.append((q + (15.0, 0.0, 0.0), PlateAttachment("joint", screws, f"edge {k}")))
         elif kind == "rail":  # a rail's screws along x every 20mm, the carriage's place on it
             screws = tuple(_screw((sx, y, -t / 2)) for sx in np.arange(-w / 2 + 10, w / 2 - 9, 20.0))
-            sources.append((p, Source("rail", screws, f"rail {k}")))
+            sources.append((p, PlateAttachment("rail", screws, f"rail {k}")))
         else:
             r = draw(st.floats(6, 12))
             count = 2 if kind == "pair" else draw(st.integers(3, 4))
             turn = draw(st.floats(0, np.pi))
             screws = tuple(_screw((x + r * np.cos(turn + 2 * np.pi * i / count),
                                    y + r * np.sin(turn + 2 * np.pi * i / count), -t / 2)) for i in range(count))
-            sources.append((p, Source("screws" if kind == "carriage" else "joint", screws, f"{kind} {k}")))
+            sources.append((p, PlateAttachment("screws" if kind == "carriage" else "joint", screws, f"{kind} {k}")))
     if draw(st.booleans()):  # a rider: the last source's screws seen again from another node
         q, src = sources[-1]
         if src.screws:
@@ -80,7 +80,7 @@ def loops(draw):
 
 
 def _solve(pm, end, loads):
-    frame = Frame()
+    frame = BeamFrame()
     pm.nodes.clear()
     pm.place(frame)
     nodes = list(pm.super.nodes)

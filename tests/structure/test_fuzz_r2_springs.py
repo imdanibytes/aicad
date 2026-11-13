@@ -6,7 +6,7 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import Beam, Frame, Linear, Spring, Tie, solve
+from aicad.structure.frame import Beam, BeamFrame, Linear, Spring, Tie, solve
 
 E, G = 69000.0, 26000.0
 KAPPA = 5 / 6
@@ -25,7 +25,7 @@ def _section(b, h):
 @given(stiff, size, size, length, st.floats(1.0, 100.0), st.booleans())
 def test_a_cantilever_on_a_spring_matches_its_closed_form(k, b, h, L, P, shear):
     A, Iy, Iz, J = _section(b, h)
-    f = Frame()
+    f = BeamFrame()
     n0, n1, n2 = f.node((0, 0, 0)), f.node((0, 0, 0)), f.node((L, 0, 0))
     ay = KAPPA * A if shear else 0.0
     f.beams.append(Beam(n1, n2, E, G, A, Iy, Iz, J, ay, ay, (0, 1, 0)))
@@ -41,7 +41,7 @@ def test_a_cantilever_on_a_spring_matches_its_closed_form(k, b, h, L, P, shear):
 
 @given(st.lists(trans, min_size=1, max_size=6), st.floats(1.0, 100.0))
 def test_springs_in_series_add_their_compliances(ks, P):
-    f = Frame()
+    f = BeamFrame()
     nodes = [f.node((0, 0, 0))]
     for k in ks:
         nodes.append(f.node((0, 0, 0)))
@@ -58,7 +58,7 @@ def _frame(ks, turn):
     x, y = np.array([c, s, 0.0]), np.array([-s, c, 0.0])
     rows = (tuple(x), tuple(y), (0.0, 0.0, 1.0))
     A, Iy, Iz, J = _section(20.0, 40.0)
-    f = Frame()
+    f = BeamFrame()
     nodes = [f.node((0, 0, 0))]
     for i, (kr, kt) in enumerate(ks):
         a = f.node(tuple(100.0 * i * x))

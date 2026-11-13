@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 import aicad.structure.frame as fr
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, Frame, Linear, Super, solve
+from aicad.structure.frame import Beam, BeamFrame, Linear, Super, solve
 from tests.structure.test_fuzz_r2_conditioning import SLENDER, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import _rot, frames, slender, tip_loads
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
@@ -19,7 +19,7 @@ angles = st.tuples(*(st.floats(0, 6.283) for _ in range(3)))
 
 
 def _supered(f, which):
-    g = Frame(list(f.nodes), [], list(f.ties), list(f.springs))
+    g = BeamFrame(list(f.nodes), [], list(f.ties), list(f.springs))
     for b, beam in enumerate(f.beams):
         if b in which:
             g.supers.append(Super((beam.i, beam.j), _beam_K(f, beam), beam.tag))
@@ -81,7 +81,7 @@ def test_a_k_with_its_nodes_rigid_motions_as_its_null_space_is_accepted_and_any_
 
     assume(_spread(pts))
     K = _deforming(pts, scales)
-    f = Frame([tuple(p) for p in pts])
+    f = BeamFrame([tuple(p) for p in pts])
     f.supers.append(Super(range(len(pts)), K, ("plate",)))
     fr._checked(f)
     N, _ = np.linalg.qr(fr._rigid(pts))
@@ -91,7 +91,7 @@ def test_a_k_with_its_nodes_rigid_motions_as_its_null_space_is_accepted_and_any_
     order = list(range(len(pts)))
     while order == sorted(order):
         rnd.shuffle(order)
-    g = Frame([tuple(pts[k]) for k in order])
+    g = BeamFrame([tuple(pts[k]) for k in order])
     g.supers.append(Super(range(len(pts)), K, ("plate",)))
     with pytest.raises(AicadError) as err:
         fr._checked(g)
@@ -101,7 +101,7 @@ def test_a_k_with_its_nodes_rigid_motions_as_its_null_space_is_accepted_and_any_
 def _chain(turn, sides, lengths):
     """A welded chain of beams (2 to 4), turned anyhow, its root held: `(frame, fixed, tip)`."""
     R = _rot(*turn)
-    f = Frame()
+    f = BeamFrame()
     nodes, pos = [f.node((0.0, 0.0, 0.0))], np.zeros(3)
     for k, (side, L) in enumerate(zip(sides, lengths)):
         pos = pos + L * R[:, k % 2]  # a zigzag, so its beams bend and twist each other
@@ -118,7 +118,7 @@ def _merged(f, run):
     K = np.zeros((6 * len(nodes), 6 * len(nodes)))
     for k, b in enumerate(run):
         K[6 * k:6 * k + 12, 6 * k:6 * k + 12] += _beam_K(f, f.beams[b])
-    g = Frame(list(f.nodes), [b for k, b in enumerate(f.beams) if k not in run])
+    g = BeamFrame(list(f.nodes), [b for k, b in enumerate(f.beams) if k not in run])
     g.supers.append(Super(nodes, K, ("bracket",)))
     return g
 
@@ -153,7 +153,7 @@ def test_a_band_ends_super_k_in_linear_reads_as_a_frame_built_with_it(chain, dat
     scale = data.draw(st.floats(0.05, 20.0))
     load = {tip: np.r_[data.draw(st.floats(-50, 50)), 30.0, data.draw(st.floats(-50, 50)), 0, 0, 0]}
     got = Linear(g, fixed).solve([load], supers=[scale * e.K for e in g.supers])
-    h = Frame(list(g.nodes), list(g.beams), supers=[Super(e.nodes, scale * e.K, e.tag) for e in g.supers])
+    h = BeamFrame(list(g.nodes), list(g.beams), supers=[Super(e.nodes, scale * e.K, e.tag) for e in g.supers])
     want = solve(h, fixed, load)
     assert float(np.abs(got.u[0] - want.u).max()) <= 1e-8 * float(np.abs(want.u).max())
     assert np.allclose(got.super_energy[0], want.super_energy, rtol=1e-8)

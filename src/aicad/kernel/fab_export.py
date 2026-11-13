@@ -34,7 +34,7 @@ from pathlib import Path
 from aicad.diagnostics import INFO, WARNING
 from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
-from aicad.fab.gaps import Gap, gaps_md
+from aicad.fab.gaps import FabGap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
 from aicad.cables.kernel.harness import _power, wiring_text
 from aicad.electrics.wiring_tables import FILE as WIRING_FILE
@@ -409,7 +409,7 @@ def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
     unused = [d for d in applied if d.code == "unused-allow"]
     applied = [d for d in applied if d.code != "unused-allow"]
     unallowed = [d for d in applied if d.suppressed_reason is None]
-    gaps = [Gap(d.path, d.message, f"fix it as the message says, or allow('{d.code}', reason=...) if it is right")
+    gaps = [FabGap(d.path, d.message, f"fix it as the message says, or allow('{d.code}', reason=...) if it is right")
             for d in unallowed if d.level != INFO]
     allowed = [d for d in result.diagnostics if d.suppressed_reason is not None]
     allowed += [d for d in applied if d.suppressed_reason is not None]
@@ -681,16 +681,16 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         def short(d):
             return d["part"][len(root_path) + 1:] if d["part"].startswith(root_path + ".") else d["part"]
 
-        drawing_gaps = [Gap(short(d), f"{d['id']} drawing: {d['gap']['what']}", d["gap"]["fill"])
+        drawing_gaps = [FabGap(short(d), f"{d['id']} drawing: {d['gap']['what']}", d["gap"]["fill"])
                         for d in drawings if "gap" in d]
         # M9b: each manufacturing feature a sheet neither locates nor sizes (spec §10), a gap the builder asks about
-        drawing_gaps += [Gap(short(d), f"{d['id']} drawing: {f['code']}: {f['message']}",
+        drawing_gaps += [FabGap(short(d), f"{d['id']} drawing: {f['code']}: {f['message']}",
                              "dimension it in the part's drawing() (a Dim naming it; `aicad help drawing`)"
                              if f["code"] != "drawing-tolerance" else
                              "model the size within the limits, or draw it with the limits it is made to")
                          for d in drawings for f in d.get("diagnostics", ())]
         if assembly_gap is not None:
-            drawing_gaps.append(Gap(root_path, f"assembly drawing: {assembly_gap}",
+            drawing_gaps.append(FabGap(root_path, f"assembly drawing: {assembly_gap}",
                                     "check it with `aicad drawing --assembly`"))
         drawing_notes = [{"id": d["id"], "part": d["part"], "notes": d["notes"]} for d in drawings if d["notes"]]
 

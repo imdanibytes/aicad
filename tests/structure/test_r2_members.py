@@ -216,9 +216,9 @@ def test_an_item_40x40_twists_230um_held_at_both_ends():
     """Spec §11.1 "Torsion" (the feasibility study: St Venant only, Hydro's G 26GPa): item's 40x40 (It 1.88cm⁴),
     400mm long, both ends held against twist, 50N at mid-span 150mm below its axis: about 230µm, the beam's bending
     made rigid so the twist alone is read. (The twin beams' 8 to 31µm, by end conditions, are the study's check.)"""
-    from aicad.structure.frame import Beam, Frame, Tie, solve
+    from aicad.structure.frame import Beam, BeamFrame, Tie, solve
 
-    f = Frame()
+    f = BeamFrame()
     a, m, b = f.node((0.0, 0.0, 0.0)), f.node((200.0, 0.0, 0.0)), f.node((400.0, 0.0, 0.0))
     tool = f.node((200.0, 0.0, -150.0))
     for i, k in ((a, m), (m, b)):

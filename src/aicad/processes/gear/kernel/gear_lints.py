@@ -52,7 +52,7 @@ EDGE_SAMPLES = 9  # points along each edge a face's stretch and ring are read fr
 
 
 @dataclass(frozen=True)
-class Band:
+class _Band:
     """A toothed band: its stretch `z0` to `z1` along the axis, its `root` and `tip` radii (mm), its faces (`keys`,
     FaceKeys), the teeth counted round it (`teeth`, None where the count found none) and whether they are `internal`
     (a ring's: their tips point at the axis, so the root is the band's outer radius and the tip its inner)."""
@@ -199,7 +199,7 @@ def _same_stretch(items) -> list:
     return groups
 
 
-def bands(body: _Body) -> list[Band]:
+def bands(body: _Body) -> list[_Band]:
     """The body's toothed bands (the module docstring), by their stretch along the axis."""
     memo = body.node.__dict__.get("_gear_bands")
     if memo is not None:
@@ -220,7 +220,7 @@ def bands(body: _Body) -> list[Band]:
                 continue
             inner = _internal(body, z0, z1, lo, hi)
             root, tip = (hi, lo) if inner else (lo, hi)
-            out.append(Band(z0, z1, root, tip, frozenset(FaceKey(f) for f, _ in ring),
+            out.append(_Band(z0, z1, root, tip, frozenset(FaceKey(f) for f, _ in ring),
                             _count(body, [f for f, _ in ring], z0, z1, (lo + hi) / 2), inner))
     out.sort(key=lambda b: b.z0)
     body.node.__dict__["_gear_bands"] = out
@@ -372,7 +372,7 @@ def _spec(part):
     return spec if isinstance(spec, GearSpec) else None
 
 
-def _reading(part, band: Band) -> tuple:
+def _reading(part, band: _Band) -> tuple:
     """`(module, teeth, helix deg, words)` of a band: from the part's spec where it has one whose teeth match the
     band's count (or no count was made), else read off the band."""
     spec = _spec(part)
@@ -388,18 +388,18 @@ def _reading(part, band: Band) -> tuple:
                                      f"helix not read (taken as spur: give the part a mech.GearSpec as spec)")
 
 
-def _method(part, band: Band) -> str:
+def _method(part, band: _Band) -> str:
     """How `band`'s teeth are cut: the part's `gear_method`, but internal teeth are shaped (a hob cuts external teeth
     only: `_made` errs where the part says "hob" of teeth read internal off its body)."""
     return "shape" if band.internal else rules.method_of(part)
 
 
-def _past(band: Band) -> str:
+def _past(band: _Band) -> str:
     """Where the cutter's room is, from the teeth: below an external band's root, beyond an internal band's."""
     return "beyond" if band.internal else "below"
 
 
-def room(part, band: Band) -> tuple[float, str]:
+def room(part, band: _Band) -> tuple[float, str]:
     """`(mm, words)`: how far past each end of `band` its cutter needs the blank clear of the root (below an external
     band's, beyond an internal band's)."""
     method = _method(part, band)
@@ -431,7 +431,7 @@ def _on_axis(body: _Body, f, z: float) -> bool:
     return state in (TopAbs_IN, TopAbs_ON)
 
 
-def _shoulders(body: _Body, band: Band) -> dict:
+def _shoulders(body: _Body, band: _Band) -> dict:
     """`{"below"/"above": (gap mm, faces, radius)}`: the nearest material past `band`'s root on each side along the
     axis (wider than an external band's root, narrower than an internal band's: in the cutter's way), from faces
     outside the band's stretch (a plane facing away from the teeth, the teeth's own end, is not a shoulder)."""

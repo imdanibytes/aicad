@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 import aicad.structure.frame as fr
-from aicad.structure.frame import Beam, Frame, IllConditioned, Linear, Unsolved, kinematic, solve
+from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Linear, Unsolved, kinematic, solve
 from tests.structure.test_fuzz_r2_conditioning import SLENDER, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import R_I1, _rot, slender, tip_loads
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
@@ -219,7 +219,7 @@ def welded(R, rod, block=(20.0, 100.0)):
     first column from a fixed node. `(frame, fixed, tip, R)`."""
     R = np.asarray(R, float)
     x, y = R[:, 0], R[:, 1]
-    f = Frame()
+    f = BeamFrame()
     nodes, pos = [f.node((0, 0, 0))], 0.0
     for i, (L, side) in enumerate((rod, block, rod)):
         pos += L
@@ -287,7 +287,7 @@ def test_a_band_end_without_one_of_the_frames_beams_names_its_real_members():
 
 
 def _bar(L=500.0, side=20.0, J=None):
-    f = Frame()
+    f = BeamFrame()
     a, b = f.node((0, 0, 0)), f.node((L, 0, 0))
     A, Iy, Iz, Jo = _section(side, side)
     f.beams.append(Beam(a, b, E, G, A, Iy, Iz, Jo if J is None else J, KAPPA * A, KAPPA * A, (0, 1, 0)))
@@ -318,8 +318,8 @@ def test_the_length_scale_is_the_median_beam_or_the_node_cloud():
     f.nodes.append((500.0, 0.0, 400.0))
     f.beams.append(Beam(2, 3, E, G, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (0, 1, 0)))
     assert fr._length_scale(f) == pytest.approx(300.0)
-    assert fr._length_scale(Frame([(0, 0, 0), (30, 40, 0)])) == pytest.approx(50.0)
-    assert fr._length_scale(Frame([(1, 1, 1)])) == 1.0
+    assert fr._length_scale(BeamFrame([(0, 0, 0), (30, 40, 0)])) == pytest.approx(50.0)
+    assert fr._length_scale(BeamFrame([(1, 1, 1)])) == 1.0
 
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"

@@ -32,7 +32,7 @@ def test_solve_runs_under_the_guard(monkeypatch):
     entered = []
     real = fr._bounded_blas
     monkeypatch.setattr(fr, "_bounded_blas", lambda: entered.append(1) or real())
-    f = fr.Frame()
+    f = fr.BeamFrame()
     a, b = f.node((0, 0, 0)), f.node((100, 0, 0))
     f.beams.append(fr.Beam(a, b, 2e5, 8e4, 100.0, 833.0, 833.0, 1400.0, 83.0, 83.0, (0, 1, 0)))
     fr.solve(f, {a: range(6)}, {b: [0.0, 0.0, -10.0, 0, 0, 0]})

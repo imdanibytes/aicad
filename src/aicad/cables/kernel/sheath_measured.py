@@ -132,7 +132,7 @@ def wiring(node: Built, cables) -> tuple:
             if name == "Free":
                 tag = f"span{part.index}"
                 ends = (key_of(part.stop_a), key_of(part.stop_b))
-            elif name == "Held":
+            elif name == "ClipHeld":
                 tag, k = f"clip{k}", k + 1
                 g = gather_key(part.port)
                 ends = (g if g in found else None,) * 2

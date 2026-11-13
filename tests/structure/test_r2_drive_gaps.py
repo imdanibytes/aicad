@@ -21,7 +21,7 @@ import pytest
 
 import aicad.structure.frame as fr
 from aicad import build_file
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Unsolved, solve
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Linear, Spring, Tie, Unsolved, solve
 from tests.structure.test_frame import A, B, IY, IZ
 from tests.structure.test_frame import E as E_LEG
 from tests.structure.test_frame import G as G_LEG
@@ -71,7 +71,7 @@ def _arm(nodes=100, slide=True, spare=False):
     """A stiff 60x60 arm 600mm long in `nodes` pieces along x from a joint (a spring free along x when `slide`, else
     `RIGID`), loaded at its tip; with `spare`, an unloaded 60x60 block on a slide of its own beside it (a free motion
     the load does no work on). `(frame, fixed, tip)`."""
-    f = Frame()
+    f = BeamFrame()
     g = f.node((0, 0, 0))
     a = f.node((0, 0, 0))
     f.springs.append(Spring(g, a, ((0.0,) if slide else RIGID[:1]) + RIGID[1:], tag="slide"))
@@ -120,7 +120,7 @@ def _corners(pts=((10, 20), (-10, 20), (-10, -20), (10, -20))):
     """A post on a block bearing on the ground at `pts` (one-way), held in-plane and in twist at its centre by a
     spring (free normal to the ground and about the in-plane axes, which the corners hold), so its free motions are
     classified on the reference (`tests/structure/test_frame.py`'s block, sprung)."""
-    f = Frame()
+    f = BeamFrame()
     ground, block = f.node((0, 0, 0)), f.node((0, 0, 0))
     up = ((0, 0, 1), (1, 0, 0), (0, 1, 0))
     f.springs.append(Spring(ground, block, (0.0, 1e5, 1e5, 1e9, 0.0, 0.0), up, tag="slide"))

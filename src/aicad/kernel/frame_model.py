@@ -14,14 +14,14 @@ from aicad.core.units import Quantity, record_text
 from aicad.kernel.connections import corners, on_face
 from aicad.kernel.loads import entry
 from aicad.kernel.members import build_member, member_modulus, section_reduction
-from aicad.structure.frame import Frame, Spring, Tie
+from aicad.structure.frame import BeamFrame, Spring, Tie
 
 BOUNDS = ("rigid", "pinned")
 LINE = 0.5  # mm: screws within this of one line are a row (a hinge in the pinned bound)
 
 
 @dataclass
-class Joint:
+class FrameJoint:
     """A screw group joining path parts `a` and `b` (the screws through one contact patch, or one screw alone): its
     `screws`, `point` (their centroid), `frame` (rows: the screws' axis n, the row's line (or any), n x line), its
     `pattern` ("single", "line", "spread"), the `contact` its screws pass through (or None), and `lap` (both parts'
@@ -58,13 +58,13 @@ class Joint:
 
 
 @dataclass
-class Model:
+class FrameModel:
     """The frame of a path: `frame` (members, arms), `members` by name, `joints`, `bonds` (ties other than joints:
     `(kind, a, b, tie, what, bound)` for contacts, touches, sliding joints and bare joint()s, `bound` the one it is
     tied in, or None for both), `loads` (node -> carried loads), `supports` (`(Held, node)`), `anchor` (the node a
     balanced case is held at)."""
 
-    frame: Frame
+    frame: BeamFrame
     members: dict
     joints: list = field(default_factory=list)
     bonds: list = field(default_factory=list)
@@ -80,7 +80,7 @@ class Model:
     read_jointed: set = field(default_factory=set)
     springs: list = field(default_factory=list)  # R2: `kernel.springs.Placed`, guides and drives
 
-    def tied(self, bound: str, supports: bool = True, extra: tuple = (), axial: dict | None = None) -> Frame:
+    def tied(self, bound: str, supports: bool = True, extra: tuple = (), axial: dict | None = None) -> BeamFrame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a
         support ties its path node to its ground node), and its springs at their band's stiff end (rigid) or soft
         end (pinned), a drive's nut read at the axial force `axial` (N)."""
@@ -100,7 +100,7 @@ class Model:
         end = "stiff" if bound == "rigid" else "soft"
         springs = [Spring(*p.nodes, p.band((axial or {}).get(id(p), 1.0)).at(end), p.rows, tag=(p.kind, p))
                    for p in self.springs]
-        return Frame(self.frame.nodes, self.frame.beams, ties, springs)
+        return BeamFrame(self.frame.nodes, self.frame.beams, ties, springs)
 
 
 def _frame_of(n) -> tuple:
@@ -120,7 +120,7 @@ def _group(screws, contacts) -> list[tuple[list, object]]:
     return [(ss, contacts[key[1]] if key[0] == "patch" else None) for key, ss in groups.items()]
 
 
-def _joint(a: str, b: str, screws, contact) -> Joint:
+def _joint(a: str, b: str, screws, contact) -> FrameJoint:
     """The joint of a screw group: `a` the heads' part and `b` the part they are driven into (the screws' own, whatever
     order the link names them), its rows, its pattern."""
     a, b = screws[0].a, screws[0].b
@@ -131,7 +131,7 @@ def _joint(a: str, b: str, screws, contact) -> Joint:
     if contact is not None:  # the screws carry the joint where its parts meet: on the contact's plane
         point = point - n * float((point - np.asarray(contact.centre, float)) @ n)
     if len(screws) == 1:
-        return Joint(a, b, screws, point, _frame_of(n), "single", contact)
+        return FrameJoint(a, b, screws, point, _frame_of(n), "single", contact)
     d = pts - point
     d -= np.outer(d @ n, n)
     w, V = np.linalg.eigh(d.T @ d)
@@ -139,7 +139,7 @@ def _joint(a: str, b: str, screws, contact) -> Joint:
     line /= np.linalg.norm(line)
     off = np.linalg.norm(d - np.outer(d @ line, line), axis=1).max()
     frame = tuple(map(tuple, (n, line, np.cross(n, line))))
-    return Joint(a, b, screws, point, frame, "line" if off <= LINE else "spread", contact)
+    return FrameJoint(a, b, screws, point, frame, "line" if off <= LINE else "spread", contact)
 
 
 def _laps(ma, mb, contact) -> bool:
@@ -160,7 +160,7 @@ def _bearing_points(contact, screws, outline) -> list:
     return [tuple(j.point + min(along) * line), tuple(j.point + max(along) * line)]
 
 
-def _edge(j: Joint) -> tuple | None:
+def _edge(j: FrameJoint) -> tuple | None:
     """The joint's contact patch's extent in its rows (u along the line, v across), from the screws' centroid."""
     if j.contact is None:
         return None
@@ -175,7 +175,7 @@ def _edge(j: Joint) -> tuple | None:
     return (min(us), max(us), min(vs), max(vs))
 
 
-def _ply(shape, j: Joint, way: int) -> float:
+def _ply(shape, j: FrameJoint, way: int) -> float:
     """How much material a part has along its screws beside the first one (a ray 1.5 x d off the axis, clear of a
     nut's pocket), from the joint's contact plane (else the into hole's mouth): `way` -1 back toward the heads (the
     through part), +1 on into the other."""
@@ -202,7 +202,7 @@ def _where(joints: list) -> None:
             j.where = f"at {'xyz'[k]} {record_text(Quantity(float(j.point[k]), 'length'))}"
 
 
-def build_model(node, graph, path: list, profile, links: dict, carried: list, held: list, spare: list = ()) -> Model:
+def build_model(node, graph, path: list, profile, links: dict, carried: list, held: list, spare: list = ()) -> FrameModel:
     """The path's frame: members sliced along their own axes (the attach points of their links, loads and supports
     decide which), the joints and bonds between path parts, the loads' and supports' nodes."""
     from aicad.kits.mech.kernel.spring_measured import drives_on, guide_of
@@ -253,7 +253,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         attach[c.holder].append(c.point)
     for h in (*held, *spare):
         attach[h.holder].append(h.point)
-    frame = Frame()
+    frame = BeamFrame()
     members = {}
     for p in path:
         b = node.children[p]
@@ -276,7 +276,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         members[p] = build_member(frame, b, member_modulus(data, b.part, profile, axis, b), attach[p],
                                   walls_t=walls_t, phi=phi, axis=axis, strength=True,
                                   g=getattr(data, "g", None) and data.g.value)  # R1: a maker's G (Hydro's 6063)
-    model = Model(frame, members)
+    model = FrameModel(frame, members)
     for (a, b), link in links.items():
         screwed = {id(c) for _, c in groups[(a, b)] if c is not None}
         if (a, b) in guides:  # R2: a guide spring, not their one-way contacts

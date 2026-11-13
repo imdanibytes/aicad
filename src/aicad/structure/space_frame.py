@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, Frame, Tie, solve
+from aicad.structure.frame import Beam, BeamFrame, Tie, solve
 
 FIBRES = 36  # the fibres round a tube a stress is read at: every 10deg
 DOFS = {"x": 0, "y": 1, "z": 2, "rx": 3, "ry": 4, "rz": 5}
@@ -64,7 +64,7 @@ class TubeSection:
 
 
 @dataclass
-class Member:
+class TubeMember:
     """A tube of the frame: beam `index` of the solver's frame between nodes `i` and `j`, its `section`, E and G
     (MPa), and the `name` and `tag` it was given."""
 
@@ -97,7 +97,7 @@ def dofs_of(spec) -> tuple:
 class SpaceFrame:
     """Round tubes between nodes and rigid arms, for `solve`."""
 
-    frame: Frame = field(default_factory=Frame)
+    frame: BeamFrame = field(default_factory=BeamFrame)
     members: list = field(default_factory=list)
 
     def node(self, p) -> int:
@@ -109,7 +109,7 @@ class SpaceFrame:
         s = TubeSection(od, wall)
         self.frame.beams.append(Beam(i, j, e, g, s.area, s.inertia, s.inertia, s.polar, s.shear_area, s.shear_area,
                                      tuple(y), tag))
-        self.members.append(Member(len(self.frame.beams) - 1, i, j, s, e, g, name or f"tube {len(self.members)}",
+        self.members.append(TubeMember(len(self.frame.beams) - 1, i, j, s, e, g, name or f"tube {len(self.members)}",
                                    tag))
         return len(self.members) - 1
 

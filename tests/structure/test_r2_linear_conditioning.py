@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import (FREE_CUT, FREE_GAP, REF_FORCE, Beam, Frame, IllConditioned, Linear, Tie, Unsolved,
+from aicad.structure.frame import (FREE_CUT, FREE_GAP, REF_FORCE, Beam, BeamFrame, IllConditioned, Linear, Tie, Unsolved,
                                    _Ambiguous, _free_motions, reference, solve)
 from tests.structure.test_fuzz_r2_conditioning import M2, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import R_I1, slender, tip_loads
@@ -152,7 +152,7 @@ def test_one_load_driven_in_a_batch_whose_held_solve_fails_keeps_its_verdict(mon
 def test_a_linear_with_no_springs_classifies_as_solve_does():
     """No springs: no reference; `Linear` takes `solve`'s relative cut on the members, load by load."""
     A, Iy, Iz, J = _section(20.0, 40.0)
-    f = Frame()
+    f = BeamFrame()
     a, b, c = f.node((0, 0, 0)), f.node((0, 0, 0)), f.node((200.0, 0, 0))
     f.ties.append(Tie(a, b, held=(0, 1, 2, 3, 5)))  # free about y at the root
     f.beams.append(Beam(b, c, E, G, A, Iy, Iz, J, KAPPA * A, KAPPA * A, (0, 1, 0)))

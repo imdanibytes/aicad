@@ -20,7 +20,7 @@ README = (("cut/", "each profile-cut part's outline and holes at 1:1 in mm, in i
 def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
     """`(files, cut.md's text, gaps)` for each made row whose part is profile cut: its DXF in `out/cut/` and its row
     of `cut.md`; nothing when there is none."""
-    from aicad.fab.gaps import Gap
+    from aicad.fab.gaps import FabGap
     from aicad.processes.cut.kernel.cut_lints import describe, plate_of
     from aicad.kernel.export import _write
     from aicad.processes.sheet.kernel.fab_sheet import flat_dxf
@@ -38,7 +38,7 @@ def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
             continue
         flat = plate_of(node, profile)[0]
         if isinstance(flat, NotASheet) or flat.bends:
-            gaps.append(Gap(path, f"{row.id} profile: it does not lay flat as one plate", "make it a profile (aicad "
+            gaps.append(FabGap(path, f"{row.id} profile: it does not lay flat as one plate", "make it a profile (aicad "
                                                                                           "help lints: cut-profile)"))
             continue
         d = describe(node, profile)

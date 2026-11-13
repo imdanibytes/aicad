@@ -36,7 +36,7 @@ BALL_TILT = 25.0  # deg: a ball-end key's tilt (Wera's), ball_key()'s default an
 
 
 @dataclass(frozen=True)
-class Piece:
+class ReachPiece:
     """One cylinder of an envelope, along the screw's axis outward from the head's top: `start` to `start + length`
     (mm), `d` across; `what` names it (`"key"`, `"hand"`, `"shaft"`, `"handle"`, `"fingers"`)."""
 
@@ -147,7 +147,7 @@ def tool_for(screw) -> KeyTool | DriverTool:
     return DriverTool()
 
 
-def envelope(tool, screw, room=None) -> tuple[Piece, ...]:
+def envelope(tool, screw, room=None) -> tuple[ReachPiece, ...]:
     """`tool`'s envelope for `screw`, from the head's top outward; `room` (mm or a length) overrides the tool's."""
     from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2
 
@@ -156,13 +156,13 @@ def envelope(tool, screw, room=None) -> tuple[Piece, ...]:
     if isinstance(tool, KeyTool):
         key = _key(tool, screw)
         shaft = r if r is not None else tool.room if tool.room is not None else key.l1.value
-        return (Piece(0.0, shaft, round(key.e.value + 1.0, 6), "key"), Piece(shaft, hand_l, HAND_D.value, "hand"))
+        return (ReachPiece(0.0, shaft, round(key.e.value + 1.0, 6), "key"), ReachPiece(shaft, hand_l, HAND_D.value, "hand"))
     if isinstance(tool, DriverTool):
         driver = tool.driver if tool.driver is not None else PH1 if screw.d.value <= PH1_UP_TO + 1e-9 else PH2
         shaft = r if r is not None else tool.room if tool.room is not None else driver.blade.value
-        return (Piece(0.0, shaft, driver.shaft_d.value, "shaft"),
-                Piece(shaft, hand_l, driver.handle_d.value, "handle"))
-    return (Piece(0.0, hand_l, tool.knob_d + FINGERS.value, "fingers"),)
+        return (ReachPiece(0.0, shaft, driver.shaft_d.value, "shaft"),
+                ReachPiece(shaft, hand_l, driver.handle_d.value, "handle"))
+    return (ReachPiece(0.0, hand_l, tool.knob_d + FINGERS.value, "fingers"),)
 
 
 def tool_text(tool, screw, room=None) -> str:

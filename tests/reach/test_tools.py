@@ -4,15 +4,15 @@ import pytest
 
 from aicad import M3, M4, UNC6_32, WOOD_8, Box, Holes, Part, deg, hole, mm, reach
 from aicad.core.graph import ModelError
-from aicad.access import (FingerTool, KeyTool, Piece, ball_key, envelope, hex_key, screwdriver, thumb_screw, tool_for,
+from aicad.access import (FingerTool, KeyTool, ReachPiece, ball_key, envelope, hex_key, screwdriver, thumb_screw, tool_for,
                          tool_text)
 
 
 def test_an_m3_socket_head_takes_the_2_5mm_key():
     """Spec §3: M3 -> 2.5mm key (DIN 911), a Ø(2.82 + 1) shaft for its 56mm long arm, then a Ø20 hand zone."""
-    assert envelope(tool_for(M3), M3) == (Piece(0.0, 56.0, 3.82, "key"), Piece(56.0, 20.0, 20.0, "hand"))
-    assert envelope(hex_key(room=18 * mm), M3) == (Piece(0.0, 18.0, 3.82, "key"), Piece(18.0, 20.0, 20.0, "hand"))
-    assert envelope(tool_for(M4), M4)[0] == Piece(0.0, 63.0, 4.39, "key")
+    assert envelope(tool_for(M3), M3) == (ReachPiece(0.0, 56.0, 3.82, "key"), ReachPiece(56.0, 20.0, 20.0, "hand"))
+    assert envelope(hex_key(room=18 * mm), M3) == (ReachPiece(0.0, 18.0, 3.82, "key"), ReachPiece(18.0, 20.0, 20.0, "hand"))
+    assert envelope(tool_for(M4), M4)[0] == ReachPiece(0.0, 63.0, 4.39, "key")
     assert envelope(tool_for(M3), M3, room=30 * mm)[0].length == 30.0
     assert tool_text(tool_for(M3), M3) == "a 2.5mm hex key (DIN 911), 56mm into the socket, a hand beyond"
 
@@ -26,21 +26,21 @@ def test_a_set_screw_takes_iso_4026_s_smaller_key():
     assert [key_for(set_screw(b)).s.value for b in (M3, M4, M5, M6)] == [1.5, 2, 2.5, 3]
     assert key_for(M3).s.value == 2.5  # a socket head's, unchanged
     m3 = set_screw(M3)
-    assert envelope(tool_for(m3), m3) == (Piece(0.0, 45.0, 2.68, "key"), Piece(45.0, 20.0, 20.0, "hand"))
+    assert envelope(tool_for(m3), m3) == (ReachPiece(0.0, 45.0, 2.68, "key"), ReachPiece(45.0, 20.0, 20.0, "hand"))
     assert tool_text(tool_for(m3), m3) == "a 1.5mm hex key (DIN 911), 45mm into the socket, a hand beyond"
     port = Coupler().record().ports["set_a"]
     assert isinstance(port.hardware, SetScrew) and port.hardware.name == "M3" and port.hardware.kind == "bolt"
 
 
 def test_phillips_heads_take_a_screwdriver_by_size():
-    assert envelope(tool_for(UNC6_32), UNC6_32) == (Piece(0.0, 60.0, 4.0, "shaft"), Piece(60.0, 20.0, 18.0, "handle"))
-    assert envelope(tool_for(WOOD_8), WOOD_8) == (Piece(0.0, 100.0, 6.0, "shaft"), Piece(100.0, 20.0, 36.0, "handle"))
+    assert envelope(tool_for(UNC6_32), UNC6_32) == (ReachPiece(0.0, 60.0, 4.0, "shaft"), ReachPiece(60.0, 20.0, 18.0, "handle"))
+    assert envelope(tool_for(WOOD_8), WOOD_8) == (ReachPiece(0.0, 100.0, 6.0, "shaft"), ReachPiece(100.0, 20.0, 36.0, "handle"))
     assert envelope(screwdriver("PH1"), M3)[0].d == 4.0
     assert tool_text(tool_for(UNC6_32), UNC6_32) == "a screwdriver, 4mm shaft 60mm long, an 18mm handle"
 
 
 def test_a_thumb_screw_and_a_ball_key():
-    assert envelope(thumb_screw(16 * mm), M4) == (Piece(0.0, 20.0, 36.0, "fingers"),)
+    assert envelope(thumb_screw(16 * mm), M4) == (ReachPiece(0.0, 20.0, 36.0, "fingers"),)
     assert ball_key().tilt == 25.0  # Wera's
     key = ball_key(angle=25 * deg)
     assert isinstance(key, KeyTool) and key.tilt == 25.0 and isinstance(thumb_screw(16 * mm), FingerTool)

@@ -78,7 +78,7 @@ class FrameModel:
     # pairs whose joint() is read as what else joins them (faces that touch: a contact), not as a rigid bare joint():
     # a mechanism's fix says so (fuzz B10: it offered "or a joint()", which was there)
     read_jointed: set = field(default_factory=set)
-    springs: list = field(default_factory=list)  # R2: `kernel.springs.Placed`, guides and drives
+    springs: list = field(default_factory=list)  # R2: `kernel.springs.PlacedSpring`, guides and drives
 
     def tied(self, bound: str, supports: bool = True, extra: tuple = (), axial: dict | None = None) -> BeamFrame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a

@@ -39,7 +39,7 @@ from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.faces import Rays
+from aicad.kernel.faces import SafeIntersector
 from aicad.kernel.faces import area
 from aicad.kernel.faces import centroid
 from aicad.kernel.faces import faces_of
@@ -112,7 +112,7 @@ class _Classifier:
 
     def __init__(self, shape):
         self.shape = shape
-        self.rays = Rays()
+        self.rays = SafeIntersector()
         self.rays.Load(shape, 1e-7)
         self.c = None
 

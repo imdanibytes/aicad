@@ -47,7 +47,7 @@ class WrapSpec:
 
 
 @dataclass(frozen=True, eq=False)
-class Wrap:
+class BeltWrap:
     """One wrap of a belt: its `parts` (one, or a bearing stack's), its `sense` (+1 ccw, -1 cw), its `spec`."""
 
     parts: tuple
@@ -163,7 +163,7 @@ class Belt(Part):
                 raise BeltError(f"a belt's wrap is (part, \"ccw\" or \"cw\"), the sense the belt goes round it, got "
                                 f"{value_text(item)}", source=source)
             parts, spec = wrap_spec(item[0], source)
-            made.append(Wrap(parts, SENSES[item[1]], spec))
+            made.append(BeltWrap(parts, SENSES[item[1]], spec))
         if not any(w.spec.teeth for w in made):
             raise BeltError("a belt is driven by a toothed pulley: name its Pulley among the wraps", source=source)
         if closed and ends is not None:

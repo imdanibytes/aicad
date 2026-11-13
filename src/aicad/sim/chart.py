@@ -20,7 +20,7 @@ PER_PANEL = len(SERIES)
 
 
 @dataclass(frozen=True)
-class Line:
+class ChartLine:
     points: tuple
     colour: str
     width: float = 1.0
@@ -45,7 +45,7 @@ class Rect:
 
 
 @dataclass(frozen=True)
-class Text:
+class ChartText:
     x: float
     y: float
     text: str
@@ -115,7 +115,7 @@ def scene(out: dict, title: str) -> tuple[int, int, list]:
     def sx(x):
         return LEFT + (x - x_lo) / (x_hi - x_lo) * plot_w
 
-    items = [Rect(0, 0, WIDTH, height, SURFACE), Text(LEFT, 30, title, 18, INK)]
+    items = [Rect(0, 0, WIDTH, height, SURFACE), ChartText(LEFT, 30, title, 18, INK)]
     failed = [k for k, st in enumerate(steps) if st.ok is False]
     errors = [k for k, st in enumerate(steps) if st.errors]
     sub = f"{n} steps of {out['key']}"
@@ -123,9 +123,9 @@ def scene(out: dict, title: str) -> tuple[int, int, list]:
         sub += f"; checks run at each step: {n - len(failed)} pass, {len(failed)} fail"
     if errors:
         sub += f"; {len(errors)} step(s) with errors (see the CSV)"
-    items.append(Text(LEFT, 50, sub, SMALL, INK2))
+    items.append(ChartText(LEFT, 50, sub, SMALL, INK2))
     if not panels:
-        items.append(Text(LEFT, TOP + PANEL_H / 2, "no series read a number: see the steps' errors", FONT, INK2))
+        items.append(ChartText(LEFT, TOP + PANEL_H / 2, "no series read a number: see the steps' errors", FONT, INK2))
     half = (sx(xs[1]) - sx(xs[0])) / 2 if n > 1 else plot_w / 2
     for p, (unit, members) in enumerate(panels):
         y0 = TOP + p * PANEL_H + 16
@@ -145,17 +145,17 @@ def scene(out: dict, title: str) -> tuple[int, int, list]:
                               CRITICAL, 0.12))
         for t in ticks:
             if t_lo - 1e-9 <= t <= t_hi + 1e-9:
-                items.append(Line(((LEFT, sy(t)), (LEFT + plot_w, sy(t))), GRID, 1))
-                items.append(Text(LEFT - 8, sy(t) + 4, tick_text(t), SMALL, MUTED, "end"))
-        items.append(Line(((LEFT, y1), (LEFT + plot_w, y1)), AXIS, 1))
-        items.append(Text(LEFT, y0 - 4, unit_label(unit) or "(no unit)", SMALL, INK2))
+                items.append(ChartLine(((LEFT, sy(t)), (LEFT + plot_w, sy(t))), GRID, 1))
+                items.append(ChartText(LEFT - 8, sy(t) + 4, tick_text(t), SMALL, MUTED, "end"))
+        items.append(ChartLine(((LEFT, y1), (LEFT + plot_w, y1)), AXIS, 1))
+        items.append(ChartText(LEFT, y0 - 4, unit_label(unit) or "(no unit)", SMALL, INK2))
         if x_ticks is not None:
             for t in x_ticks:
-                items.append(Line(((sx(t), y1), (sx(t), y1 + 5)), AXIS, 1))
-                items.append(Text(sx(t), y1 + 20, tick_text(t), SMALL, MUTED, "middle"))
+                items.append(ChartLine(((sx(t), y1), (sx(t), y1 + 5)), AXIS, 1))
+                items.append(ChartText(sx(t), y1 + 20, tick_text(t), SMALL, MUTED, "middle"))
         else:
             for k, st in enumerate(steps):
-                items.append(Text(sx(k), y1 + 20, st.text, SMALL, MUTED, "middle"))
+                items.append(ChartText(sx(k), y1 + 20, st.text, SMALL, MUTED, "middle"))
         ly = y0 + 8
         for i, s in enumerate(members):
             colour = SERIES[i]
@@ -163,25 +163,25 @@ def scene(out: dict, title: str) -> tuple[int, int, list]:
             for k, v in enumerate(s.values):
                 if v is None:
                     if len(run) > 1:
-                        items.append(Line(tuple(run), colour, 2))
+                        items.append(ChartLine(tuple(run), colour, 2))
                     run = []
                     continue
                 run.append((sx(xs[k]), sy(v)))
             if len(run) > 1:
-                items.append(Line(tuple(run), colour, 2))
+                items.append(ChartLine(tuple(run), colour, 2))
             for k, v in enumerate(s.values):
                 if v is not None:
                     items.append(Dot(sx(xs[k]), sy(v), 4.5, SURFACE))
                     items.append(Dot(sx(xs[k]), sy(v), 3.0, colour))
             name = s.name if len(s.name) <= 34 else s.name[:33] + "…"
-            items.append(Line(((LEFT + plot_w + 24, ly), (LEFT + plot_w + 44, ly)), colour, 3))
-            items.append(Text(LEFT + plot_w + 52, ly + 5, name, SMALL, INK))
+            items.append(ChartLine(((LEFT + plot_w + 24, ly), (LEFT + plot_w + 44, ly)), colour, 3))
+            items.append(ChartText(LEFT + plot_w + 52, ly + 5, name, SMALL, INK))
             ly += 22
         if failed:
             items.append(Rect(LEFT + plot_w + 24, ly - 7, LEFT + plot_w + 44, ly + 7, CRITICAL, 0.25))
-            items.append(Text(LEFT + plot_w + 52, ly + 5, "checks fail at this step", SMALL, INK))
+            items.append(ChartText(LEFT + plot_w + 52, ly + 5, "checks fail at this step", SMALL, INK))
     x_head = f"{out['key']} ({unit_label(out['unit'])})" if out["unit"] else out["key"]
-    items.append(Text(LEFT + plot_w / 2, height - 12, x_head, FONT, INK2, "middle"))
+    items.append(ChartText(LEFT + plot_w / 2, height - 12, x_head, FONT, INK2, "middle"))
     return WIDTH, height, items
 
 
@@ -197,7 +197,7 @@ def svg(out: dict, title: str) -> str:
         if isinstance(it, Rect):
             parts.append(f'<rect x="{it.x0:.2f}" y="{it.y0:.2f}" width="{it.x1 - it.x0:.2f}" height="{it.y1 - it.y0:.2f}" '
                          f'fill="{it.colour}"' + (f' fill-opacity="{it.alpha:g}"' if it.alpha < 1 else "") + "/>")
-        elif isinstance(it, Line):
+        elif isinstance(it, ChartLine):
             pts = " ".join(f"{x:.2f},{y:.2f}" for x, y in it.points)
             parts.append(f'<polyline points="{pts}" fill="none" stroke="{it.colour}" stroke-width="{it.width:g}" '
                          f'stroke-linejoin="round" stroke-linecap="round"/>')
@@ -231,7 +231,7 @@ def png(out: dict, title: str) -> bytes:
     for it in items:
         if isinstance(it, Rect):
             draw.rectangle([it.x0 * k, it.y0 * k, it.x1 * k, it.y1 * k], fill=_rgb(it.colour, it.alpha))
-        elif isinstance(it, Line):
+        elif isinstance(it, ChartLine):
             draw.line([(x * k, y * k) for x, y in it.points], fill=_rgb(it.colour), width=max(1, round(it.width * k)),
                       joint="curve")
         elif isinstance(it, Dot):

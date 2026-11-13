@@ -129,7 +129,7 @@ def exit_code(command: str, result: dict | None, out: dict | None) -> int:
     return 1 if failed or not built else 0
 
 
-class Call:
+class TracedCall:
     """One traced command or MCP call, from `start()` to `finish()`."""
 
     def __init__(self, path: str, surface: str, command: str, target: str, overrides: dict | None, root):
@@ -178,10 +178,10 @@ class Call:
             pass
 
 
-def start(surface: str, command: str, target: str, overrides: dict | None = None, root=None) -> Call | None:
-    """A `Call` to attach the reply to and finish, or None when `AICAD_TRACE` is unset or empty, or
+def start(surface: str, command: str, target: str, overrides: dict | None = None, root=None) -> TracedCall | None:
+    """A `TracedCall` to attach the reply to and finish, or None when `AICAD_TRACE` is unset or empty, or
     `command` is not traced: then nothing else is done."""
     path = os.environ.get(ENV)
     if not path or command not in TRACED:
         return None
-    return Call(path, surface, command, target, overrides, root)
+    return TracedCall(path, surface, command, target, overrides, root)

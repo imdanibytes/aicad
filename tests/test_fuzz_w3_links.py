@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 from aicad import A, Power, V
 from aicad.parts.cable_data import CABLES, TERMINALS
 from aicad.parts.elec_data import SOCKETS
-from aicad.parts.links import End, links_of, verdict
+from aicad.parts.links import CableEnd, links_of, verdict
 
 specs = st.sampled_from(sorted(CABLES))
 terminals = st.one_of(st.none(), st.sampled_from(sorted(TERMINALS)))
@@ -22,7 +22,7 @@ def ends(draw):
     out = []
     for i in range(2):
         term = draw(terminals)
-        out.append(End(f"p{i}", None if term is None else TERMINALS[term], "", None if (s := draw(sockets)) is None
+        out.append(CableEnd(f"p{i}", None if term is None else TERMINALS[term], "", None if (s := draw(sockets)) is None
                        else SOCKETS[s], draw(powers), draw(st.integers(0, 16)),
                        tuple((f"m{k}", CABLES[n]) for k, n in enumerate(draw(st.lists(specs, max_size=2)))),
                        draw(st.booleans()) if i == 0 else False))

@@ -4,7 +4,7 @@ their one-way contacts. A ball-screw drive is an axial spring along the screw at
 the nut is screwed to and the part the support is (the nut, the screw and the support are the spring: the frame
 carries no members for them). `frame_model.build_model` places them for `holds`; the tip check places them per pose.
 
-Each `Placed` spring carries its band (`aicad.structure.springs`) and what rates it: a block's equivalent static load
+Each `PlacedSpring` spring carries its band (`aicad.structure.springs`) and what rates it: a block's equivalent static load
 against its C0 (Hiwin's static safety), a drive's axial force against its fixed support's permissible axial load
 (THK). Working units N, mm, N·mm."""
 import math
@@ -29,7 +29,7 @@ EQUIVALENT = Source("R2 research (R1 notes: linear_guides.md §4)", "a block's e
 
 
 @dataclass(eq=False)
-class Placed:
+class PlacedSpring:
     """A catalogue spring on a path: its `kind` ("guide" or "drive"), from path part `a`'s side (the rail, the
     support's part) to `b`'s (the carriage, the nut's part), at world `point`, in `rows` (a guide: along its rail,
     radial, lateral; a drive: along its screw), `what` it is in words, its `spec` (a carriage's `CarriageSpec`; a
@@ -69,7 +69,7 @@ def _axes(b) -> list:
     return own_axes(b)
 
 
-def guide_of(node, g, a: str, b: str) -> Placed | None:
+def guide_of(node, g, a: str, b: str) -> PlacedSpring | None:
     """The guide between children `a` and `b` when one is a `Carriage` and the other the `Rail` it runs on (they
     touch: the block's channel on the rail's top), else None. Its point is their largest contact's centre; its rows
     the rail's own x (along), the carriage's own z (radial: out of the rail's base) and their cross."""
@@ -87,7 +87,7 @@ def guide_of(node, g, a: str, b: str) -> Placed | None:
     rows = (tuple(along), tuple(radial), tuple(np.cross(along, radial)))
     spec = parts[car].spec
     preload = getattr(parts[car], "preload", "Z0")
-    return Placed("guide", rail, car, point, rows, f"{car} on {rail}", spec, (car, rail), preload)
+    return PlacedSpring("guide", rail, car, point, rows, f"{car} on {rail}", spec, (car, rail), preload)
 
 
 def pairs_under(part) -> list:
@@ -110,7 +110,7 @@ def _holder(node, g, unit: str, on: set) -> str | None:
     return near[0] if len(near) == 1 else None
 
 
-def drives_on(node, g, path: list) -> list[Placed]:
+def drives_on(node, g, path: list) -> list[PlacedSpring]:
     """The drives whose nut and fixed support stand on the path (each itself a path part, or joined to exactly one):
     an axial spring at the fixed support's centre on the screw's axis, from the support's part to the nut's. Its
     `a_mm` the nut's distance from that support, its `holding` the motor's (`Nema(..., holding=)`), a fixed support at
@@ -153,7 +153,7 @@ def drives_on(node, g, path: list) -> list[Placed]:
         side /= np.linalg.norm(side)
         rows = (tuple(axis), tuple(side), tuple(np.cross(axis, side)))
         what = f"{screw_u}'s drive ({pair.screw.name}: {nut_u} to {fixed_u})"
-        out.append(Placed("drive", a_side, b_side, bk, rows, what, pair.screw, (nut_u, screw_u, *fixed_units),
+        out.append(PlacedSpring("drive", a_side, b_side, bk, rows, what, pair.screw, (nut_u, screw_u, *fixed_units),
                           fixed=fixed[0].spec, coupler=coupler, a_mm=a_mm, length=length,
                           holding=holding.value * 1000 if holding is not None else None,
                           play=pair.screw.play.value))
@@ -173,7 +173,7 @@ def _motor_on(node, g, pair):
     return None
 
 
-def guide_rating(placed: Placed, force) -> tuple[float, str]:
+def guide_rating(placed: PlacedSpring, force) -> tuple[float, str]:
     """`(use, words)`: a block's equivalent static load (`EQUIVALENT`) from its spring's force and moment (in its rows:
     radial, lateral; roll about the rail, yaw about radial, pitch about lateral), times `GUIDE_SAFETY`, over its C0."""
     s = placed.spec
@@ -187,7 +187,7 @@ def guide_rating(placed: Placed, force) -> tuple[float, str]:
     return use, words
 
 
-def drive_rating(placed: Placed, force) -> tuple[float, str]:
+def drive_rating(placed: PlacedSpring, force) -> tuple[float, str]:
     """`(use, words)`: a drive's axial force against its fixed support's permissible axial load (THK)."""
     axial = float(abs(np.asarray(force, float)[0]))
     allow = placed.fixed.axial.value if placed.fixed is not None and placed.fixed.axial is not None else math.inf

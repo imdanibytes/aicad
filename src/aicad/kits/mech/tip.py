@@ -156,7 +156,7 @@ def _loads(load, source) -> tuple[tuple, str]:
     """`load` as `((label, direction, force), ...)` and its words: a force along x, y and z in turn; a `Cut`
     (`cutting_force`) its in-plane resultant along x and along y and its axial force along z; a `Load` or a vector
     (x, y, z) that direction only."""
-    from aicad.parts.cutting import Cut
+    from aicad.parts.cutting import CutForces
     from aicad.structure.holds import Load
 
     if isinstance(load, Quantity) and load.dim == "force":
@@ -165,7 +165,7 @@ def _loads(load, source) -> tuple[tuple, str]:
             raise _bad(f"tip_ok load is a force over 0, the cut you design to, got {load}", source)
         return tuple((axis, d, f) for axis, d in (("x", (1.0, 0, 0)), ("y", (0, 1.0, 0)), ("z", (0, 0, 1.0)))), \
             f"{load} along x, y and z in turn"
-    if isinstance(load, Cut):
+    if isinstance(load, CutForces):
         r = (load.feed.value ** 2 + load.across.value ** 2) ** 0.5
         if not r > 0:
             raise _bad("tip_ok load: this cut has no force across the tool", source)
@@ -193,13 +193,13 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     """`(loads, words, peak factors (along the tool, across it), their words)`: the loop at the load, or at the cut's
     mean where that is more; the cutter at the cut's peak (R2 fix B2: the frame responds to the mean, the cutter to
     the peak). A `Cut` load carries its own peak; `cut=` gives it beside a force or a vector."""
-    from aicad.parts.cutting import AXIAL, RADIAL, Cut
+    from aicad.parts.cutting import AXIAL, RADIAL, CutForces
 
-    if cut is not None and not isinstance(cut, Cut):
+    if cut is not None and not isinstance(cut, CutForces):
         raise _bad(f"tip_ok cut is a Cut from cutting_force, the cut whose peak the cutter deflects with "
                    f"(cut=cutting_force(\"hardwood\", cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm)), got "
                    f"{value_text(cut)}", source)
-    if isinstance(load, Cut):
+    if isinstance(load, CutForces):
         if cut is not None:
             raise _bad("tip_ok takes the cut once: load=cut loads the loop at its mean forces and the cutter at its "
                        "peak; give cut= only beside a force (load=30*N, cut=cut)", source)
@@ -303,9 +303,9 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
     work = check_part(export_target(work), "tip_ok work (the part the work is held on: self.y.spoil)", source)
     loads, text = _loads(load, source)
     loads, text, peak, peak_text = _peak(loads, text, load, cut, source)
-    from aicad.parts.cutting import Cut
+    from aicad.parts.cutting import CutForces
 
-    teeth = _teeth(load if isinstance(load, Cut) else cut) if peak else ()
+    teeth = _teeth(load if isinstance(load, CutForces) else cut) if peak else ()
     if (within is None) == (k is None):
         raise _bad(f"tip_ok needs one target, within= (the deflection allowed at the load) or k= (a stiffness), not "
                    f"{'both' if within is not None else 'neither'}: the research's derived cases: {TARGETS[0]}; "
@@ -330,7 +330,7 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
         torque = require(torque, "torque", "tip_ok torque (every face-to-face joint's: torque=0.5*N*m)", source)
         if not torque.value > 0:
             raise _bad(f"tip_ok torque is the torque the screws are tightened to, over 0, got {torque}", source)
-    the_cut = (load if isinstance(load, Cut) else cut) if peak else None
+    the_cut = (load if isinstance(load, CutForces) else cut) if peak else None
     dials = _measured(measured, loads, source)
     return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, teeth,
                  getattr(the_cut, "teeth", None), getattr(the_cut, "runout", None), dials, name=name, source=source)

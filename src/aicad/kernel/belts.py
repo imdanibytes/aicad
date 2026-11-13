@@ -69,7 +69,7 @@ class Plane:
 
 
 @dataclass(frozen=True)
-class End:
+class ClampEnd:
     """A clamp end: its `port`, the `point` (2D) where the belt leaves it at the pitch line, its exit `direction`
     (2D, toward its neighbouring wrap), `engagement` (mm of belt it holds), its `owner` part."""
 
@@ -262,7 +262,7 @@ def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
             if abs(plane.off(point)) > PLANE_TOL:
                 raise BeltError(f"the clamp {port} is {abs(plane.off(point)):.3g}mm off the belt's plane: its frame at "
                                 f"the pitch line on the belt's mid-plane, within {PLANE_TOL:g}mm", source=src)
-            made.append(End(port, plane.to2(point), plane.dir2(direction), engaged, port.owner))
+            made.append(ClampEnd(port, plane.to2(point), plane.dir2(direction), engaged, port.owner))
         ends = tuple(made)
     try:
         path = solve(circles, None if belt.closed else tuple(Point2(e.point, e.direction) for e in ends))

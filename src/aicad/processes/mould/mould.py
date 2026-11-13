@@ -35,7 +35,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import AicadError, caller_source
 
-from aicad.process import Resolved, _origin, _setter_source
+from aicad.process import ResolvedValue, _origin, _setter_source
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 
@@ -43,7 +43,7 @@ Vec = tuple[float, float, float]
 
 
 @dataclass(frozen=True)
-class Step:
+class PartingStep:
     """One step of a stepped parting surface: the region `points` ((a, b) in mm, the part's two axes other than the
     pull's) at height `at` (mm along the pull)."""
 
@@ -67,7 +67,7 @@ class Parting:
         return cls(to_mm(at, "Parting.plane at", source), (), source)
 
     @staticmethod
-    def step(points: object, *, at: Quantity) -> Step:
+    def step(points: object, *, at: Quantity) -> PartingStep:
         """A step's region (a polygon of at least three (a, b) lengths, in order round it) and its height."""
         source = caller_source()
         if not isinstance(points, (list, tuple)) or len(points) < 3 or not all(
@@ -82,13 +82,13 @@ class Parting:
         if _crosses(pts):
             raise ModelError("Parting.step points cross themselves: give the corners of the step's region in order "
                              "round it", code="bad-feature-args", source=source)
-        return Step(pts, to_mm(at, "Parting.step at", source))
+        return PartingStep(pts, to_mm(at, "Parting.step at", source))
 
     @classmethod
     def stepped(cls, at: Quantity = 0 * mm, *, steps: object) -> "Parting":
         """The plane at `at`, each `Parting.step` region raised or lowered to its own height."""
         source = caller_source()
-        if not isinstance(steps, (list, tuple)) or not steps or not all(isinstance(s, Step) for s in steps):
+        if not isinstance(steps, (list, tuple)) or not steps or not all(isinstance(s, PartingStep) for s in steps):
             raise ModelError(f"Parting.stepped steps must be a list of Parting.step(points, at=...), got "
                              f"{value_text(steps) if isinstance(steps, (str, int, float)) else type(steps).__name__}",
                              code="bad-feature-args", source=source)
@@ -340,7 +340,7 @@ def mould_problem(value: object) -> str | None:
             f"{value_text(value) if isinstance(value, (str, int, float)) else type(value).__name__}")
 
 
-def mould_of(part, profile) -> Resolved:
+def mould_of(part, profile) -> ResolvedValue:
     """`part`'s mould (`aicad.processes.mould.mould.Mould`): its class's `mould`, else its nearest ancestor's class's, else a two-plate
     mould drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line
     that set it. Read only for a `mould` part (`check_parts`), so a casting assembly's child named `mould` is no
@@ -354,8 +354,8 @@ def mould_of(part, profile) -> Resolved:
             break
         node = node.__dict__.get("_owner")
     if where is None:
-        return Resolved(Mould("two_plate", pull=_unit(profile.mould_pull)), "project")
+        return ResolvedValue(Mould("two_plate", pull=_unit(profile.mould_pull)), "project")
     problem = mould_problem(value)
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "mould"), code="bad-profile")
-    return Resolved(value, _origin(part, where))
+    return ResolvedValue(value, _origin(part, where))

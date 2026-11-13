@@ -53,7 +53,7 @@ class UnknownNameError(AicadError):
     """A name no namespace exports (`aicad help` exits 2 with it)."""
 
 
-class Entry(NamedTuple):
+class HelpEntry(NamedTuple):
     alias: str  # the namespace's prefix: "mech", "parts"; "" for aicad's own names
     module: str  # the namespace's module: "aicad.kits.mech"
     name: str  # the name in that namespace: "Swing"
@@ -91,7 +91,7 @@ def _top_module(name: str) -> str:
     return aicad._LAZY.get(name, f"aicad.{name}")
 
 
-def exported(*, pure: bool = False) -> list[Entry]:
+def exported(*, pure: bool = False) -> list[HelpEntry]:
     """Every exported name, each namespace in `NAMESPACES` order, sorted within it. `pure`: without aicad's own
     names whose modules load the kernel (`build`, `evaluate`, `Built`, ...)."""
     out = []
@@ -100,11 +100,11 @@ def exported(*, pure: bool = False) -> list[Entry]:
         for name in sorted(_names(module), key=str.lower):
             if pure and not alias and _top_module(name).startswith(_KERNEL_MODULES):
                 continue
-            out.append(Entry(alias, module_name, name, imports))
+            out.append(HelpEntry(alias, module_name, name, imports))
     return out
 
 
-def value_of(entry: Entry):
+def value_of(entry: HelpEntry):
     """The object an entry names (importing its namespace)."""
     return getattr(import_module(entry.module), entry.name)
 
@@ -133,7 +133,7 @@ def resolve(name: str) -> list[tuple[str, str, object]]:
             if wanted.startswith(prefix + "."):
                 head, *rest = wanted[len(prefix) + 1:].split(".")
                 if head in _names(import_module(module_name)):
-                    entry = Entry(alias, module_name, head, imports)
+                    entry = HelpEntry(alias, module_name, head, imports)
                     obj = _member(value_of(entry), rest)
                     if obj is not None:
                         return [(f"{alias}.{head}" + "".join(f".{r}" for r in rest), entry.importing, obj)]
@@ -155,7 +155,7 @@ def resolve(name: str) -> list[tuple[str, str, object]]:
     raise UnknownNameError(_unknown(name, entries))
 
 
-def _unknown(name: str, entries: list[Entry]) -> str:
+def _unknown(name: str, entries: list[HelpEntry]) -> str:
     from aicad.help_pages import TOPICS
 
     last = name.strip().split(".")[-1].lower()

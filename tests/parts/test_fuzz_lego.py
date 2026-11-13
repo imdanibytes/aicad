@@ -17,7 +17,7 @@ from aicad.parts.lego import (
     Brick2x2,
     Brick2x4,
     Layout,
-    Placed,
+    PlacedElement,
     Plate2x4,
     Slope2x2,
     Slope4x2,
@@ -55,7 +55,7 @@ def test_the_clutch_is_symmetric_and_held_is_reachable(items):
 
 @given(KINDS, st.integers(-5, 5), st.integers(-5, 5), st.sampled_from(lego.TURNS))
 def test_a_turned_elements_cells_are_its_footprint(kind, i, j, turn):
-    p = Placed(kind, i, j, 0, turn)
+    p = PlacedElement(kind, i, j, 0, turn)
     fx, fy = p.size
     assert sorted(p.cells()) == sorted((i + a, j + b) for a in range(fx) for b in range(fy))
     assert set(p.stud_cells()) <= set(p.cells())

@@ -3,7 +3,7 @@ per build for every cable below a root (`landings(root)`, kept by a check run as
 `landings_for`) and read by the nets, `wiring_ok` and the outputs.
 
 - **Ends.** Each end's port is followed down to the port it forwards (`port_origin`); a pin is keyed on
-  `(origin port, pin.name)` (a `Term`). Its pins are `pins_of(end port)` (declared, else derived from its Power), and
+  `(origin port, pin.name)` (a `LandedPin`). Its pins are `pins_of(end port)` (declared, else derived from its Power), and
   which of them a cable must land is `needed(end port, pin)`. An `unused` pin is never landed. A port's pins of one
   rail role (`+`, `-`, `L`, `N`, `PE`) are one node inside it (an LRS strip's three V+): one core lands the group, on
   its pin with the fewest cores so far (the cables below the root in tree order spread over a strip).
@@ -66,7 +66,7 @@ EARTH_COLORS = ("GNYE", "GN/YE", "GN-YE", "GNYL", "YEGN", "GY/GN", "GREEN/YELLOW
 
 
 @dataclass(frozen=True)
-class Term:
+class LandedPin:
     """One pin a core lands on: `port` its end's origin port (`port_origin`), `pin` the `Pin`, `needed` whether a
     cable to it must land it. `key` is the node the nets read, `(port, pin.name)`."""
 
@@ -88,7 +88,7 @@ class Term:
 @dataclass(frozen=True)
 class Core:
     """One core of a landing: `number` (1 to the cable's cores), `color` its spec's colour (None: unnumbered), `a` and
-    `b` the `Term`s it lands on at each end (two or more: a bridge at that terminal; none: not landed), `how`
+    `b` the `LandedPin`s it lands on at each end (two or more: a bridge at that terminal; none: not landed), `how`
     "matched", "declared", "spare" (cut back and insulated at both ends) or "unmodelled" (a mains cord's neutral: not
     a spare, never cut back; landed on an `N` pin left open where an end has one; `NEUTRAL_RULE`), `rule` the rule that
     landed it ("1 same role", "1 same net", "2 signal", "2 common cathode", "3 contact", "3 contact common",
@@ -229,16 +229,16 @@ def _groups(terms, rails_join: bool = True) -> list:
     return out
 
 
-def _pick(group: _Group, use: dict) -> Term:
+def _pick(group: _Group, use: dict) -> LandedPin:
     """The pin of `group` with the fewest cores landed so far (the cables before it), the first on a tie."""
     return min(group.terms, key=lambda t: (use.get(t.key, 0), group.terms.index(t)))
 
 
-def _image(template: Term, port, name: str) -> Term:
+def _image(template: LandedPin, port, name: str) -> LandedPin:
     """Junction pin `name` of `port` carrying what `template` (the pin at the cable's other end) is."""
     pin = replace(template.pin, name=name, firmware=None,
                   source=f"a junction pin: as landed from {_label(template.port)} {template.pin.name}")
-    return Term(port, pin, template.needed, template.offers)
+    return LandedPin(port, pin, template.needed, template.offers)
 
 
 # ---- the matched pairs -------------------------------------------------------------------------------------------
@@ -542,10 +542,10 @@ def _land_one(cable, a: _End, b: _End, use: dict) -> Landing:
     return _matched(cable, ends, use, pe_terms, junction)
 
 
-def _pe_term(port) -> Term:
+def _pe_term(port) -> LandedPin:
     origin = port_origin(port)
     pin = next((p for p in pins_of(port) if p.role == "PE"), None) or Pin("PE", "PE", source="the port's earth")
-    return Term(origin, pin, True)
+    return LandedPin(origin, pin, True)
 
 
 def _drop_pe(terms, pe_terms) -> tuple:
@@ -698,7 +698,7 @@ def _neutral(made: list, ends, G, earth: int | None, declared=None, use=None) ->
             origin = port_origin(port)
             if ends[s].kind == "pinned" and ends[s].origin is origin and at[s]:
                 continue
-            free = [Term(origin, p) for p in pins_of(port) if p.role == "N"
+            free = [LandedPin(origin, p) for p in pins_of(port) if p.role == "N"
                     and not any((side, (origin, p.name)) in landed for side in (0, 1))]
             if not free:
                 return made  # no N pin there: left unmodelled, its open N says so
@@ -793,7 +793,7 @@ def _declared(cable, ends, use, pe_terms, junction) -> Landing:
                     problems.append(f"core {k}: the junction {_label(e.origin)} has pins "
                                     f"{', '.join(e.names)}, not {name!r}")
                     continue
-                template = far[0] if far else Term(e.origin, Pin(name, "unused"), False)
+                template = far[0] if far else LandedPin(e.origin, Pin(name, "unused"), False)
                 resolved[s].append(_image(template, e.origin, name))
         made[k] = Core(k, _color(spec, k), tuple(resolved[0]), tuple(resolved[1]), "declared", "declared")
     if pe_terms is not None:
@@ -903,12 +903,12 @@ class Landings:
                     ends.append(_End(port, origin, "unpinned", junction=True))
                     continue
                 names = _junction_names(origin, fc)
-                terms = tuple(carried.get(n) or Term(origin, Pin(n, "unused"), False) for n in names)
+                terms = tuple(carried.get(n) or LandedPin(origin, Pin(n, "unused"), False) for n in names)
                 ends.append(_End(port, origin, "virtual", terms))
                 continue
             pins = pins_of(port)
             if pins:
-                ends.append(_End(port, origin, "pinned", tuple(Term(origin, p, needed(port, p), offered(port, p))
+                ends.append(_End(port, origin, "pinned", tuple(LandedPin(origin, p, needed(port, p), offered(port, p))
                                                                for p in pins)))
             else:
                 ends.append(_End(port, origin, "unpinned"))
@@ -921,7 +921,7 @@ class Landings:
         return self._of.get(id(cable))
 
     def at(self, key: tuple) -> list:
-        """What lands on the pin keyed `key` (`(origin port, pin name)`, a `Term.key`), over every cable: `[(landing,
+        """What lands on the pin keyed `key` (`(origin port, pin name)`, a `LandedPin.key`), over every cable: `[(landing,
         core, end), ...]` in tree order."""
         return list(self._at.get(key, ()))
 
@@ -955,7 +955,7 @@ def sheet_words(source: str | None) -> str:
 
 
 def partner(ld, end, t):
-    """The `open_ok` `Term` at `ld`'s other end that leaves `t` optional (the DM556T's ENA+ for the board's E), else
+    """The `open_ok` `LandedPin` at `ld`'s other end that leaves `t` optional (the DM556T's ENA+ for the board's E), else
     None."""
     for e, o in ld.optional_open:
         if e != end and o.pin.open_ok and t.pin.net is not None and o.pin.net == t.pin.net:

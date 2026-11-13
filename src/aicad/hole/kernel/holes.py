@@ -15,7 +15,7 @@ print direction, in its own frame, as the lints judge: L1, its own, an ancestor'
 bridge whose face is tagged `wall` with key `"clip"` (`is_clip`): the overhang lint and check leave it out. A D
 there turns its flat toward the print direction and is the teardrop clipped at its flat, the flat keyed `"clip"`
 too (just the D, still flat up, when its flat lies below the tangent points; a plain D, its flat on +v, across
-any other axis). The one section (`Outline`, `hole_outline`) is cut here and read by the hole checks."""
+any other axis). The one section (`HoleOutline`, `hole_outline`) is cut here and read by the hole checks."""
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -227,7 +227,7 @@ def _direction(v) -> str:
     return "(" + ", ".join(f"{round(c, 3) + 0.0:g}" for c in v) + ")"
 
 
-def _turned_flat(f: Frame, outline: "Outline", feature) -> str | None:
+def _turned_flat(f: Frame, outline: "HoleOutline", feature) -> str | None:
     """The note for a D across a horizontal FDM axis whose flat `hole_outline` turned to the print direction away
     from the face's +v, where a D's flat otherwise faces (a shaft modelled flat on +v meets its round side)."""
     if outline.overhang is None or outline.flat is None or feature.spec.segments[-1].shape != "d":
@@ -453,7 +453,7 @@ def _toward(f, direction) -> tuple[float, float] | None:
 
 
 @dataclass(frozen=True)
-class Outline:
+class HoleOutline:
     """A spec hole's section as cut, round its axis, on the drilled face's u, v (mm): a circle of radius `r`;
     with `toward` (a unit (u, v)) cut flat `flat` above the centre that way (a D's flat, or a teardrop's clip at
     `TEARDROP_CLIP`·r); with `overhang` (deg) too, a teardrop pointing `toward`, its sides tangent to the circle
@@ -579,7 +579,7 @@ def slot_vector(f, spec) -> tuple | None:
     return tuple(su * a + sv * b for a, b in zip(f.u, f.v)), length.value / 2
 
 
-def slotted_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, outline: Outline) -> TaggedShape:
+def slotted_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, outline: HoleOutline) -> TaggedShape:
     """A slotted clearance hole's tool (W3 fix batch 14): each segment (a counterbore, the bore) a prism of its
     stadium, its own diameter wide, its centres `outline.slot`'s half length each way along the slot, stacked from
     the surface down. Faces: the first's top `start`; a counterbore's walls and floor `seat`; the bore's walls
@@ -619,7 +619,7 @@ def slotted_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, in
     return compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
 
 
-def hole_outline(f, resolved, teardrop: bool, direction, source: str | None = None) -> Outline:
+def hole_outline(f, resolved, teardrop: bool, direction, source: str | None = None) -> HoleOutline:
     """The section `resolved` is cut at on `f` (the drilled face's frame: anything with `n`, `u`, `v`), its bore
     (a seat's segments are revolved round it): a circle; a D, its flat facing +v; on FDM, with `teardrop` (the
     feature's), across an axis within `TEARDROP_WITHIN` of horizontal, a plain round bore is a teardrop clipped at
@@ -630,18 +630,18 @@ def hole_outline(f, resolved, teardrop: bool, direction, source: str | None = No
     r = s.d / 2
     if resolved.slot is not None:  # W3 fix batch 14: a slot, never a teardrop
         su, sv = slot_toward(f, resolved.slot[1], source)
-        return Outline(r, slot=(su, sv, resolved.slot[0] / 2))
+        return HoleOutline(r, slot=(su, sv, resolved.slot[0] / 2))
     if len(resolved.segments) != 1:
-        return Outline(r)
+        return HoleOutline(r)
     aimed = s.shape == "d" and s.flat_toward is not None  # hole.bore(flat=): the user's, whatever the print direction
     point = _toward(f, direction) if resolved.process == "fdm" and teardrop and not aimed else None
     if s.shape == "d":
         if point is None:
-            return Outline(r, flat_toward(f, s.flat_toward, source) if aimed else (0.0, 1.0), None, s.flat - r)
-        return Outline(r, point, resolved.max_overhang, s.flat - r)
+            return HoleOutline(r, flat_toward(f, s.flat_toward, source) if aimed else (0.0, 1.0), None, s.flat - r)
+        return HoleOutline(r, point, resolved.max_overhang, s.flat - r)
     if resolved.teardrop and point is not None:
-        return Outline(r, point, resolved.max_overhang, TEARDROP_CLIP * r)
-    return Outline(r)
+        return HoleOutline(r, point, resolved.max_overhang, TEARDROP_CLIP * r)
+    return HoleOutline(r)
 
 
 def _section(frame: Frame, keyed: list, feature) -> SketchFace:
@@ -685,7 +685,7 @@ def _revolved_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, 
     return TaggedShape(swept.shape, TagTable(faces))
 
 
-def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, outline: Outline) -> TaggedShape:
+def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, outline: HoleOutline) -> TaggedShape:
     """A D or a teardrop (one segment): `outline`'s section on the drilled face at the hole's centre, swept into
     the material."""
     if len(segments) != 1:

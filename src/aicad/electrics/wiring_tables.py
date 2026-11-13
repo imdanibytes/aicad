@@ -26,7 +26,7 @@ from aicad.core.pins import needed, offered, pins_of
 from aicad.electrics.landing import (  # noqa: F401 (re-exported)
     NEUTRAL_RULE,
     RAILS,
-    Term,
+    LandedPin,
     open_reason,
     sheet_words,
 )
@@ -367,7 +367,7 @@ def _nothing(origin, name, index, junction: bool) -> str:
     pin = index.pin(origin, name)
     if pin is None:
         return " "
-    kind, text = open_reason(Term(origin, pin, needed(origin, pin), offered(origin, pin)), index.landings)
+    kind, text = open_reason(LandedPin(origin, pin, needed(origin, pin), offered(origin, pin)), index.landings)
     if kind in ("unused", "node"):
         return text
     if kind == "contact":

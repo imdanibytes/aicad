@@ -1,5 +1,5 @@
 """Nets (W5 spec §3): which pins of a machine are one conductor, a union-find over the nodes `(origin port, pin
-name)` (a `landing.Term.key`) of every cable below a root, built once per check run from the root's landings
+name)` (a `landing.LandedPin.key`) of every cable below a root, built once per check run from the root's landings
 (`nets(root)`, kept once per run by `nets_for` beside `landing.landings_for`) and read by `wiring_ok` and the outputs.
 
 - **Nodes**: every pin a core lands on (a spare lands on none), and every pin of an internal common of a part that

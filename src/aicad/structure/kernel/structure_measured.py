@@ -60,7 +60,7 @@ class Station:
 
 
 @dataclass(eq=False)
-class Reading:
+class _Reading:
     """One case in one bound: the solution (or the free motion), the worst stations by part, the largest rotation,
     each member's sag and L/d, the loads' deflection, a belt's slack and its wraps' closing."""
 
@@ -294,9 +294,9 @@ class Path:
     held: dict = field(default_factory=dict)  # a rated support's part off the path: name -> (material, data or None)
 
 
-def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Reading:
+def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Reading:
     """Solve `case` in `bound` and read it."""
-    r = Reading(case, bound)
+    r = _Reading(case, bound)
     loads = {}
     for k, cs in model.load_nodes.items():
         mine = [c for c in cs if c in case.carried]

@@ -62,7 +62,7 @@ class NotASheet(AicadError):
 
 
 @dataclass(frozen=True)
-class Bend:
+class FlatBend:
     """One bend of a flat: its `line` (the zone's middle, two 2D points), its `zone` (the two tangent lines), `up`
     (toward the viewer), `angle` (deg), inside `radius`, `k`, `developed` length, its `length` along the axis, the
     `flange` that made it (the `Flange`, or None), and `where`, a 3D point on its axis."""
@@ -587,7 +587,7 @@ def _mid(prim) -> tuple:
     raise TypeError(prim)  # builtin-ok: the kernel's own misuse
 
 
-def _flat_bend(bend: _Bend, side, moves, to2d, shift, t: float) -> Bend:
+def _flat_bend(bend: _Bend, side, moves, to2d, shift, t: float) -> FlatBend:
     """A walked bend as the flat shows it."""
     zs = []
     for key, face in side.items():
@@ -605,7 +605,7 @@ def _flat_bend(bend: _Bend, side, moves, to2d, shift, t: float) -> Bend:
 
     line = (at(length / 2, z0), at(length / 2, z1))
     zone = ((at(0, z0), at(0, z1)), (at(length, z0), at(length, z1)))
-    return Bend(line, zone, bend.up, bend.angle, bend.ri, bend.k, length, z1 - z0, bend.flange,
+    return FlatBend(line, zone, bend.up, bend.angle, bend.ri, bend.k, length, z1 - z0, bend.flange,
                 tuple(float(c) for c in bend.o + (z0 + z1) / 2 * bend.a))
 
 

@@ -422,7 +422,7 @@ def test_no_check_reads_an_assemblys_meetings():
 def test_a_shape_has_no_canonical_form():
     from OCP.gp import gp_Pnt
 
-    with pytest.raises(check_cache.Unkeyable):
+    with pytest.raises(check_cache.CheckUnkeyable):
         _canon(gp_Pnt(0, 0, 0), _Context(None))
 
 

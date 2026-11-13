@@ -61,7 +61,7 @@ def _theta(ratio: float) -> float:
 
 
 @dataclass(frozen=True)
-class Arc:
+class Meridian:
     """The membrane's meridian at a travel: a circular arc from `rim` (R, 0) to `edge` (r, x) in (radius, axial) mm,
     its `centre`, radius `rho` and `apex` (the point farthest from the chord, the way it bulges); `taut` a straight
     line (no centre, rho inf)."""
@@ -154,14 +154,14 @@ class DiaphragmSpec:
         D, d = self.D.value, self.d.value
         return Quantity(math.pi / 12 * (D * D + D * d + d * d), "area")
 
-    def arc(self, x: float) -> Arc:
+    def arc(self, x: float) -> Meridian:
         """The membrane's meridian with the plate `x` mm from mid (positive along +z)."""
         R, r, s = self.D.value / 2, self.d.value / 2, self.length
         rim, edge = (R, 0.0), (r, x)
         c = math.hypot(R - r, x)
         sign = -1.0 if self.bulge == "-z" else 1.0
         if s <= c + 1e-9:
-            return Arc(rim, edge, None, math.inf, ((R + r) / 2, x / 2))
+            return Meridian(rim, edge, None, math.inf, ((R + r) / 2, x / 2))
         theta = _theta(s / c)
         rho = c / (2 * math.sin(theta))
         mu, mv = (R + r) / 2, x / 2
@@ -170,7 +170,7 @@ class DiaphragmSpec:
             nu, nv = -nu, -nv  # n points the way the arc bulges
         off = rho * math.cos(theta)  # the centre lies off the chord's middle against the bulge (theta < pi/2)
         centre = (mu - off * nu, mv - off * nv)
-        return Arc(rim, edge, centre, rho, (mu + (rho - off) * nu, mv + (rho - off) * nv))
+        return Meridian(rim, edge, centre, rho, (mu + (rho - off) * nu, mv + (rho - off) * nv))
 
     def effective_radius(self, x) -> float | None:
         """r_e (mm) at travel `x`: the arc's centre radius (the torus section's equilibrium, `EFFECTIVE`); None when

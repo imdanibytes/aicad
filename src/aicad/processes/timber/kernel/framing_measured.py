@@ -1259,7 +1259,7 @@ def run_tie(node, decl, call) -> CheckResult:
 
 
 def _ties(assembly, a, b) -> list:
-    """The anchors (`framing_rules.Anchor`) of every `framing.tie` between parts `a` and `b`, either way round, made by
+    """The anchors (`framing_rules.AnchorSpec`) of every `framing.tie` between parts `a` and `b`, either way round, made by
     `assembly` or a sub-assembly of it (a wall panel ties its own studs to its plates)."""
     from aicad.kits.framing import joints_of
 

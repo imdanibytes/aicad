@@ -26,7 +26,7 @@ def hex_case(draw):
     under = draw(st.floats(0, 8))  # washers under the nut
     nut = turning + under
     pivot = draw(st.booleans())
-    return spec, gr.Stack(nut=nut, nut_h=draw(st.floats(2, 12)), last=nut, turning=turning), pivot
+    return spec, gr.GripStack(nut=nut, nut_h=draw(st.floats(2, 12)), last=nut, turning=turning), pivot
 
 
 @given(hex_case())
@@ -53,7 +53,7 @@ def test_the_thread_past_the_nut_is_monotone_in_length(case, more):
 @given(st.sampled_from(SHOULDER), st.floats(1, 90), st.floats(0.05, 1.0))
 def test_a_shoulder_fits_at_the_shortest_length_over_its_stack_and_play(name, stack_len, play):
     spec = SHOULDER_BOLTS[name]
-    stack = gr.Stack(nut=None, last=stack_len, play=play)
+    stack = gr.GripStack(nut=None, last=stack_len, play=play)
     fit = gr.fits(spec, stack, pivot=True)
     over = [l for l in spec.lengths if l - stack_len >= play - 1e-6]
     assume(over)
@@ -63,7 +63,7 @@ def test_a_shoulder_fits_at_the_shortest_length_over_its_stack_and_play(name, st
 @given(st.sampled_from(sorted(RIVETS)), st.floats(0.5, 30))
 def test_a_rivet_fits_at_the_shortest_length_past_its_grip_by_its_allowance(name, grip):
     spec = RIVETS[name]
-    fit = gr.fits(spec, gr.Stack(last=grip))
+    fit = gr.fits(spec, gr.GripStack(last=grip))
     need = grip + spec.allowance[0] * spec.d.value
     longer = [l for l in spec.lengths if l >= need - 1e-6]
     assert fit == (min(longer) if longer else None)
@@ -73,7 +73,7 @@ def test_a_rivet_fits_at_the_shortest_length_past_its_grip_by_its_allowance(name
 def test_a_blind_rivet_passes_exactly_within_its_lengths_range(name, grip):
     spec = BLIND_RIVETS[name]
     for length, a, b in spec.grips:
-        assert gr.judge(spec, length, gr.Stack(last=grip)).ok == (a - 1e-6 <= grip <= b + 1e-6)
+        assert gr.judge(spec, length, gr.GripStack(last=grip)).ok == (a - 1e-6 <= grip <= b + 1e-6)
 
 
 def _extent(item) -> float:
@@ -154,7 +154,7 @@ def test_a_fully_threaded_bolt_never_passes_as_a_pivot(case):
 @given(st.sampled_from(sorted(CHICAGO_SCREWS)), st.floats(5, 80))
 def test_a_clamping_chicago_screw_that_fits_leaves_its_screw_one_d_of_thread(name, stack_len):
     spec = CHICAGO_SCREWS[name]
-    fit = gr.fits(spec, gr.Stack(last=stack_len))
+    fit = gr.fits(spec, gr.GripStack(last=stack_len))
     if fit is None:
         return
     short = stack_len - fit

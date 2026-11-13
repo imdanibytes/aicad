@@ -425,11 +425,10 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
                 fixes.append(f"a ball-end key gripped {r:g}mm out, {toward}, clears it "
                              f"(tool={call}room={r:g}*mm))")
             break
-    from aicad.kits.mech.checks import _is_cable
 
     if has(hit.unit.part, "belt"):  # a belt is not drilled: the screw or the run moves
         access = f"the screw moved off {name}'s run, or the run off the screw's axis (a pulley or clamp elsewhere)"
-    elif _is_cable(hit.unit.part):  # nor a cable (reach(cables=True)): it is routed elsewhere
+    elif has(hit.unit.part, "cable"):  # nor a cable (reach(cables=True)): it is routed elsewhere
         access = f"{name} routed off the screw's axis (a clip elsewhere), or fitted after it (reach(..., cables=False))"
     fixes.append(access)
     return "; or ".join(fixes)
@@ -473,20 +472,19 @@ def _moved_belts(node, moves, cables: bool = True) -> list:
     """The belts and cables among the units below `node` (A1, by path) whose holders `moves` moves (G2b: a belt's
     wraps and clamps' parts; W1: a cable's ends' and clips' parts and its chains): their bodies change. `cables`
     False: the belts only (reach leaves the cables out, `_cables`)."""
-    from aicad.kits.mech.checks import _deformable, _held_by, _is_cable
+    from aicad.kits.mech.checks import _deformable, _held_by
 
-    return [u.part for u in _units_of(node).values() if _deformable(u.part) and (cables or not _is_cable(u.part))
+    return [u.part for u in _units_of(node).values() if _deformable(u.part) and (cables or not has(u.part, "cable"))
             and any(rel(node, p) in moves for p in _held_by(u.part))]
 
 
 def _cables(node, decl) -> frozenset:
     """The cables' paths below `node` reach leaves out of the tool's way and off the seats: every one, unless
     `reach(cables=True)` (they go in after the screws are driven, and a key pushes one aside)."""
-    from aicad.kits.mech.checks import _is_cable
 
     if decl.cables:
         return frozenset()
-    return frozenset(k for k, u in _units_of(node).items() if _is_cable(u.part))
+    return frozenset(k for k, u in _units_of(node).items() if has(u.part, "cable"))
 
 
 def positions_named(node, decl) -> None:

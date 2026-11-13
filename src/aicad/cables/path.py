@@ -49,7 +49,7 @@ class Way:
 
 
 @dataclass(frozen=True)
-class Arc:
+class PathArc:
     """A circular arc from `start` to `end` round `centre`, through `mid`, turning `angle` (rad) at `radius`; it
     leaves `start` along `tangent` (a unit vector)."""
 
@@ -74,7 +74,7 @@ class Arc:
 
 
 @dataclass(frozen=True)
-class Line:
+class PathLine:
     """A straight piece from `start` to `end`."""
 
     start: tuple
@@ -96,9 +96,9 @@ class Line:
 
 
 @dataclass(frozen=True)
-class Span:
+class FreeSpan:
     """A free span solved: `a` and `b` its ends, `radius`, `turns` its two arcs' angles (rad), `straight` its
-    tangent's length and `direction` its unit direction, its `pieces` in order (an `Arc`, a `Line`, an `Arc`, each
+    tangent's length and `direction` its unit direction, its `pieces` in order (an `PathArc`, a `PathLine`, an `PathArc`, each
     left out when shorter than `PIECE_TOL`)."""
 
     a: Way
@@ -328,7 +328,7 @@ def _floats(v) -> tuple:
     return tuple(float(c) for c in v)
 
 
-def _arc(start, tangent, side, angle, R) -> Arc:
+def _arc(start, tangent, side, angle, R) -> PathArc:
     """The arc leaving `start` along `tangent`, turning `angle` round the centre at R along `side` (a unit vector
     square to `tangent`)."""
     t, side = np.asarray(tangent, dtype=float), np.asarray(side, dtype=float)
@@ -337,10 +337,10 @@ def _arc(start, tangent, side, angle, R) -> Arc:
     def at(a):
         return _floats(centre - R * math.cos(a) * side + R * math.sin(a) * t)
 
-    return Arc(_floats(start), at(angle / 2), at(angle), _floats(centre), angle, R, _floats(t))
+    return PathArc(_floats(start), at(angle / 2), at(angle), _floats(centre), angle, R, _floats(t))
 
 
-def span(a: Way, b: Way, radius: float) -> Span | None:
+def span(a: Way, b: Way, radius: float) -> FreeSpan | None:
     """The free span from `a` to `b` at `radius`, its pieces in order; None when none turns at it. Drawn forward from
     `a`, each arc round its own centre (a half turn too), the line between."""
     return spans([(a, b, radius)])[0]
@@ -357,7 +357,7 @@ def spans(problems) -> list:
     return [_assemble(a, b, r, length[i], d[i], side1[i], side2[i]) for i, (a, b, r) in enumerate(problems)]
 
 
-def _assemble(a: Way, b: Way, radius: float, length, d, side1, side2) -> Span | None:
+def _assemble(a: Way, b: Way, radius: float, length, d, side1, side2) -> FreeSpan | None:
     """The span `_solve` found (`length`, its tangent's direction `d`, its arcs' sides), as pieces."""
     if np.isnan(length):
         return None
@@ -375,10 +375,10 @@ def _assemble(a: Way, b: Way, radius: float, length, d, side1, side2) -> Span | 
         here = np.asarray(pieces[-1].end)
     there = here + s * d
     if s > PIECE_TOL:
-        pieces.append(Line(_floats(here), _floats(there)))
+        pieces.append(PathLine(_floats(here), _floats(there)))
     if radius * t2 > PIECE_TOL:
         pieces.append(_arc(there, d, side2, t2, radius))
-    return Span(a, b, radius, (t1, t2), s, _floats(d), tuple(pieces))
+    return FreeSpan(a, b, radius, (t1, t2), s, _floats(d), tuple(pieces))
 
 
 _FROM_ORIGIN: OrderedDict = OrderedDict()  # `moved_span`'s solves by their rounded problem, the last 8192 used
@@ -405,7 +405,7 @@ def _origin_problem(a: Way, b: Way, radius: float) -> tuple:
             tuple(round(c, 12) + 0.0 for c in a.direction), tuple(round(c, 12) + 0.0 for c in b.direction), radius)
 
 
-def _moved_to(found: Span | None, a: Way, b: Way, radius: float) -> Span | None:
+def _moved_to(found: FreeSpan | None, a: Way, b: Way, radius: float) -> FreeSpan | None:
     if found is None:
         return None
     shift = np.asarray(a.point, dtype=float)
@@ -413,11 +413,11 @@ def _moved_to(found: Span | None, a: Way, b: Way, radius: float) -> Span | None:
     def move(p):
         return _floats(np.add(p, shift))
 
-    return Span(a, b, radius, found.turns, found.straight, found.direction,
+    return FreeSpan(a, b, radius, found.turns, found.straight, found.direction,
                 tuple(moved_piece(p, move) for p in found.pieces))
 
 
-def moved_span(a: Way, b: Way, radius: float) -> Span | None:
+def moved_span(a: Way, b: Way, radius: float) -> FreeSpan | None:
     """`span(a, b, radius)`, solved once for `b`'s place relative to `a` and the two directions (rounded to 1e-9mm and
     1e-12) and moved to `a`: a sweep re-solves a cable at every step, and a span whose two ends a step shifts alike
     (both on one carriage, or both still) is then the same span shifted (Measured 11)."""
@@ -458,27 +458,27 @@ def chain_line(length: float, r: float, h: float, q: float, y: float = 0.0) -> t
     low, top = h / 2, h / 2 + 2 * r
     pieces = []
     if b > PIECE_TOL:
-        pieces.append(Line((0.0, y, low), (b, y, low)))
-    pieces.append(Arc((b, y, low), (b + r, y, low + r), (b, y, top), (b, y, low + r), math.pi, r, (1.0, 0.0, 0.0)))
+        pieces.append(PathLine((0.0, y, low), (b, y, low)))
+    pieces.append(PathArc((b, y, low), (b + r, y, low + r), (b, y, top), (b, y, low + r), math.pi, r, (1.0, 0.0, 0.0)))
     if b - q > PIECE_TOL:
-        pieces.append(Line((b, y, top), (q, y, top)))
+        pieces.append(PathLine((b, y, top), (q, y, top)))
     return tuple(pieces)
 
 
 def reversed_piece(piece):
     """`piece` run the other way."""
-    if isinstance(piece, Line):
-        return Line(piece.end, piece.start)
-    return Arc(piece.end, piece.mid, piece.start, piece.centre, piece.angle, piece.radius,
+    if isinstance(piece, PathLine):
+        return PathLine(piece.end, piece.start)
+    return PathArc(piece.end, piece.mid, piece.start, piece.centre, piece.angle, piece.radius,
                tuple(-c for c in piece.end_tangent))
 
 
 def moved_piece(piece, move):
     """`piece` with its points mapped by `move` (a rigid motion, as a function of a point)."""
-    if isinstance(piece, Line):
-        return Line(move(piece.start), move(piece.end))
+    if isinstance(piece, PathLine):
+        return PathLine(move(piece.start), move(piece.end))
     t = np.subtract(move(tuple(np.add(piece.start, piece.tangent))), move(piece.start))
-    return Arc(move(piece.start), move(piece.mid), move(piece.end), move(piece.centre), piece.angle, piece.radius,
+    return PathArc(move(piece.start), move(piece.mid), move(piece.end), move(piece.centre), piece.angle, piece.radius,
                _floats(t / np.linalg.norm(t)))
 
 

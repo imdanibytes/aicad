@@ -785,7 +785,7 @@ def motions_of(part, top) -> tuple[frozenset, frozenset]:
 # --- the plan: what a solve reads once, as built --------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class Plan:
+class CablePlan:
     """What a cable's solve reads once, as built (W1 spec §3, §4): `signs` (+1 or −1 per clip: the sense it passes it,
     whichever turns less), `enter` (per chain id: "fixed" or "moving", the bracket nearer the stop before it), `slot`
     (per chain id: its slot's offset across the chain's width, mm), `radii` ((mm, moving) per free span: k·d + D/2
@@ -853,7 +853,7 @@ def held_ways(way, sign: int, width: float) -> tuple:
             Way(tuple(p + half * c for p, c in zip(way.point, d)), d))
 
 
-def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Plan:
+def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> CablePlan:
     """`cable`'s plan from its stops' frames as built (`ways`: id(port) -> Way, its origin and n; a clamp's offset to
     the cable's slot) and its chains' brackets (`brackets`: id(chain) -> (the fixed bracket's Way, the moving one's),
     each its n). A chain's external clamp is a clip in `signs` (`route`'s order)."""
@@ -923,5 +923,5 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
             return _turns(before, entry, r_in) + min(_turns(leave, a, r_out) for a in afters)
 
         signs.append(min((1, -1), key=turned))
-    return Plan(tuple(signs), enter, dict(slots or {id(c): 0.0 for c in cable.chains}), tuple(radii), tuple(motions),
+    return CablePlan(tuple(signs), enter, dict(slots or {id(c): 0.0 for c in cable.chains}), tuple(radii), tuple(motions),
                 arrive, tuple(rhos))

@@ -20,7 +20,7 @@ SAME_TOL = 1e-6  # mm: two members' pieces this close at their ends are one piec
 
 
 @dataclass(frozen=True)
-class Laid:
+class LaidSheath:
     """A sheath as laid: `sheath`, its `members`, `pieces` (None: its members are solved apart, so each draws its
     own), `tags` (per member id: the tag of its piece the sheath holds, `clip<k>` or `span<i>`) and `apart` (the
     members solved off the first one's pieces, by path)."""
@@ -68,13 +68,13 @@ def same_pieces(mine, theirs) -> bool:
     return along(mine, theirs) or along(mine, [reversed_piece(p) for p in reversed(theirs)])
 
 
-def lay(sheath, solved: dict, node: Built) -> Laid:
-    """`sheath` on its members' `solved` (id(cable) -> `Solved`, in `node`'s frame): a clip's, the clip's straight on
+def lay(sheath, solved: dict, node: Built) -> LaidSheath:
+    """`sheath` on its members' `solved` (id(cable) -> `SolvedCable`, in `node`'s frame): a clip's, the clip's straight on
     the bundle's axis (each member's own runs to its lane where it breaks out: `kernel.cables.laned`); a span's, its
     first member's pieces where every member's are those, else no pieces (each member draws its own). Each member's
     tag of the piece it holds."""
     from aicad.cables.kernel.solve import stop_way
-    from aicad.cables.path import Line
+    from aicad.cables.path import PathLine
     from aicad.cables.cable import held_ways, stop_port
 
     members = tuple(m for m in sheath.members if id(m) in solved)
@@ -83,17 +83,17 @@ def lay(sheath, solved: dict, node: Built) -> Laid:
         got = held_tag(solved[id(m)], sheath.clips[0]) if not sheath.span else span_tag(solved[id(m)], *sheath.clips)
         found.append(got)
     if len(members) < 2 or any(g is None for g in found):
-        return Laid(sheath, members, None, {})
+        return LaidSheath(sheath, members, None, {})
     if not sheath.span:
         clip = sheath.clips[0]
         entry, leave = held_ways(stop_way(node, stop_port(clip)), 1, clip.width)
-        return Laid(sheath, members, (Line(entry.point, leave.point),),
+        return LaidSheath(sheath, members, (PathLine(entry.point, leave.point),),
                     {id(m): tag for m, (tag, _) in zip(members, found)})
     first = found[0][1]
     apart = tuple(m.path for m, (_, p) in zip(members, found) if not same_pieces(first, p))
     if apart:
-        return Laid(sheath, members, None, {}, apart)
-    return Laid(sheath, members, tuple(first), {id(m): tag for m, (tag, _) in zip(members, found)})
+        return LaidSheath(sheath, members, None, {}, apart)
+    return LaidSheath(sheath, members, tuple(first), {id(m): tag for m, (tag, _) in zip(members, found)})
 
 
 def laid_all(built: Built, solved: dict) -> list:
@@ -112,7 +112,7 @@ def skipped(laid: list) -> dict:
     return out
 
 
-def sheath_shape(laid: Laid) -> tuple:
+def sheath_shape(laid: LaidSheath) -> tuple:
     """`(shape, tags)`: a circle of the sheath's D/2 swept along each of its pieces at least `DRAW_TOL` long (one
     `MakePipe` each, volume-checked as a cable's), every face tagged `clip` or `span`; an empty compound when it is not
     laid (its members draw it)."""
@@ -147,7 +147,7 @@ def sheath_shape(laid: Laid) -> tuple:
     return compound, tags
 
 
-def sheath_built(laid: Laid, key=None) -> Built:
+def sheath_built(laid: LaidSheath, key=None) -> Built:
     shape, tags = sheath_shape(laid)
     table = TagTable({k: frozenset({Tag(laid.sheath, t)}) for k, t in tags.items()})
     return Built(laid.sheath, TaggedShape(shape, table), key=key)

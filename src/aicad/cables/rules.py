@@ -112,7 +112,7 @@ def slot(d: float) -> float:
 
 
 @dataclass(frozen=True)
-class Layout:
+class ChainLayout:
     """A chain's cables across its width, as aicad lays them (W1 spec §6): `names` left to right, `ods`, `slots`,
     `separators` (between neighbours: True where d1 + d2 ≤ 1.2·hi), `offsets` (each cable's centre across the width,
     mm from the chain's middle), `used` the slots and known separators' width."""
@@ -139,7 +139,7 @@ class Layout:
         return "| " + " | ".join(out) + " |"
 
 
-def layout(cables, inner_w: float, inner_h: float, separator: float | None = None) -> Layout:
+def layout(cables, inner_w: float, inner_h: float, separator: float | None = None) -> ChainLayout:
     """`cables` ((name, od mm, g/m or None, key), ...) laid in one row: heaviest at the walls, alternately left and
     right, working inward (igus), a separator between neighbours whose diameters sum to 1.2·hi or less; each wall's
     group packed from its wall, the spare width in the middle, and an odd one out (the lightest) centred in it, so a
@@ -164,7 +164,7 @@ def layout(cables, inner_w: float, inner_h: float, separator: float | None = Non
     if middle is not None:
         offsets[middle] = (lo + hi) / 2
     used = sum(slots) + t * sum(seps)
-    return Layout(tuple(c[0] for c in row), ods, slots, seps, tuple(offsets), used)
+    return ChainLayout(tuple(c[0] for c in row), ods, slots, seps, tuple(offsets), used)
 
 
 def fill(ods, inner_w: float, inner_h: float) -> float:

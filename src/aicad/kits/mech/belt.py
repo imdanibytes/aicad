@@ -10,7 +10,7 @@ band (`aicad.kernel.belts`). Pure Python.
     yield from mech.belt_ok(self.y_belt, slide=y_slide)
 
 A wrap is a `Pulley` (loaded: its teeth carry the drive), an `Idler`, a `BallBearing`, a list or part pattern of them
-(a stack: a smooth idler), or `mech.Idler([...])`. Its sense, "ccw" or "cw", is as the belt goes round it seen from
+(a stack: a smooth idler), or `mech.IdlerStack([...])`. Its sense, "ccw" or "cw", is as the belt goes round it seen from
 the belt plane's side its normal points to: the first wrap's `belt` axis, turned so its largest component is
 positive (from +z for a belt in a horizontal plane; from +x or +y for one standing up)."""
 from dataclasses import dataclass
@@ -59,8 +59,8 @@ class BeltWrap:
         return self.parts[0]
 
 
-class Idler:
-    """`mech.Idler([self.b1, self.b2])`: a stack of `BallBearing` child parts (F623, F695 ...) on one axis that a belt
+class IdlerStack:
+    """`mech.IdlerStack([self.b1, self.b2])`: a stack of `BallBearing` child parts (F623, F695 ...) on one axis that a belt
     runs on as a smooth idler: its OD the bearings', its face their widths together, flanged when the stack's two
     outer bearings are (the stack's mid-plane is where the belt runs)."""
 
@@ -68,12 +68,12 @@ class Idler:
         source = caller_source()
         parts = _bearings(stack, source)
         if parts is None:
-            raise BeltError(f"mech.Idler takes BallBearing child parts or a part pattern of them (a stack on one axis), "
+            raise BeltError(f"mech.IdlerStack takes BallBearing child parts or a part pattern of them (a stack on one axis), "
                             f"got {value_text(stack)}", source=source)
         self.parts = parts
 
     def __repr__(self) -> str:
-        return f"Idler({', '.join(p.path for p in self.parts)})"
+        return f"IdlerStack({', '.join(p.path for p in self.parts)})"
 
 
 def _bearings(item, source) -> tuple | None:
@@ -88,7 +88,7 @@ def _bearings(item, source) -> tuple | None:
 
 def wrap_spec(item, source) -> tuple[tuple, WrapSpec]:
     """`(parts, spec)` of a wrap given as a `Pulley`, an `Idler` part, a `BallBearing` (or a list or pattern of them),
-    or a `mech.Idler`; else `bad-belt`."""
+    or a `mech.IdlerStack`; else `bad-belt`."""
     from aicad.parts.drives import Idler as IdlerPart, Pulley
 
     if isinstance(item, Pulley):
@@ -101,9 +101,9 @@ def wrap_spec(item, source) -> tuple[tuple, WrapSpec]:
         pd = s.teeth * 2 / 3.141592653589793 if s.teeth else None
         return (item,), WrapSpec("idler", s.teeth, s.od.value, pd, s.face.value, True,
                                  (s.flange_d.value - s.od.value) / 2, False, f"{item.path} ({teeth} idler)")
-    parts = item.parts if isinstance(item, Idler) else _bearings(item, source)
+    parts = item.parts if isinstance(item, IdlerStack) else _bearings(item, source)
     if parts is None:
-        raise BeltError(f"a belt wraps a Pulley, an Idler, a BallBearing or a stack of them (mech.Idler([...])), got "
+        raise BeltError(f"a belt wraps a Pulley, an Idler, a BallBearing or a stack of them (mech.IdlerStack([...])), got "
                         f"{value_text(item)}", source=source)
     specs = [p.spec for p in parts]
     od = specs[0].od.value

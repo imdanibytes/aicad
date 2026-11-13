@@ -369,7 +369,7 @@ _BELT_LINES = (
     "  self.belt = mech.Belt([(self.pulley, \"ccw\"), (self.idler, \"ccw\")], ends=(self.carriage.a, self.carriage.b),",
     "                        width=6*mm, tensioner=self.tension)",
     "  wraps   a Pulley (it drives: its teeth are loaded), an Idler (toothed or smooth), a BallBearing, or a stack of",
-    "          them (mech.Idler([self.b1, self.b2]): a smooth idler); each with its sense, \"ccw\" or \"cw\", as the belt",
+    "          them (mech.IdlerStack([self.b1, self.b2]): a smooth idler); each with its sense, \"ccw\" or \"cw\", as the belt",
     "          goes round it seen from the belt plane's side (from +z for a flat belt; +x or +y when it stands up)",
     "  open    ends=(a, b): the belt clamped at the carriage (Prusa, Ender, Voron, EleksDraw): ends[0] is the clamp the",
     "          belt leaves toward its first wrap; its length to cut is the path and both clamps' teeth, to an even mm;",

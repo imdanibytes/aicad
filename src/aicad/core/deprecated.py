@@ -11,7 +11,9 @@ _MECH = {"holds": "catches_ok", "folds": "folds_ok", "transmission": "transmissi
          "drives": "drives_ok", "lifts": "lifts_ok", "sag": "sag_ok", "meshes": "meshes_ok", "turns": "turns_ok",
          "stands": "stands_ok", "trips": "trips_ok", "split_bores": "split_bores_ok",
          # a kit's class named like one of aicad's: a linkage's pin is not a wiring `aicad.Pin`
-         "Pin": "LinkPin", "Shaft": "ShaftLoads"}
+         "Pin": "LinkPin", "Shaft": "ShaftLoads",
+         # a stack of bearings a belt wraps is not a bought `aicad.parts.Idler`
+         "Idler": "IdlerStack"}
 
 RENAMED = {  # namespace -> {old name: new name}
     "aicad": {"holds": "holds_ok", "grip": "grip_ok", "grips": "grips_ok"},
@@ -19,10 +21,13 @@ RENAMED = {  # namespace -> {old name: new name}
     "aicad.parts": {"grip": "grip_ok", "grips": "grips_ok"},
     "aicad.kits.mech": _MECH,
     "aicad.kits.fluid": {"passages": "passages_ok", "walls": "walls_ok", "seated": "seated_ok",
-                         "thread_holds": "thread_holds_ok"},
+                         "thread_holds": "thread_holds_ok",
+                         # a hose washer is not a bought `aicad.parts.Washer`
+                         "Washer": "SealWasher", "WasherSpec": "SealWasherSpec"},
     "aicad.kits.wood": {"movement": "movement_ok"},
     "aicad.kits.framing": {"span": "span_ok", "uplift": "uplift_ok", "nails_hold": "nails_hold_ok",
-                           "racking": "racking_ok", "Load": "TimberLoad"},
+                           "racking": "racking_ok", "Load": "TimberLoad",
+                           "Board": "SheetPanel"},  # a sheet-goods panel is not a controller `aicad.parts.Board`
     "aicad.kits.weld": {"Load": "FrameLoad"},
     "aicad.kits.composite": {"Cylinder": "VesselCylinder"},
     "aicad.kits.fdm": {"Split": "PrintSplit"},

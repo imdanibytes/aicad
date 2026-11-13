@@ -49,7 +49,7 @@ class Idler(Part):
     """A GT2 idler on its own bearing (`Idler(20)`, `Idler(None)` smooth, `Idler(20, bore=5*mm)`): its axis along z,
     a flange from z = 0, the face, a flange. Ports `bore` (the bottom flange's underside, n −z), `belt` (the face's
     mid-plane, n +z, hardware the spec), `top` (n +z). A stack of `BallBearing`s is a smooth idler too:
-    `mech.Idler([self.b1, self.b2])`."""
+    `mech.IdlerStack([self.b1, self.b2])`."""
 
     process = "none"
     material = "aluminium_6061"

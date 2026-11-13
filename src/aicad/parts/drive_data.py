@@ -370,7 +370,7 @@ def idler(teeth: int | None = 20, bore: Quantity | None = None, belt: Quantity =
     b = round(require(belt, "length", "Idler belt", source).value, 6)
     if teeth is None and b == 9:
         _refuse("Idler", f"smooth for a {b:g}mm belt", "no smooth idler for a 9mm belt (none is sourced): toothed 16T "
-                "and 20T, or a stack of F695 bearings, mech.Idler([...])", "Idler(spec=IdlerSpec(...))")
+                "and 20T, or a stack of F695 bearings, mech.IdlerStack([...])", "Idler(spec=IdlerSpec(...))")
     found = next((i for i in IDLERS if i.teeth == teeth and round(i.belt.value, 6) == b and
                   (teeth is not None or i is IDLER_20_SMOOTH)), None)
     if found is None:

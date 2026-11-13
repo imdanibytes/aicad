@@ -286,7 +286,7 @@ def test_a_bearing_stack_off_one_axis_is_bad_belt():
             self.b1 = BallBearing("F695").at(150 * mm, down, 6 * mm)
             self.b2 = BallBearing("F695").at(151 * mm, down, 10 * mm)
             self.carriage = Carriage()
-            self.belt = mech.Belt([(self.pulley, "ccw"), (mech.Idler([self.b1, self.b2]), "cw"),
+            self.belt = mech.Belt([(self.pulley, "ccw"), (mech.IdlerStack([self.b1, self.b2]), "cw"),
                                    (self.idler, "ccw")], ends=(self.carriage.clamp_a, self.carriage.clamp_b))
 
     errors = _errors(Staggered())

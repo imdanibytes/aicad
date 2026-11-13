@@ -51,7 +51,7 @@ _LINES = (
     "cycles",
     "",
     "Flat seals (a hose washer, a gasket, a diaphragm's rim)",
-    "  WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)   EPDM; fluid.Washer(WASHER, z) the part, drawn free",
+    "  WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)   EPDM; fluid.SealWasher(WASHER, z) the part, drawn free",
     "  yield from WASHER.checks(1.5 * mm, 10 * fluid.bar)   clamped to a gap: compression 15 to 35%, seating stress "
     "E x strain at least ASME's m 0.5 x the pressure",
     "  yield fluid.seated_ok(self.washer, pressure=10 * fluid.bar)   measured: lines along its axis find the parts "

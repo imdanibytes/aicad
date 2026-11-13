@@ -108,7 +108,7 @@ loop). Assigned in an Assembly's build(), it is a child part: once the
 assembly has placed its other children, the kernel solves its path at the
 pitch line in the first wrap's belt plane (tangent spans, each wrap's arc
 and teeth in mesh, the length to cut) and sweeps its band along it. A
-stack of bearings is a smooth idler: `mech.Idler([self.b1, self.b2])`. A
+stack of bearings is a smooth idler: `mech.IdlerStack([self.b1, self.b2])`. A
 belt that cannot be solved is `bad-belt` at its line (`BeltError`):
 
     self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
@@ -245,7 +245,7 @@ whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech import belt_checks
-from aicad.kits.mech.belt import Belt, BeltError, Idler
+from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes_ok, turns_ok
 from aicad.kits.mech.covers import covers_ok
@@ -275,7 +275,7 @@ from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
-           "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
+           "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",

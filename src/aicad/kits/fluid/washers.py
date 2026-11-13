@@ -1,5 +1,5 @@
 """Flat seals (fluids round two, 2026-10-28): a hose washer or flat gasket as a value (`washer(od, id, t)`) and a
-part (`Washer`), the compression a parallel thread's joint gives it (`WasherSpec.checks(gap, pressure)`: a G thread
+part (`SealWasher`), the compression a parallel thread's joint gives it (`SealWasherSpec.checks(gap, pressure)`: a G thread
 seals on its washer, not its flanks), and `seated_ok(...)`: a flat seal measured where the placed model clamps it (a
 washer between two parts, a diaphragm's rim), in `aicad.kits.fluid.kernel.fluid_seats`.
 
@@ -33,7 +33,7 @@ GASKET = Source("flat elastomer seals: ASME VIII-1 Appendix 2's gasket factors a
 
 
 @dataclass(frozen=True)
-class WasherSpec:
+class SealWasherSpec:
     """A flat washer `od` x `id` x `t` of an elastomer (`material`: "epdm" by default, a hose washer's)."""
 
     kind: ClassVar[str] = "washer"  # a Part param type, as a gland is
@@ -79,7 +79,7 @@ def compression_checks(label: str, c: float, modulus: float, p: float, how: str)
                    note=f"E {modulus:g}MPa x strain {max(c, 0.0):.0%} (no shape factor: a lower bound)")
 
 
-def washer(od, id, t, *, material: str = "epdm") -> WasherSpec:
+def washer(od, id, t, *, material: str = "epdm") -> SealWasherSpec:
     """A flat elastomer washer, `fluid.washer(24*mm, 15*mm, 2*mm)` (a G3/4 hose washer)."""
     source = caller_source()
     od = require(od, "length", "washer od", source)
@@ -93,20 +93,20 @@ def washer(od, id, t, *, material: str = "epdm") -> WasherSpec:
     if material not in MODULUS:
         raise SealError(f"a washer's material is one of {', '.join(MODULUS)}, got {value_text(material)}",
                         source=source)
-    return WasherSpec(od, id, t, material)
+    return SealWasherSpec(od, id, t, material)
 
 
-_SAMPLE = WasherSpec(24 * mm, 15 * mm, 2 * mm)
+_SAMPLE = SealWasherSpec(24 * mm, 15 * mm, 2 * mm)
 
 
-class Washer(Part):
+class SealWasher(Part):
     """A flat washer, its underside at height `z` on the owner's axis, drawn free (uncompressed): the parts that
     clamp it overlap it by its compression, which `seated_ok(...)` reads. Bought (trait `seal`)."""
 
     process = "none"
     material = "rubber"  # its compound (EPDM, NBR) is the spec's: aicad's densities hold rubber's
     traits = frozenset({"seal"})
-    spec: WasherSpec = _SAMPLE
+    spec: SealWasherSpec = _SAMPLE
     z: Length = 0 * mm
 
     def __init__(self, spec=None, z=None, **params):
@@ -115,8 +115,8 @@ class Washer(Part):
         if z is not None:
             params["z"] = z
         super().__init__(**params)
-        if not isinstance(self.spec, WasherSpec):
-            raise SealError(f"Washer takes a fluid.washer(...), got {value_text(self.spec)}", source=caller_source())
+        if not isinstance(self.spec, SealWasherSpec):
+            raise SealError(f"SealWasher takes a fluid.washer(...), got {value_text(self.spec)}", source=caller_source())
 
     def build(self):
         s, z = self.spec, self.z.value
@@ -141,7 +141,7 @@ class Seated(Declaration):
 
 @declares
 def seated_ok(seal, *, pressure, thickness=None, name: str | None = None) -> Seated:
-    """A flat seal (a `fluid.Washer`, a `fluid.Diaphragm`'s rim, a gasket part turned about its z) is clamped where
+    """A flat seal (a `fluid.SealWasher`, a `fluid.Diaphragm`'s rim, a gasket part turned about its z) is clamped where
     the placed model squeezes it: lines along its axis through it, at radii across it, find the parts each side that
     overlap it; the free span left between them over its own `thickness` (the washer's or the diaphragm's by default)
     is its compression, within 15 to 35% and seating at least 0.5 x `pressure` (`GASKET`)."""

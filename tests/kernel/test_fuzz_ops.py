@@ -796,16 +796,16 @@ def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
     """Each of these programs has a shell whose raw result is loose
     (an edge above `LOOSE_EDGE`) and that `_require_tight` tightens and
     keeps; `run_program` then checks it (`assert_tight`, the invariants)."""
-    from aicad.kernel import ops, tighten
+    from aicad.kernel import blend_ops, ops, tighten
 
-    outcomes, require_tight = [], ops._require_tight
+    outcomes, require_tight = [], blend_ops._require_tight
 
     def watched(before, after, feature, head):
         loose = bool(tighten.loose_edges(after, ops.LOOSE_EDGE))
         require_tight(before, after, feature, head)
         outcomes.append((feature, loose))
 
-    monkeypatch.setattr(ops, "_require_tight", watched)
+    monkeypatch.setattr(blend_ops, "_require_tight", watched)
     program = REGRESSIONS[name]
     assert run_program(program) == len(program[1])
     assert any(loose for _, loose in outcomes), outcomes

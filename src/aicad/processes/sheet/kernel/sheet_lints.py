@@ -40,6 +40,7 @@ from aicad.processes.sheet import sheet_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.refs.tags import Tag
 from aicad.kernel.common import findings_lint
+from aicad.kernel.lint_common import mm_text as _mm
 
 CODES = ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
          "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch", "sheet-corner",
@@ -90,10 +91,6 @@ def findings(node, profile) -> list[Diagnostic]:
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
     return findings_lint(findings, code)
-
-
-def _mm(x: float) -> str:
-    return f"{x:.3g}mm" if x < 100 else f"{x:.0f}mm"
 
 
 def _made(node, profile) -> list[Diagnostic]:

@@ -29,6 +29,7 @@ from aicad.cables import catalogue as cd
 from aicad.cables.catalogue import awg_mm2
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import pin_source  # W5 (drive_data never imports this module)
+from aicad.core.units import is_number as _num_ok
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -205,7 +206,7 @@ class Socket(_BoughtIn):
         bare core) on a core of `mm2`; else a sentence naming the socket, the terminal, the section and the
         catalogue socket that does take it (never a device's own block: those are not chosen)."""
         if isinstance(terminal, str):
-            terminal = _terminal(terminal)
+            terminal = cd.terminal(terminal)
         elif terminal is not None and not isinstance(terminal, cd.Terminal):
             raise PartError(f"holds: a terminal is a Terminal like TERMINALS[\"FERRULE_15\"], its catalogue name, or "
                             f"None for a bare core, got {value_text(terminal)}")
@@ -273,12 +274,6 @@ class Socket(_BoughtIn):
         if self.poles is not None:
             out["poles"] = self.poles
         return out
-
-
-def _terminal(name: str):
-    from aicad.cables.catalogue import terminal
-
-    return terminal(name)
 
 
 def _socket(name, rating, volts, wire, takes, src, *, mate=None, pitch=None, poles=None, at=None, ferrule_max=None,
@@ -355,10 +350,6 @@ def socket(name: str = "KF301_508") -> Socket:
 # --- the W3 Task 3 rows: switches, supplies, drivers, speed controllers -----------------------------------------------
 
 _DAY = "retrieved 2026-10-23"
-
-
-def _num_ok(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _check(owner: str, name: str, what: str, value, example: str, *, pair: bool = False, zero: bool = False,

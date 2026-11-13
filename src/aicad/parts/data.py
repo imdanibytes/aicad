@@ -194,9 +194,9 @@ def _screw_hardware(screw) -> dict:
     return {} if screw is None else {"hardware": screw}
 
 
-def _s(values, source: Source) -> tuple:
-    """`values` (mm) as `Sourced` lengths on `source`."""
-    return tuple(sourced(v * mm, source) for v in values)
+def _s(values, source: Source, unit: Quantity = mm) -> tuple:
+    """`values` as `Sourced` quantities of `unit` (mm: lengths) on `source`."""
+    return tuple(sourced(v * unit, source) for v in values)
 
 
 def _sizes(values) -> str:
@@ -1482,3 +1482,15 @@ __all__ = [
     "SET_KEY_FOR", "SetScrew", "set_screw",
     "linear_bearing", "nema", "pillow_block", "rail", "rod", "screwdriver", "shaft_support",
 ]
+
+
+def _key(name) -> str | None:
+    return " ".join(name.strip().upper().replace("_", " ").split()) if isinstance(name, str) else None
+
+
+def _find(table: dict, what: str, name, own: str):
+    key = _key(name)
+    found = {_key(k): v for k, v in table.items()}
+    if key not in found:
+        _refuse(what, name, ", ".join(table), own)
+    return found[key]

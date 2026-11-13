@@ -17,6 +17,7 @@ from aicad.core.vec import dot as _dot
 from aicad.core.graph import walk as _walk
 from aicad.core.part_fields import optional
 from aicad.traits import has
+from aicad.kernel.common import short_path as _short
 
 RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
 STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
@@ -353,11 +354,6 @@ def _screw_of(s):
     if getattr(item, "kind", None) == "bolt" and abs(item.d.value - s.screw.d.value) < 1e-9:
         return item
     return s.screw
-
-
-def _short(root, path: str) -> str:
-    r = root.part.path
-    return path[len(r) + 1:] if path.startswith(r + ".") else path
 
 
 def _length_diag(level: str, s, where: str, message: str, source=None):

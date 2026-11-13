@@ -18,6 +18,7 @@ from typing import ClassVar
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, m, mm, s
 from aicad.parts.data import _BoughtIn, _refuse
+from aicad.parts.data import _find
 
 _DAY = "read 2026-10-28 (hardware spec §5)"
 
@@ -388,18 +389,6 @@ BREATHERS = {"GN 552.1-31-M16x1.5-100": BreatherSpec("GN 552.1-31-M16x1.5-100", 
                                                      _s(20, GANTER_552), 100.0)}
 
 # --- lookups --------------------------------------------------------------------------------------------------------
-
-
-def _key(name) -> str | None:
-    return " ".join(name.strip().upper().replace("_", " ").split()) if isinstance(name, str) else None
-
-
-def _find(table: dict, what: str, name, own: str):
-    key = _key(name)
-    found = {_key(k): v for k, v in table.items()}
-    if key not in found:
-        _refuse(what, name, ", ".join(table), own)
-    return found[key]
 
 
 def circlip(name: str = "DIN 471 25") -> CirclipSpec:

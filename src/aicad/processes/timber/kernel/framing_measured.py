@@ -75,6 +75,7 @@ from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.core.vec import unit as _unit3
 from aicad.core.part_fields import optional
+from aicad.kernel.common import short_path
 
 TOUCH = 0.02  # mm: two members this near touch
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it
@@ -541,7 +542,7 @@ def sheet_nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str) ->
 
 
 def _name(node, part) -> str:
-    return part.path[len(node.part.path) + 1:] if part.path.startswith(node.part.path + ".") else part.path
+    return short_path(node, part.path)
 
 
 def run_nail(node, decl, call) -> CheckResult:

@@ -8,7 +8,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.core.units import Quantity, force_text, g, mm, number_text, record_text, rpm
+from aicad.core.units import Quantity, g, mm, number_text, record_text, rpm
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.faces import extent_along
 from aicad.kernel.mass import mass_and_centre, nodes
@@ -17,13 +17,9 @@ from aicad.kits.mech.sizing import torque_text
 from aicad.parts import drive_data as dd
 from aicad.traits import has
 from aicad.core.part_fields import optional
+from aicad.core.units import newtons_text as _n
 
 G_MM = dd.G.value  # mm/s²
-
-
-def _n(newtons: float) -> str:
-    """A force in a message: three figures, kN from 1000N (`force_text`)."""
-    return force_text(Quantity(newtons, "force"))
 
 
 def _mm(length: float) -> str:

@@ -39,6 +39,8 @@ from aicad.processes.cnc import cnc_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.common import findings_lint
 from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
+from aicad.hole.kernel.hole_edge import _count
+from aicad.kernel.cnc_brep import first_sample as _at
 
 FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
 # R2 Task 11: read from the B-rep (`kernel.cnc_brep`)
@@ -517,12 +519,6 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     return out
 
 
-def _at(brep, f):
-    """A point on face record `f` (its first sample) for a diagnostic's location, or None."""
-    found = brep.samples(f.face)
-    return tuple(found[0][0]) if found else None
-
-
 def _listed(faces, names, path: str, most: int = 3) -> str:
     """The faces by feature (the part's own path off the front): a feature's one face by its name, several as
     `pocket (5 faces)`; the first `most` features and how many more."""
@@ -533,10 +529,6 @@ def _listed(faces, names, path: str, most: int = 3) -> str:
     found = [next(iter(v)) if len(v) == 1 else f"{k} ({len(v)} faces)" for k, v in groups.items()]
     more = f" and {len(found) - most} more" if len(found) > most else ""
     return ", ".join(found[:most]) + more
-
-
-def _count(k: int, n: int) -> str:
-    return "its hole" if n == 1 else f"{k} of its {n} holes" if k != n else f"its {n} holes"
 
 
 def lint(code: str):

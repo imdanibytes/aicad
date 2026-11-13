@@ -4,16 +4,13 @@ import math
 
 from aicad.checks import FAIL, PASS, Input, Shift
 from aicad.core.part import Port, port_origin
-from aicad.core.units import Quantity, record_text
+from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import extent_along
 from aicad.core.vec import dot as _dot
+from aicad.core.units import mm_record as _mm
 
 AXES = (("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)), ("z", (0.0, 0.0, 1.0)))
-
-
-def _mm(v: float) -> str:
-    return record_text(Quantity(v, "length"))
 
 
 def _plane_axes(node: Built, n) -> tuple:

@@ -6,8 +6,8 @@ the shank bearing on the plies; the torque cap reported. Each capacity ÷ the sa
 import math
 from dataclasses import dataclass, field
 
-from aicad.core.units import Quantity, force_text
 from aicad.structure import data as d
+from aicad.core.units import newtons_text as _n
 
 
 NOISE = 1e-6  # N: a share this small is the solver's float noise, not a load (numeric tolerance, not data)
@@ -84,10 +84,6 @@ class ScrewRating:
     governs: str
     lines: list = field(default_factory=list)
     unknown: str = ""
-
-
-def _n(newtons: float) -> str:
-    return force_text(Quantity(newtons, "force"))
 
 
 def _sf(sf) -> str:

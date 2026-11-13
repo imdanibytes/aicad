@@ -58,6 +58,7 @@ from aicad.drawing.model import (
     sort_key,
 )
 from aicad.traits import has
+from aicad.core.units import as_mm as _mm
 
 VIEWS = {
     "front": ((0, 1, 0), (0, 0, 1)),
@@ -424,10 +425,6 @@ class PitchCircle:
     centre: tuple
     axis: tuple
     radius: float
-
-
-def _mm(x) -> float:
-    return float(getattr(x, "value", x))
 
 
 def _run(rays, axis, radius: float, frame_len: float) -> float:

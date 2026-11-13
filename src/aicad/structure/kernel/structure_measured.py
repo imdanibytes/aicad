@@ -19,6 +19,8 @@ from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default
 from aicad.structure import data as d
 from aicad.structure.frame import IllConditioned, Unsolved, _axes, solve
 from aicad.traits import has
+from aicad.core.units import mm_record as _mm
+from aicad.core.units import newtons_record as _n
 
 
 @dataclass(eq=False)
@@ -107,14 +109,6 @@ class JointReading:
 def _x(use: float) -> str:
     """A utilisation as a message prints it: three figures, so one just over 1 reads over it (x1.05, not x1)."""
     return f"{use:.3g}"
-
-
-def _mm(x: float) -> str:
-    return record_text(Quantity(x, "length"))
-
-
-def _n(x: float) -> str:
-    return record_text(Quantity(x, "force"))
 
 
 _TEMP_WHY = {"declared": "declared", "stepper": "touches a stepper (40-60°C, assumed 50)", "room": "room"}

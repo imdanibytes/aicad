@@ -62,6 +62,7 @@ from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
 from aicad.timing import span, timed
 from aicad.tree import evaluated_placements, part_tree
+from aicad.core.graph import dict_nodes as _tree_nodes
 
 USER_CODE_ERROR = "user-code-error"
 
@@ -1092,12 +1093,6 @@ def _recorded_parts(part: Part):
     yield part
     for child in part.__dict__.get("_children", {}).values():
         yield from _recorded_parts(child)
-
-
-def _tree_nodes(node: dict):
-    yield node
-    for child in node.get("children", ()):
-        yield from _tree_nodes(child)
 
 
 def _source_files(tree: dict) -> list[str]:

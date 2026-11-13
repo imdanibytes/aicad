@@ -18,6 +18,7 @@ from pathlib import Path
 from aicad.processes.board import board_rules as rules
 from aicad.core.graph import walk as _walk
 from aicad.core.wording import xml_escape as _xml
+from aicad.kernel.common import short_path
 
 INDEX = "boards.md"
 DIR = "boards"
@@ -37,8 +38,7 @@ def board_nodes(root, profile) -> list:
 
 
 def _short(root, p) -> str:
-    rp = root.part.path
-    return p.path[len(rp) + 1:] if p.path.startswith(rp + ".") else p.path
+    return short_path(root, p.path)
 
 
 def slug(text: str) -> str:

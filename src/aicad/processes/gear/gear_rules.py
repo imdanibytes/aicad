@@ -24,6 +24,7 @@ import math
 from aicad.cards._core import Source
 from aicad.errors import AicadError
 from aicad.core.part_fields import optional
+from aicad.process import _declared
 
 METHODS = ("hob", "shape")  # `gear_method`'s values
 
@@ -69,12 +70,6 @@ def hob_runout(depth: float, hob_d: float, helix_deg: float = 0.0) -> float:
 def shaper_overtravel(module: float) -> float:
     """The length (mm) a shaper's stroke runs past the teeth's end (`SHAPER_RUN`): the relief groove's least width."""
     return SHAPER_BASE + SHAPER_PER_MODULE * module
-
-
-def _declared(part, name):
-    from aicad.process import _declared as declared
-
-    return declared(part, name)
 
 
 def _bad(where, name: str, message: str) -> AicadError:

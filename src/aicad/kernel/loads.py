@@ -12,6 +12,7 @@ from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import unit_of
 from aicad.traits import has
+from aicad.core.units import newtons_record as _n
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
@@ -41,10 +42,6 @@ class Carried:
     moment: np.ndarray
     via: tuple
     of: PointLoad
-
-
-def _n(newtons: float) -> str:
-    return record_text(Quantity(newtons, "force"))
 
 
 def child_of(node: Built, part) -> str | None:

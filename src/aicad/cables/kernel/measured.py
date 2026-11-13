@@ -27,6 +27,7 @@ from aicad.cables.catalogue import KABELSCHLEPP_10D, TERMINALS
 from aicad.cables.ok import chain_cables
 from aicad.cables.path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
 from aicad.traits import has
+from aicad.cables.kernel.shared import piece_box as _piece_box
 
 ROOM_POSES = 32  # a span broken over many sampled poses: the room it needs is read at this many of them, spread
 
@@ -653,14 +654,6 @@ def _moved_trsf(moves: dict, keys, ats, pose):
     out = gp_Trsf()
     out.SetTranslation(gp_Vec(*shift))
     return out.Multiplied(turn)
-
-
-def _piece_box(piece, rho: float) -> tuple:
-    """`(lo, hi)`: a box holding `piece`'s pipe at radius `rho`: its start, middle and end, an arc's sag between them
-    (R(1 − cos(θ/4))) and `rho` around."""
-    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
-    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
-    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag
 
 
 def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:

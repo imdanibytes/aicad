@@ -75,6 +75,7 @@ from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import dot as _dot
+from aicad.core.units import as_mm as _mm
 
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
 STEP = 0.5  # mm: where a moving body's faces touch an obstacle's, the sweep steps this far and cuts
@@ -556,10 +557,6 @@ def _envelope(unit, shape):
             out = op.Shape()
     unit.__dict__["_sweep_envelope"] = out
     return out
-
-
-def _mm(q) -> float:
-    return float(getattr(q, "value", q))
 
 
 def _threaded(a, b) -> tuple | None:

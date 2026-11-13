@@ -724,3 +724,8 @@ def _region_of(item) -> RegionRef:
 def meetings_of(part: Part) -> list[Meeting]:
     """The meetings an assembly's `build()` recorded, in recording order."""
     return [f for f in part.__dict__.get("_features", ()) if isinstance(f, Meeting)]
+
+
+def opposite_faces(faces) -> bool:
+    """Whether `faces` (names like "+x", "-z") hold both faces of one axis."""
+    return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)

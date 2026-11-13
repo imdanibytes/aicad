@@ -36,6 +36,8 @@ from aicad.processes.cast.cast_rules import AICAD_FILLET, AICAD_UNDERCUT, BOWMAN
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
+from aicad.processes.turn.kernel.turn_lints import _direction
+from aicad.kernel.cnc_brep import first_sample as _point
 
 CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt")
 TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
@@ -213,14 +215,6 @@ def _tilted_holes(node) -> list:
     return out
 
 
-def _direction(pull) -> str:
-    for name, d in (("+x", (1, 0, 0)), ("-x", (-1, 0, 0)), ("+y", (0, 1, 0)), ("-y", (0, -1, 0)),
-                    ("+z", (0, 0, 1)), ("-z", (0, 0, -1))):
-        if float(pull @ np.array(d, float)) > 1 - 1e-9:
-            return name
-    return "(" + ", ".join(f"{c:g}" for c in pull) + ")"
-
-
 def _draft(f, pull) -> float | None:
     """The draft (deg) of cast face record `f` to `pull`, where it has one to read: a plane's angle to the pull
     direction (0 for an upright wall; a plane facing along it, 90deg, reads none), a cylinder's or a cone's on an axis
@@ -286,11 +280,6 @@ def _walls(body, cast, cast_ids: set, limit: float, brep) -> list:
             if key not in best or t < best[key][0]:
                 best[key] = (t, fa, fb, (p + q) / 2)
     return list(best.values())
-
-
-def _point(brep, f):
-    found = brep.samples(f.face)
-    return tuple(found[0][0]) if found else None
 
 
 def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:

@@ -51,6 +51,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.common import distance as _distance
 from aicad.core.part_fields import optional
 from aicad.traits import has
+from aicad.kernel.common import short_path
 
 SAMPLES = 720  # generators read round a cope
 TOUCH = 0.02  # mm: a joint's parts this near touch (the kit's 0.01mm fit-up gap, read loosely)
@@ -383,7 +384,7 @@ def tab_welds(branch, run, call: str) -> dict:
 
 
 def _name(node, part) -> str:
-    return part.path[len(node.part.path) + 1:] if part.path.startswith(node.part.path + ".") else part.path
+    return short_path(node, part.path)
 
 
 def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, names: list) -> dict:

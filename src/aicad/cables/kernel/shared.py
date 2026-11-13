@@ -173,3 +173,11 @@ def span_meets(node: Built, cable, pieces, r: float, sat, rigid, skip, units: di
         if value <= _EPS:
             return (u, at), pairs
     return None, pairs
+
+
+def piece_box(piece, rho: float) -> tuple:
+    """`(lo, hi)`: a box holding `piece`'s pipe at radius `rho`: its start, middle and end, an arc's sag between them
+    (R(1 − cos(θ/4))) and `rho` around."""
+    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
+    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
+    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag

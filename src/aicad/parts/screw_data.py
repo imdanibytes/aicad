@@ -22,6 +22,7 @@ from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse, check_size
 from aicad.parts.drive_data import Factor
 from aicad.parts.stock_data import SCREW_CUTS, CutStock
+from aicad.parts.data import _s
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -98,10 +99,6 @@ def _given(value) -> str:
     """A spec field as the call that gives it shows it: a name quoted (`"FK99"`), "" as `""`, anything else its
     value's text."""
     return f'"{value}"' if isinstance(value, str) else value_text(value)
-
-
-def _s(values, source: Source, unit: Quantity = mm) -> tuple:
-    return tuple(sourced(v * unit, source) for v in values)
 
 
 # --- the screws -----------------------------------------------------------------------------------------------------

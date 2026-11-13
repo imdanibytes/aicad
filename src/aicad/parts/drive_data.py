@@ -25,13 +25,9 @@ from aicad.core.sources import Factor
 from aicad.core.units import A, N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.data import _s
 
 CM2 = (10 * mm) ** 2  # an inertia's g·cm²
-
-
-def _s(values, source: Source, unit: Quantity = mm) -> tuple:
-    """`values` as `Sourced` quantities of `unit` on `source`."""
-    return tuple(sourced(v * unit, source) for v in values)
 
 
 def _span(v: float, lo: float, hi: float, source: Source, unit: Quantity = mm) -> Sourced:

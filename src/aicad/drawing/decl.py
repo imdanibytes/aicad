@@ -22,14 +22,10 @@ import math
 from dataclasses import dataclass, field
 
 from aicad.errors import AicadError, caller_source
+from aicad.core.units import as_mm as mm
 
 BAD_ARGS_CODE = "bad-drawing-args"
 PLANES = ("x", "y", "z")
-
-
-def mm(x) -> float:
-    """A length as mm: a `Quantity`'s value or a plain number."""
-    return float(getattr(x, "value", x))
 
 
 def refused(message: str, path: str | None = None, source: str | None = None) -> AicadError:

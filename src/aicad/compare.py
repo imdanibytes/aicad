@@ -59,6 +59,7 @@ from typing import NamedTuple
 from aicad.errors import AicadError
 from aicad.lints import LINTS
 from aicad.replies import _num, fmt
+from aicad.core.graph import dict_nodes as _nodes
 
 __all__ = ["KINDS", "MAX_PER_KIND", "Option", "OptionError", "difference_groups", "differences", "named", "numbers",
            "options_from", "overrides_of", "parse_option", "sheet_markdown", "sheet_text", "shown_differences"]
@@ -198,12 +199,6 @@ def options_from(items) -> list[Option]:
 
 
 # --- numbers -----------------------------------------------------------------------------------------
-
-
-def _nodes(tree: dict):
-    yield tree
-    for child in tree.get("children", ()):
-        yield from _nodes(child)
 
 
 def _is_piece(node: dict) -> bool:

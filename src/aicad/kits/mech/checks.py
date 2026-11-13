@@ -66,6 +66,8 @@ from aicad.kits.mech.train import Train, order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
 from aicad.checks import declares
 from aicad.core.wording import and_list as _listed
+from aicad.core.graph import bad_check_args as _bad
+from aicad.traits import has
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
 # The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
@@ -103,10 +105,6 @@ STROKE_FIX = ("the stroke runs into it: shorten the stroke (Slide range=, turns 
               "of the carriage's way")
 SWING_FIX = ("the swing runs into it: narrow its range (Swing range=), move the part, or leave it out of the swing's "
              "way")  # G2b
-
-
-def _bad(message: str, source: str | None) -> ModelError:
-    return ModelError(message, code="bad-check-args", source=source)
 
 
 def _order(call: str, mesh, a, b, source: str | None) -> None:
@@ -319,23 +317,17 @@ def _still(assembly, moving, rides) -> tuple:
     return tuple(c for c in _units(assembly) if id(c) not in skip)
 
 
-def _is_cable(part) -> bool:
-    from aicad.cables.cable import Cable
-
-    return isinstance(part, Cable)
-
-
 def _deformable(part) -> bool:
     """A belt or a cable (W1): a unit the kernel re-solves at every step its holders move apart."""
     from aicad.kits.mech.belt import Belt
 
-    return isinstance(part, Belt) or _is_cable(part)
+    return isinstance(part, Belt) or has(part, "cable")
 
 
 def _held_by(part) -> tuple:
     """What moves a belt (its wraps' parts and what holds its clamps) or a cable (W1: what holds its ends and clips,
     and its chains; crossings spec §2: and those of each cable it lies over, `parts.cable_checks.over_holders`)."""
-    if _is_cable(part):
+    if has(part, "cable"):
         from aicad.cables.ok import over_holders
 
         return over_holders(part)
@@ -351,7 +343,7 @@ def _sits_on(part, top) -> tuple:
     with it only the spans cables_ok's clear reads it against, the ones a stop of which sits on it or whose ends never
     move apart from it (`kernel.measure._Bands.cleared`; W1 fix batch 6: a carriage holding the junction ran its
     skirt through the same cable's span along the base, which neither check read)."""
-    if _is_cable(part):
+    if has(part, "cable"):
         from aicad.cables.ok import seated_by_every_span
 
         found = {id(p): p for p in seated_by_every_span(part, top)}
@@ -377,8 +369,8 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
     for i, belt in enumerate(belts):
         skip = {id(p) for p in (belt, *_sits_on(belt, assembly), *_leaves(rides))}
         skip |= {id(b) for b in belts[:i]}
-        if _is_cable(belt):
-            skip |= {id(c) for c in units if _is_cable(c)}
+        if has(belt, "cable"):
+            skip |= {id(c) for c in units if has(c, "cable")}
             skip |= {id(c) for c in belt.clips}  # W2: its clips hold it: their fit is cables_ok's, never a sweep's
         out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
@@ -1101,7 +1093,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     belts = [c for c in units if _deformable(c)]
     deform = {}
     for belt in belts:
-        if _is_cable(belt):  # W1: a chain's moving bracket goes with its slide, its fixed one with the chain
+        if has(belt, "cable"):  # W1: a chain's moving bracket goes with its slide, its fixed one with the chain
             deform[belt] = _cable_deform(belt, slides)
             continue
         own = (*belt.wrap_parts, *_leaves(belt.clamp_owners))  # R1 batch 9: the parts holding its clamps
@@ -1116,7 +1108,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
-            if any(_deformable(x) and (id(y) in sat[id(x)] or (_is_cable(x) and _is_cable(y)))
+            if any(_deformable(x) and (id(y) in sat[id(x)] or (has(x, "cable") and has(y, "cable")))
                    for x, y in ((a, b), (b, a))):
                 continue
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
@@ -1161,7 +1153,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         k = next(iter(rel))
         at, ts, span = _line(slides[k], tuple(o for j, o in enumerate(slides) if j != k), n)
         # W1 fix batch 3 (Task 9 review minor 5): the pass names as re-solved only the cables this slide bends
-        bent = tuple(b for b in belts_here if not _is_cable(b) or k in deform[b][1])
+        bent = tuple(b for b in belts_here if not has(b, "cable") or k in deform[b][1])
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
                                  fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
                                  pressed=pressed, slide=slides[k], straight=True))

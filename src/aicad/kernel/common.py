@@ -12,6 +12,7 @@ from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopToo
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound
+from OCP.gp import gp_Dir, gp_Pnt
 
 def bnd_box(shape) -> Bnd_Box:
     """The shape's bounding box, loose (OCCT's own, triangulation not used)."""
@@ -77,3 +78,18 @@ def edge_faces(shape) -> AncestorMap:
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
     return ancestors
+
+
+def moved_point(point, direction, trsf):
+    """A point and a direction moved by a step's `trsf` (None: as placed)."""
+    if trsf is None:
+        return tuple(point), tuple(direction)
+    p = gp_Pnt(*point).Transformed(trsf)
+    d = gp_Dir(*direction).Transformed(trsf)
+    return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
+
+
+def short_path(root, path: str) -> str:
+    """`path` below `root`'s part, without its prefix (the root's own path is kept)."""
+    r = root.part.path
+    return path[len(r) + 1:] if path.startswith(r + ".") else path

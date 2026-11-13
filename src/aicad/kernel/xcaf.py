@@ -62,6 +62,7 @@ from aicad.kernel.export import (
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.process import PROCESSES
 from aicad.timing import timed
+from aicad.kernel.common import short_path as _short
 
 # mm (Precision::Confusion): how far two sub-assemblies' component locations may differ and still be one product
 SHARE_TOLERANCE = 1e-7
@@ -114,11 +115,6 @@ def _rgb(hex_colour: str) -> tuple[float, float, float]:
 def _hex(colour: Quantity_Color) -> str:
     r, g, b = colour.Values(Quantity_TOC_sRGB)
     return "#" + "".join(f"{min(255, max(0, round(v * 255))):02X}" for v in (r, g, b))
-
-
-def _short(root, path: str) -> str:
-    r = root.part.path
-    return path[len(r) + 1:] if path.startswith(r + ".") else path
 
 
 def _name(label, text: str) -> None:

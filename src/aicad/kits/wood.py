@@ -84,6 +84,7 @@ from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.core.vec import cross as _cross
+from aicad.core.boolean import opposite_faces as _opposite
 
 __all__ = ["Button", "ButtHinge", "Movement", "Peg", "Wedge", "butt", "butt_hinge", "checks", "dado", "dado_depth",
            "dovetail", "finger_joint", "groove", "groove_depth", "mitre", "mortise_tenon", "movement_ok", "rebate",
@@ -131,10 +132,6 @@ _AXES = "xyz"
 
 def _axis(face: str) -> int:
     return _AXES.index(face[1])
-
-
-def _opposite(faces) -> bool:
-    return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)
 
 
 def _deg(value: float) -> str:

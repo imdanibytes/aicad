@@ -23,6 +23,7 @@ Arithmetic errors are aicad errors or Python's own: dividing by zero (a
 number or a zero Quantity) raises `UnitError` with code `bad-arithmetic`;
 an operand that is not a number or Quantity makes the operator return
 `NotImplemented`, so Python raises its own `TypeError` in the caller's frame."""
+import math
 import re
 from dataclasses import dataclass
 from numbers import Real
@@ -476,3 +477,28 @@ def hypot(*xs: object) -> "Quantity | float":
         return math.hypot(*xs)
     raise UnitError(f"hypot takes lengths (all of them) or plain numbers, got {value_text(tuple(xs))}",
                     source=caller_source())
+
+
+def as_mm(x) -> float:
+    """A length as mm: a `Quantity`'s value or a plain number (no check of its kind)."""
+    return float(getattr(x, "value", x))
+
+
+def is_number(v) -> bool:
+    """A finite int or float, not a bool."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def newtons_record(newtons: float) -> str:
+    """A force (N) as a record shows it (`record_text`)."""
+    return record_text(Quantity(newtons, "force"))
+
+
+def newtons_text(newtons: float) -> str:
+    """A force (N) in a message: three figures, kN from 1000N (`force_text`)."""
+    return force_text(Quantity(newtons, "force"))
+
+
+def mm_record(v: float) -> str:
+    """A length (mm) as a record shows it (`record_text`)."""
+    return record_text(Quantity(v, "length"))

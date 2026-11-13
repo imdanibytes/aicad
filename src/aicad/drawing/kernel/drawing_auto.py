@@ -46,6 +46,7 @@ from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.kernel.measure_expr import measure
 from aicad.kits.mech.fits import declared_fit
 from aicad.traits import has
+from aicad.drawing.kernel.drawing_dims import _vec
 
 AXES = "xyz"
 # the views that see a face end on, best first (spec §8)
@@ -70,10 +71,6 @@ def places_of(part, profile) -> int:
         return PROCESSES[process_of(part, profile).value].places
     except (AicadError, KeyError):
         return 3
-
-
-def _vec(q) -> np.ndarray:
-    return np.array([float(v["value"]) if isinstance(v, dict) else float(v) for v in q])
 
 
 def _pt(p) -> tuple:

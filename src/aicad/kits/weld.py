@@ -736,12 +736,6 @@ def _envelope(of: Tube) -> TubeEnvelope:
     return tool
 
 
-def _reason(call: str, reason, source):
-    if reason is not None and not isinstance(reason, str):
-        raise ModelError(f"{call}() reason= is a sentence saying why this joint, got {value_text(reason)}",
-                         code="bad-feature-args", source=source)
-
-
 def _closest_on(run: tuple, p: tuple) -> tuple:
     """The point of `run`'s infinite axis nearest `p`."""
     d = _unit(tuple(y - x for x, y in zip(*run)))

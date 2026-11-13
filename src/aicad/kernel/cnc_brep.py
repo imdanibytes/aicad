@@ -1271,3 +1271,9 @@ def acute_edges(body: CncBody, limit_deg: float = 45.0) -> list:
         if material < limit_deg - 1e-6:
             out.append((material, tuple(faces), mid))
     return out
+
+
+def first_sample(brep, f):
+    """A point on face `f`: the first of its samples, or None when it has none."""
+    found = brep.samples(f.face)
+    return tuple(found[0][0]) if found else None

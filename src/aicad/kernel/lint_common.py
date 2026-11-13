@@ -13,7 +13,6 @@ from aicad.core.boolean import cuts_of
 from aicad.core.part import FlagSets
 from aicad.core.part import Part
 from aicad.core.part import Port
-from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.diagnostics import Diagnostic
 from aicad.diagnostics import INFO
@@ -30,6 +29,7 @@ from aicad.refs.tags import face_label
 from aicad.traits import has
 from dataclasses import replace
 import math
+from aicad.kernel.frames import _axes as _basis
 
 
 Vec = tuple[float, float, float]
@@ -268,13 +268,6 @@ def _unit(a) -> Vec:
     return tuple(float(x) / n for x in a)
 
 
-def _basis(axis: Vec) -> tuple[Vec, Vec]:
-    """(u, v) with u, v, axis right-handed and orthonormal."""
-    up = (0.0, 1.0, 0.0) if abs(axis[2]) > 0.9 else (0.0, 0.0, 1.0)
-    u = _unit(_cross(up, axis))
-    return u, _cross(axis, u)
-
-
 def _to_local(axis: Vec, u: Vec) -> TopLoc_Location:
     """Location that re-expresses world coordinates in the frame (u, axis x u,
     axis) at the world origin: local x = p.u, y = p.v, z = p.axis."""
@@ -290,3 +283,13 @@ def _tight_bounds(shape, loc: TopLoc_Location | None = None):
     BRepBndLib.AddOptimal_s(shape.Moved(loc) if loc is not None else shape, box, False, False)
     lo, hi = box.CornerMin(), box.CornerMax()
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def call_source(part):
+    """The line a part was made at: its kit call's, else its own."""
+    return part.__dict__.get("_call_source") or part._source
+
+
+def mm_text(x: float) -> str:
+    """A length (mm) in a lint's message: three figures, whole mm from 100mm."""
+    return f"{x:.3g}mm" if x < 100 else f"{x:.0f}mm"

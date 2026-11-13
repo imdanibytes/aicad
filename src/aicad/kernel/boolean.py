@@ -44,6 +44,7 @@ from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.refs.tags import Tag
 from aicad.kernel.common import compound as _compound
 from aicad.traits import has
+from aicad.core.boolean import opposite_faces as _opposite
 
 __all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "made_frame", "meeting_records",
            "meeting_region", "removed_region", "removed_volume", "removed_volumes"]
@@ -417,10 +418,6 @@ def _squareness(rel: gp_Trsf) -> tuple[bool, float]:
     trace = rows[0][0] + rows[1][1] + rows[2][2]
     angle = math.degrees(math.acos(max(-1.0, min(1.0, (trace - 1) / 2))))
     return square, round(angle, 6) + 0.0
-
-
-def _opposite(faces) -> bool:
-    return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)
 
 
 def _result_of(built, meeting: Meeting) -> MeetingResult:

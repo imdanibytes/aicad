@@ -24,20 +24,12 @@ from aicad.refs.tags import Tag, TagTable
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
+from aicad.kernel.common import moved_point as _moved
 
 PLANE_TOL = 0.5  # mm: a wrap's belt frame or a clamp's point off the belt's plane
 AXIS_TOL = 0.25  # deg: a wrap's axis off the plane's normal (Gates' 1/4, p. 64)
 ENGAGED_PLAIN = 12.0  # mm: an end that is a plain frame port engages six teeth (Polytech's minimum)
 PIECE_TOL = 1e-4  # mm: a span or an arc shorter than this is left out of the band's spine (OCCT-047)
-
-
-def _moved(point, direction, trsf):
-    """A frame's point and direction moved by a sweep step's `trsf` (None: as placed)."""
-    if trsf is None:
-        return tuple(point), tuple(direction)
-    p = gp_Pnt(*point).Transformed(trsf)
-    d = gp_Dir(*direction).Transformed(trsf)
-    return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ import pytest
 from aicad import build_file
 from aicad.kernel import plates as kp
 from aicad.kernel import tip
+from aicad.kits.mech.kernel import tip_loops  # where the loop's shapes are read
 from aicad.structure import plates as sp
 from aicad.structure.frame import Frame, Linear, Tie
 from tests.mech.test_fuzz_r3_tip_plates import _plate as box_plate
@@ -210,9 +211,9 @@ def test_the_box_and_the_slices_read_the_routers_members_alike(tmp_path_factory,
             box[u] = tip._box_reads_plate(b, n, t, axis)[0]
         return None, ""
 
-    real = tip._shape
-    monkeypatch.setattr(tip, "_plate", plate)
-    monkeypatch.setattr(tip, "_shape", lambda node, decl, profile: loops.append(real(node, decl, profile))
+    real = tip_loops._shape
+    monkeypatch.setattr(tip_loops, "_plate", plate)
+    monkeypatch.setattr(tip_loops, "_shape", lambda node, decl, profile: loops.append(real(node, decl, profile))
                         or loops[-1])
     build_file("parts/router.py", root=root, only=["tip_ok wood"])
     terms = loops[0].terms

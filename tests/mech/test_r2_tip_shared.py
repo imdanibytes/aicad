@@ -14,6 +14,7 @@ import pytest
 from aicad import build_file
 from aicad.cache import BuildCache
 from aicad.kernel import tip
+from aicad.kits.mech.kernel import tip_loops  # where the loop's shapes are read
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -69,9 +70,9 @@ def root(tmp_path_factory):
 def together(root):
     """The three checks in one run, each geometry built counted, and each check's loop as it was solved."""
     shapes, loops = [], {}
-    real_shape, real_solve = tip._shape, tip.solve_loop
+    real_shape, real_solve = tip_loops._shape, tip.solve_loop
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(tip, "_shape", lambda node, decl, profile: shapes.append(decl.name) or
+        patch.setattr(tip_loops, "_shape", lambda node, decl, profile: shapes.append(decl.name) or
                       real_shape(node, decl, profile))
         patch.setattr(tip, "solve_loop", lambda node, loop, decl: loops.setdefault(decl.name, loop) and
                       real_solve(node, loop, decl))

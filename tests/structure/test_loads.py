@@ -13,7 +13,7 @@ from aicad.kits import mech
 from aicad.kits.mech.belt import BeltError
 from aicad.parts import Foot
 from aicad.profile import Profile
-from aicad.structure import Load, LoadError, Support, holds
+from aicad.structure import Load, LoadError, Support, holds_ok
 from tests.mech.test_belt_motion import Axis
 
 PETG = Profile(process="fdm", material="petg")
@@ -63,8 +63,8 @@ def test_declarations_refuse_at_the_line(stack):
     plate = stack.part.plate
     for make in (lambda: Load(plate, 2 * N), lambda: Load(plate.top, "2N"), lambda: Load(plate.top, 2 * N, kind="ever"),
                  lambda: Support(plate, "glued"), lambda: Support(5), lambda: Support(plate.top, "feet"),
-                 lambda: holds(), lambda: holds(plate, plate), lambda: holds(plate, loads=5),
-                 lambda: holds(plate, loads=[]), lambda: holds(plate, deflection=0 * mm)):
+                 lambda: holds_ok(), lambda: holds_ok(plate, plate), lambda: holds_ok(plate, loads=5),
+                 lambda: holds_ok(plate, loads=[]), lambda: holds_ok(plate, deflection=0 * mm)):
         with pytest.raises(LoadError) as err:
             make()
         assert err.value.code == "bad-load"
@@ -219,7 +219,7 @@ def test_a_drives_peak_counts_the_mass_its_check_does():
     class Via(Driven):
         def checks(self):
             slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
-            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
+            yield mech.drives_ok(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
                               friction=self.friction)
 
     result = build(Via())
@@ -236,7 +236,7 @@ def test_only_aicads_own_drives_and_splits_are_taken_as_such(stack):
         pass
 
     with pytest.raises(LoadError) as err:
-        holds(stack.part.plate, loads=Drives())
+        holds_ok(stack.part.plate, loads=Drives())
     assert err.value.code == "bad-load"
 
     class Pieced(Part):
@@ -246,14 +246,14 @@ def test_only_aicads_own_drives_and_splits_are_taken_as_such(stack):
             self.body = Box(10 * mm, 10 * mm, 10 * mm)
 
     p = Pieced()
-    assert holds(p).path == (p,)
+    assert holds_ok(p).path == (p,)
 
 
 class Loaded(Stack):
     """The block on the path, pressed down; the plate under it stands on feet, off the path, and is pressed too."""
 
     def checks(self):
-        yield holds(self.block, loads=[Load(self.block.top, 5 * N, kind="short"),
+        yield holds_ok(self.block, loads=[Load(self.block.top, 5 * N, kind="short"),
                                        Load(self.plate.top, 7 * N, kind="short")])
 
 
@@ -323,7 +323,7 @@ class Sideways(Stack):
     """The plate on its feet, its top pushed along the assembly's +x and down, and turned about its y, as (x, y, z)."""
 
     def checks(self):
-        yield holds(self.plate, loads=[Load(self.plate.top, (20 * N, 0 * N, -5 * N),
+        yield holds_ok(self.plate, loads=[Load(self.plate.top, (20 * N, 0 * N, -5 * N),
                                             moment=(0 * N * mm, 1000 * N * mm, 0 * N * mm), kind="short")])
 
 

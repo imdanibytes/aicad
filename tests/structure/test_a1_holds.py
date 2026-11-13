@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from aicad import Assembly, Load, N, Support, build, holds, mm
+from aicad import Assembly, Load, N, Support, build, holds_ok, mm
 from aicad.profile import Profile
 from aicad.structure.help import STRUCTURE_EXAMPLE
 
@@ -39,7 +39,7 @@ def test_holds_across_two_levels_reads_as_the_flat_stand(example):
             self.mast = Mast()
 
         def checks(self):
-            yield holds(self.mast.tower, self.base, loads=Load(self.mast.tower.top, (-10 * N, 0 * N, 0 * N),
+            yield holds_ok(self.mast.tower, self.base, loads=Load(self.mast.tower.top, (-10 * N, 0 * N, 0 * N),
                                                                  kind="short"),
                         supports=Support(self.base.end, "fixed"), deflection=3 * mm)
 
@@ -61,7 +61,7 @@ def test_an_unexported_path_part_is_refused_naming_the_port(example):
             self.mast = Quiet()
 
         def checks(self):
-            yield holds(self.mast.tower, self.base, loads=Load(self.base.end, (0 * N, 0 * N, -1 * N)),
+            yield holds_ok(self.mast.tower, self.base, loads=Load(self.base.end, (0 * N, 0 * N, -1 * N)),
                         supports=Support(self.base.end, "fixed"))
 
     c = _holds(build(Site(), PETG))
@@ -104,7 +104,7 @@ def test_a_part_port_by_another_name_or_re_exported_is_a_path_part(example, flat
             self.mast = Renamed()
 
         def checks(self):
-            yield holds(self.mast.t, self.base, loads=_push(self.mast.t.top),
+            yield holds_ok(self.mast.t, self.base, loads=_push(self.mast.t.top),
                         supports=Support(self.base.end, "fixed"), deflection=3 * mm)
 
     class Deep(Assembly):
@@ -113,7 +113,7 @@ def test_a_part_port_by_another_name_or_re_exported_is_a_path_part(example, flat
             self.wrap = Wrap()
 
         def checks(self):
-            yield holds(self.wrap.tower, self.base, loads=_push(self.wrap.tower.top),
+            yield holds_ok(self.wrap.tower, self.base, loads=_push(self.wrap.tower.top),
                         supports=Support(self.base.end, "fixed"), deflection=3 * mm)
 
     for cls, path in ((Site, "mast.tower"), (Deep, "wrap.mast.tower")):
@@ -135,10 +135,10 @@ def test_a_support_on_a_part_port_holds_the_path_as_on_the_part(example):
             self.mast = Renamed()
 
         def checks(self):
-            yield holds(self.base, loads=Load(self.base.end, (0 * N, 0 * N, -10 * N), kind="short"),
+            yield holds_ok(self.base, loads=Load(self.base.end, (0 * N, 0 * N, -10 * N), kind="short"),
                         supports=Support(self.mast.t, "fixed"))
 
-    flat = _holds(build(_stand(example, lambda s: holds(
+    flat = _holds(build(_stand(example, lambda s: holds_ok(
         s.base, loads=Load(s.base.end, (0 * N, 0 * N, -10 * N), kind="short"), supports=Support(s.tower, "fixed"))),
         PETG))
     c = _holds(build(Site(), PETG))
@@ -159,7 +159,7 @@ def test_a_direct_child_sub_assembly_on_the_path_stands_for_its_parts(example, f
             self.mast = Mast()
 
         def checks(self):
-            yield holds(self.mast, self.base, loads=_push(self.mast.tower.top),
+            yield holds_ok(self.mast, self.base, loads=_push(self.mast.tower.top),
                         supports=Support(self.base.end, "fixed"), deflection=3 * mm)
 
     c = _holds(build(Site(), PETG))
@@ -179,9 +179,9 @@ def test_a_direct_child_sub_assembly_as_a_support_holds_where_its_parts_join(exa
             self.tower = example.Tower().at(40 * mm, 0 * mm, 10 * mm)
 
         def checks(self):
-            yield holds(self.tower, loads=_push(self.tower.top), supports=Support(self.plinth, "fixed"))
+            yield holds_ok(self.tower, loads=_push(self.tower.top), supports=Support(self.plinth, "fixed"))
 
-    flat = _holds(build(_stand(example, lambda s: holds(s.tower, loads=_push(s.tower.top),
+    flat = _holds(build(_stand(example, lambda s: holds_ok(s.tower, loads=_push(s.tower.top),
                                                         supports=Support(s.base, "fixed"))), PETG))
     c = _holds(build(Site(), PETG))
     assert flat.status == "pass", flat.message
@@ -200,7 +200,7 @@ def test_a_load_on_an_unexported_part_is_refused_naming_the_port(example):
             self.mast = Quiet()
 
         def checks(self):
-            yield holds(self.base, loads=Load(self.mast.tower.top, (0 * N, 0 * N, -50 * N)),
+            yield holds_ok(self.base, loads=Load(self.mast.tower.top, (0 * N, 0 * N, -50 * N)),
                         supports=Support(self.base.end, "fixed"))
 
     c = _holds(build(Site(), PETG))
@@ -223,8 +223,8 @@ def test_a_belt_in_loads_is_export_checked_and_may_come_through_its_port(example
             self.axis = Band().at(0 * mm, 400 * mm, 0 * mm)
 
         def checks(self):
-            yield holds(self.base, loads=self.quiet.belt, supports=Support(self.base.end, "fixed"), name="quiet")
-            yield holds(self.base, loads=self.axis.band, supports=Support(self.base.end, "fixed"), name="band")
+            yield holds_ok(self.base, loads=self.quiet.belt, supports=Support(self.base.end, "fixed"), name="quiet")
+            yield holds_ok(self.base, loads=self.axis.band, supports=Support(self.base.end, "fixed"), name="band")
 
     checks = {c.name: c for c in build(Site(), PETG).checks}
     quiet, band = checks["quiet"], checks["band"]
@@ -263,7 +263,7 @@ def two_axes():
 
         def checks(self):
             for a in (self.x, self.y):
-                yield holds(a.bridge, a.rods, a.mount, loads=a.belt, supports=Support(a.base))
+                yield holds_ok(a.bridge, a.rods, a.mount, loads=a.belt, supports=Support(a.base))
 
     flat = [c for c in build(PlotterAxis(), PETG).checks if c.name.startswith("holds")]
     return flat[0], [c for c in build(Machine(), PETG).checks if c.name.startswith("holds")]
@@ -297,7 +297,7 @@ def test_a_load_on_a_sub_assemblys_own_port_lands_on_its_unit_there(example, fla
             self.mast = Mast()
 
         def checks(self):
-            yield holds(self.mast, self.base, loads=_push(self.mast.top), supports=Support(self.base.end, "fixed"),
+            yield holds_ok(self.mast, self.base, loads=_push(self.mast.top), supports=Support(self.base.end, "fixed"),
                         deflection=3 * mm)
 
     c = _holds(build(Site(), PETG))
@@ -330,9 +330,9 @@ def test_a_forwarded_port_lands_on_its_own_part_not_a_neighbour_touching_it(exam
             self.mast = Capped()
 
         def checks(self):
-            yield holds(self.mast.tower, self.base, loads=_push(self.mast.top),
+            yield holds_ok(self.mast.tower, self.base, loads=_push(self.mast.top),
                         supports=Support(self.base.end, "fixed"), deflection=3 * mm, name="load")
-            yield holds(self.base, loads=_push(self.base.end), supports=Support(self.mast.top, "fixed"),
+            yield holds_ok(self.base, loads=_push(self.base.end), supports=Support(self.mast.top, "fixed"),
                         name="support")
 
     from aicad.kernel.loads import user_force
@@ -361,7 +361,7 @@ def test_a_turned_sub_assembly_reads_as_the_flat_stand(example, flat):
             self.mast = Turned().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
         def checks(self):
-            yield holds(self.mast.tower, self.base, loads=_push(self.mast.tower.top),
+            yield holds_ok(self.mast.tower, self.base, loads=_push(self.mast.tower.top),
                         supports=Support(self.base.end, "fixed"), deflection=3 * mm)
 
     c = _holds(build(Site(), PETG))

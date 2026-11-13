@@ -1,5 +1,5 @@
 """`mech.Linkage` (the folding chair): a planar linkage's solve, its refusals, its motion as `Planar` moves, its sweep
-by `turns`, and `mech.stands`' statics of one pose."""
+by `turns`, and `mech.stands_ok`' statics of one pose."""
 import math
 import re
 
@@ -20,8 +20,8 @@ class Block(Part):
 def four_bar(**kw):
     """A crank-rocker on unowned links: ground, crank (a to c), coupler (c to d), rocker (d to b)."""
     g, crank, coupler, rocker = Block(), Block(), Block(), Block()
-    pins = [mech.Pin("a", g, A, crank, A), mech.Pin("c", crank, C, coupler, C),
-            mech.Pin("d", coupler, D, rocker, D), mech.Pin("b", rocker, B, g, B)]
+    pins = [mech.LinkPin("a", g, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+            mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, g, B)]
     kw.setdefault("range", (-20 * deg, 40 * deg))
     return mech.Linkage(g, pins, drive="a", **kw), (g, crank, coupler, rocker)
 
@@ -93,8 +93,8 @@ def test_rates_bound_how_fast_a_point_moves():
 def test_it_refuses_a_linkage_it_cannot_drive(change, message):
     g, crank, coupler, rocker = Block(), Block(), Block(), Block()
     d = (D[0], D[1] + 15) if change.get("apart") else D
-    pins = [mech.Pin("a", g, A, crank, A), mech.Pin("c", crank, C, coupler, C),
-            mech.Pin("d", coupler, d, rocker, D), mech.Pin("b", rocker, B, g, B)][:change.get("pins", 4)]
+    pins = [mech.LinkPin("a", g, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+            mech.LinkPin("d", coupler, d, rocker, D), mech.LinkPin("b", rocker, B, g, B)][:change.get("pins", 4)]
     with pytest.raises(LinkageError, match=message) as err:
         lk = mech.Linkage(g, pins, drive=change.get("drive", "a"), range=change.get("range", (-20 * deg, 40 * deg)))
         lk.solve(lk.hi)  # a lock past the build pose is found when the range is followed there
@@ -104,7 +104,7 @@ def test_it_refuses_a_linkage_it_cannot_drive(change, message):
 def test_a_pin_joins_two_links():
     g = Block()
     with pytest.raises(LinkageError, match="to itself"):
-        mech.Pin("a", g, A, g, A)
+        mech.LinkPin("a", g, A, g, A)
 
 
 # --- a built four-bar: placed, swept, animated ----------------------------------------------------------------
@@ -142,14 +142,14 @@ class FourBar(Assembly):
         if self.post:  # the crank turns into it at 21.4deg
             self.block = link((-40, 72), (-10, 72), 4)
         self.lk = mech.Linkage(self.ground, [
-            mech.Pin("a", self.ground, A, self.input, A), mech.Pin("c", self.input, C, self.coupler, C),
-            mech.Pin("d", self.coupler, D, self.output, D), mech.Pin("b", self.output, B, self.ground, B)],
+            mech.LinkPin("a", self.ground, A, self.input, A), mech.LinkPin("c", self.input, C, self.coupler, C),
+            mech.LinkPin("d", self.coupler, D, self.output, D), mech.LinkPin("b", self.output, B, self.ground, B)],
             drive="a", range=(-20 * deg, 40 * deg), at=self.crank, name="crank")
         self.lk.place()
         self.port("crank_motion", self.lk)
 
     def checks(self):
-        yield mech.turns(self, self.lk)
+        yield mech.turns_ok(self, self.lk)
 
 
 class Posted(FourBar):
@@ -218,8 +218,8 @@ CA, CB, CC, CD = (235.7, 245.7), (118.9, 460.8), (304.5, 273.6), (172.4, 446.4)
 
 def chair():
     f, r, s, k = Block(), Block(), Block(), Block()
-    lk = mech.Linkage(f, [mech.Pin("a", f, CA, r, CA, d=8 * mm), mech.Pin("b", f, CB, s, CB, d=8 * mm),
-                          mech.Pin("c", r, CC, k, CC, d=8 * mm), mech.Pin("d", k, CD, s, CD, d=8 * mm)],
+    lk = mech.Linkage(f, [mech.LinkPin("a", f, CA, r, CA, d=8 * mm), mech.LinkPin("b", f, CB, s, CB, d=8 * mm),
+                          mech.LinkPin("c", r, CC, k, CC, d=8 * mm), mech.LinkPin("d", k, CD, s, CD, d=8 * mm)],
                       drive="a", range=(0 * deg, 86 * deg), normal="-y", name="fold")
     return lk, (f, r, s, k)
 
@@ -230,7 +230,7 @@ def _by(checks):
 
 def test_a_stop_holds_the_open_chair_and_bears_the_load():
     lk, (f, r, s, k) = chair()
-    got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
                           feet=[(f, (430, 0)), (r, (-40, 0))], stops=[mech.Stop(r, (420, 418), s, (0, 1))],
                           weight=False))
     assert all(c.ok for c in got.values()), {n: c.fix for n, c in got.items()}
@@ -240,11 +240,11 @@ def test_a_stop_holds_the_open_chair_and_bears_the_load():
 
 def test_without_the_stop_the_floor_must_grip():
     lk, (f, r, s, k) = chair()
-    got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
                           feet=[(f, (430, 0)), (r, (-40, 0))], weight=False))
     assert got["held"].ok and not got["grip"].ok, got["grip"].fix
     assert float(got["grip"].measured) > 0.3
-    blocked = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
+    blocked = _by(mech.stands_ok(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
                               feet=[(f, (430, 0)), (r, (-40, 0))], friction=None, weight=False))
     assert blocked["grip"].ok and "the feet blocked" in blocked["grip"].note
 
@@ -252,7 +252,7 @@ def test_without_the_stop_the_floor_must_grip():
 def test_the_grip_is_shared_by_push():
     lk, (f, r, s, k) = chair()
     stop = [mech.Stop(r, (420, 418), s, (0, 1))]
-    got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N)),
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N)),
                                      mech.Push(f, (30, 760), (-300 * N, 0 * N))],
                           feet=[(f, (430, 0)), (r, (-40, 0))], stops=stop, friction=1.0, weight=False))
     # 300N along the floor on 1300N of push: each foot needs about the same ratio when they share it by push
@@ -280,7 +280,7 @@ def test_a_butted_members_section_is_its_thinnest_wall():
 
 def test_a_stop_that_would_pull_fails():
     lk, (f, r, s, k) = chair()
-    got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, 1300 * N))],  # lifting the seat
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(s, (280, 446), (0 * N, 1300 * N))],  # lifting the seat
                           feet=[(f, (430, 0)), (r, (-40, 0))], stops=[mech.Stop(r, (420, 418), s, (0, 1))],
                           weight=False))
     stop = next(c for n, c in got.items() if n.startswith("stop"))
@@ -298,7 +298,7 @@ def test_stands_refuses_bad_arguments(kw, message):
                 weight=False)
     args.update(kw)
     with pytest.raises(Exception, match=message):
-        mech.stands(lk, **args)
+        mech.stands_ok(lk, **args)
 
 
 TOY = '''import math
@@ -333,8 +333,8 @@ class Crank(Assembly):
         self.ground, self.input = bar(A, B, 0), bar(A, C, 6)
         self.coupler, self.output = bar(C, D, 12), bar(B, D, 6)
         lk = mech.Linkage(self.ground, [
-            mech.Pin("a", self.ground, A, self.input, A), mech.Pin("c", self.input, C, self.coupler, C),
-            mech.Pin("d", self.coupler, D, self.output, D), mech.Pin("b", self.output, B, self.ground, B)],
+            mech.LinkPin("a", self.ground, A, self.input, A), mech.LinkPin("c", self.input, C, self.coupler, C),
+            mech.LinkPin("d", self.coupler, D, self.output, D), mech.LinkPin("b", self.output, B, self.ground, B)],
             drive="a", range=(-10 * deg, 20 * deg), at=self.crank, name="crank")
         lk.place()
         self.port("swing", lk)

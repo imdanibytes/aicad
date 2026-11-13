@@ -9,11 +9,11 @@ import pytest
 from aicad import M3, Assembly, Box, Datum, Holes, Insert, N, Part, build, hole, mm, xyz
 from aicad.parts import Rod
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 from aicad.structure.help import STRUCTURE_EXAMPLE
 
 PETG = Profile(process="fdm", material="petg")
-HOLDS = '''        yield holds(self.tower, self.base, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"),
+HOLDS = '''        yield holds_ok(self.tower, self.base, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.base.end, "fixed"), deflection=3 * mm)'''
 LEVER = 80.0  # mm: the tower's top port over the joint's plane
 C, SUM = 50.0, 10.0 ** 2 + 50.0 ** 2  # the far screw from the foot's toe (u -30), and the screws' Σc² about it
@@ -66,7 +66,7 @@ def test_the_screws_and_the_tab_read_one_pull():
 
 def _on_base(kind=None, push=10):
     support = "Support(self.base)" if kind is None else f"Support(self.base, {kind!r})"
-    line = (f'        yield holds(self.tower, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"), '
+    line = (f'        yield holds_ok(self.tower, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"), '
             f"supports={support})")
     return _pushed(push, holds_line=line)
 
@@ -137,7 +137,7 @@ class OnBoard(Assembly):
         self.tower = Toed()
 
     def checks(self):
-        yield holds(self.tower, loads=Load(self.tower.top, (-20 * N, 5 * N, 0 * N), kind="short"),
+        yield holds_ok(self.tower, loads=Load(self.tower.top, (-20 * N, 5 * N, 0 * N), kind="short"),
                     supports=Support(self.board))
 
 
@@ -173,7 +173,7 @@ class Loose(Assembly):
         self.b = Bar().at(100 * mm, 0 * mm, 0 * mm)
 
     def checks(self):
-        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 5 * N, 0 * N), kind="short"),
+        yield holds_ok(self.a, self.b, loads=Load(self.b.tip, (0 * N, 5 * N, 0 * N), kind="short"),
                     supports=Support(self.a.root, "fixed"))
 
 
@@ -194,7 +194,7 @@ class Swung(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 5 * N, 0 * N), kind="short"),
+        yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 5 * N, 0 * N), kind="short"),
                     supports=Support(self.bar.root, "pinned"))
 
 
@@ -223,7 +223,7 @@ class Slid(Assembly):
         self.rod = Rod(8 * mm, length=100 * mm).at(-40 * mm, 0 * mm, 15 * mm, axis="+x")
 
     def checks(self):
-        yield holds(self.block, self.rod)
+        yield holds_ok(self.block, self.rod)
 
 
 def test_a_rod_in_a_slide_bore_joins_the_path():
@@ -276,7 +276,7 @@ class Through(Assembly):
         from aicad import screw_fits
 
         yield screw_fits(M3, 50 * mm, through=self.column.screws, into=self.plinth.ins)
-        yield holds(self.column, self.plinth, loads=Load(self.column.top, (-5 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.column, self.plinth, loads=Load(self.column.top, (-5 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.plinth.side, "fixed"))
 
 

@@ -1,4 +1,4 @@
-"""A half-lap seam and contact patches in holds() (E1 Fix B, the Task 7 review's I1-I4): a patch bears at its corners;
+"""A half-lap seam and contact patches in holds_ok() (E1 Fix B, the Task 7 review's I1-I4): a patch bears at its corners;
 the seam's moment is the one its members carry, its couple that moment over its plies' mid-planes, shared by its
 screws; the rigid bound's plies act as one section; a lap's moment pries its screws where the tie carries it."""
 import pytest
@@ -6,7 +6,7 @@ import pytest
 from aicad import M3, M3_FLAT, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.kernel.connections import Graph, corners
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 
 SOLID = Profile(process="fdm", material="petg", infill=1.0)
 SCREWS = (-13.0, 0.0, 13.0)  # the seam's three screws across it, at x -12
@@ -43,7 +43,7 @@ class Seam(Assembly):
         self.right = type("Upper", (Plate,), {"upper": True})()
 
     def checks(self):
-        yield holds(self.left, self.right, loads=Load(self.right.end, (0 * N, 0 * N, -F * N), kind="short"),
+        yield holds_ok(self.left, self.right, loads=Load(self.right.end, (0 * N, 0 * N, -F * N), kind="short"),
                     supports=Support(self.left.end, "fixed"))
 
 
@@ -138,7 +138,7 @@ class Stack(Assembly):
         self.bot = _ply("BotI", -10, hole.insert(M3_HEATSET), thick=10.0)()
 
     def checks(self):
-        yield holds(self.top, self.mid, self.bot, loads=Load(self.mid.side, (-5 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.top, self.mid, self.bot, loads=Load(self.mid.side, (-5 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.bot.side, "fixed"))
 
 

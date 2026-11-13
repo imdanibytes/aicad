@@ -46,9 +46,9 @@ gap against the mesh's flank gap (`gear-mesh-gap`), and `turns` moves the
 evaluated gears rigidly through one mesh period and fails where two touch
 (`gear-interference`), naming the crank and the pair:
 
-    yield mech.meshes(self.sun, self.planets, gb.sun_planet)
-    yield mech.meshes(self.planets, self.ring, gb.planet_ring)
-    yield mech.turns(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
+    yield mech.meshes_ok(self.sun, self.planets, gb.sun_planet)
+    yield mech.meshes_ok(self.planets, self.ring, gb.planet_ring)
+    yield mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
 
 Ready-made parts (§2.5) for a plain gear: `SpurGear(spec, width, bore=None)`
 (a bore: a diameter, or `Sketch.d_shape(...)` for a D-shaft) and
@@ -67,7 +67,7 @@ GearSpec; `mech.Worm(pair, length).on(pair.worm_frame(), turn=a)`,
     self.worm = mech.Worm(pair, 30 * mm).on(self.axis, turn=self.crank)
     self.wheel = mech.WormWheel(pair, 8 * mm).at(pair.pose_wheel(self.crank))
     yield from pair.checks()
-    yield mech.meshes(self.worm, self.wheel, pair)
+    yield mech.meshes_ok(self.worm, self.wheel, pair)
 
 A rack (G2a §3.3): `mech.Rack(pinion_spec, length, height, segments=1)`,
 placed `.at(mesh.pose_b(angle_a, at))` with `mesh =
@@ -78,11 +78,11 @@ mech.Mesh(pinion_spec, mech.RackSpec.of(pinion_spec))`:
     self.pinion = mech.SpurGear(PINION, 8 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=self.crank)
     self.rack = mech.Rack(PINION, 120 * mm, 10 * mm).at(mesh.pose_b(angle_a=self.crank, at=-90 * deg))
     yield from mesh.checks()
-    yield mech.meshes(self.pinion, self.rack, mesh)
+    yield mech.meshes_ok(self.pinion, self.rack, mesh)
 
-Proving a pair or a train over its motion (G2a §3.4): `mech.turns(self.a,
+Proving a pair or a train over its motion (G2a §3.4): `mech.turns_ok(self.a,
 self.b, mesh)` (a gear pair, a rack pair, a worm pair) and
-`mech.turns(self, train)`, `train = mech.Train([(drive, self.worm,
+`mech.turns_ok(self, train)`, `train = mech.Train([(drive, self.worm,
 self.wheel), (rack, self.pinion, self.rack, -90*deg)],
 same_shaft=[(self.wheel, self.pinion, 6*mm)])`: `train.ratio`,
 `train.poses(train.input_at(self.rack, x))` (positions: the rack's origin
@@ -94,10 +94,10 @@ it. A pair that parts as it moves (a rack run off its end) fails
 
 Slides and lead screws (D1 spec §4), one more motion kind: `mech.Slide(
 self.carriage, along="+z", range=(0*mm, 60*mm), carried=[self.bearings],
-rides=[self.rods, self.screw])` is swept over its range by `mech.turns(self,
+rides=[self.rods, self.screw])` is swept over its range by `mech.turns_ok(self,
 slide)` and moved for `reach(..., at=slide.to(60*mm))`;
 `mech.LeadScrewPair(self.screw, self.nut)` is a `Train` link (travel = lead x
-turns), `mech.turns(self, train, over=60*mm)` its nut's stroke. A stroke is
+turns), `mech.turns_ok(self, train, over=60*mm)` its nut's stroke. A stroke is
 swept continuously: between samples the kernel bisects until the parts are
 proved apart. `mech.Rack.for_stroke(spec, stroke, pinion)` sizes a rack.
 
@@ -126,23 +126,23 @@ protects quiet running, info for the tension targets. A belt's end may be a
 
 The engineering checks (G2b spec §3) read the moved masses from the model
 (`mass(part)` and `part.mass` inside `checks()`) and record every input with
-its provenance: `mech.drives` sizes a stepper for its load (Oriental Motor's
+its provenance: `mech.drives_ok` sizes a stepper for its load (Oriental Motor's
 chain, MOONS' pull-out, the inertia ratio, the belt's pull, racking info),
-`mech.sag` a guide rod's deflection, `mech.lifts` a servo's pen lift
+`mech.sag_ok` a guide rod's deflection, `mech.lifts_ok` a servo's pen lift
 (warnings `inertia-ratio`, `rod-sag`, `servo-preload`):
 
-    yield mech.drives(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
-    yield mech.sag(self.y_rods[0], y_slide)
-    yield mech.lifts(self.servo, 30 * g, arm=12 * mm)
+    yield mech.drives_ok(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
+    yield mech.sag_ok(self.y_rods[0], y_slide)
+    yield mech.lifts_ok(self.servo, 30 * g, arm=12 * mm)
 
 A rotating link and two slides together (G2b spec §4): `mech.Swing(self.horn,
 about=self.servo.shaft, range=(0*deg, 30*deg))` turns a part about a frame or
 datum port's axis, and `mech.Follower(self.sleeve, along="+z",
 rides_on=swing)` rises on it (up, against the built root's -z, whichever
-way along points) and falls back; `mech.turns(self, [swing, pen])` sweeps
+way along points) and falls back; `mech.turns_ok(self, [swing, pen])` sweeps
 the swing over its range, the follower solved at each angle (checked at the
 steps), its travel in the pass message; `swing.to(30*deg)` is a pose for
-`reach(..., at=)`. `mech.turns(self, [slide_x, slide_y])` sweeps each pair
+`reach(..., at=)`. `mech.turns_ok(self, [slide_x, slide_y])` sweeps each pair
 along the motion it has relative to the other: one slide's line, or (a
 carriage riding a gantry against a still part) the rectangle: each slide
 over its range on the pair's own lines of the other (spaced under the two
@@ -151,10 +151,10 @@ finds whatever a sweep of either slide alone finds, in either order:
 
     lift = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
     pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
-    yield mech.turns(self, [lift, pen])
-    yield mech.turns(self, [x_slide, y_slide])
+    yield mech.turns_ok(self, [lift, pen])
+    yield mech.turns_ok(self, [x_slide, y_slide])
 
-Three axes and the tool (R1 spec §4): `mech.turns(self, [x, y, z])` sweeps
+Three axes and the tool (R1 spec §4): `mech.turns_ok(self, [x, y, z])` sweeps
 any number of slides, each pair along the motion it has relative to the
 other; a pair several of them move, along each of those in turn, on the
 others' lines and where they are built (as two slides are: the list's
@@ -165,54 +165,54 @@ a slide at another angle is refused. A pair that never meets says how
 near its boxes come;
 `allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
 `tip` port) into a sacrificial part that deep along its tip.
-`mech.covers(tip, area, by=[x, y, z])` (every slide that moves the tip, Z
+`mech.covers_ok(tip, area, by=[x, y, z])` (every slide that moves the tip, Z
 included) says whether a tip reaches all of a face port (or two `xyz`
 corners) over the slides' ranges, naming the shortfall on each side; a tip
 that never gets to the area's plane fails, naming the Z range that takes it
 there, or the slide to add to by= (a router's Z) when none of them moves it
 toward the plane:
 
-    yield mech.turns(self, [x, y, z], allow=[(self.z.cutter, self.y.spoilboard, 2 * mm)])
-    yield mech.covers(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])
+    yield mech.turns_ok(self, [x, y, z], allow=[(self.z.cutter, self.y.spoilboard, 2 * mm)])
+    yield mech.covers_ok(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])
 
-A limit switch at a slide's end (W3): `mech.trips(self.x_switch, slide, "high", speed=100*mm/s,
+A limit switch at a slide's end (W3): `mech.trips_ok(self.x_switch, slide, "high", speed=100*mm/s,
 accel=1000*mm/s**2)` measures where it trips on the slide's scale (the actuator's depression along its contact
 line), the hard stop past it (the stroke sweep), its trip tolerance (the host its screws go into), and holds the
 four rules: no false trip inside the travel, trips in time to stop before the hard stop, not crushed (a head-on
 lever within 90% of its overtravel; a roller on a dog's flat at least t + d long; a sensor within its assured gap),
 and the pull-off clears its release band. `turns` leaves the switch's actuator to it (its case stays checked):
 
-    yield mech.trips(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel)
+    yield mech.trips_ok(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel)
 
 Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates an external pair to ISO
 6336 (pitting and each gear's root bending as safety factors; the forces at the mesh; `torque_b` and `speed_b` for
-the next stage); `mech.Shaft.of(self, self.shaft, train=, ratings=, bearings=[part, part])` reads a shaft's gears
+the next stage); `mech.ShaftLoads.of(self, self.shaft, train=, ratings=, bearings=[part, part])` reads a shaft's gears
 (their places along it, toward their mates, its turning sense), bearings and steps from the model and solves its
 bearing reactions, thrust included, checking each bearing's L10 life (ISO 281) and static safety, DIN 743's
-strength at its notches, its slope, deflection and twist (`mech.Shaft(gears=[(rating, "a", z, toward)],
+strength at its notches, its slope, deflection and twist (`mech.ShaftLoads(gears=[(rating, "a", z, toward)],
 bearings=[(z, spec), (z, spec)], speed=, steps=)` the same typed); `mech.Train(..., frame=)` lays a train in a
 frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 6885-1's key for a shaft,
 `mech.key_checks(d, torque, length)` its pressure:
 
     R1 = mech.Rating(STAGE1, torque=4.97 * N * m, speed=1440 * rpm, width=20 * mm)
     yield from R1.checks()
-    yield from mech.Shaft.of(self, self.input, train=self.train(), ratings=[R1],
+    yield from mech.ShaftLoads.of(self, self.input, train=self.train(), ratings=[R1],
                              bearings=[self.bearing_a, self.bearing_b]).checks()
 
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
-parts or sub-assemblies, built at drive 0 in their own frames) by `mech.Pin(name, a, pa, b, pb, d=, bolt=)`s into
+parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s into
 closed loops with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed
 from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
-(`lk.place()`), and is one more motion: `mech.turns(self, lk)` sweeps every pair of links over the range,
-`self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. `mech.stands(lk, loads=[mech.Push
+(`lk.place()`), and is one more motion: `mech.turns_ok(self, lk)` sweeps every pair of links over the range,
+`self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. `mech.stands_ok(lk, loads=[mech.Push
 (...)], feet=[...], stops=[mech.Stop(...)])` is its statics at one pose, with each link's own weight and each load
 split between the two side frames by its lever: held, each stop pushing, on its feet, the feet's grip, each link's
 tubes in bending and buckling, its cross rails, a canvas's pull (`mech.Sling`) and each pin in shear, in bearing and
 tear-out on its tubes' walls, their shear beside it, and in bearing on its plate tabs, the tab's e1 read along the
 pin's force (EN 1993-1-8 Tables 3.3, 3.4; `aicad.kits.mech.linkage`, `stands`):
 
-    yield mech.turns(self, self.lk)
-    yield from mech.stands(self.lk, loads=[mech.Push(self.seat, (280, 447), (0 * N, -1300 * N))],
+    yield mech.turns_ok(self, self.lk)
+    yield from mech.stands_ok(self.lk, loads=[mech.Push(self.seat, (280, 447), (0 * N, -1300 * N))],
                            feet=[(self.front, (414, 0)), (self.rear, (-21, 0))],
                            stops=[mech.Stop(self.rear, (412, 419), self.seat, (0, 1))], name="seat 1300N")
 
@@ -226,18 +226,18 @@ centre=box, avoid=[mech.Avoid("ground", p, q, 50*mm, of="b1")])` finds four-bars
 (function generation; `poses=`, `pins=`, `centres=` for motion generation: Burmester's construction over a grid),
 each run through its motion and ranked by its least transmission angle, then clearance (`.best.a1`, `.best.b1`,
 `.text()`). `Linkage(catches=[mech.Catch(name, a, pa, b, at=, normal=, parts=[...])])` says what holds it at an end
-(a stop with `normal=`, else a latch); `yield from mech.holds(self, lk)` checks each seats there, sweeps clear
-elsewhere and holds its way; `mech.folds(self, lk, at=, thickness=)` reads the folded bundle's thickness across the
-frame; `mech.transmission(lk, "d", between=("c", "b"), least=30*deg)` the least transmission angle over the range.
+(a stop with `normal=`, else a latch); `yield from mech.catches_ok(self, lk)` checks each seats there, sweeps clear
+elsewhere and holds its way; `mech.folds_ok(self, lk, at=, thickness=)` reads the folded bundle's thickness across the
+frame; `mech.transmission_ok(lk, "d", between=("c", "b"), least=30*deg)` the least transmission angle over the range.
 
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
 their hole tables and drawings call each half out with its fit, "bored with cap bolted on", and
-`mech.split_bores(self)` proves the split passes through the axis (`aicad.kits.mech.split`):
+`mech.split_bores_ok(self)` proves the split passes through the axis (`aicad.kits.mech.split`):
 
     self.seat = mech.split_bore(self.base, self.cap, start=(0 * mm, -20 * mm, 25 * mm),
                                 end=(0 * mm, 20 * mm, 25 * mm), d=47 * mm, fit="H7")
-    yield from mech.split_bores(self)
+    yield from mech.split_bores_ok(self)
 
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
@@ -247,39 +247,49 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech import belt_checks
 from aicad.kits.mech.belt import Belt, BeltError, Idler
 from aicad.kits.mech.belt_checks import belt_ok
-from aicad.kits.mech.checks import meshes, turns
-from aicad.kits.mech.covers import covers
+from aicad.kits.mech.checks import meshes_ok, turns_ok
+from aicad.kits.mech.covers import covers_ok
 from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
 from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
-from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, Pin
-from aicad.kits.mech.holding import Folds, folds, holds, transmission
-from aicad.kits.mech.stands import Push, Sling, Stop, stands
+from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, LinkPin
+from aicad.kits.mech.holding import Folds, folds_ok, catches_ok, transmission_ok
+from aicad.kits.mech.stands import Push, Sling, Stop, stands_ok
 from aicad.kits.mech.synthesis import Along, Avoid, FourBar, Synthesis, synthesise
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial, Key, ParallelKey, Rating,
-                                     Shaft, key_checks, parallel_key)
+                                     ShaftLoads, key_checks, parallel_key)
 from aicad.kits.mech.shaft_strength import SHAFT_STEELS, ShaftSteel
-from aicad.kits.mech.sizing import drives, lifts, sag
+from aicad.kits.mech.sizing import drives_ok, lifts_ok, sag_ok
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
-from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores
+from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
-from aicad.kits.mech.trips import Trips, trips
+from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["Catch", "Folds", "folds", "holds", "transmission", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
-           "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "Shaft", "ShaftSteel",
+__all__ = ["Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+           "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
-           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "Pin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
+           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",
            "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
-           "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "stands", "tip_ok", "trips", "Trips",
-           "turns", "BoringBar", "SplitBore", "split_bore", "split_bores", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
+           "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
+           "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "tip_ok", "trips_ok", "Trips",
+           "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+from aicad.core.deprecated import old_function as _old_function  # noqa: E402
+
+stands = _old_function(__name__, "stands", stands_ok)  # the module `stands` shares the old name
+trips = _old_function(__name__, "trips", trips_ok)  # the module `trips` shares the old name
+covers = _old_function(__name__, "covers", covers_ok)  # the module `covers` shares the old name
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

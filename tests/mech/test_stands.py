@@ -1,4 +1,4 @@
-"""`mech.stands`, round two (loads from the model, spec section B): each link's own weight, loads off the middle split
+"""`mech.stands_ok`, round two (loads from the model, spec section B): each link's own weight, loads off the middle split
 between the sides, a canvas slung between two rails, the cross rails as beams, tube buckling (EN 1993-1-1 6.3.1) and
 a pin's bearing and tear-out in a tube's walls and the tube's shear beside it, and its bearing on a plate tab (EN
 1993-1-8 Tables 3.3 and 3.4, the tab's e1 along the pin's force), each against a hand calculation."""
@@ -48,7 +48,7 @@ def beam(**kw):
     """A two-link frame: a ground block standing on feet at (0, -100) and (400, -100), and a link pinned to it at
     (0, 0) and resting on a stop of the ground's at (400, 0): a simply supported beam 400mm long."""
     g, b = kw.pop("links", (Block(), Block()))
-    lk = mech.Linkage(g, [mech.Pin("a", g, (0, 0), b, (0, 0), d=8 * mm)], drive="a", range=(0 * deg, 10 * deg),
+    lk = mech.Linkage(g, [mech.LinkPin("a", g, (0, 0), b, (0, 0), d=8 * mm)], drive="a", range=(0 * deg, 10 * deg),
                       normal="-y", name="beam")
     return lk, g, b, dict(feet=[(g, (0, -100)), (g, (400, -100))], stops=[mech.Stop(g, (400, 0), b, (0, 1))])
 
@@ -62,19 +62,19 @@ def test_each_links_own_weight_is_held_at_its_centre():
     # the beam 10kg at its middle (200, 0), the ground 5kg at (200, -50), one plane:
     # the stop bears half the beam's weight, 98.07 / 2 = 49.0N; each foot half of both, (98.07 + 49.03) / 2 = 73.5N
     lk, g, b, args = beam()
-    got = _by(mech.stands(lk, loads=[mech.Push(b, (200, 0), (0 * N, 0 * N))], sides=1,
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(b, (200, 0), (0 * N, 0 * N))], sides=1,
                           weight={b: (10 * kg, (200, 0)), g: (5 * kg, (200, -50))}, **args))
     assert got["held"].ok and "its own weight 147N" in got["held"].note
     stop = next(c for n, c in got.items() if n.startswith("stop"))
     assert _newtons(stop.note) == pytest.approx(10 * G / 2, rel=1e-3)
     assert "takes 73.5N" in got["on its feet"].note
-    gone = _by(mech.stands(lk, loads=[mech.Push(b, (200, 0), (0 * N, 0 * N))], sides=1, weight=False, **args))
+    gone = _by(mech.stands_ok(lk, loads=[mech.Push(b, (200, 0), (0 * N, 0 * N))], sides=1, weight=False, **args))
     assert "weight=False" in gone["held"].note
 
 
 def test_a_link_with_no_tubes_splits_its_weight_evenly_and_says_so():
     lk, g, b, args = beam()
-    got = _by(mech.stands(lk, loads=[mech.Push(b, (200, 0), (0 * N, 0 * N))], weight={b: (10 * kg, (200, 0))},
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(b, (200, 0), (0 * N, 0 * N))], weight={b: (10 * kg, (200, 0))},
                           **args))
     stop = next(c for n, c in got.items() if n.startswith("stop"))
     assert stop.note == "bears 24.5N a side"  # 98.07N / 2 at the stop, halved between the sides
@@ -85,7 +85,7 @@ def test_a_load_off_the_middle_is_split_by_lever():
     # 1000N at the beam's middle, 0.8 of the way to the +normal side: the stop bears half of each side's share,
     # 400N on the + side (-y, the plane's normal) and 100N on the other
     lk, g, b, args = beam()
-    got = _by(mech.stands(lk, loads=[mech.Push(b, (200, 0), (0 * N, -1000 * N), side=0.8)], weight=False, **args))
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(b, (200, 0), (0 * N, -1000 * N), side=0.8)], weight=False, **args))
     stop = next(c for n, c in got.items() if n.startswith("stop"))
     assert stop.note == "bears 400N on the -y side, 100N on the +y side"
 
@@ -111,7 +111,7 @@ def test_a_sling_pulls_its_rails_in_and_bends_them_out_of_the_plane():
     # the cross rails each take the rails' end reactions, 1125 / 2 = 562N, end-on
     lk, g, frame, args = beam(links=(Block(), Frame()))
     canvas = mech.Sling(frame, frame.rail_l, frame, frame.rail_r, load=1000 * N, sag=50 * mm, name="canvas")
-    got = _by(mech.stands(lk, loads=[canvas], weight=False, **args))
+    got = _by(mech.stands_ok(lk, loads=[canvas], weight=False, **args))
     assert all(c.ok for c in got.values()), {n: c.fix for n, c in got.items() if not c.ok}
     assert "pulls each rail in 1.12kN" in got["canvas"].note
     note = got["members"].note
@@ -134,7 +134,7 @@ def test_sling_pull_is_the_cable_theorems():
 def test_a_push_on_a_cross_rail_bends_it_between_its_ends():
     # 400N down on the front cross rail at its middle: M = P L / 4 = 400 x 450 / 4 = 45N·m
     lk, g, frame, args = beam(links=(Block(), Frame()))
-    got = _by(mech.stands(lk, loads=[mech.Push(frame, (400, 0), (0 * N, -400 * N))], weight=False, **args))
+    got = _by(mech.stands_ok(lk, loads=[mech.Push(frame, (400, 0), (0 * N, -400 * N))], weight=False, **args))
     assert "front of" in got["cross rails"].note and "45N·m across it" in got["cross rails"].note
 
 
@@ -221,12 +221,12 @@ class Lever(Assembly):
     def build(self):
         self.ground = Block()
         self.tab = TabLink(left=self.left, top=self.top, t=self.t)
-        self.lk = mech.Linkage(self.ground, [mech.Pin("a", self.ground, (0, 0), self.tab, (0, 0), d=8 * mm)],
+        self.lk = mech.Linkage(self.ground, [mech.LinkPin("a", self.ground, (0, 0), self.tab, (0, 0), d=8 * mm)],
                                drive="a", range=(0 * deg, 10 * deg), normal="-y", name="lever")
         self.lk.place()
 
     def checks(self):
-        yield from mech.stands(self.lk, loads=[mech.Push(self.tab, (20, 0), (0 * N, -self.load))], sides=1,
+        yield from mech.stands_ok(self.lk, loads=[mech.Push(self.tab, (20, 0), (0 * N, -self.load))], sides=1,
                                weight=False, feet=[(self.ground, (0, -100)), (self.ground, (400, -100))],
                                stops=[mech.Stop(self.ground, (40, 0), self.tab, (0, 1))], name="lever")
 
@@ -295,13 +295,13 @@ def test_bad_loads_are_refused(make, message):
 def test_stands_refuses_bad_arguments(kw, message):
     lk, g, b, args = beam()
     with pytest.raises(Exception, match=message):
-        mech.stands(lk, loads=[mech.Push(b, (200, 0), (0 * N, -10 * N))], **args, **kw)
+        mech.stands_ok(lk, loads=[mech.Push(b, (200, 0), (0 * N, -10 * N))], **args, **kw)
 
 
 def test_a_push_across_a_link_with_no_tubes_is_refused():
     lk, g, b, args = beam()
     with pytest.raises(Exception, match="give side="):
-        mech.stands(lk, loads=[mech.Push(b, (200, 0), (0 * N, -10 * N), z=50 * mm)], weight=False, **args)
+        mech.stands_ok(lk, loads=[mech.Push(b, (200, 0), (0 * N, -10 * N), z=50 * mm)], weight=False, **args)
 
 
 def test_a_sling_between_crossing_rails_pulls_them_together_in_the_plane():
@@ -309,7 +309,7 @@ def test_a_sling_between_crossing_rails_pulls_them_together_in_the_plane():
     # 800N down, sagging 50mm: H = W L / (8 f) = 800 x 400 / 400 = 800N along the line between them
     lk, g, frame, args = beam(links=(Frame(), Frame()))
     canvas = mech.Sling(frame, frame.back, g, g.front, load=800 * N, sag=50 * mm, name="deck canvas")
-    got = _by(mech.stands(lk, loads=[canvas], weight=False, **args))
+    got = _by(mech.stands_ok(lk, loads=[canvas], weight=False, **args))
     assert got["held"].ok and "pulls them together 800N" in got["deck canvas"].note
     # each rail carries half the load and the pull, spread across it: M = w L^2 / 8 = |(800, -400)| x 450 / 8
     assert f"{math.hypot(800, 400) * 450 / 8 / 1000:.3g}N·m across it" in got["cross rails"].note
@@ -322,7 +322,7 @@ def test_a_padded_sling_between_crossing_rails_pulls_by_its_pads_moment():
     lk, g, frame, args = beam(links=(Frame(), Frame()))
     canvas = mech.Sling(frame, frame.back, g, g.front, load=800 * N, sag=50 * mm, at=(200, 0), pad=(100 * mm, 100 * mm),
                         name="deck canvas")
-    got = _by(mech.stands(lk, loads=[canvas], weight=False, **args))
+    got = _by(mech.stands_ok(lk, loads=[canvas], weight=False, **args))
     note = got["deck canvas"].note
     assert got["held"].ok and "on a 100 x 100mm pad" in note and "pulls them together 1.4kN" in note, note
 
@@ -332,8 +332,8 @@ def test_a_tiny_load_on_a_strut_leaves_its_buckling_length_alone():
     # one span of 400mm; a 0.001N push halfway along is a load, not a restraint, and changes nothing
     lk, g, frame, args = beam(links=(Block(), Frame()))
     end = mech.Push(frame, (400, 0), (-1000 * N, 0 * N))
-    plain = _by(mech.stands(lk, loads=[end], weight=False, **args))["buckling"]
-    tiny = _by(mech.stands(lk, loads=[end, mech.Push(frame, (200, 0), (0 * N, -0.001 * N))], weight=False,
+    plain = _by(mech.stands_ok(lk, loads=[end], weight=False, **args))["buckling"]
+    tiny = _by(mech.stands_ok(lk, loads=[end, mech.Push(frame, (200, 0), (0 * N, -0.001 * N))], weight=False,
                            **args))["buckling"]
     assert "over 400mm" in plain.note and "0 to 400mm along it" in plain.note, plain.note
     assert tiny.measured == plain.measured and "over 400mm" in tiny.note, tiny.note
@@ -373,12 +373,12 @@ class Rig(Assembly):
 
     def build(self):
         self.base, self.arm = Base(), Arm()
-        self.lk = mech.Linkage(self.base, [mech.Pin("a", self.base, (0, 0), self.arm, (0, 0))], drive="a",
+        self.lk = mech.Linkage(self.base, [mech.LinkPin("a", self.base, (0, 0), self.arm, (0, 0))], drive="a",
                                range=(0 * deg, 10 * deg), normal="-y", origin=(50, 0, 30), name="rig")
         self.lk.place()
 
     def checks(self):
-        yield from mech.stands(self.lk, loads=[mech.Push(self.arm, (200, 0), (0 * N, 0 * N))],
+        yield from mech.stands_ok(self.lk, loads=[mech.Push(self.arm, (200, 0), (0 * N, 0 * N))],
                                feet=[(self.base, (0, -100)), (self.base, (400, -100))],
                                stops=[mech.Stop(self.base, (400, 0), self.arm, (0, 1))], name="rig")
 

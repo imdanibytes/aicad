@@ -1,5 +1,5 @@
-"""Property-based fuzz of `mech.folds`' reading (`kernel.linkage_checks.outline_size`) and of a stop's way
-(`mech.holds`' `_opens`), mechanisms round two.
+"""Property-based fuzz of `mech.folds_ok`' reading (`kernel.linkage_checks.outline_size`) and of a stop's way
+(`mech.catches_ok`' `_opens`), mechanisms round two.
 
 The oracles:
 
@@ -52,8 +52,8 @@ def test_a_turned_rectangle_reads_its_sides(short, ratio, turn, dx, dy, inside):
 @given(st.floats(0, 360), st.floats(-15, 0))
 def test_a_stop_opens_one_way_only(direction, at):
     g, crank, coupler, rocker = Block(), Block(), Block(), Block()
-    pins = [mech.Pin("a", g, A, crank, A), mech.Pin("c", crank, C, coupler, C),
-            mech.Pin("d", coupler, D, rocker, D), mech.Pin("b", rocker, B, g, B)]
+    pins = [mech.LinkPin("a", g, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+            mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, g, B)]
     n = (math.cos(math.radians(direction)), math.sin(math.radians(direction)))
     lk = mech.Linkage(g, pins, drive="a", range=(at * deg, 40 * deg))
     one = mech.Catch("s", g, (30, 60), crank, at=at * deg, normal=n, parts=[(g, crank)])

@@ -208,7 +208,7 @@ junctions before the chain, yield from cables_ok(self, by=[...]), aicad export -
 aicad://reference/clips: Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"), a catalogue clip that cuts
 its own mount; span's proposals to paste; cables that run together sharing a clip.
 For a supply, stepper drivers, a spindle controller, limit switches and the current through every cable,
-aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips. Which core lands on which
+aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips_ok. Which core lands on which
 terminal (pins, a pinout, terminal tables, a wiring diagram, FluidNC's pins), aicad://reference/wiring: pins= on
 ports, Cable(wiring=), yield from wiring_ok(self).
 For the motion controller's settings (steps/mm, rates, homing, soft limits; grbl and FluidNC files),
@@ -229,7 +229,7 @@ hole.tapped, threads_mate.
 For a printed part larger than the bed, or one that bends across its layers, aicad://reference/fdm: fdm.split, its
 seams, the across-layer rule.
 For a frame that must hold its loads (a belt loop's towers and base, a bracket, a tab), aicad://reference/structure:
-holds(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how stiff a
+holds_ok(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how stiff a
 machine's tool tip is (a router or a mill under its cut), aicad://reference/stiffness: mech.tip_ok with a stated
 tolerance and force, its band, the terms that decide it and their fixes.
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
@@ -1229,7 +1229,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                                 "the clip and span rules, proposals (the text of aicad help clips)")(clips_text)
     server.resource(ELECTRICS_URI, name="electrics", mime_type="text/plain",
                     description="electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit "
-                                "switches and mech.trips (the text of aicad help electrics)")(electrics_text)
+                                "switches and mech.trips_ok (the text of aicad help electrics)")(electrics_text)
     server.resource(WIRING_URI, name="wiring", mime_type="text/plain",
                     description="wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and "
                                 "junctions, wiring_ok's rules, wiring.md, the wiring diagram and FluidNC's pins (the "
@@ -1251,7 +1251,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)
     server.resource(STRUCTURE_URI, name="structure", mime_type="text/plain",
-                    description="frame strength: holds(), loads and supports, the frame model's bounds and validity, "
+                    description="frame strength: holds_ok(), loads and supports, the frame model's bounds and validity, "
                                 "printed allowables, joints and seams (the text of aicad help structure)"
                     )(structure_text)
     server.resource(STIFFNESS_URI, name="stiffness", mime_type="text/plain",
@@ -1262,7 +1262,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="flexures: flex.Mechanism's bodies, leaves, drive and jaws, flex.make at a pose, and "
                                 "the six flex checks (the text of aicad help flex)")(flex_text)
     server.resource(FLUID_URI, name="fluid", mime_type="text/plain",
-                    description="sealed passages and pressure: O-ring glands, fluid.passages and walls, springs, "
+                    description="sealed passages and pressure: O-ring glands, fluid.passages_ok and walls, springs, "
                                 "pipe threads (the text of aicad help fluid)")(fluid_text)
     server.resource(COMPOSITE_URI, name="composite", mime_type="text/plain",
                     description="filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage "

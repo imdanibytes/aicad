@@ -16,20 +16,20 @@ sections to revolve, and their strength.
 
 `Dome` (isotensoid, ellipse, hemisphere, through), `Vessel` (the liner's outside and inside, each ply family's
 section, `capacity()`, `angle()`, `helical_t(r)`), `Liner`, `Plies`, the plies `T700_EPOXY` and `EGLASS_EPOXY`
-(`Lamina`), the liner metal `AL6061_T6` (`LinerMetal`), and the analysis: `netting(vessel, p)`, `Cylinder(vessel)`
+(`Lamina`), the liner metal `AL6061_T6` (`LinerMetal`), and the analysis: `netting(vessel, p)`, `VesselCylinder(vessel)`
 (the cylinder's layers sharing the pressure with a yielding liner: `path`, `burst`) and `bridging(vessel)`; and
 `wound(plies, onto=)`, in an Assembly's build(): the plies are wound on that part for good (a build order takes them
 off together).
 `aicad help composite` is the page."""
 from aicad.core.units import Quantity
-from aicad.kits.composite.analysis import Cylinder, State, bridging, netting
+from aicad.kits.composite.analysis import VesselCylinder, State, bridging, netting
 from aicad.kits.composite.dome import Dome
 from aicad.kits.composite.joints import wound
 from aicad.kits.composite.materials import (AL6061_T6, EGLASS_EPOXY, T700_EPOXY, TI6AL4V, CompositeError, Lamina,
                                             LinerMetal)
 from aicad.kits.composite.vessel import Liner, Plies, Vessel
 
-bar = Quantity(0.1, "stress")  # 1 bar = 0.1MPa
+from aicad.core.units import bar  # noqa: E402, F401 (1 bar = 0.1MPa: `composite.bar` is `aicad.bar`)
 
 __all__ = [
            "AL6061_T6",
@@ -37,7 +37,7 @@ __all__ = [
            "T700_EPOXY",
            "TI6AL4V",
            "CompositeError",
-           "Cylinder",
+           "VesselCylinder",
            "Dome",
            "Lamina",
            "Liner",
@@ -50,3 +50,8 @@ __all__ = [
            "netting",
            "wound",
 ]
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

@@ -232,11 +232,11 @@ def _checks(m, owner, car_x, car_y, ob, travel_x, travel_y):
     (rx, ry), x_range = m["reach_at"], m["x"]["range"]
     yield no_interference(car_x, ob, name="ni")
     yield gap(car_x.top, ob.top, at_least=m["gap"] * mm, name="gap")
-    yield mech.turns(owner, travel_x, name="turns")
+    yield mech.turns_ok(owner, travel_x, name="turns")
     yield reach(car_x.holes, at=travel_x.to(round(rx * x_range, 3) * mm), name="reach")
     if car_y is not None:
         yield no_interference(car_x, car_y, name="ni2")
-        yield mech.turns(owner, [travel_x, travel_y], name="rect")
+        yield mech.turns_ok(owner, [travel_x, travel_y], name="rect")
         yield reach(car_x.holes, at=[travel_x.to(round(rx * x_range, 3) * mm),
                                      travel_y.to(round(ry * m["y"]["range"], 3) * mm)], name="reach2")
 
@@ -433,9 +433,9 @@ def _hidden_machine(m, kind, plate_level):
                     w = w.inner
                 yield no_interference(w.plate, self.ob, name="hid")
             elif kind == "turns-hidden":
-                yield mech.turns(self, axis.hidden, name="hid")
+                yield mech.turns_ok(self, axis.hidden, name="hid")
             elif kind == "rect-hidden":
-                yield mech.turns(self, [travel, axis.hidden], name="hid")
+                yield mech.turns_ok(self, [travel, axis.hidden], name="hid")
             elif kind == "reach-hidden":
                 yield reach(car.holes, at=axis.hidden.to(1 * mm), name="hid")
             else:
@@ -514,7 +514,7 @@ def test_an_export_chain_avoids_a_name_taken_a_level_up():
             self.x = _Travel()
 
         def checks(self):
-            yield mech.turns(self, self.x.inner.hidden)
+            yield mech.turns_ok(self, self.x.inner.hidden)
 
     [c] = [c for c in build(Rig()).checks if c.path == "rig"]
     assert c.code == "encapsulation", c.message

@@ -134,7 +134,7 @@ class Run(Assembly):
                                 chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 @pytest.mark.parametrize("post_x, passed", [(400, True), (260, True), (210, False)])
@@ -197,7 +197,7 @@ class Grid(Run):
         self.z = mech.Slide(self.head, along="+z", range=(0 * mm, 50 * mm), at=0 * mm)
 
     def checks(self):
-        yield mech.turns(self, [self.slide, self.y, self.z] if self.three else [self.slide, self.y])
+        yield mech.turns_ok(self, [self.slide, self.y, self.z] if self.three else [self.slide, self.y])
 
 
 @pytest.mark.parametrize("three", [False, True])
@@ -242,7 +242,7 @@ class Carried(Run):
         self.y = mech.Slide(self.post, along="+y", range=(0 * mm, 10 * mm), at=0 * mm)
 
     def checks(self):
-        yield mech.turns(self, [self.slide, self.y] if self.grid else self.slide)
+        yield mech.turns_ok(self, [self.slide, self.y] if self.grid else self.slide)
 
 
 @pytest.mark.parametrize("grid", [False, True])
@@ -279,7 +279,7 @@ class OnAxis(Assembly):
         self.z = mech.Slide(self.lift, along="+z", range=(0 * mm, 50 * mm), at=0 * mm)
 
     def checks(self):
-        yield mech.turns(self, [self.axis.travel, self.z] if self.grid else self.axis.travel)
+        yield mech.turns_ok(self, [self.axis.travel, self.z] if self.grid else self.axis.travel)
 
 
 @pytest.mark.parametrize("grid", [False, True])
@@ -321,7 +321,7 @@ class Lifted(Glide):
 
     def checks(self):
         lead = mech.LeadScrewPair(self.screw, self.nut)
-        yield mech.turns(self, mech.Train([(lead, self.screw, self.slide())]), over=60 * mm)
+        yield mech.turns_ok(self, mech.Train([(lead, self.screw, self.slide())]), over=60 * mm)
 
 
 def test_a_train_driven_slide_rolls_its_loop():
@@ -351,7 +351,7 @@ class Gantry(Assembly):
         self.z = mech.Slide(self.lift, along="+z", range=(0 * mm, 50 * mm), at=0 * mm)
 
     def checks(self):
-        yield mech.turns(self, [self.axis.travel, self.y, self.z] if self.three else [self.axis.travel, self.y])
+        yield mech.turns_ok(self, [self.axis.travel, self.y, self.z] if self.three else [self.axis.travel, self.y])
 
 
 @pytest.mark.parametrize("three", [False, True])
@@ -386,9 +386,9 @@ def test_the_loop_is_swept_against_its_slides_rides(kind):
 
         def checks(self):
             if kind == "one":
-                yield mech.turns(self, self.slide)
+                yield mech.turns_ok(self, self.slide)
             else:
-                yield mech.turns(self, [self.slide, self.y, self.z] if kind == "three" else [self.slide, self.y])
+                yield mech.turns_ok(self, [self.slide, self.y, self.z] if kind == "three" else [self.slide, self.y])
 
     c = _turns(Riding(post_x=210 * mm))
     assert not c.passed and "riding.chain and riding.post touch or overlap" in c.message, c.message
@@ -455,7 +455,7 @@ def test_a_belt_driven_slide_rolls_its_chain():
             return mech.Slide(self.carriage, along="+x", range=(self.lo, self.hi), at=self.start, chains=[self.chain])
 
         def checks(self):
-            yield mech.turns(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=100 * mm)
+            yield mech.turns_ok(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=100 * mm)
 
     c = _turns(Belted())
     assert not c.passed and "belted.chain and belted.block touch or overlap" in c.message, c.message
@@ -555,7 +555,7 @@ class Tray(Run):
                                 chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide, over=self.over)
+        yield mech.turns_ok(self, self.slide, over=self.over)
 
 
 def test_the_lower_run_rests_on_its_tray():
@@ -629,7 +629,7 @@ class OnGantry(Assembly):
         self.y = mech.Slide(self.axis, along="+y", range=(-100 * mm, 100 * mm), at=0 * mm)
 
     def checks(self):
-        yield mech.turns(self, [self.axis.travel, self.y])
+        yield mech.turns_ok(self, [self.axis.travel, self.y])
 
 
 def test_a_tray_moved_with_its_chain_still_rests():
@@ -651,7 +651,7 @@ class CarriedTray(Tray):
                                 carried=[self.beam], chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide, over=2 * mm, steps=2)
+        yield mech.turns_ok(self, self.slide, over=2 * mm, steps=2)
 
 
 class Lid(CarriedTray):
@@ -784,7 +784,7 @@ class Shared(Assembly):
         a = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm, chains=[self.chain])
         b = mech.Slide(self.other, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm)
         z = mech.Slide(self.head, along="+z", range=(-150 * mm, 0 * mm), at=0 * mm)
-        yield mech.turns(self, [{"a": a, "b": b, "z": z}[k] for k in self.order], name="box")
+        yield mech.turns_ok(self, [{"a": a, "b": b, "z": z}[k] for k in self.order], name="box")
 
 
 @pytest.mark.parametrize("order", ["zab", "abz", "azb", "baz"])
@@ -863,7 +863,7 @@ class Flipped(Assembly):
                                 carried=[self.riser], chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def _flipped(how, pos):

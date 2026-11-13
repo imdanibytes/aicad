@@ -2072,7 +2072,7 @@ class Assembly(Part):
         in a piston's groove, a bolt in its link, a shim on its bearing, a pad on its seat. `self.ride(self.head_ring,
         on=self.piston)`. Each is a direct child or a part exported up to one (`self.wall.sole`).
 
-        Wherever `on` is moved, `rider` moves with it: `fluid.passages` and `fluid.walls`' `moved=`, a `mech` motion's
+        Wherever `on` is moved, `rider` moves with it: `fluid.passages_ok` and `fluid.walls_ok`' `moved=`, a `mech` motion's
         parts (a `Slide`, a `Swing`, a `Linkage`'s link: their strokes, poses and `reach(at=)` positions), and a build
         step (`build_order`: it goes on with `on`, in that step, never one of its own; a seal pressed by its squeeze
         against what `on` slides in is no obstacle there). A rider's own riders ride too. Moving a rider alone (it

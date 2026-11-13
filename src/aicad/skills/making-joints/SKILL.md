@@ -40,7 +40,7 @@ beginner's model, however well it builds.
 | boards that must only touch (a hidden, unloaded joint) | butt, with a reason | `wood.butt(a, b, reason=...)` |
 | a drawer's corners, an heirloom box | dovetails: tails on the sides, half-blind at the front | `wood.dovetail(side, front, half_blind=True)` |
 | a table's apron, a frame's rail into a leg or stile | mortise and tenon: a tenon a third of the rail thick, 5 times that long, shoulders all round | `wood.mortise_tenon(leg, apron)` |
-| a solid top on its base | buttons in a groove in the aprons, never glue or screws through; a breadboard end pegged through slots | `wood.Button`, slots sized with `wood.seasonal(...)`; `wood.movement(top, held_by=[...])` |
+| a solid top on its base | buttons in a groove in the aprons, never glue or screws through; a breadboard end pegged through slots | `wood.Button`, slots sized with `wood.seasonal(...)`; `wood.movement_ok(top, held_by=[...])` |
 | a hinged lid | butt hinges: one leaf in the back's top edge, one in the lid's underside, the mortises open through the back's outside face; a lid stay | `wood.butt_hinge(back, lid)`; name the stay |
 
 Never a plain glued butt for a box corner or a loaded shelf, and never a
@@ -106,10 +106,10 @@ or hold it flat). The year is `[wood]` in `project.toml` (`rh`,
 move with `wood.seasonal(material, size, sawn=..., across="width" or
 "thickness")`; check with `yield from wood.checks(self)` (tenon grain, glue
 across the grain, a tenon moving over 1mm across its glue line warns
-`wood-tenon-width`: twin tenons) and `yield wood.movement(board,
+`wood-tenon-width`: twin tenons) and `yield wood.movement_ok(board,
 held_by=[...], moves_with=[...])`.
 
-How `wood.movement` moves a board and its holders: `resources/decisions.md` ("Movement, round two").
+How `wood.movement_ok` moves a board and its holders: `resources/decisions.md` ("Movement, round two").
 
 ## What aicad does not check
 

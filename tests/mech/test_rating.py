@@ -1,4 +1,4 @@
-"""`mech.Rating`, `mech.Shaft` and the keys (the helical reducer, `examples/reducer`): the mesh forces' closed forms,
+"""`mech.Rating`, `mech.ShaftLoads` and the keys (the helical reducer, `examples/reducer`): the mesh forces' closed forms,
 ISO 6336's factors against their textbook values, the refusals, a shaft's statics (equilibrium, which bearing takes
 the thrust), the ball bearing's equivalent load and life, and DIN 6885's keys."""
 import math
@@ -91,7 +91,7 @@ def _shaft(**kw):
     args = dict(gears=[(r, "a", 30 * mm, 0 * deg)], bearings=[(0 * mm, ball_bearing("6204")),
                                                              (100 * mm, ball_bearing("6204"))],
                 speed=400 * rpm)
-    return r, mech.Shaft(**(args | kw))
+    return r, mech.ShaftLoads(**(args | kw))
 
 
 def test_a_shaft_is_in_equilibrium():

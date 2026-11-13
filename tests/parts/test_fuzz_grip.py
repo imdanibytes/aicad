@@ -10,7 +10,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from aicad import M8, Assembly, Box, Holes, Part, build, grips, hole, mm
+from aicad import M8, Assembly, Box, Holes, Part, build, grips_ok, hole, mm
 from aicad.parts import BLIND_RIVETS, CHICAGO_SCREWS, HEX_BOLTS, RIVETS, SHOULDER_BOLTS, Pivot
 from aicad.parts import grip_rules as gr
 from aicad.profile import Profile
@@ -133,7 +133,7 @@ def test_the_grip_read_from_the_build_is_the_one_the_pivot_laid_out(t1, t2, gap)
             self.p = Pivot("ISO 4014 M8", layers=[(0 * mm, t1 * mm), ((t1 + gap) * mm, (t1 + gap + t2) * mm)])
 
         def checks(self):
-            yield from grips(self)
+            yield from grips_ok(self)
 
     r = build(J(), Profile(process="cnc"))
     [g] = r.checks

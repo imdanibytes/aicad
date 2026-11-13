@@ -1,12 +1,12 @@
-"""Loads, supports and `holds()` (E1 spec §2, §3): the declarations a part yields from `checks()`; the kernel
+"""Loads, supports and `holds_ok()` (E1 spec §2, §3): the declarations a part yields from `checks()`; the kernel
 measures them (`aicad.structure.kernel.structure_measured`).
 
-    yield holds(self.x_motor_tower, self.base, self.x_idler_tower,      # the parts on the load path
+    yield holds_ok(self.x_motor_tower, self.base, self.x_idler_tower,      # the parts on the load path
                 loads=self.x_belt, deflection=0.5 * mm)                  # or loads=all (the default)
-    yield holds(self.bracket, loads=Load(self.bracket.tip, 20 * N, kind="short"), supports=Support(self.wall))
+    yield holds_ok(self.bracket, loads=Load(self.bracket.tip, 20 * N, kind="short"), supports=Support(self.wall))
 
 Loads come from the model: a `mech.Belt`'s tension (its `tension=`, else Gates' general), each part's weight
-("weight"), a `mech.drives` check's peak force, and the agent's own `Load`s. A load on a part off the path reaches it
+("weight"), a `mech.drives_ok` check's peak force, and the agent's own `Load`s. A load on a part off the path reaches it
 through what joins them (screws, contacts, a press-fit rod, a joint()). Supports: `Support`s, else the feet under the
 path and the parts off it that stand on feet. Errors are `bad-load`, at the line.
 
@@ -104,7 +104,7 @@ class Support:
 
 @dataclass(frozen=True, eq=False)
 class Holds(Declaration):
-    """`holds(...)`'s declaration (E1 spec §3): the `path` (child parts, a pattern's instances, a split's pieces),
+    """`holds_ok(...)`'s declaration (E1 spec §3): the `path` (child parts, a pattern's instances, a split's pieces),
     `loads` (None: all the model's; else belts, `Load`s, drives checks and "weight"), `supports` (`Support`s; () for
     the defaults), `deflection` (a limit, or None)."""
 
@@ -128,16 +128,16 @@ class Holds(Declaration):
 
 def _path(items, source) -> tuple:
     out = []
-    from aicad.kits.fdm import Split
+    from aicad.kits.fdm import PrintSplit
 
     for item in items:
-        if isinstance(item, Split):  # an fdm.split (Task 9): its pieces
+        if isinstance(item, PrintSplit):  # an fdm.split (Task 9): its pieces
             out.extend(item.pieces)
             continue
         item = check_part(item, "holds path", source)  # A1: a part port is the part it exports
         out.extend(item.instances if isinstance(item, PartPattern) else (item,))
     if not out:
-        raise _bad("holds takes the parts on the load path, in order: holds(self.tower, self.base, self.idler_tower)",
+        raise _bad("holds takes the parts on the load path, in order: holds_ok(self.tower, self.base, self.idler_tower)",
                    source)
     if len({id(p) for p in out}) != len(out):
         raise _bad("holds' path names a part twice: each part on it once", source)
@@ -155,7 +155,7 @@ def _loads(loads, source) -> tuple | None:
     for item in items:
         ok = isinstance(item, (Belt, Load, Drives)) or item == WEIGHT
         if not ok:
-            raise _bad(f"holds loads= takes a child mech.Belt (its tension), a Load, a mech.drives check (its peak "
+            raise _bad(f"holds loads= takes a child mech.Belt (its tension), a Load, a mech.drives_ok check (its peak "
                        f"force), 'weight', or a list of them (default: all of the model's), got {value_text(item)}",
                        source)
         if isinstance(item, Belt):
@@ -166,7 +166,7 @@ def _loads(loads, source) -> tuple | None:
 
 
 @declares
-def holds(*path, loads=None, supports=None, deflection=None, name: str | None = None) -> Holds:
+def holds_ok(*path, loads=None, supports=None, deflection=None, name: str | None = None) -> Holds:
     """The parts of `path` (in order along the load path: child parts, part patterns, an `fdm.split`) hold their
     `loads` (default all: every belt's tension, the parts' weight, every `drives` check's peak force, every `Load`
     given; a belt, a Load, a drives check or "weight", or a list of them), held by `supports` (default: the feet under

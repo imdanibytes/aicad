@@ -93,9 +93,9 @@ class OneRail:
         yield reach(self.mplate.bed_screws)
 
     def checks(self):
-        yield mech.drives(self.motor, self.slide, via=self.pair, accel=self.accel, speed=self.speed, supply=48,
+        yield mech.drives_ok(self.motor, self.slide, via=self.pair, accel=self.accel, speed=self.speed, supply=48,
                           force=self.cut, counter=self.counter)
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from self.rail_checks()
         for i in (2, 3):
             yield screw_fits(M3, 12 * mm, through=getattr(self.plate, f"cscrews{i}"), into=self.carriages[i - 2].taps)

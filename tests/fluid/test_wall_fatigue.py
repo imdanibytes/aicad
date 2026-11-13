@@ -1,4 +1,4 @@
-"""`fluid.walls(..., cycles=)`: pressure-cycled walls' fatigue (loads from the model, task E). The pure pieces by hand
+"""`fluid.walls_ok(..., cycles=)`: pressure-cycled walls' fatigue (loads from the model, task E). The pure pieces by hand
 (Marin's factors, Basquin's line, Goodman's safety, a thread root's Kt), and on small assemblies: a brass tube with a
 cross-drilled side port (Kt 3 on its bore), a thin one that tires though it holds its pressure, and a threaded
 nipple whose worst reading is its thread's root."""
@@ -71,8 +71,8 @@ class Cycled(Pipe):
     def checks(self):
         inlet = fluid.opening(self.tube.inlet, 24 * mm)
         side = fluid.opening(self.tube.side, 6 * mm)
-        yield fluid.passages(inlet, side)
-        yield fluid.walls(inlet, side, pressure=self.pressure.value * fluid.bar, safety=1,
+        yield fluid.passages_ok(inlet, side)
+        yield fluid.walls_ok(inlet, side, pressure=self.pressure.value * fluid.bar, safety=1,
                           cycles=10 ** self.cycles.value)
 
 
@@ -129,7 +129,7 @@ class Fitting(Assembly):
 
     def checks(self):
         ends = (fluid.opening(self.nipple.inlet, 24 * mm), fluid.opening(self.nipple.outlet, 24 * mm))
-        yield fluid.walls(*ends, pressure=10 * fluid.bar, cycles=1e6)
+        yield fluid.walls_ok(*ends, pressure=10 * fluid.bar, cycles=1e6)
 
 
 def test_a_thread_root_bounds_the_wall():
@@ -160,7 +160,7 @@ def test_refusals(kwargs, words):
             self.port("p", self.at_)
 
     with pytest.raises(ModelError, match=words):
-        fluid.walls(fluid.opening(P().p, 5 * mm), pressure=1 * fluid.bar, **kwargs)
+        fluid.walls_ok(fluid.opening(P().p, 5 * mm), pressure=1 * fluid.bar, **kwargs)
 
 
 class Collar(Part):

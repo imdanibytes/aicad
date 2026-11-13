@@ -28,7 +28,7 @@ class Holder(Assembly):
         self.axis = ExportingAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
     def checks(self):
-        yield mech.drives(self.axis.motor, self.axis.drive, accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
+        yield mech.drives_ok(self.axis.motor, self.axis.drive, accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
 
 
 def test_drives_through_an_exported_train_reads_as_the_axis_itself():
@@ -58,7 +58,7 @@ def test_sag_through_an_exported_rod_reads_its_span_from_the_rails_blocks():
             self.rail = ExportedRail().at(0 * mm, 0 * mm, 50 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.sag(self.rail.rod, 1.0197 * kg, share=2, name="mine")
+            yield mech.sag_ok(self.rail.rod, 1.0197 * kg, share=2, name="mine")
 
     checks = build(Rails()).checks
     [mine] = [c for c in checks if c.name == "mine"]
@@ -73,7 +73,7 @@ def test_lifts_through_an_exported_servo():
             self.lift = ExportedLift()
 
         def checks(self):
-            yield mech.lifts(self.lift.servo, 30 * g, arm=12 * mm, name="mine")
+            yield mech.lifts_ok(self.lift.servo, 30 * g, arm=12 * mm, name="mine")
 
     checks = build(Carried()).checks
     [mine] = [c for c in checks if c.name == "mine"]
@@ -126,7 +126,7 @@ class Raised(PenLift):
                           rides=[self.servo])
 
     def checks(self):
-        yield mech.lifts(self.servo, self.pen)
+        yield mech.lifts_ok(self.servo, self.pen)
 
 
 def test_lifts_through_an_exported_follower_moves_its_swing_to_the_low_end():
@@ -138,7 +138,7 @@ def test_lifts_through_an_exported_follower_moves_its_swing_to_the_low_end():
             self.unit = Raised().at(10 * mm, 0 * mm, 5 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.lifts(self.unit.servo, self.unit.pen, name="mine")
+            yield mech.lifts_ok(self.unit.servo, self.unit.pen, name="mine")
 
     checks = build(Carriage()).checks
     [mine] = [c for c in checks if c.name == "mine"]
@@ -191,7 +191,7 @@ def test_drives_of_a_motor_exported_from_its_mount_is_measured_in_the_axis():
             _band(self)
 
         def checks(self):
-            yield mech.drives(self.mount.motor, self.train(), accel=self.accel, speed=self.speed,
+            yield mech.drives_ok(self.mount.motor, self.train(), accel=self.accel, speed=self.speed,
                               friction=self.friction)
 
     mine, theirs = _drives(build(Mounted()), "mounted"), _drives(build(Axis()), "axis")
@@ -219,7 +219,7 @@ def test_drives_of_a_holders_motor_through_an_exported_train_is_measured_in_the_
             self.axis = Belted().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.drives(self.motor, self.axis.drive, accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
+            yield mech.drives_ok(self.motor, self.axis.drive, accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
 
     mine, theirs = _drives(build(Driven()), "driven"), _drives(build(RailedAxis()), "railed_axis")
     assert mine.status == theirs.status == "pass", mine.message
@@ -247,7 +247,7 @@ def test_lifts_of_a_servo_exported_from_its_mount_is_measured_with_its_swing():
                 self.horn, about=self.mount.servo.shaft, range=(0 * deg, 30 * deg), at=20 * deg, rides=[self.mount]))
 
         def checks(self):
-            yield mech.lifts(self.mount.servo, self.pen)
+            yield mech.lifts_ok(self.mount.servo, self.pen)
 
     [mine] = [c for c in build(type("Unit", (Mounted,), {})()).checks if c.name.startswith("lifts")]
     [theirs] = [c for c in build(type("Unit", (Raised,), {})()).checks if c.name.startswith("lifts")]
@@ -275,7 +275,7 @@ def test_lifts_of_a_holders_servo_moves_the_swing_below_it_by_path():
             self.head = Head()
 
         def checks(self):
-            yield mech.lifts(self.servo, self.head.pen)
+            yield mech.lifts_ok(self.servo, self.head.pen)
 
     [c] = [c for c in build(Carriage()).checks if c.name.startswith("lifts")]
     assert c.path == "carriage" and (c.status, c.warns) == ("pass", "servo-preload"), c.message
@@ -293,8 +293,8 @@ def test_sag_of_a_rail_units_rod_under_the_holders_slide_reads_the_rails_blocks(
             self.travel = mech.Slide(self.car, along="+y", range=(0 * mm, 100 * mm))
 
         def checks(self):
-            yield mech.sag(self.rail.rod, self.travel, share=2, name="slide")
-            yield mech.sag(self.rail.rod, [self.car], share=2, name="parts")
+            yield mech.sag_ok(self.rail.rod, self.travel, share=2, name="slide")
+            yield mech.sag_ok(self.rail.rod, [self.car], share=2, name="parts")
 
     checks = {c.name: c for c in build(Bed()).checks if c.name in ("slide", "parts")}
     mine, theirs = checks["slide"], checks["parts"]
@@ -331,7 +331,7 @@ def _fails(holder_checks):
 
 def test_a_raw_train_of_a_sub_assembly_is_refused():
     def checks(self):
-        yield mech.drives(self.axis.motor, self.axis.train(), accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
+        yield mech.drives_ok(self.axis.motor, self.axis.train(), accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
 
     message = _fails(checks)
     assert "made inside h.axis" in message and 'self.port("drive", self.drive)), forwarded' in message, message
@@ -340,7 +340,7 @@ def test_a_raw_train_of_a_sub_assembly_is_refused():
 
 def test_an_unexported_slide_named_in_sag_is_refused_naming_its_export():
     def checks(self):
-        yield mech.sag(self.axis.rods[0], self.axis.travel, share=2)
+        yield mech.sag_ok(self.axis.rods[0], self.axis.travel, share=2)
 
     message = _fails(checks)
     assert 'add self.port("travel", self.travel) in Closed.build(), and name it self.axis.travel' in message, message
@@ -357,7 +357,7 @@ def test_an_unexported_follower_named_in_lifts_is_refused():
             self.unit = Quiet()
 
         def checks(self):
-            yield mech.lifts(self.unit.servo, self.unit.pen)
+            yield mech.lifts_ok(self.unit.servo, self.unit.pen)
 
     [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
@@ -377,8 +377,8 @@ def test_sag_under_a_list_of_part_ports_reads_as_the_parts():
             self.unit = Cart()
 
         def checks(self):
-            yield mech.sag(self.rail.rod, [self.unit.cart], share=2, name="ports")
-            yield mech.sag(self.rail.rod, [self.unit.car], share=2, name="parts")
+            yield mech.sag_ok(self.rail.rod, [self.unit.cart], share=2, name="ports")
+            yield mech.sag_ok(self.rail.rod, [self.unit.car], share=2, name="parts")
 
     checks = {c.name: c for c in build(Bed()).checks if c.name in ("ports", "parts")}
     assert checks["ports"].status == checks["parts"].status, checks["ports"].message
@@ -427,7 +427,7 @@ def test_drives_with_its_belt_outside_the_motors_and_slides_unit_is_measured_whe
     class Via(Axis):
         def checks(self):
             slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
-            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
+            yield mech.drives_ok(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
                               friction=self.friction)
 
     class Unit(Assembly):
@@ -447,7 +447,7 @@ def test_drives_with_its_belt_outside_the_motors_and_slides_unit_is_measured_whe
                                   ends=(self.unit.gantry.clamp_a, self.unit.gantry.clamp_b))
 
         def checks(self):
-            yield mech.drives(self.unit.motor, self.unit.travel, via=self.belt, accel=Axis.accel, speed=Axis.speed,
+            yield mech.drives_ok(self.unit.motor, self.unit.travel, via=self.belt, accel=Axis.accel, speed=Axis.speed,
                               friction=Axis.friction)
 
     mine, theirs = _drives(build(Holder()), "holder"), _drives(build(Via()), "via")

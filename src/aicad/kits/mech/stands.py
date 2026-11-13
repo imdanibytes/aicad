@@ -1,4 +1,4 @@
-"""A linkage's statics (the folding chair): `stands(linkage, loads=, feet=, stops=)` holds one pose of a
+"""A linkage's statics (the folding chair): `stands_ok(linkage, loads=, feet=, stops=)` holds one pose of a
 `mech.Linkage` under its loads and its own weight and says whether it stands: every link a rigid body in the plane,
 its pins passing forces between links, its stops (one link bearing on another, which only pushes) and the floor under
 its feet (which only pushes up, and grips as far as its friction) holding it. Each link's tubes are then read as
@@ -9,7 +9,7 @@ and their shear beside it, and in bearing on the plate tabs it passes through (r
 
     seat = mech.Sling(self.seat, self.seat.rail_l, self.seat, self.seat.rail_r, load=1300 * N, sag=60 * mm,
                       at=(280, 447), pad=360 * mm, name="seat canvas")
-    yield from mech.stands(lk, loads=[seat], feet=[(self.front, (430, 0)), (self.rear, (-40, 0))],
+    yield from mech.stands_ok(lk, loads=[seat], feet=[(self.front, (430, 0)), (self.rear, (-40, 0))],
                            stops=[mech.Stop(self.rear, (412, 419), self.seat, (0, 1))], name="seat load")
 
 **The loads.** `Push(link, at, force, z=None, side=None)`: a force (Fu, Fv) along the plane's axes at `link`'s
@@ -906,7 +906,7 @@ def _expand(linkage, loads, weight, sides: int, pose: "_Pose", up: tuple, source
     return points, weights, own, even, tubes_g, rails, cross_loads, sling_text, applied
 
 
-def stands(linkage, *, loads, feet, stops=(), at=None, friction: float | None = FRICTION, material: str = "steel",
+def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None = FRICTION, material: str = "steel",
            safety: float = SAFETY, sides: int = 2, weight=True, curve: str = "c", name: str | None = None) -> list:
     """The module docstring's checks of `linkage` at drive `at` (default: where it is built) under `loads` (`Push`es
     and `Sling`s) and its own weight (`weight`), on `feet` (`(link, (u, v))`: where it stands on the floor) and
@@ -1453,4 +1453,4 @@ def _inverse(pose: _Pose, link, p) -> tuple:
 
 
 __all__ = ["Cross", "Member", "Push", "Sling", "Stop", "bearing_resistance", "buckling", "chi", "crossings_of",
-           "eye_plate", "members_of", "sling_pull", "stands", "tube_shear"]
+           "eye_plate", "members_of", "sling_pull", "stands_ok", "tube_shear"]

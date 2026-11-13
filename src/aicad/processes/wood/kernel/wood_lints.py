@@ -14,7 +14,7 @@ grain along its declared `grain` axis or its longest (`aicad.processes.wood.wood
 - `wood-grain` (warning): its declared grain runs across its length (its longest extent 3 times or more its extent
   along the grain): short grain, it snaps along the grain.
 - `wood-cup` (warning): each of its boards cups more than `rules.CUP_LIMIT` (1mm) over the year and nothing holds it
-  flat: a `wood.movement` check naming the part as its board (its breadboards, buttons or battens `held_by`) does,
+  flat: a `wood.movement_ok` check naming the part as its board (its breadboards, buttons or battens `held_by`) does,
   and the build drops the warning once the checks have declared (`held_flat`).
 
 A part of a material aicad has no movement for (not in `SPECIES`) is named as such in `wood-stock`; an engineered
@@ -237,7 +237,7 @@ def findings(part, shape, profile) -> list[Diagnostic]:
                               f"over the year ({rules.season(profile).text()}; {rules.CUPPING.kind} model: the bark "
                               f"face moves tangentially, the pith face partly radially): over {rules.CUP_LIMIT:g}mm "
                               f"and nothing holds it flat; {fix}, saw it quarter or rift (sawn = \"quarter\"), or hold "
-                              f"it flat (breadboard ends, buttons, battens) and check it with wood.movement({part.name}, held_by=[...])",
+                              f"it flat (breadboard ends, buttons, battens) and check it with wood.movement_ok({part.name}, held_by=[...])",
                               source=_source(part), measured=f"{d['cup']:.2g}mm",
                               expected=f"<= {rules.CUP_LIMIT:g}mm"))
     if d["declared"]:
@@ -278,7 +278,7 @@ def blank(node, frame, text: str, material: str, profile) -> str:
 
 
 def held_flat(diagnostics: list, boards) -> list:
-    """`diagnostics` less each `wood-cup` on a part in `boards` (the boards `wood.movement` checks name, declared
+    """`diagnostics` less each `wood-cup` on a part in `boards` (the boards `wood.movement_ok` checks name, declared
     whether run or not: `aicad.kernel.measure.run`'s `flat`): its holders hold it flat."""
     if not boards:
         return diagnostics

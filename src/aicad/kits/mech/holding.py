@@ -8,11 +8,11 @@ transmission angle read over the range (`transmission`). Pure Python: the kernel
                    parts=[(self.seat.pad_l, self.rear), (self.seat.pad_r, self.rear)]),
         mech.Catch("fold clip", self.front, (300, 120), self.rear, at=FOLD * deg,
                    parts=[(self.front.clip_l, self.rear), (self.front.clip_r, self.rear)])])
-    yield from mech.holds(self, lk)                       # each catch seats, is swept clear, holds its way
-    yield mech.folds(self, lk, at=FOLD * deg, thickness=130 * mm)
-    yield mech.transmission(lk, "d", between=("c", "b"), least=30 * deg)
+    yield from mech.catches_ok(self, lk)                       # each catch seats, is swept clear, holds its way
+    yield mech.folds_ok(self, lk, at=FOLD * deg, thickness=130 * mm)
+    yield mech.transmission_ok(lk, "d", between=("c", "b"), least=30 * deg)
 
-**`holds(self, lk)`**, for each of the linkage's catches:
+**`catches_ok(self, lk)`**, for each of the linkage's catches:
 - **seats:** at the catch's drive angle every pair of its `parts` stands closer than its `gap` and does not touch (a
   sweep of one step whose pairs must stay engaged: `RigidSweep(engaged=)`);
 - **clear:** the pairs swept apart, continuous, over the range but the `engage` either side of the catch (where a
@@ -21,13 +21,13 @@ transmission angle read over the range (`transmission`). Pure Python: the kernel
   opens it (link `b`'s point at the stop moves off `a` along the normal): the way it holds is the way the range
   is closed. A latch holds both ways by its shape (a snap clip, a detent): said, its detent force not modelled.
 
-**`folds(self, lk, at=, thickness=, length=None, width=None)`** (`Folds`): every body of the assembly, its links
+**`folds_ok(self, lk, at=, thickness=, length=None, width=None)`** (`Folds`): every body of the assembly, its links
 moved to drive `at` (default the end of the range farthest from the build pose), meshed and seen along the plane's
 normal; the bundle's `thickness` is the least width of its outline in the plane (the convex hull's, by rotating
 calipers: across the folded frame, whichever way it lies), its `length` the extent square to that, its `width` the
 extent along the normal. Each given limit is checked; the built pose's size is said beside it.
 
-**`transmission(lk, pin, between=(p, q), least=40deg)`**: at pin `pin` the angle between the lines to pins `p` and
+**`transmission_ok(lk, pin, between=(p, q), least=40deg)`**: at pin `pin` the angle between the lines to pins `p` and
 `q` (each on one of the two links `pin` joins: a binary link's other pin), read at `STEPS` samples over the range
 as its distance from a toggle (0 a lock, 90deg best), the least checked against `least`."""
 import math
@@ -73,9 +73,9 @@ def _opens(lk: Linkage, catch) -> float:
 
 
 @declares(many=True)
-def holds(assembly, lk, *, steps=None) -> tuple:
+def catches_ok(assembly, lk, *, steps=None) -> tuple:
     """Each catch of `lk` seats, is swept clear but where it engages, and holds its way (the module docstring). In
-    the assembly's `checks()`: `yield from mech.holds(self, lk)`."""
+    the assembly's `checks()`: `yield from mech.catches_ok(self, lk)`."""
     source = caller_source()
     lk = _linkage(lk, "holds", source)
     if not lk.catches:
@@ -122,7 +122,7 @@ def holds(assembly, lk, *, steps=None) -> tuple:
 
 
 @declares
-def transmission(lk, pin, *, between, least=40 * deg, name: str | None = None):
+def transmission_ok(lk, pin, *, between, least=40 * deg, name: str | None = None):
     """The least transmission angle at `pin` over the range (the module docstring), checked against `least`."""
     source = caller_source()
     lk = _linkage(lk, "transmission", source)
@@ -174,7 +174,7 @@ class Folds(Declaration):
 
 
 @declares
-def folds(assembly, lk, *, at=None, thickness=None, length=None, width=None, name: str | None = None) -> Folds:
+def folds_ok(assembly, lk, *, at=None, thickness=None, length=None, width=None, name: str | None = None) -> Folds:
     """How flat `lk` folds at drive `at` (the module docstring)."""
     source = caller_source()
     lk = _linkage(lk, "folds", source)

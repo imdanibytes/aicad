@@ -1,5 +1,5 @@
 """Flat seals (fluids round two): a washer's compression and seating stress by hand (`WasherSpec.checks`), and
-`fluid.seated` measured on a placed joint: a washer between two plates is compressed by what they overlap it; a
+`fluid.seated_ok` measured on a placed joint: a washer between two plates is compressed by what they overlap it; a
 plate that stops short leaves it loose; a diaphragm's clamped rim and centre are read the same way."""
 import pytest
 
@@ -37,7 +37,7 @@ class Joint(Assembly):
         self.b = Plate().at(0 * mm, 0 * mm, 5 * mm + self.gap)
 
     def checks(self):
-        yield fluid.seated(self.w, pressure=10 * fluid.bar)
+        yield fluid.seated_ok(self.w, pressure=10 * fluid.bar)
 
 
 @pytest.mark.parametrize("gap, status, words", [
@@ -58,7 +58,7 @@ def test_seated_needs_a_thickness_for_a_part_without_a_spec():
             self.a = Plate()
 
         def checks(self):
-            yield fluid.seated(self.a, pressure=1 * fluid.bar)
+            yield fluid.seated_ok(self.a, pressure=1 * fluid.bar)
 
     [c] = build(Bare(), Profile(process="turn")).checks
     assert c.status == "error" or "thickness" in c.message

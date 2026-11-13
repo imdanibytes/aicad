@@ -1,6 +1,6 @@
 """W3 fix batch 14 (the Task 11 review): what the fab pack says that no part holds.
 
-- A switch whose `mech.trips` passed with `seek_only=True` leans on the controller (soft limits keeping rapids off
+- A switch whose `mech.trips_ok` passed with `seek_only=True` leans on the controller (soft limits keeping rapids off
   it, the homing seek no faster than it was checked at): its build-order step gets a commissioning note and
   GAPS.md a line, generic to any model (`fab_electrics.seek_only_notes`, `seek_only_gaps`).
 - A bought part of your own (no catalogue spec) states its source, `bought_source = Source(...)`, which the BOM's

@@ -1,6 +1,6 @@
 """Flat seals (fluids round two, 2026-10-28): a hose washer or flat gasket as a value (`washer(od, id, t)`) and a
 part (`Washer`), the compression a parallel thread's joint gives it (`WasherSpec.checks(gap, pressure)`: a G thread
-seals on its washer, not its flanks), and `seated(...)`: a flat seal measured where the placed model clamps it (a
+seals on its washer, not its flanks), and `seated_ok(...)`: a flat seal measured where the placed model clamps it (a
 washer between two parts, a diaphragm's rim), in `aicad.kits.fluid.kernel.fluid_seats`.
 
 The rules (`GASKET`): an elastomer flat seal is compressed 15 to 35% of its thickness (less does not seat it, more
@@ -101,7 +101,7 @@ _SAMPLE = WasherSpec(24 * mm, 15 * mm, 2 * mm)
 
 class Washer(Part):
     """A flat washer, its underside at height `z` on the owner's axis, drawn free (uncompressed): the parts that
-    clamp it overlap it by its compression, which `seated(...)` reads. Bought (trait `seal`)."""
+    clamp it overlap it by its compression, which `seated_ok(...)` reads. Bought (trait `seal`)."""
 
     process = "none"
     material = "rubber"  # its compound (EPDM, NBR) is the spec's: aicad's densities hold rubber's
@@ -140,7 +140,7 @@ class Seated(Declaration):
 
 
 @declares
-def seated(seal, *, pressure, thickness=None, name: str | None = None) -> Seated:
+def seated_ok(seal, *, pressure, thickness=None, name: str | None = None) -> Seated:
     """A flat seal (a `fluid.Washer`, a `fluid.Diaphragm`'s rim, a gasket part turned about its z) is clamped where
     the placed model squeezes it: lines along its axis through it, at radii across it, find the parts each side that
     overlap it; the free span left between them over its own `thickness` (the washer's or the diaphragm's by default)
@@ -152,7 +152,7 @@ def seated(seal, *, pressure, thickness=None, name: str | None = None) -> Seated
     if thickness is None:
         t = getattr(spec, "t", None)
         if t is None:
-            raise ModelError("seated: give the seal's free thickness, seated(..., thickness=2*mm)",
+            raise ModelError("seated: give the seal's free thickness, seated_ok(..., thickness=2*mm)",
                              code="bad-check-args", source=source)
     else:
         t = require(thickness, "length", "seated thickness", source)

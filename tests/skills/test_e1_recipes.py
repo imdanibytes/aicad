@@ -12,7 +12,7 @@ HEADING = "## A stiff belt loop"
 
 def test_the_recipe_is_in_the_skill():
     text = skills.resource_text("building-mechanisms", "decisions.md")
-    assert HEADING in text and "yield holds(self.frame, loads=self.belt)" in text
+    assert HEADING in text and "yield holds_ok(self.frame, loads=self.belt)" in text
 
 
 def test_it_builds_clean():

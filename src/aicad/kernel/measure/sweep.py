@@ -1,4 +1,4 @@
-"""The rigid sweep's engine (`aicad.kernel.measure`): `RigidSweep` (`mech.turns`) moves the evaluated solids rigidly
+"""The rigid sweep's engine (`aicad.kernel.measure`): `RigidSweep` (`mech.turns_ok`) moves the evaluated solids rigidly
 through its steps, never rebuilding, and fails at the first step where a pair touches or overlaps. This module holds
 the samples and their motions, the belts and cables re-solved at each pose (`_Bands`), the swept-distance bounds, the
 refinement between samples, the followers and the hints a failure gives."""

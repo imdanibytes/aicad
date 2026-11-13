@@ -55,7 +55,7 @@ def _snag(spec, lo, hi, base_y, pin, steps):
             self.pin = Block(l=0.5 * mm, w=0.5 * mm, h=0.5 * mm).at(x * mm, y * mm, (z - 0.25) * mm)
 
         def checks(self):
-            yield mech.turns(self, self.swing) if steps is None else mech.turns(self, self.swing, steps=steps)
+            yield mech.turns_ok(self, self.swing) if steps is None else mech.turns_ok(self, self.swing, steps=steps)
 
     return Snag()
 
@@ -191,7 +191,7 @@ class Dipped(Assembly):
                                 chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield no_interference(self.chain, self.bar)
 
 
@@ -302,7 +302,7 @@ class Plotter(Assembly):
         self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
 
     def checks(self):
-        yield mech.turns(self, [self.x, self.y])
+        yield mech.turns_ok(self, [self.x, self.y])
 
 
 @pytest.mark.parametrize("size", [1, 20])
@@ -359,7 +359,7 @@ class OnTheHead(Assembly):
         self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
 
     def checks(self):
-        yield mech.turns(self, [self.x, self.y, self.z] if self.lift else [self.x, self.y])
+        yield mech.turns_ok(self, [self.x, self.y, self.z] if self.lift else [self.x, self.y])
 
 
 def _cells(message: str) -> int:
@@ -440,7 +440,7 @@ class OnARail(Assembly):
         self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
 
     def checks(self):
-        yield mech.turns(self, [self.a, self.b, self.y])
+        yield mech.turns_ok(self, [self.a, self.b, self.y])
 
 
 @pytest.mark.parametrize("where, met", [((100.0, -110.0, 60.0), False), ((-43.5, -95.84, -62.31), True)])
@@ -479,7 +479,7 @@ def test_a_belt_whose_idler_a_swing_moves_is_re_solved():
             self.arm = mech.Swing(self.idler, about=self.pivot.axis, range=(0 * deg, 3 * deg))
 
         def checks(self):
-            yield mech.turns(self, self.arm)
+            yield mech.turns_ok(self, self.arm)
 
     [turns] = build(Swung()).checks
     assert turns.passed and "re-solved at every step" in turns.message, turns.message
@@ -516,7 +516,7 @@ class Cramped(Assembly):
         self.cable = Cable("CF130UL_4G05", ends=(self.frame.end, self.head.end))
 
     def checks(self):
-        yield mech.turns(self, [self.x, self.y])
+        yield mech.turns_ok(self, [self.x, self.y])
 
 
 def test_a_box_across_a_jump_of_the_cables_shape_is_proved_where_it_is_far():

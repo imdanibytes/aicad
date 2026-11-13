@@ -22,7 +22,7 @@ quartersawn white oak (the Arts and Crafts table's wood), made in a woodshop and
   apron and its tongue's tip off the groove's bottom by the top's swell there, and its tongue keeps its bite at the
   driest; on the end aprons the top slides along the groove.
 
-`wood.movement(self.top, ...)` moves the top through its year against everything that holds it, across its width
+`wood.movement_ok(self.top, ...)` moves the top through its year against everything that holds it, across its width
 and in its thickness (0.54mm, from its underside on the aprons), the aprons and breadboards moving too (each about its
 tenons' middle, its pegs), and fails if any slot, groove or button is short; `wood.checks(self)` checks each mortise
 and tenon's grain, glue line and its tenon's movement across its 75mm glued width (0.84mm, under 1mm). Every board
@@ -230,7 +230,7 @@ class Table(Assembly):
         yield from wood.checks(self)
         aprons = [self.apron_n, self.apron_s, self.apron_e, self.apron_w]
         outer_pegs = [self.pegs_e[0], self.pegs_e[2], self.pegs_w[0], self.pegs_w[2]]
-        yield wood.movement(self.top, held_by=[*aprons, self.end_e, self.end_w, *outer_pegs],
+        yield wood.movement_ok(self.top, held_by=[*aprons, self.end_e, self.end_w, *outer_pegs],
                             moves_with=[self.buttons_n, self.buttons_s, self.buttons_e, self.buttons_w])
         knee = self.height - TOP_T - APRON_W
         yield check("knee room: the aprons' underside 610mm or more above the floor (dining height, typical)",

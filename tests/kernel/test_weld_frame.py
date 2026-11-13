@@ -43,7 +43,7 @@ def _checks(p=50.0, **over):
     at0 = (0 * mm, 0 * mm, 0 * mm)
     tip = (0 * mm, 0 * mm, L * mm)
     args = {"holds": [weld.Hold(at0, fix="all", on=t.run)],
-                "cases": {"push": [weld.Load(tip, (p * N, 0 * N, 0 * N))], "pull": [weld.Load(tip, (-p * N, 0 * N, 0 * N))]},
+                "cases": {"push": [weld.FrameLoad(tip, (p * N, 0 * N, 0 * N))], "pull": [weld.FrameLoad(tip, (-p * N, 0 * N, 0 * N))]},
                 "fatigue": [weld.Cycles(("push", "pull"), 100_000), weld.Cycles(("push",), 2_000_000)],
                 "stiffness": [weld.Stiffness("push", at=tip, along=(1, 0, 0))]}
     args.update(over)
@@ -111,7 +111,7 @@ def test_iso_4210_6_pedalling_loads_balance_on_the_spindle():
 @pytest.mark.parametrize("over, words", [
     ({"holds": []}, "holds= is a list of weld.Hold"),
     ({"cases": {}}, "cases= is a dict"),
-    ({"cases": {"far": [weld.Load((500 * mm, 500 * mm, 0 * mm), (1 * N, 0 * N, 0 * N))]}, "fatigue": (),
+    ({"cases": {"far": [weld.FrameLoad((500 * mm, 500 * mm, 0 * mm), (1 * N, 0 * N, 0 * N))]}, "fatigue": (),
           "stiffness": ()}, "no tube's centreline passes within"),
     ({"holds": [weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="z")]}, "free to move"),
     ({"fatigue": [weld.Cycles(("push", "nope"), 100)]}, "fatigue= takes weld.Cycles"),
@@ -128,7 +128,7 @@ def test_a_tube_with_no_metal_is_refused():
     t = _tee()
     with using(Profile(process="none")), pytest.raises(ModelError, match="has no stiffness or strength data"):
         weld.frame_checks(t, holds=[weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="all")],
-                          cases={"push": [weld.Load((0 * mm, 0 * mm, L * mm), (1 * N, 0 * N, 0 * N))]})
+                          cases={"push": [weld.FrameLoad((0 * mm, 0 * mm, L * mm), (1 * N, 0 * N, 0 * N))]})
 
 
 def test_a_stiffness_off_the_tubes_moves_with_its_part():
@@ -140,13 +140,13 @@ def test_a_stiffness_off_the_tubes_moves_with_its_part():
     with using(STEEL):
         *_, off, at_tip = weld.frame_checks(
             t, holds=[weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="all", on=t.run)],
-            cases={"push": [weld.Load(tip, (50 * N, 0 * N, 0 * N))]},
+            cases={"push": [weld.FrameLoad(tip, (50 * N, 0 * N, 0 * N))]},
             stiffness=[weld.Stiffness("push", at=beside, along=(1, 0, 0), on=t.branch),
                        weld.Stiffness("push", at=tip, along=(1, 0, 0))])
     assert off.measured.value == pytest.approx(at_tip.measured.value, rel=1e-9)
     with using(STEEL), pytest.raises(ModelError, match="no tube's centreline passes within"):
         weld.frame_checks(t, holds=[weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="all", on=t.run)],
-                          cases={"push": [weld.Load(tip, (50 * N, 0 * N, 0 * N))]},
+                          cases={"push": [weld.FrameLoad(tip, (50 * N, 0 * N, 0 * N))]},
                           stiffness=[weld.Stiffness("push", at=beside)])
 
 
@@ -203,7 +203,7 @@ def test_a_butted_branch_reads_its_butt_at_the_weld():
     tip = (0 * mm, 0 * mm, L * mm)
     with using(STEEL):
         push, stiff = weld.frame_checks(t, holds=[weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="all", on=t.run)],
-                                        cases={"push": [weld.Load(tip, (50 * N, 0 * N, 0 * N))]},
+                                        cases={"push": [weld.FrameLoad(tip, (50 * N, 0 * N, 0 * N))]},
                                         stiffness=[weld.Stiffness("push", at=tip, along=(1, 0, 0))])
     _, (plain, *rest) = _checks()
     _, i = _section(BRANCH[0], 0.6)

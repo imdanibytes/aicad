@@ -86,7 +86,7 @@ class Pair(Assembly):
         self.b = mech.SpurGear(B, 8 * mm).at(m.pose_b(angle_a=self.turn, at=37 * deg))
 
     def checks(self):
-        yield mech.meshes(self.a, self.b, mech.Mesh(A, B))
+        yield mech.meshes_ok(self.a, self.b, mech.Mesh(A, B))
 
 
 @pytest.mark.parametrize("turn", [0 * deg, 9 * deg])
@@ -110,7 +110,7 @@ class Herringbones(Assembly):
         self.b = mech.SpurGear(HB, 10 * mm).at(m.pose_b(angle_a=self.turn))
 
     def checks(self):
-        yield mech.meshes(self.a, self.b, mech.Mesh(HA, HB))
+        yield mech.meshes_ok(self.a, self.b, mech.Mesh(HA, HB))
         yield no_interference(self.a, self.b)
 
 

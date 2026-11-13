@@ -243,10 +243,10 @@ class OneStage(Stage):
 
     def checks(self):
         for f in ((30 * N, 0 * N, 0 * N), (0 * N, 30 * N, 0 * N), (0 * N, 0 * N, 30 * N)):
-            yield holds(self.plate, self.carriages, self.rails, self.bed, supports=[Support(self.mplate)],
+            yield holds_ok(self.plate, self.carriages, self.rails, self.bed, supports=[Support(self.mplate)],
                         loads=[Load(self.plate.flange_seat, force=f, kind="short")])
         # its bed off the path: nothing on it holds the plate along its rails
-        yield holds(self.plate, self.carriages, self.rails, supports=[Support(self.bed)],
+        yield holds_ok(self.plate, self.carriages, self.rails, supports=[Support(self.bed)],
                     loads=[Load(self.plate.flange_seat, force=(30 * N, 0 * N, 0 * N), kind="short")])
 
 

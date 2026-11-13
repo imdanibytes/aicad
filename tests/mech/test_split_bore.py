@@ -1,6 +1,6 @@
 """A split housing bored together (plan rev 2 item 10, the reducer's finding 8): a plummer-block-like housing, its
 base and cap split at the bore's axis and bolted together, bored with one bar (`mech.split_bore`). Both halves are
-one cylinder; `mech.split_bores` passes a split through the axis and fails one off it, naming how far; each part's
+one cylinder; `mech.split_bores_ok` passes a split through the axis and fails one off it, naming how far; each part's
 hole table lists its half with its fit, bored with the other bolted on, and its drawing's callout says so."""
 import pytest
 
@@ -38,7 +38,7 @@ def housing(z: float = SPLIT, d: float = D, fit: str = "H7"):
                                         end=(0 * mm, 20 * mm, z * mm), d=d * mm, fit=fit)
 
         def checks(self):
-            yield from mech.split_bores(self)
+            yield from mech.split_bores_ok(self)
 
     return Plummer()
 
@@ -148,7 +148,7 @@ def gearbox(off: float = 0.0):
                                         end=(0 * mm, 25 * mm, (SPLIT + off) * mm), d=D * mm)
 
         def checks(self):
-            yield from mech.split_bores(self)
+            yield from mech.split_bores_ok(self)
 
     return Gearbox()
 

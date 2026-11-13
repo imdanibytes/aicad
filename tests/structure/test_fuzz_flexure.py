@@ -88,7 +88,7 @@ def _tip(drive, contacts=(), length=50.0, t=1.0):
 def test_a_load_reaches_the_travel_a_push_needs_its_force_for(length, t, share):
     d = share * length
     f = fx.solve(_tip(fx.Push("tip", (length, 0), (0, 1)), length=length, t=t), d).force
-    s = fx.solve(_tip(fx.Load("tip", (length, 0), (0, 1)), length=length, t=t), f)
+    s = fx.solve(_tip(fx.FlexLoad("tip", (length, 0), (0, 1)), length=length, t=t), f)
     assert s.moved == pytest.approx(d, rel=1e-5, abs=1e-7)
 
 
@@ -96,9 +96,9 @@ def test_a_load_reaches_the_travel_a_push_needs_its_force_for(length, t, share):
 @given(st.floats(0.3, 6.0), st.floats(0.0, 2.0))
 def test_a_hard_stop_never_lets_its_point_past_its_gap_nor_pulls(gap, load):
     stop = fx.Contact("s", "tip", (50.0, 0), (0, 1), gap)
-    s = fx.solve(_tip(fx.Load("tip", (50.0, 0), (0, 1)), (stop,)), load)
+    s = fx.solve(_tip(fx.FlexLoad("tip", (50.0, 0), (0, 1)), (stop,)), load)
     assert s.moved <= gap + 1e-7 and s.contacts["s"] >= 0.0
-    free = fx.solve(_tip(fx.Load("tip", (50.0, 0), (0, 1))), load).moved
+    free = fx.solve(_tip(fx.FlexLoad("tip", (50.0, 0), (0, 1))), load).moved
     if free < gap - 1e-6:  # it would not reach the stop: the stop stays open and takes nothing
         assert s.contacts["s"] == 0.0 and s.moved == pytest.approx(free, rel=1e-6, abs=1e-9)
     else:

@@ -150,7 +150,7 @@ class Push:
 
 
 @dataclass(frozen=True)
-class Load:
+class FlexLoad:
     """A force (N) given at body `body`'s point `at` along the unit `along` (a force-controlled actuator): the travel
     is the solve's result."""
 
@@ -449,7 +449,7 @@ def _ground_check(asm: _Assembly, body: str, what: str):
 
 def _drive_rows(asm: _Assembly, q, value: float) -> list:
     d = asm.model.push
-    if isinstance(d, Load):
+    if isinstance(d, FlexLoad):
         return []
     if isinstance(d, Push):
         _ground_check(asm, d.body, "drive")
@@ -492,7 +492,7 @@ def _newton(asm: _Assembly, q, value: float, stops: tuple, active: frozenset = f
     `q`. Returns q, the multipliers (the drive's first, then the stops', guides' and active contacts') and the element
     forces. A `final` solve (the march's last) also waits for its step to settle: the residual is normed by the
     stiffest dof (a leaf's stretch), so on its own it leaves a soft travel or a multiplier a few 1e-5 off."""
-    load = asm.model.push if isinstance(asm.model.push, Load) else None
+    load = asm.model.push if isinstance(asm.model.push, FlexLoad) else None
     lam = None
     scale = None
     last = math.inf  # the last step's largest dof change
@@ -603,7 +603,7 @@ def _state(asm: _Assembly, q, lam, forces, value: float, stops: tuple, active: f
         fibres = np.column_stack([direct - bend, direct + bend])
         leaves[leaf.name] = LeafState(nodes, float(np.mean(ns)), mmax, best, where, float(min(ns)), fibres)
     rows, nd = _rows(asm, q, value, stops, active)
-    effort = value if isinstance(model.push, Load) else float(sum(lam[r] * rows[r].dvalue for r in range(nd)))
+    effort = value if isinstance(model.push, FlexLoad) else float(sum(lam[r] * rows[r].dvalue for r in range(nd)))
     k = nd
     stop_forces = tuple(float(-x) for x in lam[k:k + len(stops)])
     k += len(stops)
@@ -617,7 +617,7 @@ def _state(asm: _Assembly, q, lam, forces, value: float, stops: tuple, active: f
         else:
             contacts[c.name], gaps[c.name] = 0.0, float(max(0.0, c.gap - _closing(asm, q, c)))
     moved = None
-    if isinstance(model.push, (Push, Load)):
+    if isinstance(model.push, (Push, FlexLoad)):
         d = model.push
         moved = float(_linear(asm, q, [(d.body, d.at, 1)], d.along, 0.0).g)
     return State(value, poses, leaves, effort, stop_forces, q, guide_forces, contacts, gaps, moved, active,

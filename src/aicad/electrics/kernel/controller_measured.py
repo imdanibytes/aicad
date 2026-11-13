@@ -118,8 +118,8 @@ def measure_controller(node, decl, declared):
         motor = motors[0]
         drive = next((d for d in drives if d.motor is motor), None)
         if drive is None:
-            fails.append(f"{short_name(motor)} (on {board.name}.{port.name}) has no mech.drives: declare "
-                         f"mech.drives({short_name(motor)}, slide, via=..., accel=..., speed=...) where its axis is "
+            fails.append(f"{short_name(motor)} (on {board.name}.{port.name}) has no mech.drives_ok: declare "
+                         f"mech.drives_ok({short_name(motor)}, slide, via=..., accel=..., speed=...) where its axis is "
                          f"built, which the speed and acceleration settings are read from")
             continue
         if not driver.microsteps:
@@ -156,8 +156,8 @@ def measure_controller(node, decl, declared):
             continue
         on_slide = [t for t in trips if t.slide is slide]
         if not on_slide:
-            fails.append(f"{L} ({short_name(slide.part)}'s slide) has no mech.trips: soft limits need the axis homed, "
-                         f"so give it a limit switch and mech.trips(switch, slide, \"low\" or \"high\")")
+            fails.append(f"{L} ({short_name(slide.part)}'s slide) has no mech.trips_ok: soft limits need the axis homed, "
+                         f"so give it a limit switch and mech.trips_ok(switch, slide, \"low\" or \"high\")")
             continue
         limit = board._ports.get(f"{letter}{ct.LIMIT_PORT}")
 

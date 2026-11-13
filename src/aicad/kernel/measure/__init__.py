@@ -23,8 +23,8 @@ part modelled it (`Built.local_body`), before any mate moved it, like the
 lints. `no_interference`, `fits` and `gap` measure the placed assembly.
 
 Two declarations are kits' (G1, not exported from `aicad`): `PartDistance`
-(`mech.meshes`) holds each pair's smallest distance, as placed, to an
-expected value within a tolerance; `RigidSweep` (`mech.turns`) moves the
+(`mech.meshes_ok`) holds each pair's smallest distance, as placed, to an
+expected value within a tolerance; `RigidSweep` (`mech.turns_ok`) moves the
 evaluated solids rigidly through a list of steps, never rebuilding, and
 fails at the first step where a pair touches or overlaps. Both measure
 distances only: no boolean runs per sample (OCCT-039, and cost).

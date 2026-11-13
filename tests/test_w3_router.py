@@ -1,7 +1,7 @@
 """W3 Task 11 (spec §8; Decisions 12, 15, 23, 25, 29, 30, 35): the router, switched on. The bay on the base (an
 LRS-350-48 for the three DM556T drivers, an LRS-50-24 for the DLC32 and the router's PWM-to-0-10V converter, the
 spindle's KIT_GOVERNOR_500W under two straps), every motor's cable to its driver, the supplies' feeds, the step and
-limit cables, three limit switches each tripped by `mech.trips`, and `electrics_ok(self, rated="list", margin=0.1)`.
+limit cables, three limit switches each tripped by `mech.trips_ok`, and `electrics_ok(self, rated="list", margin=0.1)`.
 One checked build for the module (a cold build: about 3 to 5 minutes)."""
 import re
 import shutil

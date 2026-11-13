@@ -40,7 +40,7 @@ How it is made:
   pin's) are drilled in a second setup. The castings' as-cast shapes (each machined face 3mm proud, the drilled holes
   solid) are in the fab pack's `castings/`.
 
-What aicad checks: the slide (`mech.turns`, 1 to 100mm), the jaw clear of the body, each screw's fit and engagement,
+What aicad checks: the slide (`mech.turns_ok`, 1 to 100mm), the jaw clear of the body, each screw's fit and engagement,
 the plates' screws reached with the short arm of a hex key, and the build order with the jaw open 100mm, where the
 screw unscrews from the jaw's nut, and the screw in that nut (`threads_mate`, machined: by its class, 7e/7H). The
 pattern is the casting 1% over size (`[cast] shrinkage`).
@@ -285,7 +285,7 @@ class Vise(Assembly):
 
     def checks(self):
         slide = self.slide()
-        yield mech.turns(self, slide)
+        yield mech.turns_ok(self, slide)
         yield no_interference(self.body, self.jaw)
         yield threads_mate(self.screw.thread, self.jaw.nut)  # machined: by class, 7e/7H
         yield screw_fits(M6_FLAT, 20 * mm, through=self.fixed_plate.screws, into=self.body.plate_taps)

@@ -460,7 +460,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
                                 store=store, skipped=skipped, pairs=pairs, flat=flat, **extra)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
-            diagnostics = wood_lints.held_flat(diagnostics, flat)  # a board wood.movement names is held flat
+            diagnostics = wood_lints.held_flat(diagnostics, flat)  # a board wood.movement_ok names is held flat
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if store is not None and stats is not None:
@@ -771,7 +771,7 @@ def _gear_hints(tree: dict | None) -> list[Diagnostic]:
     return [Diagnostic(INFO, "gears-available", tree["path"],
                        f"{display_source(source, find_root(file))} names {named}: aicad has involute gears (aicad help "
                        "gears, aicad://reference/gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, "
-                       "mech.gear_sketch and mech.ring_sketch draw them, mech.meshes and mech.turns prove they mesh "
+                       "mech.gear_sketch and mech.ring_sketch draw them, mech.meshes_ok and mech.turns_ok prove they mesh "
                        "and turn", source=source)]
 
 

@@ -1,7 +1,7 @@
 """The probe's plotter with its two axes as sub-assemblies (A1 planning): the same parts, places and checks as
 parts/plotter.py (the E1 after-probe's flat model, verbatim), the axes placed (Y turned 90deg) instead of mapped by
 `Place`, every part a check names reached through the axis' exports."""
-from aicad import (M2, M3, M3_FLAT, Angle, Assembly, Length, Pose, Support, ball_key, deg, holds, mm, no_interference,
+from aicad import (M2, M3, M3_FLAT, Angle, Assembly, Length, Pose, Support, ball_key, deg, holds_ok, mm, no_interference,
                    reach, s, screw_fits)
 from aicad.kits import mech
 from aicad.parts import Foot
@@ -32,10 +32,10 @@ class NPlotter(Assembly):
     def axis_checks(self, ax):
         x = ax.travel
         yield from mech.belt_ok(ax.belt, slide=x)
-        yield mech.turns(self, x)
-        yield mech.drives(ax.motor, x, via=ax.belt, accel=ACCEL, speed=SPEED)
-        yield mech.sag(ax.rods[0], x)
-        yield mech.sag(ax.rods[1], x)
+        yield mech.turns_ok(self, x)
+        yield mech.drives_ok(ax.motor, x, via=ax.belt, accel=ACCEL, speed=SPEED)
+        yield mech.sag_ok(ax.rods[0], x)
+        yield mech.sag_ok(ax.rods[1], x)
         yield screw_fits(M3, 8 * mm, through=ax.bridge.screws, into=ax.motor.screw_holes)
         yield screw_fits(M3, 20 * mm, through=ax.mount.pull, into=ax.slider.nut)
         yield reach(ax.bridge.screws)
@@ -45,8 +45,8 @@ class NPlotter(Assembly):
         yield no_interference(ax.slider, ax.mount)
 
     def pen_checks(self, ax):
-        yield mech.turns(self, [ax.lift_swing, ax.pen_follower])
-        yield mech.lifts(ax.servo, ax.pen_follower)
+        yield mech.turns_ok(self, [ax.lift_swing, ax.pen_follower])
+        yield mech.lifts_ok(ax.servo, ax.pen_follower)
         yield screw_fits(M2, 8 * mm, through=ax.servo.tab_holes, into=ax.carriage.servo_pilots)
         yield reach(ax.servo.tab_holes, at=ax.travel.to(0 * mm))
         yield reach([ax.sleeve.grub_a, ax.sleeve.grub_b], at=ax.travel.to(0 * mm))
@@ -69,7 +69,7 @@ class NPlotter(Assembly):
         yield from self.pen_checks(self.x)
         yield from self.axis_checks(self.y)
         yield from self.bed_checks(self.y)
-        yield mech.turns(self, [self.x.travel, self.y.travel])
+        yield mech.turns_ok(self, [self.x.travel, self.y.travel])
         yield screw_fits(M3, 8 * mm, through=self.ctl_case.base_screws, into=self.base.ctl_bolts)
         for a, ax, away in (("x", self.x, self.y.travel.to(145 * mm)), ("y", self.y, None)):
             tall = ax.geo.tall
@@ -92,7 +92,7 @@ class NPlotter(Assembly):
             else:
                 path = (ax.bridge, ax.rods, ax.mount)
                 sup = [Support(self.base), Support(ax.bridge.sole_a, "fixed"), Support(ax.bridge.sole_b, "fixed")]
-            yield holds(*path, loads=ax.belt, supports=sup + [Support(ax.mount.sole, "fixed")])
+            yield holds_ok(*path, loads=ax.belt, supports=sup + [Support(ax.mount.sole, "fixed")])
 
 
 __main_part__ = NPlotter

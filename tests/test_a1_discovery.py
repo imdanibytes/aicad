@@ -15,7 +15,7 @@ from tests.addressing.parts import Axis, Carriage, Gantry, Pad, Rail, TwoAxes
 
 ROOT = Path(__file__).parents[1]
 EXPORTS = ('self.port("carriage", self.carriage)', 'self.port("travel", self.slide)',
-           'self.port("carriage", self.x.carriage)', "yield mech.turns(self, [self.x.travel, self.y.travel])")
+           'self.port("carriage", self.x.carriage)', "yield mech.turns_ok(self, [self.x.travel, self.y.travel])")
 
 
 def test_the_addressing_page_covers_exports():
@@ -90,7 +90,7 @@ def test_the_pages_refusals_are_the_ones_it_says():
             self.x = Raw()
 
         def checks(self):
-            yield mech.sag(self.x.rod, self.x.slide, share=2)
+            yield mech.sag_ok(self.x.rod, self.x.slide, share=2)
 
     [check] = [c for c in build(Sag(), Profile(process="fdm")).checks if c.name.startswith("sag")]
     assert check.status == "fail" and 'add self.port("travel", self.slide) in Raw.build(), and name it ' \

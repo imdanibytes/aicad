@@ -591,7 +591,7 @@ def test_covers_reads_a_face_port_named_face_through_an_export():
 
             def checks(self):
                 area = self.bed.plate.face if nested else self.sheet.face
-                yield mech.covers(self.tip.tip, area, by=[self.x, self.y])
+                yield mech.covers_ok(self.tip.tip, area, by=[self.x, self.y])
 
         return Rig()
 

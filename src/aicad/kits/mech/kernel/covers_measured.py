@@ -1,4 +1,4 @@
-"""`mech.covers` measured (R1 spec §4): the tip's reach relative to the area over the slides' ranges, in the area's
+"""`mech.covers_ok` measured (R1 spec §4): the tip's reach relative to the area over the slides' ranges, in the area's
 plane, against the area's extent there; the shortfall on each side named."""
 import math
 
@@ -64,7 +64,7 @@ def measure_covers(node: Built, decl):
         o = area.origin
     else:
         owner = decl.on
-        # its own axes; one coordinate the same (`mech.covers` refuses other corners)
+        # its own axes; one coordinate the same (`mech.covers_ok` refuses other corners)
         flat = [i for i in range(3) if abs(decl.area[1].coords[i] - decl.area[0].coords[i]) < 1e-6]
         a, b = (node.to_world(p.coords) for p in decl.area)
         n = _world(node, AXES[flat[0]][1])
@@ -253,7 +253,7 @@ def _name(slide) -> str:
 
 
 def run_covers(node, decl, call):
-    """`mech.covers`' measurer (`aicad.checks.Measured`): the tip's, the area's and on='s parts named, each exported
+    """`mech.covers_ok`' measurer (`aicad.checks.Measured`): the tip's, the area's and on='s parts named, each exported
     (A1), then measured."""
     from aicad.core.part import Port
     from aicad.kernel.measure import _child, _exported

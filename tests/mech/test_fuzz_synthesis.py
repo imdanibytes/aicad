@@ -8,7 +8,7 @@ The oracles:
   something, and its best is at least as good as the grid's sample of the truth, less a margin;
 - every four-bar found, rebuilt as a `mech.Linkage` and followed from its first position, reaches each position's
   output turn at its input turn (the construction is Burmester's, the branch check the solve's own);
-- its transmission angle is what `mech.transmission` reads on that linkage, within the sampling's degree.
+- its transmission angle is what `mech.transmission_ok` reads on that linkage, within the sampling's degree.
 
 `ci` runs a few examples; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_SYNTHESIS` overrides it):
 
@@ -59,9 +59,9 @@ def test_the_found_four_bars_reach_every_position(four, count, span, middle):
         built, (_, i, c, o) = rebuild(f, 0.0, span)
         for a, out in zip(inputs, outs):
             assert built.pose(o, a)[2] == pytest.approx(out - outs[0], abs=0.15), (f.text(), a)
-        got = mech.transmission(built, "d", between=("c", "b"), least=0 * deg).measured.value
+        got = mech.transmission_ok(built, "d", between=("c", "b"), least=0 * deg).measured.value
         assert got == pytest.approx(f.transmission, abs=1.0), f.text()
-    truth = mech.transmission(lk, "d", between=("c", "b"), least=0 * deg)
+    truth = mech.transmission_ok(lk, "d", between=("c", "b"), least=0 * deg)
     assume(abs(truth.measured.value) > 0)
     # the truth's own least angle over this stretch, read on the crank-rocker at the synthesis' samples
     worst = 90.0

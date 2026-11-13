@@ -5,7 +5,7 @@ import pytest
 
 from aicad import M3, M3_HEATSET, M5, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 
 SOLID = Profile(process="fdm", material="petg", infill=1.0)  # no infill reduction: the textbook section
 E, G = 1500.0, 1500.0 / 2.6
@@ -40,7 +40,7 @@ class Cantilever(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -self.load * N), kind="short"),
+        yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -self.load * N), kind="short"),
                     supports=Support(self.bar.root, "fixed"))
 
 
@@ -57,7 +57,7 @@ class Stubby(Assembly):
         self.block = type("Block", (Bar,), {"length": 15})()
 
     def checks(self):
-        yield holds(self.block, loads=Load(self.block.tip, (0 * N, 0 * N, -10 * N), kind="short"),
+        yield holds_ok(self.block, loads=Load(self.block.tip, (0 * N, 0 * N, -10 * N), kind="short"),
                     supports=Support(self.block.root, "fixed"))
 
 
@@ -77,7 +77,7 @@ def _tab(across):
             self.tab = type("Tab14", (Tab,), {})()
 
         def checks(self):
-            yield holds(self.tab, loads=Load(self.tab.tip, (0 * N, 0 * N, -30 * N), kind="short"),
+            yield holds_ok(self.tab, loads=Load(self.tab.tip, (0 * N, 0 * N, -30 * N), kind="short"),
                         supports=Support(self.tab.root, "fixed"))
 
     return Holder()
@@ -98,7 +98,7 @@ class Loose(Assembly):
         self.b = Bar().at(100 * mm, 0 * mm, 0 * mm)
 
     def checks(self):
-        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 5 * N, 0 * N), kind="short"),
+        yield holds_ok(self.a, self.b, loads=Load(self.b.tip, (0 * N, 5 * N, 0 * N), kind="short"),
                     supports=Support(self.a.root, "fixed"))
 
 
@@ -111,7 +111,7 @@ def test_a_mechanism_is_named():
 def test_the_deflection_limit():
     class Limited(Cantilever):
         def checks(self):
-            yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2 * N), kind="short"),
+            yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2 * N), kind="short"),
                         supports=Support(self.bar.root, "fixed"), deflection=0.1 * mm)
 
     c = _check(Limited())
@@ -127,7 +127,7 @@ class Column(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.tip, (-self.push * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.bar, loads=Load(self.bar.tip, (-self.push * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.bar.root, "fixed"))
 
 
@@ -157,7 +157,7 @@ def test_a_step_is_an_unrecognised_notch():
             self.bar = Stepped()
 
         def checks(self):
-            yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -0.2 * N), kind="short"),
+            yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -0.2 * N), kind="short"),
                         supports=Support(self.bar.root, "fixed"))
 
     c = _check(Holder())
@@ -188,7 +188,7 @@ class Rig(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2 * N), kind="short"),
+        yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2 * N), kind="short"),
                     supports=Support(self.bar.root, "fixed"))
 '''
 
@@ -245,7 +245,7 @@ class Lapped(Assembly):
         self.b = Over().at(80 * mm, 0 * mm, 10 * mm)
 
     def checks(self):
-        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 0 * N, -1 * N), kind="short"),
+        yield holds_ok(self.a, self.b, loads=Load(self.b.tip, (0 * N, 0 * N, -1 * N), kind="short"),
                     supports=Support(self.a.root, "fixed"))
 
 
@@ -261,7 +261,7 @@ class Apart(Assembly):
         self.b = Bar().at(0 * mm, 50 * mm, 0 * mm)
 
     def checks(self):
-        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.a.root))
+        yield holds_ok(self.a, self.b, loads=Load(self.b.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.a.root))
 
 
 def test_a_path_that_is_not_connected_is_bad_load():
@@ -276,7 +276,7 @@ def _held(support):
             self.wall = Bar().at(0 * mm, 0 * mm, 50 * mm)  # off the path, touching nothing
 
         def checks(self):
-            yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)), supports=support(self))
+            yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)), supports=support(self))
 
     return Held()
 
@@ -297,7 +297,7 @@ class Unheld(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)))
+        yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)))
 
 
 def test_a_path_nothing_holds_is_bad_load():
@@ -311,7 +311,7 @@ class Elsewhere(Assembly):
         self.other = Bar().at(0 * mm, 0 * mm, 50 * mm)
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.other.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
+        yield holds_ok(self.bar, loads=Load(self.other.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
 
 
 def test_no_load_reaching_the_path_fails_naming_why():
@@ -338,7 +338,7 @@ class Spanned(Assembly):
         self.sheet = Sheet()
 
     def checks(self):
-        yield holds(self.sheet, loads=Load(self.sheet.mid, 5 * N, kind="short"),
+        yield holds_ok(self.sheet, loads=Load(self.sheet.mid, 5 * N, kind="short"),
                     supports=[Support(self.sheet.root, "pinned"), Support(self.sheet.tip, "pinned")])
 
 
@@ -353,7 +353,7 @@ class Board(Assembly):
         self.bar = type("Board", (Bar,), {"material": "fr4"})()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
+        yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
 
 
 def test_a_material_with_no_strength_data_is_refused():
@@ -366,7 +366,7 @@ class Pushed(Loose):
     """Loose's two bars end to end, b pushed hard into a."""
 
     def checks(self):
-        yield holds(self.a, self.b, loads=Load(self.b.tip, (-3000 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.a, self.b, loads=Load(self.b.tip, (-3000 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.a.root, "fixed"))
 
 
@@ -397,7 +397,7 @@ class Rodded(Assembly):
         self.rod = Rod(8 * mm, length=100 * mm)
 
     def checks(self):
-        yield holds(self.rod, loads=Load(self.rod.top, (100 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.rod, loads=Load(self.rod.top, (100 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.rod.bottom, "fixed"))
 
 
@@ -477,7 +477,7 @@ class Threaded(Assembly):
         self.axle = Stud().at(0 * mm, 0 * mm, 2 * mm)
 
     def checks(self):
-        yield holds(self.plate, self.axle, loads=Load(self.axle.tip, (30 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.plate, self.axle, loads=Load(self.axle.tip, (30 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.plate.seat, "fixed"))
 
 

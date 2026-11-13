@@ -36,7 +36,7 @@ def orifice_drop(flow, area, *, cd: float = CD) -> Quantity:
     return Quantity(WATER * v * v / 2 / 1e6, "stress")
 
 
-def thread_holds(spec, engaged, pressure, seal_d, *, yield_strength, safety: float = 2.0, name: str | None = None):
+def thread_holds_ok(spec, engaged, pressure, seal_d, *, yield_strength, safety: float = 2.0, name: str | None = None):
     """A threaded joint holding the end load of `pressure` inside the seal's diameter `seal_d`: the external
     thread's stripping shear over its `engaged` length against 0.58 x `yield_strength` / `safety` (the weaker part's).
     Yields one check."""

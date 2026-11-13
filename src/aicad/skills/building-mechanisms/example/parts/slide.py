@@ -17,7 +17,7 @@ building-mechanisms:
 - lead-screw: the screw stands free of the base (its lower end 4mm above it) and runs up through the top's clearance
   hole to the motor's coupler above it (the motor and coupler left out): fixed at that end only.
 - motor-mount: not applicable: the motor is left out.
-- stroke: mech.turns(self, train, over=60 * mm) sweeps the nut, the carriage and the bearings up the screw, 30 turns.
+- stroke: mech.turns_ok(self, train, over=60 * mm) sweeps the nut, the carriage and the bearings up the screw, 30 turns.
 - reach: not applicable: the nut's four M3 (screw_fits: M3x10, 6.5mm into the carriage's pilots) are driven at the
   bench, before the carriage goes onto the rods; no screw is driven in place (examples/stage checks reach on the
   screws it drives in place).
@@ -91,7 +91,7 @@ class Stand(Assembly):
         lead = mech.LeadScrewPair(self.screw, self.nut)
         train = mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage, self.nut), (self.bearings, self.nut)],
                            rides=[self.rods])
-        yield mech.turns(self, train, over=60 * mm)
+        yield mech.turns_ok(self, train, over=60 * mm)
         yield no_interference(self.carriage, self.top)
         yield screw_fits(M3, 10 * mm, through=self.nut.holes, into=self.carriage.nut_pilots)
 

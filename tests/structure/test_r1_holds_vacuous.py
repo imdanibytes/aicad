@@ -1,6 +1,6 @@
 """R1 batch 9 (the router after-probes, COMPARISON.md §4 "holds passes vacuously"): a holds whose loads never reach
 its path, or whose members share no joint it can read, fails naming why and the call that works, the same way for a
-frame whose members touch and one whose members are apart. a: `holds(x.bed, loads=Load(cutter.tip, 30N))` passed
+frame whose members touch and one whose members are apart. a: `holds_ok(x.bed, loads=Load(cutter.tip, 30N))` passed
 "no load reaches the path: nothing to hold"; b and c: an extrusion frame passed "4 parts, 0 joints" while a's like
 frame was refused "the path is not connected"."""
 import pytest
@@ -8,7 +8,7 @@ import pytest
 from aicad import M3, M5, Assembly, Box, Datum, Holes, N, Part, build, deg, hole, joint, mm, xyz
 from aicad.parts import Extrusion, TNut
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 from aicad.parts import Foot
 from tests.structure.test_holds import Bar, Over, Under
 
@@ -59,19 +59,19 @@ class Table(Assembly):
 
 class Touching(Table):
     def checks(self):
-        yield holds(self.bed, self.left, self.right, loads=self.load(), supports=self.supports())
+        yield holds_ok(self.bed, self.left, self.right, loads=self.load(), supports=self.supports())
 
 
 class Apart(Table):
     def checks(self):
-        yield holds(self.left, self.right, loads=self.load(), supports=self.supports())
+        yield holds_ok(self.left, self.right, loads=self.load(), supports=self.supports())
 
 
 class WithNuts(Table):
     """The fix both messages name: the T-nuts on the path."""
 
     def checks(self):
-        yield holds(self.bed, self.left, self.right, self.nut0, self.nut1, self.nut2, self.nut3, loads=self.load(),
+        yield holds_ok(self.bed, self.left, self.right, self.nut0, self.nut1, self.nut2, self.nut3, loads=self.load(),
                     supports=self.supports())
 
 
@@ -81,7 +81,7 @@ class Resting(Table):
     nuts = False
 
     def checks(self):
-        yield holds(self.bed, self.left, self.right, loads=self.load(), supports=self.supports())
+        yield holds_ok(self.bed, self.left, self.right, loads=self.load(), supports=self.supports())
 
 
 def _holds(assembly, profile=PETG):
@@ -89,7 +89,7 @@ def _holds(assembly, profile=PETG):
     return c
 
 
-FIX = "holds(self.bed, self.left, self.right, self.nut0, self.nut1, self.nut2, self.nut3)"
+FIX = "holds_ok(self.bed, self.left, self.right, self.nut0, self.nut1, self.nut2, self.nut3)"
 
 
 def test_members_joined_only_by_t_nuts_off_the_path_fail_naming_the_fix():
@@ -109,7 +109,7 @@ def test_members_apart_fail_the_same_way_naming_the_parts_between():
     assert c.message.startswith("right joins left only through bed, off the path; left–bed and right–bed share no "
                                 "joint on the path: they only touch"), c.message
     assert "T-slot joints (a T-nut in its slot, a bracket) are read only on the path" in c.message, c.message
-    assert "holds(self.left, self.right, self.bed, self.nut0, self.nut1, self.nut2, self.nut3)" in c.message, \
+    assert "holds_ok(self.left, self.right, self.bed, self.nut0, self.nut1, self.nut2, self.nut3)" in c.message, \
         c.message
 
 
@@ -137,21 +137,21 @@ class OffPath(Lap):
     """a's tip load: the load on a part off the path (bar a, standing on feet), nothing on the path loaded."""
 
     def checks(self):
-        yield holds(self.b, loads=Load(self.a.root, (0 * N, 0 * N, -5 * N), kind="short"))
+        yield holds_ok(self.b, loads=Load(self.a.root, (0 * N, 0 * N, -5 * N), kind="short"))
 
 
 class OnPath(Lap):
     def checks(self):
-        yield holds(self.b, self.a, loads=Load(self.a.root, (0 * N, 0 * N, -5 * N), kind="short"))
+        yield holds_ok(self.b, self.a, loads=Load(self.a.root, (0 * N, 0 * N, -5 * N), kind="short"))
 
 
 def test_a_load_that_never_reaches_the_path_fails_naming_why():
-    """a: `holds(x.bed, loads=Load(cutter.tip, 30N))` passed "no load reaches the path: nothing to hold"."""
+    """a: `holds_ok(x.bed, loads=Load(cutter.tip, 30N))` passed "no load reaches the path: nothing to hold"."""
     c = _holds(OffPath())
     assert not c.passed and c.code == "bad-load", c.message
     assert c.message.startswith("no load reaches the path: 5N (the Load on off_path.a.root, on a: it stands on feet "
                                 "off the path)"), c.message
-    assert "put a on the path, holds(self.b, self.a)" in c.message, c.message
+    assert "put a on the path, holds_ok(self.b, self.a)" in c.message, c.message
     assert "nothing to hold" not in c.message
 
 
@@ -185,7 +185,7 @@ class MetalLap(Assembly):
         self.b = MetalOver().at(80 * mm, 0 * mm, 10 * mm)
 
     def checks(self):
-        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 30 * N, -30 * N), kind="short"),
+        yield holds_ok(self.a, self.b, loads=Load(self.b.tip, (0 * N, 30 * N, -30 * N), kind="short"),
                     supports=Support(self.a.root, "fixed"))
 
 
@@ -208,7 +208,7 @@ class AtItsRoot(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=Load(self.bar.root, (0 * N, 0 * N, -20 * N), kind="short"),
+        yield holds_ok(self.bar, loads=Load(self.bar.root, (0 * N, 0 * N, -20 * N), kind="short"),
                     supports=Support(self.bar.root, "fixed"))
 
 
@@ -220,7 +220,7 @@ class Pulled(Assembly):
         self.bar = Bar()
 
     def checks(self):
-        yield holds(self.bar, loads=[Load(self.bar.tip, (5 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.bar, loads=[Load(self.bar.tip, (5 * N, 0 * N, 0 * N), kind="short"),
                                      Load(self.bar.root, (-5 * N, 0 * N, 0 * N), kind="short")])
 
 

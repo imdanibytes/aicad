@@ -332,9 +332,9 @@ class CutterRig(Assembly):
         self.cutter = EndMill("C3D_201", collet="ER11")
 
     def checks(self):
-        from aicad.structure import Load, Support, holds
+        from aicad.structure import Load, Support, holds_ok
 
-        yield holds(self.cutter, loads=Load(self.cutter.tip, (50 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.cutter, loads=Load(self.cutter.tip, (50 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.cutter.nut, "fixed"), deflection=0.001 * mm)
 
 

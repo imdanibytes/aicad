@@ -725,7 +725,7 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
     if rides:  # A1: free along its sliding joints, the axis' own motion (the Task 8 review's minor 2: not a screw)
         axis, slid = rides
         fix = (f"{part} slides along {axis} on its sliding joints ({', '.join(slid)}): that is its axis' motion, "
-               f"which its drive holds, not the frame: size a push along it with mech.drives and load {part} across "
+               f"which its drive holds, not the frame: size a push along it with mech.drives_ok and load {part} across "
                f"its rods here, or hold it where its drive does (supports=[Support(<a port of {part}>)])")
     elif on and frozenset((part, on[0])) in model.read_jointed:
         fix = (f"the joint() between {part} and {on[0]} is read as their contact (its faces touch), which only bears: "
@@ -888,7 +888,7 @@ def _drives_off(node, g, path: list) -> str:
             continue
         listed = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
         out.append(f"{screw[0]}'s drive beside the path ({pair.screw.name}: {nut[0]} to {fixed[0]}) has parts off it: "
-                   f"add {listed} to the path (holds(..., {', '.join(missing)})), so the drive is read through them")
+                   f"add {listed} to the path (holds_ok(..., {', '.join(missing)})), so the drive is read through them")
     return "".join(f"; {o}" for o in out)
 
 
@@ -1030,7 +1030,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
 
 def _holds_call(names) -> str:
     """A holds call on `names` (the checking node's children) as the agent writes it, loads and supports elided."""
-    return f"holds({', '.join('self.' + n for n in names)})"
+    return f"holds_ok({', '.join('self.' + n for n in names)})"
 
 
 def _route(g, start: str, path) -> tuple:

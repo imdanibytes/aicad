@@ -1,4 +1,4 @@
-"""The kernel's half of `mech.folds` (`aicad.kits.mech.holding`): how flat a linkage folds. Every body of the
+"""The kernel's half of `mech.folds_ok` (`aicad.kits.mech.holding`): how flat a linkage folds. Every body of the
 checking assembly is meshed as placed (a copy: the placed shapes are shared), the units a pose moves moved there
 (`kernel.measure._step_moves`, as a sweep's step), and its nodes seen in the linkage's plane: the least width of their
 outline in the plane (the convex hull's, by rotating calipers) is the bundle's thickness, the extent square to it its

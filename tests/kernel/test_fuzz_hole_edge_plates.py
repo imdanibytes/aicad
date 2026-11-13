@@ -2,7 +2,7 @@
 hole cut by a `Tool`, the plate and its tool placed together anywhere (shifted and turned in their assembly): the info
 fires exactly where the hole's centre lies under 1.2·d0 from the nearest edge (written out: the plate's half side
 less the centre's offset), and reports that distance, whatever the placement; and a pin's tab read along a direction
-(`PinPlate.reach`, `mech.stands`' e1) is the plate's outline that way, the same wherever the plate is placed.
+(`PinPlate.reach`, `mech.stands_ok`' e1) is the plate's outline that way, the same wherever the plate is placed.
 `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 import math
 

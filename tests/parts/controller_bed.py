@@ -43,6 +43,6 @@ class Machine(Checked):
     def checks(self):
         yield from super().checks()
         if self.with_drives:
-            yield mech.drives(self.motor, self.slide, via=mech.LeadScrewPair(self.screw, self.nut),
+            yield mech.drives_ok(self.motor, self.slide, via=mech.LeadScrewPair(self.screw, self.nut),
                               accel=1000 * mm / s**2, speed=self.speed.value * mm / s, supply=48)
         yield controller_ok(self, firmware=self.firmware, tool=self.carriage if self.with_tool else None)  # the tool rides the carriage

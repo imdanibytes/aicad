@@ -67,7 +67,7 @@ class Axis(Assembly):
         ends = dict(supports=(self.bk, self.bf), coupler=self.coupler) if self.supports else {}
         pair = mech.BallScrewPair(self.screw, self.nut, **ends)
         force = self.force() if callable(self.force) else self.force  # a Load is made here, of this axis' table
-        yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=self.speed,
+        yield mech.drives_ok(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=self.speed,
                           supply=self.supply, force=force, counter=self.counter)
 
 
@@ -305,8 +305,8 @@ def test_a_ball_screw_pair_is_a_train_link_as_a_lead_screw_is():
         def checks(self):
             pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
             train = mech.Train([(pair, self.screw, self.slide())])
-            yield mech.turns(self, train)
-            yield mech.drives(self.motor, train, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
+            yield mech.turns_ok(self, train)
+            yield mech.drives_ok(self.motor, train, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
 
     checks = {c.name: c for c in build(Trained()).checks if not c.name.startswith("holes")}
     assert all(c.passed for c in checks.values()), [c.message for c in checks.values() if not c.passed]
@@ -332,7 +332,7 @@ def test_a_ball_screw_on_one_supported_end_names_a_fixed_one():
     class Floating(Axis):
         def checks(self):
             pair = mech.BallScrewPair(self.screw, self.nut, supports=self.bf, coupler=self.coupler)
-            yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+            yield mech.drives_ok(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s,
                               supply=48)
 
     got = _results(Floating())
@@ -358,7 +358,7 @@ def test_a_lead_screw_drive_gains_three_passing_results():
         def checks(self):
             slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), carried=[self.nut, self.bearings],
                                rides=[self.rods])
-            yield mech.drives(self.motor, slide, via=mech.LeadScrewPair(self.screw, self.nut),
+            yield mech.drives_ok(self.motor, slide, via=mech.LeadScrewPair(self.screw, self.nut),
                               accel=500 * mm / s ** 2, speed=10 * mm / s)
 
     got = _results(Driven())
@@ -375,7 +375,7 @@ def test_drives_force_is_a_force_or_a_load():
 
     a = Axis().record()
     with pytest.raises(AicadError) as exc:
-        mech.drives(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
+        mech.drives_ok(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
                     speed=100 * mm / s, supply=48, force=(30 * N, 0 * N, 0 * N))
     assert exc.value.code == "bad-check-args" and "force=Load(self.table.top" in exc.value.message, exc.value.message
 
@@ -403,7 +403,7 @@ def test_a_ball_screw_held_at_one_fixed_end_is_fixed_free():
     class Cantilever(Axis):
         def checks(self):
             pair = mech.BallScrewPair(self.screw, self.nut, supports=self.bk, coupler=self.coupler)
-            yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+            yield mech.drives_ok(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s,
                               supply=48)
 
     got = _results(Cantilever())
@@ -434,7 +434,7 @@ class LeadStand(Stand):
         slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), carried=[self.nut, self.bearings],
                            rides=[self.rods])
         pair = mech.LeadScrewPair(self.screw, self.nut, supports=tuple(self.blocks))
-        yield mech.drives(self.motor, slide, via=pair, accel=500 * mm / s ** 2, speed=10 * mm / s)
+        yield mech.drives_ok(self.motor, slide, via=pair, accel=500 * mm / s ** 2, speed=10 * mm / s)
 
 
 def test_a_lead_screw_on_one_supported_end_leaves_its_critical_speed_unchecked():
@@ -471,7 +471,7 @@ def test_a_stronger_coupler_of_the_same_kind_comes_first():
 def test_a_drives_label_is_its_name_and_its_rule():
     """T8 M7: the label is the declaration's own (its name, else its default) and the rule."""
     a = Axis().record()
-    d = mech.drives(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
+    d = mech.drives_ok(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
                     speed=100 * mm / s, supply=48, name="y")
     assert [x.label for x in d.expanded()] == ["y", "y: speed", "y: thrust", "y: holding"]
 
@@ -506,7 +506,7 @@ def _machine(hidden=(), renamed=False, inline=False) -> dict:
             a = self.axis
             bk = EndSupport("BK10") if inline else a.fixed_end if renamed else a.bk
             pair = mech.BallScrewPair(a.screw, a.nut, supports=(bk, a.bf), coupler=a.coupler)
-            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
+            yield mech.drives_ok(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
 
     return _results(Machine())
 
@@ -606,7 +606,7 @@ class Bare(Axis):
 
     def checks(self):
         pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
-        yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=self.speed,
+        yield mech.drives_ok(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=self.speed,
                           supply=self.supply, counter=self.counter, friction=self.friction)
 
 
@@ -771,7 +771,7 @@ def _loaded(hidden=()) -> dict:
         def checks(self):
             a = self.axis
             pair = mech.BallScrewPair(a.screw, a.nut, supports=(a.bk, a.bf), coupler=a.coupler)
-            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+            yield mech.drives_ok(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
                               force=Load(a.table.top, (30 * N, 0 * N, 0 * N)))
 
     return _results(Machine())
@@ -824,7 +824,7 @@ def test_an_exported_trains_pair_parts_come_with_it(flat):
             self.axis = TrainAxis()
 
         def checks(self):
-            yield mech.drives(self.axis.motor, self.axis.drive, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+            yield mech.drives_ok(self.axis.motor, self.axis.drive, accel=1000 * mm / s ** 2, speed=100 * mm / s,
                               supply=48)
 
     got = _results(Machine())
@@ -878,7 +878,7 @@ class TwoFloating(Axis):
 
         own = dataclasses.replace(sd.SFU1204, name="MY1204", fixed="", floating="")
         pair = mech.BallScrewPair(own, self.nut, supports=(self.bf2, self.bf), coupler=self.coupler)
-        yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
+        yield mech.drives_ok(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
 
 
 def test_a_ball_screw_on_two_floating_units_has_no_fixed_end():
@@ -1045,7 +1045,7 @@ def test_a_train_whose_unit_sits_in_an_exported_child_is_exported(flat):
             self.axis = EndsStage()
 
         def checks(self):
-            yield mech.drives(self.axis.motor, self.axis.drive, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+            yield mech.drives_ok(self.axis.motor, self.axis.drive, accel=1000 * mm / s ** 2, speed=100 * mm / s,
                               supply=48)
 
     result = build(Machine())
@@ -1070,7 +1070,7 @@ def test_a_drives_load_on_a_siblings_part_measures_as_on_the_slides_own():
         def checks(self):
             a = self.a
             pair = mech.BallScrewPair(a.screw, a.nut, supports=(a.bk, a.bf), coupler=a.coupler)
-            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+            yield mech.drives_ok(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
                               force=Load(self.tool.top, (30 * N, 0 * N, 0 * N)))
 
     got = _results(Outer())
@@ -1152,6 +1152,6 @@ def test_a_counter_range_is_two_forces_least_first(bad):
 
     a = Axis().record()
     with pytest.raises(AicadError) as exc:
-        mech.drives(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
+        mech.drives_ok(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
                     speed=100 * mm / s, supply=48, counter=bad)
     assert exc.value.code == "bad-check-args" and "counter" in exc.value.message, exc.value.message

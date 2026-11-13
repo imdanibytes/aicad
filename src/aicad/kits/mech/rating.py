@@ -39,7 +39,7 @@ from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STE
                                              circumferential_betas, k1, keyseat_betas, notch_safety, section_at)
 from aicad.kits.mech.spec import GearError, check_of, inv
 
-__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "Shaft",
+__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads",
            "ShaftSteel", "key_checks", "parallel_key"]
 
 _UNREAD = "transcribed from memory of the standard; no open source gives it (checked 2026-10-27 and 2026-10-28)"
@@ -426,7 +426,7 @@ def _limit(value, dim: str, what: str, source) -> float | None:
     return q.value
 
 
-class Shaft:
+class ShaftLoads:
     """One shaft's loads (its own axes: the axis along +z): `gears`, each `(rating, "a" or "b", z, toward)` (a
     `Rating`'s pinion or wheel, its face's middle `z` along the shaft, and `toward` the direction from this shaft's
     axis to its mate's, an angle about +z); `bearings`, two `(z, spec)` (a `BallBearingSpec` with its load ratings,

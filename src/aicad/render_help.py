@@ -92,7 +92,7 @@ _LINES = (
     "  (a body by its rigid motion, a leaf between its nodes). With --animate NAME=LOW:HIGH every frame shares the",
     "  largest frame's scale. Not with --explode, --labels or --print, nor with a rigid MOTION.",
     "",
-    "Leaks: when fluid.passages fails, --highlight diagnostics draws the way the water gets out (magenta, dashed",
+    "Leaks: when fluid.passages_ok fails, --highlight diagnostics draws the way the water gets out (magenta, dashed",
     "  where a body hides it) and marks its narrowest gap; the check's message names that gap and the section to",
     "  render (see it: render --highlight diagnostics --section xz:0).",
 )

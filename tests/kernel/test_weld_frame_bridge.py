@@ -46,7 +46,7 @@ def _run(p, **over):
     a = _portal()
     holds = [weld.Hold(_p(-300, 0, 0), fix="all"), weld.Hold(_p(300, 0, 0), fix="all"),
              weld.Hold(_p(-300, 0, H), fix="xy"), weld.Hold(_p(300, 0, H), fix="xy")]
-    args = {"holds": holds, "cases": {"press": [weld.Load(_p(0, 0, H), (0 * N, 0 * N, -p * N))]},
+    args = {"holds": holds, "cases": {"press": [weld.FrameLoad(_p(0, 0, H), (0 * N, 0 * N, -p * N))]},
             "buckling": weld.Buckling(curve="a", gamma_m1=1.1)}
     args.update(over)
     with using(S355):
@@ -82,7 +82,7 @@ def test_own_weight_is_each_stretch_halved_onto_its_nodes():
 def test_weight_counts_in_a_case():
     """The post's own weight and the top run's reach its foot: the post's compression is the load plus the top's
     weight plus (at its foot) its own."""
-    _, (_, buck) = _run(100e3, cases={"press": [weld.Weight(), weld.Load(_p(0, 0, H), (0 * N, 0 * N, -100e3 * N))]})
+    _, (_, buck) = _run(100e3, cases={"press": [weld.Weight(), weld.FrameLoad(_p(0, 0, H), (0 * N, 0 * N, -100e3 * N))]})
     _, (_, plain) = _run(100e3)
     assert buck.measured.value > plain.measured.value
 
@@ -95,7 +95,7 @@ def test_deflection_and_frequency_of_a_cantilever():
     w = 2000.0
     with using(S355):
         out = weld.frame_checks(a, holds=[weld.Hold(_p(-300, 0, 0), fix="all"), weld.Hold(_p(300, 0, 0), fix="all")],
-                                cases={"weigh": [weld.Load(tip, (w * N, 0 * N, -w * N))]},
+                                cases={"weigh": [weld.FrameLoad(tip, (w * N, 0 * N, -w * N))]},
                                 deflection=[weld.Deflection("weigh", at=tip, along=(0, 0, -1), limit=50 * mm)],
                                 frequency=[weld.Frequency("weigh", floor=1 * Hz)])
     _, sag, freq = out

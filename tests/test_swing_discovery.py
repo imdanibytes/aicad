@@ -41,8 +41,8 @@ def _section(text: str) -> str:
 
 def test_help_gears_has_the_table():
     section = _section(topic_text("gears"))
-    for words in ("mech.turns(self, swing)", "mech.turns(self, [swing, follower])", "at=swing.to(",
-                  "mech.lifts(servo, follower)", "cables_ok(self, by=[slide, swing])", "takes no Swing yet", "covers(",
+    for words in ("mech.turns_ok(self, swing)", "mech.turns_ok(self, [swing, follower])", "at=swing.to(",
+                  "mech.lifts_ok(servo, follower)", "cables_ok(self, by=[slide, swing])", "takes no Swing yet", "covers(",
                   "drives(", "tensioner=", "two joints"):
         assert words in section, words
 
@@ -51,16 +51,16 @@ def test_the_guide_has_the_table():
     text = GUIDE.read_text(encoding="utf-8")
     rows = [line for line in text.splitlines() if line.startswith("| ")]
     table = "\n".join(rows)
-    for words in ("`mech.turns(self, swing)`", "at=swing.to(", "`cables_ok(self, by=[slide, swing])`", "mech.covers(",
-                  "mech.drives(", "tensioner=", "two joints", "Not yet"):
+    for words in ("`mech.turns_ok(self, swing)`", "at=swing.to(", "`cables_ok(self, by=[slide, swing])`", "mech.covers_ok(",
+                  "mech.drives_ok(", "tensioner=", "two joints", "Not yet"):
         assert words in table, words
 
 
 def test_what_takes_a_swing_takes_one(rig):
     r, swing, pen = rig
-    assert mech.turns(r, swing) and mech.turns(r, [swing, pen])
+    assert mech.turns_ok(r, swing) and mech.turns_ok(r, [swing, pen])
     assert reach(r.servo.tabs, at=swing.to(20 * deg))
-    assert mech.lifts(r.servo, pen)
+    assert mech.lifts_ok(r.servo, pen)
 
 
 class Cabled(Assembly):
@@ -83,16 +83,16 @@ def test_cables_ok_takes_a_swing_in_by_not_at():
 
 
 @pytest.mark.parametrize("call, words", [
-    (lambda r, sw: mech.covers(r.servo.shaft, r.servo.base, by=[sw]), "covers by is the slides"),
-    (lambda r, sw: mech.drives(r.motor, sw, accel=1000 * mm / s ** 2, speed=100 * mm / s),
+    (lambda r, sw: mech.covers_ok(r.servo.shaft, r.servo.base, by=[sw]), "covers by is the slides"),
+    (lambda r, sw: mech.drives_ok(r.motor, sw, accel=1000 * mm / s ** 2, speed=100 * mm / s),
      "drives load is a mech.Train"),
     (lambda r, sw: mech.Belt([(r.pulley, "ccw"), (r.idler, "ccw")], closed=True, tensioner=sw),
      "tensioner is the mech.Slide"),
-    (lambda r, sw: mech.turns(r, [sw, mech.Swing(r.collar, about=r.servo.shaft, range=(0 * deg, 10 * deg))]),
+    (lambda r, sw: mech.turns_ok(r, [sw, mech.Swing(r.collar, about=r.servo.shaft, range=(0 * deg, 10 * deg))]),
      "turns takes a list of Slides"),
-    (lambda r, sw: mech.turns(r, [sw, mech.Slide(r.collar, along="+z", range=(0 * mm, 5 * mm))]),
+    (lambda r, sw: mech.turns_ok(r, [sw, mech.Slide(r.collar, along="+z", range=(0 * mm, 5 * mm))]),
      "turns takes a list of Slides"),
-    (lambda r, sw: mech.turns(r, sw, over=10 * deg), "turns of a swing takes no over"),
+    (lambda r, sw: mech.turns_ok(r, sw, over=10 * deg), "turns of a swing takes no over"),
     (lambda r, sw: sw.to(40 * deg), "lies outside its range"),
 ])
 def test_what_takes_no_swing_refuses_one(rig, call, words):

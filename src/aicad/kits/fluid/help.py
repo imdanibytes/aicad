@@ -32,15 +32,15 @@ _LINES = (
     "Chambers (in an assembly's checks(): the placed model, aicad.kits.fluid.kernel.fluid_checks)",
     "  inlet = fluid.opening(self.body.inlet, 24 * mm)   at a frame port of a child, its n out of the fluid; a disc of "
     "24mm closes it (what the washer or the spout seals on)",
-    "  yield fluid.passages(inlet, outlet, vents=[self.bonnet.vent])   the box round the assembly less every body and "
+    "  yield fluid.passages_ok(inlet, outlet, vents=[self.bonnet.vent])   the box round the assembly less every body and "
     "disc: its pieces are the chambers. The openings share one (joined=, all by default), none is the outside air "
     "(sealed: every gap a seal closes), each vent's frame is in the outside air",
-    '  yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")], moved={self.piston: down, '
+    '  yield fluid.passages_ok(inlet, outlet, joined=(), apart=[("inlet", "outlet")], moved={self.piston: down, '
     "self.head_ring: down})   parts shifted first (move a part's O-rings with it): a valve shut on its seat",
-    "  yield fluid.walls(inlet, outlet, pressure=15 * fluid.bar, safety=4)   each wetted metal part: a ray from each "
+    "  yield fluid.walls_ok(inlet, outlet, pressure=15 * fluid.bar, safety=4)   each wetted metal part: a ray from each "
     "wetted spot through its wall; where it comes out in the air, Lamé's hoop stress (a turned face) or a clamped "
     "plate's (anything else), against the yield / safety",
-    "  yield fluid.walls(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)   also cycled 0 to the pressure (10^3 "
+    "  yield fluid.walls_ok(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)   also cycled 0 to the pressure (10^3 "
     "cycles or more): each wall's stress times Kt (3 at a cross-drilled port or an off-axis hole through a flat "
     "wall, Peterson; at a thread's root, free or under its mating part, the joint's end load (p inside the part's "
     "largest wetted radius) over the root's annulus times 1 + 2 sqrt(h/rho)) as amplitude and mean, Goodman against "
@@ -54,7 +54,7 @@ _LINES = (
     "  WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)   EPDM; fluid.Washer(WASHER, z) the part, drawn free",
     "  yield from WASHER.checks(1.5 * mm, 10 * fluid.bar)   clamped to a gap: compression 15 to 35%, seating stress "
     "E x strain at least ASME's m 0.5 x the pressure",
-    "  yield fluid.seated(self.washer, pressure=10 * fluid.bar)   measured: lines along its axis find the parts "
+    "  yield fluid.seated_ok(self.washer, pressure=10 * fluid.bar)   measured: lines along its axis find the parts "
     "overlapping it each side; the clamped height over its thickness, the same limits (a diaphragm's rim and centre too)",
     "",
     "Diaphragms",
@@ -83,7 +83,7 @@ _LINES = (
     "",
     "By hand",
     "  fluid.orifice_flow(area, dp), fluid.orifice_drop(15 * fluid.lpm, area)   Q = Cd A sqrt(2 dp / rho), Cd 0.62, water",
-    "  yield from fluid.thread_holds(M36, 12 * mm, 15 * fluid.bar, HEAD.seal_d, yield_strength=200 * N / mm / mm)   a "
+    "  yield from fluid.thread_holds_ok(M36, 12 * mm, 15 * fluid.bar, HEAD.seal_d, yield_strength=200 * N / mm / mm)   a "
     "threaded joint's stripping under a pressure's end load; threads_mate(..., engagement=9 * mm) then sets its least "
     "engagement in place of 0.8·d",
     "",

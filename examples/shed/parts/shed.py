@@ -67,7 +67,7 @@ shear, sag and an overhang's tip), the ridge under the end rafters' tops (on its
 posts: the end rafters bear on it as on a beam) and the header under the ridge post's reaction, each read from the model
 (`framing.reaction`), and each rafter's notches at its plate (the birdsmouth and the heel over the cladding, the
 deeper governing) for notch shear (EN 1995-1-1 6.5.2); the ceiling ties' nails against the inner rafter pairs'
-thrust (`framing.thrust`, `framing.nails_hold`); each rafter's uplift under the wind, down through its hurricane tie,
+thrust (`framing.thrust`, `framing.nails_hold_ok`); each rafter's uplift under the wind, down through its hurricane tie,
 the stud under it and that stud's ties to both plates; every sheet lies on the members it is nailed to, inside a
 sheet sold, its nails at the sheathing spacings; each wall's racking under the wind (method A, its cladding the
 sheathing), each clad run's ends held down to the sole by stud ties (two SSPs at each end of a gable's runs); no two
@@ -177,7 +177,7 @@ class Floor(Assembly):
     def checks(self):
         yield from framing.checks(self)
         xs = centres(T / 2, self.length.value - T / 2)
-        yield framing.span(self.joists[len(xs) // 2], supports=self.bearers,
+        yield framing.span_ok(self.joists[len(xs) // 2], supports=self.bearers,
                            dead=0.25 * kPa, imposed=1.5 * kPa, spacing=(xs[1] - xs[0]) * mm, on_plan=False)
         yield build_order(self)
 
@@ -546,14 +546,14 @@ class Shed(Assembly):
         spacing = self._xs()[1] - self._xs()[0]
         last = len(self._xs()) - 1
         roof = dict(dead=0.3 * kPa, imposed=0.6 * kPa)
-        middle = framing.span(self.l_rafters[n], supports=[self.l_wall.top, self.ridge],
+        middle = framing.span_ok(self.l_rafters[n], supports=[self.l_wall.top, self.ridge],
                               spacing=spacing * mm, **roof)
         yield middle
         # an inner rafter pair is tied at plate level: the ceiling tie's nails carry its thrust (every inner rafter
         # is alike, so the middle one's)
         for left, right in zip(self.tl, self.tr):
-            yield framing.nails_hold(left, shear=framing.thrust(middle))
-            yield framing.nails_hold(right, shear=framing.thrust(middle))
+            yield framing.nails_hold_ok(left, shear=framing.thrust(middle))
+            yield framing.nails_hold_ok(right, shear=framing.thrust(middle))
         # an end rafter (half a bay of roof, to the gable's face) has no ceiling tie, but its top bears on the ridge
         # right over the gable's post: the ridge carries it as a beam would (ridge="beam"), so it pushes out no
         # thrust and its top's reaction goes down the post
@@ -563,13 +563,13 @@ class Shed(Assembly):
             for side in ("l", "r"):
                 rafter = getattr(self, f"{side}_rafters")[j]
                 top = getattr(self, f"{side}_wall").top
-                e = framing.span(rafter, supports=[top, self.ridge], spacing=share * mm, ridge="beam", **roof)
+                e = framing.span_ok(rafter, supports=[top, self.ridge], spacing=share * mm, ridge="beam", **roof)
                 ends[side, j] = e
                 yield e
         # the ridge board on the gables' posts: its own weight over the 2.9m between them, and the end rafter pairs'
         # tops, which land just outside the posts, on its short overhangs (the inner pairs lean on each other and put
         # no vertical load on it)
-        ridge = framing.span(self.ridge, supports=[self.f_gable[1], self.k_gable[1]], dead=0 * kPa, imposed=0 * kPa,
+        ridge = framing.span_ok(self.ridge, supports=[self.f_gable[1], self.k_gable[1]], dead=0 * kPa, imposed=0 * kPa,
                              spacing=T * mm, point=[
                                  (framing.reaction(ends["l", j], at=self.ridge)
                                   + framing.reaction(ends["r", j], at=self.ridge), self.l_rafters[j])
@@ -577,24 +577,24 @@ class Shed(Assembly):
         yield ridge
         # the door's header carries the ridge's post, through the gable's top plate
         gable = self.f_wall
-        yield framing.span(gable.header, supports=[gable.jack_l, gable.jack_r], dead=0 * kPa, imposed=0 * kPa,
+        yield framing.span_ok(gable.header, supports=[gable.jack_l, gable.jack_r], dead=0 * kPa, imposed=0 * kPa,
                            spacing=T * mm, point=[(framing.reaction(ridge, at=self.f_gable[1]), self.f_gable[1])])
         for j in range(len(self._xs())):  # every rafter, down to the floor through the stud under it
             for side in ("l", "r"):
                 wall = getattr(self, f"{side}_wall")
                 top, stud, sole = wall.top, wall.studs[j], wall.sole
-                yield framing.uplift(getattr(self, f"{side}_rafters")[j], supports=[top, self.ridge],
+                yield framing.uplift_ok(getattr(self, f"{side}_rafters")[j], supports=[top, self.ridge],
                                      wind=WIND * kPa, dead=0.3 * kPa, spacing=spacing * mm,
                                      path=[(top, stud), (stud, sole)])
         # racking: the wind on a gable end carried by the two side walls, on a side by the two gables, each braced by
-        # the cladding nailed to it (`framing.racking` finds it)
+        # the cladding nailed to it (`framing.racking_ok` finds it)
         end_face = [self.f_wall, self.l_wall, self.r_wall, *self.f_gable, self.l_rafters[0], self.r_rafters[0],
                     self.ridge, *self.f_rake, *self.f_clad]  # with the cladding the wind meets
         side_face = [self.l_wall, *self.l_rafters, self.ridge, *self.l_clad, *self.l_roof]
         for wall in (self.l_wall, self.r_wall):
-            yield framing.racking(wall, wind=WIND * kPa, face=end_face, shared=2)
+            yield framing.racking_ok(wall, wind=WIND * kPa, face=end_face, shared=2)
         for wall in (self.f_wall, self.k_wall):
-            yield framing.racking(wall, wind=WIND * kPa, face=side_face, shared=2)
+            yield framing.racking_ok(wall, wind=WIND * kPa, face=side_face, shared=2)
         # the erection order (planned: each part goes on after what it stands on): the floor, the walls stood up on
         # it, then the roof
         yield build_order(self)

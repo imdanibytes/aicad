@@ -52,7 +52,7 @@ _SCREWS = (
     "The drive",
     "  from aicad.kits import mech  (a kit: not in from aicad import ...)",
     "  pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)",
-    "  yield mech.drives(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)",
+    "  yield mech.drives_ok(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)",
     "  It gives four results: drives(motor), drives(motor): speed, : thrust and : holding. The torque is the pull-out",
     "  at the highest curve at or under the supply (48V reads 45V's), past 1200rpm as 1/speed to 2400rpm. A ball screw",
     "  needs its supports: the speed result fails without them, naming supports=. The screw, nut, supports and coupler",
@@ -123,13 +123,13 @@ _CUTTING = (
     "    the Onsrud at the same feed rate, so the choice rests on the runout (the router's docstring, \"The cutter\").",
     "",
     "The travel and the area",
-    "  mech.turns(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)]): every pair along the motion it has",
+    "  mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)]): every pair along the motion it has",
     "    relative to the other. Each slide that moves a pair is swept in turn over its whole range, for two slides",
     "    as for three (not G2b's rectangle of lines). A box's slides are square to each other; two carriages on one",
     "    rail (slides along one axis) are swept along their motion relative to each other. The cutter may enter the",
     "    sacrificial board (a part, a pattern or a sub-assembly) up to 2mm along its tip; any other contact is a",
     "    collision (named).",
-    "  mech.covers(self.cutter.tip, self.spoilboard.top, by=[x, y, z]): the tip reaches the whole face over the",
+    "  mech.covers_ok(self.cutter.tip, self.spoilboard.top, by=[x, y, z]): the tip reaches the whole face over the",
     "    slides' ranges, or names the shortfall on each side and the slide to lengthen. by= takes every slide that",
     "    moves the tip toward the face: a router's Z brings it down to the board, and a tip that never gets to the",
     "    face's plane fails, naming the Z range that does, or the slide to add to by= (with by=[x, y] alone, the Z).",
@@ -232,7 +232,7 @@ class Axis(Assembly):
         self.chain_cable = Cable("CF10_4X05C", ends=(self.carriage.join, self.base.terminal), via=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from cables_ok(self, by=[self.slide])
 
 

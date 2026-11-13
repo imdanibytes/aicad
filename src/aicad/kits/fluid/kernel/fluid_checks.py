@@ -24,7 +24,7 @@ its centre or bounding an off-axis hole: a concentric bore through an end wall i
 root bounds the wall, the wall to that root (an outside thread the ray comes out on, free or mated: its minor radius;
 a wetted tapped bore: its major one) read twice, its hoop stress at the bore (Kt 1: the groove runs along it) and the
 joint's end load over the root's annulus, p r_s^2 / (r_o^2 - r_i^2), times the root's Kt, r_s the part's largest
-wetted radius (the seal's, as `fluid.thread_holds` takes it, on a turned part). Every outside thread of a wetted part
+wetted radius (the seal's, as `fluid.thread_holds_ok` takes it, on a turned part). Every outside thread of a wetted part
 under its mating part that no wall's ray reached (a joint whose bore is behind a seal) is read the same way, from the
 bore under it, the end load inside the larger of r_s and that bore. A thread is a
 face tagged by a `Thread` or a tapped `Holes` feature. Each part's least Goodman safety is held against the declared

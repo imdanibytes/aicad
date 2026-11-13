@@ -4,12 +4,12 @@ turns; a right-hand screw turned counterclockwise about +z draws its nut toward 
 
     slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), at=self.travel,
                        carried=[self.bearings, self.tube], rides=[self.rods, self.screw])
-    yield mech.turns(self, slide)                               # the whole range, continuous, both ends
+    yield mech.turns_ok(self, slide)                               # the whole range, continuous, both ends
     yield reach(self.plate.screws, at=slide.to(60 * mm))        # with the carriage raised
 
     lead = mech.LeadScrewPair(self.screw, self.nut)
     train = mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage, self.nut)], rides=[self.rods])
-    yield mech.turns(self, train, over=60 * mm)                 # the nut's 60mm: 30 turns of a 2mm lead"""
+    yield mech.turns_ok(self, train, over=60 * mm)                 # the nut's 60mm: 30 turns of a 2mm lead"""
 import math
 
 from aicad.checks import Moved, Roll, Shift, short_name

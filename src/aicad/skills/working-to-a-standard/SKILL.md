@@ -56,7 +56,7 @@ checks and conventions to answer.
 | a motor's face (NEMA 17, 23) | the `nema_motor` card (`aicad card nema_motor`): NEMA ICS 16 as makers draw it, the pilot and the screws' square (M3 or #4-40 UNC on a 17, M5 on a 23) | `nema_motor.face(17)`: `Holes(spec.pilot_hole())`, `Holes(clearance(spec.screw), at=spec.pattern())`, `self.follows(spec, pilot=..., holes=...)`; the example |
 | a DIN rail mount | EN 60715: the 35mm top-hat rail, 7.5mm deep (1mm steel) or 15mm (1.5mm steel) | a clip profile from the rail's sizes |
 | screws, nuts, inserts, a 608 bearing, USB-C | ISO and the catalog (`aicad catalog`) | `hole.clearance()`, `hole.insert()`, `hole.pilot()`, `fit()`, `Plug` (`fitting-parts`, `aicad help holes`) |
-| involute gears: spur, internal, a planetary set | KHK's gear dimensions and the planetary conditions, in aicad.kits.mech (aicad help gears) | mech.Planetary.options(...) first; mech.SpurGear/RingGear or gear_sketch/ring_sketch; mech.meshes and mech.turns in checks() |
+| involute gears: spur, internal, a planetary set | KHK's gear dimensions and the planetary conditions, in aicad.kits.mech (aicad help gears) | mech.Planetary.options(...) first; mech.SpurGear/RingGear or gear_sketch/ring_sketch; mech.meshes_ok and mech.turns_ok in checks() |
 
 Flanges, D-shafts and DIN rails have no card yet: `resources/numbers.md`
 has small flanges (EN 1092-1 PN16, ASME B16.5 class 150) and DIN rail

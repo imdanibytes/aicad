@@ -146,7 +146,7 @@ class State:
         return math.sqrt(max(sx * sx - sx * st + st * st, 0.0))
 
 
-class Cylinder:
+class VesselCylinder:
     """The vessel's cylinder as rings sharing the pressure (the module's docstring)."""
 
     def __init__(self, vessel: Vessel):
@@ -303,7 +303,7 @@ def vessel_checks(vessel: Vessel, *, working: float, test: float, autofrettage: 
                   cycles: int = 10000, name: str = "vessel"):
     """The vessel's checks (pressures in MPa): yields each `Check`."""
     burst = 2 * test if burst is None else burst
-    cyl = Cylinder(vessel)
+    cyl = VesselCylinder(vessel)
     zero, work, proof = 0.0, working, test
     states = cyl.path([autofrettage, zero, work, zero, proof, zero, burst])
     s_auto, s_zero, s_work, _, s_test, _, s_burst = states
@@ -386,7 +386,7 @@ def vessel_checks(vessel: Vessel, *, working: float, test: float, autofrettage: 
                    note="the helical fibres' normal curvature on the liner; below 0 they lift off it")
 
 
-def _lamina_of(cyl: Cylinder, name: str) -> Lamina:
+def _lamina_of(cyl: VesselCylinder, name: str) -> Lamina:
     return next(layer.lamina for layer in cyl.layers if layer.name == name)
 
 

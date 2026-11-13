@@ -40,26 +40,26 @@ long edges); belts' planes z 57 (Y) and z 130 (X). The base's top is z 0.
 Loads. The weight of the bed (0.5kg) rides on the Y carriage's four LM8UU and its two rods, which end in the end blocks
 (one pressed, one floating, by the guide-rods rule); the pen's 0.26kg rides the same way on the gantry; a belt's pull
 (44.5N a span at Gates' general tension, 89N on each tower) is carried by the rods, bearing on both towers (the stiff
-belt loop), the towers held down by their feet. aicad's holds() cannot pass a load through a sliding bearing (see the
-report), so the weight is covered by mech.sag on each rod and the belt loop by holds() on its towers and rods.
+belt loop), the towers held down by their feet. aicad's holds_ok() cannot pass a load through a sliding bearing (see the
+report), so the weight is covered by mech.sag_ok on each rod and the belt loop by holds_ok() on its towers and rods.
 
 Skills. building-mechanisms: bought-in (aicad.parts throughout; the pen, the controller, the tee-nuts, the bed and
 the base are assumed, labelled); guide-rods (the left block presses the front rod, the rest slide); bearing-
 retention (shouldered press pockets, two from either end); lead-screw (none: belts); motor-mount (the bridge plate
-follows nema_motor, screw_fits M3x8 into the motor's 4.5mm threads, ASA); stroke (mech.turns on each axis and on both
+follows nema_motor, screw_fits M3x8 into the motor's 4.5mm threads, ASA); stroke (mech.turns_ok on each axis and on both
 together, the bearings, the servo, the sleeve, the deck and the bed carried); reach (every screw: see checks(); the
 deck's and bed's screws with the bed run out to +120mm, the pen axis' foot screws with it at +145mm, its end
 blocks' with a ball-end key); nut-traps (the slider's captive M3 nut, dropped in from the top); load-path (holds on
 each belt loop, belt_ok's frame rule); belt (belt_ok passes on both belts; each tensioner a locked pull screw whose
-24mm of range takes up far more than belt_ok's need); drive-sizing (mech.drives and mech.sag on both axes); pen-lift
-(mech.Swing and mech.Follower, 0 to 30deg lifts the pen 4.82mm, mech.lifts passes). designing-for-fdm: each part's
+24mm of range takes up far more than belt_ok's need); drive-sizing (mech.drives_ok and mech.sag_ok on both axes); pen-lift
+(mech.Swing and mech.Follower, 0 to 30deg lifts the pen 4.82mm, mech.lifts_ok passes). designing-for-fdm: each part's
 orientation is its docstring's; the bridges print on their side, the posts and towers upright, the bed's deck flat.
 fitting-parts: every hole is a hole spec (clearance, insert, pilot, bore, nut_trap, belt_clamp). housing-
 electronics (parts/controller.py).
 
 Print files: `aicad export parts/plotter.py --format stl --each` (out/print/).
 """
-from aicad import (M3, M3_FLAT, Insert, ball_key, Angle, Assembly, Box, Datum, Holes, Length, Part, Pose, Support, deg, hole, holds, mm,
+from aicad import (M3, M3_FLAT, Insert, ball_key, Angle, Assembly, Box, Datum, Holes, Length, Part, Pose, Support, deg, hole, holds_ok, mm,
                    reach, screw_fits, xyz)
 from aicad.kits import mech
 from aicad.parts import Foot
@@ -147,7 +147,7 @@ class Plotter(Assembly):
         yield reach(self.ctl_lid.screws)
         yield from self.xa.mech_checks(self)
         yield from self.ya.mech_checks(self)
-        yield mech.turns(self, [self.xa.slide(), self.ya.slide()])
+        yield mech.turns_ok(self, [self.xa.slide(), self.ya.slide()])
         yield screw_fits(M3, 8 * mm, through=self.ctl_case.base_screws, into=self.base.ctl_bolts)
         for a, ax, away in (("x", self.xa, self.ya.slide().to(145 * mm)), ("y", self.ya, None)):
             towers = [(ax.mount, "mount"), (ax.left_end, "left"), (ax.right_end, "right")]
@@ -171,7 +171,7 @@ class Plotter(Assembly):
             else:
                 path = (ax.bridge, ax.rods, ax.mount)
                 sup = [Support(self.base), Support(ax.bridge.sole_a, "fixed"), Support(ax.bridge.sole_b, "fixed")]
-            yield holds(*path, loads=ax.belt, supports=sup + [Support(ax.mount.sole, "fixed")])
+            yield holds_ok(*path, loads=ax.belt, supports=sup + [Support(ax.mount.sole, "fixed")])
 
 
 __main_part__ = Plotter

@@ -34,8 +34,8 @@ Layout: the shafts run along y at z = 100mm, in one plane along x: the input at 
 the output 155.8mm on (the centre distances from the meshes). The second stage sits next to wall A (y -56 to -40),
 the first next to wall B (y 28 to 44). The output leaves through wall A, the input through wall B.
 
-What aicad checks: both meshes (`mech.meshes`) and the train turning a mesh period (`mech.turns`); each stage's
-pitting and root bending (`mech.Rating`, ISO 6336); each shaft read from the model (`mech.Shaft.of`: its gears'
+What aicad checks: both meshes (`mech.meshes_ok`) and the train turning a mesh period (`mech.turns_ok`); each stage's
+pitting and root bending (`mech.Rating`, ISO 6336); each shaft read from the model (`mech.ShaftLoads.of`: its gears'
 places and mates from the train placed by its frame, its bearings' places, its steps from its cylinders): each
 bearing's life and static safety under its share of the mesh forces and thrust (ISO 281), DIN 743's fatigue and
 static safety at its shoulders and keyseats, its slope at the bearings, deflection at the gears and twist; each
@@ -385,16 +385,16 @@ class Reducer(Assembly):
         yield from STAGE2.checks()
         yield from R1.checks()
         yield from R2.checks()
-        yield mech.meshes(self.input, self.g1, STAGE1)
-        yield mech.meshes(self.mid, self.g2, STAGE2)
-        yield mech.turns(self, self.train())
+        yield mech.meshes_ok(self.input, self.g1, STAGE1)
+        yield mech.meshes_ok(self.mid, self.g2, STAGE2)
+        yield mech.turns_ok(self, self.train())
         # each shaft read from the model: its gears' places along it and toward their mates, its turning sense (the
         # input turns ccw about its own +z), its bearings' places and its steps; its bearings' lives, DIN 743's
         # strength at its shoulders and keyseats, its deflection, slope and twist
         train, ratings = self.train(), [R1, R2]
         for name, shaft, tag in (("input", self.input, "in"), ("intermediate", self.mid, "mid"),
                                  ("output", self.output, "out")):
-            yield from mech.Shaft.of(self, shaft, train=train, ratings=ratings, name=name,
+            yield from mech.ShaftLoads.of(self, shaft, train=train, ratings=ratings, name=name,
                                      bearings=[getattr(self, f"bearing_a_{tag}"), getattr(self, f"bearing_b_{tag}")]
                                      ).checks(life=LIFE)
         yield from mech.key_checks(25 * mm, R1.torque_b, (W1.value - 4 - 8) * mm, name="G1's key")

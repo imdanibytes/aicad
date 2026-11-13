@@ -160,7 +160,7 @@ class Beam(Assembly):
 
     def checks(self):
         yield from framing.checks(self)
-        yield framing.span(self.beam, supports=[self.b0, self.b1], dead=0.3 * kPa, imposed=self.imposed * kPa,
+        yield framing.span_ok(self.beam, supports=[self.b0, self.b1], dead=0.3 * kPa, imposed=self.imposed * kPa,
                            spacing=600 * mm, on_plan=False)
 
 
@@ -312,7 +312,7 @@ class Tied(Assembly):
 
     def checks(self):
         yield from framing.checks(self)
-        yield framing.uplift(self.raf, supports=[self.p0, self.p1], wind=self.wind * kPa, dead=0.3 * kPa,
+        yield framing.uplift_ok(self.raf, supports=[self.p0, self.p1], wind=self.wind * kPa, dead=0.3 * kPa,
                              spacing=600 * mm, path=[(self.p0, self.post)] if self.route else [])
 
 
@@ -356,7 +356,7 @@ def test_the_lift_is_carried_down_its_path_and_a_missing_link_fails():
         route = True
 
         def checks(self):
-            yield framing.uplift(self.raf, supports=[self.p0, self.p1], wind=1.0 * kPa, dead=0.3 * kPa,
+            yield framing.uplift_ok(self.raf, supports=[self.p0, self.p1], wind=1.0 * kPa, dead=0.3 * kPa,
                                  spacing=600 * mm, path=[(self.p0, self.post), (self.post, self.p1)])
 
     c = next(c for c in build(NoLink()).checks if c.name.startswith("framing uplift"))
@@ -372,7 +372,7 @@ def test_a_member_with_no_tie_is_not_held_down():
 
         def checks(self):
             yield from framing.checks(self)
-            yield framing.uplift(self.raf, supports=[self.p0], wind=1 * kPa, dead=0.3 * kPa, spacing=600 * mm)
+            yield framing.uplift_ok(self.raf, supports=[self.p0], wind=1 * kPa, dead=0.3 * kPa, spacing=600 * mm)
 
     c = next(c for c in build(Loose()).checks if c.name.startswith("framing uplift"))
     assert not c.passed and "nothing ties raf down to p0" in c.message

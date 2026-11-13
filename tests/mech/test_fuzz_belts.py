@@ -311,7 +311,7 @@ def _loop(layout, stroke=None):
                 (dx, dy), length = stroke
                 slide = mech.Slide(self.plate, along=(dx, dy, 0.0), range=(0 * mm, length * mm),
                                    carried=[getattr(self, f"p{i}") for i in range(len(layout))])
-                yield mech.turns(self, slide, name="carried")
+                yield mech.turns_ok(self, slide, name="carried")
 
     return Loop()
 
@@ -396,7 +396,7 @@ def _axis(c: float, a: float, b: float, lo: float, hi: float):
                                   ends=(self.carriage.clamp_a, self.carriage.clamp_b))
 
         def checks(self):
-            yield mech.turns(self, mech.Slide(self.carriage, along="+x", range=(lo * mm, hi * mm), at=0 * mm),
+            yield mech.turns_ok(self, mech.Slide(self.carriage, along="+x", range=(lo * mm, hi * mm), at=0 * mm),
                              name="stroke")
 
     return Axis()

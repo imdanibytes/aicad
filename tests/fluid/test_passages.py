@@ -1,4 +1,4 @@
-"""`fluid.passages` and `fluid.walls` on a small assembly (the hose valve's checks): a brass tube, open at the bottom
+"""`fluid.passages_ok` and `fluid.walls_ok` on a small assembly (the hose valve's checks): a brass tube, open at the bottom
 (the inlet) and plugged at the top by a piston with two O-rings in glands; a side port through the wall. The chamber
 joins the inlet and the side port and is sealed; without the O-rings it leaks through the plug's 0.05mm gap; the
 plug moved down until its rings straddle the side port shuts it off; a thin tube fails `walls`."""
@@ -66,12 +66,12 @@ class Pipe(Assembly):
     def checks(self):
         inlet = fluid.opening(self.tube.inlet, 24 * mm)
         side = fluid.opening(self.tube.side, 6 * mm)
-        yield fluid.passages(inlet, side)
+        yield fluid.passages_ok(inlet, side)
         if self.shift.value:
             down = (0 * mm, 0 * mm, -self.shift)
-            yield fluid.passages(inlet, side, joined=(), apart=[("inlet", "side")],
+            yield fluid.passages_ok(inlet, side, joined=(), apart=[("inlet", "side")],
                                  moved={self.plug: down, self.o_ring: down, self.upper_ring: down})
-        yield fluid.walls(inlet, side, pressure=self.pressure.value * fluid.bar)
+        yield fluid.walls_ok(inlet, side, pressure=self.pressure.value * fluid.bar)
 
 
 def _checks(**params):
@@ -113,8 +113,8 @@ def test_a_thin_wall_fails_at_its_pressure():
 
 @pytest.mark.parametrize("call, words", [
     (lambda: fluid.opening("inlet", 10 * mm), "frame port"),
-    (lambda: fluid.passages(), "at least one opening"),
-    (lambda: fluid.walls(pressure=1 * fluid.bar), "at least one opening"),
+    (lambda: fluid.passages_ok(), "at least one opening"),
+    (lambda: fluid.walls_ok(pressure=1 * fluid.bar), "at least one opening"),
 ])
 def test_refusals(call, words):
     with pytest.raises(ModelError, match=words):

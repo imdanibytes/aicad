@@ -363,9 +363,9 @@ class BeltAxis(Assembly):
 
     def checks(self):
         """The axis' own checks, measured in place: its drive, its rods' sag, the motor's and the tensioner's screws."""
-        yield mech.drives(self.motor, self.slide, via=self.belt, accel=ACCEL, speed=SPEED)
-        yield mech.sag(self.rods[0], self.slide)
-        yield mech.sag(self.rods[1], self.slide)
+        yield mech.drives_ok(self.motor, self.slide, via=self.belt, accel=ACCEL, speed=SPEED)
+        yield mech.sag_ok(self.rods[0], self.slide)
+        yield mech.sag_ok(self.rods[1], self.slide)
         yield screw_fits(M3, 8 * mm, through=self.bridge.screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 20 * mm, through=self.mount.pull, into=self.slider.nut)
         yield no_interference(self.motor, self.bridge)
@@ -616,7 +616,7 @@ class PenAxis(BeltAxis):
 
     def checks(self):
         yield from super().checks()
-        yield mech.lifts(self.servo, self.follow)
+        yield mech.lifts_ok(self.servo, self.follow)
         yield screw_fits(M2, 8 * mm, through=self.servo.tab_holes, into=self.carriage.servo_pilots)
         yield no_interference(self.servo, self.carriage)
         yield no_interference(self.sleeve, self.carriage)

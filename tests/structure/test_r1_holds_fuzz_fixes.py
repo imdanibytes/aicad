@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds, joint, mm
+from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, joint, mm
 from aicad.kernel import structure as kstruct
 from aicad.parts import Extrusion
 from aicad.parts import frame_data as fd
@@ -24,7 +24,7 @@ def _beam(name, length, port, force, held):
         def checks(self):
             supports = ([Support(self.beam.bottom, "fixed")] if held == "cantilever" else
                         [Support(self.beam.bottom, held), Support(self.beam.top, held)])
-            yield holds(self.beam, loads=Load(getattr(self.beam, port), tuple(f * N for f in force), kind="short"),
+            yield holds_ok(self.beam, loads=Load(getattr(self.beam, port), tuple(f * N for f in force), kind="short"),
                         supports=supports)
 
     [c] = build(Beam()).checks
@@ -74,7 +74,7 @@ def _arm():
             self.bar = Bar()
 
         def checks(self):
-            yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2.9 * N), kind="short"),
+            yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2.9 * N), kind="short"),
                         supports=Support(self.bar.root, "fixed"))
 
     return Arm
@@ -138,7 +138,7 @@ def test_a_joint_read_as_a_contact_says_so():
             joint(self.beam.top, self.bar.root)
 
         def checks(self):
-            yield holds(self.beam, self.bar, loads=Load(self.bar.tip, (0 * N, 1 * N, 0 * N), kind="short"),
+            yield holds_ok(self.beam, self.bar, loads=Load(self.bar.tip, (0 * N, 1 * N, 0 * N), kind="short"),
                         supports=Support(self.beam.bottom, "fixed"))
 
     [c] = build(Rig(), SOLID).checks
@@ -156,7 +156,7 @@ def test_a_square_stubs_l_over_d_does_not_depend_on_its_pose():
             self.beam = Extrusion("HFS6-3030", length=60 * mm).at(0 * mm, 0 * mm, 0 * mm, axis="+x")
 
         def checks(self):
-            yield holds(self.beam, loads=Load(self.beam.top, (1 * N, 0 * N, 0 * N), kind="short"),
+            yield holds_ok(self.beam, loads=Load(self.beam.top, (1 * N, 0 * N, 0 * N), kind="short"),
                         supports=Support(self.beam.bottom, "fixed"))
 
     class Room(Assembly):

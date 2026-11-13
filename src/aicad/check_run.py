@@ -12,7 +12,7 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
 - What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
   `"<part>: <label>"`) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
-  which `parts-overlap` then leaves to them) and `flat` (the boards its `wood.movement` checks name, which
+  which `parts-overlap` then leaves to them) and `flat` (the boards its `wood.movement_ok` checks name, which
   `wood-cup` then leaves alone: their holders hold them flat), each None when the caller asked for none.
 
 Outside a run `current()` is None, and every reader computes afresh. Pure Python: never imports OCP or the

@@ -172,7 +172,7 @@ screw, an insert or a bearing are `fitting-parts`.
 ## Strength across the layers
 A printed part holds about half its in-plane strength across its layers (bond tests 0.3 to 0.55; ABS and ASA without
 an enclosure 0.3). Orient a part so its bending runs in the layers: a tower that bends under a belt prints on its
-side, a tab that a screw pulls lies in the bed's plane. holds() reads each member and tab along or across its part's
+side, a tab that a screw pulls lies in the bed's plane. holds_ok() reads each member and tab along or across its part's
 print direction; a part touching a motor runs near 50C, where PETG keeps about half and PLA nothing (ABS or ASA
 there). `aicad help structure` has the allowables and their sources.
 
@@ -189,7 +189,7 @@ plate's holes that lie on it: give them as `xyz(x=..., y=...)` points, and name 
 (`self.base[1, 0].x_mount`; `self.base.holding("x_mount")` is the piece; naming them on another piece says which
 holds them). A seam is a weak joint:
 its lever is about half the plate's thickness, so put it where the moment is small (away from a belt loop's towers),
-or bridge it with a rib; holds() names "the couple across this seam" (aicad help fdm).
+or bridge it with a rib; holds_ok() names "the couple across this seam" (aicad help fdm).
 
 ## In aicad
 

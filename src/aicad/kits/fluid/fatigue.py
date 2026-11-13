@@ -1,4 +1,4 @@
-"""Pressure-cycled walls' fatigue by hand (loads and structural checks, 2026-10-28): what `fluid.walls(...,
+"""Pressure-cycled walls' fatigue by hand (loads and structural checks, 2026-10-28): what `fluid.walls_ok(...,
 cycles=)` reads at each wetted wall, the kernel measuring the walls (`aicad.kits.fluid.kernel.fluid_checks`).
 
 A wall filled and emptied `cycles` times sees its stress go from 0 to its peak sigma and back: an amplitude and a mean
@@ -115,7 +115,7 @@ def root_radius(spec) -> float:
     if spec.family != "trapezoidal":
         from aicad.thread.spec import ThreadError
 
-        raise ThreadError(f"no root radius for {spec.label}, a thread of family {spec.family!r}: fluid.walls' "
+        raise ThreadError(f"no root radius for {spec.label}, a thread of family {spec.family!r}: fluid.walls_ok' "
                           f"fatigue reads pipe (ISO 228-1), metric and trapezoidal threads")
     a_c = 0.15 if p <= 1.5 else 0.25 if p <= 5 else 0.5 if p <= 12 else 1.0
     return 0.5 * a_c

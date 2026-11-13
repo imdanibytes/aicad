@@ -9,7 +9,7 @@ import math
 
 import pytest
 
-from aicad import (M5, Assembly, Box, Datum, Holes, Load, N, Part, Support, build, hole, holds, m, mm, screw_fits,
+from aicad import (M5, Assembly, Box, Datum, Holes, Load, N, Part, Support, build, hole, holds_ok, m, mm, screw_fits,
                    xyz)
 from aicad.structure import joint_springs as js
 
@@ -192,7 +192,7 @@ class Pair(Assembly):
 
     def checks(self):
         yield screw_fits(M5, 16 * mm, through=self.plate.holes, into=self.block.taps, torque=7.5 * N * m)
-        yield holds(self.plate, self.block, supports=Support(self.block.end, "fixed"),
+        yield holds_ok(self.plate, self.block, supports=Support(self.block.end, "fixed"),
                     loads=Load(self.plate.tip, (0 * N, 0 * N, 30 * N), kind="short"))
 
 

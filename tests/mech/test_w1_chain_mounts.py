@@ -87,7 +87,7 @@ class Bench(Assembly):
                                 carried=carried, chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ class Hooded(Assembly):
                                 carried=[self.hood], chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def test_a_part_near_the_chain_but_not_at_its_bracket_is_still_swept():
@@ -301,7 +301,7 @@ class Tethered(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.post.t, self.carriage.j))
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def test_a_cable_touching_a_bracket_is_no_mount_and_is_swept():
@@ -342,7 +342,7 @@ class Looped(Assembly):
                                 carried=[self.pulley], chains=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def test_a_belt_touching_a_bracket_is_no_mount_and_is_swept():
@@ -369,7 +369,7 @@ def left_out(rig, band: str) -> tuple:
     from aicad.kernel.measure import rel
 
     node = evaluate(rig)
-    decl = mech.turns(rig, rig.slide)
+    decl = mech.turns_ok(rig, rig.slide)
     steps = [(label, measure._step_moves(node, decl, motions)) for label, motions in decl.steps]
     chain, unit = node.children["chain"], node.children[band]
     touched = measure._touched_end(chain, unit)

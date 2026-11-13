@@ -293,7 +293,7 @@ From the research's §4 and the M2c guide's tables.
 
 ## Movement, round two
 
-`wood.movement` moves the board across its width and in its thickness
+`wood.movement_ok` moves the board across its width and in its thickness
 (from the face it rests on, a top on its aprons, else its middle), and
 every solid-wood holder and carried part moves too, the same season, about
 its own fixed line: its glued joints' middle (an apron's tenons), else the
@@ -306,4 +306,4 @@ pegs through it (a breadboard), else its middle. So size for both:
   `wood.seasonal(wood, peg_x, sawn=...).swell` and a margin;
 - a button: its stand-off and its tongue's bite in the groove, as the top
   and the apron both move;
-- naming a board in `wood.movement` holds it flat (no `wood-cup`).
+- naming a board in `wood.movement_ok` holds it flat (no `wood-cup`).

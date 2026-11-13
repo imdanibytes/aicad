@@ -1,4 +1,4 @@
-"""Property-based fuzz of `mech.turns` over slides (D1 §4, G2b, A1, R1 §4, §7): random machines of axis-aligned
+"""Property-based fuzz of `mech.turns_ok` over slides (D1 §4, G2b, A1, R1 §4, §7): random machines of axis-aligned
 boxes and upright rods on one, two or three slides, square to each other or along one line, stacked (a slide's
 stage carried by another's), with rides, `also=` pairs and a cutter allowed into a part (`allow=`); the same machine
 moved and turned whole, built flat and as nested stages (each stage a sub-assembly, turned by any angle, its travel
@@ -308,7 +308,7 @@ def turns_checks(assembly, lists, slide, part):
             kwargs["also"] = [(part(i), part(j)) for i, j in also]
         if allow is not None:
             kwargs["allow"] = [(part(allow[0]), part(allow[1]), allow[2] * mm)]
-        yield mech.turns(assembly, motions[0] if len(motions) == 1 else motions, name=name, **kwargs)
+        yield mech.turns_ok(assembly, motions[0] if len(motions) == 1 else motions, name=name, **kwargs)
 
 
 class Wrapped(Assembly):
@@ -723,7 +723,7 @@ class Run(Assembly):
 
     def checks(self):
         if not self.nest:
-            yield mech.turns(self, self.slide, name="t")
+            yield mech.turns_ok(self, self.slide, name="t")
 
 
 class RunAbove(Assembly):
@@ -739,7 +739,7 @@ class RunAbove(Assembly):
         self.r = self.run().at(*(v * mm for v in self.move), turn=self.turn * deg, **kwargs)
 
     def checks(self):
-        yield mech.turns(self, self.r.travel, name="t")
+        yield mech.turns_ok(self, self.r.travel, name="t")
 
 
 @st.composite
@@ -791,8 +791,8 @@ def test_a_lead_screws_stroke_reads_as_its_slide(stroke, tx, ty, tz):
             lead = mech.LeadScrewPair(self.screw, self.nut)
             train = mech.Train([(lead, self.screw, self.nut)],
                                carried=[(self.carriage, self.nut), (self.bearings, self.nut)], rides=[self.rods])
-            yield mech.turns(self, train, over=stroke * mm, name="train")
-            yield mech.turns(self, mech.Slide(self.carriage, along="+z", range=(0 * mm, stroke * mm),
+            yield mech.turns_ok(self, train, over=stroke * mm, name="train")
+            yield mech.turns_ok(self, mech.Slide(self.carriage, along="+z", range=(0 * mm, stroke * mm),
                                               carried=[self.bearings, self.nut], rides=[self.rods, self.screw]),
                              name="slide")
 

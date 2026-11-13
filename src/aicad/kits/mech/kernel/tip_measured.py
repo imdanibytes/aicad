@@ -656,7 +656,7 @@ def _shape(node, decl, profile) -> Loop:
         raise LoopError(f"tip_ok: {belted[1]} is driven by the belt {belted[0]}: a belt's stiffness along its slide "
                         f"is R3's (R2 spec §10: a belt-driven slide's spring from G2b's belt EA), so tip_ok can't "
                         f"read this loop yet: drive the slide with a ball screw (mech.BallScrewPair), or check its "
-                        f"frame with holds(...) and its belt with mech.belt_ok", "bad-load")
+                        f"frame with holds_ok(...) and its belt with mech.belt_ok", "bad-load")
     if not loop:
         reached = _reached(adj, tip_u)
         raise LoopError(f"tip_ok: no loop joins {tip_u} to {work_u}: from the tip it reaches "

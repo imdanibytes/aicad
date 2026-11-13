@@ -58,7 +58,7 @@ def test_a_function_prints_its_signature(capsys):
 
 
 def test_a_long_signature_wraps_under_120_characters(capsys):
-    code, out, _ = _help(capsys, "mech.drives")
+    code, out, _ = _help(capsys, "mech.drives_ok")
     assert code == 0
     assert out.splitlines()[1].startswith("def drives(motor, load, *, accel, speed,")
     assert max(len(line) for line in out.splitlines()) <= 120

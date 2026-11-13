@@ -264,7 +264,7 @@ STOPPING = frozenset({
     "bad-seal", "bad-spring",
     # a dome, ply, liner or wound vessel refused at its line (aicad.kits.composite)
     "bad-winding",
-    # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
+    # the gear checks' failures (G1, mech.meshes_ok and mech.turns_ok), as follows-rule is a card rule's
     "gear-mesh-gap", "gear-interference",
     # a reach check's failure: a tool's envelope blocked by a part (D1, aicad.access)
     "tool-blocked",

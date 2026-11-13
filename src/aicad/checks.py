@@ -14,7 +14,7 @@ The helpers only record intent (and validate units): measuring happens in
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
 
 Kits add their own declarations, made by their helpers and not exported from
-`aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`), with
+`aicad`: `PartDistance` (`mech.meshes_ok`) and `RigidSweep` (`mech.turns_ok`), with
 `check_part()` to validate a check's parts and `short_name()` to name it.
 `HoleCheck` (M6a) is added for each check a spec-made `Holes` brings.
 `Reach` (D1) is `reach(...)`'s, made by `aicad.access` and exported from `aicad`; `Shift` and `Moved` (D1) are a
@@ -22,7 +22,7 @@ straight-line motion and a set of parts at another position (`reach(..., at=)`, 
 `ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
 `aicad` and `aicad.thread`.
 `Rotate` and `Composed` (G2b) are a turn about a port's axis (`mech.Swing`) and motions in order; `combine` joins
-several `Moved`s into one; `Swept` (G2b) is several sweeps checked as one (`mech.turns(self, [slide_x, slide_y])`).
+several `Moved`s into one; `Swept` (G2b) is several sweeps checked as one (`mech.turns_ok(self, [slide_x, slide_y])`).
 `BeltRule` (G2b) is one of `mech.belt_ok`'s rules; a passing check may warn (`CheckResult.warns`, an allowable code
 the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
@@ -82,7 +82,7 @@ class CheckResult:
     ports: tuple = field(default=(), repr=False, compare=False)
     # L1: world points on the faces a failure is about (render --highlight diagnostics); not part of the reply
     marks: tuple = field(default=(), repr=False, compare=False)
-    # plan item 14: a world polyline a failure runs along (a leak's way out, `fluid.passages`), drawn by
+    # plan item 14: a world polyline a failure runs along (a leak's way out, `fluid.passages_ok`), drawn by
     # render --highlight diagnostics; not part of the reply
     trail: tuple = field(default=(), repr=False, compare=False)
     # L1: `location` in the checking part's own frame, for the text form (failures say where); not part of the reply
@@ -452,7 +452,7 @@ class Smooth(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class PartDistance(Declaration):
-    """A kit's check (G1, `mech.meshes`; not exported): the smallest distance
+    """A kit's check (G1, `mech.meshes_ok`; not exported): the smallest distance
     between each unit of `a` and each of `b` (direct children; a pattern's
     instances), as placed, is `expected` within `tol`, else failed with
     `code`, its message ending in `fix`. A pair that touches must part
@@ -481,7 +481,7 @@ class PartDistance(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class RigidSweep(Declaration):
-    """A kit's check (G1, `mech.turns`; not exported): at each step,
+    """A kit's check (G1, `mech.turns_ok`; not exported): at each step,
     `(label, ((unit, motion), ...))`, those units of direct children move
     rigidly: a motion `(turn_deg, du_mm, dv_mm)` turns the unit about the
     checking part's z axis through its origin, then shifts it in its xy
@@ -570,7 +570,7 @@ class RigidSweep(Declaration):
     # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix (probe FINDINGS 15)
     fix_for: tuple = ()
     # W3 (Decision 24): the pairs of a limit switch's actuator (`aicad.parts.SwitchActuator`) and a unit moving
-    # relative to it, set apart from `pairs`: the kernel passes them as pressed by design when a `mech.trips` in the
+    # relative to it, set apart from `pairs`: the kernel passes them as pressed by design when a `mech.trips_ok` in the
     # same checks() names the switch, else sweeps them as any pair (its case is never set apart)
     pressed: tuple = ()
     # W3 fix batch 9: the one `mech.Slide` (or slides moved as one axis) the sweep moves along, None for a grid of
@@ -625,7 +625,7 @@ class BeltRule(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Swept(Declaration):
-    """Several sweeps checked as one (G2b, `mech.turns(self, [slide_x, slide_y])`): each pair along the motion it
+    """Several sweeps checked as one (G2b, `mech.turns_ok(self, [slide_x, slide_y])`): each pair along the motion it
     has relative to the other (one slide's line, or, moved by both, its own lines over the rectangle: `RigidSweep.grid`);
     the first failure, else one pass."""
 

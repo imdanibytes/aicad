@@ -1143,7 +1143,7 @@ class BallBearingSpec(_BoughtIn, Bearing):
     least diameter of a shaft-side shoulder or spacer, `housing_shoulder` the most of a housing lip, each for an open
     bearing and `_shielded`; `shaft_shoulder_max` where a maker gives one (NTN 608); a flanged one's `flange_d` x
     `flange_w`; the basic load ratings `dynamic_load` (C) and `static_load` (C0) where the catalogue gives them (the
-    62 series: `mech.Shaft` reads them for the bearing's life)."""
+    62 series: `mech.ShaftLoads` reads them for the bearing's life)."""
 
     kind: str = field(default="bearing", init=False, repr=False)
     shaft_shoulder: Quantity | None = None

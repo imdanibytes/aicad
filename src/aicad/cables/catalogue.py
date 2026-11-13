@@ -550,7 +550,7 @@ class Terminal(_BoughtIn):
             out["pins"] = self.pins
         if self.wire is not None:
             out["wire"] = f"{self.wire[0]:.3g} to {self.wire[1]:.3g}mm² ({self.wire_source.title})"
-        out["form"] = self.form  # fix 1's re-review minor 3: what kind of end it is, which a socket's holds() reads
+        out["form"] = self.form  # fix 1's re-review minor 3: what kind of end it is, which a socket's holds_ok() reads
         if self.per_core:
             out["per"] = "one on each conductor"
         if self.contact is not None:

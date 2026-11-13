@@ -96,7 +96,7 @@ class Drive(Assembly):
 
     def checks(self):
         yield from PAIR.checks()
-        yield mech.meshes(self.worm, self.wheel, PAIR)
+        yield mech.meshes_ok(self.worm, self.wheel, PAIR)
         yield no_interference(self.worm, self.wheel)
 
 
@@ -126,7 +126,7 @@ def _drive(pair, at=0 * deg):
             self.wheel = mech.WormWheel(pair, 8 * mm).at(pair.pose_wheel(self.crank, at=at, n=3 * mm))
 
         def checks(self):
-            yield mech.meshes(self.worm, self.wheel, pair, tol=GAP_TOL)
+            yield mech.meshes_ok(self.worm, self.wheel, pair, tol=GAP_TOL)
             yield no_interference(self.worm, self.wheel)
 
     return Turned
@@ -154,7 +154,7 @@ def test_a_wheel_off_its_phase_fails_meshes():
             self.wheel = mech.WormWheel(PAIR, 8 * mm).at(PAIR.pose_wheel(PAIR.ratio / 2 * 360 / PAIR.wheel_teeth * deg))
 
         def checks(self):
-            yield mech.meshes(self.worm, self.wheel, PAIR)
+            yield mech.meshes_ok(self.worm, self.wheel, PAIR)
 
     result = build(Off())
     assert [c.status for c in result.checks] == ["fail"]
@@ -184,7 +184,7 @@ def test_meshes_takes_a_worm_pair_or_a_mesh_only():
             self.wheel = mech.WormWheel(PAIR, 8 * mm)
 
         def checks(self):
-            yield mech.meshes(self.worm, self.wheel, PAIR.wheel)
+            yield mech.meshes_ok(self.worm, self.wheel, PAIR.wheel)
 
     result = build(Bad())
     assert not result.ok and "meshes mesh takes a mech.Mesh or mech.WormPair" in str(result)

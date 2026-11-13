@@ -26,7 +26,7 @@ depth warns `framing-notch`.
 **A span** (`run_span`, `span_facts`): the member's line, the bearing of each support (the stretch of the line its
 vertices project onto, its middle the support's point), its end bays overhanging their outer bearings: the gravity
 load square to the member (the dead load over the slope, the imposed on plan or along it, the member's own weight)
-and its point loads (`span_of`, each `framing.Load` read by `load_gq` from the spans it names). The worst bending
+and its point loads (`span_of`, each `framing.TimberLoad` read by `load_gq` from the spans it names). The worst bending
 stress M/W (each bay's sagging simply supported, `pieces`; an overhang's hogging; a continuous member's hogging over
 an interior bearing, `continuous`) against the spec's strength, the shear 1.5V / (k_cr b h) against f_v,d (the worse
 of the two readings), each bay's sag by superposition against L/300 and each overhang's tip (`tips`) against twice
@@ -1076,7 +1076,7 @@ def span_of(node, span, decl, depth: int = 0) -> dict:
 
 
 def load_gq(node, load, decl, depth: int = 0) -> tuple:
-    """`(G, Q)` (N, characteristic) of a `framing.Load`: its forces, and each span's reaction or thrust it names,
+    """`(G, Q)` (N, characteristic) of a `framing.TimberLoad`: its forces, and each span's reaction or thrust it names,
     read now from the model."""
     g = q = 0.0
     for kind, a, b, k in load.terms:
@@ -1405,8 +1405,8 @@ def nail_capacity(f: dict, a_part, b_part, nails: int, service: int = 2, seconda
 
 
 def combos(shear, withdrawal, duration: str, node, decl) -> list:
-    """`[(name, duration, V_d N, X_d N)]`: the design load cases of a `framing.nails_hold`. A force is its design
-    value as given, under `duration`; a `framing.Load` (characteristic G and Q, read now) gives 1.35G (permanent,
+    """`[(name, duration, V_d N, X_d N)]`: the design load cases of a `framing.nails_hold_ok`. A force is its design
+    value as given, under `duration`; a `framing.TimberLoad` (characteristic G and Q, read now) gives 1.35G (permanent,
     where it has a G) and 1.35G + 1.5Q (under `duration`)."""
     from aicad.cards.timber import GAMMA_G, GAMMA_Q
 

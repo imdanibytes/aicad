@@ -15,7 +15,7 @@ A branch's stresses are read at its weld's toe, where it leaves the run's outsid
 R the run's radius and e how far its end lies off the run's axis (a square tee's; a slanted branch's toe lies further
 in on one side, its heel nearer); a run's at the node.
 
-**Loads and holds**: `weld.Load(at=(x, y, z), force=(fx, fy, fz), moment=None, on=None)` and `weld.Hold(at=, fix="xyz",
+**Loads and holds**: `weld.FrameLoad(at=(x, y, z), force=(fx, fy, fz), moment=None, on=None)` and `weld.Hold(at=, fix="xyz",
 on=None)`, points in the assembly's axes; on the tube whose centreline passes nearest within its radius (or `on=` a
 tube or a welded part), joined to it by a rigid arm when off its axis. `weld.pedalling(bb=, axle=)` is ISO 4210-6's
 pedalling load as two cases, the left and the right pedal.
@@ -92,7 +92,7 @@ NOISE_N = 1e-3  # N: an axial force this small is the solve's rounding, not comp
 
 
 @dataclasses.dataclass(frozen=True)
-class Load:
+class FrameLoad:
     """A force (N, three quantities) and a moment (N·m, three, or None) at point `at` of the assembly, on the tube
     nearest it or `on` a tube or welded part."""
 
@@ -475,9 +475,9 @@ def pedalling(bb, axle, *, force=None, crank=175 * mm, angle=45 * deg, tread=150
         tension = -torque / arm
         fc = tuple(tension * x for x in d)
         at = tuple(x * mm for x in b)
-        out[name] = [Load(at, tuple(x * N for x in fp), tuple(Quantity(x / 1000, "torque") for x in _cross(pedal, fp)),
+        out[name] = [FrameLoad(at, tuple(x * N for x in fp), tuple(Quantity(x / 1000, "torque") for x in _cross(pedal, fp)),
                           None, source),
-                     Load(at, tuple(x * N for x in fc), tuple(Quantity(x / 1000, "torque") for x in _cross(top, fc)),
+                     FrameLoad(at, tuple(x * N for x in fc), tuple(Quantity(x / 1000, "torque") for x in _cross(top, fc)),
                           None, source)]
     return out
 
@@ -511,7 +511,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
     """The frame's checks (in `checks()`: `yield from weld.frame_checks(self, holds=[...], cases={...})`): the
     tubes against yield under each case, each `Cycles` against the allowable stress range, each `Stiffness`; with
     `buckling=weld.Buckling(...)` each case's tubes in compression against their buckling resistance; each
-    `Deflection` and each `Frequency`. `holds` a list of `weld.Hold`, `cases` name -> a list of `weld.Load` (and
+    `Deflection` and each `Frequency`. `holds` a list of `weld.Hold`, `cases` name -> a list of `weld.FrameLoad` (and
     at most one `weld.Weight`, the tubes' own). Refused (`bad-check-args`): no weld joints, a load or hold no tube
     reaches, a frame the holds leave free to move, a tube with no metal's data."""
     from aicad.kits.mech.spec import check_of
@@ -526,9 +526,9 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
         raise _err("weld.frame_checks holds= is a list of weld.Hold(at=(x, y, z), fix=\"xyz\") (where the frame is "
                    "held: a dropout's axle, the head tube)", source)
     if not isinstance(cases, dict) or not cases or not all(
-            isinstance(v, (list, tuple)) and v and all(isinstance(x, (Load, Weight)) for x in v)
+            isinstance(v, (list, tuple)) and v and all(isinstance(x, (FrameLoad, Weight)) for x in v)
             and sum(isinstance(x, Weight) for x in v) <= 1 for v in cases.values()):
-        raise _err("weld.frame_checks cases= is a dict of names to lists of weld.Load, and at most one weld.Weight "
+        raise _err("weld.frame_checks cases= is a dict of names to lists of weld.FrameLoad, and at most one weld.Weight "
                    "(weld.pedalling(...) makes two)", source)
     if buckling is not None and not (isinstance(buckling, Buckling) and buckling.curve in _curves()
                                      and buckling.gamma_m1 > 0 and buckling.k > 0):
@@ -553,8 +553,8 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
             raise _err(f"weld.frame_checks stiffness= takes weld.Stiffness(case, at=, along=) of the cases given "
                        f"({', '.join(cases)}), got {value_text(s)}", source)
     points = [(_pt(h.at, "weld.Hold at", source), h.on) for h in holds]
-    loads = [(name, ld) for name, v in cases.items() for ld in v if isinstance(ld, Load)]
-    points += [(_pt(ld.at, "weld.Load at", source), ld.on) for _, ld in loads]
+    loads = [(name, ld) for name, v in cases.items() for ld in v if isinstance(ld, FrameLoad)]
+    points += [(_pt(ld.at, "weld.FrameLoad at", source), ld.on) for _, ld in loads]
     points += [(_pt(s.at, "weld.Stiffness at", source), s.on) for s in stiffness]
     points += [(_pt(d.at, "weld.Deflection at", source), d.on) for d in deflection]
     tf = tube_frame(assembly, points, source)
@@ -595,19 +595,19 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
         for w in (x for x in v if isinstance(x, Weight)):
             for n, fz in _own_weight(tf, w.factor, source).items():
                 f[n] = tuple(a + b for a, b in zip(f.get(n, (0.0,) * 6), (0.0, 0.0, -fz, 0.0, 0.0, 0.0)))
-        for ld in (x for x in v if isinstance(x, Load)):
+        for ld in (x for x in v if isinstance(x, FrameLoad)):
             n = load_nodes[k]
             k += 1
-            force = _vec(ld.force, "force", "weld.Load force", ld.source or source)
+            force = _vec(ld.force, "force", "weld.FrameLoad force", ld.source or source)
             moment = (0.0, 0.0, 0.0) if ld.moment is None else tuple(
-                x * 1000 for x in _vec(ld.moment, "torque", "weld.Load moment", ld.source or source))
+                x * 1000 for x in _vec(ld.moment, "torque", "weld.FrameLoad moment", ld.source or source))
             f[n] = tuple(a + b for a, b in zip(f.get(n, (0.0,) * 6), force + moment))
         try:
             solved[name] = sf.solve(held, f)
         except Unsolved:
             raise _err(f"weld.frame_checks: the holds leave the frame free to move under {name!r}: hold more dofs "
                        f"(a dropout's axle in x, y and z, the head tube in y and z)", source) from None
-        per_case[name] = [x for x in v if isinstance(x, Load)]
+        per_case[name] = [x for x in v if isinstance(x, FrameLoad)]
     out = []
     members = range(len(sf.members))
     for name, sol in solved.items():
@@ -673,7 +673,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
         along = tuple(c / size for c in along)
         moved = abs(_dot(tuple(sol.u[n][:3]), along))
         if st.per is None:
-            per = math.sqrt(sum(c * c for c in _vec(per_case[st.case][0].force, "force", "weld.Load force", source)))
+            per = math.sqrt(sum(c * c for c in _vec(per_case[st.case][0].force, "force", "weld.FrameLoad force", source)))
         else:
             per = require(st.per, "force", "weld.Stiffness per", source).value
         k_n = per / moved if moved > 0 else math.inf

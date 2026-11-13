@@ -4,8 +4,8 @@ One more motion for `turns`, as `Slide` is. Pure Python.
 
     lift = mech.Swing(self.horn, about=self.servo.shaft, range=(-25 * deg, 5 * deg), at=-25 * deg)
     pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
-    yield mech.turns(self, [lift, pen])            # the horn over its range, the sleeve solved at each angle
-    yield mech.lifts(self.servo, pen)              # half the stall against the pen's weight on the horn's arm
+    yield mech.turns_ok(self, [lift, pen])            # the horn over its range, the sleeve solved at each angle
+    yield mech.lifts_ok(self.servo, pen)              # half the stall against the pen's weight on the horn's arm
     yield reach(self.tabs, at=lift.to(5 * deg))     # with the horn up"""
 import math
 

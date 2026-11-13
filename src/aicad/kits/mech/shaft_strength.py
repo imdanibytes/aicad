@@ -1,5 +1,5 @@
 """A shaft's strength at its notches (DIN 743) and its stiffness as a stepped beam (the helical reducer's finding 4,
-plan rev 2 item 6). Pure Python: the numbers behind `mech.Shaft`'s strength, deflection, slope and twist checks.
+plan rev 2 item 6). Pure Python: the numbers behind `mech.ShaftLoads`'s strength, deflection, slope and twist checks.
 
 A shaft is `steps`, `[(z0, z1, d)]` along its own z (mm), solid and round; its loads are point forces at points
 `(x, y, z)` (a gear's mesh force at its pitch radius, a bearing's reaction on the axis), a torque where its coupling

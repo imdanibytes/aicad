@@ -171,7 +171,7 @@ def test_a_swept_of_several_slides_spreads_one_task_per_sweep(machine, spread, m
     _edit(machine, 'along="+x"', "along=self.along")
     _edit(machine, "class Axis(Assembly):\n", 'class Axis(Assembly):\n    along = "+x"\n\n')
     _edit(machine, "self.y = Axis()", "self.y = AxisY()")
-    _edit(machine, "        yield reach(", '        yield mech.turns(self, [self.x.travel, self.y.travel], name="both")\n'
+    _edit(machine, "        yield reach(", '        yield mech.turns_ok(self, [self.x.travel, self.y.travel], name="both")\n'
                                            "        yield reach(")
     monkeypatch.setattr(check_pool, "SPLIT_MIN", 0.0)
     sent = _sent(monkeypatch)

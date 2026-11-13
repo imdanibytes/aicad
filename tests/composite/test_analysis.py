@@ -8,7 +8,7 @@ import pytest
 from aicad import mm
 from aicad.kits import composite
 from aicad.kits.composite import CompositeError
-from aicad.kits.composite.analysis import Cylinder, netting
+from aicad.kits.composite.analysis import VesselCylinder, netting
 from aicad.kits.composite.vessel import GAP
 
 bar = composite.bar
@@ -40,7 +40,7 @@ def test_netting_on_the_cylinder_is_the_hand_formula():
 
 
 def test_the_cylinder_is_linear_below_yield_and_in_equilibrium():
-    cyl = Cylinder(vessel())
+    cyl = VesselCylinder(vessel())
     s1, s2 = cyl.path([5.0, 10.0])
     assert s2.ex == pytest.approx(2 * s1.ex) and s2.u == pytest.approx(2 * s1.u)
     assert s2.plastic == (0.0, 0.0)
@@ -50,7 +50,7 @@ def test_the_cylinder_is_linear_below_yield_and_in_equilibrium():
 
 
 def test_autofrettage_leaves_the_liner_in_compression_and_the_wall_in_balance():
-    cyl = Cylinder(vessel())
+    cyl = VesselCylinder(vessel())
     auto, zero = cyl.path([52.0, 0.0])
     assert auto.plastic[1] > 0 and zero.plastic == auto.plastic  # it yielded, and unloads elastically
     assert zero.liner[1] < -100  # left in hoop compression
@@ -64,8 +64,8 @@ def test_autofrettage_leaves_the_liner_in_compression_and_the_wall_in_balance():
 
 
 def test_the_burst_rises_with_the_hoop_plies_and_starts_in_them():
-    low, where = Cylinder(vessel(hoops=5)).burst([52.0])
-    high, _ = Cylinder(vessel(hoops=9)).burst([52.0])
+    low, where = VesselCylinder(vessel(hoops=5)).burst([52.0])
+    high, _ = VesselCylinder(vessel(hoops=9)).burst([52.0])
     assert low < high and where == "hoop"
 
 

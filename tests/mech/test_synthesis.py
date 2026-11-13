@@ -14,8 +14,8 @@ from tests.mech.test_linkage import A, B, C, D, Block, four_bar
 def rebuild(f, lo: float, hi: float):
     """A found four-bar as a `mech.Linkage`: ground, input (a0 to a1), coupler (a1 to b1), output (b1 to b0)."""
     g, i, c, o = Block(), Block(), Block(), Block()
-    lk = mech.Linkage(g, [mech.Pin("a", g, f.a0, i, f.a0), mech.Pin("c", i, f.a1, c, f.a1),
-                          mech.Pin("d", c, f.b1, o, f.b1), mech.Pin("b", o, f.b0, g, f.b0)],
+    lk = mech.Linkage(g, [mech.LinkPin("a", g, f.a0, i, f.a0), mech.LinkPin("c", i, f.a1, c, f.a1),
+                          mech.LinkPin("d", c, f.b1, o, f.b1), mech.LinkPin("b", o, f.b0, g, f.b0)],
                       drive="a", range=(lo * deg, hi * deg))
     return lk, (g, i, c, o)
 
@@ -43,7 +43,7 @@ def test_function_generation_reaches_each_position(inputs):
         for a, out in zip(inputs, outs):
             got = built.pose(o, a - inputs[0])[2]
             assert got == pytest.approx(out - outs[0], abs=0.1), (f.text(), a)
-        check = mech.transmission(built, "d", between=("c", "b"))
+        check = mech.transmission_ok(built, "d", between=("c", "b"))
         assert check.measured.value == pytest.approx(f.transmission, abs=1.0), f.text()
     assert first is not None
 

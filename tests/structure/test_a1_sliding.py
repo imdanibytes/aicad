@@ -8,7 +8,7 @@ import pytest
 from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Pose, build, hole, mm, xyz
 from aicad.parts import LinearBearing, Rod
 from aicad.profile import Profile
-from aicad.structure import Support, holds
+from aicad.structure import Support, holds_ok
 
 PETG = Profile(process="fdm", material="petg")
 
@@ -114,7 +114,7 @@ class Axis(Assembly):
         push = self.push if self.push is not None else None if self.load is None else (0, 0, -self.load)
         loads = "weight" if push is None else Load(getattr(self.carriage, self.at), tuple(v * N for v in push),
                                                    kind="short")
-        yield holds(*(getattr(self, p) for p in self.route), loads=loads,
+        yield holds_ok(*(getattr(self, p) for p in self.route), loads=loads,
                     supports=Support(self.base.sole, "fixed") if self.held else None)
 
 

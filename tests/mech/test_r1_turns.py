@@ -60,7 +60,7 @@ class Mill(Assembly):
     def checks(self):
         x, y, z = self.slides()
         allow = None if self.allow is None else [(self.pin, self.board, self.allow)]
-        yield mech.turns(self, [x, y, z], allow=allow, name="three")
+        yield mech.turns_ok(self, [x, y, z], allow=allow, name="three")
 
 
 def _check(name="three", base=None, **attrs):
@@ -103,8 +103,8 @@ class Tower(Mill):
 
     def checks(self):
         x, y, z = self.slides()
-        yield mech.turns(self, [x, y, z], name="three")
-        yield mech.turns(self, [x, y], name="two")
+        yield mech.turns_ok(self, [x, y, z], name="three")
+        yield mech.turns_ok(self, [x, y], name="two")
 
 
 def test_three_slides_find_what_the_rectangle_finds():
@@ -124,7 +124,7 @@ def test_allow_takes_cutter_part_depth(allow, words):
     class Bad(Mill):
         def checks(self):
             x, y, z = self.slides()
-            yield mech.turns(self, [x, y, z], allow=allow if allow != "board" else [self.board])
+            yield mech.turns_ok(self, [x, y, z], allow=allow if allow != "board" else [self.board])
 
     [c] = [c for c in build(Bad()).checks if not c.passed]
     assert words in c.message, c.message
@@ -134,7 +134,7 @@ def test_a_cutter_with_no_tip_is_refused():
     class Bad(Mill):
         def checks(self):
             x, y, z = self.slides()
-            yield mech.turns(self, [x, y, z], allow=[(self.head, self.board, 1 * mm)])
+            yield mech.turns_ok(self, [x, y, z], allow=[(self.head, self.board, 1 * mm)])
 
     [c] = [c for c in build(Bad()).checks if not c.passed]
     assert "head has no tip port" in c.message, c.message
@@ -143,8 +143,8 @@ def test_a_cutter_with_no_tip_is_refused():
 class Cover(Mill):
     def checks(self):
         x, y, z = self.slides()
-        yield mech.covers(self.pin.tip, self.board.face, by=[x, y, z])
-        yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=12 * mm), xyz(x=30 * mm, y=30 * mm,
+        yield mech.covers_ok(self.pin.tip, self.board.face, by=[x, y, z])
+        yield mech.covers_ok(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=12 * mm), xyz(x=30 * mm, y=30 * mm,
                                                                                   z=12 * mm)),
                           by=[x, y, z], on=self.board, name="corners")
 
@@ -177,22 +177,22 @@ def test_covers_refuses_what_is_not_an_area(area, words):
         def checks(self):
             x, y, z = self.slides()
             if area == "box":
-                yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=0 * mm),
+                yield mech.covers_ok(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=0 * mm),
                                                  xyz(x=30 * mm, y=30 * mm, z=6 * mm)), by=[x, y])
             elif isinstance(area, float):
-                yield mech.covers(self.pin.tip, (xyz(x=area * mm, y=-30 * mm, z=0 * mm),
+                yield mech.covers_ok(self.pin.tip, (xyz(x=area * mm, y=-30 * mm, z=0 * mm),
                                                  xyz(x=30 * mm, y=30 * mm, z=0 * mm)), by=[x, y])
             else:
-                yield mech.covers(self.pin.tip, self.pin.tip, by=[x, y])
+                yield mech.covers_ok(self.pin.tip, self.pin.tip, by=[x, y])
 
     [c] = [c for c in build(Bad()).checks if not c.passed]
     assert words in c.message and c.code == "bad-check-args", (c.code, c.message)
 
 
 @pytest.mark.parametrize("call, words", [
-    (lambda s, x, y, z: mech.turns(s, [x, y, z], allow=[(s.pin, s.board, 0 * mm)]),
+    (lambda s, x, y, z: mech.turns_ok(s, [x, y, z], allow=[(s.pin, s.board, 0 * mm)]),
      "turns allow depth is how far the cutter may enter, over 0"),
-    (lambda s, x, y, z: mech.turns(s.head, s.pin, allow=[(s.pin, s.board, 1 * mm)]), "turns allow= is for slides"),
+    (lambda s, x, y, z: mech.turns_ok(s.head, s.pin, allow=[(s.pin, s.board, 1 * mm)]), "turns allow= is for slides"),
 ])
 def test_allow_wants_a_depth_and_slides(call, words):
     class Bad(Mill):
@@ -209,7 +209,7 @@ def test_allow_takes_a_tuple_of_triples_or_one():
             z_low = -15 * mm
 
             def checks(self):
-                yield mech.turns(self, list(self.slides()), allow=allow(self), name="three")
+                yield mech.turns_ok(self, list(self.slides()), allow=allow(self), name="three")
 
         c = next(c for c in build(Ok()).checks if c.name == "three")
         assert c.passed and "pin may enter board up to 2mm (allow=)" in c.message, c.message
@@ -222,7 +222,7 @@ def test_one_slide_takes_allow_too(depth, passed):
 
         def checks(self):
             z = self.slides()[2]
-            yield mech.turns(self, z, allow=None if depth is None else [(self.pin, self.board, depth)], name="z")
+            yield mech.turns_ok(self, z, allow=None if depth is None else [(self.pin, self.board, depth)], name="z")
 
     c = next(c for c in build(Plunge()).checks if c.name == "z")
     assert c.passed == passed, c.message
@@ -274,8 +274,8 @@ class Machine(Assembly):
 
     def checks(self):
         slides = [self.head.x_travel, self.y.travel, self.head.z_travel]
-        yield mech.turns(self, slides, allow=[(self.head.pin, self.y.board, 2 * mm)], name="three")
-        yield mech.covers(self.head.tip, self.y.board.face, by=slides, name="covers")
+        yield mech.turns_ok(self, slides, allow=[(self.head.pin, self.y.board, 2 * mm)], name="three")
+        yield mech.covers_ok(self.head.tip, self.y.board.face, by=slides, name="covers")
 
 
 def test_allow_and_covers_name_a_sub_assemblys_parts_through_its_exports():
@@ -308,7 +308,7 @@ def test_covers_refuses_a_slide_its_sub_assembly_does_not_export():
         bed = LooseBed
 
         def checks(self):
-            yield mech.covers(self.head.tip, self.y.board.face, by=[self.head.x_travel, self.y.slide], name="covers")
+            yield mech.covers_ok(self.head.tip, self.y.board.face, by=[self.head.x_travel, self.y.slide], name="covers")
 
     [c] = [c for c in build(Reach()).checks if c.name == "covers"]
     assert c.status == "fail" and c.code == "encapsulation", (c.code, c.message)
@@ -387,7 +387,7 @@ class EllMill(Mill):
     def checks(self):
         named = dict(zip("xyz", self.slides()))
         slides = [named[c] for c in self.order]
-        yield mech.turns(self, slides if len(slides) > 1 else slides[0], name="three")
+        yield mech.turns_ok(self, slides if len(slides) > 1 else slides[0], name="three")
 
 
 @pytest.mark.parametrize("order", ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"])
@@ -433,8 +433,8 @@ class RideMill(Mill):
 
     def checks(self):
         x, y, z = self.slides()
-        yield mech.turns(self, z, name="z")
-        yield mech.turns(self, [x, y, z], name="three")
+        yield mech.turns_ok(self, z, name="z")
+        yield mech.turns_ok(self, [x, y, z], name="three")
 
 
 def test_the_box_sweeps_a_ride_along_the_slides_it_does_not_ride():
@@ -473,7 +473,7 @@ def test_covers_fails_a_tip_off_the_plane_with_no_slide_toward_it():
 
         def checks(self):
             x, y, z = self.slides()
-            yield mech.covers(self.pin.tip, self.board.face, by=[x, y, z] if self.by_z else [x, y], name="covers")
+            yield mech.covers_ok(self.pin.tip, self.board.face, by=[x, y, z] if self.by_z else [x, y], name="covers")
 
     c = _check("covers", base=Flat, reach=70 * mm)
     assert not c.passed and "the tip stays 14mm above its plane and no slide of by= moves it toward the plane: give " \
@@ -506,7 +506,7 @@ def test_covers_on_a_sub_assembly_moves_with_its_parts():
 
         def checks(self):
             slides = [self.head.x_travel, self.y.travel, self.head.z_travel]  # M11: the tip down to the corners
-            yield mech.covers(self.head.tip, (xyz(x=-60 * mm, y=-60 * mm, z=6 * mm), xyz(x=60 * mm, y=60 * mm,
+            yield mech.covers_ok(self.head.tip, (xyz(x=-60 * mm, y=-60 * mm, z=6 * mm), xyz(x=60 * mm, y=60 * mm,
                                                                                      z=6 * mm)),
                               by=slides, on=self.y, name="covers")
 
@@ -533,7 +533,7 @@ def test_covers_names_corners_that_are_no_rectangle(corners, words):
         def checks(self):
             x, y, z = self.slides()
             a, b = xyz(*(v * mm for v in corners[:3])), xyz(*(v * mm for v in corners[3:]))
-            yield mech.covers(self.pin.tip, (a, b), by=[x, y])
+            yield mech.covers_ok(self.pin.tip, (a, b), by=[x, y])
 
     [c] = [c for c in build(Bad()).checks if not c.passed]
     assert words in c.message and c.code == "bad-check-args", (c.code, c.message)
@@ -547,7 +547,7 @@ def test_covers_names_corners_that_are_no_rectangle(corners, words):
 def test_allow_takes_each_pair_once(allow, words):
     class Bad(Mill):
         def checks(self):
-            yield mech.turns(self, list(self.slides()), allow=allow(self))
+            yield mech.turns_ok(self, list(self.slides()), allow=allow(self))
 
     [c] = [c for c in build(Bad()).checks if not c.passed]
     assert words in c.message and c.code == "bad-check-args", (c.code, c.message)
@@ -597,7 +597,7 @@ class TwoRideMill(RideMill):
 
     def checks(self):
         named = dict(zip("xyz", self.slides()))
-        yield mech.turns(self, [named[c] for c in self.order], name="two")
+        yield mech.turns_ok(self, [named[c] for c in self.order], name="two")
 
 
 @pytest.mark.parametrize("order", ["xz", "zx"])
@@ -644,7 +644,7 @@ class FinMill(Mill):
     def checks(self):
         named = dict(zip("xyz", self.slides()))
         slides = [named[c] for c in self.order]
-        yield mech.turns(self, slides if len(slides) > 1 else slides[0],
+        yield mech.turns_ok(self, slides if len(slides) > 1 else slides[0],
                          also=[(self.pin, self.fins)] if self.fenced else None, name="fins")
 
 
@@ -687,7 +687,7 @@ class Slanted(Mill):
 
     def checks(self):
         named = dict(zip("xyz", self.slides()))
-        yield mech.turns(self, [named[c] for c in self.listed], name="slant")
+        yield mech.turns_ok(self, [named[c] for c in self.listed], name="slant")
 
 
 @pytest.mark.parametrize("listed", ["xyz", "xz"])
@@ -710,8 +710,8 @@ def test_a_list_of_one_slide_is_that_slide():
     class One(Mill):
         def checks(self):
             x = self.slides()[0]
-            yield mech.turns(self, [x], name="listed")
-            yield mech.turns(self, x, name="alone")
+            yield mech.turns_ok(self, [x], name="listed")
+            yield mech.turns_ok(self, x, name="alone")
 
     got = {c.name: c for c in build(One()).checks if c.name in ("listed", "alone")}
     assert got["listed"].passed and got["listed"].message == got["alone"].message, got["listed"].message
@@ -728,7 +728,7 @@ class Twice(Mill):
         x2 = mech.Slide(self.head, along="+x", range=(-40 * mm, 40 * mm), at=0 * mm, carried=[self.pin])
         fine = mech.Slide(self.pin, along="+x", range=(-10 * mm, 10 * mm), at=0 * mm)
         by = {"twice": [x, x, y], "parallel": [x, x2, y], "stacked": [x, fine, y]}[self.by]
-        yield mech.covers(self.pin.tip, self.board.face, by=by, name="covers")
+        yield mech.covers_ok(self.pin.tip, self.board.face, by=by, name="covers")
 
 
 @pytest.mark.parametrize("by, words", [
@@ -756,7 +756,7 @@ def test_covers_says_when_the_tip_stays_under_the_area():
     class Under(Mill):
         def checks(self):
             x, y, z = self.slides()
-            yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=30 * mm), xyz(x=30 * mm, y=30 * mm,
+            yield mech.covers_ok(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=30 * mm), xyz(x=30 * mm, y=30 * mm,
                                                                                        z=30 * mm)),
                               by=[x, y, z], on=self.board, name="covers")
 
@@ -827,9 +827,9 @@ class OneRail(Assembly):
 
     def checks(self):
         a, b, z = self.slides()
-        yield mech.turns(self, [a, b, z] if self.three else [a, b], name="both")
-        yield mech.turns(self, a, name="a")
-        yield mech.turns(self, b, name="b")
+        yield mech.turns_ok(self, [a, b, z] if self.three else [a, b], name="both")
+        yield mech.turns_ok(self, a, name="a")
+        yield mech.turns_ok(self, b, name="b")
 
 
 @pytest.mark.parametrize("three", [False, True])
@@ -905,10 +905,10 @@ class Gantry(Mill):
         span = (-40 * mm, 20 * mm) if self.y2_along == "+y" else (-20 * mm, 40 * mm)
         y2 = mech.Slide(self.table, along=self.y2_along, range=span, at=0 * mm, carried=[self.board])
         named = {"x": x, "y1": y1, "y2": y2, "z": z}
-        yield mech.turns(self, [named[k] for k in self.listed.split()], name="gantry")
-        yield mech.turns(self, y1, name="y1")
-        yield mech.turns(self, x, name="x")
-        yield mech.turns(self, [x, x], name="x twice")
+        yield mech.turns_ok(self, [named[k] for k in self.listed.split()], name="gantry")
+        yield mech.turns_ok(self, y1, name="y1")
+        yield mech.turns_ok(self, x, name="x")
+        yield mech.turns_ok(self, [x, x], name="x twice")
 
 
 @pytest.mark.parametrize("listed", ["y1 y2", "y2 y1", "x y1 y2", "x y1 y2 z", "y1 x y2"])
@@ -949,8 +949,8 @@ def test_a_stacked_fine_stage_still_adds_its_reach():
         def checks(self):
             x, y, z = self.slides()
             fine = mech.Slide(self.pin, along="+x", range=(-10 * mm, 10 * mm), at=0 * mm)
-            yield mech.turns(self, [x, fine], name="stacked")
-            yield mech.turns(self, x, name="coarse")
+            yield mech.turns_ok(self, [x, fine], name="stacked")
+            yield mech.turns_ok(self, x, name="coarse")
 
     got = {c.name: c for c in build(Fine()).checks}
     assert got["coarse"].passed, got["coarse"].message
@@ -981,7 +981,7 @@ class TwoFrames(Assembly):
 
     def checks(self):
         drive = mech.Slide(self.unit, along="-x", range=(-30 * mm, 30 * mm), at=0 * mm)
-        yield mech.turns(self, [drive] if self.one else [drive, self.unit.travel], name="gantry")
+        yield mech.turns_ok(self, [drive] if self.one else [drive, self.unit.travel], name="gantry")
 
 
 def test_two_parallel_slides_of_one_part_in_two_assemblies_axes_are_refused_not_summed():
@@ -1068,7 +1068,7 @@ def test_covers_refuses_a_slide_across_the_area_off_its_axes():
             diag = mech.Slide(self.head, along=(1.0, 1.0, 0.0), range=(-60 * mm, 60 * mm), at=0 * mm,
                               carried=[self.pin])
             area = (xyz(x=-40 * mm, y=-40 * mm, z=12 * mm), xyz(x=40 * mm, y=40 * mm, z=12 * mm))
-            yield mech.covers(self.pin.tip, area, by=[diag, z], name="covers")
+            yield mech.covers_ok(self.pin.tip, area, by=[diag, z], name="covers")
 
     c = _check("covers", base=Diagonal)
     assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
@@ -1128,7 +1128,7 @@ class Stacked(Assembly):
         a = mech.Slide(self.coarse, along="+x", range=(-10 * mm, 150 * mm), at=0 * mm,
                        carried=[self.fine_rail, self.hook], rides=[self.rail])
         b = mech.Slide(self.hook, along="+x", range=(-10 * mm, 100 * mm), at=0 * mm, rides=[self.fine_rail])
-        yield mech.turns(self, [a, b], name="both")
+        yield mech.turns_ok(self, [a, b], name="both")
 
 
 def test_stacked_slides_along_one_line_with_a_ride_are_swept_together():

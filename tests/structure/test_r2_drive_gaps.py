@@ -194,7 +194,7 @@ def _stage(tmp_path_factory, lines: list[str], name: str):
 
 def _off_path(force: tuple) -> str:
     """A holds of the stage with its bed (and so its drive) off the path: its plate free along its rails (x)."""
-    return (f"        yield holds(self.plate, self.carriages, self.rails, supports=[Support(self.bed)], "
+    return (f"        yield holds_ok(self.plate, self.carriages, self.rails, supports=[Support(self.bed)], "
             f"loads=[Load(self.plate.flange_seat, force=({force[0]!r} * N, {force[1]!r} * N, {force[2]!r} * N), "
             f"kind='short')])")
 

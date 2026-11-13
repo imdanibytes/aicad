@@ -19,7 +19,7 @@ HEADINGS = (
     "Circuits: sources, loads and what a cable carries",
     "cables_ok's current: every link a cable passes",
     "electrics_ok: five rules, a margin, rated",
-    "mech.trips: where a limit switch trips",
+    "mech.trips_ok: where a limit switch trips",
     "Advice, not checks",
 )
 ROUTER = (100.0, 1000.0)  # the router's X and Y at rapid: 100mm/s at 1000mm/s²
@@ -211,7 +211,7 @@ def electrics_text() -> str:
             f"({GRBL_WIRING.title}: \"Use NC switches\"); a motor whose winding current is over its driver's range "
             "passes with driver-current (the driver runs it at the range's top, at less torque, and every check reads "
             "it there; the message names the winding it asks and a driver rated for it; allow it on= the board or "
-            "driver; mech.drives reads that current through the circuit walk, junctions too, its torque in "
+            "driver; mech.drives_ok reads that current through the circuit walk, junctions too, its torque in "
             "proportion). rated, once: the links on power circuits nobody rated (a conductor rated only from "
             "VDE's table or an assumed gauge, and a housing or socket rated by anyone but its maker, included), each "
             "source whose derating was not read (a supply row with no curve, or no row at all: a supply of your own, "
@@ -228,7 +228,7 @@ def electrics_text() -> str:
             "build-order.md: set it to trip that far past the travel's end, checked with a meter.", "  "),
         "",
         HEADINGS[4],
-        *_p("yield mech.trips(self.switch, self.slide, \"high\", speed=100*mm/s, accel=1000*mm/s**2): the switch (a "
+        *_p("yield mech.trips_ok(self.switch, self.slide, \"high\", speed=100*mm/s, accel=1000*mm/s**2): the switch (a "
             "LimitSwitch child), the mech.Slide (or a stage's exported travel), the end (\"low\" or \"high\"), and "
             "four rules, each measured, none declared (Limit switches and homing.md, \"four inequalities per switch\"). "
             "With s the slide's position toward the end, t the trip tolerance, d = v²/2a the stopping distance at the "
@@ -247,7 +247,7 @@ def electrics_text() -> str:
             "hard stop, by sweeping the slide's moving parts past the end for the first touch of a still part but the "
             "actuator (none within the latest trip plus d plus "
             f"{HARD_STOP_ROOM:g}mm: the axis has room, and the record says so; a contact already there at the "
-            "travel's end is swept too, a stop where the stroke drives it deeper, and needs a mech.turns of the same "
+            "travel's end is swept too, a stop where the stroke drives it deeper, and needs a mech.turns_ok of the same "
             "slide beside the trips to judge it over the travel, else trips fails \"carried contact\", naming the "
             "pair); t, the row's "
             f"operating tolerance plus the mount's, taken along the actuator's line and along the travel: "
@@ -256,7 +256,7 @@ def electrics_text() -> str:
             "along the travel, each free the round hole's tolerance each way, a post in a slot too, else "
             "adjusted=True fails naming the slot (the pack's build order notes the "
             f"setting); a sensor's trip spread by IEC 60947-5-2: it may operate anywhere from sa x k to {SPREAD:g} x sn x k from its face. "
-            "speed= and accel= are the axis's rapid, else the mech.drives on the same slide in the same checks(); "
+            "speed= and accel= are the axis's rapid, else the mech.drives_ok on the same slide in the same checks(); "
             "seek_only=True reads grbl's homing seek instead "
             f"({tr.SEEK_SPEED * 60:g}mm/min), and the record says the design then depends on soft limits being on (the "
             "pack's build order notes the controller's settings, and GAPS.md lists them). "

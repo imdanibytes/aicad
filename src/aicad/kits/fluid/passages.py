@@ -1,13 +1,13 @@
 """Fluid passages as declarations (the hose valve, 2026-10-28): the openings a device's fluid comes in and goes out
 by, and two checks the kernel measures on the placed assembly (`aicad.kits.fluid.kernel.fluid_checks`).
 
-`passages(...)`: the space inside the assembly is the air box round it less every placed body, each opening closed by
+`passages_ok(...)`: the space inside the assembly is the air box round it less every placed body, each opening closed by
 a thin disc on its outward side; its connected pieces are the device's chambers. The openings named together in
 `joined` must share one chamber (the fluid gets through), those in `apart` must not (a closed valve shuts), no
 opening's chamber may be the outside air (it is sealed: every gap a seal closes is closed), and each of `vents` must
 reach the outside. `moved` shifts parts first (a valve's piston onto its seat), so one build checks both states.
 
-`walls(...)`: every metal part those chambers wet, its thinnest wall between a wetted face and one in the outside
+`walls_ok(...)`: every metal part those chambers wet, its thinnest wall between a wetted face and one in the outside
 air, read as a thick cylinder (Lamé) under `pressure` and held against its material's yield over `safety`. With
 `cycles=` the walls are also filled and emptied that many times (0 to `pressure`): each wall's stress times Kt (a
 drilled port's, a thread root's) against its material's fatigue strength by Goodman's line (`aicad.kits.fluid.fatigue`).
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from aicad.checks import Declaration, Measured, check_part, declares
 from aicad.core.graph import ModelError
 from aicad.core.part import Port
-from aicad.core.units import Quantity, require, value_text
+from aicad.core.units import Quantity, bar, require, value_text  # noqa: F401 (bar re-exported)
 from aicad.errors import caller_source
 from aicad.kits.fluid.fatigue import FATIGUE_SAFETY, LOW, SURFACES, cycles_text
 
@@ -124,7 +124,7 @@ class Walls(Declaration):
 
 
 @declares
-def passages(*openings: Opening, joined=None, apart=(), vents=(), moved=None, name: str | None = None) -> Passages:
+def passages_ok(*openings: Opening, joined=None, apart=(), vents=(), moved=None, name: str | None = None) -> Passages:
     """The assembly's chambers (see the module): `joined`, groups of opening names that must share a chamber (all
     the openings, by default; `()` for none); `apart`, pairs that must not; `vents`, frame ports of children (their
     origin in a chamber, or 0.3mm inside a vent hole's mouth along -n) that must reach the outside air; `moved`,
@@ -153,7 +153,7 @@ def passages(*openings: Opening, joined=None, apart=(), vents=(), moved=None, na
 
 
 @declares
-def walls(*openings: Opening, pressure, safety: float = 4.0, cycles=None, surface: str = "machined",
+def walls_ok(*openings: Opening, pressure, safety: float = 4.0, cycles=None, surface: str = "machined",
           fatigue_safety: float = FATIGUE_SAFETY, moved=None, name: str | None = None) -> Walls:
     """Every metal part the openings' chambers wet holds `pressure` (a stress: `15*bar`) with `safety` on its
     material's yield: its thinnest wall between a wetted face and the outside air, as a thick cylinder (Lamé's hoop
@@ -189,5 +189,5 @@ def walls(*openings: Opening, pressure, safety: float = 4.0, cycles=None, surfac
                  None if cycles is None else float(cycles), surface, float(fatigue_safety), name=name, source=source)
 
 
-bar = Quantity(0.1, "stress")  # 1 bar = 0.1MPa
+# `bar` is `aicad.core.units.bar` (1 bar = 0.1MPa), re-exported for `fluid.bar`
 lpm = Quantity(1e6 / 60, "L3 M0 T-1 A0")  # a litre a minute, in mm³/s

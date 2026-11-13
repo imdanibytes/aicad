@@ -172,7 +172,7 @@ class BeltCases(BeltAxis):
             kwargs = _case_kwargs(c)
             if c.get("load") is not None:  # a Load on the gantry, (x, y, z) in this axis' own axes
                 kwargs["force"] = Load(self.gantry.clamp_b, tuple(f * N for f in c["load"]))
-            yield mech.drives(self.motor, self.train(), name=f"c{i}", **kwargs)
+            yield mech.drives_ok(self.motor, self.train(), name=f"c{i}", **kwargs)
 
 
 class BallCases(BallAxis):
@@ -183,7 +183,7 @@ class BallCases(BallAxis):
     def checks(self):
         pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
         for i, c in enumerate(self.cases):
-            yield mech.drives(self.motor, self.slide(), via=pair, name=f"c{i}", **_case_kwargs(c))
+            yield mech.drives_ok(self.motor, self.slide(), via=pair, name=f"c{i}", **_case_kwargs(c))
 
 
 class LeadCases(Stand):
@@ -200,7 +200,7 @@ class LeadCases(Stand):
         slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), carried=[self.nut, self.bearings],
                            rides=[self.rods])
         for i, c in enumerate(self.cases):
-            yield mech.drives(self.motor, slide, via=lead, name=f"c{i}", **_case_kwargs(c))
+            yield mech.drives_ok(self.motor, slide, via=lead, name=f"c{i}", **_case_kwargs(c))
 
 
 def _results(root) -> dict:
@@ -623,7 +623,7 @@ def test_junk_arguments_are_refused_with_an_aicad_error(arg, junk):
 
     class Junk(BeltAxis):
         def checks(self):
-            yield mech.drives(self.motor, self.train(), name="c0", **kwargs)
+            yield mech.drives_ok(self.motor, self.train(), name="c0", **kwargs)
 
     result = build(Junk())
     got = {c.name: c for c in result.checks}
@@ -651,7 +651,7 @@ def _nonsense_passes(bad):
 
     class Odd(BeltAxis):
         def checks(self):
-            yield mech.drives(self.motor, self.train(), name="c0", **kwargs)
+            yield mech.drives_ok(self.motor, self.train(), name="c0", **kwargs)
 
     c = {c.name: c for c in build(Odd()).checks}.get("c0")
     return c

@@ -23,7 +23,7 @@ def threads_mate(screw, nut, *, engagement=None, name: str | None = None) -> Thr
     engagement hold, the nut modelled or cosmetic, naming the least clearance the class leaves. A trapezoidal thread's
     window is about a third of a metric one's at one clearance (its 15deg flanks: Tr10x2 30deg at 0.2mm, M10x1.5
     100deg). `engagement=` (a length) sets the least axial engagement instead of 0.8·d, where the joint's own
-    strength check sets it (a fine-pitch bonnet thread holding a pressure's end load: `fluid.thread_holds`)."""
+    strength check sets it (a fine-pitch bonnet thread holding a pressure's end load: `fluid.thread_holds_ok`)."""
     source = caller_source()
     if not isinstance(screw, Thread):
         raise ModelError(f"threads_mate screw: expected a Thread feature of a child part, like self.screw.thread, "

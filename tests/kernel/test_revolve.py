@@ -18,7 +18,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Torus
 
 from aicad import Box, Datum, Extrude, Part, Pose, Revolve, Sketch, deg, mm
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, centroid, is_valid, plane_normal, solids_of, vertices_of, volume
 from aicad.kernel.fingerprint import describe
@@ -489,7 +489,7 @@ def _instance_bounds(built, p, i):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_each_pattern_instance_turns_about_its_own_axis(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = posts()
     built = evaluate(p)
     assert len(solids_of(built.body.shape)) == 1
@@ -503,7 +503,7 @@ def test_each_pattern_instance_turns_about_its_own_axis(batch, monkeypatch):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_each_instances_offset_moves_along_its_own_u(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = posts_offset()
     built = evaluate(p)
     close(_instance_bounds(built, p, 0), (-14.5, -3, -2.5, -8.5, 3, 2.5), 1e-6)
@@ -518,7 +518,7 @@ def test_each_instances_offset_moves_along_its_own_u(batch, monkeypatch):
 @pytest.mark.parametrize("make", [posts, posts_offset])
 def test_a_revolve_pattern_batched_matches_one_at_a_time(make, monkeypatch):
     batched = evaluate(make())
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", False)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", False)
     single = evaluate(make())
     assert describe(batched) == describe(single)
 
@@ -537,7 +537,7 @@ class Grooves(Part):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_a_cut_instance_that_misses_is_named_on_both_routes(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     with pytest.raises(KernelOpError) as err:
         evaluate(Grooves())
     assert err.value.code == "no-effect"
@@ -555,7 +555,7 @@ def test_a_revolve_cut_pattern_batched_matches_one_at_a_time(monkeypatch):
                 cut=True)
 
     batched = evaluate(TwoGrooves())
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", False)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", False)
     single = evaluate(TwoGrooves())
     assert describe(batched) == describe(single)
     rect = [(-2, -2), (2, -2), (2, 2), (-2, 2)]
@@ -863,7 +863,7 @@ class Buried(Part):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_an_add_instance_with_no_effect_is_named_on_both_routes(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     with pytest.raises(KernelOpError) as err:
         evaluate(Buried())
     assert err.value.code == "no-effect"
@@ -881,7 +881,7 @@ def test_a_tool_that_fails_to_build_names_its_instance(batch, monkeypatch):
             raise KernelOpError(feature, "revolve angle=360deg failed")
         return real(feature, sf, axis, angle, offset=offset, index=index)
 
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     monkeypatch.setattr(sweeps, "revolve", failing)
     with pytest.raises(KernelOpError) as err:
         evaluate(posts())
@@ -1052,7 +1052,7 @@ def test_a_revolve_on_a_patterns_faces_turns_on_each_face(batch, monkeypatch):
     """Two pads, the second turned 90deg; a half-disc bump revolved on each
     pad's front about that face's own v: each bump's sphere is centred on
     its own pad's front (n -y; the turned pad's, n +x)."""
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
 
     class Pads(Part):
         def build(self):

@@ -9,7 +9,7 @@ import pytest
 from aicad import Assembly, Box, Cylinder, Part, Pose, build, deg, mm
 from aicad.colour import ColourError, colour_of, parse, rgb
 from aicad.fab.bom import bom_csv, bom_md
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.fab_bom import bom_rows
 from aicad.kernel.tagged import KernelOpError
 from aicad.parts import clip_rules as clr
@@ -48,7 +48,7 @@ def test_a_batch_that_falls_back_leaves_an_info_note_with_both_times(monkeypatch
     def failing(*_args, **_kwargs):
         raise KernelOpError("studs", "the batch's boolean failed")
 
-    monkeypatch.setattr(evaluate_module, "_apply_batch", failing)
+    monkeypatch.setattr(feature_apply, "_apply_batch", failing)
     result = build(Studs(), checks=False)
     assert result.ok
     [note] = _notes(result)
@@ -61,7 +61,7 @@ def test_a_revolve_batch_that_falls_back_says_so_too(monkeypatch):
     def failing(*_args, **_kwargs):
         raise KernelOpError("rings", "the batch's fuse failed")
 
-    monkeypatch.setattr(evaluate_module, "_fuse_batch", failing)
+    monkeypatch.setattr(feature_apply, "_fuse_batch", failing)
     result = build(Rings(), checks=False)
     assert result.ok
     [note] = _notes(result)
@@ -72,8 +72,8 @@ def test_a_fallback_that_fails_too_reports_the_fault_not_the_note(monkeypatch):
     def failing(*_args, **_kwargs):
         raise KernelOpError("studs", "the batch's boolean failed")
 
-    monkeypatch.setattr(evaluate_module, "_apply_batch", failing)
-    monkeypatch.setattr(evaluate_module, "fuse", failing)
+    monkeypatch.setattr(feature_apply, "_apply_batch", failing)
+    monkeypatch.setattr(feature_apply, "fuse", failing)
     result = build(Studs(), checks=False)
     assert not result.ok and not _notes(result)
 

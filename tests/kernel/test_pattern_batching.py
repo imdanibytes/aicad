@@ -11,7 +11,7 @@ import time
 import pytest
 
 from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Shell, Sketch, deg, grid, mm, polar
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.fingerprint import describe
 
@@ -95,7 +95,7 @@ def _frames(built):
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.__name__)
 def test_batched_patterns_match_one_at_a_time(case, monkeypatch):
     batched = evaluate(case())
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", False)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", False)
     single = evaluate(case())
     assert describe(batched) == describe(single)
     a, b = _frames(batched), _frames(single)
@@ -125,7 +125,7 @@ class CutMisses(Part):
 def test_an_instance_with_no_effect_is_no_effect_naming_it(case, where, batch, monkeypatch):
     from aicad.kernel.tagged import KernelOpError
 
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = case()
     with pytest.raises(KernelOpError) as info:
         evaluate(p)
@@ -165,7 +165,7 @@ class MissesAndSplits(Part):
 def test_an_instance_with_no_effect_is_not_hidden_by_the_batchs_several_solids(case, where, batch, monkeypatch):
     from aicad.kernel.tagged import KernelOpError
 
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = case()
     with pytest.raises(KernelOpError) as info:
         evaluate(p)
@@ -195,7 +195,7 @@ class MissesAndSplitTarget(Part):
 def test_an_instance_with_no_effect_is_not_hidden_by_a_later_instances_frame(batch, monkeypatch):
     from aicad.errors import AicadError
 
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = MissesAndSplitTarget()
     with pytest.raises(AicadError) as info:
         evaluate(p)
@@ -223,14 +223,14 @@ def _spy(monkeypatch):
     """Record whether `fuse` or `extrude_cut` was given a list (a batch)."""
     batches = []
     for name in ("fuse", "extrude_cut"):
-        real = getattr(evaluate_module, name)
+        real = getattr(feature_apply, name)
 
         def spy(target, tool, *args, _real=real, _name=name, **kwargs):
             if isinstance(tool, list):
                 batches.append(_name)
             return _real(target, tool, *args, **kwargs)
 
-        monkeypatch.setattr(evaluate_module, name, spy)
+        monkeypatch.setattr(feature_apply, name, spy)
     return batches
 
 

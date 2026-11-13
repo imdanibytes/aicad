@@ -14,7 +14,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cylinder
 
 from aicad import Box, Datum, Extrude, Part, Sketch, deg, grid, mm, polar
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import area, faces_of, is_planar, is_valid, plane_normal, volume
 from aicad.kernel.tagged import KernelOpError
@@ -318,7 +318,7 @@ class Ribs(Part):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_a_polar_pattern_of_a_path_turns_each_instances_keys(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = Ribs()
     built = evaluate(p)
     assert volume(built.body.shape) == pytest.approx(120 * 120 * 5 + 3 * wedge_area() * 4, rel=1e-9)

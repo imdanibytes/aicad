@@ -637,16 +637,16 @@ def test_edges_of_a_split_face_leave_out_the_crease_until_a_draft_makes_it_a_cor
     each upright in two) and the crease. Undrafted, the crease lies between
     two pieces in one plane: no corner, left out. Drafted, it is a real
     edge (178deg), and included."""
-    from aicad.kernel import evaluate as evaluate_module
+    from aicad.kernel import feature_apply
 
     seen = []
-    real = evaluate_module.fillet
+    real = feature_apply.fillet
 
     def spy(body, edges, r, feature, **kw):
         seen.append(len(edges))
         return real(body, edges, r, feature, **kw)
 
-    monkeypatch.setattr(evaluate_module, "fillet", spy)
+    monkeypatch.setattr(feature_apply, "fillet", spy)
 
     class Rounded(SplitBlock):
         def later(self):
@@ -741,7 +741,7 @@ def test_drafting_a_pattern_names_the_instance_at_fault_on_both_routes(monkeypat
     [2] standing on the top (z 10..14). The neutral plane at z = 11 crosses
     only [2]'s side, and the error names it, batched or not."""
     from aicad.core.pattern import Pose
-    from aicad.kernel import evaluate as evaluate_module
+    from aicad.kernel import feature_apply
 
     class Bosses(Part):
         def build(self):
@@ -753,7 +753,7 @@ def test_drafting_a_pattern_names_the_instance_at_fault_on_both_routes(monkeypat
 
     messages = []
     for batch in (True, False):
-        monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+        monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
         err = error_of(Bosses())
         assert err.code == "feature-failed"
         messages.append(err.message)

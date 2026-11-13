@@ -275,13 +275,13 @@ def test_chained_mate_through_flipped_middle_part_pins_orientation():
 def _drop_frames(monkeypatch):
     """Primitives built without their nominal frames, as a cache load that
     lost them would produce (spec §10, milestone 1c)."""
-    import aicad.kernel.evaluate as ev
+    import aicad.kernel.feature_apply as feature_apply
 
     def frameless(*args, **kwargs):
         made = extrude(*args, **kwargs)
         return TaggedShape(made.shape, made.table, {})
 
-    monkeypatch.setattr(ev, "extrude", frameless)  # a Box is an Extrude (M2a Task 4)
+    monkeypatch.setattr(feature_apply, "extrude", frameless)  # a Box is an Extrude (M2a Task 4)
 
 
 def test_primitive_face_without_a_frame_is_a_missing_frame_error(monkeypatch):

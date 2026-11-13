@@ -945,9 +945,9 @@ def test_a_proposal_prefers_a_row_that_warns_nothing_and_names_what_a_row_warns(
     pasted = _all(build(type("Pasted", (Run,), {"base_class": Thin, "paste": span.message})()))
     assert not _failing(pasted), _failing(pasted)
     assert not {k: c.warns for k, c in pasted.items() if c.warns}, {k: c.message for k, c in pasted.items() if c.warns}
-    case = clr.Case("cnc", 4.0, bundle=9.0, material="aluminium_6061")
+    case = clr.ClipCase("cnc", 4.0, bundle=9.0, material="aluminium_6061")
     assert clr.warnings_of(CLIPS["HT_MB4A"], "screw", case) == ("short-engagement",)
-    assert clr.warnings_of(CLIPS["HT_MB4A"], "screw", clr.Case("cnc", 12.0, bundle=9.0,
+    assert clr.warnings_of(CLIPS["HT_MB4A"], "screw", clr.ClipCase("cnc", 12.0, bundle=9.0,
                                                                material="aluminium_6061")) == ()
 
 

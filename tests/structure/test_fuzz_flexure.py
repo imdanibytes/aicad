@@ -23,8 +23,8 @@ SLOW = max(4, settings.default.max_examples // 4)  # each example builds a part
 @given(st.floats(20.0, 80.0), st.floats(0.6, 2.0), st.floats(0.05, 0.6))
 def test_a_cantilevers_force_is_odd_grows_and_starts_at_beam_theory(length, t, share):
     leaf = fx.Leaf("l", "g", "tip", (0, 0), (length, 0), t, B, E)
-    model = fx.Model((fx.Body("g", (0, 0), True), fx.Body("tip", (length, 0))), (leaf,),
-                     fx.Push("tip", (length, 0), (0, 1)))
+    model = fx.FlexModel((fx.RigidBody("g", (0, 0), True), fx.RigidBody("tip", (length, 0))), (leaf,),
+                     fx.FlexPush("tip", (length, 0), (0, 1)))
     d = share * length
     up, down = fx.solve(model, d), fx.solve(model, -d)
     assert down.force == pytest.approx(-up.force, rel=1e-6)
@@ -38,8 +38,8 @@ def test_a_cantilevers_force_is_odd_grows_and_starts_at_beam_theory(length, t, s
 @given(st.floats(25.0, 70.0), st.floats(8.0, 40.0), st.floats(0.6, 1.5), st.floats(-0.2, 0.2))
 def test_a_parallel_guide_keeps_its_jaw_square(length, gap, t, share):
     leaves = tuple(fx.Leaf(f"l{k}", "g", "jaw", (x, 0), (x, length), t, B, E) for k, x in enumerate((0.0, gap)))
-    model = fx.Model((fx.Body("g", (gap / 2, 0), True), fx.Body("jaw", (gap / 2, length))), leaves,
-                     fx.Push("jaw", (gap / 2, length), (1, 0)))
+    model = fx.FlexModel((fx.RigidBody("g", (gap / 2, 0), True), fx.RigidBody("jaw", (gap / 2, length))), leaves,
+                     fx.FlexPush("jaw", (gap / 2, length), (1, 0)))
     s = fx.solve(model, share * length)
     # a single leaf's tip would turn 1.5·δ/L; the parallelogram holds the jaw to a tenth of that (only the leaves'
     # stretch and their unequal foreshortening under the axial couple turn it)
@@ -51,13 +51,13 @@ def test_a_parallel_guide_keeps_its_jaw_square(length, gap, t, share):
 @given(st.floats(20.0, 50.0), st.floats(15.0, 40.0), st.floats(-3.0, 3.0))
 def test_a_symmetric_mechanism_moves_as_its_mirror(length, half, travel):
     """A shuttle on the axis joined by a slanted leaf to each of two arms, each arm on a leaf to the ground."""
-    bodies = (fx.Body("g", (0, 0), True), fx.Body("s", (0, 10)), fx.Body("r", (half, length)),
-              fx.Body("l", (-half, length)))
+    bodies = (fx.RigidBody("g", (0, 0), True), fx.RigidBody("s", (0, 10)), fx.RigidBody("r", (half, length)),
+              fx.RigidBody("l", (-half, length)))
     leaves = []
     for side, n in ((1, "r"), (-1, "l")):
         leaves.append(fx.Leaf(f"post_{n}", "g", n, (side * half, 0), (side * half, length), 1.0, B, E))
         leaves.append(fx.Leaf(f"tie_{n}", "s", n, (side * 3, 10), (side * (half - 3), length - 4), 1.0, B, E))
-    model = fx.Model(bodies, tuple(leaves), fx.Push("s", (0, 10), (0, -1)))
+    model = fx.FlexModel(bodies, tuple(leaves), fx.FlexPush("s", (0, 10), (0, -1)))
     s = fx.solve(model, travel)
     rx, ry, rt = s.poses["r"]
     lx, ly, lt = s.poses["l"]
@@ -80,14 +80,14 @@ def test_the_kit_builds_one_solid_in_any_pose(length, gap, share):
 
 def _tip(drive, contacts=(), length=50.0, t=1.0):
     leaf = fx.Leaf("l", "g", "tip", (0, 0), (length, 0), t, B, E)
-    return fx.Model((fx.Body("g", (0, 0), True), fx.Body("tip", (length, 0))), (leaf,), drive, contacts=contacts)
+    return fx.FlexModel((fx.RigidBody("g", (0, 0), True), fx.RigidBody("tip", (length, 0))), (leaf,), drive, contacts=contacts)
 
 
 @settings(max_examples=SOLVES, deadline=None)
 @given(st.floats(25.0, 70.0), st.floats(0.6, 1.6), st.floats(-0.4, 0.4))
 def test_a_load_reaches_the_travel_a_push_needs_its_force_for(length, t, share):
     d = share * length
-    f = fx.solve(_tip(fx.Push("tip", (length, 0), (0, 1)), length=length, t=t), d).force
+    f = fx.solve(_tip(fx.FlexPush("tip", (length, 0), (0, 1)), length=length, t=t), d).force
     s = fx.solve(_tip(fx.FlexLoad("tip", (length, 0), (0, 1)), length=length, t=t), f)
     assert s.moved == pytest.approx(d, rel=1e-5, abs=1e-7)
 
@@ -95,7 +95,7 @@ def test_a_load_reaches_the_travel_a_push_needs_its_force_for(length, t, share):
 @settings(max_examples=SOLVES, deadline=None)
 @given(st.floats(0.3, 6.0), st.floats(0.0, 2.0))
 def test_a_hard_stop_never_lets_its_point_past_its_gap_nor_pulls(gap, load):
-    stop = fx.Contact("s", "tip", (50.0, 0), (0, 1), gap)
+    stop = fx.HardContact("s", "tip", (50.0, 0), (0, 1), gap)
     s = fx.solve(_tip(fx.FlexLoad("tip", (50.0, 0), (0, 1)), (stop,)), load)
     assert s.moved <= gap + 1e-7 and s.contacts["s"] >= 0.0
     free = fx.solve(_tip(fx.FlexLoad("tip", (50.0, 0), (0, 1))), load).moved
@@ -124,8 +124,8 @@ def test_a_circular_notchs_stiffness_is_its_closed_form(t, r):
 
     prof = lambda s: t + 2 * r * (1 - math.sqrt(max(0.0, 1 - (2 * s - 1) ** 2)))
     notch = fx.varying_leaf("n", "g", "arm", (-r, 0), (r, 0), prof, B, E)
-    model = fx.Model((fx.Body("g", (-r, 0), True), fx.Body("arm", (60.0, 0))), (notch,),
-                     fx.Push("arm", (60.0, 0), (0, 1)))
+    model = fx.FlexModel((fx.RigidBody("g", (-r, 0), True), fx.RigidBody("arm", (60.0, 0))), (notch,),
+                     fx.FlexPush("arm", (60.0, 0), (0, 1)))
     s = fx.solve(model, 0.01)
     assert s.force * 60.0 / s.poses["arm"][2] == pytest.approx(1 / rules.notch_compliance(E, B, t, r), rel=1e-2)
 

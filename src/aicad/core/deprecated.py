@@ -1,5 +1,5 @@
-"""Names kept for a while after a rename (the design audit's phase 5: every check ends in `_ok`). Reading an old
-name from its namespace warns (`DeprecationWarning`) and gives the new name's value: `mech.turns` is
+"""Names kept for a while after a rename (the design audit's phase 5: every check ends in `_ok`; and each public
+class name names one class, so `flex.Design` is `flex.FlexDesign`). Reading an old name from its namespace warns (`DeprecationWarning`) and gives the new name's value: `mech.turns` is
 `mech.turns_ok`, `aicad.holds` is `aicad.holds_ok`, `mech.Pin` is `mech.LinkPin`. The old names are not in any `__all__` and not defined in their
 modules, so a kit's names never shadow `aicad`'s (`mech.holds`, a linkage's catches, is now `mech.catches_ok`).
 
@@ -26,6 +26,8 @@ RENAMED = {  # namespace -> {old name: new name}
     "aicad.kits.weld": {"Load": "FrameLoad"},
     "aicad.kits.composite": {"Cylinder": "VesselCylinder"},
     "aicad.kits.fdm": {"Split": "PrintSplit"},
+    # a class named like another of aicad's (each public class name names one class)
+    "aicad.kits.flex": {"Design": "FlexDesign"},
 }
 
 
@@ -33,7 +35,8 @@ def renamed(namespace: str, name: str) -> str | None:
     """`name`'s new name in `namespace`, warning that the old one is deprecated; None if it was never renamed."""
     new = RENAMED.get(namespace, {}).get(name)
     if new is not None:
-        warnings.warn(f"{namespace}.{name} is now {namespace}.{new} (every check ends in _ok); the old name will go",
+        why = "every check ends in _ok" if new.endswith("_ok") else "each public class name names one class"
+        warnings.warn(f"{namespace}.{name} is now {namespace}.{new} ({why}); the old name will go",
                       DeprecationWarning, stacklevel=3)
     return new
 

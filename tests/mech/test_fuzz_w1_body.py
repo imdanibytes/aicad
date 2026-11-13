@@ -12,10 +12,10 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.kernel.cables import DRAW_TOL, VOLUME_TOL, Free, Solved, cable_shape
+from aicad.kernel.cables import DRAW_TOL, VOLUME_TOL, Free, SolvedCable, cable_shape
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.parts.cable_data import CABLES
-from aicad.parts.cable_path import Line, Way, span
+from aicad.parts.cable_path import PathLine, Way, span
 from tests.parts.test_fuzz_w1_path import directions  # one strategy, shared (W1 fixes, task 8 minor 9)
 
 coords = st.floats(-200, 200, allow_nan=False)
@@ -51,13 +51,13 @@ def test_a_tangent_path_sweeps_whole(stops, radius, name):
     spans = [span(a, b, radius) for a, b in zip(ways, ways[1:])]
     assume(all(s is not None and s.length > 1 for s in spans))
     frees = [_free(i, s.pieces, a, b, radius, s) for i, (s, a, b) in enumerate(zip(spans, ways, ways[1:]))]
-    _check(Solved(_cable(name), tuple(frees)))
+    _check(SolvedCable(_cable(name), tuple(frees)))
 
 
 @given(st.lists(points, min_size=3, max_size=6, unique=True), st.sampled_from(["CF9_3X014", "CF10_4G15C"]))
 def test_a_kinked_path_sweeps_whole(corners, name):
     """Each span that can't turn is its chord: kinks at every corner, at whatever angle."""
     assume(all(math.dist(a, b) > 1 for a, b in zip(corners, corners[1:])))
-    frees = [_free(i, [Line(a, b)], Way(a, (1.0, 0.0, 0.0)), Way(b, (1.0, 0.0, 0.0)))
+    frees = [_free(i, [PathLine(a, b)], Way(a, (1.0, 0.0, 0.0)), Way(b, (1.0, 0.0, 0.0)))
              for i, (a, b) in enumerate(zip(corners, corners[1:]))]
-    _check(Solved(_cable(name), tuple(frees)))
+    _check(SolvedCable(_cable(name), tuple(frees)))

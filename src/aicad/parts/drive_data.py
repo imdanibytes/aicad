@@ -21,19 +21,12 @@ from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
 from aicad.core.pins import Pin
 from aicad.core.power import Power
+from aicad.core.sources import Factor
 from aicad.core.units import A, N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 
 CM2 = (10 * mm) ** 2  # an inertia's g·cm²
-
-
-@dataclass(frozen=True)
-class Factor:
-    """A sourced plain number (an efficiency, a safety factor, a friction coefficient, a limit ratio)."""
-
-    value: float
-    source: Source
 
 
 def _s(values, source: Source, unit: Quantity = mm) -> tuple:

@@ -12,7 +12,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad.parts import crossing_path as cp
-from aicad.parts.cable_path import Arc, Line, _arc, reversed_piece
+from aicad.parts.cable_path import PathArc, PathLine, _arc, reversed_piece
 
 thetas = st.floats(cp.CROSS_MIN.value, math.pi / 2)
 radii = st.floats(0.5, 10.0)
@@ -21,7 +21,7 @@ margins = st.floats(0.0, 50.0)
 
 
 def _points(piece, step=0.05):
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         m = max(2, math.ceil(piece.length / step))
         return np.linspace(piece.start, piece.end, m + 1)
     side = np.subtract(piece.centre, piece.start) / piece.radius
@@ -42,9 +42,9 @@ def _crossing(theta, r_a, r_b, R, lead, tail):
     c = h / math.sin(theta)
     L = cp.ramp_run(h, R)
     x0 = lead + c + L
-    line = Line((0.0, 0.0, 0.0), (x0 + c + L + tail, 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (x0 + c + L + tail, 0.0, 0.0))
     tb = np.array([math.cos(theta), math.sin(theta), 0.0])
-    b = [Line(tuple(np.array([x0, 0, 0]) - 300 * tb), tuple(np.array([x0, 0, 0]) + 300 * tb))]
+    b = [PathLine(tuple(np.array([x0, 0, 0]) - 300 * tb), tuple(np.array([x0, 0, 0]) + 300 * tb))]
     return line, b, x0, tb
 
 
@@ -80,7 +80,7 @@ def test_a_partial_lift_over_a_line_or_an_arc_keeps_clear(theta, r_a, r_b, R, le
         b = [_arc(start, math.sin(alpha) * n + math.cos(alpha) * tb, -(math.cos(alpha) * n - math.sin(alpha) * tb),
                   2 * alpha, Rb)]
     else:
-        b = [Line(tuple(top - 300 * tb), tuple(top + 300 * tb))]
+        b = [PathLine(tuple(top - 300 * tb), tuple(top + 300 * tb))]
     found = cp.approaches([line], b, r + 1.0)
     assert len(found) == 1
     lift = cp.lift_of(found[0], r_a, r_b)
@@ -107,7 +107,7 @@ def test_extra_is_the_pieces_less_the_straight_and_joints_are_tangent(theta, r_a
     assert hp.reason is None
     assert abs(sum(p.length for p in hp.pieces) - line.length - hp.extra) < 1e-6
     for p in hp.pieces:
-        if isinstance(p, Arc):
+        if isinstance(p, PathArc):
             assert p.radius == R
     _joints_tangent(hp.pieces)
 
@@ -118,7 +118,7 @@ def test_merged_humps_cover_both_and_stay_tangent(where, h1, h2, c1, c2, apart, 
     R = max(R, 10.0)
     L = cp.ramp_run(max(h1, h2), R)
     room = 2 * (c1 + c2 + 2 * L + abs(apart) + 5)
-    line = Line((0.0, 0.0, 0.0), (room + 100 * where, 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (room + 100 * where, 0.0, 0.0))
     x1 = room / 2
     hp = cp.hump_many(line, [(x1, c1, h1), (x1 + apart, c2, h2)], (0, 1, 0), R)
     assert hp.reason is None
@@ -134,9 +134,9 @@ def test_merged_humps_cover_both_and_stay_tangent(where, h1, h2, c1, c2, apart, 
 @given(st.floats(20.0, 140.0), st.floats(5.0, 110.0), st.floats(15.0, 165.0), st.floats(10.0, 60.0),
        st.floats(-3.0, 3.0), st.booleans())
 def test_an_approach_is_the_same_whichever_way_runs_go(bend_deg, at, cross_deg, R, z, b_back):
-    first = Line((0.0, 0.0, 0.0), (50.0, 0.0, 0.0))
+    first = PathLine((0.0, 0.0, 0.0), (50.0, 0.0, 0.0))
     bend = _arc(first.end, first.tangent, (0.0, 1.0, 0.0), math.radians(bend_deg), R)
-    last = Line(bend.end, tuple(np.add(bend.end, np.multiply(bend.end_tangent, 60.0))))
+    last = PathLine(bend.end, tuple(np.add(bend.end, np.multiply(bend.end_tangent, 60.0))))
     a = [first, bend, last]
     # b runs across a, never along it (nor tangent to its bend): at least CROSS_MIN to every tangent of a
     off = min(abs(cross_deg - g) for g in (0.0, bend_deg)) if not 0 <= cross_deg <= bend_deg else 0.0
@@ -148,9 +148,9 @@ def test_an_approach_is_the_same_whichever_way_runs_go(bend_deg, at, cross_deg, 
         if s <= p.length or k == 2:
             break
         s -= p.length
-    point = np.asarray(cp._at(p, s if isinstance(p, Line) else s / p.radius)) + (0, 0, z)
+    point = np.asarray(cp._at(p, s if isinstance(p, PathLine) else s / p.radius)) + (0, 0, z)
     d = np.array([math.cos(math.radians(cross_deg)), math.sin(math.radians(cross_deg)), 0.0])
-    b = [Line(tuple(point - 80 * d), tuple(point + 80 * d))]
+    b = [PathLine(tuple(point - 80 * d), tuple(point + 80 * d))]
     if b_back:
         b = [reversed_piece(b[0])]
     rev = [reversed_piece(q) for q in reversed(a)]

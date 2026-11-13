@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from aicad.parts import crossing_path as cp
-from aicad.parts.cable_path import Arc, Line, _arc, reversed_piece
+from aicad.parts.cable_path import PathArc, PathLine, _arc, reversed_piece
 
 
 def _start_tangent(p):
@@ -54,7 +54,7 @@ def test_lift_c_and_run_for_a_known_case():
 
 
 def _laid(h=5.0, R=40.0, c=10.0, x=100.0, length=200.0):
-    line = Line((0.0, 0.0, 0.0), (length, 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (length, 0.0, 0.0))
     return line, cp.hump(line, x, c, h, (0, 0, 1), R)
 
 
@@ -63,12 +63,12 @@ def test_hump_pieces_extra_radius_joints_and_top():
     line, hp = _laid(h, R, c, x)
     assert hp.reason is None
     kinds = [type(p) for p in hp.pieces]
-    assert kinds == [Line, Arc, Arc, Line, Arc, Arc, Line]
+    assert kinds == [PathLine, PathArc, PathArc, PathLine, PathArc, PathArc, PathLine]
     phi = math.acos(1 - h / (2 * R))
     assert hp.extra == pytest.approx(4 * R * (phi - math.sin(phi)), rel=1e-12)
     assert total(hp.pieces) - line.length == pytest.approx(hp.extra, abs=1e-9)
     for p in hp.pieces:
-        if isinstance(p, Arc):
+        if isinstance(p, PathArc):
             assert p.radius == R
             assert p.angle == pytest.approx(phi)
             assert np.linalg.norm(np.subtract(p.centre, p.start)) == pytest.approx(R)
@@ -84,7 +84,7 @@ def test_hump_pieces_extra_radius_joints_and_top():
 
 
 def test_hump_on_a_slanted_line_lifts_along_n():
-    line = Line((1.0, 2.0, 3.0), (101.0, 52.0, 3.0))
+    line = PathLine((1.0, 2.0, 3.0), (101.0, 52.0, 3.0))
     t = np.asarray(line.tangent)
     n = np.cross(t, (0, 0, 1.0))
     hp = cp.hump(line, 50.0, 8.0, 4.0, n, 30.0)
@@ -98,9 +98,9 @@ def test_hump_on_a_slanted_line_lifts_along_n():
 def test_hump_ends_flush_leave_out_the_lines():
     h, R, c = 5.0, 40.0, 10.0
     L = cp.ramp_run(h, R)
-    line = Line((0.0, 0.0, 0.0), (2 * (c + L), 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (2 * (c + L), 0.0, 0.0))
     hp = cp.hump(line, c + L, c, h, (0, 0, 1), R)
-    assert [type(p) for p in hp.pieces] == [Arc, Arc, Line, Arc, Arc]
+    assert [type(p) for p in hp.pieces] == [PathArc, PathArc, PathLine, PathArc, PathArc]
     assert hp.pieces[0].start == line.start
 
 
@@ -165,7 +165,7 @@ def test_parallel_lines_have_no_lift_direction():
 
 def test_overlapping_humps_merge_at_the_higher_lift():
     R = 40.0
-    line = Line((0.0, 0.0, 0.0), (400.0, 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (400.0, 0.0, 0.0))
     wanted = [(150.0, 10.0, 3.0), (185.0, 8.0, 5.0)]
     lo1, hi1 = 150 - 10 - cp.ramp_run(3, R), 150 + 10 + cp.ramp_run(3, R)
     lo2, hi2 = 185 - 8 - cp.ramp_run(5, R), 185 + 8 + cp.ramp_run(5, R)
@@ -175,7 +175,7 @@ def test_overlapping_humps_merge_at_the_higher_lift():
     assert h == 5.0 and lo == pytest.approx(140 - L) and hi == pytest.approx(193 + L)
     hp = cp.hump_many(line, wanted, (0, 0, 1), R)
     assert hp.reason is None
-    assert [type(p) for p in hp.pieces] == [Line, Arc, Arc, Line, Arc, Arc, Line]
+    assert [type(p) for p in hp.pieces] == [PathLine, PathArc, PathArc, PathLine, PathArc, PathArc, PathLine]
     top = hp.pieces[3]
     assert top.start == pytest.approx((140, 0, 5), abs=1e-9) and top.end == pytest.approx((193, 0, 5), abs=1e-9)
     phi = math.acos(1 - 5 / (2 * R))
@@ -189,16 +189,16 @@ def test_merge_cascades_and_keeps_apart_ones_apart():
     spans = [(0.0, 10.0, 1.0), (300.0, 310.0, 1.0), (9.0, 30.0, 2.0)]
     out = cp.merge(spans, R)
     assert len(out) == 2 and out[1] == (300.0, 310.0, 1.0)
-    line = Line((0.0, 0.0, 0.0), (500.0, 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (500.0, 0.0, 0.0))
     hp = cp.hump_many(line, [(100.0, 5.0, 2.0), (300.0, 5.0, 3.0)], (0, 0, 1), R)
-    assert [type(p) for p in hp.pieces] == [Line, Arc, Arc, Line, Arc, Arc, Line, Arc, Arc, Line, Arc, Arc, Line]
+    assert [type(p) for p in hp.pieces] == [PathLine, PathArc, PathArc, PathLine, PathArc, PathArc, PathLine, PathArc, PathArc, PathLine, PathArc, PathArc, PathLine]
     assert total(hp.pieces) - line.length == pytest.approx(hp.extra, abs=1e-9)
     assert_joints(hp.pieces)
 
 
 def test_approach_of_two_crossing_lines():
-    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
-    b = [Line((40.0, -50.0, 3.0), (40.0, 50.0, 3.0))]
+    a = [PathLine((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    b = [PathLine((40.0, -50.0, 3.0), (40.0, 50.0, 3.0))]
     found = cp.approaches(a, b, 5.0)
     assert len(found) == 1
     ap = found[0]
@@ -213,7 +213,7 @@ def test_approach_of_a_line_against_an_arc():
     arc = _arc((50.0, -30.0, 2.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), math.pi / 2, 30.0)
     s = math.sqrt(0.5)
     # a runs through the arc's 45deg point, radially in plan, 2mm below it
-    a = [Line((50.0 + 30 * s - 40 * s, -30 * s + 40 * s, 0.0), (50.0 + 30 * s + 40 * s, -30 * s - 40 * s, 0.0))]
+    a = [PathLine((50.0 + 30 * s - 40 * s, -30 * s + 40 * s, 0.0), (50.0 + 30 * s + 40 * s, -30 * s - 40 * s, 0.0))]
     found = cp.approaches(a, [arc], 4.0)
     assert len(found) == 1
     ap = found[0]
@@ -225,23 +225,23 @@ def test_approach_of_a_line_against_an_arc():
 
 
 def test_runs_apart_have_no_approach():
-    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
-    b = [Line((40.0, -50.0, 30.0), (40.0, 50.0, 30.0))]
+    a = [PathLine((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    b = [PathLine((40.0, -50.0, 30.0), (40.0, 50.0, 30.0))]
     assert cp.approaches(a, b, 5.0) == []
 
 
 def test_two_crossings_are_two_approaches():
-    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
-    b = [Line((20.0, -50.0, 1.0), (20.0, 50.0, 1.0)), _arc((20.0, 50.0, 1.0), (0, 1, 0), (1, 0, 0), math.pi, 30.0),
-         Line((80.0, 50.0, 1.0), (80.0, -50.0, 1.0))]
+    a = [PathLine((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    b = [PathLine((20.0, -50.0, 1.0), (20.0, 50.0, 1.0)), _arc((20.0, 50.0, 1.0), (0, 1, 0), (1, 0, 0), math.pi, 30.0),
+         PathLine((80.0, 50.0, 1.0), (80.0, -50.0, 1.0))]
     found = cp.approaches(a, b, 3.0)
     assert [round(ap.x, 9) for ap in found] == [20.0, 80.0]
 
 
 def _run_with_arcs():
-    first = Line((0.0, 0.0, 0.0), (60.0, 0.0, 0.0))
+    first = PathLine((0.0, 0.0, 0.0), (60.0, 0.0, 0.0))
     bend = _arc(first.end, first.tangent, (0.0, 1.0, 0.0), math.radians(70), 25.0)
-    last = Line(bend.end, tuple(np.add(bend.end, np.multiply(bend.end_tangent, 80.0))))
+    last = PathLine(bend.end, tuple(np.add(bend.end, np.multiply(bend.end_tangent, 80.0))))
     return [first, bend, last]
 
 
@@ -250,8 +250,8 @@ def _reversed(run):
 
 
 @pytest.mark.parametrize("b", [
-    [Line((30.0, -40.0, 1.5), (35.0, 40.0, 2.5))],  # over a's first line
-    [Line((60.0, -10.0, -1.0), (90.0, 40.0, 1.0))],  # over a's bend
+    [PathLine((30.0, -40.0, 1.5), (35.0, 40.0, 2.5))],  # over a's first line
+    [PathLine((60.0, -10.0, -1.0), (90.0, 40.0, 1.0))],  # over a's bend
     [_arc((70.0, -20.0, 1.0), (0.0, 1.0, 0.0), (-1.0, 0.0, 0.0), math.pi / 2, 35.0)],  # an arc over the bend
 ])
 def test_reversing_a_run_gives_the_same_points(b):
@@ -274,7 +274,7 @@ def test_reversing_a_run_gives_the_same_points(b):
 
 def test_refined_points_are_the_true_closest():
     a = _run_with_arcs()
-    b = [Line((60.0, -10.0, -1.0), (90.0, 40.0, 1.0))]
+    b = [PathLine((60.0, -10.0, -1.0), (90.0, 40.0, 1.0))]
     ap = cp.approaches(a, b, 6.0)[0]  # the crossing on the bend (the second is b's end, by a's last line)
     assert ap.index == 1
     # the gap is square to both tangents at a true closest pair
@@ -283,17 +283,17 @@ def test_refined_points_are_the_true_closest():
 
 
 def test_two_crossings_with_neighbouring_pieces_of_b_stay_two():
-    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
-    b = [Line((10.0, -30.0, 0.0), (20.0, 30.0, 0.0)), Line((20.0, 30.0, 0.0), (30.0, -30.0, 0.0))]
+    a = [PathLine((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    b = [PathLine((10.0, -30.0, 0.0), (20.0, 30.0, 0.0)), PathLine((20.0, 30.0, 0.0), (30.0, -30.0, 0.0))]
     found = cp.approaches(a, b, 4.0)
     assert [ap.x for ap in found] == pytest.approx([15.0, 25.0], abs=1e-9)
     assert all(ap.distance < 1e-9 for ap in found)
 
 
 def test_a_zig_zag_crosses_three_times():
-    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    a = [PathLine((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
     corners = [(10.0, -20.0, 1.0), (20.0, 20.0, 1.0), (30.0, -20.0, 1.0), (40.0, 20.0, 1.0)]
-    b = [Line(p, q) for p, q in itertools.pairwise(corners)]
+    b = [PathLine(p, q) for p, q in itertools.pairwise(corners)]
     found = cp.approaches(a, b, 4.0)
     assert [ap.x for ap in found] == pytest.approx([15.0, 25.0, 35.0], abs=1e-9)
     assert [ap.distance for ap in found] == pytest.approx([1.0] * 3, abs=1e-9)
@@ -304,13 +304,13 @@ def test_a_zig_zag_crosses_three_times():
 def test_a_crossing_near_a_joint_of_a_is_one_approach():
     a = _run_with_arcs()  # a line to (60, 0, 0), then a bend
     for x in (59.5, 60.0, 60.5):
-        b = [Line((x, -30.0, 1.0), (x, 30.0, 1.0))]
+        b = [PathLine((x, -30.0, 1.0), (x, 30.0, 1.0))]
         found = [ap for ap in cp.approaches(a, b, 3.0) if ap.distance < 1.5]
         assert len(found) == 1
 
 
 def test_a_tiny_lift_is_no_hump():
-    line = Line((0.0, 0.0, 0.0), (200.0, 0.0, 0.0))
+    line = PathLine((0.0, 0.0, 0.0), (200.0, 0.0, 0.0))
     for h in (1e-15, 1e-9, 5e-7):
         hp = cp.hump(line, 100.0, 10.0, h, (0, 0, 1), 10.0)
         assert hp.pieces == (line,) and hp.extra == 0 and hp.reason is None
@@ -322,11 +322,11 @@ def test_the_box_holds_every_piece_and_far_runs_have_no_approach():
     """T4 (the router's cost): `approaches` skips two runs whose boxes are more than reach apart, so the box must
     hold every point of each piece (an arc's whole circle's); runs just within reach still meet."""
     arc = _arc((50.0, -30.0, 2.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), math.pi / 2, 30.0)
-    run = [Line((0.0, -30.0, 2.0), (50.0, -30.0, 2.0)), arc]
+    run = [PathLine((0.0, -30.0, 2.0), (50.0, -30.0, 2.0)), arc]
     lo, hi = cp._box(run)
     pts = [cp._at(arc, s) for s in np.linspace(0.0, arc.angle, 50)] + [np.asarray(run[0].start)]
     assert all(np.all(p >= lo - 1e-9) and np.all(p <= hi + 1e-9) for p in pts)
     top = max(p[1] for p in pts)
-    near = [Line((70.0, top + 4.0, 2.0), (90.0, top + 4.0, 2.0))]
-    far = [Line((70.0, top + 60.0, 2.0), (90.0, top + 60.0, 2.0))]
+    near = [PathLine((70.0, top + 4.0, 2.0), (90.0, top + 4.0, 2.0))]
+    far = [PathLine((70.0, top + 60.0, 2.0), (90.0, top + 60.0, 2.0))]
     assert cp.approaches(run, near, 5.0) and not cp.approaches(run, far, 5.0)

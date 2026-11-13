@@ -13,8 +13,8 @@ E, B = 1500.0, 10.0
 
 def cantilever(length=50.0, t=1.0):
     leaf = fx.Leaf("l", "g", "tip", (0, 0), (length, 0), t, B, E)
-    model = fx.Model((fx.Body("g", (0, 0), True), fx.Body("tip", (length, 0))), (leaf,),
-                     fx.Push("tip", (length, 0), (0, 1)))
+    model = fx.FlexModel((fx.RigidBody("g", (0, 0), True), fx.RigidBody("tip", (length, 0))), (leaf,),
+                     fx.FlexPush("tip", (length, 0), (0, 1)))
     return model, E * leaf.inertia
 
 
@@ -37,8 +37,8 @@ def test_a_large_tip_deflection_reads_the_elastica(alpha, ratio):
 def test_a_parallel_guide_moves_its_jaw_square_at_24EI_over_L_cubed():
     length, t = 40.0, 0.8
     leaves = tuple(fx.Leaf(f"l{k}", "g", "jaw", (x, 0), (x, length), t, B, E) for k, x in enumerate((0.0, 20.0)))
-    model = fx.Model((fx.Body("g", (10, 0), True), fx.Body("jaw", (10, length))), leaves,
-                     fx.Push("jaw", (10, length), (1, 0)))
+    model = fx.FlexModel((fx.RigidBody("g", (10, 0), True), fx.RigidBody("jaw", (10, length))), leaves,
+                     fx.FlexPush("jaw", (10, length), (1, 0)))
     s = fx.solve(model, 0.02)
     ei = E * B * t ** 3 / 12
     assert s.force == pytest.approx(24 * ei / length ** 3 * 0.02, rel=2e-3)
@@ -56,10 +56,10 @@ def test_the_drive_force_is_the_actuators_push_along_its_direction():
 def test_a_stop_holds_its_body_and_takes_a_force():
     leaves = (fx.Leaf("a", "g", "mid", (0, 0), (25, 0), 1.0, B, E),
               fx.Leaf("b", "mid", "tip", (27, 0), (52, 0), 1.0, B, E))
-    model = fx.Model((fx.Body("g", (0, 0), True), fx.Body("mid", (26, 0)), fx.Body("tip", (52, 0))), leaves,
-                     fx.Push("tip", (52, 0), (0, 1)))
+    model = fx.FlexModel((fx.RigidBody("g", (0, 0), True), fx.RigidBody("mid", (26, 0)), fx.RigidBody("tip", (52, 0))), leaves,
+                     fx.FlexPush("tip", (52, 0), (0, 1)))
     free = fx.solve(model, 1.0)
-    held = fx.solve(model, 1.0, stops=(fx.Stop("mid", (26, 0), (0, 1), 0.0),))
+    held = fx.solve(model, 1.0, stops=(fx.HeldStop("mid", (26, 0), (0, 1), 0.0),))
     assert held.point(model.body("mid"), (26, 0))[1] == pytest.approx(0.0, abs=1e-9)
     assert held.force > free.force > 0  # held at its middle, the leaf is stiffer at the tip
     assert held.stop_forces[0] < 0  # the stop pulls the middle back against the drive
@@ -76,14 +76,14 @@ def test_fibres_are_the_axial_stress_plus_or_minus_the_bending():
 
 def test_a_drive_on_the_ground_is_refused():
     model, _ = cantilever()
-    bad = fx.Model(model.bodies, model.leaves, fx.Push("g", (0, 0), (0, 1)))
+    bad = fx.FlexModel(model.bodies, model.leaves, fx.FlexPush("g", (0, 0), (0, 1)))
     with pytest.raises(fx.SolveError, match="ground"):
         fx.solve(bad, 1.0)
 
 
 def test_a_body_held_by_nothing_is_a_singular_stiffness():
     model, _ = cantilever()
-    loose = fx.Model((*model.bodies, fx.Body("loose", (100, 0))), model.leaves, model.push)
+    loose = fx.FlexModel((*model.bodies, fx.RigidBody("loose", (100, 0))), model.leaves, model.push)
     with pytest.raises(fx.SolveError):
         fx.solve(loose, 1.0)
 
@@ -104,7 +104,7 @@ L, R = 50.0, 10.0
 
 def _cantilever_with(drive, **kw):
     leaf = fx.Leaf("l", "g", "tip", (0, 0), (L, 0), 1.0, B, E)
-    return fx.Model((fx.Body("g", (0, 0), True), fx.Body("tip", (L, 0))), (leaf,), drive, **kw), E * leaf.inertia
+    return fx.FlexModel((fx.RigidBody("g", (0, 0), True), fx.RigidBody("tip", (L, 0))), (leaf,), drive, **kw), E * leaf.inertia
 
 
 @pytest.mark.parametrize("slot", [(1, 0), None])
@@ -135,7 +135,7 @@ def test_a_scotch_yokes_pin_rides_its_slot_and_a_pinned_crank_holds_its_point():
 
 @pytest.mark.parametrize("travel", [0.05, 10.0, 20.0])
 def test_a_load_reaches_the_travel_a_push_needs_that_force_for(travel):
-    push, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)))
+    push, _ = _cantilever_with(fx.FlexPush("tip", (L, 0), (0, 1)))
     load, _ = _cantilever_with(fx.FlexLoad("tip", (L, 0), (0, 1)))
     f = fx.solve(push, travel).force
     s = fx.solve(load, f)
@@ -144,9 +144,9 @@ def test_a_load_reaches_the_travel_a_push_needs_that_force_for(travel):
 
 
 def test_a_hard_stop_limits_a_loads_travel_and_takes_the_rest():
-    stop = fx.Contact("floor", "tip", (L, 0), (0, 1), 2.0)
+    stop = fx.HardContact("floor", "tip", (L, 0), (0, 1), 2.0)
     load, _ = _cantilever_with(fx.FlexLoad("tip", (L, 0), (0, 1)), contacts=(stop,))
-    push, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)))
+    push, _ = _cantilever_with(fx.FlexPush("tip", (L, 0), (0, 1)))
     s = fx.solve(load, 1.0)
     assert s.moved == pytest.approx(2.0, abs=1e-9) and s.gaps["floor"] == 0.0
     assert s.contacts["floor"] == pytest.approx(1.0 - fx.solve(push, 2.0).force, rel=1e-6)
@@ -160,10 +160,10 @@ def test_a_stop_on_another_body_closes_against_it_under_a_push():
     leaves = (fx.Leaf("a", "g", "mid", (0, 0), (25, 0), 1.0, B, E),
               fx.Leaf("b", "mid", "tip", (27, 0), (52, 0), 1.0, B, E),
               fx.Leaf("c", "g", "post", (0, 8), (40, 8), 2.0, B, E))
-    bodies = (fx.Body("g", (0, 0), True), fx.Body("mid", (26, 0)), fx.Body("tip", (52, 0)), fx.Body("post", (40, 8)))
-    stop = fx.Contact("touch", "mid", (26, 0), (0, 1), 0.5, against="post")
-    model = fx.Model(bodies, leaves, fx.Push("tip", (52, 0), (0, 1)), contacts=(stop,))
-    free = fx.solve(fx.Model(bodies, leaves, model.push), 3.0)
+    bodies = (fx.RigidBody("g", (0, 0), True), fx.RigidBody("mid", (26, 0)), fx.RigidBody("tip", (52, 0)), fx.RigidBody("post", (40, 8)))
+    stop = fx.HardContact("touch", "mid", (26, 0), (0, 1), 0.5, against="post")
+    model = fx.FlexModel(bodies, leaves, fx.FlexPush("tip", (52, 0), (0, 1)), contacts=(stop,))
+    free = fx.solve(fx.FlexModel(bodies, leaves, model.push), 3.0)
     s = fx.solve(model, 3.0)
     rel = s.point(model.body("mid"), (26, 0))[1] - s.point(model.body("post"), (26, 0))[1]
     assert rel == pytest.approx(0.5, abs=1e-9) and s.contacts["touch"] > 0
@@ -172,20 +172,20 @@ def test_a_stop_on_another_body_closes_against_it_under_a_push():
 
 
 def test_a_guide_holds_its_pin_on_the_slot():
-    model, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)), guides=(fx.Guide("tip", (L, 0), (0, 1)),))
+    model, _ = _cantilever_with(fx.FlexPush("tip", (L, 0), (0, 1)), guides=(fx.SlotGuide("tip", (L, 0), (0, 1)),))
     s = fx.solve(model, 15.0)
     tip = model.body("tip")
     a, b = s.point(tip, (L, 0)), s.point(tip, (L, 1))
     cross = (b[0] - a[0]) * (0 - a[1]) - (b[1] - a[1]) * (L - a[0])
     assert cross == pytest.approx(0.0, abs=1e-9) and s.guide_forces[0] > 0
-    free, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)))
+    free, _ = _cantilever_with(fx.FlexPush("tip", (L, 0), (0, 1)))
     assert s.force > fx.solve(free, 15.0).force  # held from swinging in, the leaf stretches
 
 
 def test_a_varying_leaf_of_one_thickness_is_the_uniform_leaf():
-    uniform, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)))
+    uniform, _ = _cantilever_with(fx.FlexPush("tip", (L, 0), (0, 1)))
     same = fx.varying_leaf("l", "g", "tip", (0, 0), (L, 0), lambda s: 1.0, B, E)
-    model = fx.Model(uniform.bodies, (same,), uniform.push)
+    model = fx.FlexModel(uniform.bodies, (same,), uniform.push)
     assert fx.solve(model, 12.0).force == pytest.approx(fx.solve(uniform, 12.0).force, rel=1e-12)
 
 
@@ -193,7 +193,7 @@ def test_a_tapered_cantilevers_tip_reads_the_integral():
     """δ/F = ∫(L − x)²/EI(x) dx for a tip load, the thickness linear from 1.4 at the ends to 0.8 in the middle."""
     prof = lambda s: 1.4 + (0.8 - 1.4) * (1 - abs(2 * s - 1))
     leaf = fx.varying_leaf("l", "g", "tip", (0, 0), (L, 0), prof, B, E)
-    model = fx.Model((fx.Body("g", (0, 0), True), fx.Body("tip", (L, 0))), (leaf,), fx.Push("tip", (L, 0), (0, 1)))
+    model = fx.FlexModel((fx.RigidBody("g", (0, 0), True), fx.RigidBody("tip", (L, 0))), (leaf,), fx.FlexPush("tip", (L, 0), (0, 1)))
     xs = np.linspace(0, L, 20001)
     integrand = (L - xs) ** 2 / (E * B * np.array([prof(x / L) for x in xs]) ** 3 / 12)
     compliance = float(np.sum((integrand[1:] + integrand[:-1]) / 2 * np.diff(xs)))
@@ -216,8 +216,8 @@ def test_a_circular_notchs_stiffness_reads_paros_and_weisbord(t, r):
     prof = lambda s: t + 2 * r * (1 - math.sqrt(max(0.0, 1 - (2 * s - 1) ** 2)))
     notch = fx.varying_leaf("n", "g", "arm", (-r, 0), (r, 0), prof, B, E)
     lever = 60.0
-    model = fx.Model((fx.Body("g", (-r, 0), True), fx.Body("arm", (lever, 0))), (notch,),
-                     fx.Push("arm", (lever, 0), (0, 1)))
+    model = fx.FlexModel((fx.RigidBody("g", (-r, 0), True), fx.RigidBody("arm", (lever, 0))), (notch,),
+                     fx.FlexPush("arm", (lever, 0), (0, 1)))
     s = fx.solve(model, 0.01)
     k = s.force * lever / s.poses["arm"][2]  # the moment at the neck over the turn
     assert k == pytest.approx(1 / rules.notch_compliance(E, B, t, r), rel=5e-3)

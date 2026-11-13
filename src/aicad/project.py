@@ -468,7 +468,7 @@ def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
         wrong_dim = quantity is not None or _is_number(stripped)
         error = UnitError if wrong_dim else OverrideError
         raise error(expected_quantity(text, meta), path=key)
-    from aicad.catalog import all_items, import_name  # batch 10: the bought parts' specs too (-o end_mill=C3D_102)
+    from aicad.catalog_search import all_items, import_name  # batch 10: the bought parts' specs too (-o end_mill=C3D_102)
 
     items = [item for item in all_items() if isinstance(item, meta)]
     for item in items:

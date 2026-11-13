@@ -770,8 +770,8 @@ def _catalog(params, cache) -> dict:
     """`aicad catalog QUERY`: the items `lookup` finds, the fits their holes include and the cards the query names;
     a miss adds `"nearest"` (the close kinds and names) and `"not_yet"` (a common ask aicad has no part for, or
     null: `aicad.catalog.kinds`). No query (null or blank): `"kinds"`, each with its count and a query to try."""
-    from aicad.catalog import lookup
-    from aicad.catalog.kinds import kinds, nearest, not_yet
+    from aicad.catalog_search import lookup
+    from aicad.catalog_kinds import kinds, nearest, not_yet
     from aicad.profile import find_profile
 
     from aicad.profile import find_root

@@ -1068,7 +1068,7 @@ def probes(part, *, leaves=None) -> tuple:
     from aicad import flex_rules as rules
     from aicad.process import mechanical_of
     from aicad.profile import active_profile
-    from aicad.sim import probe
+    from aicad.core.probes import probe
 
     source = caller_source()
     design = design_of(part) if isinstance(part, Part) else None

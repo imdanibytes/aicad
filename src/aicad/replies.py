@@ -936,7 +936,7 @@ def miss_lines(out: dict, carded: bool = False) -> list[str]:
         for kind in found:
             lines += CUSTOM_BY_KIND.get(kind, [])
     if not yet and not near["names"] and not near["kinds"] and not carded:
-        from aicad.catalog.kinds import kinds
+        from aicad.catalog_kinds import kinds
 
         every = kinds()
         lines.append(f"nothing in the catalogue is near it; aicad catalog alone lists its {len(every)} kinds with a "

@@ -2,6 +2,7 @@
 of `ops`, which re-exports these names."""
 from collections.abc import Hashable
 from contextlib import nullcontext
+
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
@@ -17,6 +18,7 @@ from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
+
 from aicad.kernel import explain, surfaces, tighten
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
@@ -27,9 +29,7 @@ from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
-from .op_guards import (
-    _explained, _kernel_errors, _retried, _shape_or_raise,
-)
+from .op_guards import _explained, _kernel_errors, _retried, _shape_or_raise
 
 
 # The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on

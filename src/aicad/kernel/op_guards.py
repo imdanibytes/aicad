@@ -4,6 +4,7 @@ names."""
 from collections.abc import Hashable
 from contextlib import contextmanager
 from contextvars import ContextVar
+
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -16,11 +17,9 @@ from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
+
 from aicad.kernel import edge_retry, explain
-from aicad.kernel.faces import (
-    FaceKey, bounds, faces_of, is_planar, is_valid, solids_of,
-    volume, volume_props,
-)
+from aicad.kernel.faces import FaceKey, bounds, faces_of, is_planar, is_valid, solids_of, volume, volume_props
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox

@@ -3,7 +3,9 @@ face selection they share. Split out of `evaluate`, which re-exports these names
 import math
 import time
 from collections.abc import Callable
+
 from OCP.gp import gp_Pnt, gp_Trsf
+
 from aicad.core.boolean import Cut
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import (
@@ -13,9 +15,7 @@ from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, plane_normal, shared_edges, smooth_edges
-from aicad.kernel.frames import (
-    WORLD, Frame, face_frame,
-)
+from aicad.kernel.frames import WORLD, Frame, face_frame
 from aicad.kernel.points import hole_offsets, uv_of
 from aicad.kernel.ops import (
     DERIVED_ROLES, _ceiling, _cut_tool, _instance_named, _kernel_errors, _note_tool, _overlapping_groups, chamfer,

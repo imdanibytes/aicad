@@ -15,9 +15,10 @@ _LAZY = {
          "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "M8", "M10", "M12", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
          "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "Connector",
          "Contact", "Insert", "WoodScrew",
-         "clearance", "fit", "insert_hole", "lookup"),
+         "clearance", "fit", "insert_hole"),
         "aicad.catalog",
     ),
+    "lookup": "aicad.catalog_search",  # every catalogue searched, the bought-in parts' too
     **dict.fromkeys(("BuildResult", "build"), "aicad._build"),
     **dict.fromkeys(
         ("CheckResult", "apart", "centre_of_mass", "check", "fits", "gap", "mass", "max_overhang", "min_wall",

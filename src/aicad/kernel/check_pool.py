@@ -18,9 +18,15 @@ import subprocess
 import sys
 import tempfile
 import threading
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+
+# read as `check_pool.<NAME>` by the build and the workers (`aicad.run_context` says what each holds)
+from aicad.run_context import check_order as ORDER  # noqa: F401
+from aicad.run_context import check_parallel as PARALLEL  # noqa: F401
+from aicad.run_context import check_recipe as RECIPE  # noqa: F401
+from aicad.run_context import check_split as SPLIT  # noqa: F401
+from aicad.run_context import check_work as WORK  # noqa: F401
 
 ENV = "AICAD_CHECK_WORKERS"  # an integer (1: serial), else `auto`
 MIN_ENV = "AICAD_CHECK_MIN_SECONDS"  # MIN_PARALLEL's override (tests set 0)
@@ -94,14 +100,6 @@ class Split:
 
 class Piece(BaseException):
     """A piece measured (`Split.only`): not an error, so no measurer's guard catches it."""
-
-
-RECIPE: ContextVar = ContextVar("aicad_check_recipe", default=None)  # set by build_file, taken by _build
-PARALLEL: ContextVar = ContextVar("aicad_check_parallel", default=None)  # the Recipe this run may spread over
-WORK: ContextVar = ContextVar("aicad_check_work", default=None)  # in a worker: `(tasks, out file)`
-SPLIT: ContextVar = ContextVar("aicad_check_split", default=None)  # the `Split` being measured
-ORDER: ContextVar = ContextVar("aicad_check_order", default=None)  # in a worker: `(tasks, out file, root's line)`,
-# taken by the worker's own `build_file` (never one its model code calls while loading)
 
 
 def wanted() -> int:

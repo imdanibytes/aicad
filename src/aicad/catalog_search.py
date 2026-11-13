@@ -1,0 +1,113 @@
+"""Searching every catalogue: the catalog's own items (`aicad.catalog`) and the bought-in parts', cables', clips' and
+electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`). It sits above them all, so `aicad.catalog` stays a
+leaf that those packages build on (the design audit's layering); `aicad.catalog.all_items` and `.lookup` still
+name these. Pure Python: never imports OCP or `aicad.kernel`."""
+import re
+
+from aicad.catalog import FLAT_WORDS, ITEMS, import_name
+from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
+from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
+from aicad.electrics.device_catalogue import ITEMS as ELECTRICS
+from aicad.electrics.mains_catalogue import ITEMS as MAINS
+from aicad.parts.clinch_data import ITEMS as CLINCH
+from aicad.parts.data import ITEMS as BOUGHT_IN
+from aicad.parts.drive_data import ITEMS as DRIVES
+from aicad.parts.fastener_data import ITEMS as FASTENERS
+from aicad.parts.frame_data import ITEMS as FRAMES
+from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circlips, seals, shims, plugs
+from aicad.parts.pin_data import ITEMS as PINS
+from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
+from aicad.parts.screw_data import ITEMS as SCREWS
+from aicad.parts.tool_data import ITEMS as TOOLS
+
+
+def all_items() -> list[object]:
+    """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
+    G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1;
+    `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.electrics.device_catalogue.ITEMS`, W3; `aicad.electrics.mains_catalogue.ITEMS`, W4)."""
+    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
+            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX]
+
+
+def lookup(query: str) -> list[object]:
+    """Items whose name, import name, kind or aliases match `query`,
+    case-insensitively: either the whole query is a substring, or every
+    whitespace-separated word in it is (so `"m3 heat"` finds `M3_HEATSET`,
+    and `"m4 nut"` the M4 bolt, which carries its nut's dimensions). A
+    leading `#` on a word is the US gauge mark: `"#6-32"` finds `6-32`, as
+    `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`). A battery
+    contact's query words also match its own `words` (its cell, maker and
+    style), each whole: `"aa spring"` finds the AA spring contacts, not
+    the AAA one, `"d contact"` the D contacts and `"c contact"` the C
+    ones (a one-letter word, like a bare number, is whole for an item
+    with its own words). A wood screw's own words are
+    its gauge and head: `"#8 wood screw"` finds `WOOD_8` and `WOOD_8_PAN`,
+    `"8 pan"` the pan head. A flat-head bolt (`M3_FLAT`) is found only when a query word names its head (`flat`,
+    `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A shaft's own words are `d` for a D-shaft
+    (`"d shaft"`), a panel part's its `also` (`"jack"`). A bought-in part (`aicad.parts`, D1) is found by its name or
+    import name (a query word a substring of them), or by its kind and aliases as whole words (`"screw"` is a lead
+    screw, not a screwdriver; `"lm8uu bearing"`, `"mgn12 rail"`, `"hex key 2.5"`), its kind also as the catalogue
+    prints it (`"drag_chain"`, `"drag_chain r48"`); a query that is another kind's name alone (its `not_alone`: `"tie"`)
+    does not find it by its name (`TIE_SLOT` is a clip: `"tie slot"` finds it)."""
+    words = [w.lstrip("#") for w in query.strip().lower().split()]
+    q = " ".join(words)
+    results = []
+    for item in all_items():
+        if getattr(item, "head", None) == "flat" and not any(f in w for w in words for f in FLAT_WORDS):
+            continue  # M6a: a flat head is found by naming its head; a bare size or "bolt" means the socket head
+        # `M2_5` is also found as "m2.5"
+        # D1: a bought-in part is found by its name or import name (a query word a substring of them, as ever), and
+        # by its kind and aliases as whole words: "screw" finds the lead screws, not the screwdrivers; "bearing" the
+        # LM, ball and housed bearings; "lm8uu bearing" and "mgn12 rail" name a size and a kind
+        bought = getattr(item, "bought_in", False)
+        if bought:
+            named = " ".join((item.name, item.name.replace("_", "."), item.import_name or "")).lower()
+            kind_words = " ".join((item.kind.replace("_", " "), *item.aliases)).lower()
+            haystack = f"{named} {kind_words}"
+        else:
+            named = haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
+                                         *item.aliases)).lower()
+            kind_words = ""
+        # an item's own `words` (a contact's cell, "AA") match whole, so "aa" is not "aaa"; and an item with own words
+        # takes a bare number whole too, a token of its haystack or one of its words ("#2" is not WOOD_12)
+        own = {t for w in getattr(item, "words", ()) for t in w.lower().split()}
+        tokens = set(re.split(r"[^a-z0-9.]+", haystack)) | own
+        # a panel part takes bare numbers whole too, with or without words of its own ("8 pan" is not PANEL_M8)
+        strict = bool(own) or item.kind == "panel_part"
+
+        def short(w: str) -> bool:  # a bare number or one letter: never part of a longer word ("c" in "contact")
+            return w.isdigit() or len(w) == 1
+
+        def hit(w: str) -> bool:
+            if strict and short(w):
+                return w in tokens
+            if bought and len(w) == 1:  # "d shaft" is the D-shaft, not ROD8 (a "d" in its name) as a "linear shaft"
+                return w in tokens
+            # quick fix 8: a kind as the catalogue prints it, "drag_chain", as well as spaced
+            return w in named or w in own or (bought and (w == item.kind or w in set(re.split(r"[^a-z0-9.]+",
+                                                                                             kind_words))))
+
+        whole = q in named and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
+        if bought and re.search(rf"(?<![a-z0-9]){re.escape(q)}(?![a-z0-9])", kind_words):
+            whole = True  # an alias or kind phrase, whole words ("lead screw")
+        if bought and q in getattr(item, "phrases", ()):
+            whole = True  # R1 batch 8: a phrase matched only whole ("collet nut"; "nut" alone is a bolt's)
+        if bought and q in getattr(item, "not_alone", ()):
+            continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
+        needs = getattr(item, "needs", ())  # bought, or a thread-forming screw (hardware spec §5)
+        if needs and not any(t in needs for w in words for t in re.split(r"[^a-z0-9]+", w)):
+            continue  # hardware spec §2: pivot hardware is found by a word naming it ("m8 nyloc"); "m8" stays the bolt
+        if whole or (words and all(hit(w) for w in words)):
+            results.append(item)
+    # W3 (a deviation from the plan, which asked for KIND_QUERIES' order): a narrow rule, not a general ranking. It
+    # reorders only a one-word query that is an alias and one word of a multi-word kind; "controller" still lists the
+    # boards before the speed controllers, and "key" the hex keys before the battery contacts (tests/test_w3_fix2_rows.py
+    # pins these orders so a later change is seen).
+    # A kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
+    # of them the query) before the screwdrivers, whose alias it also is; then (W3 fix 5, fix 2's re-review n5) an
+    # item whose own phrase is the whole query: "inductive sensor" lists the inductive rows before the kind's levers;
+    # the order is otherwise the catalogue's
+    return sorted(results, key=lambda i: (0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
+                                          i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1,
+                                          0 if getattr(i, "bought_in", False) and q in getattr(i, "phrases", ())
+                                          else 1))

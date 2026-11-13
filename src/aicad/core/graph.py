@@ -4,7 +4,6 @@ the kernel resolves it to actual faces during evaluation."""
 import dataclasses
 import functools
 import sys
-from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.pattern import PatternMixin
@@ -12,19 +11,11 @@ from aicad.core.units import value_text
 from aicad.errors import AicadError, UnknownRoleError, caller_source
 from aicad.measure_parse import PROPERTIES, SOFT_PROPERTIES
 from aicad.refs.tags import Tag, between
+from aicad.run_context import features_made as _made
 
 
 class ModelError(AicadError):
     code = "model-error"
-
-
-# Every node (feature, datum, part, part pattern) made while a part's
-# `build()` runs: `Part.record` sets a fresh list and, once `build()`
-# returns, refuses any node in it that was never assigned, so never
-# recorded (`self.x = []; self.x.append(Fillet(...))`, a bare `Fillet(...)`
-# statement, a feature kept in a local or a custom object). None outside
-# a build.
-_made: ContextVar[list | None] = ContextVar("made", default=None)
 
 
 def note_made(node: object) -> None:

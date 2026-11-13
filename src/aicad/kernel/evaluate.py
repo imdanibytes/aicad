@@ -13,8 +13,6 @@ callback (or None): `on_part(part)` is called before each part is evaluated
 `on_feature(feature)` just before each feature is applied. The build worker
 (`aicad.worker`) reports them, so a crash inside OpenCascade can name the
 feature it happened in (spec §5.6)."""
-from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
@@ -24,7 +22,7 @@ from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import (
     Extrude, Holes,
 )
-from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref, SelectorRef
+from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Facing, Joint, Part, Port, moved_child, port_origin, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
@@ -72,9 +70,7 @@ from aicad.kernel.ops import shell  # noqa: F401  (old path kept)
 from aicad.kernel.ops import sweep_cut  # noqa: F401  (old path kept)
 from aicad.kernel import sweeps  # noqa: F401  (old path kept)
 import time  # noqa: F401  (old path kept)
-
-on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
-on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
+from aicad.run_context import on_part, on_feature
 
 
 @dataclass

@@ -407,7 +407,8 @@ def _check_match_values(folder: Path, match: Match) -> None:
     never matches, so each `lints` value must be a registered lint
     (`aicad.lints.LINTS`) or a hint (`HINTS`) and each `hardware` value a
     hardware kind or item name of the catalog (`bolt`, `M3`)."""
-    from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, WoodScrew, all_items  # pure, as this module
+    from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, WoodScrew
+    from aicad.catalog_search import all_items  # pure, as this module
     from aicad.lints import LINTS
 
     unknown = [code for code in match.lints if code not in LINTS and code not in HINTS]
@@ -677,7 +678,7 @@ def _list_of_dicts(value) -> list[dict]:
 
 
 def _hardware_kind(name: str) -> str | None:
-    from aicad.catalog import lookup
+    from aicad.catalog_search import lookup
 
     try:
         return next((item.kind for item in lookup(name) if item.name == name), None)

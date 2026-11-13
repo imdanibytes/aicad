@@ -2,7 +2,7 @@
 the pack goes to any CAM package (Fusion, FreeCAD Path, Carbide Create, a slicer, a laser's nester) with nothing to
 ask. aicad writes no toolpaths or G-code: the shop's CAM does, from these files.
 
-`cam_rows(made, tables, files)` one row per made BOM row: its process, material (with the yield the model read, where
+`cam_rows(made, tables, files, yield_of)` one row per made BOM row: its process, material (with the yield the model read, where
 it reads one: the temper the checks assumed), blank, the 3D model to program from, the 2D files (a sheet part's flat,
 a drawing's DXF views), its hole table, the setups its holes are drilled from, and the threads to tap (the model holds
 a tapped hole at its tap drill). `cam_csv` and `cam_md` write them. Pure Python."""
@@ -22,16 +22,6 @@ README = [(CAM_FILE, "the CAM index: for each made part its process, material, b
 MODEL_SUFFIXES = (".step", ".stp", ".stl", ".3mf")
 
 
-def _yield_text(material: str) -> str:
-    from aicad.structure.data import METAL
-
-    metal = METAL.get(material) or METAL.get(f"aluminium_{material}")
-    if metal is None:
-        return ""
-    return f"yield {metal.yield_.value / 1e6:g}MPa as the model reads it" if metal.yield_.value > 1e5 else \
-        f"yield {metal.yield_.value:g}MPa as the model reads it"
-
-
 def _setups(rows) -> str:
     seen = []
     for r in rows:
@@ -46,9 +36,10 @@ def _threads(rows) -> str:
     return "; ".join(f"{n} x {size}" for size, n in counts.items())
 
 
-def cam_rows(made, tables: dict, files) -> list[dict]:
+def cam_rows(made, tables: dict, files, yield_of=None) -> list[dict]:
     """`made` the BOM's made rows; `tables` `{row id: its HoleRows}` (absent: no hole table, a printed part's);
-    `files` every file the pack holds, by its path under the pack ("parts/P01-base.step")."""
+    `files` every file the pack holds, by its path under the pack ("parts/P01-base.step"); `yield_of(material)` the
+    yield the model reads for a material, as text ("" for none; the exporter passes the structure kit's)."""
     out = []
     for r in made:
         stem = r.file.rsplit("/", 1)[-1].rsplit(".", 1)[0]
@@ -65,7 +56,7 @@ def cam_rows(made, tables: dict, files) -> list[dict]:
             notes.append("cut the flat, then bend as sheet.md's bend table")
         if r.process in ("fdm", "sla", "sls"):
             notes.append("slice the STL or 3MF")
-        yield_ = _yield_text(r.material)
+        yield_ = yield_of(r.material) if yield_of is not None else ""
         out.append({
             "id": r.id, "designation": r.designation, "qty": f"{r.qty:g}", "process": r.process,
             "material": f"{r.material} ({yield_})" if yield_ else r.material, "blank": r.stock,

@@ -47,7 +47,6 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
   which spec §11's `drawing-tolerance` warning reads (`drawing.lint.out_of_tolerance`); `source` the `Dim`'s line.
   `mark(record, axes)` turns it into the `DimMark` its view draws."""
 from contextlib import contextmanager
-from contextvars import ContextVar
 
 import numpy as np
 
@@ -58,10 +57,10 @@ from aicad.errors import AicadError
 from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.kernel.measure_expr import measure
 from aicad.paths import UnknownPathError, resolve, resolve_from_root
+from aicad.run_context import drawing_instead as _INSTEAD
 
 PARALLEL = 1e-6  # |sin| or |cos| under this: parallel, square
 ORTHO = tuple(v for v in VIEWS if v != "iso")
-_INSTEAD: ContextVar[dict | None] = ContextVar("aicad_drawing_instead", default=None)
 
 
 # --- drawing() -----------------------------------------------------------------------------------------------------

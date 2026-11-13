@@ -19,8 +19,8 @@ Outside a run `current()` is None, and every reader computes afresh. Pure Python
 kernel."""
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, field
+from aicad.run_context import check_run as _RUN
 
 
 @dataclass(eq=False)
@@ -40,9 +40,6 @@ class CheckRun:
     skipped: list | None = None
     pairs: list | None = None
     flat: list | None = None
-
-
-_RUN: ContextVar[CheckRun | None] = ContextVar("aicad_check_run", default=None)
 
 
 def current() -> CheckRun | None:

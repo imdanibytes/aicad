@@ -4,7 +4,6 @@
 can make checks without importing `aicad.checks`, which re-exports all of it (the design audit's layering, phase 2).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import ClassVar, NamedTuple
 
@@ -12,6 +11,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
+from aicad.run_context import checking_part as _CHECKING
 
 
 class Measured(NamedTuple):
@@ -55,10 +55,6 @@ class Declaration:
         """The declarations of the same `checks()` (`declared`, in order) this check reads as it measures: a
         subsequence of `declared`, none by default. The check cache keys the check on them."""
         return []
-
-
-# A1: the part whose checks() run (`kernel.measure._run_part` sets it while it declares and measures them)
-_CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
 
 
 def short_name(part: "Part | PartPattern") -> str:

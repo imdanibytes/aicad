@@ -713,7 +713,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         files = [str(f.relative_to(tmp)).replace(os.sep, "/") for f in tmp.rglob("*") if f.is_file()]
         cam_tables = {r.id: tables[bom.members[r.id][0]] for r in made if bom.members[r.id][0] in tables}
-        cam_found = cam.cam_rows(made, cam_tables, files)
+        cam_found = cam.cam_rows(made, cam_tables, files, _yield_text)
         _write(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, profile.cnc_tolerance).encode())
         _write(tmp / cam.CAM_CSV, cam.cam_csv(cam_found).encode())
         process_rows = [*process_rows, *cam.README]
@@ -755,3 +755,14 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     out["warnings"] += sum(1 for d in unallowed if d.level == WARNING and d.suppressed_reason is None)
     out["diagnostics"] = [d.to_dict() for d in [*unused, *(d for d in unallowed if d.level == INFO)]]
     return out
+
+
+def _yield_text(material: str) -> str:
+    """The yield the model reads for `material` (the CAM index's material column), "" for a material without one."""
+    from aicad.structure.data import METAL
+
+    metal = METAL.get(material) or METAL.get(f"aluminium_{material}")
+    if metal is None:
+        return ""
+    return f"yield {metal.yield_.value / 1e6:g}MPa as the model reads it" if metal.yield_.value > 1e5 else \
+        f"yield {metal.yield_.value:g}MPa as the model reads it"

@@ -316,7 +316,7 @@ class _Travel:
 @dataclass(frozen=True)
 class Off:
     """One part taken off, as verified: its `name` (its path from the checking node), the `screws` holding it
-    (`kernel.connections.Screw`), the `companions` that came off with it (their names), the world `direction` it came
+    (`kernel.connections.ScrewConnection`), the `companions` that came off with it (their names), the world `direction` it came
     off along and whether it was `declared` (`out=`), its `travel` (mm)."""
 
     name: str
@@ -416,7 +416,7 @@ def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
 
 
 @dataclass(frozen=True)
-class Guide:
+class MoverGuide:
     """F1: a mover's guide (spec §5's guided way out): `kind` "rail" (a Carriage on its Rail), "screw" (a BallNut on
     its BallScrew), "thread" (a made screw's `Thread` in its tapped hole: unscrewed along it), "rod" (a graph slide:
     a bearing or bore on its rod) or "mesh" (a gear and its mate, `_meshed`: out of mesh along their axes); `axis`
@@ -500,18 +500,18 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
             axis = _line(b, kind)
             if abs(_dot(axis, _line(a, kind))) < PARALLEL:  # turned across its guide: it rides nothing
                 continue
-            out.append(Guide(m, r, axis, kind))
+            out.append(MoverGuide(m, r, axis, kind))
             continue
         axis = _meshed(a, b)
         if axis is not None:  # a gear slides out of mesh along its axis, turning (the reducer)
-            out.append(Guide(m, r, axis, "mesh"))
+            out.append(MoverGuide(m, r, axis, "mesh"))
             continue
         axis = _threaded(a, b)
         if axis is not None:  # a made screw in the tapped hole of its thread: it unscrews along its axis
-            out.append(Guide(m, r, axis, "thread"))
+            out.append(MoverGuide(m, r, axis, "thread"))
             continue
         for slid in g.link(m, r).slides:
-            out.append(Guide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
+            out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
             break
     return out
 
@@ -716,7 +716,7 @@ def _short(node, path: str) -> str:
 
 
 def _screw_heads(node, flat, screws, tools=None, profile=None):
-    """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.Screw`), where it bears
+    """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.ScrewConnection`), where it bears
     (`fab_screws.head_at`: its clearance hole's mouth, or a hole drilled against it its far end), its axis out of the
     part it is driven into, where `moves` puts its part. `tools` (W3 Task 11): a clearance Holes' path to the
     `(tool, room)` the model's own `reach` drives its screws with."""
@@ -763,7 +763,7 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
 def _candidates(node, g, movers: frozenset, remaining: list, screws: list, declared, guided=None) -> list:
     """The directions a part is tried along, in turn (world unit vectors, each once): `declared` alone, else away from
     what each fastening screw holds it to, away from each contact's other face, then the six axes of the checking
-    node. F1: `guided` (its `Guide`s), each guide's axis both ways only."""
+    node. F1: `guided` (its `MoverGuide`s), each guide's axis both ways only."""
     if declared is not None:
         return [declared]
     found = []

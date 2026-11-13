@@ -46,7 +46,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of, solids_of
 from aicad.kernel.nondestructive import non_destructive
 from aicad.core.graph import walk as _nodes
@@ -63,7 +63,7 @@ FACING = math.sin(math.radians(0.5))  # a face whose normal leans this far again
 
 
 @dataclass
-class Piece:
+class MouldPiece:
     """One piece of a mould: its `name` (for files: `half-along`, `segment-3`, `slide-entry`), what it is (`what`), its
     way out (a unit vector, None for a core), its `shape` (None where its boolean failed) and its volume (mm3)."""
 
@@ -374,7 +374,7 @@ def pieces(node, profile) -> Tooling:
         # cut by two tools sharing faces leaves a stray solid
         raw.append(inside)
         shape = None if inside is None else _op("cut", inside, [part])
-        actions.append(Piece(f"{kind}-{_slug(name)}", what, tuple(float(c) for c in way), shape))
+        actions.append(MouldPiece(f"{kind}-{_slug(name)}", what, tuple(float(c) for c in way), shape))
     action_shapes = [r for r in raw if r is not None]
     tool.formed = formed  # the faces slides and lifters form: they cast no shadow on the halves
     if mould.kind == "two_plate":
@@ -397,9 +397,9 @@ def _two_plate(tool, profile, length, action_shapes):
     above = None if below is None else _op("cut", block, [below])
     up = None if above is None else _op("cut", above, [part, *shadow(part, pull, length, lambda f: FaceKey(f) not in tool.formed),
                                                       *action_shapes])
-    tool.pieces.append(Piece("half-along", f"the half drawn along the pull ({_dir(mould.pull)})", tuple(mould.pull), up))
+    tool.pieces.append(MouldPiece("half-along", f"the half drawn along the pull ({_dir(mould.pull)})", tuple(mould.pull), up))
     down = None if up is None else _op("cut", block, [part, up, *action_shapes])
-    tool.pieces.append(Piece("half-against", f"the half drawn against the pull ({_dir(tuple(-pull))})",
+    tool.pieces.append(MouldPiece("half-against", f"the half drawn against the pull ({_dir(tuple(-pull))})",
                              tuple(float(c) for c in -pull), down))
     if below is not None:
         tool.parting = parting_faces(below, block, part, tool.lo, tool.hi)
@@ -448,7 +448,7 @@ def _segmented(tool, node, length, action_shapes):
     if mould.segments is None:
         tool.notes.append("segments=None (the idealised mould): the tread ring is cut as one piece")
         shape = None if ring is None else _op("cut", ring, [part, *action_shapes])
-        tool.pieces.append(Piece("segments", "the tread ring (an idealised mould: a segment per face)", None, shape))
+        tool.pieces.append(MouldPiece("segments", "the tread ring (an idealised mould: a segment per face)", None, shape))
     else:
         width = 2 * math.pi / mould.segments
         for k in range(mould.segments):
@@ -460,7 +460,7 @@ def _segmented(tool, node, length, action_shapes):
             way = math.cos(mid) * x + math.sin(mid) * y
             sector = None if ring is None else _op("common", ring, [wedge])
             shape = None if sector is None else _op("cut", sector, [part, *action_shapes])
-            tool.pieces.append(Piece(f"segment-{k + 1}", f"tread segment {k + 1} of {mould.segments}, drawn out along "
+            tool.pieces.append(MouldPiece(f"segment-{k + 1}", f"tread segment {k + 1} of {mould.segments}, drawn out along "
                                                          f"its centre line", tuple(float(c) for c in way), shape))
     split = mould.split * (1 + tool.shrinkage)
 
@@ -477,13 +477,13 @@ def _segmented(tool, node, length, action_shapes):
         region = _op("common", inner, [half])
         shape = None if region is None else _op("cut", region, [part, *shadow(part, d, length, within), *action_shapes])
         plates.append(shape)
-        tool.pieces.append(Piece(name, f"the side plate drawn {'along' if sign > 0 else 'against'} the axis "
+        tool.pieces.append(MouldPiece(name, f"the side plate drawn {'along' if sign > 0 else 'against'} the axis "
                                        f"({_dir(tuple(d))})", tuple(float(c) for c in d), shape))
     if all(s is not None for s in plates):
         core = _op("cut", inner, [part, *plates, *action_shapes])
         if core is not None and _volume(core) > 1e-3:
             names = sorted({c for _, c, _ in node.part.cored_faces}) or ["core"]
-            tool.pieces.append(Piece(f"core-{_slug(names[0])}", f"the core inside the side plates ({', '.join(names)})",
+            tool.pieces.append(MouldPiece(f"core-{_slug(names[0])}", f"the core inside the side plates ({', '.join(names)})",
                                      None, core))
 
 
@@ -542,7 +542,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         try:
             tool = pieces(node, profile)
         except Exception as exc:  # an OCCT failure in one mould is a gap, not the pack's end
-            gaps.append(Gap(path, f"{row.id} mould: not cut ({type(exc).__name__}: {exc})",
+            gaps.append(FabGap(path, f"{row.id} mould: not cut ({type(exc).__name__}: {exc})",
                             "cut its pieces by hand from the part's STEP"))
             lines += [f"## {row.id} {row.designation}", "", f"- not cut: {type(exc).__name__}: {exc} (see GAPS.md)", ""]
             continue
@@ -560,7 +560,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         for p in tool.pieces:
             if p.shape is None:
                 lines.append(f"| {p.what} | {_dir(p.way) if p.way else '-'} | failed | - |")
-                gaps.append(Gap(path, f"{row.id} mould: the {p.name} piece's boolean failed; it is not written",
+                gaps.append(FabGap(path, f"{row.id} mould: the {p.name} piece's boolean failed; it is not written",
                                 "cut it by hand from the block and the part's STEP"))
                 continue
             name = f"{stem}-{p.name}"
@@ -576,7 +576,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         lines += ["", f"- the pieces and the part fill the block: {(total + part_volume) / 1000:.5g} of "
                       f"{block_volume / 1000:.5g} cm3" + ("" if filled else " (they do not: see the gaps)")]
         if not filled and not tool.failed:
-            gaps.append(Gap(path, f"{row.id} mould: the pieces and the part make {(total + part_volume) / 1000:.5g} "
+            gaps.append(FabGap(path, f"{row.id} mould: the pieces and the part make {(total + part_volume) / 1000:.5g} "
                                   f"of the block's {block_volume / 1000:.5g} cm3: pieces overlap or leave a void",
                             "check the pieces' STEPs against the part before cutting steel"))
         if tool.parting is not None:

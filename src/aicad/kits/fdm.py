@@ -220,7 +220,8 @@ class PrintSplit(KitJoint):
 def _insert_for(screw, ply: float, source):
     """The catalog's heat-set insert for `screw`, refusing a size it has none for, or a lower ply too thin for its
     hole (the insert goes in from the lapped face, its hole blind, a `[fdm] min_wall` floor under it)."""
-    from aicad.catalog import Insert, all_items
+    from aicad.catalog import Insert
+    from aicad.catalog_search import all_items
     from aicad.profile import active_profile
 
     found = next((i for i in all_items() if isinstance(i, Insert) and abs(i.bolt.d.value - screw.d.value) < 1e-9),

@@ -3,7 +3,6 @@ changed by each tool, else it raises a KernelOpError that explains why. Split ou
 names."""
 from collections.abc import Hashable
 from contextlib import contextmanager
-from contextvars import ContextVar
 
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.Bnd import Bnd_Box
@@ -25,19 +24,12 @@ from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable
 from aicad.timing import timed
+from aicad.run_context import tool_boxes
 
 
 Vec = tuple[float, float, float]
 
 
-# The boxes of each feature's tools, by `(feature, index)`, while a part's
-# own body is evaluated (`evaluate._own_body` sets it; M2c Task 1 fix rounds
-# 1 and 2): a tuple of the tight axis-aligned bounds of each placed solid an
-# add fuses or a cut removes, before the boolean, in the part's own frame
-# (one box per tool: a `Holes` with several `at` points under one index has
-# one per hole, not their union). `measure`'s `bbox()` of a feature clips a
-# face the feature shares with another to them. None: not recording.
-tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 
 
 def _note_tool(feature: Hashable, index: int | None, shape, curved: bool = False) -> None:

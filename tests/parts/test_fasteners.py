@@ -72,7 +72,7 @@ def test_each_part_builds_with_its_ports(part):
 
 def test_a_hex_bolt_needs_two_pitches_past_its_nut_and_names_the_stock_length():
     spec = hex_bolt("ISO 4017 M8")
-    stack = gr.Stack(nut=30.0, nut_h=9.5, last=30.0)
+    stack = gr.GripStack(nut=30.0, nut_h=9.5, last=30.0)
     v = gr.judge(spec, 40, stack)
     assert not v.ok and v.fits == 45.0
     assert "its thread runs 0.5mm past the nut (at least 2.5mm, two 1.25mm pitches)" in v.message
@@ -84,11 +84,11 @@ def test_a_hex_bolt_needs_two_pitches_past_its_nut_and_names_the_stock_length():
 
 def test_a_part_threaded_pivot_bolt_keeps_its_thread_out_of_the_turning_layers():
     spec = hex_bolt("ISO 4014 M8")  # b 22
-    stack = gr.Stack(nut=58.85, nut_h=9.5, last=58.85, turning=55.55)
+    stack = gr.GripStack(nut=58.85, nut_h=9.5, last=58.85, turning=55.55)
     assert gr.judge(spec, 80, stack, pivot=True).ok  # shank 58, past 55.55; thread from 58, under the nut at 58.85
     v = gr.judge(spec, 75, stack, pivot=True)
     assert not v.ok and "its plain shank (53mm) ends 2.55mm inside a layer that turns on it" in v.message
-    one = gr.Stack(nut=57.2, nut_h=9.5, last=57.2, turning=55.55)  # one washer less under the nut: nothing fits
+    one = gr.GripStack(nut=57.2, nut_h=9.5, last=57.2, turning=55.55)  # one washer less under the nut: nothing fits
     v = gr.judge(spec, 80, one, pivot=True)
     assert not v.ok and v.fits is None and "a washer more under the nut" in v.message
     assert gr.judge(spec, 80, one, pivot=False).ok is False  # its thread starts past the nut's face either way
@@ -96,19 +96,19 @@ def test_a_part_threaded_pivot_bolt_keeps_its_thread_out_of_the_turning_layers()
 
 def test_a_shoulder_is_longer_than_its_stack_by_the_play():
     spec = shoulder_bolt("ISO 7379 10 M8")
-    stack = gr.Stack(nut=40.0, nut_h=9.5, last=39.6, play=0.1)
+    stack = gr.GripStack(nut=40.0, nut_h=9.5, last=39.6, play=0.1)
     assert gr.judge(spec, 40, stack, pivot=True).ok
-    v = gr.judge(spec, 40, gr.Stack(nut=40.0, nut_h=9.5, last=40.3, play=0.1), pivot=True)
+    v = gr.judge(spec, 40, gr.GripStack(nut=40.0, nut_h=9.5, last=40.3, play=0.1), pivot=True)
     assert not v.ok and "0.3mm shorter than the stack it passes" in v.message and v.fits == 45.0
 
 
 def test_a_rivet_takes_its_grip_plus_its_closing_head():
     from aicad.parts import blind_rivet, rivet
 
-    v = gr.judge(rivet("DIN 660 5"), 10, gr.Stack(last=6.0))
+    v = gr.judge(rivet("DIN 660 5"), 10, gr.GripStack(last=6.0))
     assert not v.ok and "6.5mm to 8mm" in v.message and v.fits == 14.0
-    assert gr.judge(blind_rivet("ISO 15977 4.8"), 10, gr.Stack(last=5.0)).ok
-    v = gr.judge(blind_rivet("ISO 15977 4.8"), 10, gr.Stack(last=7.0))
+    assert gr.judge(blind_rivet("ISO 15977 4.8"), 10, gr.GripStack(last=5.0)).ok
+    v = gr.judge(blind_rivet("ISO 15977 4.8"), 10, gr.GripStack(last=7.0))
     assert not v.ok and "outside its 10mm length's range (4 to 6mm)" in v.message and v.fits == 12.0
 
 
@@ -174,7 +174,7 @@ def test_a_short_bolt_fails_from_the_build_and_names_the_fit():
 def test_a_fully_threaded_bolt_is_refused_as_a_pivot_naming_iso_4014():
     with pytest.raises(PartError, match=r"threaded to its head \(ISO 4017 M8\).*use ISO 4014"):
         Pivot("ISO 4017 M8", layers=[(0 * mm, 5 * mm), (8 * mm, 13 * mm)])
-    stack = gr.Stack(nut=16.4, nut_h=9.5, last=16.4, turning=14.7)
+    stack = gr.GripStack(nut=16.4, nut_h=9.5, last=16.4, turning=14.7)
     assert not gr.judge(hex_bolt("ISO 4017 M8"), 30, stack, pivot=True).ok
     assert gr.judge(hex_bolt("ISO 4017 M8"), 30, stack, pivot=False).ok  # a clamping bolt may be threaded to its head
 
@@ -277,9 +277,9 @@ def test_a_clamping_chicago_screws_post_leaves_its_screw_enough_thread():
     from aicad.parts import chicago_screw
 
     spec = chicago_screw("CHICAGO M4")
-    v = gr.judge(spec, 12, gr.Stack(last=40.0))  # 28mm short: past the barrel's 9.5mm thread
+    v = gr.judge(spec, 12, gr.GripStack(last=40.0))  # 28mm short: past the barrel's 9.5mm thread
     assert not v.ok and "its screw cannot reach it" in v.message and v.fits == 35.0
-    assert gr.judge(spec, 12, gr.Stack(last=14.0)).ok
-    v = gr.judge(spec, 12, gr.Stack(last=19.0))  # 7mm short: 2.5mm of thread, under one d
+    assert gr.judge(spec, 12, gr.GripStack(last=14.0)).ok
+    v = gr.judge(spec, 12, gr.GripStack(last=19.0))  # 7mm short: 2.5mm of thread, under one d
     assert not v.ok and "its screw engages 2.5mm of the barrel's 9.5mm thread (at least one d, 4mm)" in v.message
-    assert gr.fits(spec, gr.Stack(last=13.0)) is None  # no post 2mm shorter
+    assert gr.fits(spec, gr.GripStack(last=13.0)) is None  # no post 2mm shorter

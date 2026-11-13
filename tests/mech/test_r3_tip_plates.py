@@ -15,7 +15,7 @@ from aicad.kernel import plates as kp
 from aicad.kernel import tip
 from aicad.kits.mech.kernel import tip_loops  # where the loop's shapes are read
 from aicad.structure import plates as sp
-from aicad.structure.frame import Frame, Linear, Tie
+from aicad.structure.frame import BeamFrame, Linear, Tie
 from tests.mech.test_fuzz_r3_tip_plates import _plate as box_plate
 from tests.mech.test_fuzz_r3_tip_plates import _screw
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
@@ -176,11 +176,11 @@ def test_a_refusal_falls_back_and_a_broken_invariant_does_not(router, monkeypatc
 
     _, loop, _, _ = router
     pm = loop.terms["left"].plate
-    b, sources = pm.built, [(p, kp.Source("point")) for p, _ in pm.points]
+    b, sources = pm.built, [(p, kp.PlateAttachment("point")) for p, _ in pm.points]
     data, axis = material("aluminium_6061"), np.array((0.0, 0.0, 1.0))
 
     def refuse(*a, **k):
-        raise kp.PlateError("patch 1 lies outside the plate: why")
+        raise kp.KernelPlateError("patch 1 lies outside the plate: why")
 
     monkeypatch.setattr(kp, "plate_member", refuse)
     assert tip._plate(b, data, (0.0, 1.0), axis, 69000.0, sources, "left") == \
@@ -240,7 +240,7 @@ def test_a_footprint_in_a_bore_grows_until_three_points_off_one_line_hold():
     bore = kp._footprint(geom, span, np.array((0.0, 0.0, -3.0)))
     radii = np.linalg.norm(bore[:, :2], axis=1)
     assert len(bore) == sp.RING and np.allclose(radii, 4 * kp.FOOTPRINT), radii  # 32mm: past the 20mm radius
-    with pytest.raises(kp.PlateError, match="in a hole wider than half its span"):
+    with pytest.raises(kp.KernelPlateError, match="in a hole wider than half its span"):
         kp._footprint(kp.gate(box_plate(200.0, 160.0, 6.0, [(0.0, 0.0, 70.0)], False)), span,
                       np.array((0.0, 0.0, -3.0)))
 
@@ -250,7 +250,7 @@ def test_a_rail_holds_its_screws_near_the_carriage_and_at_least_four():
     it there (five); past the rail's end, where fewer than `RAIL_MIN` are, the nearest four."""
     geom = kp.gate(box_plate(300.0, 120.0, 8.0, [], False))
     span = 2 * np.hypot(150.0, 60.0)
-    rail = kp.Source("rail", tuple(_screw((x, 30.0, -4.0)) for x in np.arange(-120.0, 121.0, 20.0)), "the rail")
+    rail = kp.PlateAttachment("rail", tuple(_screw((x, 30.0, -4.0)) for x in np.arange(-120.0, 121.0, 20.0)), "the rail")
     mid, _ = kp._patch(geom, span, np.array((0.0, 30.0, -20.0)), [rail])
     assert mid.kind == "mean" and sorted(mid.points[:, 0]) == [-40.0, -20.0, 0.0, 20.0, 40.0]
     end, _ = kp._patch(geom, span, np.array((140.0, 30.0, -20.0)), [rail])
@@ -263,15 +263,15 @@ def test_riders_on_one_patch_ride_on_a_rigid_arm_and_a_store_round_trip_reads_th
     store (no condensation), equal to the first's."""
     monkeypatch.setenv("AICAD_CACHE_DIR", str(tmp_path))
     part = box_plate(200.0, 160.0, 6.0, [], False)
-    nut = kp.Source("screws", _group(40.0, 20.0, -3.0), "the nut")
-    attach = [(np.array((-60.0, -40.0, -3.0)), kp.Source("joint", _group(-60.0, -40.0, -3.0), "a joint")),
+    nut = kp.PlateAttachment("screws", _group(40.0, 20.0, -3.0), "the nut")
+    attach = [(np.array((-60.0, -40.0, -3.0)), kp.PlateAttachment("joint", _group(-60.0, -40.0, -3.0), "a joint")),
               (np.array((40.0, 20.0, -10.0)), nut), (np.array((40.0, 20.0, -30.0)), nut)]
     before = dict(kp.spent)
     first = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
     assert not first.stored and kp.spent["condensations"] == before["condensations"] + 2  # its stiff and soft ends
     assert kp.spent["seconds"] > before["seconds"]
     assert len(first.patches) == 2 and [m is None for _, m in first.points] == [True, True, False]
-    frame = Frame()
+    frame = BeamFrame()
     first.place(frame)
     arms = [t for t in frame.ties if t.tag == ("arm", "plate")]
     assert len(arms) == 1 and len(first.super.nodes) == 2
@@ -293,9 +293,9 @@ def test_the_centre_is_the_middle_of_the_two_ends_compliance():
     """Review fix 4: the centre's compliance is the two ends' mean on the motions that strain it; its null space the
     six rigid motions still; between the two ends."""
     part = box_plate(200.0, 160.0, 6.0, [], False)
-    attach = [(np.array((-60.0, -40.0, -3.0)), kp.Source("joint", _group(-60.0, -40.0, -3.0), "a")),
-              (np.array((50.0, 30.0, -3.0)), kp.Source("joint", _group(50.0, 30.0, -3.0, n=4), "b")),
-              (np.array((60.0, -50.0, -3.0)), kp.Source("point", (), "the tip"))]
+    attach = [(np.array((-60.0, -40.0, -3.0)), kp.PlateAttachment("joint", _group(-60.0, -40.0, -3.0), "a")),
+              (np.array((50.0, 30.0, -3.0)), kp.PlateAttachment("joint", _group(50.0, 30.0, -3.0, n=4), "b")),
+              (np.array((60.0, -50.0, -3.0)), kp.PlateAttachment("point", (), "the tip"))]
     pm = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
     nodes = np.array([q.node_point for q in pm.patches])
     q, _ = np.linalg.qr(sp._rigid(nodes), mode="complete")
@@ -314,8 +314,8 @@ def test_a_bounded_joint_reads_a_plates_turn_and_a_line_of_screws_is_held_over_w
     and positive about every row; a joint's three screws on one line are held over washers, said so."""
     part = box_plate(200.0, 160.0, 6.0, [], False)
     line = tuple(_screw((x, 30.0, -3.0)) for x in (40.0, 50.0, 60.0))
-    attach = [(np.array((-60.0, -40.0, -3.0)), kp.Source("joint", _group(-60.0, -40.0, -3.0), "a")),
-              (np.array((50.0, 30.0, -3.0)), kp.Source("joint", line, "b"))]
+    attach = [(np.array((-60.0, -40.0, -3.0)), kp.PlateAttachment("joint", _group(-60.0, -40.0, -3.0), "a")),
+              (np.array((50.0, 30.0, -3.0)), kp.PlateAttachment("joint", line, "b"))]
     pm = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
     assert pm.rigid == (0,) and pm.one_or_two == 1
     assert "1 group of one or two screws (or on one line) held over its washers" in pm.words(), pm.words()

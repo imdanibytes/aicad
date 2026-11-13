@@ -29,9 +29,7 @@ RED = {
     "test_foundation_imports_only_foundation": "P1-2: process and profile reach up to the process rules (phase 4)",
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
-    "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
     "test_no_copied_functions": "P2-3: helper functions copied between modules",
-    "test_context_vars_live_in_the_run_context": "P3: ContextVars in 16 modules",
     "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
     "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
 }
@@ -70,7 +68,7 @@ def test_every_red_entry_is_a_test():
 # errors and diagnostics, the process and material registry, the project profile, the measure grammar, face tags and
 # the run context. Core is the model (parts, features, the check protocol); everything else sits above it.
 FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.measure_parse",
-              "aicad.refs", "aicad.store_gc", "aicad.check_run")
+              "aicad.refs", "aicad.store_gc", "aicad.check_run", "aicad.run_context")
 # core modules that import nothing of aicad above the foundation, which the foundation may use
 CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec", "aicad.core.part_fields")
 
@@ -283,9 +281,14 @@ def test_old_check_names_warn():
 
 
 def test_public_class_names_are_unique():
-    """Each public class name names one class across aicad (five `Load`s are five meanings)."""
+    """Each public class name names one class across aicad (five `Load`s are five meanings).
+
+    The skills' example projects (`aicad.skills.<skill>.example...`) are left out: they are user projects shipped
+    beside a skill, not library classes, and a project's `Plate` or `Stand` is the user's own name to pick."""
     seen = {}
     for m in s.modules().values():
+        if m.name.startswith("aicad.skills.") and ".example" in m.name:
+            continue
         for d in s.defs(m, ast.ClassDef):
             if not d.name.startswith("_"):
                 seen.setdefault(d.name, []).append(m.name)
@@ -318,7 +321,7 @@ def test_no_copied_functions():
 
 # --- P3 tidy-ups ---------------------------------------------------------------------------------------------------
 
-RUN_CONTEXT = {"aicad.check_run"}
+RUN_CONTEXT = {"aicad.run_context"}  # every ContextVar, the check run's among them
 
 
 def test_context_vars_live_in_the_run_context():

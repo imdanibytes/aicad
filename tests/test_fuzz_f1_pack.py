@@ -7,7 +7,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.fab.gaps import Gap, gaps_md
+from aicad.fab.gaps import FabGap, gaps_md
 
 
 @dataclass(frozen=True)
@@ -18,13 +18,13 @@ class Allowed:
 
 
 words = st.text(alphabet="abcdefghij ._-", min_size=1, max_size=12).map(lambda t: " ".join(t.split())).filter(bool)
-gap_lists = st.lists(st.builds(Gap, words, words, words), max_size=8, unique_by=lambda g: g.what)
+gap_lists = st.lists(st.builds(FabGap, words, words, words), max_size=8, unique_by=lambda g: g.what)
 allow_lists = st.lists(st.builds(Allowed, words, words, words), max_size=6, unique_by=lambda a: a.suppressed_reason)
 
 
 def _tag(gaps, allowed):
     """Distinctive texts, so a count of one text is a count of one entry."""
-    return ([Gap(g.where, f"G{i}:{g.what}:G{i}", f"F{i}:{g.fill}:F{i}") for i, g in enumerate(gaps)],
+    return ([FabGap(g.where, f"G{i}:{g.what}:G{i}", f"F{i}:{g.fill}:F{i}") for i, g in enumerate(gaps)],
             [Allowed(a.code, a.path, f"R{i}:{a.suppressed_reason}:R{i}") for i, a in enumerate(allowed)])
 
 
@@ -49,14 +49,14 @@ def test_the_text_is_the_same_for_any_order_of_the_input(gaps, allowed):
 @given(words, words, st.sampled_from(["", " ", "\n\t"]))
 def test_a_gap_with_no_fill_is_refused(where, what, fill):
     with pytest.raises(ValueError) as err:
-        gaps_md([Gap(where, what, fill)], [])
+        gaps_md([FabGap(where, what, fill)], [])
     assert "Gap(fill=" in str(err.value)
 
 
 @given(words, words)
 @example("_", "---")  # the fuzz run's falsifying example: a cell of dashes is a row, not the header rule
 def test_a_pipe_or_a_newline_cannot_split_a_cell(a, b):
-    text = gaps_md([Gap(a + "|x", b + "\ny", "fill|it")], [])
+    text = gaps_md([FabGap(a + "|x", b + "\ny", "fill|it")], [])
     rule = re.compile(r"^\|[\s|:-]+\|$")  # a table's header rule, not a row whose text holds "---"
     rows = [x for x in text.splitlines() if x.startswith("|") and not rule.match(x)][1:]
     assert len(rows) == 1 and rows[0].count(" | ") == 2, rows

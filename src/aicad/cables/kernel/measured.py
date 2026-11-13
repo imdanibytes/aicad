@@ -117,7 +117,7 @@ def facts(node: Built, cable, motions) -> Facts:
 
 # --- chains -----------------------------------------------------------------------------------------------------------
 
-def chain_layout(chain) -> "cr.Layout":
+def chain_layout(chain) -> "cr.ChainLayout":
     """`chain`'s cables laid across its width (`cable_rules.layout`), each named by its path."""
     s = chain.spec
     sep = chain.separator_t()

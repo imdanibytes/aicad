@@ -26,7 +26,7 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   placed at each scale tried (`_placement`, cached), and their extents, texts as set, are the item's (`_rect`).
   `compose` first asks for a sheet and scale at which every mark is placed and no callout's leader crosses
   anything and nothing is crowded (`choose(unplaced=)`: a crowded view gets a larger scale or sheet rather than gaps,
-  never a smaller scale over a dropped mark; fix batch 8: `Placement.crowded`, ids running together, counts too), then the same with a view whose hole leaders cross located by a hole table
+  never a smaller scale over a dropped mark; fix batch 8: `MarkPlacement.crowded`, ids running together, counts too), then the same with a view whose hole leaders cross located by a hole table
   (`Placements(table_on_cross=True)`), and else takes the fewest left out and lists what is not placed in the
   notes; each record of `Sheet.auto` and `Sheet.dims` gets `placed`.
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
@@ -44,7 +44,7 @@ from aicad.drawing.dimension import MARKS, dim_prims
 from aicad.drawing.model import (
     Arc,
     Hatch,
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -552,14 +552,14 @@ def tables(items, origins, s, cache=None) -> list:
         key = table_key(it.key)
         o = origins[key]
         prims = canonical(moved(p, o[0], o[1]) for p in got.table_prims)
-        out.append(Placed(key, "", (float(o[0]), float(o[1])), float(_scale(it, s)), prims, box_of(prims)))
+        out.append(PlacedView(key, "", (float(o[0]), float(o[1])), float(_scale(it, s)), prims, box_of(prims)))
     return out
 
 
 def unplaced(items, s, cache=None, crossed: bool = False) -> int:
     """How many of the items' dimensions, callouts and hole ids `drawing.place` could not place at scale `s`; with
-    `crossed`, also the callouts whose leaders could only cross something (`Placement.crossed`) and the hole ids and
-    texts placed only crowded (`Placement.crowded`, fix batch 8: an id running into another text)."""
+    `crossed`, also the callouts whose leaders could only cross something (`MarkPlacement.crossed`) and the hole ids and
+    texts placed only crowded (`MarkPlacement.crowded`, fix batch 8: an id running into another text)."""
     return sum(p.unplaced + (p.crossed + p.crowded if crossed else 0)
                for p in (_placement(it, s, cache) for it in items) if p is not None)
 
@@ -588,7 +588,7 @@ def laid_out_size(items, projection: str = "first", strict: bool = False, cache=
     return size_at
 
 
-def place(item, origin, s, cache=None) -> Placed:
+def place(item, origin, s, cache=None) -> PlacedView:
     """`item` on the sheet, its (0, 0) at `origin`: its primitives moved and scaled (a hatch's pitch stays sheet mm),
     its marks (the dimensions by `drawing.place`) and its label (above them) added."""
     k = _scale(item, s)
@@ -608,7 +608,7 @@ def place(item, origin, s, cache=None) -> Placed:
         top = origin[1] + max(box[3] * k, placed.extent[3] if placed else -math.inf) + item.band + LABEL_GAP
         prims.append(Text((origin[0] + (box[0] + box[2]) / 2 * k, top), label, TEXT, "middle"))
     prims = canonical(prims)
-    return Placed(item.key, label, (float(origin[0]), float(origin[1])), float(k), prims, box_of(prims))
+    return PlacedView(item.key, label, (float(origin[0]), float(origin[1])), float(k), prims, box_of(prims))
 
 
 # --- the frame and the title block ---------------------------------------------------------------------------------

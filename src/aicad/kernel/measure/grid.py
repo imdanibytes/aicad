@@ -947,7 +947,7 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
 def _swept(node: Built, decl: Swept) -> CheckResult:
     """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion. A box of
     slides not square to each other is refused first (`_square`)."""
-    from aicad.kernel.check_pool import SPLIT, Piece
+    from aicad.kernel.check_pool import SPLIT, PieceMeasured
 
     _square(node, decl)
     _once(node, decl)
@@ -961,7 +961,7 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
         if split is not None and split.only is not None:  # a piece of a spread check (`check_pool`): sweep k alone
             if k == split.only:
                 split.got[k] = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
-                raise Piece
+                raise PieceMeasured
             continue
         given = split.got.get(k) if split is not None else None  # measured as a piece, in a worker or here
         result = given if given is not None else _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
@@ -969,5 +969,5 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
             return result
         passes.append(f"{words}: {result.message}")
     if split is not None and split.only is not None:
-        raise Piece  # no sweep k: the whole check measures it
+        raise PieceMeasured  # no sweep k: the whole check measures it
     return _result(node, decl, PASS, " | ".join(passes))

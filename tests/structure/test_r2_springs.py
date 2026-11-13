@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import (REF_FORCE, Beam, Frame, Linear, Spring, Tie, Unsolved, _relative, reference,
+from aicad.structure.frame import (REF_FORCE, Beam, BeamFrame, Linear, Spring, Tie, Unsolved, _relative, reference,
                                    solve)
 
 E, G = 69000.0, 26000.0  # 6061, MPa
@@ -30,7 +30,7 @@ def _rot(axis: str, deg: float) -> np.ndarray:
 def cantilever(k_theta: float, shear: bool = False, rows=None):
     """A 200mm 20 x 40 bar along x on a rotational spring about world y at its root (its other dofs tied), loaded
     P along z at its tip: `(frame, fixed, loads, tip)`."""
-    f = Frame()
+    f = BeamFrame()
     n0, n1, n2 = f.node((0, 0, 0)), f.node((0, 0, 0)), f.node((L, 0, 0))
     ay = KAPPA * A if shear else 0.0
     f.beams.append(Beam(n1, n2, E, G, A, IY, IZ, J, ay, ay, (0, 1, 0)))
@@ -71,7 +71,7 @@ def test_a_springs_rows_may_be_turned():
 @pytest.mark.parametrize("k1, k2", [(63e3, 15e3), (1e2, 1e6), (1e6, 1e2)])  # a block, a drive; a band's ends
 def test_springs_in_series_add_their_compliances(k1, k2):
     """No beam: the middle node's rotations are free and unloaded, a free motion the load does no work on."""
-    f = Frame()
+    f = BeamFrame()
     g, a, c = f.node((0, 0, 0)), f.node((0, 0, 0)), f.node((0, 0, 0))
     f.springs += [Spring(g, a, (k1, 0, 0, 0, 0, 0)), Spring(a, c, (k2, 0, 0, 0, 0, 0))]
     f.ties += [Tie(g, a, held=(1, 2, 3, 4, 5)), Tie(a, c, held=(1, 2, 3, 4, 5))]
@@ -133,7 +133,7 @@ def _locked(offset, theta, live: bool):
     root by an arm (so ZᵀF is rounding: the load is locked), and a separate rod held but for its spin about its own
     axis, which the load does no work on. `live`: the control, the load on the cantilever's free end."""
     E_, G_, A_, I_, J_ = 69000.0, 26000.0, 100.0, 833.0, 1400.0
-    f = Frame()
+    f = BeamFrame()
     g0, a = f.node((0, 0, 0)), f.node((0, 0, 0))
     b, c, d = f.node(tuple(offset)), f.node((0, 100.0, 0)), f.node((0, 200.0, 0))
     f.ties += [Tie(g0, a), Tie(a, b, arm=True)]
@@ -185,7 +185,7 @@ def test_a_spinning_part_is_named_by_its_turning():
 def _chain(springs_k):
     """A three-beam bar along x on rotational springs between its beams (about y), tied but for that: Linear's and
     solve's common frame."""
-    f = Frame()
+    f = BeamFrame()
     nodes = [f.node((0, 0, 0))]
     x = 0.0
     for k in springs_k:
@@ -241,7 +241,7 @@ def test_the_lever_reproduces_rosjordet_and_hovlands_three_stiffnesses():
     """MIC 40(1) 2019 Eqs. 4-6 (spec §11.1 "The lever"): the ATI Omega160's Ks 7e7, 7e7, 1.2e8 N/m and Kθ 3.3e5,
     3.3e5, 5.2e5 N·m/rad as one spring at the sensor, the tool on a rigid arm (0, Lz, Ly) from it in the sensor's
     axes (Fig. 14: Lz 241.8mm, Ly 267.8mm; the tool's y is the sensor's z): 2.907, 5.391 and 4.318 N/µm."""
-    f = Frame()
+    f = BeamFrame()
     n0, n1 = f.node((0, 0, 0)), f.node((0, 0, 0))
     n2 = f.node((0, 241.8, 267.8))
     f.springs.append(Spring(n0, n1, (7e4, 7e4, 1.2e5, 3.3e8, 3.3e8, 5.2e8), tag="sensor"))

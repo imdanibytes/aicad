@@ -125,7 +125,7 @@ from aicad.core.units import MPa, N, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.structure import flexure as fx
 
-__all__ = ["Design", "FlexCheck", "Mechanism", "checks", "design_of", "flex_text", "make", "pieces", "probes"]
+__all__ = ["FlexDesign", "FlexCheck", "Mechanism", "checks", "design_of", "flex_text", "make", "pieces", "probes"]
 
 EMBED = 0.5  # mm: a leaf runs this far into each body past its edge, so the two fuse
 NOMINAL_E = 1000.0  # MPa: the build's solve (a displacement drive's shape does not depend on the modulus)
@@ -244,7 +244,7 @@ class FlexLeaf:
 
 
 @dataclass(frozen=True)
-class Drive:
+class FlexDrive:
     """The mechanism's actuator: `kind` "travel" (a point moved along `along` over (`lo`, `hi`) mm), "turn" (a crank
     about `centre`, its pin at `at` riding in the body's `slot` or pinned, over (`lo`, `hi`) rad) or "load" (a force
     along `along` at `at`, over (`lo`, `hi`) N). `force` is what the actuator has (N for a travel, N·mm for a crank's
@@ -277,7 +277,7 @@ class Drive:
             return fx.Crank(self.body, self.centre, self.at, self.slot)
         if self.kind == "load":
             return fx.FlexLoad(self.body, self.at, self.along)
-        return fx.Push(self.body, self.at, self.along)
+        return fx.FlexPush(self.body, self.at, self.along)
 
 
 @dataclass(frozen=True)
@@ -314,14 +314,14 @@ class HardStop:
 
 
 @dataclass(frozen=True)
-class Design:
+class FlexDesign:
     """A mechanism as `flex.make` froze it: its `depth` (mm), bodies, leaves (notch hinges among them), drive, jaws,
     guides and hard stops."""
 
     depth: float
     bodies: tuple
     leaves: tuple
-    drive: Drive
+    drive: FlexDrive
     jaws: tuple
     guides: tuple = ()
     stops: tuple = ()
@@ -336,7 +336,7 @@ class Design:
     def ground(self) -> str:
         return next(b.name for b in self.bodies if b.ground)
 
-    def model(self, e: float = NOMINAL_E) -> fx.Model:
+    def model(self, e: float = NOMINAL_E) -> fx.FlexModel:
         """The solver's model at modulus `e` (MPa): each body's reference the mean of the points on it."""
         on: dict = {b.name: [] for b in self.bodies}
         for x in self.leaves:
@@ -350,15 +350,15 @@ class Design:
             on[g.body].append(g.at)
         for s in self.stops:
             on[s.body].append(s.at)
-        bodies = tuple(fx.Body(b.name, (sum(p[0] for p in on[b.name]) / len(on[b.name]),
+        bodies = tuple(fx.RigidBody(b.name, (sum(p[0] for p in on[b.name]) / len(on[b.name]),
                                         sum(p[1] for p in on[b.name]) / len(on[b.name])) if on[b.name] else (0.0, 0.0),
                                b.ground) for b in self.bodies)
         leaves = tuple(x.solver_leaf(self.depth, e) for x in self.leaves)
-        guides = tuple(fx.Guide(g.body, g.at, g.along) for g in self.guides)
-        contacts = tuple(fx.Contact(s.name, s.body, s.at, s.along, s.gap, s.against) for s in self.stops)
-        return fx.Model(bodies, leaves, self.drive.solver(), guides, contacts)
+        guides = tuple(fx.SlotGuide(g.body, g.at, g.along) for g in self.guides)
+        contacts = tuple(fx.HardContact(s.name, s.body, s.at, s.along, s.gap, s.against) for s in self.stops)
+        return fx.FlexModel(bodies, leaves, self.drive.solver(), guides, contacts)
 
-    def jaw_gap(self, state: "fx.State | None", model: fx.Model) -> float | None:
+    def jaw_gap(self, state: "fx.FlexState | None", model: fx.FlexModel) -> float | None:
         """The distance between the two jaws' points in `state` (None: at rest); None without two jaws."""
         if len(self.jaws) != 2:
             return None
@@ -375,7 +375,7 @@ class Mechanism:
             raise _bad(f"Mechanism depth must be positive, got {value_text(depth)}")
         self.bodies: list = []
         self.leaves: list = []
-        self.drive_: Drive | None = None
+        self.drive_: FlexDrive | None = None
         self.jaws: list = []
         self.guides: list = []
         self.stops: list = []
@@ -501,7 +501,7 @@ class Mechanism:
                 raise _bad("drive force= is what a travel-driven actuator has; a load= drive gives its force, so "
                            "leave force= out")
             lo, hi = _range(load, "drive load", lambda v, w: require(v, "force", w).value, "N", "forces")
-            self.drive_ = Drive(body, p, d, lo, hi, None, None, caller_source(), kind="load")
+            self.drive_ = FlexDrive(body, p, d, lo, hi, None, None, caller_source(), kind="load")
             return
         lo, hi = _range(travel, "drive travel", to_mm, "mm", "lengths")
         f = text = None
@@ -510,7 +510,7 @@ class Mechanism:
             if f <= 0:
                 raise _bad(f"drive force is the actuator's available force, positive, got {value_text(force)}")
             text = f"{f:.3g}N" + _source_text(force)
-        self.drive_ = Drive(body, p, d, lo, hi, f, text, caller_source())
+        self.drive_ = FlexDrive(body, p, d, lo, hi, f, text, caller_source())
 
     def crank(self, body: str, *, centre, pin, slot=None, turn, torque: Quantity | None = None) -> None:
         """A crank turning about `centre` (on the ground) over `turn` = (lo, hi) angles (counter-clockwise about the
@@ -533,7 +533,7 @@ class Mechanism:
                 raise _bad(f"crank torque is the actuator's available torque, positive, got {value_text(torque)}")
             text = f"{f / 1000:.3g}N·m" + _source_text(torque)
         r = math.dist(c, p)
-        self.drive_ = Drive(body, p, ((p[1] - c[1]) / r, -(p[0] - c[0]) / r), lo, hi, f, text, caller_source(),
+        self.drive_ = FlexDrive(body, p, ((p[1] - c[1]) / r, -(p[0] - c[0]) / r), lo, hi, f, text, caller_source(),
                             kind="turn", centre=c, slot=s)
 
     def guide(self, body: str, *, at, along) -> None:
@@ -568,7 +568,7 @@ class Mechanism:
         self.jaws.append(Jaw(name, body, _point(at, f"jaw {name!r} at"), _unit(closing, f"jaw {name!r} closing"),
                              caller_source()))
 
-    def freeze(self) -> Design:
+    def freeze(self) -> FlexDesign:
         if self.drive_ is None:
             raise _bad("the mechanism has no drive: m.drive(body, at=, along=, travel=) or m.crank(body, centre=, "
                        "pin=, turn=) says what moves it")
@@ -590,7 +590,7 @@ class Mechanism:
         if loose:
             raise _bad(f"bodies {', '.join(loose)} are joined to the ground by no leaf: a one-piece mechanism is one "
                        f"piece")
-        return Design(self.depth, tuple(self.bodies), tuple(self.leaves), self.drive_, tuple(self.jaws),
+        return FlexDesign(self.depth, tuple(self.bodies), tuple(self.leaves), self.drive_, tuple(self.jaws),
                       tuple(self.guides), tuple(self.stops))
 
 
@@ -845,14 +845,14 @@ def leaf_sketch(x: FlexLeaf, ma: tuple, mb: tuple, nodes=None) -> Sketch:
     return path.close()
 
 
-def motions(design: Design, state: "fx.State | None", model: fx.Model) -> dict:
+def motions(design: FlexDesign, state: "fx.FlexState | None", model: fx.FlexModel) -> dict:
     """Each body's motion (tx, ty, turn rad) in `state` (None: at rest, none)."""
     if state is None:
         return {b.name: (0.0, 0.0, 0.0) for b in design.bodies}
     return {b.name: state.transform(model.body(b.name)) for b in design.bodies}
 
 
-def pieces(design: Design, state: "fx.State | None", model: fx.Model) -> dict:
+def pieces(design: FlexDesign, state: "fx.FlexState | None", model: fx.FlexModel) -> dict:
     """`{name: (kind, [sketches], joined)}`: each body's outline sketches and each leaf's, moved to `state` (None: at
     rest), and the pieces each is joined to (a leaf to its two bodies), for the clearance checks. Cuts are left out."""
     moves = motions(design, state, model)
@@ -867,7 +867,7 @@ def pieces(design: Design, state: "fx.State | None", model: fx.Model) -> dict:
     return out
 
 
-def solve_at(design: Design, travel: float, e: float = NOMINAL_E, stops: tuple = ()) -> "fx.State | None":
+def solve_at(design: FlexDesign, travel: float, e: float = NOMINAL_E, stops: tuple = ()) -> "fx.FlexState | None":
     """The state at the drive's `travel` (None at 0 with no stops: the rest pose)."""
     if travel == 0 and not stops:
         return None
@@ -889,7 +889,7 @@ def _near(box: tuple, other: tuple, pad: float = EMBED) -> bool:
                 or box[3] + pad < other[1] or other[3] + pad < box[1])
 
 
-def _order(design: Design) -> list:
+def _order(design: FlexDesign) -> list:
     """`[(kind, name, sketch indices)]`: the order the features join the body (each must touch what is built): the
     ground's sketches, then outward from it by leaf, each leaf then the body at its far end, a body's sketches nearest
     the leaf that reaches it first (by box), each then touching one placed before it."""
@@ -928,7 +928,7 @@ def _order(design: Design) -> list:
 _POSE = {"travel": ("length", "a Length", "mm"), "turn": ("angle", "an Angle", "deg"), "load": ("force", "a Force", "N")}
 
 
-def pose_value(drive: Drive, pose, what: str = "flex.make pose", source=None) -> float:
+def pose_value(drive: FlexDrive, pose, what: str = "flex.make pose", source=None) -> float:
     """A pose quantity as the drive's value: a length (mm) for a travel, an angle (rad) for a crank, a force (N)
     for a load."""
     dim, kind, unit = _POSE[drive.kind]
@@ -954,7 +954,7 @@ def material_modulus(part, source=None) -> float:
     return data.e.value
 
 
-def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> Design:
+def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> FlexDesign:
     """Builds `mechanism` in `part` (inside its `build()`) at the drive's `pose` (a Length for a travel drive, an
     Angle for a crank, a Force for a load drive; `travel=` is the same keyword's older name): each body
     `self.<name>`, each cut `self.<body>_cut_<k>`, each leaf and notch `self.<name>` (with `thin-wall` allowed on it).
@@ -1006,7 +1006,7 @@ def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> Design:
     return design
 
 
-def design_of(part) -> Design | None:
+def design_of(part) -> FlexDesign | None:
     """The design `flex.make` built in `part`, None if it built none."""
     return part.__dict__.get("_flex")
 
@@ -1068,7 +1068,7 @@ def probes(part, *, leaves=None) -> tuple:
     from aicad import flex_rules as rules
     from aicad.process import mechanical_of
     from aicad.profile import active_profile
-    from aicad.sim import probe
+    from aicad.core.probes import probe
 
     source = caller_source()
     design = design_of(part) if isinstance(part, Part) else None
@@ -1157,3 +1157,8 @@ def flex_text() -> str:
         "Warnings: flex-fatigue (no S-N data, or past it), flex-layers (a leaf lying flat or not whole lines),",
         "flex-root (a sharp root).",
     ])
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

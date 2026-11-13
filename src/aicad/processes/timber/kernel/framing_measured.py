@@ -383,9 +383,9 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     if gap > TOUCH:
         problems.append(f"{a_part.name} is {gap:.3g}mm from {b_part.name}: a nail joins members that touch")
         return {"problems": problems, "warns": warns, "words": words}
-    from aicad.kits.framing import Board
+    from aicad.kits.framing import SheetPanel
 
-    if isinstance(a_part, Board):
+    if isinstance(a_part, SheetPanel):
         return sheet_nail_facts(a_built, b_built, a_part, b_part, nails, size)
     rho = rules.RHO_K.get(getattr(a_part.spec, "grade", None) or "", rules.RHO_K_DEFAULT)
     need = rules.PENETRATION * d
@@ -469,7 +469,7 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
 
 
 def sheet_nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str) -> dict:
-    """A sheet nailed through its face into a member, as built (`nail_facts` for a `Board`): the member lies flat on
+    """A sheet nailed through its face into a member, as built (`nail_facts` for a `SheetPanel`): the member lies flat on
     the sheet's face along a side of it (not its end); each nail reaches 8d into it (and not out of its far side,
     `framing-nail-through`); the row along the contact holds `nails` within the sheathing spacings
     (`board_rules.nail_row`: at most 150mm apart where the sheet's edge lands on the member, 300mm elsewhere, at
@@ -604,7 +604,7 @@ def run_tie(node, decl, call) -> CheckResult:
 
 
 def _ties(assembly, a, b) -> list:
-    """The anchors (`framing_rules.Anchor`) of every `framing.tie` between parts `a` and `b`, either way round, made by
+    """The anchors (`framing_rules.AnchorSpec`) of every `framing.tie` between parts `a` and `b`, either way round, made by
     `assembly` or a sub-assembly of it (a wall panel ties its own studs to its plates)."""
     from aicad.kits.framing import joints_of
 
@@ -1042,7 +1042,7 @@ def wall_sheets(node, wall) -> list:
     its nails' gaps)."""
     from aicad.processes.board.board_rules import nail_row
     from aicad.cards.timber import OSB, Plywood
-    from aicad.kits.framing import Board, Member, contact, joints_of, outline_of
+    from aicad.kits.framing import SheetPanel, Member, contact, joints_of, outline_of
 
     members = [c.part for c in wall.children.values() if isinstance(c.part, Member)]
     ids = {id(m) for m in members}
@@ -1054,7 +1054,7 @@ def wall_sheets(node, wall) -> list:
     while stack:
         level = stack.pop()
         for _, kind, p, q, args in joints_of(level):
-            if kind == "nail" and isinstance(p, Board) and id(q) in ids:
+            if kind == "nail" and isinstance(p, SheetPanel) and id(q) in ids:
                 found.setdefault(id(p), (p, []))[1].append((level, q, args))
         stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
     out = []

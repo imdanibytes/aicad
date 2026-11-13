@@ -75,7 +75,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.electrics.elec_help`, W3),
 `aicad://reference/wiring` that of `aicad help wiring` (`aicad.electrics.wiring_help`, W5),
-`aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
+`aicad://reference/fab` that of `aicad help fab` (`aicad.fab_help`, F1),
 `aicad://reference/controller` that of `aicad help controller` (`aicad.electrics.controller_ok`),
 `aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
 `aicad://reference/drawing` that of `aicad help drawing` (`aicad.drawing.help`, M9),
@@ -161,7 +161,7 @@ from aicad.electrics.controller_ok import controller_text
 from aicad.electrics.elec_help import electrics_text
 from aicad.electrics.wiring_help import wiring_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
-from aicad.fab.help import fab_text
+from aicad.fab_help import fab_text
 from aicad.drawing.help import drawing_text as drawing_help_text
 from aicad.render_help import render_text
 from aicad.compare import sheet_text as compare_sheet_text

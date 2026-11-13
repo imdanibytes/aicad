@@ -190,7 +190,7 @@ def blind_walls() -> dict:
 
 def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: float | None = None,
                allowance: float = 0.0, across_layers: bool = True, bundle: float = 0.0, suggest: bool = True,
-               case: "Case | None" = None) -> Mount:
+               case: "ClipCase | None" = None) -> Mount:
     """The feature a clip of `spec` (fixed by `fix`, with `tie`, a `TieSpec` or None) makes in a host of `process`
     ("fdm", "cnc", "sls", "none") whose wall under the clip is `wall` mm (along −n); `slot` the host's slot width when
     it is a T-slot extrusion (else None); `allowance` the printed-hole allowance (`[fits] hole`); `across_layers`
@@ -204,7 +204,7 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
     from aicad.hole.checks import min_engagement
     from aicad.parts.frame_data import NUT_FREE
 
-    case = case if case is not None else Case(process, wall, slot, allowance, across_layers, bundle)
+    case = case if case is not None else ClipCase(process, wall, slot, allowance, across_layers, bundle)
 
     def say(*groups, before=()):
         if not suggest:
@@ -471,7 +471,7 @@ HT_SCREWS_TOO = Source("HellermannTyton UK, self-adhesive cable tie mounts", "'I
 
 
 @dataclass(frozen=True)
-class Case:
+class ClipCase:
     """What a clip meets where it sits (W2 spec §3, §7), for its rules' verdicts (`mount_fault`, `adhesive_faults`) and
     for choosing the rows a failure offers (`passes`): the host's `process`, its `wall` under the clip (mm; None: not
     known, at a `Clip` line before the host is built: its mount is then the mount rule's to check where it sits), a
@@ -531,7 +531,7 @@ def shapes_reach(shapes) -> tuple:
     return along, across
 
 
-def mount_fault(spec, fix: str | None, plan: Mount, case: Case) -> tuple | None:
+def mount_fault(spec, fix: str | None, plan: Mount, case: ClipCase) -> tuple | None:
     """`(cause, facts)`: the first reason `cables_ok`'s mount rule fails a clip of `spec`, fixed by `fix`, whose mount
     where it meets `case` is `plan` (`mount_plan`'s there); None: it passes. The one predicate the rule
     (`kernel.clip_checks._mount`, which words each cause and its fix) and the rows a failure offers (`passes`) read
@@ -579,7 +579,7 @@ def mount_fault(spec, fix: str | None, plan: Mount, case: Case) -> tuple | None:
     return None
 
 
-def adhesive_faults(spec, fix: str | None, case: Case) -> tuple:
+def adhesive_faults(spec, fix: str | None, case: ClipCase) -> tuple:
     """`((cause, facts), ...)`: what `cables_ok`'s adhesive rule warns of (clip-adhesive) for a clip of `spec` stuck on
     (`fix` "adhesive" or "both") where it meets `case`; none for one not stuck on, or a value `case` does not read. The
     one predicate the rule (`kernel.clip_checks._adhesive`) and the rows a warning offers (`passes`) read (W2 fix D):
@@ -629,7 +629,7 @@ def _bundle_passes(spec, tie, D: float, how: str) -> bool:
     return True
 
 
-def passes(spec, case: Case, fix: str | None = None, *, bundle: str = "rule") -> bool:
+def passes(spec, case: ClipCase, fix: str | None = None, *, bundle: str = "rule") -> bool:
     """Whether a row of `spec` is a fix that works for `case` (W2 spec §3, §7; W2 fix D): fixed by `fix` (a base's or
     P-clip's: else its family's default), with the tie `Clip` would give it, no rule of `cables_ok` failing it there,
     by the rules' own predicates: its fixing there, a tie for a tie-based row, the bundle (`bundle`: "rule" as the fits
@@ -660,7 +660,7 @@ WARNED_FIX = {"short-engagement": "a thicker wall", "clip-printed": "turn the pa
               "cable-bundle-ties": "tie it along its length"}  # what a warning a proposal names says to do
 
 
-def warnings_of(spec, fix: str | None, case: Case) -> tuple:
+def warnings_of(spec, fix: str | None, case: ClipCase) -> tuple:
     """The codes `cables_ok`'s rules warn for a clip of `spec` fixed by `fix` (a base's: else its family's default)
     where it meets `case` and passes there (`passes`), in the rules' order (W2 fix E2, E's re-review m1: a proposal
     prefers a row that warns nothing, else names what its row will warn): fits' clip-fit (the bundle near the top of
@@ -705,7 +705,7 @@ def _size(spec) -> tuple:
     return (spec.bundle is None, spec.bundle[1].value if spec.bundle is not None else area)
 
 
-def rows_for(case: Case, *, families=None, fix: str | None = None, not_=(), where=None, prefer: str | None = None,
+def rows_for(case: ClipCase, *, families=None, fix: str | None = None, not_=(), where=None, prefer: str | None = None,
              holding: bool = False):
     """The catalogue rows that pass `case` (`passes`, fixed by `fix`; `holding`: the offer is for the bundle, its
     window published and holding it well), of `families` (None: any) and `where` (a predicate), never those named in
@@ -734,7 +734,7 @@ def row_text(spec, fix: str | None = None) -> str:
     return spec.name + (f', fix="{fix}"' if fix is not None and FIXED.get(spec.family) != fix else "")
 
 
-def offer(case: Case, *groups, before=(), after=(), not_=(), none: str = NONE_FITS) -> str:
+def offer(case: ClipCase, *groups, before=(), after=(), not_=(), none: str = NONE_FITS) -> str:
     """What a failure offers (W2 fix: messages name a fix that works): `before` (fixes that are not rows: "a thicker
     boss there"), then each group `(words, rows_for's keywords)` that has a row passing `case`, as "words (ROW)", then
     `after` (a fix of the row itself the caller has checked passes: `fix="both"`), joined "a, b, or c"; `none` when

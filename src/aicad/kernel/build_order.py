@@ -277,7 +277,7 @@ def _step_of(s) -> Step:
 
 @dataclass(frozen=True)
 class _Off:
-    """The kernel's record of one child taken off: its fastening `screws` (`kernel.connections.Screw`), the
+    """The kernel's record of one child taken off: its fastening `screws` (`kernel.connections.ScrewConnection`), the
     world `direction` it left along (None: no body), how far (`travel`), the guide it slid along, the position it was
     taken off in (None: as placed), the positions its screws were reached in (each in one at least: `screws_at`)."""
 
@@ -483,7 +483,7 @@ def _hows(node) -> dict:
 GUIDE_VERBS = {"thread": ("screwed into", "screwed onto"), "screw": ("screwed into", "screwed onto"),
                "rail": ("slid into", "slid onto"), "rod": ("slid along", "slid along"),
                "mesh": ("turned into mesh with", "turned into mesh with")}
-# a guide's kind (`states.Guide`) -> how a part goes on along it: (the part the male one, the part the female one)
+# a guide's kind (`states.MoverGuide`) -> how a part goes on along it: (the part the male one, the part the female one)
 
 
 def _male(unit, other, kind) -> bool:

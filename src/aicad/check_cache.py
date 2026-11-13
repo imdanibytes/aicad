@@ -163,7 +163,7 @@ _TREE = ("_owner", "_name", "_defining_module")
 _LAZY = ("_origin",)
 
 
-class Unkeyable(Exception):
+class CheckUnkeyable(Exception):
     """A value the key cannot hold (the message says which)."""
 
 
@@ -205,7 +205,7 @@ class _Context:
                     return ["up", k, ".".join(reversed(names))]
             names.append(p.__dict__.get("_name"))
             p = p.__dict__.get("_owner")
-        raise Unkeyable(f"it names {getattr(part, 'path', part)}, which is not in the tree")
+        raise CheckUnkeyable(f"it names {getattr(part, 'path', part)}, which is not in the tree")
 
 
 def _registered(owner, node) -> str | None:
@@ -220,7 +220,7 @@ def _canon(value, ctx: _Context) -> object:
     """`value` as JSON-ready key material, by value and type. A part in the tree, a pattern, a recorded port or
     feature: by path (`_Context.path`; its content is that node's identity). A function: by where its code is,
     with what it closes over and its defaults by value (aicad's code is keyed by `_versions`; no user code may run
-    while a check measures, `_Watch`). A shape: `Unkeyable`."""
+    while a check measures, `_Watch`). A shape: `CheckUnkeyable`."""
     kind = type(value)
     if value is None:
         return None
@@ -263,7 +263,7 @@ def _canon(value, ctx: _Context) -> object:
     if isinstance(value, PartPattern):
         owner = value.__dict__.get("_owner")
         if not isinstance(owner, Part):
-            raise Unkeyable("it holds a part pattern that is not assigned to a part")
+            raise CheckUnkeyable("it holds a part pattern that is not assigned to a part")
         return ["pattern", ctx.path(owner), value.__dict__.get("_name"), [ctx.path(p) for p in value.instances]]
     if isinstance(value, Port) and isinstance(value.owner, Part) and \
             value.owner.__dict__.get("_ports", {}).get(value.name) is value:
@@ -311,7 +311,7 @@ def _canon(value, ctx: _Context) -> object:
     module = getattr(kind, "__module__", "") or ""
     foreign = next((k for k in kind.__mro__ if not _plain_class(k)), None)
     if foreign is not None or not (hasattr(value, "__dict__") or hasattr(kind, "__slots__")):
-        raise Unkeyable(f"it holds a {kind.__qualname__}, which has no value to key"
+        raise CheckUnkeyable(f"it holds a {kind.__qualname__}, which has no value to key"
                         + (f" (its {foreign.__qualname__} keeps its state out of reach)" if foreign else ""))
     state = dict(vars(value)) if hasattr(value, "__dict__") else {}
     for klass in kind.__mro__:  # every attribute: a dataclass' fields compared or not (a sweep's `between`, a
@@ -517,7 +517,7 @@ class _Identities:
             mates = _canon(_mates(part), ctx)
             return _digest(["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body, inherited,
                             mates]), ctx.reach
-        except Unkeyable as err:
+        except CheckUnkeyable as err:
             return f"{part.path}: {err}"
         except RecursionError:
             return f"{part.path}'s state is nested too deeply to key"
@@ -533,7 +533,7 @@ class _Identities:
             form = [[n, _canon(part.__dict__.get(n), ctx)] for n in _RELATION]
             json.dumps(form)
             return form, ctx.reach
-        except Unkeyable as err:
+        except CheckUnkeyable as err:
             return f"{part.path}: {err}"
         except RecursionError:
             return f"{part.path}'s placement is nested too deeply to key"
@@ -562,7 +562,7 @@ class _Identities:
         ctx = _Context(built.part)
         try:
             placed_by = _canon(built.placed_by, ctx)
-        except (Unkeyable, RecursionError) as err:
+        except (CheckUnkeyable, RecursionError) as err:
             return f"{built.part.path}'s placements: {err}"
         digest = _digest(["subtree", identity, _placement(built.placement), placed_by, children])
         return _Subtree(digest, max(reach, ctx.reach, 0))
@@ -809,10 +809,10 @@ class CheckStore:
             if records:  # F1: build_order's step notes (no other check reads a record: their keys are unchanged)
                 material.append([_canon(r, ctx) for r in records])
             if ctx.reach > 0:
-                raise Unkeyable("it names a part outside the checking part's tree")
+                raise CheckUnkeyable("it names a part outside the checking part's tree")
             return _digest(["check", material])
-        except (Unkeyable, RecursionError) as err:
-            why = str(err) if isinstance(err, Unkeyable) else "it is nested too deeply to key"
+        except (CheckUnkeyable, RecursionError) as err:
+            why = str(err) if isinstance(err, CheckUnkeyable) else "it is nested too deeply to key"
             self.uncached.append((label_of(node, decl), why))
             return None
 
@@ -879,7 +879,7 @@ class CheckStore:
                          if isinstance(p, Port)]
                 out.append([_canon(built.part, ctx), _canon(list(joints), ctx), ports])
         if ctx.reach > 0:
-            raise Unkeyable("a joint names a part outside the checking part's tree")
+            raise CheckUnkeyable("a joint names a part outside the checking part's tree")
         return ["joints", out]
 
     def load(self, key: str, label: str) -> CheckResult | None:
@@ -926,4 +926,4 @@ class CheckStore:
         return result
 
 
-__all__ = ["CheckStore", "FORMAT", "Unkeyable", "label_of"]
+__all__ = ["CheckStore", "FORMAT", "CheckUnkeyable", "label_of"]

@@ -44,7 +44,7 @@ VDE_GROUP2 = {0.14: 2.0, 0.25: 4.5, 0.34: 6.0, 0.5: 9.0, 0.75: 12.0, 1.0: 15.0, 
 
 
 @dataclass(frozen=True)
-class Rating:
+class AmpacityRating:
     """A conductor's rating at its conditions: `amps` after derating, `base` the table's °C, `source` the table's
     Source, `basis` the arithmetic in words."""
 
@@ -97,7 +97,7 @@ def _conditions(ambient: object, loaded: object, grouped: object) -> None:
                         f"(grouped=GROUPED_TWO, or 1.0 alone); got {grouped!r}")
 
 
-def rated_amps(spec, *, ambient: float = 40, loaded: int | None = None, grouped: float = 1.0) -> Rating | None:
+def rated_amps(spec, *, ambient: float = 40, loaded: int | None = None, grouped: float = 1.0) -> AmpacityRating | None:
     """`spec`'s (a `CableSpec`) rated amps at `ambient` °C with `loaded` cores carrying current (default: its
     `loaded_cores()`) and `grouped` (1.0, or `GROUPED_TWO`), or None: no table for its section, or `ambient` past
     60°C. The maker's own `amps` at its `amps_base` first, else VDE 0298-4 group 2 at 30°C (Decision 6)."""
@@ -120,4 +120,4 @@ def rated_amps(spec, *, ambient: float = 40, loaded: int | None = None, grouped:
     rated = amps * f_amb / f_base * cores * grouped
     basis = (f"{table} x {f_amb:.2f}/{f_base:.2f} (Kollmorgen, 40°C base) x cores {cores:g} ({n} loaded) x grouped "
              f"{grouped:g}")
-    return Rating(rated, base, source, basis)
+    return AmpacityRating(rated, base, source, basis)

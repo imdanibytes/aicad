@@ -94,7 +94,6 @@ import os
 import re
 import tomllib
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
 from functools import partial
 from pathlib import Path
@@ -103,6 +102,7 @@ from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, m
 from aicad.errors import AicadError
 from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, process_kinds
 from aicad.store_gc import SizeError, parse_size
+from aicad.run_context import profile_reads as _reads, active_profile as _active
 
 # every length unit the DSL names (the shed: `-o length=3.6m`); simulation mode: a force, pressure or torque param's
 # units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
@@ -280,10 +280,6 @@ class Profile:
 
 _FIELDS = frozenset(f.name for f in fields(Profile))
 
-# The profile fields read while a part records (`Part.record()`): its cache
-# key holds only these (spec §5.3).
-_reads: ContextVar["set[str] | None"] = ContextVar("profile_reads", default=None)
-
 
 @contextmanager
 def recording_reads():
@@ -299,9 +295,6 @@ def recording_reads():
         yield reads
     finally:
         _reads.reset(token)
-
-
-_active: ContextVar["Profile | None"] = ContextVar("active_profile", default=None)
 
 
 def active_profile() -> Profile:

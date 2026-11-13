@@ -15,7 +15,7 @@ checked build and the circuit walk, never typed in:
 A model that does not call `electrics_ok` has no electrics lines: nothing declares what it should hold.
 
 Kernel."""
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.electrics.electrics_ok import power_of, powered_ports, subject_name
 from aicad.core.graph import walk as _walk
 
@@ -53,9 +53,9 @@ def machines(result) -> list:
     return out
 
 
-def _gap(what: str, fix: str) -> Gap:
+def _gap(what: str, fix: str) -> FabGap:
     where, _, rest = what.partition(": ")
-    return Gap(where, rest or what, fix)
+    return FabGap(where, rest or what, fix)
 
 
 def electrics_gaps(result) -> list:
@@ -84,7 +84,7 @@ def electrics_gaps(result) -> list:
                     gaps.append(_gap(what, MAINS_FIX))
         if cabled and (machine.path, MAINS_CABLED[0]) not in seen:
             seen.add((machine.path, MAINS_CABLED[0]))
-            gaps.append(Gap(machine.path, *MAINS_CABLED))
+            gaps.append(FabGap(machine.path, *MAINS_CABLED))
     return gaps
 
 
@@ -171,6 +171,6 @@ def seek_only_notes(result) -> dict:
 def seek_only_gaps(result) -> list:
     """A `GAPS.md` line for each switch whose trips passed with `seek_only=True`: its pass rests on the controller's
     soft limits and homing seek, which the model does not hold."""
-    return [Gap(node.part.path, f"not checked: the controller's settings: {seek.source}",
+    return [FabGap(node.part.path, f"not checked: the controller's settings: {seek.source}",
                 "turn soft limits on and set the max travel and the homing seek as it says, before the first job "
                 "(the build order's note at the switch's step)") for node, _, seek in _seek_only(result)]

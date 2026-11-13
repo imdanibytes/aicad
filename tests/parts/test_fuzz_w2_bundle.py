@@ -47,10 +47,10 @@ angles = st.floats(0, 2 * math.pi)
 
 
 def _word(found) -> tuple:
-    from aicad.parts.cable_path import Arc
+    from aicad.parts.cable_path import PathArc
 
     return tuple(1 if p.tangent[0] * (p.centre[1] - p.start[1]) - p.tangent[1] * (p.centre[0] - p.start[0]) > 0
-                 else -1 for p in found.pieces if isinstance(p, Arc) and p.angle > 1e-3)
+                 else -1 for p in found.pieces if isinstance(p, PathArc) and p.angle > 1e-3)
 
 
 def _out(way: Way, arc, lane: float) -> Way:
@@ -67,7 +67,7 @@ def test_a_members_lane_is_within_its_bound(ax, ay, aa, bx, by, ba, radius, d, l
     from the arcs they leave and meet (the outer lane round each turn), or each shifted across the axis by up to
     `lane` either way (`sa`, `sb`: crossing the bundle), never longer than the axis by more than its cut carries
     (`clip_rules.span_lane`, both ends in a clip the bundle shares)."""
-    from aicad.parts.cable_path import Arc
+    from aicad.parts.cable_path import PathArc
 
     ua, ub = (math.cos(aa), math.sin(aa)), (math.cos(ba), math.sin(ba))
     a, b = Way((ax, ay, 0.0), (*ua, 0.0)), Way((bx, by, 0.0), (*ub, 0.0))
@@ -75,7 +75,7 @@ def test_a_members_lane_is_within_its_bound(ax, ay, aa, bx, by, ba, radius, d, l
     assume(axis is not None)
     a2 = Way((ax - sa * lane * ua[1], ay + sa * lane * ua[0], 0.0), a.direction)
     b2 = Way((bx - sb * lane * ub[1], by + sb * lane * ub[0], 0.0), b.direction)
-    arcs = [p for p in axis.pieces if isinstance(p, Arc)]
+    arcs = [p for p in axis.pieces if isinstance(p, PathArc)]
     if outside and arcs:
         a2 = _out(a, arcs[0], lane) if math.dist(arcs[0].start, a.point) < 1e-6 else a2
         b2 = _out(b, arcs[-1], lane) if math.dist(arcs[-1].end, b.point) < 1e-6 else b2

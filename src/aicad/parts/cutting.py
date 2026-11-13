@@ -99,7 +99,7 @@ CUT_MATERIALS = {
 
 
 @dataclass(frozen=True)
-class Cut:
+class CutForces:
     """A cut's mean forces (R1): `ft` the mean tangential force, `feed`, `across` and `axial` its slot averages (by
     the slot's ratios when ae < D: then their split is not exact, `ft` is); `kc` the coefficient used (N/mm²), `hm`
     the mean chip thickness (mm, Kienzle's) or None; `cap` the spindle's power at the cutter over the cutting speed
@@ -141,14 +141,14 @@ def _peak(z: int, phi_e: float, tooth) -> float:
     return best
 
 
-def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=None, runout=None) -> Cut:
+def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=None, runout=None) -> CutForces:
     """The mean force of a cut (R1 spec §4): `material` a name in `CUT_MATERIALS` ("aluminium_6061", "hardwood",
     "mdf", "pmma", ...), `cutter` an `EndMill` (part or spec: its diameter, flutes and flute length), `fz` the feed
     per tooth, `ap` the depth (at most its flutes) and `ae` the width of cut (a slot: ae = D). `spindle` (a `Spindle`
     part or its spec) and `rpm` (in its speed range; default its top speed) give the power cap, F̄t ≤ P/vc (its
     shaft power at the cutter at its top speed, its torque held below it: P·n/n_max, derived); `kc` a coefficient of your own (a stress over 0) replaces the table's. `runout` the
     cutter's runout (a length, 0 or more; default the spindle's own, else the R1 research's 30µm, assumed): its peak
-    takes one effective tooth when fz is under twice it (`RUNOUT`). Returns a `Cut`; no force is assumed: state the
+    takes one effective tooth when fz is under twice it (`RUNOUT`). Returns a `CutForces`; no force is assumed: state the
     one you design to."""
     source = caller_source()
     from aicad.parts.tool_data import END_MILLS, EndMillSpec, ToolSpec
@@ -275,6 +275,6 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
         text += (f"; {head.name}'s {head.power_out} at the cutter{at} caps F̄t at {f(cap_n)} at {n:.0f}rpm (P/vc)" +
                  (": this cut asks more, the spindle stalls: a lighter cut" if ft > cap_n else ""))
     text += f"; design points 10, 25 to 30 and 50N ({DESIGN_POINTS.title}): state the force you design to"
-    return Cut(Quantity(ft, "force"), Quantity(feed, "force"), Quantity(across, "force"), Quantity(axial, "force"),
+    return CutForces(Quantity(ft, "force"), Quantity(feed, "force"), Quantity(across, "force"), Quantity(axial, "force"),
                k, hm if kc is None and mat.kc11 is not None else None, cap, text, Quantity(peak, "force"), teeth,
                run)

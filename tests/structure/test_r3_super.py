@@ -9,7 +9,7 @@ import pytest
 import aicad.structure.frame as fr
 import aicad.structure.frame_linear as frame_linear
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, Frame, IllConditioned, Linear, Spring, Super, Tie, kinematic, solve
+from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Linear, Spring, Super, Tie, kinematic, solve
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
 
 
@@ -23,7 +23,7 @@ def _beam_K(f, b) -> np.ndarray:
 def _frame():
     """A turned three-bar frame off the origin: a post, an arm and a drop, the post's foot held, its last joint a
     spring, so every element kind is loaded."""
-    f = Frame()
+    f = BeamFrame()
     o = np.array([300.0, -120.0, 75.0])
     pts = [o, o + (0, 0, 400.0), o + (250.0, 80.0, 400.0), o + (250.0, 80.0, 400.0), o + (250.0, 80.0, 150.0)]
     n = [f.node(p) for p in pts]
@@ -37,7 +37,7 @@ def _frame():
 
 def _as_super(f, which, scale=1.0):
     """`f` with beams `which` turned into `Super`s of their own K (times `scale`), tagged as the beams were."""
-    g = Frame(list(f.nodes), [], list(f.ties), list(f.springs))
+    g = BeamFrame(list(f.nodes), [], list(f.ties), list(f.springs))
     for b, beam in enumerate(f.beams):
         if b in which:
             g.supers.append(Super((beam.i, beam.j), scale * _beam_K(f, beam), beam.tag))
@@ -86,7 +86,7 @@ def test_a_super_with_a_wrong_null_space_is_refused():
             Super(nodes, k, ("plate",))
         assert "plate" in err.value.message and "frame node" not in err.value.message, (why, err.value.message)
     # six free motions, but not these nodes' rigid ones: the beam's K over nodes elsewhere
-    g = Frame(list(f.nodes), list(f.beams), list(f.ties))
+    g = BeamFrame(list(f.nodes), list(f.beams), list(f.ties))
     g.supers.append(Super((nodes[0], 4), K, ("plate",)))
     with pytest.raises(AicadError) as err:
         solve(g, fixed, load)
@@ -103,7 +103,7 @@ def test_a_super_enters_the_kinematic_reference_as_s_dpd_of_its_nodes():
     ell = fr._length_scale(g)
     W = fr._kinematic_rows([g.nodes[1], g.nodes[2]], ell)
     idx = np.r_[6:12, 12:18]
-    without = kinematic(Frame(g.nodes, g.beams, g.ties, g.springs), ell)
+    without = kinematic(BeamFrame(g.nodes, g.beams, g.ties, g.springs), ell)
     got = kinematic(g, ell) - without
     assert np.allclose(got[np.ix_(idx, idx)], W.T @ W, rtol=0, atol=1e-12 * float(np.abs(W.T @ W).max()))
     assert float(np.abs(np.delete(np.delete(got, idx, 0), idx, 1)).max()) == 0.0
@@ -111,7 +111,7 @@ def test_a_super_enters_the_kinematic_reference_as_s_dpd_of_its_nodes():
 
 def _pair(p, q, extra=()):
     """Two nodes at `p` and `q` joined by nothing but a `Super` (a beam's K), and `extra` nodes."""
-    f = Frame()
+    f = BeamFrame()
     a, b = f.node(p), f.node(q)
     for x in extra:
         f.node(x)
@@ -138,7 +138,7 @@ def test_a_super_removes_only_its_nodes_relative_motions():
     with pytest.raises(fr.Unsolved):
         solve(f, {}, load)
     A, Iy, Iz, J = _section(20.0, 30.0)
-    beam = Frame([p, q], [Beam(0, 1, E, G, A, Iy, Iz, J, KAPPA * A, KAPPA * A, (0, 0, 1))])
+    beam = BeamFrame([p, q], [Beam(0, 1, E, G, A, Iy, Iz, J, KAPPA * A, KAPPA * A, (0, 0, 1))])
     assert np.allclose(solve(f, {a: range(6)}, load).u, solve(beam, {0: range(6)}, load).u, rtol=1e-10, atol=0)
 
 
@@ -147,7 +147,7 @@ def test_a_super_is_named_by_its_tag_in_what_the_load_bends():
     from tests.structure.test_r3_kinematic import welded
 
     f, fixed, tip, R = welded(np.eye(3), (1000.0, 0.5))
-    g = Frame(list(f.nodes), [f.beams[1]], [], [],
+    g = BeamFrame(list(f.nodes), [f.beams[1]], [], [],
               [Super((b.i, b.j), _beam_K(f, b), ("hair plate",)) for b in (f.beams[0], f.beams[2])])
     load = {tip: np.array([0.0, 30.0, 0.0, 0.0, 0.0, 0.0])}
     for run in (lambda: solve(g, fixed, load), lambda: Linear(g, fixed).solve([load])):
@@ -191,7 +191,7 @@ def test_a_super_over_three_nodes_reproduces_the_two_beams_it_sums():
     K = np.zeros((18, 18))
     K[:12, :12] += _beam_K(f, post)
     K[6:, 6:] += _beam_K(f, arm)
-    g = Frame(list(f.nodes), [f.beams[2]], list(f.ties), list(f.springs), [Super(nodes, K, ("bracket",))])
+    g = BeamFrame(list(f.nodes), [f.beams[2]], list(f.ties), list(f.springs), [Super(nodes, K, ("bracket",))])
     want, got = solve(f, fixed, load), solve(g, fixed, load)
     assert float(np.abs(got.u - want.u).max()) <= 1e-10 * float(np.abs(want.u).max())
     assert got.super_energy[0] == pytest.approx(want.beam_energy[0] + want.beam_energy[1], rel=1e-9)
@@ -208,14 +208,14 @@ def test_a_condensed_plate_is_a_super_as_it_is_and_reads_as_the_plate():
 
     plate, pats = plate_300x200(), screwed()
     stiff, soft = condense(plate, pats, "stiff"), condense(plate, pats, "soft")
-    f = Frame([tuple(p) for p in stiff.nodes])
+    f = BeamFrame([tuple(p) for p in stiff.nodes])
     f.supers.append(Super(range(len(f.nodes)), stiff.K, ("plate",)))
     fixed = {k: (0, 1, 2) for k in range(4)}
     load = {4: np.array([0.0, 0.0, 100.0, 0.0, 0.0, 0.0])}
     lin = Linear(f, fixed)
     for model, ks in ((stiff, None), (soft, [soft.K])):
         want = respond(model, [(k, (0, 1, 2)) for k in range(4)], 6 * 4 + 2, 6 * 4 + 2) * 100
-        g = Frame(list(f.nodes), supers=[Super(range(len(f.nodes)), model.K, ("plate",))])
+        g = BeamFrame(list(f.nodes), supers=[Super(range(len(f.nodes)), model.K, ("plate",))])
         assert float(solve(g, fixed, load).u[4, 2]) == pytest.approx(want, rel=1e-8)
         got = lin.solve([load], supers=ks)
         assert float(got.u[0][4, 2]) == pytest.approx(want, rel=1e-8)

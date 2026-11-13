@@ -425,16 +425,16 @@ class Pivot(Assembly):
             items.append(_Item("nut", top + SEAT, self.nut_spec))
         return tuple(items), z_head, top
 
-    def _stack(self, top: float) -> gr.Stack:
+    def _stack(self, top: float) -> gr.GripStack:
         """The stack as `kernel.grip` reads it from the build, from the head face."""
         z = self.head_z
         nut_item = next((i for i in self.items if i.kind == "nut"), None)
         last = max([self.layers[-1][1]] + [i.z0 + (i.length or i.spec.h.value) for i in self.items
                                            if i.kind in ("washer", "sleeve") and i.z0 < top]) - z
         if gr.kind_of(self.fastener) == "hex":
-            return gr.Stack(nut=nut_item.z0 - z, nut_h=nut_item.spec.height.value, last=top - z,
+            return gr.GripStack(nut=nut_item.z0 - z, nut_h=nut_item.spec.height.value, last=top - z,
                             turning=self.layers[-1][1] - z, play=self.play.value)
-        return gr.Stack(nut=None, nut_h=0.0 if nut_item is None else nut_item.spec.height.value, last=last,
+        return gr.GripStack(nut=None, nut_h=0.0 if nut_item is None else nut_item.spec.height.value, last=last,
                         turning=self.layers[-1][1] - z, play=self.play.value)
 
     def build(self):

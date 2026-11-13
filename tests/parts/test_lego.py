@@ -13,7 +13,7 @@ from aicad.parts.lego import (
     Brick2x4,
     Layout,
     LegoError,
-    Placed,
+    PlacedElement,
     Plate2x4,
     Slope2x2,
     Slope4x2,
@@ -41,20 +41,20 @@ def test_the_elements_carry_legos_numbers_and_sizes():
 
 
 def test_a_turned_element_fills_its_turned_footprint():
-    p = Placed(Brick2x4, 3, 5, 0, turn=90)
+    p = PlacedElement(Brick2x4, 3, 5, 0, turn=90)
     assert p.size == (4, 2)
     assert sorted(p.cells()) == sorted((i, j) for i in range(3, 7) for j in range(5, 7))
     assert p.centre() == pytest.approx((5 * 8.0, 6 * 8.0, lego.BASE_T))
     for turn in lego.TURNS:  # every turn keeps the footprint's cells inside its box
-        q = Placed(Slope4x2, 0, 0, 0, turn=turn)
+        q = PlacedElement(Slope4x2, 0, 0, 0, turn=turn)
         fx, fy = q.size
         assert sorted(q.cells()) == sorted((i, j) for i in range(fx) for j in range(fy))
 
 
 def test_a_slopes_studs_are_its_back_row_as_turned():
-    assert sorted(Placed(Slope2x2, 0, 0, 0).stud_cells()) == [(0, 1), (1, 1)]  # +y row
-    assert sorted(Placed(Slope2x2, 0, 0, 0, turn=180).stud_cells()) == [(0, 0), (1, 0)]  # falls toward +y
-    assert sorted(Placed(Slope2x2, 0, 0, 0, turn=90).stud_cells()) == [(0, 0), (0, 1)]
+    assert sorted(PlacedElement(Slope2x2, 0, 0, 0).stud_cells()) == [(0, 1), (1, 1)]  # +y row
+    assert sorted(PlacedElement(Slope2x2, 0, 0, 0, turn=180).stud_cells()) == [(0, 0), (1, 0)]  # falls toward +y
+    assert sorted(PlacedElement(Slope2x2, 0, 0, 0, turn=90).stud_cells()) == [(0, 0), (0, 1)]
 
 
 def test_clashes_name_a_shared_cell_and_a_brick_off_the_plate():
@@ -65,7 +65,7 @@ def test_clashes_name_a_shared_cell_and_a_brick_off_the_plate():
     out = lay.clashes()
     assert any("both fill cell (1, 1) at level 2" in c for c in out)
     assert any("off the baseplate at cell (31, 32)" in c for c in out)
-    assert Layout(items=[Placed(Brick2x2, 4, 4, 3)]).clashes() == []  # in the air, but not in another's cell
+    assert Layout(items=[PlacedElement(Brick2x2, 4, 4, 3)]).clashes() == []  # in the air, but not in another's cell
 
 
 def test_unheld_follows_the_studs_from_the_baseplate():

@@ -32,22 +32,16 @@ check read, for a build whose whole verdicts miss.
 Pure Python: never imports OCP or the kernel."""
 import hashlib
 import json
-from contextvars import ContextVar
 from pathlib import Path
 
 from aicad.checks import CheckResult, Input
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
+from aicad.run_context import verdict_reads as _reads  # noqa: F401  (kernel.measure.run sets it)
 
 FORMAT = 5  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns;
 # 5: a check's trail (plan item 14)
 # and inputs (G2b)
-
-# The project files read while a build lints and checks (`_build` sets a
-# list; `project.read_project_file` appends): `[root, path, sha256]` of each
-# read, the path joined to the root but not resolved, None for a file outside
-# the root or that could not be read.
-_reads: ContextVar[list[list[str | None]] | None] = ContextVar("verdict_reads", default=None)
 
 
 class Covered(frozenset):

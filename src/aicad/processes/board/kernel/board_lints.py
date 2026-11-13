@@ -1,7 +1,7 @@
 """The board lints, on each `board` part's body as modelled (`local_body`): a sheet-goods panel (plywood, OSB, MDF, a
 cladding sheet) cut from a sheet a merchant sells (`aicad.processes.board.board_rules`).
 
-A framing kit `Board` (`aicad.kits.framing.sheet`) is read from what the kit placed: its product (its timber card
+A framing kit `SheetPanel` (`aicad.kits.framing.sheet`) is read from what the kit placed: its product (its timber card
 spec's, or its `product`), its thickness, its cut size (its `length` along its grain by its `width`: the rectangle it
 is cut from), its outline and openings. Any other board part is read from its body: its thickness its smallest extent
 in its own axes, its cut size the other two (the longer its length), its product its material.
@@ -9,7 +9,7 @@ in its own axes, its cut size the other two (the longer its length), its product
 - `board-stock` (info): the sheet it is cut from, its thickness, its cut size, its cut-outs (a raked or shaped
   outline, openings, a body smaller than its box) and its mass.
 - `board-size` (warning): a cut size no sheet sold holds (`sheets_for`: `[board] sheets`, else its product's own
-  sheet, else `board_rules.SHEETS`), turned across the sheet only where it may (`Board.grain`)."""
+  sheet, else `board_rules.SHEETS`), turned across the sheet only where it may (`SheetPanel.grain`)."""
 from aicad.processes.board import board_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import volume
@@ -40,11 +40,11 @@ def describe(part, shape, profile, density: float | None = None) -> dict:
     plain rectangle), `openings` (a count), `shaped` (cut to an outline), `area` (m², its face) and `mass` (g, None
     with no density)."""
     from aicad.processes.wood.kernel.wood_lints import extents
-    from aicad.kits.framing import Board
+    from aicad.kits.framing import SheetPanel
     from aicad.process import material_of
 
     vol = volume(shape)
-    if isinstance(part, Board):
+    if isinstance(part, SheetPanel):
         t, w, L = part.thickness.value, part.width.value, part.length.value
         product = part.product or (part.spec.label if part.spec is not None else None)
         openings, shaped = len(part.openings), bool(part.outline)
@@ -59,7 +59,7 @@ def describe(part, shape, profile, density: float | None = None) -> dict:
         product = f"{t:.4g}mm {name}" if isinstance(name, str) else f"{t:.4g}mm sheet"
     words = []
     if shaped:
-        words.append(f"cut to its outline ({len(part.outline)} sides)" if isinstance(part, Board) and part.outline
+        words.append(f"cut to its outline ({len(part.outline)} sides)" if isinstance(part, SheetPanel) and part.outline
                      else "cut to shape")
     if openings:
         words.append(f"{openings} opening{'s' if openings > 1 else ''} cut out")

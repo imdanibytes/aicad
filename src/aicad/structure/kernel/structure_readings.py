@@ -15,7 +15,7 @@ from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 from aicad.traits import has
 from aicad.core.part import Port
-from aicad.kernel.loads import Held, entry, held_at, stands
+from aicad.kernel.loads import GroundHold, entry, held_at, stands
 from aicad.process import print_direction_of
 from aicad.structure.holds import Load, LoadError, WEIGHT
 
@@ -54,7 +54,7 @@ class Station:
 
 
 @dataclass(eq=False)
-class Reading:
+class _Reading:
     """One case in one bound: the solution (or the free motion), the worst stations by part, the largest rotation,
     each member's sag and L/d, the loads' deflection, a belt's slack and its wraps' closing."""
 
@@ -168,7 +168,7 @@ def _supports(node, decl, g, path: list) -> list:
                 raise LoadError(f"Support({s.target}): its part {holder} is not on the path: support a part on it, or "
                                 f"put {holder} on the path", source=s.source)
             dofs = (0, 1, 2, 3, 4, 5) if s.kind == "fixed" else (0, 1, 2)
-            out.append(Held(holder, np.asarray(origin, float), dofs, dofs, f"Support({s.target}, {s.kind!r})"))
+            out.append(GroundHold(holder, np.asarray(origin, float), dofs, dofs, f"Support({s.target}, {s.kind!r})"))
             continue
         names = units_of(node, s.target)  # a pattern's instances; a sub-assembly's units (A1)
         if getattr(s.target, "kind", None) == "assembly" and len(names) > 1:
@@ -185,7 +185,7 @@ def _supports(node, decl, g, path: list) -> list:
                 if name not in on or not feet:
                     raise LoadError(f"Support({name}, 'feet'): {'no Foot touches it' if name in on else 'it is not on the path'}"
                                     f": give the feet under a part on the path", source=s.source)
-                out += [Held(name, entry(g.link(name, f)), (0, 1, 2), (0, 1, 2), f"the foot {f}", foot=True)
+                out += [GroundHold(name, entry(g.link(name, f)), (0, 1, 2), (0, 1, 2), f"the foot {f}", foot=True)
                         for f in feet]
                 continue
             if name in on:
@@ -261,9 +261,9 @@ class Path:
     held: dict = field(default_factory=dict)  # a rated support's part off the path: name -> (material, data or None)
 
 
-def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Reading:
+def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Reading:
     """Solve `case` in `bound` and read it."""
-    r = Reading(case, bound)
+    r = _Reading(case, bound)
     loads = {}
     for k, cs in model.load_nodes.items():
         mine = [c for c in cs if c in case.carried]

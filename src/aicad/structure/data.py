@@ -15,17 +15,10 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source, Sourced, sourced
+from aicad.core.sources import Factor
 from aicad.core.units import Quantity
 
 MPA = Quantity(1.0, "stress")  # 1 MPa = 1 N/mm²
-
-
-@dataclass(frozen=True)
-class Factor:
-    """A sourced plain number (a ratio, a factor, a coefficient)."""
-
-    value: float
-    source: Source
 
 
 # --- sources ---------------------------------------------------------------------------------------------------------

@@ -18,9 +18,15 @@ import subprocess
 import sys
 import tempfile
 import threading
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+
+# read as `check_pool.<NAME>` by the build and the workers (`aicad.run_context` says what each holds)
+from aicad.run_context import check_order as ORDER  # noqa: F401
+from aicad.run_context import check_parallel as PARALLEL  # noqa: F401
+from aicad.run_context import check_recipe as RECIPE  # noqa: F401
+from aicad.run_context import check_split as SPLIT  # noqa: F401
+from aicad.run_context import check_work as WORK  # noqa: F401
 
 ENV = "AICAD_CHECK_WORKERS"  # an integer (1: serial), else `auto`
 MIN_ENV = "AICAD_CHECK_MIN_SECONDS"  # MIN_PARALLEL's override (tests set 0)
@@ -64,7 +70,7 @@ class Task:
     node: int
     index: int
     label: str
-    part: int | None = None  # a piece of it (`Split`): sweep `part` of a `Swept`
+    part: int | None = None  # a piece of it (`SplitCheck`): sweep `part` of a `Swept`
     key: str | None = None  # its check-cache key in the parent: a worker's own must be the same (the same tree)
 
 
@@ -82,9 +88,9 @@ class Done:
 
 
 @dataclass
-class Split:
+class SplitCheck:
     """A check measured in pieces (spec §7, C2): a `Swept`'s sweeps, each its own task. `only` set: measure sweep
-    `only` alone, into `got`, and stop (`Piece`); `only` None: the whole check, each sweep in `got` taken as
+    `only` alone, into `got`, and stop (`PieceMeasured`); `only` None: the whole check, each sweep in `got` taken as
     measured. `label`: the check's (only its own sweeps are pieces)."""
 
     label: str
@@ -92,16 +98,8 @@ class Split:
     got: dict = field(default_factory=dict)
 
 
-class Piece(BaseException):
-    """A piece measured (`Split.only`): not an error, so no measurer's guard catches it."""
-
-
-RECIPE: ContextVar = ContextVar("aicad_check_recipe", default=None)  # set by build_file, taken by _build
-PARALLEL: ContextVar = ContextVar("aicad_check_parallel", default=None)  # the Recipe this run may spread over
-WORK: ContextVar = ContextVar("aicad_check_work", default=None)  # in a worker: `(tasks, out file)`
-SPLIT: ContextVar = ContextVar("aicad_check_split", default=None)  # the `Split` being measured
-ORDER: ContextVar = ContextVar("aicad_check_order", default=None)  # in a worker: `(tasks, out file, root's line)`,
-# taken by the worker's own `build_file` (never one its model code calls while loading)
+class PieceMeasured(BaseException):
+    """A piece measured (`SplitCheck.only`): not an error, so no measurer's guard catches it."""
 
 
 def wanted() -> int:

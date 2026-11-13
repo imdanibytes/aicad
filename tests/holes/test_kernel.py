@@ -353,7 +353,7 @@ def test_a_horizontal_d_with_teardrop_false_keeps_its_flat_on_plus_v():
 
 
 def test_the_checks_read_the_outline_the_kernel_cuts():
-    """Minor 6: one outline (`kernel.holes.Outline`) cuts the hole and is read by its checks: its widest reach is
+    """Minor 6: one outline (`kernel.holes.HoleOutline`) cuts the hole and is read by its checks: its widest reach is
     the farthest the cut wall's edges lie from the axis."""
     from OCP.BRep import BRep_Tool
     from OCP.TopAbs import TopAbs_VERTEX
@@ -361,10 +361,10 @@ def test_the_checks_read_the_outline_the_kernel_cuts():
     from OCP.TopoDS import TopoDS
 
     import aicad.kernel.hole_checks as hole_checks
-    from aicad.kernel.holes import Outline, hole_outline
+    from aicad.kernel.holes import HoleOutline, hole_outline
     from aicad.profile import active_profile
 
-    assert hole_checks.Outline is Outline and not hasattr(hole_checks, "_teardrop_toward")
+    assert hole_checks.HoleOutline is HoleOutline and not hasattr(hole_checks, "_teardrop_toward")
     for spec in (hole.panel(PANEL_M8), hole.clearance(M3), hole.bore(D_SHAFT_6)):
         p = upright(spec)
         built = evaluate(p)
@@ -416,13 +416,13 @@ def test_a_horizontal_d_flat_wider_than_a_short_bridge_is_linted():
 
 def test_the_outline_keys_a_flat_or_clip_as_a_bridge_only_up_to_the_cap():
     from aicad.kernel.frames import Frame
-    from aicad.kernel.holes import CLIP, Outline
+    from aicad.kernel.holes import CLIP, HoleOutline
 
     frame = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     keys = lambda o: [k for k, _ in o.section(frame)]  # noqa: E731
-    assert CLIP in keys(Outline(4.2, (0.0, 1.0), 45.0, 3.1))  # PANEL_M8 printed
-    assert CLIP in keys(Outline(20.0, (0.0, 1.0), 45.0, 24.0))  # a 40mm teardrop's clip: 8.6mm
-    assert CLIP not in keys(Outline(30.0, (0.0, 1.0), 45.0, 36.0))  # a 60mm teardrop's clip: 12.9mm
+    assert CLIP in keys(HoleOutline(4.2, (0.0, 1.0), 45.0, 3.1))  # PANEL_M8 printed
+    assert CLIP in keys(HoleOutline(20.0, (0.0, 1.0), 45.0, 24.0))  # a 40mm teardrop's clip: 8.6mm
+    assert CLIP not in keys(HoleOutline(30.0, (0.0, 1.0), 45.0, 36.0))  # a 60mm teardrop's clip: 12.9mm
 
 
 def test_a_horizontal_d_turned_from_plus_v_says_which_way_its_flat_faces():

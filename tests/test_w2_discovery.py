@@ -176,7 +176,7 @@ def test_the_page_chooses_a_row_for_sheet_and_wood_as_the_code_mounts_them():
     assert "clearance hole" in sheet.words and "nut behind" in sheet.words
     assert clr.mount_plan(CLIPS["HT_157_04130"], None, None, "cnc", 3.0).refused is None
     for wall in (3.0, 12.0):
-        case = clr.Case("cnc", wall, None, 0.0, True, 6.0, material="plywood", temp=25.0)
+        case = clr.ClipCase("cnc", wall, None, 0.0, True, 6.0, material="plywood", temp=25.0)
         assert ("surface", {}) in clr.adhesive_faults(CLIPS["HT_MB3A"], "adhesive", case)
         assert clr.passes(CLIPS["HT_MB4A"], case, "screw") and clr.passes(CLIPS["HT_157_04130"], case, None)
         assert not clr.passes(CLIPS["HT_MB3A"], case, "adhesive")

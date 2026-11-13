@@ -85,7 +85,7 @@ def layout_svg(sheet, title: str) -> str:
 def write_boards(root, bom, out: Path | None, profile) -> tuple[str, list, list]:
     """`(boards.md text, files written, gaps)`: "" when `root` has no board part. With `out`, each sheet's layout is
     written to `out/boards/`."""
-    from aicad.fab.gaps import Gap
+    from aicad.fab.gaps import FabGap
     from aicad.processes.board.kernel.board_lints import _density, describe, kerf_of, sheets_for, size_text
     from aicad.kernel.export import _write
 
@@ -124,7 +124,7 @@ def write_boards(root, bom, out: Path | None, profile) -> tuple[str, list, list]
         sheets, unplaced = rules.nest(pieces, sizes, kerf)
         for p in unplaced:
             sold = ", ".join(f"{a:g} x {b:g}" for a, b in sizes)
-            gaps.append(Gap(p.key[1], f"{p.key[0]} {p.key[1]}: {p.length:.0f} x {p.width:.0f}mm is bigger than every "
+            gaps.append(FabGap(p.key[1], f"{p.key[0]} {p.key[1]}: {p.length:.0f} x {p.width:.0f}mm is bigger than every "
                                       f"{product} sheet sold ({sold}mm)",
                             "split it into pieces that meet over a member, or give the larger sheet in [board] "
                             "sheets"))

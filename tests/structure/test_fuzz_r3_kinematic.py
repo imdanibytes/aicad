@@ -107,14 +107,14 @@ def _beside(ball: bool):
     free (a zero spring, nothing tied) or on a ball joint (its three turns free), and a 1 N·mm moment on the held
     beam's end. The free motions move none of the loaded node, yet their computed ones carried 1.5r·ε and 2.3r·ε
     of rounding there, and one solver called the moment a drive."""
-    from aicad.structure.frame import Beam, Frame, Spring, Tie
+    from aicad.structure.frame import Beam, BeamFrame, Spring, Tie
     from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
 
     R = _rot(1.0, 1.0, 0.0) if not ball else _rot(0.0, 0.0, 1.0)
     x, y = R[:, 0], R[:, 1]
     rows = tuple(map(tuple, R.T))
     A, Iy, Iz, J = _section(20.0, 40.0)
-    f = Frame()
+    f = BeamFrame()
     nodes = [f.node((0, 0, 0)), f.node((0, 0, 0)), f.node(100 * x), f.node(100 * x), f.node(200 * x)]
     f.ties.append(Tie(nodes[0], nodes[1], rows))
     if ball:

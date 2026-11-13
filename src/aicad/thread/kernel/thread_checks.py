@@ -38,7 +38,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
 from aicad.core.units import Bound, deg, mm
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.hole.kernel.hole_checks import Outcome, _below, _move, _off_axis, _shown, _world, hole_axes
+from aicad.hole.kernel.hole_checks import HoleOutcome, _below, _move, _off_axis, _shown, _world, hole_axes
 from aicad.kernel.measure import _compound, _local_text, face_at
 from aicad.thread.kernel.threads import form_for
 from aicad.kernel.units import resolve
@@ -194,7 +194,7 @@ def _engaged(screw, nut, s_built, n_built, sp, sd, hp, machined=False, engagemen
     engaged = max(0.0, min(screw.length, span[1]) - max(0.0, span[0]))
     need, why = _need(t, engagement)
     if engaged < need - 1e-6:
-        return s_faces, n_faces, span, engaged, Outcome(
+        return s_faces, n_faces, span, engaged, HoleOutcome(
             FAIL, f"{t.label} engages {engaged:.1f}mm of the nut, under {need:g}mm ({why}"
                   f"{'' if machined or engagement is not None or t.tapered else ' for a printed nut'}): a longer "
                   f"thread, or a {'deeper socket' if t.tapered else 'thicker nut'}"
@@ -220,7 +220,7 @@ def class_clearance(spec) -> tuple[str, str, float]:
     return "7e", "7H", (50 + 11 * p) / 1000
 
 
-def _by_class(node, screw, nut, s_built, n_built, sp, sd, hp, off, engagement=None) -> Outcome:
+def _by_class(node, screw, nut, s_built, n_built, sp, sd, hp, off, engagement=None) -> HoleOutcome:
     """A machined pair (neither part printed): checked by tolerance class, not by a turn of the modelled profiles.
     Their basic profiles touch (no axial play), and on the drawing a class parts them: the screw's fundamental
     deviation below the nut's, never below zero. So the check is the designation, the axis (done) and the
@@ -233,18 +233,18 @@ def _by_class(node, screw, nut, s_built, n_built, sp, sd, hp, off, engagement=No
     if t.family in GAUGED:  # a sealing pair (R into Rc or Rp, NPT into NPT): by its standard, no class deviation
         h = nut.spec.thread_spec
         pair = f"{t.label} into {h.label}" if h is not None and h.label != t.label else t.label
-        return Outcome(PASS, f"{pair}: machined, a sealing pipe thread mating by its standard (no class: "
+        return HoleOutcome(PASS, f"{pair}: machined, a sealing pipe thread mating by its standard (no class: "
                              f"{GAUGED[t.family]}; seal it with PTFE tape or a thread sealant): coaxial within "
                              f"{off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, {why})",
                        round(engaged, 6) * mm, Bound(">=", need * mm), hp)
     s_class, n_class, least = class_clearance(t)
-    return Outcome(PASS, f"{t.label}: machined, mating by class {s_class}/{n_class} (put it on the drawing): coaxial "
+    return HoleOutcome(PASS, f"{t.label}: machined, mating by class {s_class}/{n_class} (put it on the drawing): coaxial "
                          f"within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, {why}), the least "
                          f"clearance {least * 1000:.0f}µm on the pitch diameter ({s_class}'s fundamental deviation; "
                          f"{n_class}'s is 0)", round(engaged, 6) * mm, Bound(">=", need * mm), hp)
 
 
-def measure_threads_mate(node, decl) -> Outcome:
+def measure_threads_mate(node, decl) -> HoleOutcome:
     """`decl` (a `ThreadsMate`) on `node`'s placed children: one thread, a modelled nut, coaxial, engaged radially
     and along the axis; then the 36 phases of the screw searched for the longest run of clear phases, which must
     span at least `WINDOW`."""
@@ -254,13 +254,13 @@ def measure_threads_mate(node, decl) -> Outcome:
     h = nut.spec.thread_spec if nut.spec.thread_spec is not None else thread_of(nut.spec.item)
     fault = mate_fault(t, h)
     if fault is not None:
-        return Outcome(FAIL, fault, None, None, None, MISFIT)
+        return HoleOutcome(FAIL, fault, None, None, None, MISFIT)
     profile = active_profile()
     s_process, n_process = process_of(screw.owner, profile).value, process_of(nut.owner, profile).value
     n_form = nut.spec.resolve(n_process, profile).thread
     machined = _printed(s_process, n_process)[0] is None
     if n_form is None and not machined:
-        return Outcome(FAIL, f"{nut.path} is a cosmetic tapped hole on a {n_process} part (the tap drill, its thread "
+        return HoleOutcome(FAIL, f"{nut.path} is a cosmetic tapped hole on a {n_process} part (the tap drill, its thread "
                              f"only metadata): there is no thread to mate; give hole.tapped(..., modelled=True)",
                        None, None, None, MISFIT)
     s_form = form_for(screw, external=True)
@@ -269,13 +269,13 @@ def measure_threads_mate(node, decl) -> Outcome:
     hp, hd, ha = min((_world(n_built, a) for a in hole_axes(n_built, nut)), key=lambda w: _off_axis(sp, sd, w[0]))
     cos = sum(a * b for a, b in zip(sd, hd))
     if abs(cos) < PARALLEL:
-        return Outcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is "
+        return HoleOutcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is "
                              f"{math.degrees(math.acos(max(-1.0, min(1.0, abs(cos))))):.1f}deg off the screw's axis: "
                              f"turn the nut to line its hole up with the screw", None, None, hp, MISFIT)
     off = _off_axis(sp, sd, hp)
     if off > COAXIAL + 1e-9:
         move = _move(node, sp, sd, hp)
-        return Outcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is {off:.2f}mm off the screw's axis (at most "
+        return HoleOutcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is {off:.2f}mm off the screw's axis (at most "
                              f"{COAXIAL:g}mm): move {n_built.part.path} by {_shown(tuple(-c for c in move))} onto it",
                        round(off, 6) * mm, Bound("<=", COAXIAL * mm), hp, MISFIT)
     if machined:
@@ -294,7 +294,7 @@ def measure_threads_mate(node, decl) -> Outcome:
                 f"the threads engage only {radial:.2f}mm radially (the screw's crest radius {s_form.crest_r:.3g}mm "
                 f"over the nut's bore radius {n_form.root_r:.3g}mm), under {least:.2f}mm, a quarter of the thread's "
                 f"depth (aicad's judgement, typical)")
-        return Outcome(FAIL, f"{t.label}: {said}: {fix}", round(radial, 6) * mm, Bound(">=", round(least, 6) * mm),
+        return HoleOutcome(FAIL, f"{t.label}: {said}: {fix}", round(radial, 6) * mm, Bound(">=", round(least, 6) * mm),
                        hp, MISFIT)
     # axial engagement: the thread's span [0, length] along the screw's axis against the tapped hole's faces'
     s_faces, n_faces, span, engaged, short = _engaged(screw, nut, s_built, n_built, sp, sd, hp,
@@ -325,7 +325,7 @@ def measure_threads_mate(node, decl) -> Outcome:
         build_at = ("" if run == PHASES else
                     f"; build the screw at its middle, Thread(...).on(face, turn={turn:g}deg) "
                     f"(now {_turn(built_at):g}deg)" + ("" if clear[0] else ": as built its thread overlaps the nut"))
-        return Outcome(PASS, f"{t.label}: coaxial within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, 0.8·d, "
+        return HoleOutcome(PASS, f"{t.label}: coaxial within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, 0.8·d, "
                              f"typical) and {radial:.2f}mm radially, clear over {window:g}deg of a turn ({n_clear} of "
                              f"{PHASES} phases){build_at}", window * deg, expected, hp,
                        turn=None if run == PHASES else turn)
@@ -341,7 +341,7 @@ def measure_threads_mate(node, decl) -> Outcome:
     if plain:
         value, p, q = _distance(_compound(plain), n_compound, axis, worst * STEP)
         if value is not None and value <= CLEAR and p is not None:
-            return Outcome(FAIL, f"{t.label}: {stats}: {face_at(p, plain, s_name, s_built.part.path)} meets the nut "
+            return HoleOutcome(FAIL, f"{t.label}: {stats}: {face_at(p, plain, s_name, s_built.part.path)} meets the nut "
                                  f"at {_local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}, not its thread, "
                                  f"so no clearance clears it: the nut sits over {s_built.part.path}'s plain part; move "
                                  f"the nut onto the thread, or start the thread where the nut sits", window * deg,
@@ -358,5 +358,5 @@ def measure_threads_mate(node, decl) -> Outcome:
     add = max(math.ceil(add * 100 - 1e-9) / 100, 0.01)
     advice = (f"add about {add:.2f}mm a side of clearance ([fits] thread, {now:g}mm a side now; 0.2mm suits FDM)"
               if printed == "both" else f"add about {add:.2f}mm to [fits] thread ({now:g}mm now){other}")
-    return Outcome(FAIL, f"{t.label}: {stats}{where}; {advice}", window * deg, expected, q if q is not None else hp,
+    return HoleOutcome(FAIL, f"{t.label}: {stats}{where}; {advice}", window * deg, expected, q if q is not None else hp,
                    INTERFERE)

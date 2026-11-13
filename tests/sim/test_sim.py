@@ -224,17 +224,17 @@ def test_the_cli_exits_1_when_a_step_failed(project, capsys):
 def test_the_chart_has_a_panel_a_unit_and_shades_failed_steps(project):
     out = run("parts/plate.py", project, parse_range("width=40mm,60mm"), checks=True)
     _, h, items = chart.scene(out, "plate")
-    units = [it.text for it in items if isinstance(it, chart.Text) and it.text in ("mm²", "MPa", "(no unit)")]
+    units = [it.text for it in items if isinstance(it, chart.ChartText) and it.text in ("mm²", "MPa", "(no unit)")]
     assert units == ["mm²", "MPa", "(no unit)"] and h == chart.TOP + 3 * chart.PANEL_H + chart.BOTTOM
     bands = [it for it in items if isinstance(it, chart.Rect) and it.colour == chart.CRITICAL]
     assert len(bands) == 3 + 3  # the failed step's band on each panel, and its legend's swatch
-    assert any(isinstance(it, chart.Text) and it.text == "checks fail at this step" for it in items)
+    assert any(isinstance(it, chart.ChartText) and it.text == "checks fail at this step" for it in items)
 
 
 def test_a_listed_sweep_is_a_categorical_axis(project):
     out = run("parts/plate.py", project, parse_range("width=20mm,40mm"))
     out = {**out, "xs": None}
-    texts = [it.text for it in chart.scene(out, "plate")[2] if isinstance(it, chart.Text)]
+    texts = [it.text for it in chart.scene(out, "plate")[2] if isinstance(it, chart.ChartText)]
     assert "20mm" in texts and "40mm" in texts
     assert chart.png(out, "plate")[:4] == b"\x89PNG"
 

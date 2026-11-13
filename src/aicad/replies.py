@@ -864,7 +864,7 @@ CUSTOM_BY_KIND = {
                'od=14.77*mm, face=7*mm, flange_d=19*mm, flange_t=1*mm, hub_d=18*mm, hub_l=7*mm, grub_z=3.5*mm, '
                'source="your pulley\'s drawing"))'],
     "idler": ['your own: Idler(spec=IdlerSpec(name="MY_IDLER", teeth=20, belt=6*mm, bore=5*mm, od=12.22*mm, '
-              'face=7*mm, flange_d=18*mm, flange_t=1*mm, source="..."))  (a stack of bearings: mech.Idler([...]))'],
+              'face=7*mm, flange_d=18*mm, flange_t=1*mm, source="..."))  (a stack of bearings: mech.IdlerStack([...]))'],
     "belt": ["your own: mech.Belt([...], width=6*mm)  (GT2 6 and 9mm; another profile is not modelled)"],
     "servo": ['your own: Servo(spec=dataclasses.replace(parts.SG90, name="MY_SERVO", hole_pitch=28*mm, '
               'source="your servo\'s drawing"))'],
@@ -936,7 +936,7 @@ def miss_lines(out: dict, carded: bool = False) -> list[str]:
         for kind in found:
             lines += CUSTOM_BY_KIND.get(kind, [])
     if not yet and not near["names"] and not near["kinds"] and not carded:
-        from aicad.catalog.kinds import kinds
+        from aicad.catalog_kinds import kinds
 
         every = kinds()
         lines.append(f"nothing in the catalogue is near it; aicad catalog alone lists its {len(every)} kinds with a "

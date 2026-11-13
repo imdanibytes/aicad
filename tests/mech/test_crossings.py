@@ -222,13 +222,13 @@ def test_a_sheathed_span_is_humped_alike_and_the_sheath_laid():
 def test_no_over_costs_nothing():
     """A cable with no over= (nor a sheath mate's) is solved as before: `lay` hands its solves back as they are."""
     from aicad.kernel import crossings
-    from aicad.kernel.cables import Solved
+    from aicad.kernel.cables import SolvedCable
 
     class _C:
         over = ()
         clips = ()
 
-    given = [Solved(object(), ())]
+    given = [SolvedCable(object(), ())]
     assert crossings.lay(None, _C(), given, [None]) is given
 
 

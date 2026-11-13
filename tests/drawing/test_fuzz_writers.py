@@ -8,7 +8,7 @@ from aicad.drawing.model import (
     KINDS,
     Arc,
     Hatch,
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -38,7 +38,7 @@ prims = st.lists(st.one_of(seg, arc, poly, text, symbol, hatch), min_size=1, max
 
 
 def _sheet(view, frame):
-    return Sheet("A4", 297.0, 210.0, "1:1", (Placed("front", "", (0.0, 0.0), 1.0, tuple(view), None),),
+    return Sheet("A4", 297.0, 210.0, "1:1", (PlacedView("front", "", (0.0, 0.0), 1.0, tuple(view), None),),
                  tuple(frame))
 
 

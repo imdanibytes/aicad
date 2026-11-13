@@ -8,7 +8,7 @@ build lint, since only a drawing knows. Pure.
   pocket instance along y, its depth along z; `corner p.pk[0] x lo`, one end of its floor's extent; `located
   p.round`, `sized p.round`, a fillet's callout). Only records `placed` `drawn` or `table` count (a hole located by,
   or a callout printed in, a hole table); one `not placed` counts for nothing.
-- **The features** (`Feature`, `kernel.drawing_auto.features`): each `Holes` and clip mount (each of its holes:
+- **The features** (`LintFeature`, `kernel.drawing_auto.features`): each `Holes` and clip mount (each of its holes:
   located along the two shop axes square to its axis, and sized), each cutting `Extrude` instance (located along
   its two plan axes, sized along them and along its depth, a through cut has none), each fillet and chamfer, and
   each cutting `Revolve` (its profile's diameters and shoulders) and external `Thread`, an assembly's `Cut` of the
@@ -41,7 +41,7 @@ COUNTED = ("drawn", "table")
 
 
 @dataclass(frozen=True)
-class Feature:
+class LintFeature:
     """One manufacturing feature the lint asks of: its `path`, its holes' table ids (empty for none), its `source`
     line, its `located` and `sized` needs (each a tuple of alternatives, each a tuple of keys), and `auto` False with
     `kind` for a cut the drawing dimensions no part of by itself."""
@@ -66,7 +66,7 @@ def _met(needs, keys: set) -> bool:
 
 
 def undimensioned(part: str, features, auto, dims) -> list[Diagnostic]:
-    """The findings for the made part at `part` (the module docstring): `features` its `Feature`s, `auto` and `dims`
+    """The findings for the made part at `part` (the module docstring): `features` its `LintFeature`s, `auto` and `dims`
     the sheet's records with their `placed` and `covers`."""
     keys = covered(list(auto) + list(dims))
     out = []

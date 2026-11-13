@@ -287,7 +287,7 @@ class Sling:
         self.name = name or f"sling {short_name(rail_a)} to {short_name(rail_b)}"
 
 
-class Member:
+class LinkMember:
     """One beam of a link's: its line (u, v points in the link's own frame), its tube's `od` and `wall` (mm: a butted
     tube's thinnest, its middle's), `across` (its z along the link's own z: which side it is on) and its `tube`.
     `stands` reads them from the link's `weld.tube`s that lie in its own x and y. `sides` (1) is kept for callers
@@ -350,7 +350,7 @@ def _tubes(link) -> list:
 
 
 def members_of(link) -> list:
-    """`Member`s of `link` (a sub-assembly of `weld.tube`s, or one): its tubes whose legs lie in its own x and y,
+    """`LinkMember`s of `link` (a sub-assembly of `weld.tube`s, or one): its tubes whose legs lie in its own x and y,
     one each (a left and a right are two, on their sides)."""
     out = []
     for t in _tubes(link):
@@ -358,7 +358,7 @@ def members_of(link) -> list:
         if not legs or not _in_plane(t):
             continue
         pts = [tuple(legs[0][0][:2])] + [tuple(b[:2]) for _, b in legs]
-        out.append(Member(link, pts, t.od.value, thinnest(t), 1, short_name(t), across=legs[0][0][2], tube=t))
+        out.append(LinkMember(link, pts, t.od.value, thinnest(t), 1, short_name(t), across=legs[0][0][2], tube=t))
     return out
 
 
@@ -382,9 +382,9 @@ class Cross:
         t = 0.5 if abs(dz) < 1e-9 else max(0.0, min(1.0, (z - a[2]) / dz))
         return t * self.length
 
-    area = Member.area
-    modulus = Member.modulus
-    inertia = Member.inertia
+    area = LinkMember.area
+    modulus = LinkMember.modulus
+    inertia = LinkMember.inertia
 
 
 def crossings_of(link) -> list:
@@ -552,7 +552,7 @@ def _up(lk: Linkage, source) -> tuple:
     return (up[0] / n, up[1] / n)
 
 
-def _sections(member: Member, forces: list, more=()) -> tuple:
+def _sections(member: LinkMember, forces: list, more=()) -> tuple:
     """`(placed, rows)`: `forces` `(point, (Fu, Fv))` in the link's own frame placed along the member's line at
     their nearest points (`(s, point, force)`, by s), and at each of `SECTIONS` + 1 marks (and the forces' own, and
     `more`) `(s, q, m, n)`: the bending moment (N·mm) and the axial push (N, compression positive) from the forces
@@ -664,7 +664,7 @@ class _Rail:
         self.member, self.pulls, self.supports, self.sling = member, pulls, supports, sling
 
 
-def _supports(link, member: Member) -> list:
+def _supports(link, member: LinkMember) -> list:
     """`(s, Cross)` along an in-plane rail where a cross rail of its link meets it end-on."""
     out = []
     for c in crossings_of(link):
@@ -1308,7 +1308,7 @@ def tube_shear(od: float, wall: float, d0: float, yield_: float) -> tuple:
     return a_v * yield_ / (math.sqrt(3) * GAMMA_M0), a_v
 
 
-def _tube_at_pin(m: Member, p, force, d: float, yield_: float, f_u: float | None) -> list:
+def _tube_at_pin(m: LinkMember, p, force, d: float, yield_: float, f_u: float | None) -> list:
     """`[(ratio, text)]` of a pin through tube `m`'s two walls at `p` (its link's frame) under `force` (N, the
     link's frame): each wall's bearing (Table 3.10's 1.5 f_y, a pin's), its tear-out toward the tube's end the force
     points to (Table 3.4, alpha_b from e1 along the force, no edge across: the wall goes on round the tube), and the
@@ -1441,7 +1441,7 @@ def _on_cross(c: Cross, p) -> bool:
     return math.dist(p, (a[0] + t * da[0], a[1] + t * da[1])) <= c.od / 2 + 1.0
 
 
-def _near(member: Member, p, od: float) -> bool:
+def _near(member: LinkMember, p, od: float) -> bool:
     """Whether point `p` lies on `member`'s tube (within its radius and a little)."""
     return member.distance(p) <= od / 2 + 1.0
 
@@ -1452,5 +1452,5 @@ def _inverse(pose: _Pose, link, p) -> tuple:
     return _rot(-f, (p[0] - x, p[1] - y))
 
 
-__all__ = ["Cross", "Member", "Push", "Sling", "Stop", "bearing_resistance", "buckling", "chi", "crossings_of",
+__all__ = ["Cross", "LinkMember", "Push", "Sling", "Stop", "bearing_resistance", "buckling", "chi", "crossings_of",
            "eye_plate", "members_of", "sling_pull", "stands_ok", "tube_shear"]

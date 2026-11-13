@@ -7,13 +7,13 @@ from aicad.core.wording import md_cell as _cell
 
 
 class GapNoFill(AicadError, ValueError):
-    """A `Gap` with an empty `fill`: a gap that names no fix is a blank cell by another name. Also a `ValueError`."""
+    """A `FabGap` with an empty `fill`: a gap that names no fix is a blank cell by another name. Also a `ValueError`."""
 
     code = "gap-no-fill"
 
 
 @dataclass(frozen=True)
-class Gap:
+class FabGap:
     """`where` (a joint "x.left–x.bed", a part's path), `what` is missing ("no stock length fits M5 into a 4mm blind
     tap past a 6mm grip: shortest 12 (bottoms by 2)"), `fill` what would fill it (a deeper tap, `screw_fits(...)`)."""
 
@@ -31,9 +31,9 @@ def _from_root(where: str, root: str | None) -> str:
 
 
 def gaps_md(gaps, allowed, root: str | None = None) -> str:
-    """`GAPS.md` (spec §6): every `Gap` the pack carries, and every warning the model allowed with its reason.
+    """`GAPS.md` (spec §6): every `FabGap` the pack carries, and every warning the model allowed with its reason.
     `allowed` is any objects with `code`, `path` and `suppressed_reason` (a build's allowed `Diagnostic`s). Each gap
-    names what would fill it: a `Gap` with an empty `fill` is refused (`ValueError`), since a gap that names no fix
+    names what would fill it: a `FabGap` with an empty `fill` is refused (`ValueError`), since a gap that names no fix
     is a blank cell by another name. Every where is from `root` (the root's path: `x.beam_clip`, not
     `router.x.beam_clip`), whichever writer gave it. Sorted by where, then what, so the same gaps in any order write
     the same text;

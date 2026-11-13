@@ -150,7 +150,7 @@ class DiaphragmRegulator(Assembly):
     def build(self):
         up = (0 * mm, 0 * mm, self.lift)
         self.body = Body()
-        self.washer = fluid.Washer(WASHER, 14 * mm)
+        self.washer = fluid.SealWasher(WASHER, 14 * mm)
         self.seat = Seat()
         self.pad = Pad()
         self.guide = XGuide()

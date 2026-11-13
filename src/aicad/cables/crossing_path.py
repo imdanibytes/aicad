@@ -1,5 +1,5 @@
 """A crossing's hump (crossings spec §2): where one cable's straight lies over another's run, the straight is lifted
-over it. Pure Python (numpy): the pieces are `cable_path`'s `Line` and `Arc`, so a crossing is read and laid without
+over it. Pure Python (numpy): the pieces are `cable_path`'s `PathLine` and `PathArc`, so a crossing is read and laid without
 OpenCascade.
 
 Where. Two runs of pieces, a and b, are sampled (arcs at 1mm or 2deg, the finer) and every pair of segments' closest
@@ -28,7 +28,7 @@ import numpy as np
 
 from aicad.cards._core import Source
 from aicad.errors import AicadError
-from aicad.cables.path import PIECE_TOL, Arc, Line, _arc, _floats
+from aicad.cables.path import PIECE_TOL, PathArc, PathLine, _arc, _floats
 from aicad.parts.drive_data import Factor
 
 
@@ -98,15 +98,15 @@ class Hump:
 
 
 def _span_of(piece) -> float:
-    return piece.length if isinstance(piece, Line) else piece.angle
+    return piece.length if isinstance(piece, PathLine) else piece.angle
 
 
-def _side(arc: Arc) -> np.ndarray:
+def _side(arc: PathArc) -> np.ndarray:
     return (np.asarray(arc.centre) - np.asarray(arc.start)) / arc.radius
 
 
 def _at(piece, s: float) -> np.ndarray:
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         return np.asarray(piece.start, dtype=float) + s * np.asarray(piece.tangent)
     side = _side(piece)
     return np.asarray(piece.centre) - piece.radius * math.cos(s) * side + piece.radius * math.sin(s) * np.asarray(
@@ -114,7 +114,7 @@ def _at(piece, s: float) -> np.ndarray:
 
 
 def _tangent_at(piece, s: float) -> np.ndarray:
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         return np.asarray(piece.tangent, dtype=float)
     t = math.cos(s) * np.asarray(piece.tangent) + math.sin(s) * _side(piece)
     return t / np.linalg.norm(t)
@@ -122,13 +122,13 @@ def _tangent_at(piece, s: float) -> np.ndarray:
 
 def _along(piece, s: float) -> float:
     """mm from the piece's start at parameter s."""
-    return s if isinstance(piece, Line) else piece.radius * s
+    return s if isinstance(piece, PathLine) else piece.radius * s
 
 
 def _foot(piece, q) -> float:
     """The parameter of the point of `piece` nearest q."""
     q = np.asarray(q, dtype=float)
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         return min(max(float(np.dot(q - piece.start, piece.tangent)), 0.0), piece.length)
     v = q - np.asarray(piece.centre)
     s = math.atan2(float(np.dot(v, piece.tangent)), float(-np.dot(v, _side(piece))))
@@ -140,7 +140,7 @@ def _foot(piece, q) -> float:
 
 def _samples(piece) -> np.ndarray:
     """The parameters `piece` is sampled at, its ends included."""
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         return np.array([0.0, piece.length])
     m = max(1, math.ceil(max(piece.length / SAMPLE_STEP, piece.angle / ARC_STEP)))
     return np.linspace(0.0, piece.angle, m + 1)
@@ -224,11 +224,11 @@ def _minima(outer, inner, rng) -> list:
 def _refine(pa, pb, range_a, range_b) -> list:
     """The local closest points of piece `pa` (parameters in `range_a`) and `pb` (in `range_b`): their parameters
     on each."""
-    if isinstance(pa, Line) and isinstance(pb, Line):
+    if isinstance(pa, PathLine) and isinstance(pb, PathLine):
         s, t, _ = _closest(np.asarray(pa.start, dtype=float), np.asarray(pa.end, dtype=float),
                            np.asarray(pb.start, dtype=float), np.asarray(pb.end, dtype=float))
         return [(float(s) * pa.length, float(t) * pb.length)]
-    if isinstance(pa, Line):  # search round b's arc; a's foot is exact
+    if isinstance(pa, PathLine):  # search round b's arc; a's foot is exact
         return [(_foot(pa, _at(pb, t)), t) for t in _minima(pb, pa, range_b)]
     return [(s, _foot(pb, _at(pa, s))) for s in _minima(pa, pb, range_a)]
 
@@ -251,7 +251,7 @@ def _inside(piece, s: float, rng) -> bool:
 
 
 def approaches(pieces_a, pieces_b, reach: float) -> list:
-    """Each place run a (a sequence of `Line`/`Arc`) comes within `reach` of run b, axis to axis, in order along a:
+    """Each place run a (a sequence of `PathLine`/`PathArc`) comes within `reach` of run b, axis to axis, in order along a:
     each local minimum of the distance under `reach`, one where it falls at a joint."""
     pieces_a, pieces_b = list(pieces_a), list(pieces_b)
     if not pieces_a or not pieces_b:
@@ -297,7 +297,7 @@ def _box(pieces) -> tuple:
     """A box holding every piece: a line's two ends, an arc's whole circle's (its centre ± its radius each way)."""
     pts = []
     for piece in pieces:
-        if isinstance(piece, Line):
+        if isinstance(piece, PathLine):
             pts += [np.asarray(piece.start, dtype=float), np.asarray(piece.end, dtype=float)]
         else:
             c = np.asarray(piece.centre, dtype=float)
@@ -308,7 +308,7 @@ def _box(pieces) -> tuple:
 
 def _widened(piece, rng):
     """`rng` grown by one sample step each way, within the piece."""
-    step = 0.0 if isinstance(piece, Line) else min(SAMPLE_STEP / piece.radius, ARC_STEP)
+    step = 0.0 if isinstance(piece, PathLine) else min(SAMPLE_STEP / piece.radius, ARC_STEP)
     return max(0.0, rng[0] - step), min(_span_of(piece), rng[1] + step)
 
 
@@ -390,7 +390,7 @@ def _unit_square(n, t) -> np.ndarray:
     return n / size
 
 
-def hump_many(line: Line, humps_wanted, n, R: float) -> Hump:
+def hump_many(line: PathLine, humps_wanted, n, R: float) -> Hump:
     """The humps `(x, c, h)` laid on `line`, all lifted along `n` at R, overlapping ones merged; each with h under
     H_TOL, or arcs under PIECE_TOL, left out. All or none: one that can't be laid gives the reason and the straight alone."""
     wanted = [(float(x), float(c), float(h)) for x, c, h in humps_wanted
@@ -415,7 +415,7 @@ def hump_many(line: Line, humps_wanted, n, R: float) -> Hump:
     for lo, hi, h in spans:
         ground = start + lo * t
         if float(np.linalg.norm(ground - here)) >= PIECE_TOL:
-            pieces.append(Line(_floats(here), _floats(ground)))
+            pieces.append(PathLine(_floats(here), _floats(ground)))
             here = ground
         phi, L = _phi(h, R), ramp_run(h, R)
         top = hi - lo - 2 * L
@@ -427,15 +427,15 @@ def hump_many(line: Line, humps_wanted, n, R: float) -> Hump:
             here = np.asarray(second.end)
             if k == 0 and top >= PIECE_TOL:
                 there = here + top * t
-                pieces.append(Line(_floats(here), _floats(there)))
+                pieces.append(PathLine(_floats(here), _floats(there)))
                 here = there
         extra += 4 * R * (phi - math.sin(phi))
     if float(np.linalg.norm(np.asarray(line.end) - here)) >= PIECE_TOL:
-        pieces.append(Line(_floats(here), _floats(line.end)))
+        pieces.append(PathLine(_floats(here), _floats(line.end)))
     return Hump(tuple(pieces), extra)
 
 
-def hump(line: Line, x: float, c: float, h: float, n, R: float) -> Hump:
+def hump(line: PathLine, x: float, c: float, h: float, n, R: float) -> Hump:
     """One hump on `line`: its top centred `x` along it, `2c` long, lifted h along n (a unit vector square to the
     line), each ramp an S of two arcs at R."""
     return hump_many(line, [(x, c, h)], n, R)

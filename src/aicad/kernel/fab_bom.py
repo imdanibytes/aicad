@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from aicad.core.units import Quantity
 from aicad.colour import colour_of, parse as parse_colour
 from aicad.fab.bom import Row, ids, key as row_key
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
 from aicad.kernel.shop_frame import file_label
 from aicad.core.part_fields import optional
@@ -219,7 +219,7 @@ def _bought(root, leaves, result, profile):
             rec = records.get(part.path)
             if rec is None:
                 key, name, unit, qty = ("stock", f"{spec} cable"), f"{spec} cable", "each", 1.0
-                gaps.append(Gap(_short(root, part.path), f"{spec} cable: its length is read from cables_ok's record, "
+                gaps.append(FabGap(_short(root, part.path), f"{spec} cable: its length is read from cables_ok's record, "
                                                          f"and this build ran no checks",
                                 "build with checks (aicad build FILE), then export"))
                 note = "length unread: the build ran no checks"
@@ -268,14 +268,14 @@ def _bought(root, leaves, result, profile):
         entry["qty"] += 1
         entry["labels"].append(label)
         if entry["qty"] == 1 and _spec_source(part) in (NO_SOURCE, NO_SPEC):  # a row with no source is a gap (Principle 1)
-            gaps.append(Gap(_short(root, part.path), f"{entry['name']}: no source for this bought part",
+            gaps.append(FabGap(_short(root, part.path), f"{entry['name']}: no source for this bought part",
                             "give its spec a Source (a datasheet or catalogue page), or a part of your own "
                             "bought_source=Source(...)"))
         if entry["qty"] == 1:  # W3 fix batch 14: what the part says the model does not check of it
             said_all = getattr(part, "not_checked", ()) or ()
             # fab gaps 2026-11-07: a lone string is one note, never a line per character
             for said in ((said_all,) if isinstance(said_all, str) else said_all):
-                gaps.append(Gap(_short(root, part.path), f"{entry['name']}: not checked: {said}",
+                gaps.append(FabGap(_short(root, part.path), f"{entry['name']}: not checked: {said}",
                                 "check it at assembly (the part's own not_checked note)"))
         at[part.path] = key
         nodes[part.path] = (key, node, parent)
@@ -357,17 +357,17 @@ def _fastener_rows(root, profile):
         where = _short(root, c.path_a)
         r = reached.get(c.path_a)
         if r is not None and r.blocked is not None:
-            gaps.append(Gap(where, f"{c.screw.name} screw of {where} ({spec}): its key is blocked by {r.blocked} "
+            gaps.append(FabGap(where, f"{c.screw.name} screw of {where} ({spec}): its key is blocked by {r.blocked} "
                                    f"in the finished machine"
                                    + (f", past {', '.join(r.before)}" if r.before else ""),
                             f"move the clip clear of {r.blocked}, or screw it down before {r.blocked} goes on and "
                             f"check by hand that a {c.screw.name} key reaches it there"))
         elif r is None:
-            gaps.append(Gap(where, f"{c.screw.name} screw of {where} ({spec}): its head's place is not read, so "
+            gaps.append(FabGap(where, f"{c.screw.name} screw of {where} ({spec}): its head's place is not read, so "
                                    f"no key was tried on it",
                             f"check by hand that a {c.screw.name} driver reaches it with the parts around it fitted"))
         if c.length is None:
-            gaps.append(Gap(where, f"{c.screw.name} screw of {where} ({spec}): length to suit, {spec}'s base "
+            gaps.append(FabGap(where, f"{c.screw.name} screw of {where} ({spec}): length to suit, {spec}'s base "
                                    f"thickness at its hole is unpublished",
                             f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
@@ -486,7 +486,7 @@ def bom_build(result, profile) -> Bom:
     return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags, reached)
 
 
-def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:
+def bom_rows(result, profile) -> tuple[list[Row], list[FabGap]]:
     """The BOM of `result`'s build: its rows with ids (made, bought, fasteners, stock by length) and the gaps (a value
     the pack could not fill). Reads the build; changes nothing."""
     bom = bom_build(result, profile)

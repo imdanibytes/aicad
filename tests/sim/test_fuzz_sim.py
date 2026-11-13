@@ -15,7 +15,7 @@ from hypothesis import strategies as st
 from aicad import sim
 from aicad.profile import _UNIT, parse_quantity
 from aicad.sim import chart
-from aicad.sim.sweep import Series, Step, csv_text, parse_range
+from aicad.sim.sweep import Series, SweepStep, csv_text, parse_range
 
 UNITS = sorted(_UNIT)
 finite = st.floats(-1e4, 1e4, allow_nan=False, allow_infinity=False)
@@ -53,7 +53,7 @@ def test_ticks_cover_any_range(a, b):
 @given(st.lists(st.lists(st.one_of(st.none(), finite), min_size=3, max_size=3), min_size=1, max_size=5))
 def test_the_csv_has_a_row_a_step_and_a_column_a_series(columns):
     out = {"key": "k", "unit": "mm", "xs": [0.0, 1.0, 2.0], "texts": ["0mm", "1mm", "2mm"],
-           "steps": [Step(t, x) for t, x in zip(["0mm", "1mm", "2mm"], [0.0, 1.0, 2.0])],
+           "steps": [SweepStep(t, x) for t, x in zip(["0mm", "1mm", "2mm"], [0.0, 1.0, 2.0])],
            "series": [Series(f"s{k}", "N", "p", "probe", values) for k, values in enumerate(columns)]}
     rows = list(csv.reader(io.StringIO(csv_text(out))))
     assert len(rows) == 4 and all(len(r) == len(columns) + 2 for r in rows)

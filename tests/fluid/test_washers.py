@@ -33,7 +33,7 @@ class Joint(Assembly):
 
     def build(self):
         self.a = Plate()
-        self.w = fluid.Washer(W, 5 * mm)
+        self.w = fluid.SealWasher(W, 5 * mm)
         self.b = Plate().at(0 * mm, 0 * mm, 5 * mm + self.gap)
 
     def checks(self):

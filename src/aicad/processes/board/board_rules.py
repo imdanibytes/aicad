@@ -92,7 +92,7 @@ class Piece:
 
 
 @dataclass(frozen=True)
-class Placed:
+class PlacedPiece:
     """A piece on a sheet: its corner (`x` along the sheet's length, `y` across it, mm) and its size on the sheet
     (`dx`, `dy`); `turned`: its length runs across the sheet."""
 
@@ -158,7 +158,7 @@ def _place(sheet: Laid, p: Piece, kerf: float) -> bool:
     for i, free in enumerate(sheet.free):
         for dx, dy, turned in _orients(p):
             if dx <= free[2] + 1e-9 and dy <= free[3] + 1e-9:
-                sheet.placed.append(Placed(p, free[0], free[1], dx, dy, turned))
+                sheet.placed.append(PlacedPiece(p, free[0], free[1], dx, dy, turned))
                 sheet.free[i:i + 1] = _split(free, dx, dy, kerf)
                 sheet.free.sort(key=lambda r: (r[1], r[0]))  # lowest, then leftmost first
                 return True
@@ -231,7 +231,7 @@ def clip_to(poly: list, outline: list) -> list:
 
 
 @dataclass(frozen=True)
-class Row:
+class NailRow:
     """A row of nails along a sheet's contact with the member under it: `usable` (mm, along the member, inside the
     distances), `edge` (the sheet's edge lies on the member: `EDGE_MOST` apart, else `FIELD_MOST`), `most` and
     `least` the spacings allowed (mm), `fewest` and `room` the fewest nails that keep within `most` and the most
@@ -245,7 +245,7 @@ class Row:
     room: int
 
 
-def nail_row(poly: list, along: tuple, outline: list, d: float) -> Row:
+def nail_row(poly: list, along: tuple, outline: list, d: float) -> NailRow:
     """The row of `d` mm nails a sheet's contact `poly` (convex, counter-clockwise, in the sheet's face: its own
     `(z, x)`) holds along the member's grain `along` (a unit 2D direction in the same axes); `outline` the sheet's
     (convex, counter-clockwise). Each nail lies `PANEL_EDGE` d from the sheet's edges, and in the member `EDGE` d
@@ -268,9 +268,9 @@ def nail_row(poly: list, along: tuple, outline: list, d: float) -> Row:
     most = EDGE_MOST if edge else FIELD_MOST
     least = PANEL_FACTOR * ALONG * d
     if not inner:
-        return Row(0.0, edge, most, least, 0, 0)
+        return NailRow(0.0, edge, most, least, 0, 0)
     reach = [p[0] * along[0] + p[1] * along[1] for p in inner]
     usable = max(reach) - min(reach)
     room = int(math.floor(usable / least + 1e-9)) + 1
     fewest = 1 if room == 1 else math.ceil(usable / most - 1e-9) + 1  # one nail where two can't be spaced
-    return Row(usable, edge, most, least, fewest, room)
+    return NailRow(usable, edge, most, least, fewest, room)

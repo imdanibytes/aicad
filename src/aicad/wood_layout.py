@@ -45,7 +45,7 @@ class Blank:
 
 
 @dataclass(frozen=True)
-class Cut:
+class BlankCut:
     """A blank on a board: its corner, `x` along the board from its end and `y` across it from its edge (mm)."""
 
     blank: Blank
@@ -54,7 +54,7 @@ class Cut:
 
 
 @dataclass
-class Board:
+class BoughtBoard:
     """One board bought: its `length` and `width` (mm) and the blanks `cut` from it; `free`, the rectangles left
     (`(x, y, dx, dy)`)."""
 
@@ -78,7 +78,7 @@ class Board:
 
 
 @dataclass
-class Layout:
+class BoardLayout:
     """The boards a set of blanks is cut from, and the blanks no board sold holds (`unplaced`)."""
 
     boards: list
@@ -125,7 +125,7 @@ class _Block:
         for r in self.rows():
             cx = x
             for b in r:
-                out.append(Cut(b, cx, y))
+                out.append(BlankCut(b, cx, y))
                 cx += b.length + kerf
             y += max(b.width for b in r) + kerf
         return out
@@ -174,11 +174,11 @@ def _onto(blocks: list, offcuts, kerf: float) -> list:
     return rest
 
 
-def lay_out(blanks: list, sizes, kerf: float = board_rules.KERF, offcuts=()) -> Layout:
+def lay_out(blanks: list, sizes, kerf: float = board_rules.KERF, offcuts=()) -> BoardLayout:
     """`blanks` (`Blank`s, of one species and quarter) laid out on boards of `sizes` (`(length, width)` pairs, mm,
     either order) with `kerf` (mm) between blanks: first fit decreasing guillotine packing, a glue-up's blanks in
     sequence from one board where they fit, each board the smallest size sold that holds its blanks (see the module).
-    `offcuts`: `Board`s already bought, whose free rectangles take what one-board blanks fit first (each changed in
+    `offcuts`: `BoughtBoard`s already bought, whose free rectangles take what one-board blanks fit first (each changed in
     place); `boards` lists only the new ones."""
     sizes = sizes_of(sizes)
     panels: dict = {}
@@ -204,14 +204,14 @@ def lay_out(blanks: list, sizes, kerf: float = board_rules.KERF, offcuts=()) -> 
             if len(again) == 1 and not left:
                 best = again[0]
                 break
-        board = Board(best.size[0], best.size[1], free=list(best.free))
+        board = BoughtBoard(best.size[0], best.size[1], free=list(best.free))
         for p in best.placed:
             board.cuts += p.piece.key.cuts(p.x, p.y, kerf)
         boards.append(board)
-    return Layout(boards, [b for p in unplaced for b in p.key.blanks])
+    return BoardLayout(boards, [b for p in unplaced for b in p.key.blanks])
 
 
-def overlaps(a: Cut, b: Cut, kerf: float) -> bool:
+def overlaps(a: BlankCut, b: BlankCut, kerf: float) -> bool:
     """Whether two cuts on one board come closer than `kerf` both along the board and across it."""
     tol = 1e-6
     apart_x = a.x + a.blank.length + kerf <= b.x + tol or b.x + b.blank.length + kerf <= a.x + tol
@@ -219,4 +219,4 @@ def overlaps(a: Cut, b: Cut, kerf: float) -> bool:
     return not (apart_x or apart_y)
 
 
-__all__ = ["Blank", "Board", "Cut", "Layout", "lay_out", "overlaps"]
+__all__ = ["Blank", "BoughtBoard", "BlankCut", "BoardLayout", "lay_out", "overlaps"]

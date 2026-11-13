@@ -7,19 +7,13 @@ import contextlib
 import math
 import os
 import sys
-from contextvars import ContextVar
+from aicad.run_context import kit_record as _kit_record
 
 _PACKAGE = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 # The end of every refusal that touches the addressing page's rules (`aicad.help_pages`). Here, not on the page: a
 # refusal can be a check's cached message, so the cache keys this module's bytes, and not the help pages' (`aicad.cache`).
 ADDRESSING = " (aicad help addressing)"
-
-# `(frame, source)` while a Part class of the aicad package records (a kit's ready-made part, `mech.SpurGear`,
-# `wood.ButtHinge`; `core.part.Part.record`): its `record()` frame and the user's line that constructed it. A part
-# records after the user's `build()` has returned, so below that frame the stack holds only aicad's caller (the CLI,
-# a worker, a test), never the user's file (G1 Task 7, fix round 1).
-_kit_record: ContextVar[tuple | None] = ContextVar("_kit_record", default=None)
 
 
 @contextlib.contextmanager

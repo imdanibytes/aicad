@@ -1,6 +1,7 @@
 """Where a value comes from (`Source`, cited by cards, catalogue data and features) and the base of a card's spec
 (`SpecBase`): the low layer's half of `aicad.cards`, so `aicad.core` can take and check them without importing the
-cards (the design audit's layering, phase 2). `aicad.cards` re-exports all of it.
+cards (the design audit's layering, phase 2). `aicad.cards` re-exports all of it. `Factor` is a sourced plain number,
+the drive and structure data's.
 
 Pure Python: imports nothing of aicad but `aicad.core.units` and `aicad.errors`."""
 from dataclasses import dataclass
@@ -40,6 +41,15 @@ class Source:
 
     def __str__(self) -> str:
         return f"{self.title}, {self.where}"
+
+
+@dataclass(frozen=True)
+class Factor:
+    """A sourced plain number (an efficiency, a safety factor, a friction coefficient, a ratio): the drive and
+    structure data's (`aicad.parts.drive_data`, `aicad.structure.data`)."""
+
+    value: float
+    source: Source
 
 
 class SpecBase:

@@ -91,7 +91,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.processes.cnc.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
-from aicad.kernel.faces import FaceKey, Rays, faces_of, plane_normal, ray_inside
+from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, ray_inside
 from aicad.kernel.common import bnd_box as _box
 
 AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
@@ -136,7 +136,7 @@ class _Face:
 
 
 @dataclass(eq=False)
-class Body:
+class CncBody:
     """A `cnc` body as the B-rep lints read it, made once (`read`): its faces, edge and vertex adjacency, rays, a
     classifier, its box."""
 
@@ -170,7 +170,7 @@ class Body:
     def inside(self, p) -> int:
         """The point's state: IN or OUT by its rays' crossings (`faces.ray_inside`), else the classifier's (ON too)."""
         if "_votes" not in self.__dict__:  # its own intersector: `rays` serves `first`, whose callers read it after
-            self.__dict__["_votes"] = Rays()
+            self.__dict__["_votes"] = SafeIntersector()
             self.__dict__["_votes"].Load(self.shape, 1e-7)
         found = ray_inside(self.__dict__["_votes"], p)
         if found is not None:
@@ -196,7 +196,7 @@ class Body:
         return self.first(q, d, grazing) is None
 
 
-def read(node) -> Body:
+def read(node) -> CncBody:
     """The body of `node` as modelled, with its faces' kinds and their `Holes` tags (a face a `Holes` feature made, or
     a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row)."""
     from aicad.core.features import Holes
@@ -246,12 +246,12 @@ def read(node) -> Body:
                 if rec not in found:
                     found.append(rec)
                 explorer.Next()
-    rays = Rays()
+    rays = SafeIntersector()
     rays.Load(shape, 1e-6)
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
     lo, hi = _v(box.CornerMin()), _v(box.CornerMax())
-    return Body(shape, faces, by_key, efm, vfm, edges, rays, BRepClass3d_SolidClassifier(shape), lo, hi)
+    return CncBody(shape, faces, by_key, efm, vfm, edges, rays, BRepClass3d_SolidClassifier(shape), lo, hi)
 
 
 def _normal_uv(face, u, v):
@@ -284,7 +284,7 @@ def _normal(body, face, p) -> np.ndarray | None:
 
 
 def _adjacent(m: dict, shape) -> list:
-    """The records of the faces an edge or a vertex bounds (`Body.edge_faces`, `vertex_faces`)."""
+    """The records of the faces an edge or a vertex bounds (`CncBody.edge_faces`, `vertex_faces`)."""
     return m.get(FaceKey(shape), [])
 
 
@@ -308,7 +308,7 @@ def _in_cone(w, normals, tangent=None) -> bool:
     return False
 
 
-def _end_ok(body: Body, ext, k: int, which: int, face, w, sign: float) -> bool:
+def _end_ok(body: CncBody, ext, k: int, which: int, face, w, sign: float) -> bool:
     """Whether a chord leaving solution `k`'s point on shape `which` (`face`) along `w` is normal to the boundary
     there: `sign` 1 for a chord into the air (a pocket's width: `w` in the outward cone), -1 into the material (a
     wall: `-w` in it). The cone is the face's normal, or at an edge or a vertex the normals there of every face it
@@ -339,7 +339,7 @@ def _end_ok(body: Body, ext, k: int, which: int, face, w, sign: float) -> bool:
     return _in_cone(target, normals, tangent)
 
 
-def _chords(body: Body, fa: _Face, fb: _Face, sign: float, band=None, axis=None) -> list:
+def _chords(body: CncBody, fa: _Face, fb: _Face, sign: float, band=None, axis=None) -> list:
     """The double-normal chords between faces `fa` and `fb` that `BRepExtrema_DistShapeShape` finds: `[(length, mid,
     p, q)]`; `sign` 1 across air (its middle not in the material), -1 through material (its middle in it). `axis` and
     `band`: a chord square to the axis, its middle within the band along it."""
@@ -391,7 +391,7 @@ def samples(face, n: int = GRID) -> list:
     return []
 
 
-def reached(body: Body, f: _Face) -> tuple:
+def reached(body: CncBody, f: _Face) -> tuple:
     """The axes (indices into `AXES`) from which face `f` is reached, made once per face."""
     if f.index in body._reach:
         return body._reach[f.index]
@@ -463,7 +463,7 @@ def _heights(f: _Face, axis) -> tuple[float, float]:
     return min(a, b), max(a, b)
 
 
-def _turn(body: Body, f: _Face) -> float:
+def _turn(body: CncBody, f: _Face) -> float:
     """A concave cylinder's angle round its axis over its whole surface (rad): the spans of every concave cylinder face
     on its axis line and radius whose run along it overlaps its own (F2 I2: a bore a slit or a keyway interrupts along
     its length, or one OCCT splits at its seam, is one surface, and half a turn of it is a bore, never a corner). Made
@@ -485,7 +485,7 @@ def _turn(body: Body, f: _Face) -> float:
     return turns[f.index]
 
 
-def corners(body: Body) -> list:
+def corners(body: CncBody) -> list:
     """`[(r, h, axis, faces, point, via)]`: each inside corner along a setup axis (see the module's docstring), r 0 for a
     sharp one, h its depth along the axis; `via` None, or for a sharp corner that one face's own axis would cut as a
     floor's edge but for its reach, `(axis, depth, width)` of that pocket. Made once per body; the setups the dropped
@@ -553,7 +553,7 @@ def corners(body: Body) -> list:
     return out
 
 
-def _fillet_floor(body: Body, f: _Face, k: int) -> tuple | None:
+def _fillet_floor(body: CncBody, f: _Face, k: int) -> tuple | None:
     """For a concave cylinder `f` along axis k (a fillet), the setups that cut it as a floor's edge, or () when the
     depth rule reads that floor instead, or None (it is a corner): a plane beside it (across an edge) that is a floor
     along an axis k2 square to k is cut along k2 with the fillet as its edge (a ball or bull-nose end), as a sharp
@@ -588,19 +588,19 @@ def _fillet_floor(body: Body, f: _Face, k: int) -> tuple | None:
     return () if reported else None
 
 
-def required_setups(body: Body) -> list:
+def required_setups(body: CncBody) -> list:
     """Each floor edge `corners` dropped, as the axes that cut it (one of them must be a setup)."""
     corners(body)
     return body.__dict__["_required"]
 
 
-def required_faces(body: Body) -> list:
+def required_faces(body: CncBody) -> list:
     """The faces of each floor edge `required_setups` lists, in its order (`cnc-setups` names what forces a setup)."""
     corners(body)
     return body.__dict__["_required_by"]
 
 
-def forced(body: Body, cover) -> dict:
+def forced(body: CncBody, cover) -> dict:
     """`{axis index: [face, ...]}`: for each axis of `cover` (a setup cover), the faces only it reaches among the
     cover's axes, and the floor edges only it cuts (after-probe stuck point 5: `cnc-setups` named its axes, not what
     needs each, so a base's -y could not be traced to a face). Every axis of a least cover has one at least."""
@@ -617,7 +617,7 @@ def forced(body: Body, cover) -> dict:
     return out
 
 
-def _too_deep(body: Body, rec: _Face, k: int) -> tuple[float, float] | None:
+def _too_deep(body: CncBody, rec: _Face, k: int) -> tuple[float, float] | None:
     """`(depth, width)` when the pocket over `rec` along axis k fails the lints' depth rule, else None (no pocket, a
     step, or within it)."""
     entry = _floor_at(body, rec, k)
@@ -630,14 +630,14 @@ def _too_deep(body: Body, rec: _Face, k: int) -> tuple[float, float] | None:
 # --- pockets ---------------------------------------------------------------------------------------------------------
 
 
-def _extent(body: Body, d) -> tuple[float, float]:
+def _extent(body: CncBody, d) -> tuple[float, float]:
     corners_ = np.array([[x, y, z] for x in (body.lo[0], body.hi[0]) for y in (body.lo[1], body.hi[1])
                          for z in (body.lo[2], body.hi[2])])
     h = corners_ @ np.asarray(d, float)
     return float(h.min()), float(h.max())
 
 
-def floors(body: Body) -> list:
+def floors(body: CncBody) -> list:
     """`[(face record, axis index, height, top)]`: each planar face facing a setup axis, below the part's top along it,
     some of whose samples (of 5 x 5) leave along it (a floor partly under a lip is a floor: the study's rule), not made
     by `Holes`."""
@@ -664,7 +664,7 @@ def _exact(f: _Face, dd) -> tuple[float, float]:
     return min(h), max(h)
 
 
-def _floor_at(body: Body, f: _Face, k: int) -> tuple[float, float] | None:
+def _floor_at(body: CncBody, f: _Face, k: int) -> tuple[float, float] | None:
     """`(height, top)` when plane `f` is a floor along axis k (see `floors`), else None."""
     dd = np.array(AXES[k])
     if f.kind != "plane" or f.hole or float(f.n @ dd) < COS:
@@ -678,7 +678,7 @@ def _floor_at(body: Body, f: _Face, k: int) -> tuple[float, float] | None:
     return h, top
 
 
-def _levels(body: Body, k: int) -> list:
+def _levels(body: CncBody, k: int) -> list:
     dd = np.array(AXES[k])
     hs = set()
     for f in body.faces:
@@ -694,7 +694,7 @@ def _probe(f: _Face):
     return None
 
 
-def _cavity(body: Body, f: _Face, k: int, h0: float, top: float):
+def _cavity(body: CncBody, f: _Face, k: int, h0: float, top: float):
     """`(level, air face, plane frame)`: the air in the section halfway between the floor and the next level facing
     the axis, the component over a point of the floor; None when OCCT cannot cut it."""
     above = [x for x in _levels(body, k) if x > h0 + 1e-4] + [top]
@@ -706,7 +706,7 @@ def _cavity(body: Body, f: _Face, k: int, h0: float, top: float):
     return None if got is None else (level, *got)
 
 
-def _section(body: Body, k: int, level: float, p):
+def _section(body: CncBody, k: int, level: float, p):
     """`(air face, plane frame)`: the air in the section square to axis k at `level`, the component over the point `p`
     (projected onto it); None when OCCT cannot cut it, or `p` lies in material there."""
     dd = np.array(AXES[k])
@@ -743,7 +743,7 @@ def _box_corners(lo, hi):
     return [np.array((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
 
 
-def _walls_of(body: Body, air, axis) -> tuple[list, bool]:
+def _walls_of(body: CncBody, air, axis) -> tuple[list, bool]:
     """`(walls, open)`: the body's faces bounding the air face `air` (each boundary edge's middle on the face), but
     `Holes` faces; `open` when some boundary edge lies on no face of the body (the stock frame round an open
     cavity)."""
@@ -836,7 +836,7 @@ def _distance(points, pieces) -> np.ndarray:
     return best
 
 
-def _inscribed(body: Body, air, walls, frame) -> float | None:
+def _inscribed(body: CncBody, air, walls, frame) -> float | None:
     """The diameter of the largest circle in the air face within the part's box, touching no wall (`_segments`): a
     24 x 24 grid over the box, then its three best points each refined on finer grids until the step is 1µm."""
     u, v, dd = frame
@@ -897,7 +897,7 @@ def _top_of(walls, dd) -> float:
     return max(_exact(w, dd)[1] for w in walls)
 
 
-def _width(body: Body, air, frame, walls, is_open, band, limit: float):
+def _width(body: CncBody, air, frame, walls, is_open, band, limit: float):
     """`(width, how)` of the cavity whose section is the air face `air` bounded by `walls` (see the module's
     docstring), or None: an open one with no two walls facing (a step), or no width under `limit`."""
     dd = frame[2]
@@ -941,7 +941,7 @@ def _toward(walls, points) -> list:
     return out
 
 
-def _inside_edge(body: Body, edge, a: _Face, b: _Face) -> bool:
+def _inside_edge(body: CncBody, edge, a: _Face, b: _Face) -> bool:
     """Whether the edge between faces `a` and `b` is concave or smooth (a cavity's own corner, or a fillet's tangent
     line), at its middle: never a convex one, an outside corner past which the part's outside begins."""
     if BRep_Tool.Degenerated_s(TopoDS.Edge(edge)):
@@ -957,7 +957,7 @@ def _inside_edge(body: Body, edge, a: _Face, b: _Face) -> bool:
             and body.inside(mid + 0.01 * n2 - 0.01 * n1) == TopAbs_IN)
 
 
-def _own_walls(body: Body, f: _Face, walls, dd, level: float) -> list:
+def _own_walls(body: CncBody, f: _Face, walls, dd, level: float) -> list:
     """The walls (of `walls`, a section's at `level` along `dd`) that bound floor `f`'s own cavity: those the floor
     reaches through concave or smooth edges (`_inside_edge`), face to face, by way of the walls and of faces wholly
     below the section (a fillet or a chamfer at the floor, the floor's other faces). F2 I1: an open slot's section is
@@ -982,7 +982,7 @@ def _own_walls(body: Body, f: _Face, walls, dd, level: float) -> list:
     return own
 
 
-def _rim(body: Body, f: _Face, k: int, walls, top: float, level: float) -> float:
+def _rim(body: CncBody, f: _Face, k: int, walls, top: float, level: float) -> float:
     """The height along axis k of the rim of the cavity over floor `f` whose section at `level` meets `walls`: the top
     of the cavity's own walls (`_own_walls`; where the floor reaches none, those facing it, `_toward`), then on up
     through each step above that a holder cannot enter over the floor, to the top of what stops it there
@@ -1030,7 +1030,7 @@ def _blocked_to(air, walls, frame, points, dd) -> float | None:
     return best
 
 
-def pocket_width(body: Body, f: _Face, k: int, h0: float, top: float, limit: float = math.inf,
+def pocket_width(body: CncBody, f: _Face, k: int, h0: float, top: float, limit: float = math.inf,
                  ratio: float | None = None):
     """`(width, how, level, cavity, depth)` of the pocket over floor `f` along axis k (see the module's docstring),
     `cavity` a signature of its air (the axis, the level and its area: floors of one pocket read one cavity), `depth`
@@ -1065,7 +1065,7 @@ def pocket_width(body: Body, f: _Face, k: int, h0: float, top: float, limit: flo
     return got
 
 
-def pockets(body: Body) -> list:
+def pockets(body: CncBody) -> list:
     """`[(face record, axis, depth, width, how, cavity)]`: each floor whose pocket is deeper than `cnc_rules`' ratio
     times its width, read along the better axis: a floor that is also a wall reached along a setup axis it lies along
     (the blind end of a slot open at its side) is skipped when that axis machines it within the ratio (its adjacent
@@ -1080,7 +1080,7 @@ def pockets(body: Body) -> list:
     return out
 
 
-def _better_axis(body: Body, f: _Face, k: int, width: float) -> bool:
+def _better_axis(body: CncBody, f: _Face, k: int, width: float) -> bool:
     """Whether floor `f` along axis k (its pocket `width` wide) is machined within the ratio as a wall along another
     axis that reaches it: its adjacent floor along that axis passes, or, with none (it runs through along it), its run
     along it is within the ratio times `width` (final review I2: a 3mm channel running 60mm through the part is never
@@ -1103,7 +1103,7 @@ def _better_axis(body: Body, f: _Face, k: int, width: float) -> bool:
     return False
 
 
-def _round_floor_at(body: Body, f: _Face, k: int) -> tuple[float, float] | None:
+def _round_floor_at(body: CncBody, f: _Face, k: int) -> tuple[float, float] | None:
     """`(height, top)` when concave cylinder `f` (not a `Holes`', along a setup axis square to axis k) is reached along
     k and holds its own lowest line along k, below the part's top: a round bottom's floor (`round_floors`), else
     None."""
@@ -1120,7 +1120,7 @@ def _round_floor_at(body: Body, f: _Face, k: int) -> tuple[float, float] | None:
     return h, top
 
 
-def round_floors(body: Body) -> list:
+def round_floors(body: CncBody) -> list:
     """`[(face record, axis index, height, top)]`, as `floors` gives them, for a cavity whose bottom is round (final
     review I2: a full-round-bottomed channel has no planar floor, and read nothing; a shallow arc read as a corner
     along the channel, "round it to r ≥ 20mm"): a concave cylinder, not made by `Holes`, along a setup axis, reached
@@ -1156,7 +1156,7 @@ def _facing(fa: _Face, fb: _Face) -> bool:
 # --- walls -----------------------------------------------------------------------------------------------------------
 
 
-def thin_walls(body: Body, limit: float) -> list:
+def thin_walls(body: CncBody, limit: float) -> list:
     """`[(thickness, fa, fb, mid, grown)]`: each double-normal chord through material thinner than `limit` (mm), a
     tapped hole's wall grown to its thread's major diameter where the chord leaves it radially (`grown`, mm: how much
     that took off; see the module's docstring)."""
@@ -1187,7 +1187,7 @@ SAMPLE_STEP = 0.5  # mm: the most a freeform face's samples for `_near` lie apar
 SAMPLE_SLACK = 1.25  # a sample cell's half diagonal, times this, bounds how far its surface lies from its samples
 
 
-def _sampled(body: Body, f: _Face) -> tuple:
+def _sampled(body: CncBody, f: _Face) -> tuple:
     """`(points, radius)` (made once per face): a grid of points on `f`'s whole underlying surface over its UV
     bounds, spaced at most about `SAMPLE_STEP` apart, and a radius within which every point of the face lies of one
     of them (its cells' largest half diagonal, with `SAMPLE_SLACK` for the surface's bulge between samples)."""
@@ -1213,7 +1213,7 @@ def _sampled(body: Body, f: _Face) -> tuple:
     return memo[f.index]
 
 
-def _near(body: Body, fa: _Face, fb: _Face, reach: float) -> bool:
+def _near(body: CncBody, fa: _Face, fb: _Face, reach: float) -> bool:
     """Whether faces `fa` and `fb` may come within `reach` (mm): the nearest of their samples (`_sampled`) less both
     radii, a lower bound on their distance, within it. A plane or a cylinder is read exactly by the chords."""
     if fa.kind != "other" and fb.kind != "other":
@@ -1248,7 +1248,7 @@ def _grown(f: _Face, w) -> float:
 # --- knife edges -----------------------------------------------------------------------------------------------------
 
 
-def acute_edges(body: Body, limit_deg: float = 45.0) -> list:
+def acute_edges(body: CncBody, limit_deg: float = 45.0) -> list:
     """`[(angle_deg, faces, mid)]`: each edge whose material angle at its middle is under `limit_deg`."""
     out = []
     for edge in body.edges:

@@ -460,7 +460,7 @@ TOPICS = (
      "wiring to the pin: pins= on ports, cores landed by role or wiring=, wiring_ok, wiring.md, the diagram"),
     ("controller", "aicad.electrics.controller_ok:controller_text",
      "the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, grbl and FluidNC files"),
-    ("fab", "aicad.fab.help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
+    ("fab", "aicad.fab_help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("render", "aicad.render_help:render_text",
      "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)"),
     ("drawing", "aicad.drawing.help:drawing_text",

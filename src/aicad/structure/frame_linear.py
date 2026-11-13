@@ -8,7 +8,7 @@ import numpy as np
 
 from aicad.errors import AicadError
 from aicad.structure.frame import (
-    Frame, IllConditioned, Unsolved, _Ambiguous, _Free, _TooSoft, _at_one_point, _checked, _condense, _digest,
+    BeamFrame, IllConditioned, Unsolved, _Ambiguous, _Free, _TooSoft, _at_one_point, _checked, _condense, _digest,
     _free_motions, _hold, _ill, _kinematic_beams, _kinematic_rows, _kinematic_supers, _length_scale, _loaded, _members,
     _null, _read, _relative_eigen, _relative_one, _rigid_null, _rows, _single, _spring_scale, _stiffness, _super_K,
     _super_idx, _too_soft, reference,
@@ -63,7 +63,7 @@ class Linear:
     reduction (`__init__`, `members`: a few large products) on BLAS's own: `members` read 4.1s threaded and 12.4s on
     one thread with one build alone, 9.0s and 11.9s with two at once, so bounding it buys nothing."""
 
-    def __init__(self, frame: Frame, fixed: dict):
+    def __init__(self, frame: BeamFrame, fixed: dict):
         _checked(frame)
         one = [t.tag for t in frame.ties if t.one_way]
         if one:
@@ -139,7 +139,7 @@ class Linear:
     def members(self, beams) -> tuple:
         """`(A, kept)`: the reduced stiffness of other members on the same nodes (a band's end: the same beams, other
         sections), and their `(T, kl, idx)` for `solve(..., kept=)`."""
-        Km, kept = _members(Frame(self.frame.nodes, list(beams), []))
+        Km, kept = _members(BeamFrame(self.frame.nodes, list(beams), []))
         return self.Z.T @ Km @ self.Z, kept
 
     def place(self, springs, at: dict | None = None) -> None:

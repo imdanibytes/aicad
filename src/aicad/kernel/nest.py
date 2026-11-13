@@ -2,8 +2,8 @@
 placed bottom-left over candidate points read off the placed parts' boxes, the largest first, `gap` apart and from
 the sheet's edge. Neutral: it nests any 2D outline, so a sheet part's flat and a routed part's profile share it.
 
-`nest(items, sheet, gap)` takes `Item`s (an id, a shapely polygon at any place, and optionally the drawing
-primitives that draw it) and returns the `Sheet`s used, each holding its `Placed` parts; an item larger than the
+`nest(items, sheet, gap)` takes `NestItem`s (an id, a shapely polygon at any place, and optionally the drawing
+primitives that draw it) and returns the `NestSheet`s used, each holding its `NestPlaced` parts; an item larger than the
 sheet either way round is left in `unplaced`. `nest_view` draws one sheet as a drawing view, for the DXF writer."""
 from dataclasses import dataclass, field
 
@@ -15,7 +15,7 @@ EPS = 1e-6
 
 
 @dataclass
-class Item:
+class NestItem:
     """One part to nest: its `id` (what the sheet's text names it by), its outline `polygon` (holes as interiors),
     and the `prims` (`aicad.drawing.model` lines in the polygon's coordinates) that draw it, if any."""
 
@@ -25,11 +25,11 @@ class Item:
 
 
 @dataclass
-class Placed:
+class NestPlaced:
     """An item on a sheet: turned `turn` degrees counter-clockwise about the origin, then moved by `shift`; `polygon`
     where it now lies."""
 
-    item: Item
+    item: NestItem
     turn: int
     shift: tuple
     polygon: object
@@ -41,7 +41,7 @@ class Placed:
 
 
 @dataclass
-class Sheet:
+class NestSheet:
     """One stock sheet, `size` (width along x, height along y), and the parts placed on it."""
 
     size: tuple
@@ -69,7 +69,7 @@ def nest(items, sheet: tuple, gap: float) -> Nest:
     """Every item on as few sheets of `sheet` (width, height) as the bottom-left rule fills, the largest first."""
     w, h = sheet
     order = sorted(items, key=lambda it: (-it.polygon.area, it.id))
-    sheets: list[Sheet] = []
+    sheets: list[NestSheet] = []
     unplaced = []
     for item in order:
         for s in sheets:
@@ -78,7 +78,7 @@ def nest(items, sheet: tuple, gap: float) -> Nest:
                 s.placed.append(got)
                 break
         else:
-            s = Sheet((w, h))
+            s = NestSheet((w, h))
             got = _place(item, s, gap)
             if got is None:
                 unplaced.append(item)
@@ -88,7 +88,7 @@ def nest(items, sheet: tuple, gap: float) -> Nest:
     return Nest(sheets, unplaced, gap)
 
 
-def _place(item: Item, sheet: Sheet, gap: float) -> Placed | None:
+def _place(item: NestItem, sheet: NestSheet, gap: float) -> NestPlaced | None:
     """The lowest, then leftmost, place on `sheet` for `item` over its four turns, or None."""
     w, h = sheet.size
     tree = STRtree([p.polygon for p in sheet.placed]) if sheet.placed else None
@@ -116,10 +116,10 @@ def _place(item: Item, sheet: Sheet, gap: float) -> Placed | None:
                 break
     if best is None:
         return None
-    return Placed(item, best[2], best[3], best[4])
+    return NestPlaced(item, best[2], best[3], best[4])
 
 
-def _hits(shape, tree, sheet: Sheet, gap: float) -> bool:
+def _hits(shape, tree, sheet: NestSheet, gap: float) -> bool:
     """Whether `shape` comes nearer than `gap` to a part placed on `sheet`."""
     for i in tree.query(shape.buffer(gap - EPS, join_style="mitre")):
         if shape.distance(sheet.placed[int(i)].polygon) < gap - EPS:
@@ -127,7 +127,7 @@ def _hits(shape, tree, sheet: Sheet, gap: float) -> bool:
     return False
 
 
-def nest_view(sheet: Sheet, name: str):
+def nest_view(sheet: NestSheet, name: str):
     """`sheet` as one drawing view: each part's lines (its prims, else its outline) on `VISIBLE`, the sheet's edge on
     `THIN`, each part's id at its middle on `TEXT`."""
     from aicad.drawing.model import Arc, Poly, Seg, Text, View2D

@@ -45,7 +45,6 @@ import site
 import sys
 import sysconfig
 from contextlib import contextmanager
-from contextvars import ContextVar
 from pathlib import Path
 
 from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
@@ -58,6 +57,7 @@ from aicad.profile import (PROJECT_FILE, Profile, active_profile, expected_quant
                            parse_quantity, recording_reads, using)
 from aicad.timing import span
 from aicad.verdicts import _reads as _verdict_reads
+from aicad.run_context import project_root as _project_root
 
 
 class ProjectError(AicadError):
@@ -372,8 +372,6 @@ def load_part_class(target: str, root: str | os.PathLike | None = None) -> type[
 
 # --- project data files --------------------------------------------------------------------------
 
-# The root of the load running now (`build_file`, `load_part_class`).
-_project_root: ContextVar[Path | None] = ContextVar("project_root", default=None)
 
 # Data files read at import time: `module file -> {path: sha256}`, for the
 # build cache to key on alongside that module's source. Cleared by `_purge()`.
@@ -468,7 +466,7 @@ def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
         wrong_dim = quantity is not None or _is_number(stripped)
         error = UnitError if wrong_dim else OverrideError
         raise error(expected_quantity(text, meta), path=key)
-    from aicad.catalog import all_items, import_name  # batch 10: the bought parts' specs too (-o end_mill=C3D_102)
+    from aicad.catalog_search import all_items, import_name  # batch 10: the bought parts' specs too (-o end_mill=C3D_102)
 
     items = [item for item in all_items() if isinstance(item, meta)]
     for item in items:

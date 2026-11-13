@@ -76,7 +76,7 @@ def shares(points, force, moment, edge=None, lap: bool = False) -> list[Share]:
 
 
 @dataclass
-class Rating:
+class ScrewRating:
     """A screw's rating: its utilisation (`use`, the worst of its checks), what governs it, each check's line, and
     whether some capacity is unknown (no data)."""
 
@@ -105,7 +105,7 @@ def boss_share(walls_t: float, infill: float, d_mm: float) -> float:
 
 
 def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profile, t_through: float,
-         t_into: float, slot: bool = False, boss: float = 1.0, wall: float | None = None) -> Rating:
+         t_into: float, slot: bool = False, boss: float = 1.0, wall: float | None = None) -> ScrewRating:
     """Rate one screw's `share` (spec §4): `kind` the hole it is driven into (insert, pilot, nut_trap, tapped,
     clearance: a nut beyond), `screw` the catalog Bolt, `into` and `through` the two parts' `Printed` (or `Metal`, or
     None), `t_through` and `t_into` the plies' thickness at the screw (mm; the shank bears on the plastic: for an
@@ -133,7 +133,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
     printed_through = through if isinstance(through, d.Printed) else None
     mats = [m for m in (printed_into, printed_through) if m is not None]
     if not mats:  # batch 8 (M9): no printed ply, so nothing here rates it: never "x0 of its capacity"
-        return Rating(0.0, "", [], METAL_UNKNOWN)
+        return ScrewRating(0.0, "", [], METAL_UNKNOWN)
     cap = d.capacity(kind if kind != "clearance" else "nut_trap", size,
                      (printed_into or printed_through).name if mats else "petg", slot)
     pull_cap = cap.pull * boss if (cap.pull is not None and printed_into is not None and kind != "clearance") else None
@@ -230,7 +230,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         lines.append(f"pull and shear together: (P/Pa)² + (V/Va)² = {both ** 2:.3g} ({d.INTERACTION.source.note})")
         if both > use * (1 + 1e-9):  # more than rounding over the worse alone
             use, governs = both, "pull and shear"
-    return Rating(use, governs, lines, unknown)
+    return ScrewRating(use, governs, lines, unknown)
 
 
 def tab_stress(tension: float, lever: float, width: float, thickness: float) -> float:

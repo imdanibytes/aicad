@@ -21,7 +21,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, rel
-from aicad.cables.path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_spans, reversed_piece
+from aicad.cables.path import PIECE_TOL, PathLine, Way, chain_line, moved_piece, moved_spans, reversed_piece
 from aicad.cables.cable import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
 from aicad.traits import has
@@ -283,7 +283,7 @@ def clamp_way(node: Built, chain, port, slot: float, moves=None, decl=None) -> W
 
 
 @dataclass(frozen=True)
-class Section:
+class ChainSection:
     """A cable's section through a chain: `chain`, its `pieces` in the cable's order, its `length` (the chain's
     own), `enter` ("fixed" or "moving": the bracket it enters by), `way_in` and `way_out` (the brackets as the cable
     passes them)."""
@@ -296,7 +296,7 @@ class Section:
     way_out: Way
 
 
-def section(node: Built, chain, enter: str, slot: float, moves=None, decl=None) -> Section:
+def section(node: Built, chain, enter: str, slot: float, moves=None, decl=None) -> ChainSection:
     """The cable's section through `chain` at `moves`, on the neutral line offset `slot` across the width, entering
     by `enter`."""
     q, rigid, built = chain_at(node, chain, moves, decl)
@@ -313,12 +313,12 @@ def section(node: Built, chain, enter: str, slot: float, moves=None, decl=None) 
     pieces = [moved_piece(p, move) for p in chain_line(chain.length.value, s.r.value, s.outer_h.value, q, slot)]
     if enter == "moving":
         pieces = [reversed_piece(p) for p in reversed(pieces)]
-    return Section(chain, tuple(pieces), chain.length.value, enter, Way(pieces[0].start, pieces[0].tangent),
+    return ChainSection(chain, tuple(pieces), chain.length.value, enter, Way(pieces[0].start, pieces[0].tangent),
                    Way(pieces[-1].end, pieces[-1].end_tangent))
 
 
 @dataclass(frozen=True)
-class Held:
+class ClipHeld:
     """A cable's straight through a catalogue clip (W2 spec §4): `clip`, its `label` and `port`, its `pieces` (one line
     `width` long at the cable's axis), its `length`, `way_in` and `way_out` (the clip's entry and exit as the cable
     passes it)."""
@@ -350,7 +350,7 @@ class Free:
     moving: bool
     span: object
     pieces: tuple
-    rho: float | None = None  # W2: its swept radius, the cable's or its bundle's (`Plan.rhos`); None: the cable's
+    rho: float | None = None  # W2: its swept radius, the cable's or its bundle's (`cable.CablePlan.rhos`); None: the cable's
     extra: float = 0.0  # crossings spec §2: mm its humps add
 
     @property
@@ -361,8 +361,8 @@ class Free:
 
 
 @dataclass(frozen=True)
-class Solved:
-    """A cable solved at a pose: its `parts`, each a `Free` span or a chain `Section`, in order along it; its
+class SolvedCable:
+    """A cable solved at a pose: its `parts`, each a `Free` span or a chain `ChainSection`, in order along it; its
     `crossings` (crossings spec §2: `kernel.crossings.Crossing`, each laid or why not)."""
 
     cable: object
@@ -375,7 +375,7 @@ class Solved:
 
     @property
     def sections(self) -> tuple:
-        return tuple(p for p in self.parts if isinstance(p, Section))
+        return tuple(p for p in self.parts if isinstance(p, ChainSection))
 
     @property
     def free_length(self) -> float:
@@ -388,7 +388,7 @@ class Solved:
     @property
     def held(self) -> tuple:
         """W2: its straights through catalogue clips, in order."""
-        return tuple(p for p in self.parts if isinstance(p, Held))
+        return tuple(p for p in self.parts if isinstance(p, ClipHeld))
 
     @property
     def held_length(self) -> float:
@@ -402,7 +402,7 @@ class Solved:
             if isinstance(p, Free):
                 out += [(f"span{p.index}", q) for q in p.pieces]
                 continue
-            if isinstance(p, Held):
+            if isinstance(p, ClipHeld):
                 if not free_only:
                     out += [(f"clip{k}", q) for q in p.pieces]
                 k += 1
@@ -439,7 +439,7 @@ def cable_plan(node: Built, cable):
     return plan
 
 
-def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
+def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> SolvedCable:
     """`cable` (below `node`'s part) solved at `moves` (a step's; None: as placed) under `plan` (`cable_plan`, read as
     built; computed when None): each free span between two stops at its radius, each chain section the chain's own
     length on its neutral line."""
@@ -455,12 +455,12 @@ def solve_cables(node: Built, cable, poses, plan=None, decl=None) -> list:
     plan = cable_plan(node, cable) if plan is None else plan
     stopped = [_stops(node, cable, moves, plan, decl) for moves in poses]
     found = iter(moved_spans([problem for _, problems in stopped for problem in problems]))
-    return lay(node, cable, [Solved(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped], poses,
+    return lay(node, cable, [SolvedCable(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped], poses,
                decl)
 
 
 def _stops(node: Built, cable, moves, plan, decl) -> tuple:
-    """`(stops, problems)`: the cable's stops at `moves`, each `(label, Way, stop)` for an end or a clip, a `Section`
+    """`(stops, problems)`: the cable's stops at `moves`, each `(label, Way, stop)` for an end or a clip, a `ChainSection`
     for a chain; and each free span's `(way a, way b, radius)` between them, in order."""
     stops = []
     a, b = cable.ends
@@ -471,7 +471,7 @@ def _stops(node: Built, cable, moves, plan, decl) -> tuple:
             port = stop_port(item)
             entry, leave = held_ways(stop_way(node, port, moves), plan.signs[k], item.width)
             entry, leave = laned(node, item, cable, entry, leave, moves)  # sheaths spec §1: a breakout at its lane
-            stops.append(Held(item, label(node, port), port, (Line(entry.point, leave.point),), item.width, entry,
+            stops.append(ClipHeld(item, label(node, port), port, (PathLine(entry.point, leave.point),), item.width, entry,
                               leave))
             k += 1
             continue
@@ -487,8 +487,8 @@ def _stops(node: Built, cable, moves, plan, decl) -> tuple:
     stops.append((label(node, b), Way(w.point, tuple(plan.arrive * c for c in w.direction)), ("port", b)))
     problems = []
     for i, (here, there) in enumerate(zip(stops, stops[1:])):
-        wa = here.way_out if isinstance(here, (Section, Held)) else here[1]
-        wb = there.way_in if isinstance(there, (Section, Held)) else there[1]
+        wa = here.way_out if isinstance(here, (ChainSection, ClipHeld)) else here[1]
+        wb = there.way_in if isinstance(there, (ChainSection, ClipHeld)) else there[1]
         problems.append((wa, wb, plan.radii[i][0]))
     return stops, problems
 
@@ -497,24 +497,24 @@ def _parts(node: Built, stops, plan, found) -> list:
     """The cable's parts, each free span from `found` (an iterator of its spans, in order) and each chain section."""
     parts, i = [], 0
     for here, there in zip(stops, stops[1:]):
-        if isinstance(here, Section):
+        if isinstance(here, ChainSection):
             out = "moving" if here.enter == "fixed" else "fixed"
             la, wa, sa = f"{rel(node, here.chain)}.{out}", here.way_out, (out, here.chain)
             parts.append(here)
-        elif isinstance(here, Held):  # W2: leaving a clip at its exit
+        elif isinstance(here, ClipHeld):  # W2: leaving a clip at its exit
             la, wa, sa = here.label, here.way_out, ("port", here.port)
             parts.append(here)
         else:
             la, wa, sa = here
-        if isinstance(there, Section):
+        if isinstance(there, ChainSection):
             lb, wb, sb = f"{rel(node, there.chain)}.{there.enter}", there.way_in, (there.enter, there.chain)
-        elif isinstance(there, Held):
+        elif isinstance(there, ClipHeld):
             lb, wb, sb = there.label, there.way_in, ("port", there.port)
         else:
             lb, wb, sb = there
         radius, moving = plan.radii[i]
         span_ = next(found)
-        pieces = span_.pieces if span_ is not None else (Line(wa.point, wb.point),)
+        pieces = span_.pieces if span_ is not None else (PathLine(wa.point, wb.point),)
         rho = plan.rhos[i] if plan.rhos else None
         parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces, rho))
         i += 1
@@ -527,7 +527,7 @@ def _is_clip(item) -> bool:
 
 
 def _edge(piece):
-    if isinstance(piece, Line):
+    if isinstance(piece, PathLine):
         return BRepBuilderAPI_MakeEdge(gp_Pnt(*piece.start), gp_Pnt(*piece.end)).Edge()
     arc = GC_MakeArcOfCircle(gp_Pnt(*piece.start), gp_Pnt(*piece.mid), gp_Pnt(*piece.end)).Value()
     return BRepBuilderAPI_MakeEdge(arc).Edge()
@@ -542,7 +542,7 @@ def _pipe(piece, r: float):
     return maker.Shape()
 
 
-def drawn(solved: Solved, free_only: bool = False, skip=frozenset()) -> list:
+def drawn(solved: SolvedCable, free_only: bool = False, skip=frozenset()) -> list:
     """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051), less
     those tagged in `skip` (a sheath holds them: `kernel.sheaths`)."""
     return [(tag, piece) for tag, piece in solved.pieces(free_only)
@@ -552,7 +552,7 @@ def drawn(solved: Solved, free_only: bool = False, skip=frozenset()) -> list:
 PIPE_MEMO = 4096  # pieces' pipes a sweep keeps (`cable_shape`'s memo), the last drawn
 
 
-def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = None, skip=frozenset()) -> tuple:
+def cable_shape(solved: SolvedCable, free_only: bool = False, memo: dict | None = None, skip=frozenset()) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag

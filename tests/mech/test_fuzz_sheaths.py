@@ -17,7 +17,7 @@ from aicad.kernel.cables import lane_radius, ring
 from aicad.kernel.sheath_checks import splits
 from aicad.kernel.sheaths import same_pieces
 from aicad.parts import clip_rules as clr
-from aicad.parts.cable_path import Line, reversed_piece
+from aicad.parts.cable_path import PathLine, reversed_piece
 
 ods = st.lists(st.floats(2, 20), min_size=2, max_size=8)
 
@@ -80,6 +80,6 @@ points = st.tuples(*(st.floats(-100, 100) for _ in range(3)))
 
 @given(st.lists(points, min_size=2, max_size=6, unique=True))
 def test_one_path_either_way_round(pts):
-    pieces = [Line(a, b) for a, b in zip(pts, pts[1:])]
+    pieces = [PathLine(a, b) for a, b in zip(pts, pts[1:])]
     back = [reversed_piece(p) for p in reversed(pieces)]
     assert same_pieces(pieces, pieces) and same_pieces(pieces, back) and same_pieces(back, pieces)

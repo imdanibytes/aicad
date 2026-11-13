@@ -4,7 +4,7 @@ against the flexure rules (`aicad.flex_rules`).
 
 **States.** The drive's two ends (`lo`, `hi`: a travel's, a crank's turn or a load's force); the closing end is the
 one whose jaws stand nearer. A grip of an object `w` wide: the pose where the jaws' gap first comes down to `w`
-(bisected along the solve), each jaw then held where it stands along its closing direction (`flexure.Stop`), and the
+(bisected along the solve), each jaw then held where it stands along its closing direction (`flexure.HeldStop`), and the
 drive run on to the closing end; each stop's force is that jaw's grip. A travel or crank with an available force or
 torque stalls short of its end when it reaches it. The mechanism's hard stops (`m.stop`) and guides (`m.guide`) are
 in every solve. Solves are kept per model and pose within a process (`_SOLVES`).
@@ -102,7 +102,7 @@ class _Run:
             b = self.model.body(j.body)
             p = at.point(b, j.at) if at is not None else j.at
             moved = (p[0] - j.at[0]) * j.closing[0] + (p[1] - j.at[1]) * j.closing[1]
-            stops.append(fx.Stop(j.body, j.at, j.closing, moved))
+            stops.append(fx.HeldStop(j.body, j.at, j.closing, moved))
         stops = tuple(stops)
         state = _solve(self.design, self.e, end, stops, start=at)
         # the effort toward the closing end (an object met on the open side is first held open, the effort then the

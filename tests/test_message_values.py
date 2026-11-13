@@ -98,6 +98,7 @@ _ALLOWED = {  # (file, line text fragment): values that are never Quantities
     ("core/part_marks.py", "not a diagnostic code that can be allowed"),
     ("core/part.py", "has no attribute"),
     ("core/units.py", "a bound's op must be one of"),
+    ("core/probes.py", "sim.probe {name!r}"),  # a probe's name, a str by then
 }
 
 

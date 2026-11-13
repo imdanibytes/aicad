@@ -1,6 +1,6 @@
 """The IDE actions (spec §6), as the build worker serves them (spec §5.6).
 
-`ACTIONS` maps each action name to an `Action(fn, params, needs_build,
+`ACTIONS` maps each action name to an `ActionSpec(fn, params, needs_build,
 flat)`:
 
 - `params` is the action's parameter schema, `name -> Param`. `validate()`
@@ -59,7 +59,6 @@ This is orchestration: it imports the kernel (lazily, per action), so the
 pure client never imports it."""
 import base64
 import os
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -68,6 +67,7 @@ from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
 from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists (M6c §2), the `kinds` param
 from aicad.timing import span
+from aicad.run_context import action_cache as ACTION_CACHE, on_test_file
 
 # --- the parameter schema ---------------------------------------------------------------------------
 
@@ -124,7 +124,7 @@ BUILD_PARAMS = {
 }
 
 
-def validate(name: str, action: "Action", request: dict) -> dict:
+def validate(name: str, action: "ActionSpec", request: dict) -> dict:
     """The action's params from `request` (every field but `id`, `action`,
     `cwd` and `timeout`), defaults filled in: a `WorkerError` naming the
     first bad field, or a field the action does not take."""
@@ -178,19 +178,14 @@ def runs_deferred(name: str, params: dict) -> bool:
     return name == "export" and str(params.get("format", "")).lower() == "fab"
 
 
-# X1: the build cache behind the action's build (the CLI's, the worker's: `aicad.cache.BuildCache`), so the build
-# orders an exploded render runs replay from the check cache as `--only build_order` does; None without one
-ACTION_CACHE: ContextVar = ContextVar("aicad_action_cache", default=None)
-
-
-class Action(NamedTuple):
+class ActionSpec(NamedTuple):
     fn: Callable
     params: dict
     needs_build: bool
     flat: bool = False  # the output is the reply itself (`ping`), not its `action`
 
 
-def run(action: Action, *args) -> dict | None:
+def run(action: ActionSpec, *args) -> dict | None:
     """`action.fn(*args)`, normalised (see the module docstring)."""
     try:
         with span(f"action.{action.fn.__name__.lstrip('_')}"):
@@ -770,8 +765,8 @@ def _catalog(params, cache) -> dict:
     """`aicad catalog QUERY`: the items `lookup` finds, the fits their holes include and the cards the query names;
     a miss adds `"nearest"` (the close kinds and names) and `"not_yet"` (a common ask aicad has no part for, or
     null: `aicad.catalog.kinds`). No query (null or blank): `"kinds"`, each with its count and a query to try."""
-    from aicad.catalog import lookup
-    from aicad.catalog.kinds import kinds, nearest, not_yet
+    from aicad.catalog_search import lookup
+    from aicad.catalog_kinds import kinds, nearest, not_yet
     from aicad.profile import find_profile
 
     from aicad.profile import find_root
@@ -972,12 +967,6 @@ def _ping(params, cache) -> dict:
     return {"pong": True, "pid": os.getpid()}
 
 
-# A hook (or None): `on_test_file(target)` is called as `run_tests` starts
-# each part file (and as `compare` starts each option's build and its
-# render), so the CLI's time limit can bound each file (`aicad.supervise`).
-on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
-
-
 def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False,
               checks: bool = False, only=None, skip=None) -> dict:
     """Build the main part of every `parts/*.py` under `directory` (the
@@ -1056,25 +1045,25 @@ def _passed(entry: dict) -> bool:
 
 SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
 
-ACTIONS: dict[str, Action] = {
-    "build": Action(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES}, needs_build=True),
-    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
+ACTIONS: dict[str, ActionSpec] = {
+    "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES}, needs_build=True),
+    "test": ActionSpec(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
                            "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
-    "inspect": Action(_inspect, {**BUILD_PARAMS, "path": Param(
+    "inspect": ActionSpec(_inspect, {**BUILD_PARAMS, "path": Param(
         _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
         "must be a string, a non-empty list of strings or null"), "checks": CHECKS,
         # M6c §2: the levels of parts below the path (0: the node alone), and what each part lists
         "depth": Param(_optional(lambda v: _int(v) and v >= 0), "must be a whole number >= 0 or null"),
         "kinds": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(k in INSPECT_KINDS for k in v)),
                        "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
-    "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
+    "measure": ActionSpec(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
         "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)
-    "query": Action(_query, {
+    "query": ActionSpec(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,
     }, needs_build=True),
-    "render": Action(_render, {
+    "render": ActionSpec(_render, {
         **BUILD_PARAMS, "part": STRING_OR_NULL,
         "views": Param(_strings, "must be a view name or a list of them", default=["iso", "front", "top"]),
         "size": SIZE,
@@ -1096,11 +1085,11 @@ ACTIONS: dict[str, Action] = {
         "camera": Param(_optional(_string), "must be \"orbit\", views to move between (iso,front,top), or null"),
         "checks": CHECKS,
     }, needs_build=True),
-    "export": Action(_export, {
+    "export": ActionSpec(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
         "each": BOOL, "checks": CHECKS,
     }, needs_build=True),
-    "drawing": Action(_drawing, {
+    "drawing": ActionSpec(_drawing, {
         **BUILD_PARAMS, "part": STRING_OR_NULL, "sheet": STRING_OR_NULL,
         "scale": Param(_optional(lambda v: _string(v) or (isinstance(v, (int, float)) and not isinstance(v, bool))),
                        "must be an ISO 5455 scale (\"1:2\", or a number: 0.5) or null"),
@@ -1120,12 +1109,12 @@ ACTIONS: dict[str, Action] = {
         "wiring": Param(_optional(lambda v: isinstance(v, bool)), "must be true (the wiring diagram), false or null"),
         "checks": CHECKS,
     }, needs_build=True),
-    "catalog": Action(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL}, needs_build=False),
-    "card": Action(_card, {"name": STRING_OR_NULL}, needs_build=False),
-    "compare": Action(_compare, {
+    "catalog": ActionSpec(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL}, needs_build=False),
+    "card": ActionSpec(_card, {"name": STRING_OR_NULL}, needs_build=False),
+    "compare": ActionSpec(_compare, {
         "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",
                          required=True),
         "root": STRING_OR_NULL, "out": STRING_OR_NULL, "debug": BOOL,
     }, needs_build=False),
-    "ping": Action(_ping, {}, needs_build=False, flat=True),
+    "ping": ActionSpec(_ping, {}, needs_build=False, flat=True),
 }

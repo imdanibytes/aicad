@@ -1,8 +1,8 @@
 """A planar compliant mechanism's large-deflection solve (the flexure kit, `aicad.kits.flex`): rigid bodies joined by
 flexure leaves, one body held (the ground), driven by one actuator: a travel imposed at a point of one body along a
-direction (`Push`), a force given there instead (`Load`), or a crank turned about a ground point whose pin rides in a
-slot of the body or is pinned to it (`Crank`). Guides (`Guide`) hold a body's point on a line, and hard stops
-(`Contact`) close when a body reaches them.
+direction (`FlexPush`), a force given there instead (`FlexLoad`), or a crank turned about a ground point whose pin rides in a
+slot of the body or is pinned to it (`Crank`). Guides (`SlotGuide`) hold a body's point on a line, and hard stops
+(`HardContact`) close when a body reaches them.
 
 **The model.** Each leaf is a strip of in-plane thickness `t` and depth `b` (along the part's z), joined rigidly at
 its ends to two bodies, cut into `ELEMENTS` co-rotational Euler-Bernoulli beam elements (Crisfield, Non-linear Finite
@@ -21,16 +21,16 @@ Weisbord's closed form is (`aicad.flex_rules.notch_compliance`; tests).
 
 **The drive** is a constraint held by a Lagrange multiplier λ, whose reaction is the actuator's effort: its
 generalized force along its own coordinate, λ·∂g/∂(the drive's value) (the envelope theorem: the stored energy's
-derivative along the drive). A `Push` holds its point's travel (mm; its effort the force along `along`, N). A `Crank`
+derivative along the drive). A `FlexPush` holds its point's travel (mm; its effort the force along `along`, N). A `Crank`
 turns (rad, counter-clockwise about +z) its pin about its centre on the ground: with a `slot` (a Scotch yoke) the pin
 is held on the slot's line through the body (one constraint, the slot turning with the body); without, the body's
-point is pinned to it (two). Its effort is the torque the crank must give (N·mm, counter-clockwise). A `Load` is no
+point is pinned to it (two). Its effort is the torque the crank must give (N·mm, counter-clockwise). A `FlexLoad` is no
 constraint: its value is a force (N) along `along` at its point, the external work −F·travel on the energy, and the
-travel it reaches is the result (`State.moved`).
+travel it reaches is the result (`FlexState.moved`).
 
-**Guides and stops.** A `Guide` holds a body's point on the line through its rest place along `along` (a ground pin
-in a slot of the body, frictionless): one constraint whose multiplier is the pin's sideways force. A `Stop` holds a
-body's point at a set travel (a jaw on the object it grips): its multiplier is the contact force. A `Contact` is a
+**Guides and stops.** A `SlotGuide` holds a body's point on the line through its rest place along `along` (a ground pin
+in a slot of the body, frictionless): one constraint whose multiplier is the pin's sideways force. A `HeldStop` holds a
+body's point at a set travel (a jaw on the object it grips): its multiplier is the contact force. A `HardContact` is a
 unilateral hard stop: the body's point closing along `along` (fixed in the part's xy) toward the ground, or toward
 another body's coincident point, by at most `gap`. It is inactive while open; once it would close past its gap it
 becomes a held constraint, and it stays so while its multiplier pushes. An active set inside each load step: Newton
@@ -40,7 +40,7 @@ re-solves until neither (`MAX_SET` rounds).
 Each solve is Newton's method on the stationary point of the strain energy under the constraints, stepped along the
 drive's value from the rest pose (`path`), so a solve follows the branch it starts on.
 
-**What a state reads** (`State`): every body's pose, each leaf's nodes (its bent centreline), its axial force (tension
+**What a state reads** (`FlexState`): every body's pose, each leaf's nodes (its bent centreline), its axial force (tension
 positive) and its largest bending moment, its peak surface stress |N|/A + |M|·(t/2)/I at its nodes (each node's own
 section; no stress concentration: a leaf's root fillet or a notch's Kt is the kit's to count), the drive's effort,
 each stop's and guide's force and each contact's force and the gap it has left, and the leaves' strain energy. Units: mm, N, MPa (N/mm²), rad.
@@ -76,7 +76,7 @@ class SolveError(Exception):
 
 
 @dataclass(frozen=True)
-class Body:
+class RigidBody:
     """A rigid body: `name`, its reference point `ref` (x, y, mm: where its pose is measured), `ground` (held)."""
 
     name: str
@@ -141,7 +141,7 @@ def varying_leaf(name, a, b, pa, pb, profile, depth: float, e: float) -> Leaf:
 
 
 @dataclass(frozen=True)
-class Push:
+class FlexPush:
     """A travel (mm) imposed on body `body`'s point `at` (rest, mm) along the unit `along`."""
 
     body: str
@@ -178,7 +178,7 @@ class Crank:
 
 
 @dataclass(frozen=True)
-class Guide:
+class SlotGuide:
     """Body `body`'s point `at` (rest) held on the line through it along the unit `along` (a ground pin in a slot of
     the body that turns with it)."""
 
@@ -188,7 +188,7 @@ class Guide:
 
 
 @dataclass(frozen=True)
-class Stop:
+class HeldStop:
     """Body `body`'s point `at` held at `travel` (mm) along the unit `along` from its rest place (a jaw on an
     object)."""
 
@@ -199,7 +199,7 @@ class Stop:
 
 
 @dataclass(frozen=True)
-class Contact:
+class HardContact:
     """A hard stop `name`: body `body`'s point `at` closing along the unit `along` (fixed in the part's xy) by at most
     `gap` (mm) toward the ground, or toward body `against`'s point coincident with it at rest."""
 
@@ -212,14 +212,14 @@ class Contact:
 
 
 @dataclass(frozen=True)
-class Model:
+class FlexModel:
     bodies: tuple
     leaves: tuple
-    push: object  # the drive: a Push, Load or Crank
+    push: object  # the drive: a FlexPush, FlexLoad or Crank
     guides: tuple = ()
     contacts: tuple = ()
 
-    def body(self, name: str) -> Body:
+    def body(self, name: str) -> RigidBody:
         return next(b for b in self.bodies if b.name == name)
 
 
@@ -241,7 +241,7 @@ class LeafState:
 
 
 @dataclass
-class State:
+class FlexState:
     """A solved state at the drive's value `travel` (mm for a push, rad for a crank, N for a load): each body's pose
     (`poses[name]` = (dx, dy, turn): its reference point moved by (dx, dy), turned `turn` rad about it), each leaf's
     `LeafState`, the drive's effort `force` (a push's force along its direction, N, negative a pull; a crank's torque,
@@ -263,14 +263,14 @@ class State:
     active: frozenset = frozenset()
     energy: float = 0.0  # the leaves' strain energy (N·mm)
 
-    def transform(self, body: Body) -> tuple:
+    def transform(self, body: RigidBody) -> tuple:
         """`(tx, ty, turn)`: the body's motion as a turn about the origin then a shift, p' = R(turn)·p + (tx, ty)."""
         dx, dy, th = self.poses[body.name]
         c, s = math.cos(th), math.sin(th)
         rx, ry = body.ref
         return (rx + dx - (c * rx - s * ry), ry + dy - (s * rx + c * ry), th)
 
-    def point(self, body: Body, p) -> tuple:
+    def point(self, body: RigidBody, p) -> tuple:
         """Where body point `p` (rest) is in this state."""
         tx, ty, th = self.transform(body)
         c, s = math.cos(th), math.sin(th)
@@ -280,7 +280,7 @@ class State:
 class _Assembly:
     """The dof map: each free body's three dofs, then each leaf's inner nodes' three."""
 
-    def __init__(self, model: Model):
+    def __init__(self, model: FlexModel):
         self.model = model
         self.body_dof = {}
         k = 0
@@ -451,7 +451,7 @@ def _drive_rows(asm: _Assembly, q, value: float) -> list:
     d = asm.model.push
     if isinstance(d, FlexLoad):
         return []
-    if isinstance(d, Push):
+    if isinstance(d, FlexPush):
         _ground_check(asm, d.body, "drive")
         return [_linear(asm, q, [(d.body, d.at, 1)], d.along, value)]
     _ground_check(asm, d.body, "crank")
@@ -466,7 +466,7 @@ def _drive_rows(asm: _Assembly, q, value: float) -> list:
     return rows
 
 
-def _contact_row(asm: _Assembly, q, c: Contact) -> _Row:
+def _contact_row(asm: _Assembly, q, c: HardContact) -> _Row:
     terms = [(c.body, c.at, 1)] + ([(c.against, c.at, -1)] if c.against is not None else [])
     return _linear(asm, q, terms, c.along, c.gap)
 
@@ -542,7 +542,7 @@ def _newton(asm: _Assembly, q, value: float, stops: tuple, active: frozenset = f
     raise SolveError(f"no equilibrium found at the drive's {value:.3g}")
 
 
-def _closing(asm: _Assembly, q, c: Contact) -> float:
+def _closing(asm: _Assembly, q, c: HardContact) -> float:
     """How far contact `c` has closed (mm along its direction)."""
     return _contact_row(asm, q, c).g + c.gap
 
@@ -572,7 +572,7 @@ def _settle(asm: _Assembly, q, value: float, stops: tuple, active: frozenset, fi
     raise SolveError("the hard stops do not settle: one closes and opens in turn (a stop's gap or direction is off)")
 
 
-def _state(asm: _Assembly, q, lam, forces, value: float, stops: tuple, active: frozenset) -> State:
+def _state(asm: _Assembly, q, lam, forces, value: float, stops: tuple, active: frozenset) -> FlexState:
     model = asm.model  # asm.energy is the converged q's: Newton's last assembly was there
     poses = {b.name: asm.body_pose(q, b.name) for b in model.bodies}
     leaves = {}
@@ -617,10 +617,10 @@ def _state(asm: _Assembly, q, lam, forces, value: float, stops: tuple, active: f
         else:
             contacts[c.name], gaps[c.name] = 0.0, float(max(0.0, c.gap - _closing(asm, q, c)))
     moved = None
-    if isinstance(model.push, (Push, FlexLoad)):
+    if isinstance(model.push, (FlexPush, FlexLoad)):
         d = model.push
         moved = float(_linear(asm, q, [(d.body, d.at, 1)], d.along, 0.0).g)
-    return State(value, poses, leaves, effort, stop_forces, q, guide_forces, contacts, gaps, moved, active,
+    return FlexState(value, poses, leaves, effort, stop_forces, q, guide_forces, contacts, gaps, moved, active,
                  asm.energy)
 
 
@@ -639,7 +639,7 @@ def _one_thread():
     return _POOL.limit(limits=1, user_api="blas")
 
 
-def solve(model: Model, travel: float, *, stops: tuple = (), steps: int = STEPS, start: State | None = None) -> State:
+def solve(model: FlexModel, travel: float, *, stops: tuple = (), steps: int = STEPS, start: FlexState | None = None) -> FlexState:
     """The state at the drive's value `travel` (mm for a push, rad for a crank, N for a load), stepped from `start`
     (default the rest pose)."""
     with _one_thread():
@@ -678,7 +678,7 @@ def _march(asm, q, t0, t1, stops, steps, active):
     return _state(asm, q, lam, forces, t1, stops, active)
 
 
-def path(model: Model, travel: float, samples: int = 8) -> list:
+def path(model: FlexModel, travel: float, samples: int = 8) -> list:
     """States from the rest pose to `travel`, `samples` of them evenly along it (the last at `travel`)."""
     out, start = [], None
     for k in range(1, samples + 1):

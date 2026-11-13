@@ -386,7 +386,7 @@ K_MOD_WIND, GAMMA_M_CONN = 1.1, 1.3  # EN 1995-1-1 table 3.1 (instantaneous, ser
 
 
 @dataclass(frozen=True)
-class Anchor:
+class AnchorSpec:
     """A framing anchor as its maker lists it: `legs` the (length, width) mm of the leg on the member tied
     (`a`, the rafter or stud) and on the one it is tied to (`b`, the plate), `t` its steel (mm), `nails` the
     nails in each leg as words, `uplift` its capacity (N), `basis` `"allowable"` (a safe working load, ASD) or
@@ -404,18 +404,18 @@ class Anchor:
 
 
 ANCHORS = {a.name: a for a in (
-    Anchor("H2.5A", "Simpson Strong-Tie H2.5A hurricane tie", ((95.0, 35.0), (55.0, 35.0)), 1.2,
+    AnchorSpec("H2.5A", "Simpson Strong-Tie H2.5A hurricane tie", ((95.0, 35.0), (55.0, 35.0)), 1.2,
            ("5 x N3.75x30 square twist", "5 x N3.75x30 square twist"), 2300.0, "allowable", H25A_UK, 60.0),
-    Anchor("H2.5A-US", "Simpson Strong-Tie H2.5A hurricane tie (US)", ((95.0, 35.0), (55.0, 35.0)), 1.2,
+    AnchorSpec("H2.5A-US", "Simpson Strong-Tie H2.5A hurricane tie (US)", ((95.0, 35.0), (55.0, 35.0)), 1.2,
            ("5 x 0.131 x 2-1/2in", "5 x 0.131 x 2-1/2in"), round(540 * LBF), "allowable", H25A_US, 60.0),
-    Anchor("SSP", "Simpson Strong-Tie SSP stud plate tie", ((110.0, 35.0), (60.0, 35.0)), 1.2,
+    AnchorSpec("SSP", "Simpson Strong-Tie SSP stud plate tie", ((110.0, 35.0), (60.0, 35.0)), 1.2,
            ("4 x 0.148 x 3in", "1 x 0.148 x 3in"), round(400 * LBF), "allowable", SSP_US, 55.0),
-    Anchor("SP1", "Simpson Strong-Tie SP1 stud-plate tie", ((80.0, 89.0), (50.0, 89.0)), 0.9,
+    AnchorSpec("SP1", "Simpson Strong-Tie SP1 stud-plate tie", ((80.0, 89.0), (50.0, 89.0)), 0.9,
            ("6 x 0.148 x 3in", "4 x 0.148 x 3in"), round(535 * LBF), "allowable", SP1_US, 90.0),
 )}
 
 
-def anchor(name: str) -> Anchor | None:
+def anchor(name: str) -> AnchorSpec | None:
     """The listed anchor `name` (`"H2.5A"`), or None."""
     return ANCHORS.get(name) if isinstance(name, str) else None
 
@@ -432,7 +432,7 @@ def tributary(bearings: list, length: float) -> list:
     return out
 
 
-def anchor_resists(a: Anchor) -> float:
+def anchor_resists(a: AnchorSpec) -> float:
     """What one anchor `a` resists (N) against the load `uplift_load` gives for its basis."""
     return a.uplift if a.basis == "allowable" else K_MOD_WIND * a.uplift / GAMMA_M_CONN
 

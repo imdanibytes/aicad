@@ -49,7 +49,7 @@ TAKES = ("insert", "pilot", "nut_trap", "tapped", "clinch_thread")  # hardware s
 
 
 @dataclass(frozen=True)
-class Screw:
+class ScrewConnection:
     """One screw between children `a` (its head's: the clearance hole's) and `b` (the hole it is driven into), any
     clearance plies between them clamped: the `point` (world) where it enters b's hole and the unit `axis` from a
     into b; the `screw` (a catalog `Bolt`), its `kind` (the into hole's purpose: insert, pilot, nut_trap, tapped;
@@ -69,7 +69,7 @@ class Screw:
 
 
 @dataclass(frozen=True)
-class Contact:
+class PlanarContact:
     """Children `a` and `b` touching on planar faces: the common faces' `centre` (world), the unit `normal` out of a
     into b, their common `area` (mm²), and the common `faces` (OCCT, world: what a screw's point is tested in)."""
 
@@ -267,12 +267,12 @@ def _apart(w: np.ndarray, *bores: _Bore) -> float:
     return float(np.linalg.norm(w))
 
 
-def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> Screw:
+def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> ScrewConnection:
     """A screw from `head`'s part into `into`'s, along `e`, entering `into`'s bore at `at` along `e`."""
     spec = into.holes.spec
     item = spec.item.bolt if spec.purpose in ("insert", "clinch_thread") else spec.item
     point = into.mouth + (at - float(into.mouth @ e)) * e
-    return Screw(head.kid, into.kid, tuple(float(x) for x in point), tuple(float(x) for x in e), item, kind,
+    return ScrewConnection(head.kid, into.kid, tuple(float(x) for x in point), tuple(float(x) for x in e), item, kind,
                  bool(getattr(spec, "slot", None)), head.holes, into.holes)
 
 
@@ -304,7 +304,7 @@ def _longest(spec) -> float:
     return float(max(own or STOCK_MM))
 
 
-def _chained(bores: list[_Bore]) -> list[Screw]:
+def _chained(bores: list[_Bore]) -> list[ScrewConnection]:
     """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
     bores that follow on, one ply); a run is plies each within `SPAN_GAP` of the next. Walking the axis each way, a
     clearance ply that starts a run is a head; the first ply after it that takes a screw is its into hole, when a
@@ -401,7 +401,7 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
     return out
 
 
-def screws(a: Built, b: Built) -> list[Screw]:
+def screws(a: Built, b: Built) -> list[ScrewConnection]:
     """Screws between `a` and `b` (and their descendants), either way round (named by their parts)."""
     na, nb = uname(a), uname(b)
     return [s for s in _chained(_bores({na: a, nb: b})) if {s.a, s.b} == {na, nb}]
@@ -460,8 +460,8 @@ def _candidates(ta: _PlaneTable, tb: _PlaneTable):
     return zip(*(map(int, x) for x in np.nonzero(keep)))
 
 
-def contacts(a: Built, b: Built, tables: tuple | None = None) -> list[Contact]:
-    """`a`'s and `b`'s planar faces that face each other flush, as `Contact`s (normal out of a). `tables`: their
+def contacts(a: Built, b: Built, tables: tuple | None = None) -> list[PlanarContact]:
+    """`a`'s and `b`'s planar faces that face each other flush, as `PlanarContact`s (normal out of a). `tables`: their
     `_PlaneTable`s, made once by a caller that reads a part against many (`Graph`)."""
     out = []
     ta, tb = tables if tables is not None else (_PlaneTable(a.shape), _PlaneTable(b.shape))
@@ -482,7 +482,7 @@ def contacts(a: Built, b: Built, tables: tuple | None = None) -> list[Contact]:
         if area < LEAST:
             continue
         centre = sum(p[0] * p[1] for p in parts) / area
-        out.append(Contact(uname(a), uname(b), tuple(centre), tuple(na), float(area), tuple(common)))
+        out.append(PlanarContact(uname(a), uname(b), tuple(centre), tuple(na), float(area), tuple(common)))
     return out
 
 
@@ -585,7 +585,7 @@ def _overlaps(a: Built, b: Built, tol: float) -> list:
     return out
 
 
-def on_face(contact: Contact, point, axis, tol: float = 0.05) -> bool:
+def on_face(contact: PlanarContact, point, axis, tol: float = 0.05) -> bool:
     """Whether a screw at `point` along `axis` passes through `contact`'s common area: the patch square to the screw,
     the point carried along the axis onto its plane inside it (its holes filled: the screw passes through one)."""
     n = np.asarray(contact.normal, float)
@@ -601,7 +601,7 @@ def on_face(contact: Contact, point, axis, tol: float = 0.05) -> bool:
     return False
 
 
-def corners(contact: Contact) -> list[tuple]:
+def corners(contact: PlanarContact) -> list[tuple]:
     """Where a contact patch bears when it tips (E1 Fix B): its outline's points farthest along eight directions in its
     plane, every 45° (each turned 0.01 rad so a straight side gives its corner): a rectangle's corners, a disc's
     eight points, an L's outer corners; one apart from another by `FLUSH` at least."""
@@ -654,7 +654,7 @@ class Graph:
         self._screws: list | None = None
 
     @property
-    def all_screws(self) -> list[Screw]:
+    def all_screws(self) -> list[ScrewConnection]:
         """Every screw between the children, found once (a screw through a stack joins plies whose boxes are apart)."""
         if self._screws is None:
             self._screws = _chained(_bores(self.kids))
@@ -685,7 +685,7 @@ class Graph:
             self._links[key] = found
         return self._links[key]
 
-    def _contacts(self, key: tuple) -> list[Contact]:
+    def _contacts(self, key: tuple) -> list[PlanarContact]:
         """`contacts` of children `key`, read once for each pair of bodies in one relative place (`PlacedPairs`: a
         1 x 4 brick on another two studs on, the Lego example's hundreds) and carried to where the pair stands."""
         from aicad.kernel.measure import PlacedPairs
@@ -706,7 +706,7 @@ class Graph:
                  tuple(TopoDS.Face(f.Moved(loc)) for f in c.faces))
                 for c in contacts(x, y, (self._table(key[0]), self._table(key[1])))]
         loc = TopLoc_Location(at)
-        return [Contact(uname(x), uname(y), _point(centre, at), _direction(normal, at), area,
+        return [PlanarContact(uname(x), uname(y), _point(centre, at), _direction(normal, at), area,
                         tuple(TopoDS.Face(f.Moved(loc)) for f in faces))
                 for centre, normal, area, faces in self._placed.values[place]]
 

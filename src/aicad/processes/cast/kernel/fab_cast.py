@@ -21,7 +21,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.gp import gp_Ax2, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.fab.gaps import Gap
+from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
 from aicad.kernel.nondestructive import nd_fuse
 from aicad.core.graph import walk as _nodes
@@ -169,7 +169,7 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
                   f"- as cast: `{DIR}/{stem}.step`",
                   f"- pattern: `{DIR}/{pattern_stem}.step`, {1 + shrink:g} x the casting", ""]
         if skipped:
-            gaps.append(Gap(path, f"{row.id} as cast: machined faces that are not planes are cast to size: "
+            gaps.append(FabGap(path, f"{row.id} as cast: machined faces that are not planes are cast to size: "
                                   f"{', '.join(skipped)}", "grow them by hand on the pattern drawing, or machine "
                                                             "only planes and holes"))
     return files, "\n".join(lines) + "\n", gaps

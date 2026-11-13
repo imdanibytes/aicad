@@ -103,7 +103,7 @@ def _turn(origin, angle):
 
 
 def symbol_items(sym, turn=None) -> list:
-    """A placed `drawing.symbols.Symbol`'s strokes and fills, its points mapped by `turn` (a rotation) when given."""
+    """A placed `drawing.symbols.SymbolPaths`'s strokes and fills, its points mapped by `turn` (a rotation) when given."""
     h = sym.height / symbols.SYMBOLS[sym.name].height
     t = turn or (lambda q: q)
     w = round(h * SYMBOL_STROKE, 6)

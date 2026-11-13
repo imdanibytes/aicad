@@ -305,7 +305,7 @@ def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6
     return False
 
 
-class Rays:
+class SafeIntersector:
     """`IntCurvesFace_ShapeIntersector`'s interface (`Load`, `Perform`, `IsDone`, `NbPnt`, `WParameter`, `State`,
     `Face`, `Pnt`) over one shape, with a fallback: where OCCT's intersector throws on a face (Standard_NullObject on a
     skin trimmed by a boolean, the freeform mouse's inner wall, OCCT-472), the line is intersected face by face by

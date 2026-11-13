@@ -3,7 +3,7 @@ part's body as modelled, and `screw_fits` (`ScrewFits`, Task 6) on the placed as
 (`IntCurvesFace_ShapeIntersector`, Decision 15), never by a boolean: `insert wall` and `pilot wall` from the hole's
 axis outward, 36 rays at 10, 25, 50 and 75% of its depth, the thinnest run of material outside the hole; `under seat`
 along the axis from the seat's floor, 8 rays just outside the bore; `panel` along the axis from the drilled face, 8
-rays just outside the hole's widest radius. The hole's outline is the one cut (`kernel.holes.Outline`: a circle, a
+rays just outside the hole's widest radius. The hole's outline is the one cut (`kernel.holes.HoleOutline`: a circle, a
 D, or on FDM across a horizontal axis the teardrop of the profile's `max_overhang`, a D's clipped at its flat). Each hole is judged on its own and the worst is
 reported: a hole whose rays find no material where its wall or seat floor should be (it opens into a void, or lies
 off the part) reads 0mm and fails on its own, whatever its siblings measured."""
@@ -26,7 +26,7 @@ from aicad.hole.checks import (LENGTH_TOL, STOCK_MM, bearing_depth, fitting_leng
                                nut_geometry, size_name)
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
-from aicad.hole.kernel.holes import Outline, hole_outline
+from aicad.hole.kernel.holes import HoleOutline, hole_outline
 from aicad.kernel.points import hole_offsets
 from aicad.kernel.units import resolve
 from aicad.process import print_direction_of, process_of
@@ -141,7 +141,7 @@ class Rays:
 
 
 @dataclass(frozen=True)
-class Outcome:
+class HoleOutcome:
     """What a hole check (or `threads_mate`, `kernel.thread_checks`) measured, for `kernel.measure._result`; `code`
     a failure's code, when it has one; `turn` a passing `threads_mate`'s turn to build the screw's thread at (deg,
     the `Thread(...).on(face, turn=)` value: its clear window's middle), which a failing `no_interference` of the
@@ -159,7 +159,7 @@ class Outcome:
 
 
 @dataclass(frozen=True)
-class Reading:
+class HoleReading:
     """One hole's reading for a check (mm, local): its `value`, the `point` it was read at, its `axis`, and `why`
     there was nothing to read there (None: measured; else the value is 0). A wall reading also has its thin ray's
     `facing` (unit), its `extent` (the axis to the hole's side along it), the wall on the opposite side (`room`)
@@ -175,13 +175,13 @@ class Reading:
     widest: float = 0.0
 
 
-def _rings(outline: Outline) -> tuple[float, float]:
+def _rings(outline: HoleOutline) -> tuple[float, float]:
     """The radii axial rays are read at beside a hole: just outside its widest side and at least `RING`·r (clear
     of a small lead-in chamfer), then twice its widest (clear of a larger one)."""
     return max(RING * outline.r, outline.widest) + OFF, 2 * outline.widest + OFF
 
 
-def _outline(a: HoleAxis, holes, resolved, direction) -> Outline:
+def _outline(a: HoleAxis, holes, resolved, direction) -> HoleOutline:
     """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on, for the part's
     print `direction`)."""
     return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop,
@@ -191,7 +191,7 @@ def _outline(a: HoleAxis, holes, resolved, direction) -> Outline:
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
 
 
-def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline, round_r: float | None = None) -> Reading:
+def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, round_r: float | None = None) -> HoleReading:
     """The thinnest material run outward from hole `a` over `RAY_ANGLES` × `RAY_DEPTHS`. A slice whose every ray
     leaves the body without a crossing is past the material (a hole drilled beyond the part) and is skipped. In a
     slice that meets material, a ray that leaves the body with no crossing is an opening (the hole breaks out
@@ -212,7 +212,7 @@ def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline, round_
         flare = 2 * sum(past) > RAY_ANGLES
         k = next((k for k, f in enumerate(found) if len(f) < 2 or (past[k] and not flare)), None)
         if k is not None:
-            return Reading(0.0, a.at(depth * share, outline.extent(angles[k]), angles[k]), a,
+            return HoleReading(0.0, a.at(depth * share, outline.extent(angles[k]), angles[k]), a,
                            "the hole breaks out of the material", facing=a.radial(angles[k]))
         walls = [None if past[k] else (f[1] - f[0], f[0]) if round_r is None else (f[1] - round_r, round_r)
                  for k, f in enumerate(found)]
@@ -225,12 +225,12 @@ def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline, round_
             d = a.radial(angles[k])
             mid = tuple(c + (extent + wall / 2) * x for c, x in zip(centre, d))
             opposite = walls[(k + RAY_ANGLES // 2) % RAY_ANGLES]
-            best = Reading(wall, mid, a, facing=d, extent=extent, room=0.0 if opposite is None else opposite[0],
+            best = HoleReading(wall, mid, a, facing=d, extent=extent, room=0.0 if opposite is None else opposite[0],
                            widest=max(walls[j][1] for j in read))
-    return best if best is not None else Reading(0.0, a.point, a, NO_MATERIAL)
+    return best if best is not None else HoleReading(0.0, a.point, a, NO_MATERIAL)
 
 
-def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float, outline: Outline | None = None) -> \
+def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float, outline: HoleOutline | None = None) -> \
         list[tuple[float | None, tuple]]:
     """`(material run along the axis, start)` from `depth` (plus `STEP`) at `radius` off the axis, `ACROSS`
     rays round it; the run is None for a ray that starts outside the material. A slotted hole's `outline` (W3 fix
@@ -245,7 +245,7 @@ def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float, outline: O
     return out
 
 
-def _through_depth(rays: Rays, a: HoleAxis, outline: Outline) -> float:
+def _through_depth(rays: Rays, a: HoleAxis, outline: HoleOutline) -> float:
     """A through hole's depth in the part: the thinnest material run beside it, along its axis, read on its first
     ring (`_rings`), else (a boss thinner than that) just outside its bore, else (a lead-in chamfer wider
     than both) on its outer ring; 0 when no ring starts in the material."""
@@ -284,7 +284,7 @@ def through_depth_at(node: Built, holes, a: HoleAxis, profile) -> float | None:
     return depth if depth > 0 else None
 
 
-def measure_hole_check(node: Built, decl, profile) -> Outcome:
+def measure_hole_check(node: Built, decl, profile) -> HoleOutcome:
     """`decl` (a `HoleCheck`) on its `Holes`' part (`node`), as modelled: each hole of all its instances read on
     its own against its spec's `CheckSpec` (`under seat`: the profile's `min_wall`), the worst reported."""
     holes = decl.holes
@@ -303,7 +303,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
             outline = _outline(a, holes, resolved, direction)
             depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
-            reading = _radial_wall(rays, a, depth, outline) if depth > 0 else Reading(0.0, a.point, a, NO_MATERIAL)
+            reading = _radial_wall(rays, a, depth, outline) if depth > 0 else HoleReading(0.0, a.point, a, NO_MATERIAL)
             read.append((a, depth, outline, reading))
         worst = min((x[3] for x in read), key=lambda x: x.value)
         round_worst = None
@@ -340,17 +340,17 @@ def _panel_runs(rays: Rays, a: HoleAxis, near: float, far: float) -> list[tuple[
     return out
 
 
-def _under_seat(rays: Rays, a: HoleAxis, seat: float, r: float, what: str, outline: Outline | None = None) -> \
-        Reading:
+def _under_seat(rays: Rays, a: HoleAxis, seat: float, r: float, what: str, outline: HoleOutline | None = None) -> \
+        HoleReading:
     """Hole `a`'s thinnest material under its seat, along the axis just outside its bore (a slot's, its `outline`);
     0mm where a ray starts outside the material (the seat opens into a void, or the part is thinner than the
     seat)."""
     runs = _axial_runs(rays, a, seat, r + OFF, outline)
     opening = next((start for run, start in runs if run is None), None)
     if opening is not None:
-        return Reading(0.0, opening, a, what)
+        return HoleReading(0.0, opening, a, what)
     run, start = min(runs, key=lambda x: x[0])
-    return Reading(run, start, a)
+    return HoleReading(run, start, a)
 
 
 def _where(a: HoleAxis, holes, several: bool) -> str:
@@ -371,8 +371,8 @@ def _heading(node: Built, a: HoleAxis, d: tuple) -> str:
     return "(" + ", ".join(f"{round(c, 2):g}" for c in w) + ")"
 
 
-def _wall_outcome(node, decl, spec, worst: Reading, holes, several, r, process, profile,
-                  round_worst: Reading | None = None) -> Outcome:
+def _wall_outcome(node, decl, spec, worst: HoleReading, holes, several, r, process, profile,
+                  round_worst: HoleReading | None = None) -> HoleOutcome:
     """The wall check's outcome from its `worst` reading; `round_worst`, the worst with each teardrop read as its
     round hole (None: no teardrops), names `teardrop=False` first when the round holes would pass (D1)."""
     minimum = spec.minimum
@@ -384,10 +384,10 @@ def _wall_outcome(node, decl, spec, worst: Reading, holes, several, r, process, 
     if worst.why is not None:
         fix = worst.why if worst.why == NO_MATERIAL else (f"{worst.why} (facing {_heading(node, a, worst.facing)}): "
                                                           f"move it away from that side, or fill the opening")
-        return Outcome(FAIL, f"{head} < {minimum} ({spec.why}){where}: {fix}", measured, expected,
+        return HoleOutcome(FAIL, f"{head} < {minimum} ({spec.why}){where}: {fix}", measured, expected,
                        node.to_world(worst.point))
     if worst.value >= minimum.value - 1e-6:
-        return Outcome(PASS, f"{head} ≥ {minimum} ({spec.why}){where}", measured, expected,
+        return HoleOutcome(PASS, f"{head} ≥ {minimum} ({spec.why}){where}", measured, expected,
                        node.to_world(worst.point))
     short = minimum.value - worst.value
     fix = ""
@@ -405,11 +405,11 @@ def _wall_outcome(node, decl, spec, worst: Reading, holes, several, r, process, 
         smaller = _smaller_insert(holes.spec.item, worst, r, process, profile)
         if smaller is not None:
             fix += f", or use {smaller}"
-    return Outcome(FAIL, f"{head} < {minimum} ({spec.why}){where}: {fix}", measured, expected,
+    return HoleOutcome(FAIL, f"{head} < {minimum} ({spec.why}){where}: {fix}", measured, expected,
                    node.to_world(worst.point))
 
 
-def _smaller_insert(item, worst: Reading, r: float, process: str, profile) -> str | None:
+def _smaller_insert(item, worst: HoleReading, r: float, process: str, profile) -> str | None:
     """The largest catalog insert of a smaller thread than `item`'s whose own hole (for `process`) would leave at
     least its own min wall where `worst` was read (the hole scaled about its axis), by import name; else None."""
     from aicad.catalog import Insert, import_name
@@ -429,7 +429,7 @@ def _smaller_insert(item, worst: Reading, r: float, process: str, profile) -> st
     return None
 
 
-def _under_seat_outcome(node, profile, seat, worst: Reading, holes, several, process: str) -> Outcome:
+def _under_seat_outcome(node, profile, seat, worst: HoleReading, holes, several, process: str) -> HoleOutcome:
     """`under seat` against the profile's `[fdm] min_wall`, aicad's one wall setting, whatever the part's process
     (Minor 2: a machined part is held to it too, and the message says so)."""
     minimum = profile.min_wall
@@ -439,16 +439,16 @@ def _under_seat_outcome(node, profile, seat, worst: Reading, holes, several, pro
     whose = "the profile's [fdm] min_wall" + ("" if process == "fdm" else f", which a {process} part is held to too")
     thicken = f"thicken the part to ≥ {round(seat + minimum.value, 2):g}mm at the hole"
     if worst.why is not None:
-        return Outcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {worst.why}: move the hole, or "
+        return HoleOutcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {worst.why}: move the hole, or "
                              f"{thicken}", measured, expected, node.to_world(worst.point))
     if worst.value >= minimum.value - 1e-6:
-        return Outcome(PASS, f"under seat {measured} ≥ {minimum} ({whose}){where}", measured, expected,
+        return HoleOutcome(PASS, f"under seat {measured} ≥ {minimum} ({whose}){where}", measured, expected,
                        node.to_world(worst.point))
-    return Outcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {thicken}, or use a shallower seat",
+    return HoleOutcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {thicken}, or use a shallower seat",
                    measured, expected, node.to_world(worst.point))
 
 
-def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> Outcome:
+def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> HoleOutcome:
     lo, hi = spec.minimum, spec.maximum
     expected = f"{lo} to {hi}"
     for runs, a, x in zip(per_hole, axes, reach):  # a hole without a wall all round it fails first
@@ -457,22 +457,22 @@ def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> Outcome
             fix = NO_MATERIAL if all(run is None for run, _ in runs) else (
                 f"the hole is too near an edge or an opening (no wall {round(x, 2):g}mm from its centre): move it "
                 f"so material surrounds it")
-            return Outcome(FAIL, f"panel 0mm < {lo} ({spec.why}, {expected}){_where(a, holes, several)}: {fix}",
+            return HoleOutcome(FAIL, f"panel 0mm < {lo} ({spec.why}, {expected}){_where(a, holes, several)}: {fix}",
                            0 * mm, expected, node.to_world(opening))
     runs = [(run, start, a) for hole_runs, a in zip(per_hole, axes) for run, start in hole_runs]
     thin, thick = min(runs, key=lambda x: x[0]), max(runs, key=lambda x: x[0])
     if thick[0] > hi.value + 1e-6:
         measured = round(thick[0], 6) * mm
-        return Outcome(FAIL, f"panel {measured} > {hi} ({spec.why}, {expected}){_where(thick[2], holes, several)}: "
+        return HoleOutcome(FAIL, f"panel {measured} > {hi} ({spec.why}, {expected}){_where(thick[2], holes, several)}: "
                              f"thin the wall at the hole to {hi} or less (a counterbore from inside)", measured,
                        expected, node.to_world(thick[1]))
     if thin[0] < lo.value - 1e-6:
         measured = round(thin[0], 6) * mm
-        return Outcome(FAIL, f"panel {measured} < {lo} ({spec.why}, {expected}){_where(thin[2], holes, several)}: "
+        return HoleOutcome(FAIL, f"panel {measured} < {lo} ({spec.why}, {expected}){_where(thin[2], holes, several)}: "
                              f"thicken the wall at the hole to {lo} or more", measured, expected,
                        node.to_world(thin[1]))
     measured = round(thick[0], 6) * mm
-    return Outcome(PASS, f"panel {measured}, within {expected} ({spec.why})", measured, expected,
+    return HoleOutcome(PASS, f"panel {measured}, within {expected} ({spec.why})", measured, expected,
                    node.to_world(thick[1]))
 
 
@@ -627,23 +627,23 @@ def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *,
     """One screw_fits pair's alignment, as every `screw_fits` judges it (M6a; D1): the holes parallel (the same way
     round; `either_way`, a nut trap's, either) and coaxial within `COAXIAL`, as placed. Returns `(cos, along, off)`:
     the cosine between their directions, how far the into hole's mouth lies along the screw from the through hole's,
-    and the offset; else the failing `Outcome`, naming both holes."""
+    and the offset; else the failing `HoleOutcome`, naming both holes."""
     (tp, td, ta), (ip, idir, ia) = t_hole, i_hole
     through, into = decl.through, decl.into
     pair = f"{ta.name(through)} and {ia.name(into)}"
     cos = sum(x * y for x, y in zip(td, idir))
     if cos < -PARALLEL and not either_way:
-        return Outcome(FAIL, f"{pair} face opposite ways: a screw enters the through hole's mouth and runs on "
+        return HoleOutcome(FAIL, f"{pair} face opposite ways: a screw enters the through hole's mouth and runs on "
                              "into the into hole's; drill one of them from its part's other face", None, None, ip)
     if (abs(cos) if either_way else cos) < PARALLEL:
         apart = math.degrees(math.acos(max(-1.0, min(1.0, abs(cos) if either_way else cos))))
-        return Outcome(FAIL, f"{pair} are not parallel ({apart:.1f}° apart): the screw cannot pass straight from one "
+        return HoleOutcome(FAIL, f"{pair} are not parallel ({apart:.1f}° apart): the screw cannot pass straight from one "
                              "into the other", None, None, ip)
     slot = slot_world(t_built, ta, through.spec) if getattr(through.spec, "slot_length", None) else None
     off, along_slot = in_slot(tp, td, ip, slot)
     if slot is not None and abs(along_slot) > slot[1] + COAXIAL + 1e-9:  # W3 fix batch 14: past the slot's end
         past = abs(along_slot) - slot[1]
-        return Outcome(FAIL, f"{ia.name(into)} lies {abs(along_slot):.2f}mm along {ta.name(through)}'s slot from its "
+        return HoleOutcome(FAIL, f"{ia.name(into)} lies {abs(along_slot):.2f}mm along {ta.name(through)}'s slot from its "
                              f"centre, {past:.2f}mm past its free +/-{slot[1]:g}mm: move {t_built.part.path} "
                              f"{past:.2f}mm along the slot, or lengthen the slot (hole.clearance(..., "
                              f"slot={2 * abs(along_slot):.3g}*mm))", round(past, 6) * mm, Bound("<=", COAXIAL * mm),
@@ -652,7 +652,7 @@ def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *,
         move, mover = _move(node, tp, td, ip), t_built.part.path
         if isinstance(into, tuple):  # batch 9: one of several into parts is off: move it, not the through part
             move, mover = tuple(-c for c in move), ia.built.part.path
-        return Outcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
+        return HoleOutcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
                              f"{COAXIAL:g}mm); move {mover} by {_shown(move)} to line them up", round(off, 6) * mm,
                        Bound("<=", COAXIAL * mm), ip)
     return cos, sum((i - t) * d for i, t, d in zip(ip, tp, td)), off
@@ -687,7 +687,7 @@ def _grip(to: float, bear: float) -> float:
     return to - bear
 
 
-def measure_screw_fits(node: Built, decl, profile) -> Outcome:
+def measure_screw_fits(node: Built, decl, profile) -> HoleOutcome:
     """`decl` (a `ScrewFits`) on `node`'s placed children: coaxial pairs, the engagement past the grip read from the
     build (Decision 16), the blind depth; the worst pair reported (and the largest offset). A pair that faces
     opposite ways, or whose into hole starts before its through hole, fails naming both holes. A through part drawn
@@ -711,7 +711,7 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     return o
 
 
-def _screw_fits(node: Built, decl, profile) -> Outcome:
+def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
     """`measure_screw_fits`'s measure, before a through part's `grip_note`."""
     through, group = decl.through, _group(decl.into)
     into = group[0]  # the group's kind: one spec and depth (`aicad.checks._one_kind`)
@@ -728,7 +728,7 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                                                        i_built)))
     t_holes = [_world(t_built, a) for a in hole_axes(t_built, through)]
     if len(t_holes) != len(i_holes):
-        return Outcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
+        return HoleOutcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
                              f"{_count(len(i_holes), 'into hole')} ({group_path(decl.into)}): each screw needs one "
                              f"of each" + ADDRESSING,
                        None, None, None)
@@ -789,11 +789,11 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
         if thread is None and kind == "tapped" and tl is None and into.depth is None:
             thread = _wall(i_built, ia, profile, walls)
         aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=False)
-        if isinstance(aligned, Outcome):
+        if isinstance(aligned, HoleOutcome):
             return aligned
         _, along, off = aligned
         if along < -FIT_TOL:
-            return Outcome(FAIL, f"the into hole {ia.name(into)} starts {-along:.2f}mm before the through hole "
+            return HoleOutcome(FAIL, f"the into hole {ia.name(into)} starts {-along:.2f}mm before the through hole "
                                  f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
                                  f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
         grip, widest = _grip(along, bear), max(widest, off)
@@ -822,7 +822,7 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
         short = _short_in_aluminium(decl, profile, i_built, kind, threaded, min(g for g, _ in grips),
                                     max(g for g, _ in grips), hi, lambda: thread if plate else
                                     _wall(i_built, ia, profile, walls))
-        return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
+        return _rated(decl, profile, HoleOutcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
                                                   f"coaxial within {widest:.2f}mm"
                                                   f"{_slot_note(t_built, through, t_holes, i_holes)}"
                                                   f"{_named_note(decl)}{short or ''}"
@@ -833,14 +833,14 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
     if plate and thread < lo - FIT_TOL:  # R2 fix G1: a plate thinner than the least engagement
-        return Outcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path} is "
+        return HoleOutcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path} is "
                              f"{thread:.3g}mm thick along {hole_text}, under the {lo:g}mm of thread {size} needs "
                              f"({why}){worst_pair}; no screw length fixes that: a thicker part or a boss round the hole, "
                              "or a nut behind it", measured, expected, where)
     if thread is not None and thread < lo - FIT_TOL:  # batch 9: no length fixes a thread under the least engagement
         bottoms = (f", and it bottoms out, running {engaged:.1f}mm into {hole_text}"
                    if hi is not None and engaged > hi + FIT_TOL else "")
-        return Outcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path}'s "
+        return HoleOutcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path}'s "
                              f"thread is {thread:g}mm, shorter than the {lo:g}mm of thread {size} needs ({why})"
                              f"{bottoms}{worst_pair}; no screw length fixes that: a taller nut (at least {lo:g}mm of "
                              "thread), or a smaller screw in a nut tapped for it", measured, expected, where)
@@ -857,7 +857,7 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
     else:
         message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
                    f"{worst_pair}")
-    return Outcome(FAIL, message, measured, expected, where)
+    return HoleOutcome(FAIL, message, measured, expected, where)
 
 
 def _maker_depth(node: Built, decl, group: tuple, profile) -> tuple:
@@ -970,8 +970,8 @@ def _fix(governs: str, kind: str, slot: bool) -> str:
     return GOVERNS_FIX.get(governs, "more screws or a larger size")
 
 
-def _rated(decl, profile, o: Outcome, t_built: Built, i_built: Built, n: int, t_through: float,
-           t_into: float, wall: float | None = None) -> Outcome:
+def _rated(decl, profile, o: HoleOutcome, t_built: Built, i_built: Built, n: int, t_through: float,
+           t_into: float, wall: float | None = None) -> HoleOutcome:
     """E1 (spec §4): a passing fit under `decl.load` (along the screws) and `decl.shear` (across them), each shared
     evenly by its `n` screws, rated per screw (`aicad.structure.joints.rate`, its boss's share of pull-out from the
     profile's walls and infill): a failure on a rating over 1 naming what governs and its fix; `capacity-unknown`
@@ -1000,14 +1000,14 @@ def _rated(decl, profile, o: Outcome, t_built: Built, i_built: Built, n: int, t_
     each = (f"each of {n} screws carries {force_text(Quantity(pull, 'force'))} along it and "
             f"{force_text(Quantity(across, 'force'))} across ({decl.kind})")
     if rating.use > 1:
-        return Outcome(FAIL, f"{o.message}, but {each}: its {rating.governs} is x{rating.use:.3g} of its capacity: "
+        return HoleOutcome(FAIL, f"{o.message}, but {each}: its {rating.governs} is x{rating.use:.3g} of its capacity: "
                              f"{_fix(rating.governs, spec.purpose, slot)}", o.measured, o.expected, o.location,
                        inputs=inputs)
     if rating.unknown:
-        return Outcome(PASS, f"{o.message}; {each}: {rating.unknown}", o.measured, o.expected, o.location,
+        return HoleOutcome(PASS, f"{o.message}; {each}: {rating.unknown}", o.measured, o.expected, o.location,
                        warns=o.warns or "capacity-unknown", inputs=inputs)
     governs = f", {rating.governs} governs" if rating.governs else ""
-    return Outcome(PASS, f"{o.message}; {each}: x{rating.use:.3g} of its capacity{governs}", o.measured, o.expected,
+    return HoleOutcome(PASS, f"{o.message}; {each}: x{rating.use:.3g} of its capacity{governs}", o.measured, o.expected,
                    o.location, warns=o.warns, inputs=inputs)
 
 
@@ -1033,7 +1033,7 @@ def _trap_reads(rays: Rays, ia: HoleAxis, spec, cos: float, inset: float, depth:
     return (inset, max(runs)) if cos > 0 else (min(runs), None)  # the far face's farthest; the wall's thinnest
 
 
-def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, profile) -> Outcome:
+def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, profile) -> HoleOutcome:
     """`screw_fits` into a nut trap (D1 Decision 16): each pair aligned as every screw_fits is (`_aligned`, either
     way round); the nut pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor
     (one drilled from the far side, whose bore must reach the screw's side); the grip from the head's bearing face to
@@ -1057,19 +1057,19 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, p
         (tp, td, ta), (ip, _, ia) = t_hole, i_hole
         i_built = ia.built
         aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=True)
-        if isinstance(aligned, Outcome):
+        if isinstance(aligned, HoleOutcome):
             return aligned
         cos, along, _ = aligned
         if cos < 0 and into.depth is not None:  # blind, from the far side: does its bore come through to the screw?
             short = rays_on(i_built).run(ia.at(into.depth + 1e-3), ia.direction)
             if short is not None and short > 1e-6:
-                return Outcome(FAIL, f"{ia.name(into)} is a blind trap drilled from the far side: its bore stops "
+                return HoleOutcome(FAIL, f"{ia.name(into)} is a blind trap drilled from the far side: its bore stops "
                                      f"{short:.1f}mm short of {i_built.part.path}'s face toward the screw, so a screw "
                                      f"through {ta.name(through)} cannot reach its nut; leave depth= out so the bore "
                                      "runs through", None, None, ip)
         n0 = along + inset if cos > 0 else along - inset - depth
         if n0 < -FIT_TOL:
-            return Outcome(FAIL, f"the nut's pocket in {ia.name(into)} starts {-n0:.2f}mm before the through hole "
+            return HoleOutcome(FAIL, f"the nut's pocket in {ia.name(into)} starts {-n0:.2f}mm before the through hole "
                                  f"{ta.name(through)}: a screw passes through= first, then the nut", None, None, ip)
         grip = _grip(n0 + nut_h, bear)  # to the nut's far face, as a screw's length counts
         past = length - grip
@@ -1104,13 +1104,13 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, p
             hit = _tip_hits(node, outs, screw)
             if hit is not None:
                 runs, part, at = hit
-                return Outcome(FAIL, f"{message}{stands}, {runs:.1f}mm into {part}{f' ({at})' if several else ''}: "
+                return HoleOutcome(FAIL, f"{message}{stands}, {runs:.1f}mm into {part}{f' ({at})' if several else ''}: "
                                      f"{fix}", round(past, 6) * mm, expected, where)
             message += (f"{stands}{f' ({out.at})' if several else ''}: {fix}; or allow('screw-protrudes', "
                         f"reason=...) where nothing meets that face")
             warns = "screw-protrudes"
         known = [w for w in walls if w is not None]
-        return _rated(decl, profile, Outcome(PASS, message, round(past, 6) * mm, expected, where, warns=warns),
+        return _rated(decl, profile, HoleOutcome(PASS, message, round(past, 6) * mm, expected, where, warns=warns),
                       t_built, i_built, len(pairs), min(g for g, _ in pairs) - nut_h, nut_h,
                       min(known) if known else None)
     # the shortest stock length one pitch past every pair's nut, within every blind pair's room
@@ -1119,10 +1119,10 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, p
     best = fitting_length(screw, deepest, pitch, min(limits) - deepest if limits else None)
     fix = f"; {size}x{best:g} reaches {best - grip:.1f}mm past it" if best is not None else ""
     if past < pitch - FIT_TOL:
-        return Outcome(FAIL, f"{size}x{length:g} reaches only {past:.1f}mm past the nut in {path} (its far face "
+        return HoleOutcome(FAIL, f"{size}x{length:g} reaches only {past:.1f}mm past the nut in {path} (its far face "
                              f"{grip:.1f}mm from the head; needs one pitch, {pitch:g}mm){fix}{worst_pair}",
                        round(past, 6) * mm, expected, where)
-    return Outcome(FAIL, f"{size}x{length:g} runs {past - room:.1f}mm into the blind trap's floor in {path}"
+    return HoleOutcome(FAIL, f"{size}x{length:g} runs {past - room:.1f}mm into the blind trap's floor in {path}"
                          f"{fix}{worst_pair}", round(past, 6) * mm, expected, where)
 
 

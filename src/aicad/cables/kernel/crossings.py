@@ -7,15 +7,13 @@ the bundle's D/2, read the same way round (the sheath's first clip to its second
 All lengths mm, in the solving node's frame."""
 import math
 from collections import OrderedDict
-from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from aicad.cables.cable import CableError
+from aicad.run_context import crossings_laying as _LAYING
 
-# the cables being humped, outermost first (a cable met again lies over itself, through others: a cycle)
-_LAYING: ContextVar[tuple] = ContextVar("aicad_crossings_laying", default=())
 SAME_N = 1e-9  # two lifts whose unit n differ by less than this, sign and all, are one way
 SOLVES_KEPT = 64  # a node keeps the solves of this many (cable lain over, poses) last read (`_solve_over`)
 POSES_KEPT = 4096  # and of at most this many poses in all (the newest always kept)
@@ -265,10 +263,10 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
     """`solved` (pose `k`) humped over the cables in `overs` (id -> (cable, its solveds, the gathers they share)); on a
     span a span sheath holds, the fan-out read at its two clips where b shares a gather with any member (`fans`), so
     every member leaves out the same."""
-    from aicad.cables.kernel.solve import Free, Held
+    from aicad.cables.kernel.solve import Free, ClipHeld
     from aicad.cables.kernel.sheath_measured import gather_key
     from aicad.cables import crossing_path as cp
-    from aicad.cables.path import Arc, Line
+    from aicad.cables.path import PathArc, PathLine
 
     r_own = cable.spec.od.value / 2
     records, wants = [], {}  # wants: (span, piece index) -> [(record, x, lift)]
@@ -285,7 +283,7 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
             if flipped:  # read from the sheath's first clip, as every member reads it
                 pieces = _flip(pieces)
             what = ("span", span, pieces, flipped)
-        elif isinstance(part, Held):
+        elif isinstance(part, ClipHeld):
             over, r_a = spans.own, clip_r.get(f"clip{h_k}", r_own)
             what = ("clip", h_k, list(part.pieces), False)
             h_k += 1
@@ -318,7 +316,7 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
                     if what[0] != "span" or not tag_b.startswith("span"):
                         records.append(_failed(rec, "lies over a clip/chain: route it round"))
                         continue
-                    if isinstance(piece, Arc):
+                    if isinstance(piece, PathArc):
                         records.append(_failed(rec, "crosses on its bend: move a stop so it crosses on the straight"))
                         continue
                     try:
@@ -355,7 +353,7 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
         R, out, extra = part.radius, [], 0.0
         for i, piece in enumerate(pieces):
             found = wants.get((part.index, i))
-            if not found or not isinstance(piece, Line):
+            if not found or not isinstance(piece, PathLine):
                 out.append(piece)
                 continue
             laid, n0 = [], None
@@ -555,7 +553,7 @@ def _boxes(node, cable, solved, motions, keys, ats, grid, moves=None) -> list:
     whole (its box's corners); a span whose ends move apart lies within 4R of them (two arcs and a straight, or three
     arcs); a chain section within its brackets, its bend and height round."""
     from aicad.cables.kernel.measured import stop_moves
-    from aicad.cables.kernel.solve import Free, Held
+    from aicad.cables.kernel.solve import Free, ClipHeld
 
     r = max([cable.spec.od.value / 2, *(x for _, _, x in _runs(solved))])
     out = []
@@ -570,7 +568,7 @@ def _boxes(node, cable, solved, motions, keys, ats, grid, moves=None) -> list:
                 pts += [(part.way_a, ma), (part.way_b, mb)]
                 pad = 4 * part.radius + r
             out.append((part.index, _swept(pts, keys, ats, grid, pad)))
-        elif isinstance(part, Held):
+        elif isinstance(part, ClipHeld):
             m = stop_moves(node, ("port", part.port), motions)
             out.append((None, _swept([(w, m) for w in _corners(part.pieces)], keys, ats, grid, r)))
         else:

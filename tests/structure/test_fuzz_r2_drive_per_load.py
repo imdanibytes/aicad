@@ -7,7 +7,7 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Unsolved, solve
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Linear, Spring, Unsolved, solve
 from tests.structure.test_fuzz_r2_linear import _rot
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
 
@@ -29,7 +29,7 @@ def armed(R=np.eye(3), rods=(), sin=np.sin(2e-3), across=0.0):
     R = np.asarray(R, float)
     x, y, z = R[:, 0], R[:, 1], R[:, 2]
     rows = tuple(map(tuple, R.T))
-    f = Frame()
+    f = BeamFrame()
     g = f.node((0, 0, 0))
     a = f.node((0, 0, 0))
     f.springs.append(Spring(g, a, RIGID, rows))

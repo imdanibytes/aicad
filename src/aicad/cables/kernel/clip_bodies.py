@@ -192,13 +192,13 @@ def footprint_off(seat, along: float, across: float) -> str | None:
 
 
 def case_of(built, clip, **more):
-    """What `clip` meets where it sits in `built` (`parts.clip_rules.Case`): its host's process, its wall under the
+    """What `clip` meets where it sits in `built` (`parts.clip_rules.ClipCase`): its host's process, its wall under the
     clip, a T-slot extrusion's slot, the printed-hole allowance, whether the face prints up, the bundle's D, the face's
     extent across and along the run (an edge's thickness and straight length) and where a footprint at the seat leaves
     the face (`footprint_off`); `more` replaces or adds a field (a temperature, a load, another bundle)."""
     from dataclasses import replace
 
-    from aicad.cables.clip_rules import UPRIGHT, Case
+    from aicad.cables.clip_rules import UPRIGHT, ClipCase
     from aicad.cables.clips import clip_bundle
     from aicad.process import print_direction_of, process_of
     from aicad.profile import active_profile
@@ -209,7 +209,7 @@ def case_of(built, clip, **more):
     up = print_direction_of(host, profile).value
     norm = math.sqrt(sum(c * c for c in up)) or 1.0
     across, along = face_extent(seat)
-    case = Case(process_of(host, profile).value, seat.wall,
+    case = ClipCase(process_of(host, profile).value, seat.wall,
                 host.spec.slot.value if has(host, "slotted") else None, profile.hole_allowance.value,
                 abs(_dot(seat.n, up)) / norm > UPRIGHT.value, clip_bundle(clip), edge=across, edge_along=along,
                 off_face=lambda along, across: footprint_off(seat, along, across))

@@ -48,7 +48,7 @@ from aicad.drawing import sheet as sheets
 from aicad.drawing.decl import refused
 from aicad.drawing.model import (
     Arc,
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -624,7 +624,7 @@ def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=
     top = min(max([sheet_box[3]] + [c[1] + BALLOON / 2 for c in centres.values()]) + 3.0, ry1 - TEXT)
     prims.append(Text(((sheet_box[0] + sheet_box[2]) / 2, top), label, TEXT, "middle"))
     prims = canonical(prims)
-    placed = Placed("iso", label, (float(ox), float(oy)), float(k), prims, box_of(prims))
+    placed = PlacedView("iso", label, (float(ox), float(oy)), float(k), prims, box_of(prims))
     # the table: as many rows as the first sheet holds, the rest on further sheets
     first = capacity(name)
     more = capacity(name, caption=True)

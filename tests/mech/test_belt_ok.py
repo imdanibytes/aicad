@@ -142,7 +142,7 @@ def test_f623_idlers_on_the_tooth_side_warn():
 
 
 class BackStack(Axis):
-    """The CoreXY probe's gantry wrap, first along the belt: an F695 stack (mech.Idler) above the top run, which the
+    """The CoreXY probe's gantry wrap, first along the belt: an F695 stack (mech.IdlerStack) above the top run, which the
     belt passes under clockwise on its back, before the pulley and the far idler (both counterclockwise)."""
 
     stroke = (-20 * mm, 20 * mm)  # clamp_a stays right of the stack
@@ -150,7 +150,7 @@ class BackStack(Axis):
     def build(self):
         self.b1 = BallBearing("F695").at(70 * mm, (R + 7) * mm, 6 * mm)
         self.b2 = BallBearing("F695").at(70 * mm, (R + 7) * mm, 14 * mm, axis="-z")
-        self.stack = mech.Idler([self.b1, self.b2])
+        self.stack = mech.IdlerStack([self.b1, self.b2])
         self.pulley = Pulley(20)
         self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
         self.carriage = type("Raised", (Carriage,), {"rise": 3 * mm})()

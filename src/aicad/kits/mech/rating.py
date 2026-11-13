@@ -35,7 +35,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Length, N, Quantity, deg, m, mm, require, rpm, s, um, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
-from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, Beam, NotchResult, ShaftSteel,
+from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, ShaftBeam, NotchResult, ShaftSteel,
                                              circumferential_betas, k1, keyseat_betas, notch_safety, section_at)
 from aicad.kits.mech.spec import GearError, check_of, inv
 
@@ -637,8 +637,8 @@ class ShaftLoads:
 
     # --- strength and stiffness (DIN 743, the stepped beam) -------------------------------------------------------
 
-    def beam(self) -> Beam:
-        """The shaft as a `shaft_strength.Beam`: its steps, the gears' forces and the bearings' reactions (the
+    def beam(self) -> ShaftBeam:
+        """The shaft as a `shaft_strength.ShaftBeam`: its steps, the gears' forces and the bearings' reactions (the
         thrust on the bearing that takes it), the coupling's torque (what the gears leave over), the bearings as its
         pins. Needs `steps`."""
         if self.steps is None:
@@ -657,7 +657,7 @@ class ShaftLoads:
             if not lo - 1e-6 <= z <= hi + 1e-6:
                 raise GearError(f"{self.name}: a load at z {z:g}mm lies off its steps ({lo:g} to {hi:g}mm)",
                                 source=self._source)
-        return Beam(self.steps, forces, torques, (self.bearings[0][0], self.bearings[1][0]), self.material.youngs,
+        return ShaftBeam(self.steps, forces, torques, (self.bearings[0][0], self.bearings[1][0]), self.material.youngs,
                     self.material.shear)
 
     def _all_notches(self) -> list:

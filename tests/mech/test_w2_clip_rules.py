@@ -394,7 +394,7 @@ def test_the_next_fit_prefers_a_row_that_warns_nothing():
     from aicad.kernel.clip_checks import _next_fit
     from aicad.parts.clip_data import CLIPS
 
-    case = clr.Case(process="cnc", wall=4.0, bundle=16.0, material="aluminium_6061")
+    case = clr.ClipCase(process="cnc", wall=4.0, bundle=16.0, material="aluminium_6061")
     rows = clr.rows_for(case, not_=("HT_MB4",), prefer="screw_base", holding=True)
     assert rows[0].name == "HT_MB2" and clr.warnings_of(rows[0], None, case) == ("short-engagement",)
     named = _next_fit(case, SimpleNamespace(spec=CLIPS["HT_MB4"]))
@@ -409,10 +409,10 @@ def test_an_offer_never_rests_on_an_unpublished_window():
     from aicad.parts import CLIPS
 
     for D in (60.0, 9.0):
-        holding = [c.name for c in clr.rows_for(clr.Case(process="cnc", wall=10.0, bundle=D), holding=True)]
+        holding = [c.name for c in clr.rows_for(clr.ClipCase(process="cnc", wall=10.0, bundle=D), holding=True)]
         assert "HT_MB3A" not in holding, holding
-    assert "HT_MB3A" in [c.name for c in clr.rows_for(clr.Case(process="cnc", wall=10.0, bundle=9.0))]  # the rule's
-    near = clr.rows_for(clr.Case(process="cnc", wall=10.0, bundle=19.5), holding=True)
+    assert "HT_MB3A" in [c.name for c in clr.rows_for(clr.ClipCase(process="cnc", wall=10.0, bundle=9.0))]  # the rule's
+    near = clr.rows_for(clr.ClipCase(process="cnc", wall=10.0, bundle=19.5), holding=True)
     assert "HT_RB20" not in [c.name for c in near]  # 19.5 of its 20mm warns clip-fit
     thin = clr.mount_plan(CLIPS["HT_157_04130"], None, None, "cnc", 0.5)
     assert "PANDUIT_PBMS_H25" not in thin.refused, thin.refused

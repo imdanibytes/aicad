@@ -15,7 +15,7 @@ boundary triangles facing away from the largest face projected onto it (a pocket
 domain there, through-holes are its holes). The thickness at a point is the solid's chord along the normal, Σ sign ·
 height over the facing triangles its line crosses (pockets and bosses; `structure.plates` caps it at 2·t).
 
-**The patches** (spec §1 "Its attachments"), one a distinct attach point, by what attaches there (`Source`):
+**The patches** (spec §1 "Its attachments"), one a distinct attach point, by what attaches there (`PlateAttachment`):
 - a screw group's joint: its screws (kind "screws": rigid at its screw centres at the stiff end when three or more
   are off one line, the stiff end's coupling, not a proven bound: a clamped washer and its contact may be stiffer,
   said in the term's words; a group of one or two mean over washer rings, `structure.plates`);
@@ -72,13 +72,13 @@ VERSION = _version()
 spent = {"condensations": 0, "seconds": 0.0}  # this process's condensations (store misses) and their wall time
 
 
-class PlateError(sp.PlateError):
+class KernelPlateError(sp.PlateError):
     """A part the superelement can't model: R2's band stands, with these words (`structure.plates.PlateError`'s, or
     the kernel's own: the gate, a printed part)."""
 
 
 @dataclass(frozen=True, eq=False)
-class Source:
+class PlateAttachment:
     """What attaches to a plate at a point: `kind` "joint" (a screw group: rigid at its screws at the stiff end when
     it can be), "screws" (a carriage's, a drive's support's or nut's: their mean), "rail" (a rail's screws, the ones
     near the point), or "point" (a footprint); `screws` the connection graph's `Screw`s; `what` in words."""
@@ -226,28 +226,28 @@ def _through(face, geom_up, frame, origin) -> int:
 
 def faces(b) -> tuple:
     """`(normal, t, (largest face, its point, the other's point))`: the first half of the gate, from the B-rep's planar
-    faces alone (no mesh), or `PlateError` saying why the part is no plate."""
+    faces alone (no mesh), or `KernelPlateError` saying why the part is no plate."""
     planes = sorted(_planes(b.shape), key=lambda p: -p[0])
     if len(planes) < 2:
-        raise PlateError("it has no two flat faces to be a plate between")
+        raise KernelPlateError("it has no two flat faces to be a plate between")
     a1, n1, o1, f1 = planes[0]
     opp = [p for p in planes[1:] if float(p[1] @ n1) < -ANTI]
     if not opp:
-        raise PlateError("its largest flat face has no flat face facing away from it")
+        raise KernelPlateError("its largest flat face has no flat face facing away from it")
     a2, _, o2, _ = opp[0]
     cover = (a1 + a2) / sum(p[0] for p in planes)
     if cover < COVER:
-        raise PlateError(f"its two largest flat faces cover {cover:.0%} of its flat area, under {COVER:.0%}: an angle "
+        raise KernelPlateError(f"its two largest flat faces cover {cover:.0%} of its flat area, under {COVER:.0%}: an angle "
                          f"or a folded part, not one plate (a folded-plate superelement is a carry-over)")
     n = n1 / np.linalg.norm(n1)
     t = abs(float((o1 - o2) @ n))
     if t <= 0:
-        raise PlateError("its two largest flat faces lie in one plane")
+        raise KernelPlateError("its two largest flat faces lie in one plane")
     return n, t, cover, (f1, o1, o2)
 
 
 def gate(b) -> PlateGeometry:
-    """A placed child read as a plate (the module's docstring), or `PlateError` saying why it is none."""
+    """A placed child read as a plate (the module's docstring), or `KernelPlateError` saying why it is none."""
     from aicad.kernel.faces import volume
 
     shape = b.shape
@@ -273,13 +273,13 @@ def gate(b) -> PlateGeometry:
     up = local[cos < -1e-6][:, :, :2]
     facing = np.abs(cos) > 1e-6
     if not len(up):
-        raise PlateError("its mesh has no face toward the plate's far side")
+        raise KernelPlateError("its mesh has no face toward the plate's far side")
     e = up[:, 1] - up[:, 0], up[:, 2] - up[:, 0]
     area = float(np.abs(e[0][:, 0] * e[1][:, 1] - e[0][:, 1] * e[1][:, 0]).sum() / 2)
     vol = volume(shape)
     ratio = vol / (area * t)
     if ratio > RATIO:
-        raise PlateError(f"its volume over its outline's area times its {t:.3g}mm thickness is {ratio:.2f}, over "
+        raise KernelPlateError(f"its volume over its outline's area times its {t:.3g}mm thickness is {ratio:.2f}, over "
                          f"{RATIO:g}: a rib, an angle or a boss, not one plate")
     _, _, hx, hy = sp._box(up)
     holes = _through(f1, up, frame, origin)
@@ -315,7 +315,7 @@ def _footprint(geom: PlateGeometry, span: float, p) -> np.ndarray:
         if len(xy) >= 3 and not sp._collinear(xy, span):
             return geom.origin + xy[:, :1] * geom.e1 + xy[:, 1:] * geom.e2
         r *= 2
-    raise PlateError(f"a point it is held at ({_xyz(p)}) lies off the plate, or in a hole wider than half its span")
+    raise KernelPlateError(f"a point it is held at ({_xyz(p)}) lies off the plate, or in a hole wider than half its span")
 
 
 def _xyz(p) -> str:
@@ -479,7 +479,7 @@ def _key(p) -> tuple:
 
 def plate_member(b, attach: list, e: float, nu: float, name: str = "") -> PlateMember:
     """`b` (a placed child) as a plate superelement held at `attach` (`(point, Source)` each, world): gated, its
-    patches made, condensed at both band ends (or read from the solve store); `PlateError` (with its words) where it
+    patches made, condensed at both band ends (or read from the solve store); `KernelPlateError` (with its words) where it
     can't be, and R2's band stands. Not yet in a frame (`PlateMember.place`)."""
     from aicad.kernel import solve_store
 
@@ -508,7 +508,7 @@ def plate_member(b, attach: list, e: float, nu: float, name: str = "") -> PlateM
         patches.append(patch)
         joined.append(any(s.kind == "joint" for s in srcs))
     if len(patches) < 2:
-        raise PlateError("it is held at fewer than two places on the loop: it carries nothing between them")
+        raise KernelPlateError("it is held at fewer than two places on the loop: it carries nothing between them")
     key = solve_store.digest(VERSION, *geom.fingerprint(), repr((float(e), float(nu))).encode(),
                              *(_patch_bytes(p) for p in patches))
     got = solve_store.get("plates", key)

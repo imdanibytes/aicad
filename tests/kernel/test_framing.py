@@ -408,6 +408,6 @@ def test_anchor_rules():
     assert rules.uplift_load(1000, 500, "characteristic") == pytest.approx(1050)
     h = rules.ANCHORS["H2.5A"]
     assert rules.anchor_resists(h) == 2300
-    eta = rules.Anchor("X", "x", ((50, 30), (50, 30)), 1.0, ("", ""), 1300.0, "characteristic", h.source, 1.0)
+    eta = rules.AnchorSpec("X", "x", ((50, 30), (50, 30)), 1.0, ("", ""), 1300.0, "characteristic", h.source, 1.0)
     assert rules.anchor_resists(eta) == pytest.approx(1100)  # k_mod 1.1 / gamma_M 1.3
     assert rules.ANCHORS["SSP"].uplift == pytest.approx(400 * 4.448222, abs=1)

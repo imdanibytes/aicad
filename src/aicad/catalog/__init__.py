@@ -590,7 +590,7 @@ def __getattr__(name: str):
         from importlib import import_module
 
         return getattr(import_module("aicad.catalog_search"), name)
-    raise AttributeError(f"module 'aicad.catalog' has no attribute {name!r}")
+    raise AttributeError(f"module 'aicad.catalog' has no attribute '{name}'")  # builtin-ok: the module protocol
 
 
 __all__ = [

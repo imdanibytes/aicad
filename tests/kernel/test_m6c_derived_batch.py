@@ -12,7 +12,7 @@ import time
 import pytest
 
 from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, grid, mm
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import centroid, volume
 from aicad.kernel.fingerprint import describe
@@ -59,14 +59,14 @@ def _spy(monkeypatch):
     """Record whether `fuse` or `extrude_cut` was given a list (a batch)."""
     batches = []
     for name in ("fuse", "extrude_cut"):
-        real = getattr(evaluate_module, name)
+        real = getattr(feature_apply, name)
 
         def spy(target, tool, *args, _real=real, _name=name, **kwargs):
             if isinstance(tool, list):
                 batches.append(_name)
             return _real(target, tool, *args, **kwargs)
 
-        monkeypatch.setattr(evaluate_module, name, spy)
+        monkeypatch.setattr(feature_apply, name, spy)
     return batches
 
 
@@ -152,7 +152,7 @@ def test_a_3_instance_pattern_on_a_derived_face_equals_three_features_on_the_fra
 
 def test_the_one_at_a_time_route_reads_the_same_frame(monkeypatch):
     batched = evaluate(ThreeOnPit())
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", False)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", False)
     assert describe(evaluate(ThreeOnPit())) == describe(batched)
 
 
@@ -171,7 +171,7 @@ class OnTheirOwnFloor(Pit):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_an_instance_that_splits_the_face_does_not_move_or_fail_the_next(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = OnTheirOwnFloor()
     built = evaluate(p)
     (end,) = built.faces(p.slot[1].end).keys

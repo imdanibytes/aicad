@@ -18,7 +18,7 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fus
 from OCP.collections import List_TopoDS_Shape
 
 from aicad import Box, Extrude, Part, Sketch, mm
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel import ops
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import exact_volume
@@ -60,7 +60,7 @@ class AddFlush(Part):
                          ids=["cut", "add"])
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_an_instance_flush_with_the_body_is_no_effect_batched_as_alone(case, where, batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = case()
     with pytest.raises(KernelOpError) as info:
         evaluate(p)

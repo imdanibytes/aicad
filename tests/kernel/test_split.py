@@ -22,7 +22,7 @@ from OCP.GeomAbs import GeomAbs_C0, GeomAbs_Cylinder, GeomAbs_Plane
 
 from aicad import Assembly, Box, Cylinder, Datum, Extrude, Fillet, Length, Part, Shell, Sketch, Split, deg, mm
 from aicad.cache import BuildCache
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import area, edges_of, faces_of, is_planar, is_valid, plane_normal, solids_of, vertices_of, volume
 from aicad.kernel.tagged import KernelOpError
@@ -479,7 +479,7 @@ def test_a_patterns_set_role_splits_every_instance():
 
 @pytest.mark.parametrize("batch", [True, False])
 def test_a_missed_instance_is_named_alone(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     err = error_of(Standoffs(c_height=20 * mm))
     assert err.code == "no-effect"
     assert err.message == "standoffs.cut_at misses standoffs.standoffs[2].side (the face lies 7mm above the plane)"

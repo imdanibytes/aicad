@@ -6,7 +6,7 @@
   "kernel_line_share_pct": 21,
   "lazy_internal_imports": 1297,
   "milestone_tags": 713,
-  "modules_over_1500_lines": 12,
+  "modules_over_1500_lines": 11,
   "package_cycles": 91,
   "reused_basenames": 17
 }

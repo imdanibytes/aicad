@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from aicad import Box, Datum, Extrude, Holes, Part, Pose, Sketch, deg, mm
 from aicad.errors import AicadError
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.fingerprint import describe
 
@@ -72,12 +72,12 @@ def _geometry(built) -> list:
 @given(patterns)
 def test_a_random_pattern_on_a_derived_face_batched_equals_one_at_a_time_on_the_frame_before_it(args):
     batched, code = _built(_pattern_part, args)
-    saved = evaluate_module.BATCH_PATTERNS
-    evaluate_module.BATCH_PATTERNS = False
+    saved = feature_apply.BATCH_PATTERNS
+    feature_apply.BATCH_PATTERNS = False
     try:
         single, single_code = _built(_pattern_part, args)
     finally:
-        evaluate_module.BATCH_PATTERNS = saved
+        feature_apply.BATCH_PATTERNS = saved
     assert code == single_code
     if batched is None:
         return

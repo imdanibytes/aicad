@@ -13,7 +13,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.GeomAbs import GeomAbs_Circle
 
 from aicad import Box, Datum, Extrude, Part, Pose, Sketch, deg, grid, mm, polar
-from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import feature_apply
 from aicad.kernel import sweeps
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import area, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, volume
@@ -376,7 +376,7 @@ def test_each_tapered_pattern_instance_is_built_in_its_own_frame():
 @pytest.mark.parametrize("case", [Pins, Sockets, Ribs, Notches], ids=lambda c: c.__name__)
 def test_tapered_patterns_batched_match_one_at_a_time(case, monkeypatch):
     batched = evaluate(case())
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", False)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", False)
     single = evaluate(case())
     assert describe(batched) == describe(single)
     a = {t.canonical(): f for t, f in batched.body.frames.items()}
@@ -393,7 +393,7 @@ def test_a_polar_tapered_pattern_tilts_each_instance_along_its_own_u(case, sign,
     """polar(4, r) turns instance i by 90deg * i, so its +u side faces out
     along 90deg * i; the taper tilts it up (an add's side) or its wall
     leans into the notch (a cut's)."""
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = case()
     built = evaluate(p)
     feature = p.features[-1]
@@ -426,7 +426,7 @@ class OffPlateAdd(Part):
 @pytest.mark.parametrize("case, index, where", [(OffPlate, 2, "does not reach the body"),
                                                 (OffPlateAdd, 1, "lies inside the body")], ids=["cut", "add"])
 def test_a_tapered_instance_with_no_effect_is_named_on_both_routes(case, index, where, batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = case()
     with pytest.raises(KernelOpError) as exc:
         evaluate(p)
@@ -449,7 +449,7 @@ class DeepBores(Part):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_a_through_cut_instance_that_closes_is_named_on_both_routes(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     p = DeepBores()
     with pytest.raises(KernelOpError) as exc:
         evaluate(p)
@@ -650,7 +650,7 @@ class Mixed(Part):
 
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 def test_an_instance_that_misses_is_named_whatever_the_others_do(batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     with pytest.raises(KernelOpError) as exc:
         evaluate(Mixed())
     assert (exc.value.code, exc.value.path) == ("no-effect", "mixed.bores[0]")
@@ -663,7 +663,7 @@ def test_an_instance_that_misses_is_named_whatever_the_others_do(batch, monkeypa
 @pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
 @pytest.mark.parametrize("case", [Pins, Sockets, ThroughSockets], ids=["add", "cut", "through"])
 def test_a_tool_that_fails_to_build_names_its_instance(case, batch, monkeypatch):
-    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    monkeypatch.setattr(feature_apply, "BATCH_PATTERNS", batch)
     _fail_instance(monkeypatch, 1)
     p = case()
     with pytest.raises(KernelOpError) as exc:

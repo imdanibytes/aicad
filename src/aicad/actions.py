@@ -59,7 +59,6 @@ This is orchestration: it imports the kernel (lazily, per action), so the
 pure client never imports it."""
 import base64
 import os
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -68,6 +67,7 @@ from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
 from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists (M6c §2), the `kinds` param
 from aicad.timing import span
+from aicad.run_context import action_cache as ACTION_CACHE, on_test_file
 
 # --- the parameter schema ---------------------------------------------------------------------------
 
@@ -176,11 +176,6 @@ def runs_deferred(name: str, params: dict) -> bool:
     if name == "render" and params.get("explode") is not None:
         return params.get("checks") is True and params.get("explode") != 0  # at 0 nothing moves: no order read
     return name == "export" and str(params.get("format", "")).lower() == "fab"
-
-
-# X1: the build cache behind the action's build (the CLI's, the worker's: `aicad.cache.BuildCache`), so the build
-# orders an exploded render runs replay from the check cache as `--only build_order` does; None without one
-ACTION_CACHE: ContextVar = ContextVar("aicad_action_cache", default=None)
 
 
 class Action(NamedTuple):
@@ -970,12 +965,6 @@ def _compare_render(result, name: str, out_dir: Path, fit) -> Path | None:
 
 def _ping(params, cache) -> dict:
     return {"pong": True, "pid": os.getpid()}
-
-
-# A hook (or None): `on_test_file(target)` is called as `run_tests` starts
-# each part file (and as `compare` starts each option's build and its
-# render), so the CLI's time limit can bound each file (`aicad.supervise`).
-on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
 
 
 def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False,

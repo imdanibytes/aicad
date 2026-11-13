@@ -2,17 +2,14 @@
 used on, as the timeline reaches it, in the part's own coordinates: `(u, v) = ((P - o)·u, (P - o)·v)`. Every
 resolution is recorded under its feature in `resolved_points` while a part is evaluated (`LocalBody.points`), so
 `aicad inspect` shows it, cache hit or not."""
-from contextvars import ContextVar
 
 from aicad.core.xyz import PartPoint, PointError
 from aicad.errors import ADDRESSING
 from aicad.core.vec import dot as _dot
+from aicad.run_context import resolved_points
 
 POINT_TOL = 0.01  # mm (L1 spec §3): a given point this far off the face's plane is still on it
 _ALONG = 1e-9  # a face's normal lies along an axis when its component is within this of ±1
-
-# `{feature: {PartPoint: (u, v)}}` of the part being evaluated (`evaluate._own_body` sets it), else None
-resolved_points: ContextVar[dict | None] = ContextVar("resolved_points", default=None)
 
 
 def _direction(v) -> str:

@@ -7,7 +7,6 @@ import dataclasses
 import math
 from collections.abc import Hashable
 from contextlib import contextmanager, nullcontext
-from contextvars import ContextVar
 
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -46,6 +45,7 @@ from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
 from aicad.timing import timed
+from aicad.run_context import tool_boxes
 
 Vec = tuple[float, float, float]
 
@@ -91,16 +91,6 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
     "wrap": frozenset({"top", "side"}),  # a Wrap's pattern on a curved face (freeform round two): no nominal frame
 }
-
-
-# The boxes of each feature's tools, by `(feature, index)`, while a part's
-# own body is evaluated (`evaluate._own_body` sets it; M2c Task 1 fix rounds
-# 1 and 2): a tuple of the tight axis-aligned bounds of each placed solid an
-# add fuses or a cut removes, before the boolean, in the part's own frame
-# (one box per tool: a `Holes` with several `at` points under one index has
-# one per hole, not their union). `measure`'s `bbox()` of a feature clips a
-# face the feature shares with another to them. None: not recording.
-tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 
 
 def _note_tool(feature: Hashable, index: int | None, shape, curved: bool = False) -> None:
@@ -2087,7 +2077,6 @@ class _KeptHistory:
 
 def _xyz(p) -> str:
     return ", ".join(f"{round(float(c), 6) + 0.0:.3g}" for c in p)
-
 
 
 # How loose an edge a shell may leave (mm). OCCT can also hand back a valid

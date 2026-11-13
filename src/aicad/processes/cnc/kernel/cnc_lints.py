@@ -34,11 +34,11 @@ that moves a feature's line see a replay exactly as they see a cold one. A value
 import json
 import math
 from contextlib import contextmanager
-from contextvars import ContextVar
 
 from aicad.processes.cnc import cnc_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.common import findings_lint
+from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
 
 FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
 # R2 Task 11: read from the B-rep (`kernel.cnc_brep`)
@@ -53,10 +53,6 @@ LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 FORMAT = 3  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc_cutter", "cnc_shop", "density", "material", "materials"})
-# The build cache the findings are stored in while a build lints (`storing`), else None: not stored
-STORE: ContextVar = ContextVar("cnc_findings_store", default=None)
-# While findings are made: `(diagnostic, faces)` of each `_diag` made, for `_dump`'s face indices
-_FACES: ContextVar[list | None] = ContextVar("cnc_findings_faces", default=None)
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
 _STORED = ("level", "code", "message", "measured", "expected", "location", "suppressed_reason", "cause", "detail")
 

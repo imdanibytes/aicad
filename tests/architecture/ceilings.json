@@ -1,5 +1,5 @@
 {
-  "context_var_modules": 16,
+  "context_var_modules": 1,
   "copied_functions": 64,
   "getattr_default_calls": 833,
   "getattr_default_names": 313,

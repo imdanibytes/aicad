@@ -7,15 +7,13 @@ the bundle's D/2, read the same way round (the sheath's first clip to its second
 All lengths mm, in the solving node's frame."""
 import math
 from collections import OrderedDict
-from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from aicad.cables.cable import CableError
+from aicad.run_context import crossings_laying as _LAYING
 
-# the cables being humped, outermost first (a cable met again lies over itself, through others: a cycle)
-_LAYING: ContextVar[tuple] = ContextVar("aicad_crossings_laying", default=())
 SAME_N = 1e-9  # two lifts whose unit n differ by less than this, sign and all, are one way
 SOLVES_KEPT = 64  # a node keeps the solves of this many (cable lain over, poses) last read (`_solve_over`)
 POSES_KEPT = 4096  # and of at most this many poses in all (the newest always kept)

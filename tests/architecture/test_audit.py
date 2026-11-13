@@ -32,7 +32,6 @@ RED = {
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
     "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
     "test_no_copied_functions": "P2-3: helper functions copied between modules",
-    "test_context_vars_live_in_the_run_context": "P3: ContextVars in 16 modules",
     "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
     "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
 }
@@ -71,7 +70,7 @@ def test_every_red_entry_is_a_test():
 # errors and diagnostics, the process and material registry, the project profile, the measure grammar, face tags and
 # the run context. Core is the model (parts, features, the check protocol); everything else sits above it.
 FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.measure_parse",
-              "aicad.refs", "aicad.store_gc", "aicad.check_run")
+              "aicad.refs", "aicad.store_gc", "aicad.check_run", "aicad.run_context")
 # core modules that import nothing of aicad above the foundation, which the foundation may use
 CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec", "aicad.core.part_fields")
 
@@ -319,7 +318,7 @@ def test_no_copied_functions():
 
 # --- P3 tidy-ups ---------------------------------------------------------------------------------------------------
 
-RUN_CONTEXT = {"aicad.check_run"}
+RUN_CONTEXT = {"aicad.run_context"}  # every ContextVar, the check run's among them
 
 
 def test_context_vars_live_in_the_run_context():

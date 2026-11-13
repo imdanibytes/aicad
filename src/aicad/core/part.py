@@ -6,8 +6,6 @@ import inspect
 import re
 import sys
 import types
-from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -28,6 +26,7 @@ from aicad.profile import active_profile, recording_reads
 from aicad.core.part_marks import PartMarks
 from aicad.core.part_placement import PartPlacement
 from aicad.core.part_tree import PartTree
+from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
 
 if TYPE_CHECKING:
     from aicad.cards import Spec
@@ -39,24 +38,6 @@ class ParamError(ModelError):
 
 class DuplicateNameError(ModelError):
     code = "duplicate-name"
-
-
-_recording: ContextVar["Part | None"] = ContextVar("recording", default=None)
-
-# The overrides of the running `aicad.build()` (see `aicad.project`): an
-# object with `apply(child)`, called when a child part is registered on its
-# parent, before the child records. None outside a build with overrides.
-_overrides: ContextVar[object | None] = ContextVar("overrides", default=None)
-
-
-# A progress hook (or None): `on_stage(stage, part)` is called as `part`
-# starts to record (`"record"`, once per part: not again when a nested
-# record returns to its parent), as the tree is linted (`"lint"`, the root), before each
-# part's `checks()` (`"checks"`) and before its `follows()` records' card rules
-# (`"cards"`, M2e). With `aicad.kernel.evaluate`'s `on_part` and `on_feature`
-# (the `"evaluate"` stage), the build worker reports them so
-# a crash or timeout can say what was running (spec §5.6).
-on_stage: ContextVar[Callable[[str, "Part"], None] | None] = ContextVar("on_stage", default=None)
 
 
 def _stage(stage: str, part: "Part") -> None:

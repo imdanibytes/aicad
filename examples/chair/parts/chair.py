@@ -5,7 +5,7 @@ Intake:
 - Purpose: a folding chair for camping and the garden, for one adult (assumed: the user asked for "a folding camp
   chair" that tests "linkages that change shape": a four-bar that folds is the common one).
 - Size: a 440mm seat height at its rear, 400mm deep and 450mm wide between the rails, the back 860mm off the floor;
-  it folds to under 180mm thick across its frame (assumed; `mech.folds` measures 174mm: the front frame's 28deg bend
+  it folds to under 180mm thick across its frame (assumed; `mech.folds_ok` measures 174mm: the front frame's 28deg bend
   at the seat sets it, the folded bundle following the bend).
 - Load: a 100kg sitter with margin, at EN 12520:2015's static loads for a chair whose back leans 70deg or more:
   1300N on the seat, the same with 450N on the back 100mm below its top, and 1300N on the seat's centre line 100mm
@@ -21,7 +21,7 @@ Intake:
   (`aicad.kits.sewn`, `process = "sewn"`): the seat's round its front and back rails, the back's round the back's
   two uprights (a director's chair's), each sleeve's inside 1mm clear of its tube.
 - Tubes (OD x wall): the front frame's and rear legs' 1 x .083in, the seat rails 7/8 x .083in, the seat's front and
-  back rails 7/8 x .120in, the struts and the other cross rails 3/4 x .049in. `mech.stands` sized them: 7/8 x .049in,
+  back rails 7/8 x .120in, the struts and the other cross rails 3/4 x .049in. `mech.stands_ok` sized them: 7/8 x .049in,
   the first pick, yields at the front frame's bend under the seat load; then 1 x .065in legs and 7/8 x .065in rails,
   until stands read the canvas's pull (241MPa in the seat rails at `d` under the seat and back load, the canvas then
   hung between them) and the load off the middle (264MPa in the front frame at `a`, 234MPa in the rear legs). With
@@ -60,11 +60,11 @@ the bolt's thread starts between its last layer and its nut: a stock length (5mm
 the layers that turn on it and under the nut. Each bolt's length is the stock one its grip takes (`grips`).
 
 What aicad checks: the fold (every pair of links, and the pivots' hardware, kept apart over the whole range,
-`mech.turns`); each pivot bolt's grip against its length (`grips`); the open stop and the fold clip each seat at
-their end of the fold, sweep clear over the rest of it and hold their way (`mech.holds`); its folded thickness
-(`mech.folds`); the strut's transmission angle (`mech.transmission`);
+`mech.turns_ok`); each pivot bolt's grip against its length (`grips`); the open stop and the fold clip each seat at
+their end of the fold, sweep clear over the rest of it and hold their way (`mech.catches_ok`); its folded thickness
+(`mech.folds_ok`); the strut's transmission angle (`mech.transmission_ok`);
 the open chair standing under four load cases with its own weight, held by its pins, the stop where the rear legs'
-tops bear under the seat and the floor, each side on its own (`mech.stands`: the stop pushes, both feet stay down,
+tops bear under the seat and the floor, each side on its own (`mech.stands_ok`: the stop pushes, both feet stay down,
 the feet's grip, each frame's tubes in bending, the back canvas's pull bending the front legs out of their plane,
 the cross rails, the seat's front and back under the seat canvas's pull, buckling, and each bolt in shear, in
 bearing and tear-out on the tubes' walls and their shear beside it, and in bearing on the pivot tabs and as pin
@@ -94,7 +94,7 @@ from aicad import (
     no_interference,
 )
 from aicad.kits import mech, sewn, weld
-from aicad.parts import Pivot, grips
+from aicad.parts import Pivot, grips_ok
 
 # steel tube (OD, wall), mm: a stockist's inch sizes
 RAIL = (19.05, 1.245)  # 3/4 x .049: the struts and the cross rails
@@ -532,10 +532,10 @@ class Chair(Assembly):
                 bolts.setdefault(name, []).append(pivot)
         d = BOLT * mm
         self.lk = mech.Linkage(self.front, [
-            mech.Pin("a", self.front, A, self.rear, A, d=d, bolt=bolts["a"]),
-            mech.Pin("b", self.front, B, self.seat, B, d=d, bolt=bolts["b"]),
-            mech.Pin("c", self.rear, C, self.struts, C, d=d, bolt=bolts["c"]),
-            mech.Pin("d", self.struts, D, self.seat, D, d=d, bolt=bolts["d"]),
+            mech.LinkPin("a", self.front, A, self.rear, A, d=d, bolt=bolts["a"]),
+            mech.LinkPin("b", self.front, B, self.seat, B, d=d, bolt=bolts["b"]),
+            mech.LinkPin("c", self.rear, C, self.struts, C, d=d, bolt=bolts["c"]),
+            mech.LinkPin("d", self.struts, D, self.seat, D, d=d, bolt=bolts["d"]),
         ], drive="a", range=(0 * deg, FOLD * deg), at=self.fold, normal="-y", name="fold", catches=[
             # open: the rear legs' tops bear up under the seat's pads (the stop `stands` loads)
             mech.Catch("open stop", self.rear, R_STOP, self.seat, at=0 * deg, normal=(0, 1),
@@ -557,10 +557,10 @@ class Chair(Assembly):
         self.port("folding", self.lk)
 
     def checks(self):
-        yield mech.turns(self, self.lk)
-        yield from mech.holds(self, self.lk)
-        yield mech.folds(self, self.lk, at=FOLD * deg, thickness=FOLDED * mm)
-        yield mech.transmission(self.lk, "d", between=("c", "b"), least=30 * deg)
+        yield mech.turns_ok(self, self.lk)
+        yield from mech.catches_ok(self, self.lk)
+        yield mech.folds_ok(self, self.lk, at=FOLD * deg, thickness=FOLDED * mm)
+        yield mech.transmission_ok(self.lk, "d", between=("c", "b"), least=30 * deg)
         feet = [(self.front, F_FOOT), (self.rear, R_FOOT)]
         stop = [mech.Stop(self.rear, R_STOP, self.seat, (0, 1), name="rear legs under the seat")]
         if abs(self.fold.value) < 1e-9:  # the load cases are the open chair's, each with the chair's own weight
@@ -570,28 +570,28 @@ class Chair(Assembly):
                 return mech.Sling(seat, seat.back, seat, seat.front, load=1300 * N, sag=SEAT_SAG * mm, at=at,
                                   pad=pad * mm, z=z, name="seat canvas")
 
-            yield from mech.stands(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD)], feet=feet, stops=stop,
+            yield from mech.stands_ok(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD)], feet=feet, stops=stop,
                                    name="seat 1300N")
             back = _at_z(F_BEND, F_TOP, 760.0)
             back_canvas = mech.Sling(self.front, self.front.leg_l, self.front, self.front.leg_r, load=(-450 * N, 0 * N),
                                      sag=BACK_SAG * mm, at=back, pad=(BACK_PAD[0] * mm, BACK_PAD[1] * mm),
                                      name="back canvas")
-            yield from mech.stands(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD), back_canvas],
+            yield from mech.stands_ok(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD), back_canvas],
                                    feet=feet, stops=stop, friction=None,  # EN 1728's rig blocks the feet for it
                                    name="seat 1300N and back 450N")
             edge = (455.0 + CROSS[0] / 2 - 100, _rail_z(400.0))  # EN 12520: 100mm in from the front edge
-            yield from mech.stands(self.lk, loads=[canvas(edge, EDGE_PAD)], feet=feet, stops=stop,
+            yield from mech.stands_ok(self.lk, loads=[canvas(edge, EDGE_PAD)], feet=feet, stops=stop,
                                    name="front edge 1300N")
             # not a standard's case: the front edge load 125mm toward the left rail (a sitter getting up off one
             # corner), so the sides are read apart; the pad's edge then reaches the rail
-            yield from mech.stands(self.lk, loads=[canvas(edge, EDGE_PAD, z=-125 * mm)], feet=feet, stops=stop,
+            yield from mech.stands_ok(self.lk, loads=[canvas(edge, EDGE_PAD, z=-125 * mm)], feet=feet, stops=stop,
                                    name="front edge 1300N off the middle")
         # the frames, grown by `stands`' checks, weigh 7.55kg and the pivots' catalogue hardware (bolts, 40 washers,
         # nylocs, sleeves) 0.51kg: 8.06kg, a heavy-duty steel director's chair's
         m = mass(self)
         yield check("chair mass under 8.5kg (a heavy-duty steel camp chair's)", m < 8.5 * kg, measured=m,
                     expected="< 8.5kg")
-        yield from grips(self)
+        yield from grips_ok(self)
         for name in PIVOTS:
             pin = next(p for p in self.lk.pins if p.name == name)
             for bolt in pin.bolts:

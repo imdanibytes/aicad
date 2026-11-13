@@ -19,11 +19,11 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
   distance for a bolt's hole (`EDGE_SOURCE`), written for steel plate and applied to every material as a pointer,
   not a rule (a boss round a hole, a standoff, reads near its edge by design). An insert's own wall is its
   `insert wall` check's. Not on a turned part's bore coaxial with its turn axis (`_coaxial`: the valve's G3/4 socket):
-  a plate's edge rule does not fit a turned fitting, whose wall `fluid.walls` checks.
+  a plate's edge rule does not fit a turned fitting, whose wall `fluid.walls_ok` checks.
 - a round hole through a plate that no `Holes` feature lists (`plate_holes`: one cut by a `Tool`, as a welded pivot
   tab's pin hole is, or by `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`, whose centre lies nearer the
   plate's outline than `EDGE_D` x its own diameter d0 is an info (`_plates`): the least distance round it at the
-  plate's mid-depth, as no load direction is known here. `mech.stands` reads a pin's tab along the pin's force
+  plate's mid-depth, as no load direction is known here. `mech.stands_ok` reads a pin's tab along the pin's force
   (`pin_plates`, `PinPlate.reach`): Table 3.3's e1 and e2, and Table 3.4's bearing. The chair's seat tab (2026-10-28
   findings, 6) drew nothing before: its 8.4mm hole was cut by its pin's room, a Tool. On the router the plates' read
   costs about 0.03s of the lint's 1s (182 parts; every round hole there is a Holes feature's, so none is read twice).
@@ -619,7 +619,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     """The info on each round hole through a plate (`plate_holes`) that no `Holes` feature of the part lists (one
     cut by a `Tool`, an `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`: its centre nearer the plate's outline
     than `EDGE_D` x its own diameter d0 (EN 1993-1-8 Table 3.3's e1, e2 >= 1.2 d0), the least distance round it at
-    the plate's mid-depth (no load direction is known here: `mech.stands` reads a pin's along its force)."""
+    the plate's mid-depth (no load direction is known here: `mech.stands_ok` reads a pin's along its force)."""
     from aicad.core.features import Holes
     from aicad.processes.cnc.kernel.cnc_lints import _diag, _feature_faces
     from aicad.hole.kernel.holes import Outline
@@ -650,7 +650,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
                          f"a Ø{a.d0:g}mm hole through its {a.t:g}mm plate at {where} (cut by a Tool or a cut, not a "
                          f"Holes feature) has its centre {at:.2f}mm from the plate's edge ({wall:.2f}mm of material "
                          f"round it), under {EDGE_D:g}·d0 = {need:g}mm ({EDGE_SOURCE}; the least distance round it, "
-                         f"no load direction known: a pointer, not a rule; mech.stands reads a pin's tab along its "
+                         f"no load direction known: a pointer, not a rule; mech.stands_ok reads a pin's tab along its "
                          f"force); fix: widen the plate round the hole by {need - at:.2f}mm where it carries load, "
                          f"or allow('{CODE}', on=<the cut>, reason=...)", source, list(a.faces),
                          measured=f"{at:.2f}mm", expected=f">= {need:g}mm", location=point))

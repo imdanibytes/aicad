@@ -35,7 +35,7 @@ class Table(Assembly):
     def checks(self):
         y = mech.Slide(self.gantry, along="+y", range=(0 * mm, 100 * mm), carried=[self.car])
         x = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm))
-        yield mech.turns(self, [x, y])
+        yield mech.turns_ok(self, [x, y])
 
 
 def test_two_slides_cover_the_rectangle():
@@ -100,7 +100,7 @@ class Plotter(Assembly):
     def checks(self):
         y = mech.Slide(self.gantry, along="+y", range=(0 * mm, 100 * mm), carried=[self.car, self.pen])
         x = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm), carried=[self.pen])
-        yield mech.turns(self, [x, y])
+        yield mech.turns_ok(self, [x, y])
 
 
 def test_a_part_between_the_old_lines_is_met():
@@ -137,7 +137,7 @@ def test_an_also_pair_moving_together_is_refused():
         def checks(self):
             y = mech.Slide(self.gantry, along="+y", range=(0 * mm, 100 * mm), carried=[self.car])
             x = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm))
-            yield mech.turns(self, [x, y], also=[(self.car, self.car)])
+            yield mech.turns_ok(self, [x, y], also=[(self.car, self.car)])
 
     import pytest
 
@@ -196,7 +196,7 @@ class BeltTable(Assembly):
     def checks(self):
         y = mech.Slide(self.bed, along="+y", range=(0 * mm, 70 * mm), carried=[self.pulley, self.idler, self.carriage])
         x = mech.Slide(self.carriage, along="+x", range=(0 * mm, 100 * mm))
-        yield mech.turns(self, [x, y] if self.order == "xy" else [y, x])
+        yield mech.turns_ok(self, [x, y] if self.order == "xy" else [y, x])
 
 
 @pytest.mark.parametrize("order", ["xy", "yx"])

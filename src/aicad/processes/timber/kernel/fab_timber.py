@@ -257,7 +257,7 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
             kind = "safe working load" if spec.basis == "allowable" else "characteristic"
             lines.append(f"| {spec.title} | {n} | {spec.uplift / 1000:.2f} ({kind}) | {spec.source.title} |")
         lines += ["", "Each anchor's nails come with it or are bought to its maker's list (galvanised, as the anchor "
-                      "is); `framing.uplift` checks what each carries."]
+                      "is); `framing.uplift_ok` checks what each carries."]
     from aicad.processes.board.kernel.fab_boards import board_nodes
 
     sheets = "" if board_nodes(root, profile) else " the cladding, roof sheathing and floor deck,"

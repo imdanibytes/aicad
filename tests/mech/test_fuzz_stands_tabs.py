@@ -1,4 +1,4 @@
-"""Fuzz `mech.stands`' pins on plate tabs and tube walls (the loads-from-the-model spec's section D): EN 1993-1-8
+"""Fuzz `mech.stands_ok`' pins on plate tabs and tube walls (the loads-from-the-model spec's section D): EN 1993-1-8
 Table 3.4's bearing (`bearing_resistance`) never falls as e1, e2 or the plate's thickness grows, is linear in the
 thickness and never passes its caps (alpha_b <= 1, k1 <= 2.5); a tube's shear beside a pin (`tube_shear`) never
 falls as its wall thickens (a pin narrower than its bore); and on a built lever the pin's ratio never rises as the

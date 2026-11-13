@@ -232,7 +232,7 @@ def test_nothing_changes_a_shared_shape_in_place(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["table", "shed"])
 def test_the_wood_and_framing_checks_change_no_shared_shape(name, monkeypatch):
-    """Wood and timber round two: `wood.movement` slices the table's buttons and holders, and `framing.checks` reads
+    """Wood and timber round two: `wood.movement_ok` slices the table's buttons and holders, and `framing.checks` reads
     the contact faces and skew nails of the shed's like members, all non-destructive (OCCT-082)."""
     snapshots: list = []
     evaluate = B.evaluate

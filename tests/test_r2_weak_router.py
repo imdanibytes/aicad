@@ -41,7 +41,7 @@ class Gantry(Router):
     """holds on the gantry with its feet on the path, the cut at the tip along X."""
 
     def checks(self):
-        yield holds(self.x.bed, self.left, self.x.mplate, self.brackets_l, self.brackets_r, self.base,
+        yield holds_ok(self.x.bed, self.left, self.x.mplate, self.brackets_l, self.brackets_r, self.base,
                     loads=Load(self.x.cutter.tip, (30 * N, 0 * N, 0 * N), kind="short"))
 '''
 

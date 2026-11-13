@@ -70,7 +70,7 @@ class Bench(Assembly):
         self.cable = Cable("CF10_4X05C", ends=(self.carriage.join, self.box.end), via=[self.chain, self.base.clip])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 @pytest.fixture(scope="module")
@@ -121,7 +121,7 @@ def test_the_chain_section_keeps_its_length_at_every_step(bench):
     part, built = bench
     spec = part.chain.spec
     links = math.ceil((300 / 2 + spec.k.value) / spec.pitch.value - 1e-9)  # igus: L = S/2 + K, whole links
-    sweep = mech.turns(part, part.slide)
+    sweep = mech.turns_ok(part, part.slide)
     fixed, moving = (port_frame(built, part.chain.ports[end]).origin for end in ("fixed", "moving"))
     lengths, places = set(), set()
     for _, motions in sweep.steps:
@@ -176,7 +176,7 @@ class Snag(Assembly):
         self.cable = Cable("CF10_4X05C", ends=(self.floor.a, self.floor.b))
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def test_a_moving_table_snags_a_still_cable_where_its_leg_crosses_it():

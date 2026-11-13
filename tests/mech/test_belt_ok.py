@@ -400,7 +400,7 @@ class Stroked(Axis):
     tensioned = False
 
     def checks(self):
-        yield mech.turns(self, mech.Slide(self.carriage, along="+x", range=self.stroke, at=0 * mm))
+        yield mech.turns_ok(self, mech.Slide(self.carriage, along="+x", range=self.stroke, at=0 * mm))
 
 
 def test_turns_passes_a_drift_under_the_shared_limit():

@@ -1,5 +1,5 @@
 """fdm.split (E1 Task 9, spec §5, §9.2): a plate larger than the bed cut into pieces that each fit it, joined by a
-half-lap (pins, dovetail keys) whose screws the kit sizes and checks; holds() takes the seam as a joint and names its
+half-lap (pins, dovetail keys) whose screws the kit sizes and checks; holds_ok() takes the seam as a joint and names its
 couple; refusals name the fix; aicad help fdm."""
 import re
 
@@ -11,7 +11,7 @@ from aicad.core.graph import ModelError
 from aicad.errors import UnknownRoleError
 from aicad.kits import fdm
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 
 PETG = Profile(process="fdm", material="petg")
 
@@ -39,7 +39,7 @@ def _machine(seam="lap", screws=M3_FLAT, push=0.0, apart=False):
             if apart:
                 yield no_interference(self.base[0], self.base[1])
             if push:
-                yield holds(self.base, loads=Load(self.base[1].right_end, (0 * N, 0 * N, -push * N), kind="short"),
+                yield holds_ok(self.base, loads=Load(self.base[1].right_end, (0 * N, 0 * N, -push * N), kind="short"),
                             supports=Support(self.base[0].left_end, "fixed"))
 
     return Machine()
@@ -84,7 +84,7 @@ def _bridged(push):
             self.strip = fdm.split(Strip(), at=[xyz(x=0 * mm)])
 
         def checks(self):
-            yield holds(self.strip, loads=Load(self.strip[1].middle, (0 * N, 0 * N, -push * N), kind="short"),
+            yield holds_ok(self.strip, loads=Load(self.strip[1].middle, (0 * N, 0 * N, -push * N), kind="short"),
                         supports=[Support(self.strip[0].left_end, "fixed"), Support(self.strip[1].right_end, "fixed")])
 
     [c] = [c for c in build(Bridge(), PETG).checks if c.name.startswith("holds")]

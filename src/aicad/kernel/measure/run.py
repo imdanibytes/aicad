@@ -30,7 +30,7 @@ from aicad.kernel.measure.grid import _rigid_sweep, _swept
 
 
 def _held_flat(declared) -> None:
-    """The boards `declared`'s `wood.movement` checks name, added to the run's `flat` (when it keeps one)."""
+    """The boards `declared`'s `wood.movement_ok` checks name, added to the run's `flat` (when it keeps one)."""
     flat = memo("flat")
     if flat is not None:
         from aicad.kits.wood import WoodMovement
@@ -65,7 +65,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `build_order` of its own (the plan's Decision 3).
 
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
-    added, declared whether run or not; `flat` (when given) the boards its `wood.movement` checks name (held flat:
+    added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
     `aicad.processes.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 

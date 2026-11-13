@@ -35,9 +35,9 @@ top wall 80 to 86 and the nipple to 98. The piston is drawn at `lift` (its rim's
 For the spanners that screw the bonnet on: a hex 36 across flats on the body over its socket (0 to 16) and two flats
 41 across on the bonnet (64 to 82), each milled after turning (`WrenchFlats`).
 
-What aicad checks: the chambers (`fluid.passages`: the inlet reaches the outlet through the piston, every chamber
+What aicad checks: the chambers (`fluid.passages_ok`: the inlet reaches the outlet through the piston, every chamber
 holding water is sealed from the outside, the spring chamber is vented; with the piston moved onto its seat, the
-inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls`) and its fatigue over 10^6 cycles of 0
+inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls_ok`) and its fatigue over 10^6 cycles of 0
 to 10 bar (Kt at its ports and thread roots, Goodman), the three O-ring glands at 10 bar, the spring over its working
 range (EN 13906-1) and its fatigue over 10^7 strokes (its Goodman diagram), the bonnet's thread holding the end load,
 the hose washer's compression under the tap's spout, the flats each long enough for its spanner's jaw
@@ -221,13 +221,13 @@ class Regulator(Assembly):
     def checks(self):
         inlet = fluid.opening(self.body.inlet, 24 * mm)
         outlet = fluid.opening(self.bonnet.outlet, 20 * mm)
-        yield fluid.passages(inlet, outlet, vents=[self.bonnet.vent])
+        yield fluid.passages_ok(inlet, outlet, vents=[self.bonnet.vent])
         down = (0 * mm, 0 * mm, -self.lift)  # the piston on its seat, its O-ring riding with it
-        yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")], moved={self.piston: down})
-        yield fluid.walls(inlet, outlet, pressure=15 * bar, safety=4)
+        yield fluid.passages_ok(inlet, outlet, joined=(), apart=[("inlet", "outlet")], moved={self.piston: down})
+        yield fluid.walls_ok(inlet, outlet, pressure=15 * bar, safety=4)
         # the pressure comes and goes each time the tap or the line is opened and shut: 10^6 cycles of 0 to 10 bar
         # (the mains' 3 to 8 and a closing's hammer; 40 a day for 70 years), drilled ports and thread roots at Kt
-        yield fluid.walls(inlet, outlet, pressure=10 * bar, cycles=1e6)
+        yield fluid.walls_ok(inlet, outlet, pressure=10 * bar, cycles=1e6)
         yield from HEAD.checks(10 * bar, name="head O-ring")
         yield from ROD.checks(10 * bar, name="tube O-ring")
         yield from STATIC.checks(10 * bar, name="guide O-ring")
@@ -238,7 +238,7 @@ class Regulator(Assembly):
         yield from WASHER.checks(SPOUT_GAP, 10 * bar, name="hose washer under the tap's spout")
         # six turns engaged, a fitter's rule for a fine thread; its strength is thread_holds' below
         yield threads_mate(self.body.thread, self.bonnet.tapped, engagement=9 * mm)
-        yield from fluid.thread_holds(M36, 12 * mm, 15 * bar, STATIC.seal_d, yield_strength=200 * N / mm / mm,
+        yield from fluid.thread_holds_ok(M36, 12 * mm, 15 * bar, STATIC.seal_d, yield_strength=200 * N / mm / mm,
                                       name="the bonnet's M36x1.5")
         yield spanner_fits(self.body.flats, name="body flats take a 36mm spanner")
         yield spanner_fits(self.bonnet.flats, name="bonnet flats take a 41mm spanner")

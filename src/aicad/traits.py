@@ -55,8 +55,8 @@ TRAITS = {t.name: t for t in (
     Trait("key", "a shaft key: jointed into its shaft's keyseat, it comes off with the shaft through the hub it "
           "also touches (build order)", "", "Key"),
     Trait("seal", "an O-ring, a washer or a diaphragm squeezed between two parts: its overlap with them is by design "
-          "(parts-overlap leaves it out); it closes the gap it sits in (fluid.passages); never a wetted wall "
-          "(fluid.walls), never a clamp on another seal (fluid.seated)", "gland (a fluid.Gland)",
+          "(parts-overlap leaves it out); it closes the gap it sits in (fluid.passages_ok); never a wetted wall "
+          "(fluid.walls_ok), never a clamp on another seal (fluid.seated_ok)", "gland (a fluid.Gland)",
           "ORing, Washer, Diaphragm"),
     Trait("spring", "a coil spring drawn at one length: its coils are bought, never a load-path member", "spec (a "
           "mech.CompressionSpring)", "CoilSpring"),

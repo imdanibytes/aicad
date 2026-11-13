@@ -29,9 +29,9 @@ class Train(Assembly):
 
     def checks(self):
         yield from GB.checks()
-        yield mech.meshes(self.sun, self.planets, GB.sun_planet)
-        yield mech.meshes(self.planets, self.ring, GB.planet_ring)
-        yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
+        yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)
+        yield mech.meshes_ok(self.planets, self.ring, GB.planet_ring)
+        yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +57,7 @@ def test_turns_starts_at_the_built_crank_and_sees_the_flank_gap_throughout(good)
 
 def test_one_mesh_period_covers_every_phase(good):
     part = good.built.part
-    sweep = mech.turns(part, GB, sun=part.sun, planets=part.planets, ring=part.ring, steps=10,
+    sweep = mech.turns_ok(part, GB, sun=part.sun, planets=part.planets, ring=part.ring, steps=10,
                        over=2 * GB.mesh_period)
     samples = sweep_samples(good.built, sweep)
     per_step = 6
@@ -81,7 +81,7 @@ def test_a_misphased_planet_fails_meshes_and_turns_naming_it():
 def test_turns_refuses_planets_that_are_not_the_pattern():
     class Bad(Train):
         def checks(self):
-            yield mech.turns(self, GB, sun=self.sun, planets=self.sun, ring=self.ring)
+            yield mech.turns_ok(self, GB, sun=self.sun, planets=self.sun, ring=self.ring)
 
     [failed] = [c for c in build(Bad()).checks if c.status == "fail"]
     assert failed.code == "bad-check-args" and "gb.planet_poses" in failed.message
@@ -99,9 +99,9 @@ def test_a_zero_backlash_train_touches_within_the_slack_and_turns():
             self.ring = Ring(spec=tight.ring).at(tight.ring_pose())
 
         def checks(self):
-            yield mech.meshes(self.sun, self.planets, tight.sun_planet)
-            yield mech.meshes(self.planets, self.ring, tight.planet_ring)
-            yield mech.turns(self, tight, sun=self.sun, planets=self.planets, ring=self.ring, steps=2)
+            yield mech.meshes_ok(self.sun, self.planets, tight.sun_planet)
+            yield mech.meshes_ok(self.planets, self.ring, tight.planet_ring)
+            yield mech.turns_ok(self, tight, sun=self.sun, planets=self.planets, ring=self.ring, steps=2)
 
     result = build(Tight())
     assert result.ok, str(result)
@@ -111,7 +111,7 @@ def test_a_zero_backlash_train_touches_within_the_slack_and_turns():
 
 def test_turns_takes_an_explicit_crank_and_span(good):
     part = good.built.part
-    sweep = mech.turns(part, GB, sun=part.sun, planets=part.planets, ring=part.ring, crank=10 * deg, steps=2,
+    sweep = mech.turns_ok(part, GB, sun=part.sun, planets=part.planets, ring=part.ring, crank=10 * deg, steps=2,
                        over=4 * deg)
     assert [label for label, _ in sweep.steps] == ["crank 10deg", "crank 12deg"]
     assert sweep.label == "turns(sun, planets, ring)" and sweep.code == "gear-interference"
@@ -126,7 +126,7 @@ def test_turns_takes_an_explicit_crank_and_span(good):
 def test_turns_refuses_bad_arguments_at_the_users_line(good, kwargs, words):
     part = good.built.part
     with pytest.raises(AicadError) as err:
-        mech.turns(part, GB, sun=part.sun, planets=part.planets, ring=part.ring, **kwargs)
+        mech.turns_ok(part, GB, sun=part.sun, planets=part.planets, ring=part.ring, **kwargs)
     assert err.value.code == "bad-check-args" and words in err.value.message
     assert err.value.source and "test_turns.py" in err.value.source
 
@@ -134,14 +134,14 @@ def test_turns_refuses_bad_arguments_at_the_users_line(good, kwargs, words):
 def test_meshes_and_turns_refuse_what_is_not_a_mesh_or_planetary(good):
     part = good.built.part
     with pytest.raises(mech.GearError, match="gb.sun_planet"):
-        mech.meshes(part.sun, part.planets, GB)
+        mech.meshes_ok(part.sun, part.planets, GB)
     with pytest.raises(mech.GearError, match="mech.Planetary"):
-        mech.turns(part, GB.sun_planet, sun=part.sun, planets=part.planets, ring=part.ring)
+        mech.turns_ok(part, GB.sun_planet, sun=part.sun, planets=part.planets, ring=part.ring)
     with pytest.raises(AicadError) as err:
-        mech.meshes(part.sun, part.planets, GB.sun_planet, tol=0 * mm)
+        mech.meshes_ok(part.sun, part.planets, GB.sun_planet, tol=0 * mm)
     assert err.value.code == "bad-check-args"
     with pytest.raises(AicadError) as err:
-        mech.meshes("sun", part.planets, GB.sun_planet)
+        mech.meshes_ok("sun", part.planets, GB.sun_planet)
     assert err.value.code == "not-a-child"
 
 
@@ -158,7 +158,7 @@ class TightPair(Assembly):
         self.b = Gear(spec=TIGHT.b).at(Pose(p.u - self.closer, p.v, p.n, p.turn + self.misphase))
 
     def checks(self):
-        yield mech.meshes(self.a, self.b, TIGHT)
+        yield mech.meshes_ok(self.a, self.b, TIGHT)
 
 
 @pytest.mark.parametrize("kwargs, ok", [({}, True), ({"misphase": 0.3 * deg}, False),
@@ -174,13 +174,13 @@ def test_meshes_at_zero_backlash_tells_a_touch_from_an_overlap(kwargs, ok):
 
 def test_the_slack_scales_with_module(good):
     part = good.built.part
-    assert mech.turns(part, GB, sun=part.sun, planets=part.planets, ring=part.ring).slack == 0.02 * mm
+    assert mech.turns_ok(part, GB, sun=part.sun, planets=part.planets, ring=part.ring).slack == 0.02 * mm
     big = mech.Mesh(mech.GearSpec(20, 4 * mm), mech.GearSpec(30, 4 * mm))
-    assert mech.meshes(part.sun, part.planets, big).slack.value == pytest.approx(0.028)
+    assert mech.meshes_ok(part.sun, part.planets, big).slack.value == pytest.approx(0.028)
 
 
 def test_meshes_refuses_a_gear_against_itself(good):
     part = good.built.part
     with pytest.raises(AicadError) as err:
-        mech.meshes(part.planets, part.planets, GB.sun_planet)
+        mech.meshes_ok(part.planets, part.planets, GB.sun_planet)
     assert err.value.code == "bad-check-args" and "give the two gears that mesh" in err.value.message

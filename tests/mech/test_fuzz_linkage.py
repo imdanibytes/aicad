@@ -1,4 +1,4 @@
-"""Property-based fuzz of `mech.Linkage` and `mech.stands` (the folding chair): random Grashof crank-rockers, built
+"""Property-based fuzz of `mech.Linkage` and `mech.stands_ok` (the folding chair): random Grashof crank-rockers, built
 at a random crank angle, solved over the crank's turn.
 
 The oracles:
@@ -66,8 +66,8 @@ def _build(g, a, b, c, start, side, **kw):
     A, B = (0.0, 0.0), (g, 0.0)
     C = (a * math.cos(math.radians(start)), a * math.sin(math.radians(start)))
     D = _meet(C, B, b, c, side)
-    lk = mech.Linkage(ground, [mech.Pin("a", ground, A, crank, A), mech.Pin("c", crank, C, coupler, C),
-                               mech.Pin("d", coupler, D, rocker, D), mech.Pin("b", rocker, B, ground, B)],
+    lk = mech.Linkage(ground, [mech.LinkPin("a", ground, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+                               mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, ground, B)],
                       drive="a", range=(-170 * deg, 170 * deg), **kw)
     return lk, (ground, crank, coupler, rocker), (A, B, C, D)
 
@@ -123,8 +123,8 @@ def test_stands_is_linear_and_in_equilibrium(down, x, push, k):
 
     f, r, s, kk = Block(), Block(), Block(), Block()
     pa, pb, pc, pd = (235.7, 245.7), (118.9, 460.8), (304.5, 273.6), (172.4, 446.4)
-    lk = mech.Linkage(f, [mech.Pin("a", f, pa, r, pa), mech.Pin("b", f, pb, s, pb), mech.Pin("c", r, pc, kk, pc),
-                          mech.Pin("d", kk, pd, s, pd)], drive="a", range=(0 * deg, 86 * deg), normal="-y")
+    lk = mech.Linkage(f, [mech.LinkPin("a", f, pa, r, pa), mech.LinkPin("b", f, pb, s, pb), mech.LinkPin("c", r, pc, kk, pc),
+                          mech.LinkPin("d", kk, pd, s, pd)], drive="a", range=(0 * deg, 86 * deg), normal="-y")
     feet = [(f, (430.0, 0.0)), (r, (-40.0, 0.0))]
     stops = [mech.Stop(r, (420, 418), s, (0, 1))]
 

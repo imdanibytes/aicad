@@ -67,7 +67,7 @@ class Stage(Assembly):
         slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, STROKE), at=self.travel,
                            carried=[self.bearings, self.nut], rides=[self.rods, self.screw])
         train = mech.Train([(mech.LeadScrewPair(self.screw, self.nut), self.screw, slide)])
-        yield mech.turns(self, train)  # the rest of the slide's range: 0 to 70mm from travel 0
+        yield mech.turns_ok(self, train)  # the rest of the slide's range: 0 to 70mm from travel 0
         yield screw_fits(M3, 12 * mm, through=self.frame.foot_screws, into=self.base.traps)
         yield screw_fits(M3, 8 * mm, through=self.plate.motor_screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 10 * mm, through=self.nut.holes, into=self.carriage.nut_pilots)

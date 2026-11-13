@@ -80,7 +80,7 @@ class Rig(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c], span=500 * mm)
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from cables_ok(self, by=[self.slide])
 
 
@@ -99,7 +99,7 @@ class JointedRig(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c], span=500 * mm)
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from cables_ok(self, by=[self.slide])
 
 
@@ -131,7 +131,7 @@ class BoxRig(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.tower.t), via=[self.base.c], span=500 * mm)
 
     def checks(self):
-        yield mech.turns(self, [self.sx, self.sy])
+        yield mech.turns_ok(self, [self.sx, self.sy])
         yield from cables_ok(self, by=[self.sx, self.sy])
 
 
@@ -233,7 +233,7 @@ class WallRig(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.gantry.j, self.floor.t), via=[self.wall.w, self.floor.b])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from cables_ok(self, by=[self.slide])
 
 
@@ -259,7 +259,7 @@ def test_the_spans_clear_reads_are_the_ones_turns_leaves_out():
 
     rig = WallRig()
     node = evaluate(rig)
-    sweep = mech.turns(rig, rig.slide)
+    sweep = mech.turns_ok(rig, rig.slide)
     bands = _Bands(node, sweep)
     moves = _step_moves(node, sweep, sweep.steps[0][1])
     name = "cable"

@@ -269,7 +269,7 @@ def _drives(a=AXIS, **over):
     kw = dict(via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
     kw.update(over)
     motor, load = kw.pop("motor", a.motor), kw.pop("load", a.slide())
-    return mech.drives(motor, load, **kw)
+    return mech.drives_ok(motor, load, **kw)
 
 
 DRIVES_ARGS = st.fixed_dictionaries({}, optional={
@@ -355,7 +355,7 @@ def test_covers_refuses_only_with_an_aicad_error(tip, area, by, on):
         corners = area
         if isinstance(area, tuple) and len(area) == 2 and all(isinstance(c, tuple) and len(c) == 3 for c in area):
             corners = tuple(xyz(x=x, y=y, z=z) for x, y, z in area)
-        return mech.covers(tip, corners, by=by, on=on)
+        return mech.covers_ok(tip, corners, by=by, on=on)
 
     robust(call)
 
@@ -374,7 +374,7 @@ allow_item = st.tuples(arg(st.sampled_from([MILL.pin, MILL.board, MILL.head])),
 @given(arg(st.one_of(st.lists(allow_item, max_size=3), allow_item, st.lists(allow_item, max_size=3).map(tuple))),
        arg(st.sampled_from([[X, Y, Z], [X, Y], X, [X]])))
 def test_turns_allow_refuses_only_with_an_aicad_error(allow, slides):
-    robust(lambda: mech.turns(MILL, slides, allow=allow))
+    robust(lambda: mech.turns_ok(MILL, slides, allow=allow))
 
 
 @budget(5)
@@ -390,7 +390,7 @@ def test_covers_passes_iff_the_area_lies_within_the_slides_reach(x0, y0, w, h, z
     class M(Mill):
         def checks(self):
             x, y, zs = self.slides()
-            yield mech.covers(self.pin.tip, (xyz(x=x0 * mm, y=y0 * mm, z=z * mm), xyz(x=x1 * mm, y=y1 * mm, z=z * mm)),
+            yield mech.covers_ok(self.pin.tip, (xyz(x=x0 * mm, y=y0 * mm, z=z * mm), xyz(x=x1 * mm, y=y1 * mm, z=z * mm)),
                               by=[x, y, zs], on=self.table, name="c")
 
     c = next(c for c in build(M()).checks if c.name == "c")
@@ -462,13 +462,13 @@ def test_a_drag_chain_of_an_infinite_stroke_is_refused(kw):
 @pytest.mark.parametrize("bad", [NAN, INF])
 def test_a_non_finite_corner_is_refused_or_fails_with_a_code(bad):
     area = (xyz(x=bad * mm, y=-20 * mm, z=15 * mm), xyz(x=20 * mm, y=20 * mm, z=15 * mm))
-    if robust(lambda: mech.covers(MILL.pin.tip, area, by=[X, Y, Z], on=MILL.table)) is None:
+    if robust(lambda: mech.covers_ok(MILL.pin.tip, area, by=[X, Y, Z], on=MILL.table)) is None:
         return
 
     class M(Mill):
         def checks(self):
             x, y, z = self.slides()
-            yield mech.covers(self.pin.tip, area, by=[x, y, z], on=self.table, name="c")
+            yield mech.covers_ok(self.pin.tip, area, by=[x, y, z], on=self.table, name="c")
 
     c = next(c for c in build(M()).checks if c.name == "c")
     assert not c.passed and c.code is not None, (c.status, c.code, c.message)

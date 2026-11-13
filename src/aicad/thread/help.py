@@ -65,7 +65,7 @@ _LINES = (
     "coaxial within 0.05mm and one thread; the screw's crest over the nut's bore by at least a quarter of the "
     "thread's depth; engaged at least 0.8·d along the axis (both typical, for a printed nut); else threads-misfit, "
     "naming the fix; threads_mate(..., engagement=9 * mm) sets the least engagement where a strength check sets it "
-    "(fluid.thread_holds)",
+    "(fluid.thread_holds_ok)",
     "  then clear over at least 20deg of a turn: the screw's phase is searched, not computed: 36 rotations of the "
     "built screw about its axis; the failure, threads-interfere, names the window, the worst phase and the "
     "clearance to add",

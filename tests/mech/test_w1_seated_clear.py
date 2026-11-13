@@ -405,7 +405,7 @@ class TwoSlides(Assembly):
         self.bent = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k))
 
     def checks(self):
-        yield mech.turns(self, [self.x, self.y])
+        yield mech.turns_ok(self, [self.x, self.y])
 
 
 def test_the_line_along_a_slide_names_only_the_cables_it_bends():
@@ -456,7 +456,7 @@ class WallBench(Assembly):
         self.cable = Cable("CF10_4X05C", ends=(self.wall.a, self.sled.end), via=[self.wall.clip])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from cables_ok(self, by=[self.slide])
 
 
@@ -595,7 +595,7 @@ class EdgeBench(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.tray.t, self.puck.end))
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         yield from cables_ok(self, by=[self.slide])
 
 

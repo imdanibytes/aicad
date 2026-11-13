@@ -613,10 +613,10 @@ for _info in (  # the solid-wood lints (`aicad.processes.wood.kernel.wood_lints`
         "wood-cup", "warning", _WOOD,
         "a flatsawn wood part whose boards (each width / boards wide) cup more than 1mm over the [wood] year "
         "(aicad.processes.wood.wood_rules.cup, a typical model: the bark face moves tangentially, the pith face partly radially; "
-        "the cup goes as width^2 / thickness), and no wood.movement check names it as its board (nothing holds it "
+        "the cup goes as width^2 / thickness), and no wood.movement_ok check names it as its board (nothing holds it "
         "flat)",
         "glue it up from narrower boards (boards = n), saw it quarter or rift (sawn = \"quarter\"), or hold it flat "
-        "(breadboard ends, buttons, battens) and check it with wood.movement(part, held_by=[...])",
+        "(breadboard ends, buttons, battens) and check it with wood.movement_ok(part, held_by=[...])",
     ),
 ):
     register(_info)
@@ -686,7 +686,7 @@ register(LintInfo(
     "are not read. On a cnc, cast, fdm or sls part, a round hole through a plate that no Holes feature lists (cut "
     "by a Tool or Extrude(cut=True): a pivot tab's, a dropout's; flat and square to its axis at both mouths, at "
     "most 2·d thick) is an info where its centre lies under 1.2·d0 (its own diameter) from the plate's outline, the "
-    "least distance round it at mid-depth (mech.stands reads a pin's tab along its force)",
+    "least distance round it at mid-depth (mech.stands_ok reads a pin's tab along its force)",
     "move the hole in from the edge (a pattern placed for another outline?), or widen the part there; or "
     "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side; a cut "
     "hole's: on= the Cut)"))
@@ -695,7 +695,7 @@ register(LintInfo(
     "parts-overlap", "warning", None,
     "every pair of bodies in the tree, made or bought, as placed: those whose boxes overlap by more than 0.01mm on "
     "every axis (touching is fine), by boolean common, over 0.001mm³; a Tool, a cable (cables_ok's clear), a belt "
-    "against its wraps and clamps' parts, two toothed parts (their mesh is mech.meshes' and turns'), a part jointed "
+    "against its wraps and clamps' parts, two toothed parts (their mesh is mech.meshes_ok' and turns'), a part jointed "
     "at a port its part lists in seats_inside (a spindle's collet nut), and a pair a declared no_interference or "
     "threads_mate measures are left out",
     "move one part clear of the other (a placement measured from the wrong face?); where they meet by design, check "

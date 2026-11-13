@@ -298,7 +298,7 @@ class Carrying(Assembly):
         self.cable = Cable("CF10_4X05C", ends=(self.carriage.j, self.below.t), via=[self.on_it])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def test_a_pose_moves_the_clip_with_its_host():

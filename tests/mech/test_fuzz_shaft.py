@@ -34,7 +34,7 @@ def _shaft(meshes, gears, torque, thrust="cross", turning="ccw"):
     for mesh, (role, z, toward) in zip(meshes, gears):
         r = mech.Rating(mesh, torque=torque * N * m, speed=500 * rpm, width=20 * mm)
         made.append((r, role, z * mm, toward * deg))
-    return mech.Shaft(gears=made, speed=500 * rpm, turning=turning, thrust=thrust,
+    return mech.ShaftLoads(gears=made, speed=500 * rpm, turning=turning, thrust=thrust,
                       bearings=[(0 * mm, ball_bearing("6206")), (100 * mm, ball_bearing("6206"))],
                       steps=[(-10 * mm, 40 * mm, 30 * mm), (40 * mm, 120 * mm, 35 * mm)], coupling=110 * mm)
 
@@ -70,7 +70,7 @@ def test_shaft_of_reads_what_the_typed_form_takes(normal, turn, link_at, input_t
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=min(wp, wg) * mm)
     shaft, bearings = (r.shaft_g, [r.bearing_g0, r.bearing_g1]) if wheel_side else (r.shaft_p,
                                                                                      [r.bearing_p0, r.bearing_p1])
-    read = mech.Shaft.of(r, shaft, train=r.train(), ratings=[rating], bearings=bearings)
+    read = mech.ShaftLoads.of(r, shaft, train=r.train(), ratings=[rating], bearings=bearings)
     poses = r.train().poses(input_turn * deg)
     # by hand: both faces start on the train's n 0, the gear n along its shaft: the overlap's middle n + w/2; the
     # mate in the link's direction (the wheel's back toward the pinion), less the shaft's own turn; a gear flipped on
@@ -79,7 +79,7 @@ def test_shaft_of_reads_what_the_typed_form_takes(normal, turn, link_at, input_t
         z, toward, role, turning = n_wheel + min(wp, wg) / 2, link_at + 180 - poses[r.wheel].turn.value, "b", "cw"
     else:
         z, toward, role, turning = n_gear + min(wp, wg) / 2, link_at - input_turn, "a", "ccw"
-    typed = mech.Shaft(gears=[(rating, role, z * mm, toward * deg)], speed=read.speed, turning=turning,
+    typed = mech.ShaftLoads(gears=[(rating, role, z * mm, toward * deg)], speed=read.speed, turning=turning,
                        bearings=[((b + 7) * mm, ball_bearing("6204")) for b in (b0, b1)])
     [g] = read.gears
     assert g.role == role and g.z == pytest.approx(z, abs=1e-6)

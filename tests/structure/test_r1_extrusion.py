@@ -6,7 +6,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from aicad import Assembly, Load, N, Support, build, deg, holds, mm
+from aicad import Assembly, Load, N, Support, build, deg, holds_ok, mm
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity
 from aicad.parts import Extrusion, frame_data as fd
@@ -20,7 +20,7 @@ class Post(Assembly):
         self.beam = Extrusion(self.profile, length=300 * mm)
 
     def checks(self):
-        yield holds(self.beam, loads=Load(self.beam.top, (10 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.beam, loads=Load(self.beam.top, (10 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.beam.bottom, "fixed"))
 
 
@@ -117,7 +117,7 @@ class Turned(Assembly):
 
     def checks(self):
         force = (0 * N, 0 * N, -10 * N) if self.laid else (10 * N, 0 * N, 0 * N)
-        yield holds(self.beam, loads=Load(self.beam.top, force, kind="short"),
+        yield holds_ok(self.beam, loads=Load(self.beam.top, force, kind="short"),
                     supports=Support(self.beam.bottom, "fixed"))
 
 
@@ -169,7 +169,7 @@ def test_a_part_with_no_catalog_section_is_not_asked_through_its_getattr():
             self.bar = Bar()
 
         def checks(self):
-            yield holds(self.bar, loads=Load(self.bar.top, (1 * N, 0 * N, 0 * N), kind="short"),
+            yield holds_ok(self.bar, loads=Load(self.bar.top, (1 * N, 0 * N, 0 * N), kind="short"),
                         supports=Support(self.bar.bottom, "fixed"))
 
     asked = []
@@ -205,7 +205,7 @@ def test_only_the_extrusions_own_materials_read_as_6063():
 
 class Overloaded(Post):
     def checks(self):
-        yield holds(self.beam, loads=Load(self.beam.top, (2000 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.beam, loads=Load(self.beam.top, (2000 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.beam.bottom, "fixed"))
 
 

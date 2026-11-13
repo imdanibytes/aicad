@@ -109,9 +109,9 @@ def _rig(spec: dict) -> Assembly:
             self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end), via=via)
 
         def checks(self):
-            yield mech.turns(self, [self.x, self.y])
-            yield mech.turns(self, self.x)
-            yield mech.turns(self, self.y)
+            yield mech.turns_ok(self, [self.x, self.y])
+            yield mech.turns_ok(self, self.x)
+            yield mech.turns_ok(self, self.y)
 
     return Rig()
 
@@ -146,7 +146,7 @@ def _readings(part, built, poses, share: bool):
     from aicad.kernel.measure import RigidSweep, _Bands, _node_axis, _placed_points, _step_moves, _unit_of, _Unit
     from aicad.kits.mech.checks import _grid_step
 
-    decl = next(d for d in mech.turns(part, [part.x, part.y]).sweeps if d.grid is not None)  # the box's
+    decl = next(d for d in mech.turns_ok(part, [part.x, part.y]).sweeps if d.grid is not None)  # the box's
     grid = decl.grid
     slides = (*grid.slides, *grid.others)
     line = RigidSweep(steps=(), pairs=((part.cable, part.post),), between=None, belts=(part.cable,), fix=decl.fix,

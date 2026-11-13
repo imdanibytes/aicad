@@ -1,4 +1,4 @@
-"""`mech.trips` (W3 spec §6; plan Decisions 22 to 28): where a limit switch trips on its slide, held to the research's
+"""`mech.trips_ok` (W3 spec §6; plan Decisions 22 to 28): where a limit switch trips on its slide, held to the research's
 four inequalities (`Limit switches and homing.md`, "The check: four inequalities per switch") at the axis's speed.
 The kernel measures it (`aicad.kits.mech.kernel.trips_measured`): the actuator's depression along its contact line at each pose of the
 slide past the travel's end, the hard stop by the stroke sweep, the trip tolerance by the switch's host. This module
@@ -29,7 +29,7 @@ __all__ = [
     "Trips",
     "iso_2768_m",
     "stopping",
-    "trips",
+    "trips_ok",
 ]
 
 GRBL_DEFAULTS = Source("grbl 1.1 defaults.h", "DEFAULT_HOMING_SEEK_RATE 500.0 (mm/min), DEFAULT_HOMING_PULLOFF 1.0 "
@@ -93,7 +93,7 @@ def stopping(speed: float, accel: float) -> float:
 
 @dataclass(frozen=True, eq=False)
 class Trips(Declaration):
-    """`mech.trips(...)`'s declaration (W3 spec §6): `switch` a `LimitSwitch`, `slide` the `mech.Slide` it ends,
+    """`mech.trips_ok(...)`'s declaration (W3 spec §6): `switch` a `LimitSwitch`, `slide` the `mech.Slide` it ends,
     `end` "low" or "high", `striker` the parts that press it (None: the slide's part and carried), `speed` and
     `accel` (Quantities, or None: the `drives` on the slide, `seek_only` grbl's seek), `pull_off` (mm), `seek_only`."""
 
@@ -129,7 +129,7 @@ def _quantity(value, dim: str, what: str, example: str, source):
 
 
 @declares
-def trips(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=1 * mm, seek_only=False,
+def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=1 * mm, seek_only=False,
           name: str | None = None) -> Trips:
     """Where `switch` (a `LimitSwitch` child) trips on `slide` (a `mech.Slide`, or a sub-assembly's exported travel)
     at its `end` ("low" or "high"), held to four rules (W3 spec §6): no false trip inside the travel, trips in time to

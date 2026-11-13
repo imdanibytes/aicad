@@ -53,7 +53,7 @@ def test_help_cutting_holds_the_codes_numbers():
     text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
     assert f"{td.stickout(td.C3D_201, td.ER11).value:g}mm for a #201 in an ER11" in text  # 45.5mm
     assert "10N finishing, 25 to 30N wood roughing with 1/4in tools, 50N aggressive" in text
-    for word in ("cutting_force(", "allow=[(self.cutter, self.spoilboard, 2*mm)]", "mech.covers(", "chains=",
+    for word in ("cutting_force(", "allow=[(self.cutter, self.spoilboard, 2*mm)]", "mech.covers_ok(", "chains=",
                  "feet_ok(self)", "nose=45*mm", "measure yours", "out/machine/"):
         assert word in text, word
 
@@ -273,7 +273,7 @@ def test_the_belts_pages_drives_paragraph_points_to_r1():
     """R1 final review, carry-over 17: `aicad help belts`' Sizing paragraph named drives' G2b arguments alone; it
     names supply=, force= and counter= and points to `aicad help screws` for a ball or lead screw."""
     text = " ".join(line.strip() for line in topic_text("belts").splitlines())
-    sizing = text[text.index("Sizing: mech.drives("):text.index("A worked axis")]
+    sizing = text[text.index("Sizing: mech.drives_ok("):text.index("A worked axis")]
     for words in ("supply=48", "force=30*N", "counter=", "aicad help screws", "mech.BallScrewPair"):
         assert words in sizing, words
 

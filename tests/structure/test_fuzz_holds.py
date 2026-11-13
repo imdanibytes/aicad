@@ -31,7 +31,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds, mm
+from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, mm
 from aicad.core.units import Quantity
 from aicad.kernel import structure as kstruct
 from aicad.parts import Extrusion
@@ -200,7 +200,7 @@ def beam_assembly(spec, L, axis, turn, port, force, supports, *, deflection=None
             loads = [Load(getattr(self.beam, port), tuple(f * N for f in force), kind="short"), *extra]
             if weight:
                 loads.append("weight")
-            yield holds(self.beam, loads=loads,
+            yield holds_ok(self.beam, loads=loads,
                         supports=[Support(getattr(self.beam, p), kind) for p, kind in supports],
                         deflection=deflection)
 
@@ -449,7 +449,7 @@ def _torqued_post(turn, name="HFS5-2020"):
             self.beam = Extrusion(name, length=100 * mm).at(0 * mm, 0 * mm, 0 * mm, turn * deg)
 
         def checks(self):
-            yield holds(self.beam, loads=Load(self.beam.top, (0.01 * N, 0 * N, 0 * N),
+            yield holds_ok(self.beam, loads=Load(self.beam.top, (0.01 * N, 0 * N, 0 * N),
                                               moment=(0 * N * mm, 0 * N * mm, 1000 * N * mm), kind="short"),
                         supports=Support(self.beam.bottom, "fixed"))
 
@@ -523,7 +523,7 @@ def test_a_printed_bar_bends_and_twists_as_its_rectangle_says(length, width, thi
             self.bar = bar.at(0 * mm, 0 * mm, 0 * mm, turn * deg, axis=axis)
 
         def checks(self):
-            yield holds(self.bar, loads=Load(getattr(self.bar, port), tuple(f * N for f in force), kind="short"),
+            yield holds_ok(self.bar, loads=Load(getattr(self.bar, port), tuple(f * N for f in force), kind="short"),
                         supports=Support(self.bar.root, "fixed"))
 
     _, c, seen = _build(Holder(), SOLID)
@@ -563,7 +563,7 @@ def test_any_supports_and_loads_never_raise_and_always_balance(name, L, axis, tu
             items = [Load(getattr(self.beam, p), tuple(f * N for f in force), kind=kind,
                           moment=None if m is None else tuple(x * N * mm for x in m))
                      for p, force, m, kind in loads]
-            yield holds(self.beam, loads=items + (["weight"] if weight else []),
+            yield holds_ok(self.beam, loads=items + (["weight"] if weight else []),
                         supports=[Support(getattr(self.beam, p), k) for p, k in supports],
                         deflection=None if limit is None else limit * mm)
 
@@ -588,7 +588,7 @@ def test_a_fold_does_not_depend_on_the_frames_turn():
             self.bar = _bar(150, 10, 6)
 
         def checks(self):
-            yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2.9 * N), kind="short"),
+            yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2.9 * N), kind="short"),
                         supports=Support(self.bar.root, "fixed"))
 
     def verdict(spin):

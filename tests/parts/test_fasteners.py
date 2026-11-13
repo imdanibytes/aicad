@@ -3,7 +3,7 @@ Chicago screws, rivets, sleeves), `Pivot` laying a stack out along an axis, `gri
 the grip rules' messages, and the fab pack's BOM listing the placed hardware once."""
 import pytest
 
-from aicad import M8, Assembly, Box, Holes, Part, build, grip, grips, hole, mm, no_interference
+from aicad import M8, Assembly, Box, Holes, Part, build, grip_ok, grips_ok, hole, mm, no_interference
 from aicad.catalog import lookup
 from aicad.kernel.fab_bom import bom_rows
 from aicad.parts import (HEX_BOLTS, NUTS, SHOULDER_BOLTS, WASHERS, BlindRivet, ChicagoScrew, HexBolt, HexNut, Pivot,
@@ -137,7 +137,7 @@ class Joint(Assembly):
                        nut_washers=self.nut_washers)
 
     def checks(self):
-        yield from grips(self)
+        yield from grips_ok(self)
         yield no_interference(self.p, self.a)
         yield no_interference(self.p, self.c)
 
@@ -206,7 +206,7 @@ def test_a_pivot_no_length_fits_is_refused_saying_why():
 
 def test_grip_takes_a_fastener_only():
     with pytest.raises(Exception, match="grip takes a fastener part"):
-        grip(Plate())
+        grip_ok(Plate())
 
 
 def test_the_bom_lists_the_placed_hardware_once_with_standard_size_length_and_source():

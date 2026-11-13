@@ -65,12 +65,12 @@ past PLA's softening.
 
 ## The stroke
 A carriage on rods: `slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), at=self.travel,
-carried=[self.bearings, self.nut], rides=[self.rods, self.screw])` and `yield mech.turns(self, slide)`: its whole
+carried=[self.bearings, self.nut], rides=[self.rods, self.screw])` and `yield mech.turns_ok(self, slide)`: its whole
 range by default. Driven by a lead screw, the slide is the screw's driven member: `train =
-mech.Train([(mech.LeadScrewPair(self.screw, self.nut), self.screw, slide)])` and `yield mech.turns(self, train)`,
+mech.Train([(mech.LeadScrewPair(self.screw, self.nut), self.screw, slide)])` and `yield mech.turns_ok(self, train)`,
 over the rest of the slide's range by default (an over= outside it is refused). With the nut as the driven member,
 name what it carries and the stroke: `mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage,
-self.nut)], rides=[self.rods])` and `yield mech.turns(self, train, over=60 * mm)`. Each sweeps continuously, the
+self.nut)], rides=[self.rods])` and `yield mech.turns_ok(self, train, over=60 * mm)`. Each sweeps continuously, the
 moving parts against every other part and the train's own gears and pulleys. Translating parts are bisected between
 the samples, so a collision between two samples is found; a turning gear or pulley is checked at the samples, and a
 contact found there is bisected back to where it starts. A failure names the first contact's position, to 0.1mm.
@@ -100,7 +100,7 @@ the floor. Top-loaded from the face away from the bed, it needs nothing; designi
 A flange nut's flange goes under the carriage, its body up through it: the carriage's weight bears on the flange.
 Hung from the flange's screws, it pulls them out of the print (the load-path note).
 
-`holds(*path, loads=..., supports=...)` checks a load path as a frame (aicad help structure): yield it on each belt
+`holds_ok(*path, loads=..., supports=...)` checks a load path as a frame (aicad help structure): yield it on each belt
 loop (the motor's tower, what joins it to the idler's mount, the mount) and on the heaviest load (a bed on its
 blocks). The loads come from the model: each belt's tension, the weight, each drives check's peak; add a `Load` only
 for what the model cannot know (a pen pressing, a hand). belt_ok's frame rule then says what tension the tensioner
@@ -164,8 +164,8 @@ stroke (`turns(self, train, over=...)`) says it in its message. The length to cu
         def checks(self):
             travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
             yield from mech.belt_ok(self.belt, slide=travel)
-            yield mech.turns(self, travel)
-            yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
+            yield mech.turns_ok(self, travel)
+            yield mech.drives_ok(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
                               speed=200 * mm / s)
 
 ## A printed tooth clamp
@@ -267,8 +267,8 @@ height spreads 15.9 to 17mm across makers: slot the tab holes of whatever holds 
         def checks(self):
             swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
             pen = mech.Follower(self.sleeve, along="+z", rides_on=swing, carried=[self.pen])
-            yield mech.turns(self, [swing, pen])
-            yield mech.lifts(self.servo, pen)
+            yield mech.turns_ok(self, [swing, pen])
+            yield mech.lifts_ok(self.servo, pen)
             yield reach(self.servo.tab_holes)
 
 ## A rod along an axis
@@ -285,7 +285,7 @@ Carry the belt's pull at the belt's height: the X rods bearing on both towers' f
 bridge and the idler's mount, the rods then in compression), or ribs from the motor's plate to the idler's mount
 beside the belt; never only round a base below it. Each tower is held down to what it stands on (screws into
 inserts), and a printed part beside the motor is ABS or ASA (50C there halves PETG's allowable). Check it with
-holds(...) on the loop and belt_ok's frame rule:
+holds_ok(...) on the loop and belt_ok's frame rule:
 
     class LoopFrame(Part):
         """The motor's plate, a deck to the idler's mount and two ribs beside the belt, one ASA piece."""
@@ -304,7 +304,7 @@ holds(...) on the loop and belt_ok's frame rule:
         def checks(self):
             travel = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
             yield from mech.belt_ok(self.belt, slide=travel)
-            yield holds(self.frame, loads=self.belt)
+            yield holds_ok(self.frame, loads=self.belt)
 
 With the probe's towers on a split base, holds names the folding tiles and the seams' couple; with the rods bearing on
 both towers (and the motor's bridge on foot blocks, not 6mm tabs bending across their layers) it passes.
@@ -329,7 +329,7 @@ motion port), its belt and carriage (part ports):
             self.y = LoopAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.turns(self, [self.x.travel, self.y.travel])
+            yield mech.turns_ok(self, [self.x.travel, self.y.travel])
             yield from mech.belt_ok(self.y.belt, slide=self.y.travel)
 
 The axis' own checks (its drive, its rods' sag, its screws) stay in its checks(); the machine's are the ones that
@@ -367,7 +367,7 @@ stay put under what it moves):
 and drive it as a ball screw, its supports and coupler named, at its driver's supply, with the cut stated:
 
         pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
-        yield mech.drives(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+        yield mech.drives_ok(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
                           force=30 * N)
 
 drives gives four results: the torque (its accuracy reported), the speed (critical speed, the DN limit), the thrust

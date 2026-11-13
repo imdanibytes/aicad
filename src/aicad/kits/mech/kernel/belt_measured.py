@@ -407,7 +407,7 @@ def _frame(solved, belt, node, profile, declared, reader) -> tuple:
     T = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
     path, readings, why = belt_frame(node, belt, profile, declared, reader)
     if why:
-        return PASS, (f"the frame between its wraps is not checked: {why}: holds(...) on the parts between them "
+        return PASS, (f"the frame between its wraps is not checked: {why}: holds_ok(...) on the parts between them "
                       f"checks it"), None, None, ()
     rigid, pinned = readings
     if rigid.sol is None:
@@ -470,7 +470,7 @@ def _frame(solved, belt, node, profile, declared, reader) -> tuple:
         return FAIL, (f"{closes}{why_fold}: the tensioner's range takes up only {_mm(given)}, so it reaches only "
                       f"{_n(reach(rigid))} a span ({pinned_text()}), not {_n(T)}, by {estimate(rigid)} (its range "
                       f"short of that slack and {own}): stiffen the frame between the wraps (a path at the belt's "
-                      f"height: the rods bearing on both towers, ribs), or holds(...) to see where it gives"), None, \
+                      f"height: the rods bearing on both towers, ribs), or holds_ok(...) to see where it gives"), None, \
             slack["rigid"] * mm, inputs
     if pinned.sol is None or short(pinned):
         reached = f"{pinned_text()}, by {estimate(pinned)}" if pinned.sol is not None else pinned_text()

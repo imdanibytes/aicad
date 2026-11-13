@@ -23,7 +23,7 @@ from aicad.errors import caller_source
 from aicad.kits import KitJoint
 from aicad.core.part_fields import optional
 
-__all__ = ["Seam", "Split", "fdm_text", "plate_extent", "seam_checks", "split"]
+__all__ = ["Seam", "PrintSplit", "fdm_text", "plate_extent", "seam_checks", "split"]
 
 SEAMS = ("lap", "dovetail", "pins")
 FASTENERS = ("nut_trap", "insert")
@@ -178,7 +178,7 @@ class Seam:
 
 
 @dataclass(eq=False)
-class Split(KitJoint):
+class PrintSplit(KitJoint):
     """`fdm.split`'s result (a kit call): its pieces (`self.base[i]`, cut on both axes `self.base[i, j]`;
     `.pieces`, x index first), `seams`, and `holes`, of each piece (by key) the template's holes it keeps
     (`{name: numbers}`, `_holes_on`): `holding` reads it."""
@@ -188,7 +188,7 @@ class Split(KitJoint):
 
     def holding(self, name: str) -> Part:
         """The one piece holding the template's `Holes` `name` (`self.base.holding("x_mount")`, the piece to name
-        its holes on and to give holds() with the parts on it); refused when its holes lie on several pieces (a
+        its holes on and to give holds_ok() with the parts on it); refused when its holes lie on several pieces (a
         Holes across a seam: each piece keeps its own) or the template has no Holes `name`."""
         split = self.kit.name if self.kit is not None else "split"
         found = [key for key, kept in self.holes.items() if kept.get(name)]
@@ -418,7 +418,7 @@ def _positions(lo: float, hi: float, screw, pitch: float, where: str, source) ->
 
 
 def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=None, fastener: str = "nut_trap",
-          extent=None, reason: str | None = None) -> Split:
+          extent=None, reason: str | None = None) -> PrintSplit:
     """Cut `part` (a printed part too large for the bed) along the planes `at` (`xyz(x=...)`, `xyz(y=...)`, square
     to the part's print direction, on one axis or both) into pieces, each its own printed part, joined by a `seam`:
     "lap" a half-lap `overlap` long (default 3 x the plate's thickness) with a row of `screws` every `pitch` (at least
@@ -536,7 +536,7 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
             pieces[key(i, j)] = _piece(part, key(i, j), (i + j) % 2 == 0, seams, corners, o, big, holes)
     args = {"at": xs or ys, "seam": seam, "pitch": pitch} if not both else \
         {"at": {"x": xs, "y": ys}, "seam": seam, "pitch": pitch}
-    return Split("fdm.split", reason, pieces, source, args, seams=seams, holes=holes)
+    return PrintSplit("fdm.split", reason, pieces, source, args, seams=seams, holes=holes)
 
 
 def _key(s: Seam, centres: list, toward: int) -> list:
@@ -721,7 +721,7 @@ def seam_checks(part) -> list:
 
     out = []
     for name, value in list(vars(part).items()):
-        if not isinstance(value, Split):
+        if not isinstance(value, PrintSplit):
             continue
         both = any("_" in key for key in value.nodes)
         for s in value.seams:
@@ -742,13 +742,13 @@ def fdm_text() -> str:
         "",
         "Print direction",
         "  [fdm] print_direction (the profile) or a part's own print_direction = (0, 0, 1) says which way its layers",
-        "  stack; max_overhang, the bed-face lints and holds() read it. A part printed upside down: (0, 0, -1).",
+        "  stack; max_overhang, the bed-face lints and holds_ok() read it. A part printed upside down: (0, 0, -1).",
         "",
         "The across-layer rule",
         "  A printed part is weak across its layers: 0.3 to 0.55 of its in-plane strength in bond tests; aicad takes",
         "  0.5, or the datasheet's Z share when lower (0.3 for ABS/ASA printed without an enclosure). A tab or lug that",
         "  bends across its layers is the classic printed failure: orient the print so loads run in the layers.",
-        "  holds() checks each member and tab along or across its part's print direction (aicad help structure).",
+        "  holds_ok() checks each member and tab along or across its part's print direction (aicad help structure).",
         "",
         "Splitting a part larger than the bed: fdm.split",
         "  from aicad.kits import fdm  (a kit: not in from aicad import ...)",
@@ -796,7 +796,7 @@ def fdm_text() -> str:
         "  from the part itself, so it stays the plate's.",
         "",
         "Seams carry load",
-        "  holds() takes each seam as a joint: its screws' pull-out, head bearing and slip or shank bearing (aicad help",
+        "  holds_ok() takes each seam as a joint: its screws' pull-out, head bearing and slip or shank bearing (aicad help",
         "  structure) and the shoulders' bearing. Its lap's moment, in the pinned bound (the plies free to hinge about",
         "  the screws' row), is the couple across its plies: the moment over the plies' spacing (about half the",
         "  thickness: a 10mm plate's lap turns 12N·m into about 2.4kN across three M3), in the plane of the plies,",
@@ -806,3 +806,8 @@ def fdm_text() -> str:
         "  test data exists: its capacity is the screws' and the bearing's only (labelled so). A seam is where a",
         "  split base's load path breaks: split it away from the belt loop's highest moment, or bridge it with ribs.",
     ])
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

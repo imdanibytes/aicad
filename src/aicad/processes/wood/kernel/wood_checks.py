@@ -1,4 +1,4 @@
-"""The wood kit's checks (`aicad.kits.wood.checks`, `wood.movement`), measured on the placed bodies of the checking
+"""The wood kit's checks (`aicad.kits.wood.checks`, `wood.movement_ok`), measured on the placed bodies of the checking
 assembly's children, each part a board whose grain runs along its `grain` axis (else its longest; `aicad.processes.wood.wood_rules`).
 
 **A glued joint** (`run_joint`): the joint's region (its meeting's overlap or contact, in its `a`'s axes) is read
@@ -483,7 +483,7 @@ def run_movement(node, decl, call) -> CheckResult:
     k = _aligned(board.placement, d["width_axis"])
     if k is None:
         return _result(node, decl, FAIL, f"{decl.label}: {name}'s width (its {_AXES[d['width_axis']]}) does not lie "
-                                         f"along an axis of {node.part.name}: wood.movement moves a board along one")
+                                         f"along an axis of {node.part.name}: wood.movement_ok moves a board along one")
     kt = _aligned(board.placement, d["thickness_axis"])
     kg = None if kt is None else 3 - k - kt
     axes = [k] if kt is None else [k, kt, kg]

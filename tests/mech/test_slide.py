@@ -10,7 +10,7 @@ from tests.mech.test_lead_screw import Stand
 
 class Glide(Stand):
     def checks(self):
-        yield mech.turns(self, self.slide())
+        yield mech.turns_ok(self, self.slide())
 
     def slide(self, hi=60 * mm):
         return mech.Slide(self.carriage, along="+z", range=(0 * mm, hi), carried=[self.bearings, self.nut],
@@ -20,7 +20,7 @@ class Glide(Stand):
 def test_a_slide_over_its_range_passes_and_too_far_fails():
     [ok] = build(Glide()).checks
     assert ok.status == "pass" and "carriage at 0mm to carriage at 60mm" in ok.message, ok.message
-    far = type("F", (Glide,), {"checks": lambda self: iter([mech.turns(self, self.slide(100 * mm))])})
+    far = type("F", (Glide,), {"checks": lambda self: iter([mech.turns_ok(self, self.slide(100 * mm))])})
     [bad] = build(far()).checks
     assert bad.status == "fail" and "carriage at" in bad.message and "top" in bad.message, bad.message
 
@@ -38,7 +38,7 @@ def test_a_slide_driven_by_a_lead_screw():
     class Driven(Glide):
         def checks(self):
             lead = mech.LeadScrewPair(self.screw, self.nut)
-            yield mech.turns(self, mech.Train([(lead, self.screw, self.slide())]), over=60 * mm)
+            yield mech.turns_ok(self, mech.Train([(lead, self.screw, self.slide())]), over=60 * mm)
 
     [check] = build(Driven()).checks
     assert check.status == "pass" and "(carriage +60mm)" in check.message, check.message
@@ -65,7 +65,7 @@ class Stopped(Glide):
     tab = True
 
     def checks(self):
-        yield mech.turns(self, self.slide(), steps=2)
+        yield mech.turns_ok(self, self.slide(), steps=2)
 
 
 @pytest.mark.parametrize("stage, status", [(Glide, "pass"), (Stopped, "fail")])
@@ -95,7 +95,7 @@ def test_slide_positions_outside_the_range_are_refused():
         s.slide().to(80 * mm)
     assert "80mm lies outside its range 0 to 60mm" in exc.value.message, exc.value.message
     with pytest.raises(ModelError) as exc:
-        mech.turns(s, s.slide(), over=80 * mm)
+        mech.turns_ok(s, s.slide(), over=80 * mm)
     assert "outside its range 0 to 60mm" in exc.value.message, exc.value.message
 
 
@@ -104,7 +104,7 @@ class Pushed(Glide):
 
     def checks(self):
         lead = mech.LeadScrewPair(self.screw, self.nut)
-        yield mech.turns(self, mech.Train([(lead, self.screw, self.slide())]), over=self.push)
+        yield mech.turns_ok(self, mech.Train([(lead, self.screw, self.slide())]), over=self.push)
 
     push = None
 
@@ -119,7 +119,7 @@ def test_a_lead_screw_slide_sweeps_its_range_and_refuses_to_leave_it():
     s = Pushed().record()
     train = mech.Train([(mech.LeadScrewPair(s.screw, s.nut), s.screw, s.slide())])
     with pytest.raises(ModelError) as exc:
-        mech.turns(s, train, over=80 * mm)
+        mech.turns_ok(s, train, over=80 * mm)
     assert "outside its range 0 to 60mm" in exc.value.message, exc.value.message
 
 
@@ -139,7 +139,7 @@ def test_a_part_left_off_carried_names_carried():
     the stroke's failure says so and how to carry it."""
     class Left(Glide):
         def checks(self):
-            yield mech.turns(self, mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
+            yield mech.turns_ok(self, mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
                                               carried=[self.bearings], rides=[self.rods, self.screw]))
 
     [check] = build(Left()).checks

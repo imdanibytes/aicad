@@ -1,4 +1,4 @@
-"""Fuzzing `mech.covers`, `feet_ok` and `DragChain` (R1 spec §2, §4) against the test's own oracles.
+"""Fuzzing `mech.covers_ok`, `feet_ok` and `DragChain` (R1 spec §2, §4) against the test's own oracles.
 
 covers: a rig of a tip on stacked carriages and an area (two corners in any of the machine's three planes, or a
 plate's top face) on stacked tables, 1 to 3 square slides across the area (each moving the tip, or the area the other
@@ -157,11 +157,11 @@ def _rig(case, nested=None):
             tip = self.tip.tip if nested is None else self.head.tool_tip
             sheet = self.sheet if nested is None else self.bed.sheet
             if case["face"]:
-                yield mech.covers(tip, sheet.face, by=by, name="covers")
+                yield mech.covers_ok(tip, sheet.face, by=by, name="covers")
             else:
                 corners = tuple(xyz(*(q * mm for q in _point(k, c, i, j, u, v))) for u, v in ((u0, v0), (u1, v1)))
                 moved = any(s["mover"] == "area" for s in slides)
-                yield mech.covers(tip, corners, by=by, on=sheet if moved or not case["on_still"] else None,
+                yield mech.covers_ok(tip, corners, by=by, on=sheet if moved or not case["on_still"] else None,
                                   name="covers")
 
     return Rig
@@ -760,7 +760,7 @@ def test_turns_meets_a_post_where_the_half_speed_bend_reaches_it(case):
                                     chains=[self.chain])
 
         def checks(self):
-            yield mech.turns(self, self.slide, name="turns")
+            yield mech.turns_ok(self, self.slide, name="turns")
 
     [c] = [c for c in build(Run()).checks if c.name == "turns"]
     if q_star > half:

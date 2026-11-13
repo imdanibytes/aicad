@@ -1,6 +1,6 @@
 """Distances between placed solids (`aicad.kernel.measure`): OCCT's extrema and their nearest points, and the
 measuring units (`_Unit`, `_Pieces`, `_Prism`) that the part-distance check and the sweeps read their distances
-through, nearest faces first; and `PartDistance` (`mech.meshes`), each pair's smallest distance as placed."""
+through, nearest faces first; and `PartDistance` (`mech.meshes_ok`), each pair's smallest distance as placed."""
 
 import math
 from dataclasses import dataclass

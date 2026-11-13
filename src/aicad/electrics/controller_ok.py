@@ -1,8 +1,8 @@
 """`controller_ok(self)` (controller settings spec, 2026-10-26): a machine's motion controller settings, read from
 the model and held to the firmware's limits. For each `<letter>_step` output of its board wired to a
-`StepperDriver` whose motor has a `mech.drives`, the check derives the axis's steps/mm (the motor's full steps x the
+`StepperDriver` whose motor has a `mech.drives_ok`, the check derives the axis's steps/mm (the motor's full steps x the
 driver's `microsteps` / the travel a turn: a screw's lead, a belt's pulley), its max rate and acceleration (the speed
-and acceleration `drives` checked), its homing (the `mech.trips` on its slide: which end, in machine terms, its
+and acceleration `drives` checked), its homing (the `mech.trips_ok` on its slide: which end, in machine terms, its
 pull-off and seek) and its stroke (the slide's range); the fab pack writes them as the firmware's settings
 (`controller/`, `kernel.fab_controller`) with each switch's earliest trip from its `trips` record.
 
@@ -208,9 +208,9 @@ def controller_text() -> str:
         "  steps/mm      the motor's full steps (NemaSpec.full_steps, 200) x the driver's microsteps",
         "                (StepperDriver(..., microsteps=8): its switches) / the travel a turn (a screw's lead; a belt's",
         "                pulley, pi x PD)",
-        "  max rate      the speed the motor's mech.drives checked (its torque, a screw's critical speed)",
+        "  max rate      the speed the motor's mech.drives_ok checked (its torque, a screw's critical speed)",
         "  acceleration  that drives' accel",
-        "  homing        the mech.trips on the same slide: its end in machine terms (a machine axis is the tool's",
+        "  homing        the mech.trips_ok on the same slide: its end in machine terms (a machine axis is the tool's",
         "                motion relative to the work, ISO 841: a slide carrying the work counts the other way), its",
         "                pull-off, its seek (seek_only: grbl's 500mm/min); its switch cabled to <letter>_limit",
         "  max travel    the slide's stroke plus the switch's earliest trip past the travel's end (its trips record),",

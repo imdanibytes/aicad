@@ -4,9 +4,9 @@ rod's deflection) and `lifts` (a servo's pen lift). Each is a declaration the ke
 declared, datasheet, typical) and source, in the check's `inputs`; torque short is an error, an inertia ratio close
 to its limit, a rod's sag over its judged limit and a servo holding a preload are warnings, the margins info.
 
-    yield mech.drives(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
-    yield mech.sag(self.y_rods[0], y_slide)
-    yield mech.lifts(self.servo, pen_follower)
+    yield mech.drives_ok(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
+    yield mech.sag_ok(self.y_rods[0], y_slide)
+    yield mech.lifts_ok(self.servo, pen_follower)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -20,7 +20,7 @@ from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.core.graph import bad_check_args as _bad
 
-__all__ = ["Drives", "Lifts", "Sag", "drives", "force_text", "lifts", "sag", "torque_text"]  # force_text: units'
+__all__ = ["Drives", "Lifts", "Sag", "drives_ok", "force_text", "lifts_ok", "sag_ok", "torque_text"]  # force_text: units'
 
 
 def torque_text(q: Quantity) -> str:
@@ -36,7 +36,7 @@ SCREW_RULES = ("speed", "thrust", "holding")  # R1: a screw drive's results afte
 
 @dataclass(frozen=True, eq=False)
 class Drives(Declaration):
-    """`drives(...)`'s declaration (G2b spec §3): `motor` (a `Nema` child), the `slide` it moves and the `link` that
+    """`drives_ok(...)`'s declaration (G2b spec §3): `motor` (a `Nema` child), the `slide` it moves and the `link` that
     moves it (a `Belt` and its `pulley`, or a `LeadScrewPair`), `accel`, `speed`, `safety`, `closed_loop`, `friction`
     (a force, or None: by the slide's bearings); `load` the motion as given (the `Train` or the `Slide`: A1, the one
     a sub-assembly must export). R1: `supply` (volts, or None), `force` (an external force on the slide: a force, or a
@@ -90,7 +90,7 @@ class Drives(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Sag(Declaration):
-    """`sag(...)`'s declaration (G2b spec §3): `rod` (a `Rod` child), its `load` (a `Slide`, parts, or a mass),
+    """`sag_ok(...)`'s declaration (G2b spec §3): `rod` (a `Rod` child), its `load` (a `Slide`, parts, or a mass),
     `span` (or None: from its supports), `limit`, `share` (the rods carrying the load, or None)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_sag")
@@ -109,7 +109,7 @@ class Sag(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Lifts(Declaration):
-    """`lifts(...)`'s declaration (G2b spec §3): `servo` (a `Servo` child), its `load` (a `Follower`, parts, or a
+    """`lifts_ok(...)`'s declaration (G2b spec §3): `servo` (a `Servo` child), its `load` (a `Follower`, parts, or a
     mass), `arm` (or None: the horn's), `preload` (a force pressing the load down, or None)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_lifts")
@@ -143,7 +143,7 @@ def _load(load, what: str, source):
 
 
 def _supply_volts(supply, source: str | None = None) -> float | None:
-    """`drives(supply=)` as a number of volts: a plain number (`48`) or a voltage (`48*V`, W3), the same figure; None
+    """`drives_ok(supply=)` as a number of volts: a plain number (`48`) or a voltage (`48*V`, W3), the same figure; None
     stays None."""
     if supply is None:
         return None
@@ -157,7 +157,7 @@ def _supply_volts(supply, source: str | None = None) -> float | None:
 
 
 @declares
-def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
+def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
            force=None, counter=None, name: str | None = None) -> Drives:
     """`motor` (a `Nema` child) drives `load` at `accel` and `speed` (G2b spec §3, Oriental Motor's chain): `load` a
     `Train` whose first link is a belt or lead-screw link driving a `Slide`, or a `Slide` with `via=` its `Belt` or
@@ -206,7 +206,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
             raise _bad("drives takes a Train whose first link, on the motor, is a belt's or a lead screw's driving a "
                        "Slide: mech.Train([(self.belt, self.pulley, slide)]); a gear stage before it would change the "
                        "torque, rpm and inertia, which drives does not size" + (
-                           ": size the last stage alone, drives(motor, slide, via="
+                           ": size the last stage alone, drives_ok(motor, slide, via="
                            + (f"self.{short_name(later.pair)}" if isinstance(later.pair, Belt) else
                               "mech.LeadScrewPair(...)") + "), and the gears with their own checks"
                            if later is not None else ""), source)
@@ -306,7 +306,7 @@ def _set_current(motor) -> tuple:
 
 
 @declares
-def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:
+def sag_ok(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:
     """`rod` (a `Rod` child) under `load` (a `Slide`: its moving mass; child parts; or a mass), `share`d by the rods
     carrying it (default: the slide's rides that are rods, else 1), as a point load at mid-span, plus its own weight:
     the simply supported deflection (the bound checked) beside the fixed-end one, against `limit` (default 0.1mm: a
@@ -332,7 +332,7 @@ def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None
 
 
 @declares
-def lifts(servo, load, arm=None, *, preload=None, name: str | None = None) -> Lifts:
+def lifts_ok(servo, load, arm=None, *, preload=None, name: str | None = None) -> Lifts:
     """`servo` (a `Servo` child) lifts `load` (a `Follower`: its moving mass; child parts; or a mass) on `arm` (default
     the horn's, when the load rides on a `ServoHorn`): F x arm against half its stall torque (the half unverified:
     vendor blogs); `preload` (a spring or band pressing the load down) warns, as does a follower that rests on the

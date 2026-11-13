@@ -136,7 +136,7 @@ def stiffness_text() -> str:
         "  (bad-load, \"declare its drive\": a mech.BallScrewPair in the same model); at the soft end that end reads",
         "  \"a mechanism at <pose>\" and the check never passes at its soft end: a straddle at best (warned,",
         "  stiffness-straddles). A belt-driven slide is refused (bad-load): a belt's",
-        "  spring is R3's (R2 spec §10); check its frame with holds(...) and its belt with mech.belt_ok.",
+        "  spring is R3's (R2 spec §10); check its frame with holds_ok(...) and its belt with mech.belt_ok.",
         "",
         "The springs",
         "  Guides: each carriage on its rail, radial from Hiwin's rigidity at its preload class (Z0, Z1,",

@@ -1,6 +1,6 @@
 """The `parts-overlap` lint (every process): two parts that share volume as built, made or bought.
 
-`no_interference(a, b)` checks the pairs an author names, and `mech.turns` the pairs a motion moves; nothing read two
+`no_interference(a, b)` checks the pairs an author names, and `mech.turns_ok` the pairs a motion moves; nothing read two
 parts that stand still against each other, so two boxes placed into each other built clean. This reads every pair of
 bodies in the tree, as placed: the pairs whose boxes meet (`kernel.boxes.bnd_meeting`) and whose tight boxes overlap
 by more than `TOUCH` on every axis (a plate on a plate, a board on its standoffs: they touch, no boolean), measured by
@@ -12,10 +12,10 @@ Left out, as their own checks read them:
 - a `Tool` (it only cuts; `no_interference` checks its envelope where an author asks);
 - a cable: drawn on its idealised path, its clearance from every part is `cables_ok`'s (`clear`), at its contact;
 - a belt against its own wraps and its clamps' parts (`mech.belt_ok`; its teeth sit in a pulley's grooves);
-- two toothed parts (gears, worms, racks): their mesh is `mech.meshes`' and `mech.turns`' (at zero backlash their
+- two toothed parts (gears, worms, racks): their mesh is `mech.meshes_ok`' and `mech.turns_ok`' (at zero backlash their
   flanks touch by design, an overlap of microns, which those forgive);
 - a seal (trait "seal", `fluid.ORing`) against anything: it is squeezed into its groove and onto the cylinder it seals
-  on by design; its gland's checks read the squeeze (`fluid.Gland.checks`) and `fluid.passages` the seal it makes;
+  on by design; its gland's checks read the squeeze (`fluid.Gland.checks`) and `fluid.passages_ok` the seal it makes;
 - a weld bead (`weld.Bead`) against the tubes it was trimmed by and against another bead: it fills between them by
   design, kept `weld.FIT` clear of each, and welds that meet run into one pool;
 - a kit's part that overlaps another by design (`_kit_interferes`: a drawbore's peg in its tenon's offset hole, a
@@ -151,7 +151,7 @@ def _exempt(built, a, b, held) -> bool:
 
 def _seal(part) -> bool:
     """A seal (trait "seal": `fluid.ORing`) overlaps the parts it seals between by its squeeze, by design: its gland's
-    checks read the squeeze, and `fluid.passages` that it closes the gap."""
+    checks read the squeeze, and `fluid.passages_ok` that it closes the gap."""
     from aicad.traits import has
 
     return has(part, "seal")

@@ -1,6 +1,6 @@
 """Fuzz the split housing bored together (plan rev 2 item 10): for any bore diameter, any height of the bar about the
 split and either way along the housing, the base's and the cap's halves together are the whole cylinder (one bar
-cut both), and `mech.split_bores` passes exactly when the split runs through the bar's axis, naming how far off it
+cut both), and `mech.split_bores_ok` passes exactly when the split runs through the bar's axis, naming how far off it
 passes otherwise. `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 import math
 import re
@@ -53,7 +53,7 @@ def housing(d: float, off: float, along: str, walls: bool = False):
                                         end=(b[0] * mm, b[1] * mm, (SPLIT + off) * mm), d=d * mm)
 
         def checks(self):
-            yield from mech.split_bores(self)
+            yield from mech.split_bores_ok(self)
 
     return Plummer(), a, b
 

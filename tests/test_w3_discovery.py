@@ -181,7 +181,7 @@ def test_the_page_and_the_guide_say_each_rule_by_its_name():
     for rule in ("supply", "volts", "fed", "wired", "rated"):
         assert f"**`{rule}`**" in GUIDE.read_text(encoding="utf-8"), rule
     for heading in ("## 1. A port's `power=`", "## 2. Circuits", "## 3. `cables_ok`'s current", "## 4. `electrics_ok`",
-                    "## 5. `mech.trips`", "## 6. Advice, not checks"):
+                    "## 5. `mech.trips_ok`", "## 6. Advice, not checks"):
         assert heading in GUIDE.read_text(encoding="utf-8"), heading
 
 
@@ -402,7 +402,7 @@ def _trips_args(*args, **kw):
     def make():
         b = bed()
         b.record()
-        return mech.trips(*(getattr(b, a) if isinstance(a, str) and hasattr(b, a) else a for a in args), **kw)
+        return mech.trips_ok(*(getattr(b, a) if isinstance(a, str) and hasattr(b, a) else a for a in args), **kw)
     return make
 
 
@@ -426,7 +426,7 @@ REFUSALS = [
     (_cable(terminals=("NOPE", None)), "bad-cable", ("aicad catalog terminal",)),
     (_cable(terminals=("FERRULE_15",)), "bad-cable", ('terminals=("FERRULE_15", None)',)),
     (_cable(ends=(("src", "dc_out"), ("jn", "j")), terminals=(None, "FERRULE_15")), "bad-cable", ("give None there",)),
-    # mech.trips
+    # mech.trips_ok
     (_trips_args("base", "slide", "high"), "bad-check-args", ("LimitSwitch child", "LimitSwitch(")),
     (_trips_args("sw", "slide", "top"), "bad-check-args", ('"low" or "high"',)),
     (_trips_args("sw", "base", "high"), "bad-check-args", ("mech.Slide",)),
@@ -457,7 +457,7 @@ def test_a_missing_speed_is_refused_naming_where_it_comes_from():
     b = bed()
     b.record()
     with pytest.raises(AicadError) as err:
-        speeds(mech.trips(b.sw, b.slide, "high"), [])
+        speeds(mech.trips_ok(b.sw, b.slide, "high"), [])
     assert err.value.code == "bad-check-args"
     assert "speed=self.x.speed, accel=self.x.accel" in err.value.message and "seek_only=True" in err.value.message
 
@@ -485,7 +485,7 @@ def test_the_skills_say_where_a_switch_and_the_power_parts_go():
     mechanisms = (SKILLS / "building-mechanisms" / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert len(mechanisms) == 130  # 128 + the two lines this task added (a decide-first row, a sounds-like row)
     text = _flat("\n".join(mechanisms))
-    assert "mech.trips(switch, slide, \"high\", speed=, accel=)" in text
+    assert "mech.trips_ok(switch, slide, \"high\", speed=, accel=)" in text
     assert "`turns` leaves its actuator to it" in text and "aicad help electrics" in text
     housing = (SKILLS / "housing-electronics" / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert len(housing) == 130  # a line in, a line out

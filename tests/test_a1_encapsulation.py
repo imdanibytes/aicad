@@ -50,7 +50,7 @@ def _pair(unit):
             self.g = unit().at(10 * mm, 0 * mm, 0 * mm, turn=30 * deg)
 
         def checks(self):
-            yield mech.turns(self.g.a, self.g.b, TIGHT, name="pair")
+            yield mech.turns_ok(self.g.a, self.g.b, TIGHT, name="pair")
 
     return _check(Box_(), "pair")
 
@@ -76,7 +76,7 @@ def _planetary(unit):
             self.t = unit(crank=2 * deg)
 
         def checks(self):
-            yield mech.turns(self, GB, sun=self.t.sun, planets=self.t.planets, ring=self.t.ring, crank=2 * deg,
+            yield mech.turns_ok(self, GB, sun=self.t.sun, planets=self.t.planets, ring=self.t.ring, crank=2 * deg,
                              steps=2, name="planet")
 
     return _check(Box_(), "planet")
@@ -103,7 +103,7 @@ def _also(bed):
             self.y = bed().at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.turns(self, self.x.travel, also=[(self.x.car, self.y.rail)], name="also")
+            yield mech.turns_ok(self, self.x.travel, also=[(self.x.car, self.y.rail)], name="also")
 
     return _check(Box_(), "also")
 
@@ -192,7 +192,7 @@ def _drives(axis):
             self.axis = axis()
 
         def checks(self):
-            yield mech.drives(self.axis.motor, self.axis.travel, via=self.axis.belt, accel=RailedAxis.accel,
+            yield mech.drives_ok(self.axis.motor, self.axis.travel, via=self.axis.belt, accel=RailedAxis.accel,
                               speed=RailedAxis.speed, friction=1.2 * N, name="via")
 
     return _check(Box_(), "via")
@@ -224,7 +224,7 @@ def _sag(rail):
             self.rail = rail()
 
         def checks(self):
-            yield mech.sag(self.rail.rod, [self.rail.a], share=2, name="sag-load")
+            yield mech.sag_ok(self.rail.rod, [self.rail.a], share=2, name="sag-load")
 
     return _check(Box_(), "sag-load")
 
@@ -261,7 +261,7 @@ def _lifts(unit):
             self.unit = unit()
 
         def checks(self):
-            yield mech.lifts(self.unit.servo, [self.unit.payload], arm=12 * mm, name="lift")
+            yield mech.lifts_ok(self.unit.servo, [self.unit.payload], arm=12 * mm, name="lift")
 
     return _check(Box_(), "lift")
 
@@ -301,7 +301,7 @@ def _swing(box, check):
 
 def test_a_parents_swing_about_an_unexported_parts_port_is_refused():
     def turns(s):
-        return mech.turns(s, s.lift, name="s")
+        return mech.turns_ok(s, s.lift, name="s")
 
     def reached(s):
         return reach(s.block.holes, at=s.lift.to(90 * deg), name="s")
@@ -342,7 +342,7 @@ def test_a_forwarded_exports_advice_names_a_port_free_at_its_level():
                 self.x = Wrap()
 
             def checks(self):
-                yield mech.turns(self, self.x.inner_travel if exported else self.x.inner.hidden, name="t")
+                yield mech.turns_ok(self, self.x.inner_travel if exported else self.x.inner.hidden, name="t")
 
         return Rig()
 

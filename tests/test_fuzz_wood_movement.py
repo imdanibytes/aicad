@@ -1,7 +1,7 @@
 """Fuzz solid wood's movement, round two: a year's movement is linear in the season (in a size, in each way's
 moisture change) and the boards of a glued-up top add up to it; a board's cup grows as its width squared over its
 thickness, linearly in the swing, and a quartersawn or riftsawn board takes none; a random panel in a random groove
-(any wood, any sawing, the rail oak or steel, any gap) passes `wood.movement` exactly when the gap either side takes
+(any wood, any sawing, the rail oak or steel, any gap) passes `wood.movement_ok` exactly when the gap either side takes
 the panel's faces' movement less the rail's walls', in both seasons. `ci` profile in the suite;
 `--hypothesis-profile=fuzz` for more."""
 import math
@@ -86,7 +86,7 @@ def test_a_panel_in_its_groove_passes_when_the_gap_takes_it(name, panel_sawn, ra
             self.rail = G().at(0 * mm, 155 * mm, -20 * mm)  # 10mm of the panel in its 20mm deep groove
 
         def checks(self):
-            yield wood.movement(self.panel, held_by=[self.rail])
+            yield wood.movement_ok(self.panel, held_by=[self.rail])
 
     # the panel's faces move about its middle; an oak rail's walls about its own (its z: its width's coefficient)
     p_shrink, p_swell = s.strains(rules.coefficient(sp, panel_sawn, "thickness"))

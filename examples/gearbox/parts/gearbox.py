@@ -13,7 +13,7 @@ Printing: each gear flat on its face (its axis along Z, the teeth along the laye
 its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
 at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds.
 building-mechanisms: bought-in (the 5mm D-shaft, modelled here: aicad.parts has no D-shaft; its flat typical);
-stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, lead-screw, motor-mount,
+stroke (mech.turns_ok over the carrier's turn, every gear at its pose); n/a: guide-rods, lead-screw, motor-mount,
 reach, nut-traps, load-path and cables (no rods, linear bearings, lead screw, motor plate, screws, nuts, hung load or
 cable here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
@@ -58,9 +58,9 @@ class Gearbox(Assembly):
 
     def checks(self):
         yield from GB.checks()
-        yield mech.meshes(self.sun, self.planets, GB.sun_planet)
-        yield mech.meshes(self.planets, self.ring, GB.planet_ring)
-        yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
+        yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)
+        yield mech.meshes_ok(self.planets, self.ring, GB.planet_ring)
+        yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
         yield no_interference(self.carrier, self.planets)
         yield no_interference(self.sun, self.shaft)
         yield no_interference(self.carrier, self.shaft)

@@ -13,7 +13,7 @@ HEADING = "## Two axes from one sub-assembly"
 
 def test_the_recipe_is_in_the_skill():
     text = skills.resource_text("building-mechanisms", "decisions.md")
-    assert HEADING in text and "yield mech.turns(self, [self.x.travel, self.y.travel])" in text
+    assert HEADING in text and "yield mech.turns_ok(self, [self.x.travel, self.y.travel])" in text
 
 
 def test_it_builds_clean():

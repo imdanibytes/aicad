@@ -100,7 +100,7 @@ def test_a_welded_tees_stiffness_is_its_own(angle, length, p, k):
     def read(force):
         with using(STEEL):
             yielded, stiff = weld.frame_checks(t, holds=holds,
-                                               cases={"c": [weld.Load(tip, (0 * N, force * N, 0 * N))]},
+                                               cases={"c": [weld.FrameLoad(tip, (0 * N, force * N, 0 * N))]},
                                                stiffness=[weld.Stiffness("c", at=tip, along=(0, 1, 0))])
         return yielded.measured.value, stiff.measured.value
 

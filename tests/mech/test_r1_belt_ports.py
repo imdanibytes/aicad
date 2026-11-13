@@ -72,9 +72,9 @@ class Axis(Assembly):
     def checks(self):
         slide = mech.Slide(self.carrier, along="+x", range=(0 * mm, 100 * mm), at=0 * mm)
         if self.grid:
-            yield mech.turns(self, [slide, mech.Slide(self.lever, along="+y", range=(0 * mm, 20 * mm), at=0 * mm)])
+            yield mech.turns_ok(self, [slide, mech.Slide(self.lever, along="+y", range=(0 * mm, 20 * mm), at=0 * mm)])
         else:
-            yield mech.turns(self, slide)
+            yield mech.turns_ok(self, slide)
 
 
 def test_a_forwarded_clamp_moves_with_the_part_that_holds_it():
@@ -118,9 +118,9 @@ class WalledAxis(Axis):
     def checks(self):
         slide = mech.Slide(self.carrier, along="+x", range=(0 * mm, 20 * mm), at=0 * mm)
         if self.grid:
-            yield mech.turns(self, [slide, mech.Slide(self.lever, along="+y", range=(0 * mm, 20 * mm), at=0 * mm)])
+            yield mech.turns_ok(self, [slide, mech.Slide(self.lever, along="+y", range=(0 * mm, 20 * mm), at=0 * mm)])
         else:
-            yield mech.turns(self, slide)
+            yield mech.turns_ok(self, slide)
 
 
 @pytest.mark.parametrize("grid", [False, True], ids=["stroke", "grid"])

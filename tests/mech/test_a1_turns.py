@@ -68,7 +68,7 @@ class Machine(Assembly):
         self.y = Bed().at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)
 
     def checks(self):
-        yield mech.turns(self, [self.x.travel, self.y.travel])
+        yield mech.turns_ok(self, [self.x.travel, self.y.travel])
 
 
 class Flat(Assembly):
@@ -87,7 +87,7 @@ class Flat(Assembly):
     def checks(self):
         x = mech.Slide(self.x_car, along="+x", range=(0 * mm, 160 * mm), carried=[self.x_tip], rides=[self.x_rail])
         y = mech.Slide(self.y_car, along="+y", range=(0 * mm, 160 * mm), carried=[self.y_tip], rides=[self.y_rail])
-        yield mech.turns(self, [x, y])
+        yield mech.turns_ok(self, [x, y])
 
 
 def _turns(assembly):
@@ -134,8 +134,8 @@ class Under(Assembly):
         self.y = Bed().at(0 * mm, -60 * mm, 20 * mm, turn=90 * deg, axis="-z")
 
     def checks(self):
-        yield mech.turns(self, [self.x.travel, self.y.travel], name="rect")
-        yield mech.turns(self, self.y.travel, name="one")
+        yield mech.turns_ok(self, [self.x.travel, self.y.travel], name="rect")
+        yield mech.turns_ok(self, self.y.travel, name="one")
 
 
 class UnderFlat(Assembly):
@@ -155,8 +155,8 @@ class UnderFlat(Assembly):
         x = mech.Slide(self.x_car, along="+x", range=(0 * mm, 160 * mm), carried=[self.x_tip], rides=[self.x_rail])
         y = mech.Slide(self.y_car, along=self.along, range=(0 * mm, 160 * mm), carried=[self.y_tip],
                        rides=[self.y_rail])
-        yield mech.turns(self, [x, y], name="rect")
-        yield mech.turns(self, y, name="one")
+        yield mech.turns_ok(self, [x, y], name="rect")
+        yield mech.turns_ok(self, y, name="one")
 
 
 def _flat_names(message: str) -> str:
@@ -190,7 +190,7 @@ def test_one_exported_slide_sweeps_the_whole_machine():
             self.y = Bed(pos=140 * mm).at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)  # the pin on the pen's line
 
         def checks(self):
-            yield mech.turns(self, self.x.travel)
+            yield mech.turns_ok(self, self.x.travel)
 
     c = _turns(Along())
     assert c.status == "fail" and c.name == "turns(x.car)", c.message
@@ -212,7 +212,7 @@ def test_an_exported_swing_and_follower_report_the_lift():
             self.lift_unit = Lift().at(10 * mm, 0 * mm, 5 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.turns(self, [self.lift_unit.swing, self.lift_unit.pen])
+            yield mech.turns_ok(self, [self.lift_unit.swing, self.lift_unit.pen])
 
     [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
     assert c.status == "pass" and "collar travels 4.8" in c.message, c.message
@@ -231,7 +231,7 @@ def test_an_unexported_motion_is_refused_naming_the_port():
             self.x = Quiet()
 
         def checks(self):
-            yield mech.turns(self, self.x.slide)
+            yield mech.turns_ok(self, self.x.slide)
 
     [c] = [c for c in build(Prying()).checks if c.path == "prying"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
@@ -257,7 +257,7 @@ def _top(unit, motion):
             self.x = unit()
 
         def checks(self):
-            yield mech.turns(self, motion(self))
+            yield mech.turns_ok(self, motion(self))
 
     [c] = [c for c in build(Top()).checks if c.path == "top"]
     return c
@@ -309,7 +309,7 @@ def test_a_belt_in_an_exported_axis_is_re_solved_where_its_axis_is_placed():
             self.axis = Exporting().at(50 * mm, 20 * mm, 0 * mm, turn=90 * deg)
 
         def checks(self):
-            yield mech.turns(self, self.axis.travel)
+            yield mech.turns_ok(self, self.axis.travel)
 
     checks = build(Holder()).checks
     [mine] = [c for c in checks if c.path == "holder"]
@@ -344,7 +344,7 @@ class Hatch(Assembly):
         self.lid = mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm))
 
     def checks(self):
-        yield mech.turns(self, self.lid)
+        yield mech.turns_ok(self, self.lid)
 
 
 def test_a_slide_of_a_whole_sub_assembly_moves_its_parts():
@@ -369,7 +369,7 @@ def test_an_unexported_follower_is_refused_on_its_swings_export():
             self.lift_unit = Half()
 
         def checks(self):
-            yield mech.turns(self, [self.lift_unit.swing, self.lift_unit.pen])
+            yield mech.turns_ok(self, [self.lift_unit.swing, self.lift_unit.pen])
 
     [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
@@ -403,7 +403,7 @@ def test_a_swing_of_a_whole_sub_assembly_turns_its_parts():
             self.wall = Low()
 
         def checks(self):
-            yield mech.turns(self, mech.Swing(self.cover, about=self.hinge.axis, range=(0 * deg, 90 * deg),
+            yield mech.turns_ok(self, mech.Swing(self.cover, about=self.hinge.axis, range=(0 * deg, 90 * deg),
                                               rides=[self.hinge]))
 
     [c] = [c for c in build(Flap()).checks if c.name == "turns(cover)"]
@@ -423,7 +423,7 @@ def test_a_grid_with_a_whole_sub_assembly_on_one_slide_moves_its_parts():
             self.peg = Peg()
 
         def checks(self):
-            yield mech.turns(self, [mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm)),
+            yield mech.turns_ok(self, [mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm)),
                                     mech.Slide(self.peg, along="+y", range=(0 * mm, 10 * mm))])
 
     [c] = [c for c in build(Table()).checks if c.path == "table" and c.name.startswith("turns")]

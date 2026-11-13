@@ -11,7 +11,7 @@ together, a housing's base and its cap split through the bore's axis, bored in o
 (`seat_base`, `seat_cap`): one cut, so the two half-bores are one cylinder, as the shop bores them. It records the
 call (`fit`, the hole's ISO 286 class, "H7" by default), which the fab pack's hole tables and the drawings read: each
 part's table lists its half as a split bore with its fit "bored with <other> bolted on", and its drawing's callout
-says so (`aicad.hole.kernel.fab_holes`). `split_bores(self)` in the assembly's `checks()` proves each: the split between
+says so (`aicad.hole.kernel.fab_holes`). `split_bores_ok(self)` in the assembly's `checks()` proves each: the split between
 the two parts passes through the bore's axis (each part holds half the bore, the two halves the whole turn); a split
 off the axis fails, naming how far off it passes. Refused at the call (`bad-feature-args`): a part bored with
 itself, a part that is not a direct child, a bar of no length, a diameter that is not a length over 0 (or a bearing,
@@ -122,19 +122,19 @@ class SplitBore(Declaration):
 
 
 @declares(many=True)
-def split_bores(assembly) -> tuple:
+def split_bores_ok(assembly) -> tuple:
     """A `SplitBore` check for each split bore `assembly` made (`split_bore`). In the assembly's `checks()`:
-    `yield from mech.split_bores(self)`."""
+    `yield from mech.split_bores_ok(self)`."""
     source = caller_source()
     if not isinstance(assembly, Assembly) or isinstance(assembly, PartPattern):
-        raise ModelError(f"mech.split_bores takes the assembly whose build() made the split bores (self), got "
+        raise ModelError(f"mech.split_bores_ok takes the assembly whose build() made the split bores (self), got "
                          f"{value_text(assembly)}", code="bad-check-args", source=source)
     found = bores_of(assembly)
     if not found:
-        raise ModelError(f"mech.split_bores: {assembly.path} made no split bore (mech.split_bore) in its build()",
+        raise ModelError(f"mech.split_bores_ok: {assembly.path} made no split bore (mech.split_bore) in its build()",
                          code="bad-check-args", source=source)
     return tuple(SplitBore(getattr(assembly, a), getattr(assembly, b), start, end, d, call.name, source=source)
                  for call, a, b, start, end, d, _ in found)
 
 
-__all__ = ["BoringBar", "SplitBore", "bores_of", "split_bore", "split_bores"]
+__all__ = ["BoringBar", "SplitBore", "bores_of", "split_bore", "split_bores_ok"]

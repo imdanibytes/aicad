@@ -40,8 +40,8 @@ def test_derives_the_axis():
 
 def test_each_missing_link_fails_naming_its_fix():
     assert "microsteps=8" in _check(microsteps=0).message
-    assert "mech.drives(" in _check(drives=False).message
-    assert "mech.trips(" in _check(trips=False).message
+    assert "mech.drives_ok(" in _check(drives=False).message
+    assert "mech.trips_ok(" in _check(trips=False).message
     wrong = _check(limit="y_limit")
     assert not wrong.passed and "y_limit" in wrong.message and "x_limit" in wrong.message
     assert "tool=self.pen" in _check(tool=False).message  # no EndMill, no Spindle, none named: the sign is unknown

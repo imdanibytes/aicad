@@ -286,7 +286,7 @@ class Frame(Assembly):
                  weld.Hold(mm3(_v(REAR[0], -mid, REAR[2])), on=self.drop_r),
                  weld.Hold(mm3(HEAD_BOTTOM), fix="yz")]
         cases = {**weld.pedalling(mm3(BB), mm3(REAR)),
-                 "saddle": [weld.Load(mm3(ST_TOP), (0 * N, 0 * N, -1200 * N))]}
+                 "saddle": [weld.FrameLoad(mm3(ST_TOP), (0 * N, 0 * N, -1200 * N))]}
         yield from weld.frame_checks(self, holds=holds, cases=cases,
                                      fatigue=[weld.Cycles(("pedal left", "pedal right"), 100_000),
                                               weld.Cycles(("saddle",), 50_000)],

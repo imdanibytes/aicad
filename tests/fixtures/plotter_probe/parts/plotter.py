@@ -727,20 +727,20 @@ class Plotter(Assembly):
         # belts, motors and rods
         yield from mech.belt_ok(self.xbelt, slide=xs)
         yield from mech.belt_ok(self.ybelt, slide=ys)
-        yield mech.drives(self.xmotor, mech.Train([(self.xbelt, self.xpulley, xs)]), accel=2000 * mm / s**2,
+        yield mech.drives_ok(self.xmotor, mech.Train([(self.xbelt, self.xpulley, xs)]), accel=2000 * mm / s**2,
                           speed=200 * mm / s)
-        yield mech.drives(self.ymotor, mech.Train([(self.ybelt, self.ypulley, ys)]), accel=2000 * mm / s**2,
+        yield mech.drives_ok(self.ymotor, mech.Train([(self.ybelt, self.ypulley, ys)]), accel=2000 * mm / s**2,
                           speed=200 * mm / s)
-        yield mech.sag(self.xrods[0], xs)
-        yield mech.sag(self.xrods[1], xs)
-        yield mech.sag(self.yrods[0], ys)
-        yield mech.sag(self.yrods[1], ys)
-        yield mech.lifts(self.servo, pen)
+        yield mech.sag_ok(self.xrods[0], xs)
+        yield mech.sag_ok(self.xrods[1], xs)
+        yield mech.sag_ok(self.yrods[0], ys)
+        yield mech.sag_ok(self.yrods[1], ys)
+        yield mech.lifts_ok(self.servo, pen)
         # strokes
-        yield mech.turns(self, xs)
-        yield mech.turns(self, ys)
-        yield mech.turns(self, [swing, pen])
-        yield mech.turns(self, [xs, ys])
+        yield mech.turns_ok(self, xs)
+        yield mech.turns_ok(self, ys)
+        yield mech.turns_ok(self, [swing, pen])
+        yield mech.turns_ok(self, [xs, ys])
         # screws: the length and what each reaches
         yield from self.screws(xs, ys)
         yield from self.fits()

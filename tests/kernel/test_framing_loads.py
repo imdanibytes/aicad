@@ -1,8 +1,8 @@
 """The framing kit's loads read from the model (plan rev 2 item 6, C), each against a hand calculation: a nail's
 lateral capacity by Johansen's equations and its withdrawal (EN 1995-1-1 8.2, 8.3), k_ef and n_ef, k_v at a notch
-(6.5.2); a beam's reactions, moments, shear, sag and a rafter's thrust by superposition; `framing.span(point=)`,
-`framing.reaction` and the notch shear at a support; `framing.nails_hold` on a face-nailed joint, into end grain and
-under a thrust; `framing.racking` (9.2.4.2 method A) on a wall sheathed by a `framing.sheet` and a bare one; uplift's path
+(6.5.2); a beam's reactions, moments, shear, sag and a rafter's thrust by superposition; `framing.span_ok(point=)`,
+`framing.reaction` and the notch shear at a support; `framing.nails_hold_ok` on a face-nailed joint, into end grain and
+under a thrust; `framing.racking_ok` (9.2.4.2 method A) on a wall sheathed by a `framing.sheet` and a bare one; uplift's path
 counting a nailed link's withdrawal; and the refusals."""
 import math
 
@@ -108,7 +108,7 @@ def test_a_rafter_pairs_thrust_by_hand():
     assert kf.thrust(0.0, 1000.0, 1000.0, 0.0, [(100.0, 500.0)], c, s) == pytest.approx(100 * 500 * c / (1000 * s))
 
 
-# --- framing.span(point=), framing.reaction and the notch at a support ---------------------------------------------
+# --- framing.span_ok(point=), framing.reaction and the notch at a support ---------------------------------------------
 
 class Header(Assembly):
     """A 47 x 100 beam on edge over two plates 900 apart, a post standing on its middle."""
@@ -124,7 +124,7 @@ class Header(Assembly):
     def checks(self):
         yield from framing.checks(self)
         at_ = self.post if self.point == "post" else 473.5 * mm
-        yield framing.span(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
+        yield framing.span_ok(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
                            point=[(0.2 * kN, 1.0 * kN, at_)])
 
 
@@ -153,10 +153,10 @@ class Chain(Header):
         self.upper = framing.member(at(450, 0, 750), at(1500, 0, 750), spec=S, up=(0, 0, 1))
 
     def checks(self):
-        upper = framing.span(self.upper, supports=[self.post, self.stand], dead=0 * kPa, imposed=0.6 * kPa,
+        upper = framing.span_ok(self.upper, supports=[self.post, self.stand], dead=0 * kPa, imposed=0.6 * kPa,
                              spacing=1000 * mm)
         yield upper
-        yield framing.span(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
+        yield framing.span_ok(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
                            point=[(framing.reaction(upper, at=self.post), self.post)])
 
 
@@ -177,12 +177,12 @@ def test_a_reaction_is_a_point_load_read_from_another_span():
 def test_point_load_refusals():
     class Bad(Header):
         def checks(self):
-            yield framing.span(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa,
+            yield framing.span_ok(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa,
                                spacing=47 * mm, point=[(1 * kN,)])
 
     class Wrong(Header):
         def checks(self):
-            e = framing.span(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm)
+            e = framing.span_ok(self.beam, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm)
             yield e
             framing.reaction(e, at=self.post)
 
@@ -232,7 +232,7 @@ class NotchedBeam(Assembly):
 
     def checks(self):
         yield from framing.checks(self)
-        yield framing.span(self.beam, supports=[self.p0, self.p1], dead=0.3 * kPa, imposed=1.5 * kPa,
+        yield framing.span_ok(self.beam, supports=[self.p0, self.p1], dead=0.3 * kPa, imposed=1.5 * kPa,
                            spacing=600 * mm, on_plan=False)
 
 
@@ -270,7 +270,7 @@ def test_the_notch_at_each_support_by_hand():
     assert f"{v / 1000:.2f}kN shear {tau:.2f}MPa of k_v {kv:.2f}" in c.message, c.message
 
 
-# --- framing.nails_hold --------------------------------------------------------------------------------------------
+# --- framing.nails_hold_ok --------------------------------------------------------------------------------------------
 
 class Flat(Assembly):
     """A 38 x 89 board laid flat across a 47 x 100 on its side, face-nailed through the board."""
@@ -283,7 +283,7 @@ class Flat(Assembly):
 
     def checks(self):
         yield from framing.checks(self)
-        yield framing.nails_hold(self.n, shear=None if self.shear is None else self.shear * kN,
+        yield framing.nails_hold_ok(self.n, shear=None if self.shear is None else self.shear * kN,
                                  withdrawal=None if self.withdrawal is None else self.withdrawal * kN,
                                  duration="short")
 
@@ -320,7 +320,7 @@ def test_shear_and_withdrawal_combine_linearly():
 def test_a_permanent_pull_on_a_smooth_nail_fails():
     class Hung(Flat):
         def checks(self):
-            yield framing.nails_hold(self.n, withdrawal=0.01 * kN, duration="permanent")
+            yield framing.nails_hold_ok(self.n, withdrawal=0.01 * kN, duration="permanent")
 
     c = named(build(Hung()), "framing nails_hold")[0]
     assert not c.passed and "withdrawal 0.01kN of 0.00kN" in c.message, c.message
@@ -337,7 +337,7 @@ class EndGrain(Assembly):
         self.n = framing.nail(self.bearer, self.joist, nails=3, size="3.75x90")
 
     def checks(self):
-        yield framing.nails_hold(self.n, shear=0.1 * kN, secondary=self.secondary)
+        yield framing.nails_hold_ok(self.n, shear=0.1 * kN, secondary=self.secondary)
 
 
 def test_a_smooth_nail_in_end_grain_carries_no_shear():
@@ -362,10 +362,10 @@ class Rafter(Assembly):
         self.rp = framing.nail(self.raf, self.plate, size="3.35x75", skew=True)  # a 37mm seat: 3.75mm nails need 37.5
 
     def checks(self):
-        e = framing.span(self.raf, supports=[self.plate, self.ridge], dead=0.3 * kPa, imposed=0.6 * kPa,
+        e = framing.span_ok(self.raf, supports=[self.plate, self.ridge], dead=0.3 * kPa, imposed=0.6 * kPa,
                          spacing=600 * mm)
         yield e
-        yield framing.nails_hold(self.rp, shear=framing.thrust(e))
+        yield framing.nails_hold_ok(self.rp, shear=framing.thrust(e))
 
 
 class RafterOnPlate(Rafter):
@@ -378,13 +378,13 @@ class RafterOnPlate(Rafter):
         self.b1 = framing.member(at(250, -300, -50), at(250, 300, -50), spec=S, up=(0, 0, 1))
 
     def checks(self):
-        e = framing.span(self.raf, supports=[self.plate, self.ridge], dead=0.3 * kPa, imposed=0.6 * kPa,
+        e = framing.span_ok(self.raf, supports=[self.plate, self.ridge], dead=0.3 * kPa, imposed=0.6 * kPa,
                          spacing=600 * mm, ridge=self.top_kind)
         yield e
         on = self.ridge if self.at_top else self.plate
-        yield framing.span(self.plate, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
+        yield framing.span_ok(self.plate, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
                            point=[(framing.reaction(e, at=on), self.raf)])
-        yield framing.nails_hold(self.rp, shear=framing.thrust(e))
+        yield framing.nails_hold_ok(self.rp, shear=framing.thrust(e))
 
 
 def test_a_leaning_rafters_reaction_agrees_with_its_thrust():
@@ -422,15 +422,15 @@ def test_a_rafters_thrust_on_its_skew_nails():
 def test_nails_hold_refusals():
     class NoLoad(Flat):
         def checks(self):
-            yield framing.nails_hold(self.n)
+            yield framing.nails_hold_ok(self.n)
 
     class NotANail(Flat):
         def checks(self):
-            yield framing.nails_hold(self.lower, shear=1 * kN)
+            yield framing.nails_hold_ok(self.lower, shear=1 * kN)
 
     class BadDuration(Flat):
         def checks(self):
-            yield framing.nails_hold(self.n, shear=1 * kN, duration="forever")
+            yield framing.nails_hold_ok(self.n, shear=1 * kN, duration="forever")
 
     for cls, words in ((NoLoad, "shear=, withdrawal= or both"), (NotANail, "reads a framing.nail joint"),
                        (BadDuration, "duration= is how long the load lasts")):
@@ -484,7 +484,7 @@ class Box(Assembly):
                                     up=(1, 0, 0))
 
     def checks(self):
-        yield framing.racking(self.wall, wind=1.0 * kPa, face=[self.face, self.board], shared=1)
+        yield framing.racking_ok(self.wall, wind=1.0 * kPa, face=[self.face, self.board], shared=1)
 
 
 def _rack(**kw):
@@ -563,7 +563,7 @@ class TiedThenNailed(Assembly):
         self.pn = framing.nail(self.p0, self.post, nails=2, size="3.75x90")
 
     def checks(self):
-        yield framing.uplift(self.raf, supports=[self.p0, self.p1], wind=1.0 * kPa, dead=0.3 * kPa,
+        yield framing.uplift_ok(self.raf, supports=[self.p0, self.p1], wind=1.0 * kPa, dead=0.3 * kPa,
                              spacing=600 * mm, path=[(self.p0, self.post)])
 
 

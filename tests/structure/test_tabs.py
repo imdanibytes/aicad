@@ -1,4 +1,4 @@
-"""A foot's tab in holds() (E1 Fix C1, the Fix A/B review's I1; E1 final fixes, R-I1): a post on a foot whose tab
+"""A foot's tab in holds_ok() (E1 Fix C1, the Fix A/B review's I1; E1 final fixes, R-I1): a post on a foot whose tab
 runs out past the post, screwed down through the tab. The tab bends on its screws' pull, 6·T·e/(w·t²) from its nearest
 screw out: the net pull across the joint (its screws and its patch's bearing) shared evenly, plus the prying of the
 moment about the tab's root where that moment lifts the tab's side (an elastic bolt group turning about the patch's
@@ -10,7 +10,7 @@ import pytest
 
 from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 
 SOLID = Profile(process="fdm", material="petg", infill=1.0)
 P, SIDE = 20.0, 10.0  # N: the post pulled up at its top, and pushed along +y there (a moment on the foot's joint)
@@ -55,7 +55,7 @@ class Footed(Assembly):
         self.base = Base()
 
     def checks(self):
-        yield holds(self.post, self.base, loads=Load(self.post.top, (0 * N, SIDE * N, self.pull * N), kind="short"),
+        yield holds_ok(self.post, self.base, loads=Load(self.post.top, (0 * N, SIDE * N, self.pull * N), kind="short"),
                     supports=Support(self.base.side, "fixed"))
 
 
@@ -167,7 +167,7 @@ def _tipped(printed):
             self.slab = Slab()
 
         def checks(self):
-            yield holds(self.tower, self.slab, loads=Load(self.tower.top, (-PUSH * N, 0 * N, 0 * N), kind="short"),
+            yield holds_ok(self.tower, self.slab, loads=Load(self.tower.top, (-PUSH * N, 0 * N, 0 * N), kind="short"),
                         supports=Support(self.slab.side, "fixed"))
 
     result = build(Tipped(), Profile(process="fdm", material="petg"))

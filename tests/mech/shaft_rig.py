@@ -1,4 +1,4 @@
-"""A one-stage rig for `mech.Shaft.of` and `Train(frame=)` (loads from the model): a pinion and a wheel, each on a
+"""A one-stage rig for `mech.ShaftLoads.of` and `Train(frame=)` (loads from the model): a pinion and a wheel, each on a
 turned shaft (two steps) between two 6204s, the train laid in a frame of the assembly. Only recorded (pure Python):
 the kit reads the placements, nothing is built."""
 from aicad import Assembly, Cylinder, Datum, Extrude, Part, Sketch, deg, joint, mm

@@ -46,7 +46,7 @@ _LINES = (
     "metal",
     "    dome shape: the helical plies' hoop load against the dome's own (0 on an isotensoid, within 5%); no "
     "bridging: the fibres' normal curvature on the liner >= 0",
-    "  composite.netting(VESSEL, p), composite.Cylinder(VESSEL).path([p, ...]) (States: liner stresses, fibre "
+    "  composite.netting(VESSEL, p), composite.VesselCylinder(VESSEL).path([p, ...]) (States: liner stresses, fibre "
     "stresses), .burst([autofrettage]), composite.bridging(VESSEL)   pressures in MPa",
     "  not in aicad yet: the liner's dome and neck stresses, ply drop-off bending, polymer liners and boss blow-out "
     "(Type 4), stress rupture, impact and damage, temperature, the winding pattern's tows and its machine",

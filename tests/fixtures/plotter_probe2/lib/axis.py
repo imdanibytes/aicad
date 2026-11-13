@@ -559,10 +559,10 @@ class BeltAxis:
         """The axis's own checks, run from the root assembly (so the sweeps meet the whole machine)."""
         x = self.slide()
         yield from mech.belt_ok(self.belt, slide=x)
-        yield mech.turns(root, x)  # the axis alone over its whole stroke, the belt re-solved at every step
-        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, x)]), accel=accel, speed=speed)
-        yield mech.sag(self.rods[0], x)
-        yield mech.sag(self.rods[1], x)
+        yield mech.turns_ok(root, x)  # the axis alone over its whole stroke, the belt re-solved at every step
+        yield mech.drives_ok(self.motor, mech.Train([(self.belt, self.pulley, x)]), accel=accel, speed=speed)
+        yield mech.sag_ok(self.rods[0], x)
+        yield mech.sag_ok(self.rods[1], x)
         yield screw_fits(M3, 8 * mm, through=self.bridge.screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 20 * mm, through=self.mount.pull, into=self.slider.nut)
         yield reach(self.bridge.screws)
@@ -610,8 +610,8 @@ class PenAxis(BeltAxis):
     def mech_checks(self, root, **kw):
         yield from super().mech_checks(root, **kw)
         swing, pen = self.lift_slides()
-        yield mech.turns(root, [swing, pen])
-        yield mech.lifts(self.servo, pen)
+        yield mech.turns_ok(root, [swing, pen])
+        yield mech.lifts_ok(self.servo, pen)
         yield screw_fits(M2, 8 * mm, through=self.servo.tab_holes, into=self.carriage.servo_pilots)
         x = self.slide()
         yield reach(self.servo.tab_holes, at=x.to(0 * mm))

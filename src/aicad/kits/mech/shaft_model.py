@@ -1,4 +1,4 @@
-"""`mech.Shaft.of`: a shaft's loads read from the model (the helical reducer's findings 3 and 13, plan rev 2 item 6).
+"""`mech.ShaftLoads.of`: a shaft's loads read from the model (the helical reducer's findings 3 and 13, plan rev 2 item 6).
 Pure Python: it reads the parts' recorded placements (`.at(x, y, z, turn=, axis=)`, composed through sub-assemblies,
 as `aicad.kits.frame_in` does), never the kernel.
 

@@ -24,7 +24,7 @@ is no rigid shift, so `passages(moved=)` can't close it).
 
 What aicad checks: the passages open (lift > 0: joined, sealed, vented) or shut (lift 0: apart), the walls at 15 bar,
 the diaphragm over its travel (rolling, its effective area's change, the membrane's stress at 10 bar) and its rim
-and centre clamped (`fluid.seated`), the glands, the spring, the two threads and the regulation with the
+and centre clamped (`fluid.seated_ok`), the glands, the spring, the two threads and the regulation with the
 diaphragm's effective area at each lift."""
 from parts.valve import (
     BETWEEN,
@@ -170,11 +170,11 @@ class DiaphragmRegulator(Assembly):
         inlet = fluid.opening(self.body.inlet, 24 * mm)
         outlet = fluid.opening(self.cap.outlet, 20 * mm)
         if self.lift.value > 0:
-            yield fluid.passages(inlet, outlet, vents=[self.housing.vent])
+            yield fluid.passages_ok(inlet, outlet, vents=[self.housing.vent])
         else:  # shut on its seat: the inlet and the outlet apart
-            yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")], vents=[self.housing.vent])
-        yield fluid.walls(inlet, outlet, pressure=15 * bar, safety=4)
-        yield fluid.seated(self.diaphragm, pressure=10 * bar)
+            yield fluid.passages_ok(inlet, outlet, joined=(), apart=[("inlet", "outlet")], vents=[self.housing.vent])
+        yield fluid.walls_ok(inlet, outlet, pressure=15 * bar, safety=4)
+        yield fluid.seated_ok(self.diaphragm, pressure=10 * bar)
         yield from DIAPHRAGM.checks(10 * bar, (TRAVEL_SHUT * mm, (TRAVEL_SHUT + STOP) * mm))
         yield from ROD_X.checks(10 * bar, name="tube X-ring")
         yield from STATIC.checks(10 * bar, name="guide O-ring")
@@ -182,7 +182,7 @@ class DiaphragmRegulator(Assembly):
         yield from WASHER.checks(SPOUT_GAP, 10 * bar, name="hose washer under the tap's spout")
         yield threads_mate(self.body.thread, self.housing.tapped, engagement=9 * mm)
         yield threads_mate(self.housing.thread, self.cap.tapped, engagement=9 * mm)
-        yield from fluid.thread_holds(M64, 12 * mm, 15 * bar, DIAPHRAGM.D, yield_strength=200 * N / mm / mm,
+        yield from fluid.thread_holds_ok(M64, 12 * mm, 15 * bar, DIAPHRAGM.D, yield_strength=200 * N / mm / mm,
                                       name="the cap's M64x1.5")
         yield from REGULATOR.checks(inlet=(3 * bar, 8 * bar), target=(1.5 * bar, 2.0 * bar), drift=0.1 * bar,
                                     flow=15 * fluid.lpm, stop=STOP * mm, droop=0.3 * bar, band=0.3 * bar)

@@ -5,11 +5,11 @@ the links' own frames by small steps, so it keeps to one branch), places them th
 loads on one pose held by its pins, its stops and the floor, each link's tubes read as beams. Pure Python.
 
     lk = mech.Linkage(ground=self.front, normal="-y", drive="a", range=(0 * deg, 80 * deg), at=self.fold,
-                      pins=[mech.Pin("a", self.front, (236, 246), self.rear, (236, 246), d=6 * mm),
-                            mech.Pin("b", self.front, (95, 418), self.seat, (95, 418), d=6 * mm), ...])
+                      pins=[mech.LinkPin("a", self.front, (236, 246), self.rear, (236, 246), d=6 * mm),
+                            mech.LinkPin("b", self.front, (95, 418), self.seat, (95, 418), d=6 * mm), ...])
     lk.place()                                  # each link .at() its pose for `at` (in build())
-    yield mech.turns(self, lk)                  # the fold, continuous, every pair of links
-    yield from mech.stands(lk, loads=[mech.Push(self.seat, (280, 430), (0 * N, -1300 * N))],
+    yield mech.turns_ok(self, lk)                  # the fold, continuous, every pair of links
+    yield from mech.stands_ok(lk, loads=[mech.Push(self.seat, (280, 430), (0 * N, -1300 * N))],
                            feet=[(self.front, (430, 0)), (self.rear, (-40, 0))],
                            stops=[mech.Stop(self.seat, (60, 425), self.front, (0, 1))], name="seat load")
 
@@ -89,7 +89,7 @@ def _link_parts(link) -> tuple:
     return tuple(link.instances) if isinstance(link, PartPattern) else (link,)
 
 
-class Pin:
+class LinkPin:
     """`Pin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: the module docstring's pins."""
 
     def __init__(self, name, a, pa, b, pb, *, d=None, bolt=None, ports=None):
@@ -121,7 +121,7 @@ class Catch:
     there. With `normal` (a direction in `a`'s own frame, the way `a` pushes `b`) it is a stop, which holds one way
     only: the range must lie on the side it opens toward. Without, a latch (a snap clip, a detent, a hand-set catch),
     which holds both ways by its shape; its detent force is not modelled. `parts` are the pairs `(x, y)` that make it
-    (x moving with `a`, y with `b`: a pad and the leg it bears on, a clip and the tube it grips): `mech.holds` checks
+    (x moving with `a`, y with `b`: a pad and the leg it bears on, a clip and the tube it grips): `mech.catches_ok` checks
     each pair seats at `at` (closer than `gap`, not touching) and sweeps them clear over the rest of the range but
     within `engage` of `at` (where a stop closes, or a snap's jaws ride over what they grip); `turns` leaves them to
     it."""
@@ -176,7 +176,7 @@ class Linkage(Exported):
     strap's bushes; what rides on a link's parts, `Assembly.ride`, moves with it too); `rides` pairs `(x, y)` that
     touch by design at one end of the range (a stop and the rail it bears on), swept against each other everywhere
     but at that pose (where they touch at the range's end, and just before); `catches` the `Catch`es that hold it at
-    an end (a stop, a latch), whose parts `mech.holds` checks. `name` labels its poses ("fold at 40deg")."""
+    an end (a stop, a latch), whose parts `mech.catches_ok` checks. `name` labels its poses ("fold at 40deg")."""
 
     port_name = "linkage"
 
@@ -187,8 +187,8 @@ class Linkage(Exported):
             raise _bad(f"Linkage ground is the link that stays, a child part or sub-assembly (self.front), got "
                        f"{value_text(ground)}", source)
         pins = list(pins) if isinstance(pins, (list, tuple)) else None
-        if not pins or not all(isinstance(p, Pin) for p in pins):
-            raise _bad("Linkage pins is a list of mech.Pin(name, a, pa, b, pb)", source)
+        if not pins or not all(isinstance(p, LinkPin) for p in pins):
+            raise _bad("Linkage pins is a list of mech.LinkPin(name, a, pa, b, pb)", source)
         names = [p.name for p in pins]
         twice = next((n for n in names if names.count(n) > 1), None)
         if twice is not None:
@@ -209,7 +209,7 @@ class Linkage(Exported):
                        f"linkage driven by one turn has 3(links - 1) = 2 pins + 1 (a four-bar: 4 links, 4 pins)",
                        source)
         self.drive = next((q for q in pins if q.name == drive), None) if isinstance(drive, str) else (
-            drive if isinstance(drive, Pin) and drive in pins else None)
+            drive if isinstance(drive, LinkPin) and drive in pins else None)
         if self.drive is None:
             raise _bad(f"Linkage drive names one of its pins ({', '.join(names)}), got {value_text(drive)}", source)
         if not isinstance(range, (tuple, list)) or len(range) != 2:
@@ -415,7 +415,7 @@ class Linkage(Exported):
         q = _rot(f, _point(p, "Linkage.point", caller_source()))
         return (x + q[0], y + q[1])
 
-    def _pin(self, pin) -> Pin:
+    def _pin(self, pin) -> LinkPin:
         found = next((p for p in self.pins if p is pin or p.name == pin), None)
         if found is None:
             raise _bad(f"Linkage {self.name} has no pin {value_text(pin)}", caller_source())

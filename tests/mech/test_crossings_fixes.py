@@ -79,7 +79,7 @@ def test_a_sweep_never_moves_a_solve_rigidly_past_the_cable_it_lies_over(rig):
     from aicad.kernel.measure import _Bands, _step_moves
 
     part, built = rig
-    sweep = mech.turns(part, part.slide)
+    sweep = mech.turns_ok(part, part.slide)
     bands = _Bands(built, sweep)
     sigs = {bands._signature(part.riding, _step_moves(built, sweep, motions))[0] for _, motions in sweep.steps}
     assert len(sigs) == len(sweep.steps) > 1

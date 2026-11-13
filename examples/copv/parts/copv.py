@@ -156,7 +156,7 @@ class Cylinder(Assembly):
         yield check("mass", abs(grams - LISTED_MASS) <= 0.1 * LISTED_MASS, measured=f"{grams / 1000:.2f}kg",
                     expected=f"{LISTED_MASS / 1000:g}kg ±10% (the maker's)")
         # the valve's end load on the neck's thread at the test pressure, over the seal on its Ø18 face
-        yield from fluid.thread_holds(M18, THREAD * mm, TEST, 18 * mm, yield_strength=276 * N / mm / mm,
+        yield from fluid.thread_holds_ok(M18, THREAD * mm, TEST, 18 * mm, yield_strength=276 * N / mm / mm,
                                       safety=2, name="the neck's M18x1.5")
         yield no_interference(self.liner, self.helical)
         yield no_interference(self.helical, self.hoop)

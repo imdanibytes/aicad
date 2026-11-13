@@ -83,7 +83,7 @@ class Axis(Assembly):
         self.port("travel", self.slide)
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 class Machine(Assembly):
@@ -95,7 +95,7 @@ class Machine(Assembly):
     def checks(self):
         yield no_interference(self.x.car, self.base)
         yield gap(self.x.car.top, self.base.top, at_least={gap} * mm)
-        yield mech.turns(self, self.x.travel)
+        yield mech.turns_ok(self, self.x.travel)
         yield reach(self.x.car.holes, at=self.x.travel.to({reach} * mm))
 
 

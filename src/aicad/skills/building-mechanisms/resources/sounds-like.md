@@ -12,8 +12,8 @@ What a user says about a mechanism, and what it points to.
 | "the carriage binds", "the rods jam" | one rod fixed (a press seat), the other floating (a slide bore) |
 | "the screw wobbles", "Z banding" | the lead screw fixed at the coupler only, the nut floating or a flexible coupler |
 | "a belt drive", "a timing belt", "GT2" | mech.Belt, belt_ok, hole.belt_clamp |
-| "a pen lift", "a servo" | Servo, ServoHorn, mech.Swing + mech.Follower, mech.lifts |
-| "will the motor cope?" | mech.drives (torque at speed and the inertia ratio) |
+| "a pen lift", "a servo" | Servo, ServoHorn, mech.Swing + mech.Follower, mech.lifts_ok |
+| "will the motor cope?" | mech.drives_ok (torque at speed and the inertia ratio) |
 | "wiring", "a cable chain", "how long do I cut the cables?" | Cable through a DragChain (junctions before it), cables_ok, aicad export --format cables (aicad help cables) |
 | "which wire goes where", "a pinout", "a terminal table", "a wiring diagram" | pins= on the ports, cores landed by role (Cable(wiring=) where it is yours), yield from wiring_ok(self), wiring.md and aicad drawing --wiring (aicad help wiring) |
 | "cable clips", "tie mounts", "push pins", "stick-on clips" | Clip("HT_MB4A", on=..., face=..., at=..., along=...) from aicad catalog clip, its mount cut by the host's process (aicad help clips) |

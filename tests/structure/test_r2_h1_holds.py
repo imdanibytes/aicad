@@ -19,8 +19,8 @@ from parts.router import Router
 
 class HoldY(Router):
     def checks(self):
-        yield holds(self.y.plate, self.y.carriages, self.y.rails, self.y.bed, self.base, name="hold_y")
-        yield holds(self.y.plate, self.y.carriages, self.y.rails, self.y.bed, self.base, self.y.nut, self.y.screw,
+        yield holds_ok(self.y.plate, self.y.carriages, self.y.rails, self.y.bed, self.base, name="hold_y")
+        yield holds_ok(self.y.plate, self.y.carriages, self.y.rails, self.y.bed, self.base, self.y.nut, self.y.screw,
                     self.y.bk, name="hold_y drive")
 
 

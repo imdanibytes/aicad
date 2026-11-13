@@ -1,4 +1,4 @@
-"""`mech.trips` measured (W3 spec §6; plan Decisions 22 to 28), and `turns`' pressed pairs (Decision 24).
+"""`mech.trips_ok` measured (W3 spec §6; plan Decisions 22 to 28), and `turns`' pressed pairs (Decision 24).
 
 The actuator's contact line is its `actuator` port's frame, placed: through the contact point at its free position,
 along its stroke, out of the switch. At each pose of the slide, from the range's far side of the end to 30mm past
@@ -225,7 +225,7 @@ def speeds(decl, declared) -> tuple:
         what = " and ".join(w for w, v in (("speed", speed), ("acceleration", accel)) if v is None)
         raise ModelError(f"{decl.label}: no {what} for the stopping distance d = v²/2a: give the axis's rapid, "
                          f"trips(..., speed=self.x.speed, accel=self.x.accel) (a stage's own figures), declare "
-                         f"mech.drives(...) on the slide in the same checks(), or seek_only=True with accel= for a "
+                         f"mech.drives_ok(...) on the slide in the same checks(), or seek_only=True with accel= for a "
                          f"switch only the homing seek reaches", code="bad-check-args", source=decl.source)
     return speed, accel, said, told
 
@@ -650,7 +650,7 @@ def _unjudged_fail(node, decl, unjudged) -> tuple | None:
     said = ", ".join(f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" for a, b in unjudged)
     return ("carried contact", (f"{said} already touches at the travel's end and {_mm(BEFORE)} inside it, and no "
                                 "turns in the same checks() sweeps this slide against it, so nothing judges that "
-                                "contact over the travel: declare mech.turns(self, <this slide>) beside the trips "
+                                "contact over the travel: declare mech.turns_ok(self, <this slide>) beside the trips "
                                 "(it fails a clash), or part them"))
 
 
@@ -1441,7 +1441,7 @@ def _resolved(sweep, owned: dict) -> tuple:
 
 def sweep_pressed(node, decl, declared, measure):
     """`turns` with its pressed pairs (Decision 24): each pair of a switch's actuator and a unit moving relative to it
-    is pressed by design when a `mech.trips` in the same checks() owns it (`_owner`: that switch, its slide alone, one
+    is pressed by design when a `mech.trips_ok` in the same checks() owns it (`_owner`: that switch, its slide alone, one
     of its strikers), and left to it; else it is swept as any pair. `measure(sweep)` measures what is left; a pass
     names the pressed switches."""
     import dataclasses
@@ -1475,5 +1475,5 @@ def sweep_pressed(node, decl, declared, measure):
 
 
 def run_trips(node, decl, call):
-    """`mech.trips`' measurer (`aicad.checks.Measured`)."""
+    """`mech.trips_ok`' measurer (`aicad.checks.Measured`)."""
     return measure_trips(node, decl, call.declared, call.profile)

@@ -215,7 +215,7 @@ class Fitting(Part):
 
 def test_a_turned_parts_coaxial_bore_is_not_read_against_a_plates_edge_rule():
     """The valve's review: `hole-edge` read the G3/4 socket and the M36 bore against EN 1993-1-8's plate edge distance;
-    `fluid.walls` covers a turned fitting's wall. An off-axis hole on it is still read."""
+    `fluid.walls_ok` covers a turned fitting's wall. An off-axis hole on it is still read."""
     found = [d for d in build(Fitting(), Profile(process="turn", material="brass")).diagnostics
              if d.code == "hole-edge"]
     assert [d.path for d in found if "bore" in d.message] == []

@@ -73,7 +73,7 @@ class RackPair(Assembly):
 
     def checks(self):
         yield from MESH.checks()
-        yield mech.meshes(self.pinion, self.rack, MESH)
+        yield mech.meshes_ok(self.pinion, self.rack, MESH)
         yield no_interference(self.pinion, self.rack)
 
 
@@ -126,7 +126,7 @@ class HelicalRackPair(Assembly):
         self.rack = mech.Rack(HELICAL, 60 * mm, 10 * mm).at(m.pose_b(angle_a=phi, at=-90 * deg))
 
     def checks(self):
-        yield mech.meshes(self.pinion, self.rack, mech.Mesh(HELICAL, mech.RackSpec.of(HELICAL)))
+        yield mech.meshes_ok(self.pinion, self.rack, mech.Mesh(HELICAL, mech.RackSpec.of(HELICAL)))
 
 
 def test_a_helical_rack_is_a_shear_and_meshes():
@@ -152,7 +152,7 @@ class PhasedPair(Assembly):
             mesh.pose_b(angle_a=self.phi, at=-90 * deg))
 
     def checks(self):
-        yield mech.meshes(self.pinion, self.rack, self.mesh)
+        yield mech.meshes_ok(self.pinion, self.rack, self.mesh)
         yield no_interference(self.pinion, self.rack)
 
 

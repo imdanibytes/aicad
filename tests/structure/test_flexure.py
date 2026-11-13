@@ -136,7 +136,7 @@ def test_a_scotch_yokes_pin_rides_its_slot_and_a_pinned_crank_holds_its_point():
 @pytest.mark.parametrize("travel", [0.05, 10.0, 20.0])
 def test_a_load_reaches_the_travel_a_push_needs_that_force_for(travel):
     push, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)))
-    load, _ = _cantilever_with(fx.Load("tip", (L, 0), (0, 1)))
+    load, _ = _cantilever_with(fx.FlexLoad("tip", (L, 0), (0, 1)))
     f = fx.solve(push, travel).force
     s = fx.solve(load, f)
     assert s.moved == pytest.approx(travel, rel=1e-6) and s.force == f
@@ -145,7 +145,7 @@ def test_a_load_reaches_the_travel_a_push_needs_that_force_for(travel):
 
 def test_a_hard_stop_limits_a_loads_travel_and_takes_the_rest():
     stop = fx.Contact("floor", "tip", (L, 0), (0, 1), 2.0)
-    load, _ = _cantilever_with(fx.Load("tip", (L, 0), (0, 1)), contacts=(stop,))
+    load, _ = _cantilever_with(fx.FlexLoad("tip", (L, 0), (0, 1)), contacts=(stop,))
     push, _ = _cantilever_with(fx.Push("tip", (L, 0), (0, 1)))
     s = fx.solve(load, 1.0)
     assert s.moved == pytest.approx(2.0, abs=1e-9) and s.gaps["floor"] == 0.0

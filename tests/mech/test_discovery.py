@@ -115,10 +115,10 @@ GEAR_SNIPPETS = ("mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=
                  "mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "
                  "same_shaft=[(self.wheel, self.pinion, 6*mm)], carried=[(self.carriage, self.rack)])",
                  "joint(self.rack.back, self.carriage.mount, offset=(30*mm, 0*mm, 0*mm))",
-                 "train.poses(train.input_at(self.rack, self.x))", "mech.turns(self, train)",
-                 "mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, "
+                 "train.poses(train.input_at(self.rack, self.x))", "mech.turns_ok(self, train)",
+                 "mech.turns_ok(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, "
                  "self.rail)], name=\"stroke\")",
-                 "mech.meshes(self.worm, self.wheel, DRIVE)", 'helix_angle=20*deg, hand="right"',
+                 "mech.meshes_ok(self.worm, self.wheel, DRIVE)", 'helix_angle=20*deg, hand="right"',
                  "helix_angle=30*deg, herringbone=True")
 
 GEAR_WORKED = '''"""A worm drive, a rack and the carriage on it (the snippets of aicad help gears, G2a)."""
@@ -179,10 +179,10 @@ class Drive(Assembly):
         yield from HELICAL.checks()
         yield from HERRINGBONE.checks()
         yield from DRIVE.checks()
-        yield mech.meshes(self.worm, self.wheel, DRIVE)
-        yield mech.meshes(self.pinion, self.rack, RACK)
-        yield mech.turns(self, train)
-        yield mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, self.rail)], name="stroke")
+        yield mech.meshes_ok(self.worm, self.wheel, DRIVE)
+        yield mech.meshes_ok(self.pinion, self.rack, RACK)
+        yield mech.turns_ok(self, train)
+        yield mech.turns_ok(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, self.rail)], name="stroke")
 
 
 __main_part__ = Drive
@@ -208,8 +208,8 @@ class RackPair(Assembly):
 
     def checks(self):
         yield from RACK.checks()
-        yield mech.meshes(self.pinion, self.rack, RACK)
-        yield mech.turns(self.pinion, self.rack, RACK)
+        yield mech.meshes_ok(self.pinion, self.rack, RACK)
+        yield mech.turns_ok(self.pinion, self.rack, RACK)
 
 
 __main_part__ = RackPair
@@ -222,7 +222,7 @@ def test_help_gears_covers_g2a():
                   "herringbone=True", "30deg", "45deg", "Worm and wheel", "axial module", "self_locking",
                   "never guaranteed", "not throated", "point contact", "pose_wheel", "worm_frame", "Racks",
                   "travel_per_turn", "pi·m·z", "segments=", "rack-longer-than-bed", "Trains", "same_shaft",
-                  "input_for", "turns(self, train)", "one period",
+                  "input_for", "turns_ok(self, train)", "one period",
                   # the reviews' notes (G2a Tasks 6 to 9): what was built
                   "Extrude(..., twist=, herringbone=True)", "6% at 20deg, 13% at 30deg", "turn 0", "ZI",
                   "about 1 to 2s to build", "the hand opposite its pinion's", "back", "input_at", "train.period",
@@ -277,7 +277,7 @@ def test_the_stroke_check_fails_a_rack_30mm_short_at_its_far_end(tmp_path):
 def test_the_rack_snippet_builds_at_pose_b(tmp_path):
     text = mech.gears_text()
     for snippet in ("mech.Rack(PINION, 80*mm, 10*mm).at(RACK.pose_b(angle_a=self.turn, at=-90*deg))",
-                    "mech.turns(self.pinion, self.rack, RACK)"):
+                    "mech.turns_ok(self.pinion, self.rack, RACK)"):
         assert snippet in text and snippet in RACK_WORKED, snippet
     result = _project(tmp_path, RACK_WORKED)
     assert result.ok and all(c.passed for c in result.checks), str(result)

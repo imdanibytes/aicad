@@ -67,9 +67,9 @@ _LINES = (
     "Checks, in an assembly's checks()",
     "  yield from GB.checks()   analytic, milliseconds: undercut, top land, module, contact ratio (under 1.2 fails, "
     "under 1.3 warns), ring shift, coaxial, assembly, neighbour",
-    "  yield mech.meshes(self.sun, self.planets, GB.sun_planet)   distance() of each pair is the flank gap within "
+    "  yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)   distance() of each pair is the flank gap within "
     "0.02mm, else gear-mesh-gap: misplaced or misphased",
-    "  yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)   the solids moved rigidly to 5 "
+    "  yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)   the solids moved rigidly to 5 "
     "crank angles over one mesh period; a touch is gear-interference, naming the angle and pair",
     "",
     "Helical and herringbone gears (G2a)",
@@ -94,7 +94,7 @@ _LINES = (
     "refused)",
     "  materials: mech.GEAR_MATERIALS (42CrMo4, 34CrNiMo6 through hardened; 18CrNiMo7-6 case hardened) or "
     "mech.GearMaterial(...); application K_A 1.5, accuracy Q_v 8, face_load K_Hbeta 1.3 by default",
-    "  yield from mech.Shaft.of(self, self.shaft, train=train, ratings=[R1, R2], bearings=[self.bearing_a, "
+    "  yield from mech.ShaftLoads.of(self, self.shaft, train=train, ratings=[R1, R2], bearings=[self.bearing_a, "
     "self.bearing_b]).checks(life=20000*3600*s)   one shaft read from the model: its gears (the train's members on "
     "it), each face's middle along it and the direction to its mate, its turning sense (input=\"ccw\": the input "
     "about its own +z), its bearings' centres, its steps (its coaxial Cylinders; a pinion cut on it at its root), "
@@ -105,7 +105,7 @@ _LINES = (
     "against 1.2; the slope at the bearings (0.001rad), the deflection at the gears (0.01 m_n), the twist (an "
     "information against 0.25deg/m unless twist_per_m=0.25*deg); material=\"42CrMo4\" (mech.SHAFT_STEELS), fillet=0.4*mm (the "
     "model's shoulders are sharp), roughness=6.3*um, peak=2 (static), reversing=False",
-    "  mech.Shaft(gears=[(R, \"a\", z, toward)], bearings=[(z0, ball_bearing(\"6204\")), (z1, ...)], speed=..., "
+    "  mech.ShaftLoads(gears=[(R, \"a\", z, toward)], bearings=[(z0, ball_bearing(\"6204\")), (z1, ...)], speed=..., "
     "turning=\"ccw\", thrust=\"cross\", steps=[(z0, z1, d)], coupling=z)   the same typed, in the shaft's own axes "
     "(+z along it, toward the mate's axis); without steps only the bearings are checked; thrust=\"cross\" (each "
     "held by a cap: thrust to the bearing it points at) or the locating bearing's index; the 62xx bearings carry "
@@ -195,14 +195,14 @@ _LINES = (
     "an 80mm stroke toward +x)",
     "",
     "Proving pairs over their motion (G2a)",
-    "  yield mech.meshes(self.worm, self.wheel, DRIVE)   any Mesh (gears, a rack) or WormPair: the flank gap",
-    "  yield mech.turns(self.pinion, self.rack, RACK)   one pair over one period (a tooth, a rack's pitch, a worm's "
+    "  yield mech.meshes_ok(self.worm, self.wheel, DRIVE)   any Mesh (gears, a rack) or WormPair: the flank gap",
+    "  yield mech.turns_ok(self.pinion, self.rack, RACK)   one pair over one period (a tooth, a rack's pitch, a worm's "
     "lead) at steps=5 samples, each solid moved in its own frame, never rebuilt; every sweep starts where the "
     "members are placed",
     "  a slide in two checks:",
-    "    yield mech.turns(self, train)   one period finely, at any position: the teeth mesh (each link's two "
+    "    yield mech.turns_ok(self, train)   one period finely, at any position: the teeth mesh (each link's two "
     "members, over train.period, the longest link's)",
-    "    yield mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, "
+    "    yield mech.turns_ok(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, "
     "self.rail)], name=\"stroke\")   the whole stroke coarsely, from its start: build the rack there (input_for is a "
     "change from where it is); a given over is sampled at both ends, steps + 1 samples, about one per 5mm of "
     "rack, so a rack too short fails gear-mesh-gap where it runs out",
@@ -221,7 +221,7 @@ _LINES = (
     "at x = 40mm + travel: range=(-50*mm, 130*mm), at=40*mm + travel, or the same motion as range=(-90*mm, 90*mm), "
     "at=travel); carried parts move with it; rides (rods, a rail, the lead screw: what it touches "
     "by design) are never swept against the moving parts",
-    "  yield mech.turns(self, slide)   the whole range, continuous, both ends; over=20*mm: from where it is built, "
+    "  yield mech.turns_ok(self, slide)   the whole range, continuous, both ends; over=20*mm: from where it is built, "
     "that far",
     "  yield reach(self.plate.screws, at=slide.to(60*mm))   reach with the carriage raised (a Moved): only the slide's "
     "part and its carried= move, so a part riding on the carriage (a clamped tool) belongs in carried=; one left out "
@@ -236,7 +236,7 @@ _LINES = (
     "self.nut)], rides=[self.rods])",
     "    train.kind(self.nut) \"lift\" (mm along the screw's own z); a link's b may be the Slide itself: "
     "mech.Train([(lead, self.screw, slide)]); a gear link may drive the screw (same_shaft)",
-    "  yield mech.turns(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= a length, the "
+    "  yield mech.turns_ok(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= a length, the "
     "nut's change, or the screw's turn; required when the nut is the b, and defaulting to the rest of the range when "
     "a Slide is)",
     "  a stroke is swept continuously: 10 steps (steps=), both ends; each moving part against every other child but "
@@ -263,18 +263,18 @@ _LINES = (
     "  swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0*deg, 30*deg)): a part turned about a frame or "
     "datum port of a child over a range (a servo's horn)",
     "  takes a Swing:",
-    "    mech.turns(self, swing), mech.turns(self, [swing, follower])   its whole range, each mech.Follower solved at "
+    "    mech.turns_ok(self, swing), mech.turns_ok(self, [swing, follower])   its whole range, each mech.Follower solved at "
     "each sample (no over=, no allow=)",
     "    reach(..., at=swing.to(20*deg))   a position inside its range (one outside is refused): alone, in a list with "
     "slides' positions, or in any_of([...])",
-    "    mech.Follower(part, along=\"+z\", rides_on=swing), mech.lifts(servo, follower)   a part the swing lifts, and "
+    "    mech.Follower(part, along=\"+z\", rides_on=swing), mech.lifts_ok(servo, follower)   a part the swing lifts, and "
     "the servo's torque for it",
     "    cables_ok(self, by=[slide, swing])   in by=, not at=: the motions that move the cables' ends, clips and "
     "chains, each kept by build(); it samples the swing's turn (aicad help cables)",
     "    self.port(\"lift\", swing)   a sub-assembly exports it, as it does a Slide (aicad help addressing)",
     "  takes no Swing yet (each refuses one, naming what it takes):",
-    "    mech.covers(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
-    "    mech.drives(motor, load, ...)   a Train or a Slide that a belt or a lead screw moves: no joint torque from a "
+    "    mech.covers_ok(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
+    "    mech.drives_ok(motor, load, ...)   a Train or a Slide that a belt or a lead screw moves: no joint torque from a "
     "force at the tip; write a check() of it",
     "    mech.Belt(..., tensioner=)   the Slide that moves one of the belt's idlers",
     "    turns over two joints   a second Swing, or a Swing with a Slide, in one turns is refused: sweep each swing "
@@ -356,8 +356,8 @@ class Axis(Assembly):
     def checks(self):
         travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
         yield from mech.belt_ok(self.belt, slide=travel)
-        yield mech.turns(self, travel)
-        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
+        yield mech.turns_ok(self, travel)
+        yield mech.drives_ok(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
                           speed=200 * mm / s)
 '''
 
@@ -416,7 +416,7 @@ _BELT_LINES = (
     "             for installation, 2mm by default (aicad's; Gates: 'determined experimentally')",
     "  tension    info: Gates' minimum and general tension per span, and the pluck frequency on the longest span at",
     "             11.0 g/m and 6.7 g/m (the sources disagree)",
-    "  frame      the belt's tension alone on the parts that close its loop (a holds(...) of it, else the parts",
+    "  frame      the belt's tension alone on the parts that close its loop (a holds_ok(...) of it, else the parts",
     "             between its wraps; E1): an error when the slack its frame's give takes up (sum F·delta / T) passes",
     "             the tensioner's take-up, naming the tension it can reach (a linear estimate, the belt's stretch",
     "             counted); fixity-decides when only pinned joints do; with no tensioner, belt-tensioner when the",
@@ -439,21 +439,21 @@ _BELT_LINES = (
     "fails at that step, as does a path the stroke makes unroutable. A clamp running into a flange is the",
     "carriage's own sweep. reach(...,",
     "at=slide.to(100*mm)) also re-solves it at that position, a list of positions [x.to(100*mm), y.to(0*mm)] together.",
-    "Two axes: mech.turns(self, [x_slide, y_slide]) sweeps the rectangle, each pair along its own lines at a spacing",
+    "Two axes: mech.turns_ok(self, [x_slide, y_slide]) sweeps the rectangle, each pair along its own lines at a spacing",
     "under the pair's combined width, and a belt on either re-solved; the slides square to each other, or along one",
     "line (two carriages on one rail: swept along their relative travel). A Swing (a horn turned about a servo's",
     "shaft) and a Follower riding it: the follower rises against the built root's gravity, checked at the steps,",
     "and a touch there is bisected back to where it begins. What takes a Swing, and what takes none yet (a",
     "tensioner, covers, drives): aicad help gears, \"Swings\".",
     "",
-    "Sizing: mech.drives(motor, train, accel=, speed=) (Oriental's chain: the torque at speed against the MOONS-shape",
+    "Sizing: mech.drives_ok(motor, train, accel=, speed=) (Oriental's chain: the torque at speed against the MOONS-shape",
     "pull-out by rpm, labelled typical for a motor with no curve of its own; a lead screw's η from its lead angle and",
     "a 0.15 nut, typical; the inertia ratio warns within 10% of 10:1 open loop (30 closed loop); the belt's pull",
     "against Gates' rating). On a slide off level (a Z axis, stood up or inclined), drives adds the weight of what",
     "moves along it itself (m·g·sinθ, with gravity the built root's -z): its line names it. friction= is the guides'",
     "drag alone, a force that replaces the bearings' own μ (LM8UU, rail carriages, else a printed bushing's 0.25):",
-    "never add the weight to it, or it counts twice. mech.sag(rod, slide) (both beam bounds against 0.1mm, a",
-    "judgement); mech.lifts(servo, follower) (half the stall, unverified). Each names its inputs and their sources,",
+    "never add the weight to it, or it counts twice. mech.sag_ok(rod, slide) (both beam bounds against 0.1mm, a",
+    "judgement); mech.lifts_ok(servo, follower) (half the stall, unverified). Each names its inputs and their sources,",
     "to 3 significant figures: aicad build --checks prints them. R1: supply=48 reads the motor's pull-out at its",
     "driver's supply in volts (a NEMA 23 needs it), force=30*N an external force on the slide (a stated cut, all of",
     "it along the slide; or a structure.Load at a cutter's tip), counter=35*N a counterbalance on a slide off level.",

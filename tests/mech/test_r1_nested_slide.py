@@ -47,7 +47,7 @@ class Nested(Axis):
 
     def checks(self):
         yield from super().checks()
-        yield mech.turns(self, self.slide())
+        yield mech.turns_ok(self, self.slide())
 
 
 def _checks(part) -> dict:

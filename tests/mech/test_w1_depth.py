@@ -117,7 +117,7 @@ def test_at_turns_steps_the_waypoints_land_where_a_rebuild_puts_them(machine, x,
     from aicad.kernel.cables import cable_plan
 
     root, built = machine
-    sweep = mech.turns(root, [root.x.travel, root.x.ztravel])
+    sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
     slides = [root.x.travel.ref, root.x.ztravel.ref]
     moves = _step_moves(built, sweep.sweeps[0], _grid_step(slides, (x, z))[1])
     plan = cable_plan(built, root.cable)
@@ -133,7 +133,7 @@ def test_at_slide_to_poses_too(machine):
 
     root, built = machine
     moved = combine([root.x.travel.to(150 * mm), root.x.ztravel.to(40 * mm)])
-    sweep = mech.turns(root, [root.x.travel, root.x.ztravel])
+    sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
     swept = solve_cable(built, root.cable, _step_moves(built, sweep.sweeps[0], moved.moves),
                         cable_plan(built, root.cable))
     rebuilt = _rebuilt(root, 150, 40, cable_plan(built, root.cable))
@@ -145,7 +145,7 @@ def test_keyed_by_its_owner_a_forwarded_port_would_not_move(machine):
     """The bug W1 avoids (R1 batch 9's for belts): a forwarded port's owner is the assembly forwarding it, which no
     step moves; its origin's part is what moves."""
     root, built = machine
-    sweep = mech.turns(root, [root.x.travel, root.x.ztravel])
+    sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
     moves = _step_moves(built, sweep.sweeps[0], _grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 40.0))[1])
     port = root.x.lead_fwd
     assert moves.get(rel(built, port.owner)) is None
@@ -156,7 +156,7 @@ def test_read_through_its_roll_a_chains_moving_bracket_would_be_75mm_off(machine
     """The bug W1 avoids: `moves.get(chain)` is the chain's Roll, half the travel; the bracket goes with the
     carriage, `moves.rolls`' whole travel."""
     root, built = machine
-    sweep = mech.turns(root, [root.x.travel, root.x.ztravel])
+    sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
     moves = _step_moves(built, sweep.sweeps[0], _grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 0.0))[1])
     half = moves.get("x.chain").TranslationPart()
     rigid, travel = moves.rolls["x.chain"]
@@ -326,7 +326,7 @@ class Swinging(Assembly):
         self.cable = Cable("CF9_4X05", ends=(self.arm.tip, self.base.lead))
 
     def checks(self):
-        yield mech.turns(self, self.swing)
+        yield mech.turns_ok(self, self.swing)
 
 
 def test_a_swing_re_solves_a_cable_on_its_part():

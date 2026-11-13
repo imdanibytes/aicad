@@ -1,4 +1,4 @@
-"""Property-based fuzz of `mech.Rating` and `mech.Shaft` (the helical reducer): over random helical pairs (teeth,
+"""Property-based fuzz of `mech.Rating` and `mech.ShaftLoads` (the helical reducer): over random helical pairs (teeth,
 module, helix angle, hand), torques, speeds and widths,
 
 - the contact stress goes as the root of the torque and the root bending as the torque (the factors don't depend on
@@ -42,8 +42,8 @@ def test_stress_scales_with_torque(pair, torque, k, speed, width):
 def test_a_shaft_is_in_equilibrium(pair, torque, z, toward, role):
     r = mech.Rating(mech.Mesh(*pair), torque=torque * N * m, speed=500 * rpm, width=20 * mm)
     bearings = [(0 * mm, ball_bearing("6205")), (100 * mm, ball_bearing("6205"))]
-    ccw = mech.Shaft(gears=[(r, role, z * mm, toward * deg)], bearings=bearings, speed=500 * rpm)
-    cw = mech.Shaft(gears=[(r, role, z * mm, toward * deg)], bearings=bearings, speed=500 * rpm, turning="cw")
+    ccw = mech.ShaftLoads(gears=[(r, role, z * mm, toward * deg)], bearings=bearings, speed=500 * rpm)
+    cw = mech.ShaftLoads(gears=[(r, role, z * mm, toward * deg)], bearings=bearings, speed=500 * rpm, turning="cw")
     [((fx, fy, fz), _)] = ccw._forces()
     radial = math.hypot(fx, fy)
     (ra, aa), (rb, ab) = ccw.reactions

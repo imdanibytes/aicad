@@ -63,7 +63,7 @@ _CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
 
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
-    it (`mech.meshes`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
+    it (`mech.meshes_ok`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
     from there (`x.carriage`), so the two axes' carriages are told apart; the checking part itself by its own name."""
     checking = _CHECKING.get()
     owner = part.owner if isinstance(part, PartPattern) else part._owner
@@ -116,7 +116,7 @@ def check_part(value: object, what: str, source: str | None, *, tool: bool = Fal
     instance); anything else is `not-a-child`, and a `Tool` (or a pattern
     of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
     checks a tool's envelope). Kits validate their checks' parts with it
-    (`mech.meshes`, `mech.turns`)."""
+    (`mech.meshes_ok`, `mech.turns_ok`)."""
 
     value = export_target(value) if isinstance(value, Port) and value.kind == "part" else value  # A1: a part port
     if not isinstance(value, (Part, PartPattern)):

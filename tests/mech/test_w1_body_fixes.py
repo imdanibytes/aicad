@@ -107,7 +107,7 @@ class Mouths(Assembly):
         self.cable = Cable("CF10_4X05C", ends=(self.carriage.join, self.base.end), via=[self.chain])
 
     def checks(self):
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
 
 
 def test_a_cable_with_no_free_piece_sweeps_clear():

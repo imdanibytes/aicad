@@ -98,7 +98,7 @@ def _bench(skirt: dict, jointed: bool, lo: float, hi: float, post: dict | None):
             self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c])
 
         def checks(self):
-            yield mech.turns(self, self.slide)
+            yield mech.turns_ok(self, self.slide)
             yield from (d for d in cables_ok(self, by=[self.slide]) if d.rule == "clear")
 
     return Bench()

@@ -67,7 +67,7 @@ welds, with no hole into it, warns `weld-vent` (the air in it blows through the 
 **The frame's stiffness and strength** (`aicad.kits.weld_frame`). `weld.frame_checks(self, holds=, cases=,
 fatigue=, stiffness=)` reads the joints' tubes as a space frame of round beams welded rigidly
 (`aicad.structure.space_frame`, solved by `aicad.structure.frame`), holds it (`weld.Hold(at=, fix="xyz", on=None)`)
-and loads it (`weld.Load(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
+and loads it (`weld.FrameLoad(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
 pedalling test, from memory): each case's tubes against yield, each `weld.Cycles((a, b), count)`'s stress ranges
 against a weld's FAT 71 and the tube's S-N line, each `weld.Stiffness(case, at=, along=)` the load per mm a point
 moves; a case's `weld.Weight(factor)` adds the tubes' own weight, and `buckling=weld.Buckling(...)`,
@@ -75,7 +75,7 @@ moves; a case's `weld.Weight(factor)` adds the tubes' own weight, and `buckling=
 first vertical frequency (the truss bridge's).
 
         yield from weld.frame_checks(self, holds=[weld.Hold(axle_l, on=self.drop_l), ...],
-                                     cases={**weld.pedalling(bb, axle), "saddle": [weld.Load(top, (0*N, 0*N, -1200*N))]},
+                                     cases={**weld.pedalling(bb, axle), "saddle": [weld.FrameLoad(top, (0*N, 0*N, -1200*N))]},
                                      fatigue=[weld.Cycles(("pedal left", "pedal right"), 100_000)],
                                      stiffness=[weld.Stiffness("pedal right", at=bb)])
 
@@ -119,7 +119,7 @@ __all__ = [
     "End",
     "Frequency",
     "Hold",
-    "Load",
+    "FrameLoad",
     "Oval",
     "Stiffness",
     "TabFit",
@@ -1175,10 +1175,15 @@ from aicad.kits.weld_frame import (  # the frame checks, which read this module 
     Deflection,
     Frequency,
     Hold,
-    Load,
+    FrameLoad,
     Stiffness,
     Weight,
     frame_checks,
     pedalling,
     tube_frame,
 )
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

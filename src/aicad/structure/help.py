@@ -3,7 +3,7 @@ bounds, validity and "needs FEA", allowables and their factors, joints, seams, t
 example (`STRUCTURE_EXAMPLE`, built by tests/test_e1_discovery.py). Pure Python."""
 
 STRUCTURE_EXAMPLE = '''\
-from aicad import (M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Support, hole, holds, mm,
+from aicad import (M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Support, hole, holds_ok, mm,
                    screw_fits, xyz)
 
 
@@ -49,7 +49,7 @@ class Stand(Assembly):
     def checks(self):
         yield screw_fits(M3, 12 * mm, through=self.tower.screws, into=self.base.inserts, load=20 * N,
                          kind="short")
-        yield holds(self.tower, self.base, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"),
+        yield holds_ok(self.tower, self.base, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.base.end, "fixed"), deflection=3 * mm)'''
 
 
@@ -62,16 +62,16 @@ def structure_text() -> str:
     across = d.allowable(petg, False, "sustained").value.value
     warm = d.temperature_factor(petg, d.STEPPER_TEMP).value
     return "\n".join([
-        "Frame strength for printed machines: holds() checks that the parts on a load path hold their loads, as a",
+        "Frame strength for printed machines: holds_ok() checks that the parts on a load path hold their loads, as a",
         "frame of beams, not FEA. Every number it uses is sourced or labelled (aicad help materials has the table).",
         "",
-        "holds(*path, loads=None, supports=None, deflection=None)",
+        "holds_ok(*path, loads=None, supports=None, deflection=None)",
         "  path: the parts the load runs through, in order (child parts, a part pattern, an fdm.split): a motor's",
         "  tower, the base, the idler's tower. A part off the path that a load acts on (a motor, a pulley) carries",
         "  it to the path through what joins them; a load that reaches no path part (it stands on feet off the",
         "  path: to the floor) is said in the message, not dropped.",
         "  loads (default: all the model's): each mech.Belt's span tension (Belt(..., tension=), else Gates'",
-        "  general, 44.5N for a 6mm GT2), \"weight\" (each part's mass at its centre of mass), each mech.drives",
+        "  general, 44.5N for a 6mm GT2), \"weight\" (each part's mass at its centre of mass), each mech.drives_ok",
         "  check's peak force (m·a + friction, the band's mass counted; off level, the weight along it, all of it: a",
         "  counter= relieves the screw, not the frame; its force= along it), and your own Load(port, force, moment=,",
         "  kind=\"sustained\" or \"short\"): a pen pressing, a hand pushing. Type no force the model already has.",
@@ -229,7 +229,7 @@ def structure_text() -> str:
         "Welded tube frames (aicad.structure.space_frame; the weld kit's weld.frame_checks)",
         "  A frame of round tubes welded rigidly, a space frame of Timoshenko beams on the same solver: each tube's",
         "  stresses read at its ends, a branch's at its weld's toe (the run's radius in). weld.frame_checks(self,",
-        "  holds=[weld.Hold(...)], cases={name: [weld.Load(...)]}, fatigue=[weld.Cycles((a, b), n)],",
+        "  holds=[weld.Hold(...)], cases={name: [weld.FrameLoad(...)]}, fatigue=[weld.Cycles((a, b), n)],",
         "  stiffness=[weld.Stiffness(case, at=)]): each case's tubes against yield, each stress range against a",
         "  fillet weld's FAT 71 (EN 1993-1-9, slope 3) at a welded end and the tube's S-N line elsewhere, a point's",
         "  stiffness; weld.pedalling(bb, axle) is ISO 4210-6's pedalling test (the bicycle). Nominal stresses: no",
@@ -243,7 +243,7 @@ def structure_text() -> str:
         "  load, |F| + 6|M|/L: an LM8UU against THK's 265N dynamic load; another bearing's capacity is unknown; a",
         "  printed bore by its bearing (its sigma_c x d x length / SF). Along its rods a carriage is held only by its",
         "  drive: check its weight's path with loads=\"weight\" and the belt loop with loads=<the belt>; a push or a",
-        "  drive's peak along them is a free motion (mech.drives sizes it). A part off the path that joins it by a",
+        "  drive's peak along them is a free motion (mech.drives_ok sizes it). A part off the path that joins it by a",
         "  sliding joint holds it across the rod only. A press fit holds force across its rod, no moment: with",
         "  joints rigid a pressed rod end acts as a pin while a slide end takes moment; read the pinned bound there.",
         "",

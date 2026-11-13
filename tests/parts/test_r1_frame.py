@@ -361,9 +361,9 @@ def test_a_metal_joints_load_is_capacity_unknown(load, shear):
 
 class HeldCorner(Corner):
     def checks(self):
-        from aicad import Load, Support, holds
+        from aicad import Load, Support, holds_ok
 
-        yield holds(self, loads=Load(self.beam.top, (0 * N, 0 * N, -20 * N), kind="short"),
+        yield holds_ok(self, loads=Load(self.beam.top, (0 * N, 0 * N, -20 * N), kind="short"),
                     supports=Support(self.post.bottom, "fixed"))
 
 

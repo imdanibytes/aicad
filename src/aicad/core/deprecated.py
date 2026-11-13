@@ -1,0 +1,61 @@
+"""Names kept for a while after a rename (the design audit's phase 5: every check ends in `_ok`). Reading an old
+name from its namespace warns (`DeprecationWarning`) and gives the new name's value: `mech.turns` is
+`mech.turns_ok`, `aicad.holds` is `aicad.holds_ok`, `mech.Pin` is `mech.LinkPin`. The old names are not in any `__all__` and not defined in their
+modules, so a kit's names never shadow `aicad`'s (`mech.holds`, a linkage's catches, is now `mech.catches_ok`).
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import sys
+import warnings
+
+_MECH = {"holds": "catches_ok", "folds": "folds_ok", "transmission": "transmission_ok", "covers": "covers_ok",
+         "drives": "drives_ok", "lifts": "lifts_ok", "sag": "sag_ok", "meshes": "meshes_ok", "turns": "turns_ok",
+         "stands": "stands_ok", "trips": "trips_ok", "split_bores": "split_bores_ok",
+         # a kit's class named like one of aicad's: a linkage's pin is not a wiring `aicad.Pin`
+         "Pin": "LinkPin", "Shaft": "ShaftLoads"}
+
+RENAMED = {  # namespace -> {old name: new name}
+    "aicad": {"holds": "holds_ok", "grip": "grip_ok", "grips": "grips_ok"},
+    "aicad.structure": {"holds": "holds_ok"},
+    "aicad.parts": {"grip": "grip_ok", "grips": "grips_ok"},
+    "aicad.kits.mech": _MECH,
+    "aicad.kits.fluid": {"passages": "passages_ok", "walls": "walls_ok", "seated": "seated_ok",
+                         "thread_holds": "thread_holds_ok"},
+    "aicad.kits.wood": {"movement": "movement_ok"},
+    "aicad.kits.framing": {"span": "span_ok", "uplift": "uplift_ok", "nails_hold": "nails_hold_ok",
+                           "racking": "racking_ok", "Load": "TimberLoad"},
+    "aicad.kits.weld": {"Load": "FrameLoad"},
+    "aicad.kits.composite": {"Cylinder": "VesselCylinder"},
+    "aicad.kits.fdm": {"Split": "PrintSplit"},
+}
+
+
+def renamed(namespace: str, name: str) -> str | None:
+    """`name`'s new name in `namespace`, warning that the old one is deprecated; None if it was never renamed."""
+    new = RENAMED.get(namespace, {}).get(name)
+    if new is not None:
+        warnings.warn(f"{namespace}.{name} is now {namespace}.{new} (every check ends in _ok); the old name will go",
+                      DeprecationWarning, stacklevel=3)
+    return new
+
+
+def module_getattr(namespace: str):
+    """A module `__getattr__` for `namespace` that reads its renamed names."""
+    def __getattr__(name: str):
+        new = renamed(namespace, name)
+        if new is None:
+            raise AttributeError(f"module '{namespace}' has no attribute '{name}'")  # builtin-ok: the attribute protocol
+        return getattr(sys.modules[namespace], new)
+
+    return __getattr__
+
+
+def old_function(namespace: str, old: str, new):
+    """`new` under its old name where a module of that name sits in the package (`aicad.kits.mech.stands`, the
+    module, was shadowed by `mech.stands`, the check): calling it warns, then runs `new`."""
+    def call(*args, **kwargs):
+        warnings.warn(f"{namespace}.{old} is now {namespace}.{new.__name__} (every check ends in _ok); the old name "
+                      f"will go", DeprecationWarning, stacklevel=2)
+        return new(*args, **kwargs)
+
+    call.__name__, call.__qualname__, call.__doc__, call.__wrapped__ = old, old, new.__doc__, new
+    return call

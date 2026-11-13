@@ -96,4 +96,4 @@ class TwoAxes(Assembly):
         self.y = Axis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
     def checks(self):
-        yield mech.turns(self, [self.x.travel, self.y.travel])
+        yield mech.turns_ok(self, [self.x.travel, self.y.travel])

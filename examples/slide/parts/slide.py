@@ -20,7 +20,7 @@ mesh), another over the whole 80mm stroke, both ends sampled, the carriage and t
 the rail and the wheel.
 Printing: the wheel and the pinion flat; the rack on its side; the worm on its end (its flanks overhang: allowed);
 the carriage on its face, its tapped hole vertical; the thumb screw knob down, its thread vertical.
-building-mechanisms: stroke (mech.turns(self, train) over the whole 80mm stroke, the carriage carried past the rail
+building-mechanisms: stroke (mech.turns_ok(self, train) over the whole 80mm stroke, the carriage carried past the rail
 and the wheel); bought-in (the stepper is left out: its 5mm D-shaft only, typical, not an aicad.parts Nema); n/a:
 guide-rods (one fixed rail, no rods or linear bearings), lead-screw (a rack and pinion), motor-mount (the motor is
 left out), reach (the only screw is the M10 thumb screw, turned by its knob), nut-traps (the clamp's thread is tapped
@@ -111,14 +111,14 @@ class Slide(Assembly):
         train = self.train()
         yield from DRIVE.checks()
         yield from RACK.checks()
-        yield mech.meshes(self.worm, self.wheel, DRIVE)
-        yield mech.meshes(self.pinion, self.rack, RACK)
-        yield mech.turns(self, train, also=[(self.worm, self.rack), (self.worm, self.pinion)])
+        yield mech.meshes_ok(self.worm, self.wheel, DRIVE)
+        yield mech.meshes_ok(self.pinion, self.rack, RACK)
+        yield mech.turns_ok(self, train, also=[(self.worm, self.rack), (self.worm, self.pinion)])
         # the rest of the stroke, from where the slide is built, both ends sampled, a sample per 8mm of an 80mm
         # stroke: the carriage and the screw (carried) past the rail and under the wheel; the rack, the same all
         # along, passes the worm in the check above
         if self.travel < END:
-            yield mech.turns(self, train, over=train.input_for(self.rack, END - self.travel), steps=10,
+            yield mech.turns_ok(self, train, over=train.input_for(self.rack, END - self.travel), steps=10,
                              also=[(self.carriage, self.rail), (self.screw, self.rail), (self.carriage, self.wheel),
                                    (self.screw, self.wheel)], name="stroke")
         yield threads_mate(self.screw.thread, self.carriage.tapped)

@@ -19,7 +19,7 @@ class Supplied(Axis):
         return Nema(23, model=self.model) if self.model else Nema(17, self.motor_length)
 
     def checks(self):
-        yield mech.drives(self.motor, self.train(), accel=self.accel, speed=self.speed, friction=self.friction,
+        yield mech.drives_ok(self.motor, self.train(), accel=self.accel, speed=self.speed, friction=self.friction,
                           supply=self.supply)
 
 

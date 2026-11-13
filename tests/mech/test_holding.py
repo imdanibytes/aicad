@@ -1,5 +1,5 @@
-"""`mech.holds` (a linkage's catches seat, sweep clear and hold their way), `mech.folds` (how flat it folds) and
-`mech.transmission` on a built four-bar, and their refusals."""
+"""`mech.catches_ok` (a linkage's catches seat, sweep clear and hold their way), `mech.folds_ok` (how flat it folds) and
+`mech.transmission_ok` on a built four-bar, and their refusals."""
 import math
 
 import pytest
@@ -52,17 +52,17 @@ class Stopped(Assembly):
         catch = mech.Catch("low stop", self.ground, at, self.input, at=self.stop_at * deg, normal=normal,
                            parts=[(self.pad, self.input)])
         self.lk = mech.Linkage(self.ground, [
-            mech.Pin("a", self.ground, A, self.input, A), mech.Pin("c", self.input, C, self.coupler, C),
-            mech.Pin("d", self.coupler, D, self.output, D), mech.Pin("b", self.output, B, self.ground, B)],
+            mech.LinkPin("a", self.ground, A, self.input, A), mech.LinkPin("c", self.input, C, self.coupler, C),
+            mech.LinkPin("d", self.coupler, D, self.output, D), mech.LinkPin("b", self.output, B, self.ground, B)],
             drive="a", range=(LOW * deg, 40 * deg), name="crank", carried={self.ground: [self.pad]},
             catches=[catch])
         self.lk.place()
 
     def checks(self):
-        yield mech.turns(self, self.lk)
-        yield from mech.holds(self, self.lk)
-        yield mech.folds(self, self.lk, at=40 * deg, thickness=500 * mm)
-        yield mech.transmission(self.lk, "d", between=("c", "b"), least=20 * deg)
+        yield mech.turns_ok(self, self.lk)
+        yield from mech.catches_ok(self, self.lk)
+        yield mech.folds_ok(self, self.lk, at=40 * deg, thickness=500 * mm)
+        yield mech.transmission_ok(self.lk, "d", between=("c", "b"), least=20 * deg)
 
 
 def _checks(result):
@@ -120,7 +120,7 @@ def test_folds_reads_the_bundle_in_the_plane():
 
 class Thin(Stopped):
     def checks(self):
-        yield mech.folds(self, self.lk, at=40 * deg, thickness=20 * mm)
+        yield mech.folds_ok(self, self.lk, at=40 * deg, thickness=20 * mm)
 
 
 def test_folds_fails_a_bundle_thicker_than_asked():
@@ -145,7 +145,7 @@ def test_transmission_reads_the_least_angle_over_the_range():
     from tests.mech.test_linkage import four_bar
 
     lk, _ = four_bar()
-    check = mech.transmission(lk, "d", between=("c", "b"), least=10 * deg)
+    check = mech.transmission_ok(lk, "d", between=("c", "b"), least=10 * deg)
     worst = 180.0
     for k in range(91):
         a = -20 + 60 * k / 90
@@ -154,7 +154,7 @@ def test_transmission_reads_the_least_angle_over_the_range():
         mu = math.degrees(math.acos((u[0] * w[0] + u[1] * w[1]) / (math.hypot(*u) * math.hypot(*w))))
         worst = min(worst, mu, 180 - mu)
     assert check.ok and check.measured.value == pytest.approx(worst, abs=1e-3)
-    assert not mech.transmission(lk, "d", between=("c", "b"), least=89 * deg).ok
+    assert not mech.transmission_ok(lk, "d", between=("c", "b"), least=89 * deg).ok
 
 
 def test_the_refusals():
@@ -162,19 +162,19 @@ def test_the_refusals():
 
     lk, (g, crank, coupler, rocker) = four_bar()
     with pytest.raises(LinkageError, match="pin a is on neither"):
-        mech.transmission(lk, "d", between=("a", "b"))
+        mech.transmission_ok(lk, "d", between=("a", "b"))
     with pytest.raises(LinkageError, match="needs parts"):
         mech.Catch("x", g, (0, 0), crank, at=0 * deg)
     with pytest.raises(LinkageError, match="on itself"):
         mech.Catch("x", g, (0, 0), g, at=0 * deg, parts=[(g, g)])
     other = Block()
     with pytest.raises(LinkageError, match="does not move with"):
-        pins = [mech.Pin("a", g, A, crank, A), mech.Pin("c", crank, C, coupler, C),
-                mech.Pin("d", coupler, D, rocker, D), mech.Pin("b", rocker, B, g, B)]
+        pins = [mech.LinkPin("a", g, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+                mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, g, B)]
         mech.Linkage(g, pins, drive="a", range=(-20 * deg, 40 * deg),
                      catches=[mech.Catch("x", g, (0, 0), crank, at=0 * deg, parts=[(other, crank)])])
     with pytest.raises(LinkageError, match="outside the range"):
-        pins = [mech.Pin("a", g, A, crank, A), mech.Pin("c", crank, C, coupler, C),
-                mech.Pin("d", coupler, D, rocker, D), mech.Pin("b", rocker, B, g, B)]
+        pins = [mech.LinkPin("a", g, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+                mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, g, B)]
         mech.Linkage(g, pins, drive="a", range=(-20 * deg, 40 * deg),
                      catches=[mech.Catch("x", g, (0, 0), crank, at=50 * deg, parts=[(g, crank)])])

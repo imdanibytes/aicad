@@ -1,4 +1,4 @@
-"""A fastener's grip read from the build (hardware spec §2): `grip(fastener)`'s measurer, and the placed fasteners'
+"""A fastener's grip read from the build (hardware spec §2): `grip_ok(fastener)`'s measurer, and the placed fasteners'
 axes the fab pack's screw rows leave to them.
 
 Along the fastener's axis (its own +z, from its head's bearing face at z = 0) every other body below the checking
@@ -140,13 +140,13 @@ def stack_of(node: Built, fastener: Built):
 
 
 def run_grip(node: Built, decl, call):
-    """`grip(fastener)`'s measurer (`aicad.checks.Measured`)."""
+    """`grip_ok(fastener)`'s measurer (`aicad.checks.Measured`)."""
     from aicad.parts import grip_rules as gr
 
     fastener = _find(node, decl.fastener)
     if fastener is None:
         return _result(node, decl, FAIL, f"{decl.label}: {decl.fastener.path} is not below {node.part.path}, which "
-                                         f"checks it: yield grip(...) from an assembly it is in",
+                                         f"checks it: yield grip_ok(...) from an assembly it is in",
                        code="not-measurable")
     stack, found, _ = stack_of(node, fastener)
     part = fastener.part

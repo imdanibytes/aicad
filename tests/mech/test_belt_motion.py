@@ -94,7 +94,7 @@ class Axis(Assembly):
         return mech.Slide(self.carriage, along="+x", range=(self.lo, self.hi), at=self.start)
 
     def checks(self):
-        yield mech.turns(self, self.slide())
+        yield mech.turns_ok(self, self.slide())
 
 
 def _stroke(**attrs):
@@ -156,7 +156,7 @@ def test_a_belt_link_drives_a_slide():
             assert train.kind(self.carriage) == "belt"
             # along the slide's +, its pitch radius a radian (20T: 40mm a turn); the direction is measured at build
             assert train.motion(self.carriage, 360 * deg).value == pytest.approx(40.0)
-            yield mech.turns(self, train, over=50 * mm)
+            yield mech.turns_ok(self, train, over=50 * mm)
 
     [check] = [c for c in build(Driven()).checks if c.name.startswith("turns")]
     assert check.status == "pass" and "(carriage +50mm)" in check.message, check.message
@@ -165,7 +165,7 @@ def test_a_belt_link_drives_a_slide():
 def _driven(over, **attrs):
     class Driven(Axis):
         def checks(self):
-            yield mech.turns(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=over)
+            yield mech.turns_ok(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=over)
 
     [check] = [c for c in build(type("D", (Driven,), attrs)()).checks if c.name.startswith("turns")]
     return check
@@ -189,7 +189,7 @@ def test_a_belt_links_direction_is_measured_from_the_layout():
 def test_a_belt_link_names_its_pulley_and_its_slide():
     class Wrong(Axis):
         def checks(self):
-            yield mech.turns(self, mech.Train([(self.belt, self.idler, self.slide())]), over=50 * mm)
+            yield mech.turns_ok(self, mech.Train([(self.belt, self.idler, self.slide())]), over=50 * mm)
 
     [check] = [c for c in build(Wrong()).checks if c.status == "fail"]
     assert "a belt link's a is one of its Pulleys" in check.message
@@ -266,7 +266,7 @@ class Tensioned(Axis):
         return mech.Slide(self.idler, along="+x", range=(self.idler_lo, 3 * mm), at=0 * mm)
 
     def checks(self):
-        yield mech.turns(self, self.idler_slide())
+        yield mech.turns_ok(self, self.idler_slide())
 
 
 @pytest.mark.parametrize("declared", [True, False])
@@ -299,7 +299,7 @@ class Driven90(Axis):
     post = LowPost  # the band 0.3mm over it: the re-solved band and the placed post in one frame
 
     def checks(self):
-        yield mech.turns(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=360 * deg)
+        yield mech.turns_ok(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=360 * deg)
 
 
 def test_a_belt_axis_in_a_placed_sub_assembly_measures_its_direction_in_its_own_frame():

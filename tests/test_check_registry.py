@@ -230,9 +230,9 @@ class Reaches(aicad.Assembly):
 
     def checks(self):
         yield aicad.no_interference(self.a, self.b.a)  # named before the guard: the build's on_error judges it
-        from aicad.structure import holds
+        from aicad.structure import holds_ok
 
-        yield holds(self.a, self.b.a)  # named inside the guard: the check's own failure
+        yield holds_ok(self.a, self.b.a)  # named inside the guard: the check's own failure
 
 
 class Two(aicad.Assembly):

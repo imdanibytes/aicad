@@ -134,8 +134,8 @@ the gantry's end blocks with a ball-end key, the sleeve's grub screws with the p
 board's screws with a plain key); nut-traps
 (each slider's captive M3 nut, dropped in from the top; the seams' nuts from below); load-path (holds above, and
 belt_ok's frame rule on both belts); belt (open belts in printed tooth clamps; each tensioner's 24mm of take-up
-against belt_ok's need under 8mm); drive-sizing (mech.drives and mech.sag in each axis, measured in place); pen-lift
-(mech.Swing on the horn, mech.Follower on the sleeve: 0 to 30deg lifts the pen 4.82mm; mech.lifts passes); cables
+against belt_ok's need under 8mm); drive-sizing (mech.drives_ok and mech.sag_ok in each axis, measured in place); pen-lift
+(mech.Swing on the horn, mech.Follower on the sleeve: 0 to 30deg lifts the pen 4.82mm; mech.lifts_ok passes); cables
 (both motors' stock leads straight to the board, each reaching with a coil to stow; the SG90's own lead to a junction
 on the carriage, which it never leaves, so it never flexes; from there the chain-rated CF9_3X014 across X, the one
 span that moves, at R22, its 71.6mm of slack named, tied down the left end block and the inner post's toe in printed
@@ -152,7 +152,7 @@ screws are M3x10 into the tiles' inserts (the low bridge's M3x50 and mount's M3x
 board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into the tray's.
 """
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
-                   hole, holds, joint, min_wall, mm, reach, screw_fits, xyz)
+                   hole, holds_ok, joint, min_wall, mm, reach, screw_fits, xyz)
 from aicad.kits import fdm, mech
 from aicad.parts import (EIBOTBOARD, Board, Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok,
                          wiring_ok)
@@ -367,10 +367,10 @@ class Plotter(Assembly):
 
     def checks(self):
         x, y = self.x, self.y
-        yield mech.turns(self, [x.travel, y.travel])
-        yield mech.turns(self, x.travel)
-        yield mech.turns(self, y.travel)
-        yield mech.turns(self, [x.lift, x.pen])
+        yield mech.turns_ok(self, [x.travel, y.travel])
+        yield mech.turns_ok(self, x.travel)
+        yield mech.turns_ok(self, y.travel)
+        yield mech.turns_ok(self, [x.lift, x.pen])
         yield from mech.belt_ok(x.belt, slide=x.travel)
         yield from mech.belt_ok(y.belt, slide=y.travel)
         yield from cables_ok(self, by=[x.travel, y.travel])
@@ -414,10 +414,10 @@ class Plotter(Assembly):
         # each belt loop: its towers and rods, the tiles under them (each holding its towers' inserts), on their
         # feet (holds' default supports)
         tile = self.base.holding
-        yield holds(x.post_a, x.post_b, x.bridge, x.rods, x.mount, tile("x_post_a"), tile("x_mount"), loads=x.belt)
-        yield holds(y.bridge, y.rods, y.mount, tile("y_bridge"), tile("y_mount"), loads=y.belt)
+        yield holds_ok(x.post_a, x.post_b, x.bridge, x.rods, x.mount, tile("x_post_a"), tile("x_mount"), loads=x.belt)
+        yield holds_ok(y.bridge, y.rods, y.mount, tile("y_bridge"), tile("y_mount"), loads=y.belt)
         # the bed's weight: through the carriage's LM8UU on the rods (sliding joints), the end blocks, the tiles
-        yield holds(y.deck, y.carriage, y.rods, y.left_end, y.right_end, tile("y_left_end"), tile("y_right_end"),
+        yield holds_ok(y.deck, y.carriage, y.rods, y.left_end, y.right_end, tile("y_left_end"), tile("y_right_end"),
                     loads="weight")
 
 

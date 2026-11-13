@@ -97,9 +97,9 @@ def _rig(spec: dict) -> Assembly:
             self.x = mech.Slide(self.head, along="+x", range=(-r * mm, r * mm), at=0 * mm)
 
         def checks(self):
-            yield mech.turns(self, [self.x, self.y])
-            yield mech.turns(self, self.x)
-            yield mech.turns(self, self.y)
+            yield mech.turns_ok(self, [self.x, self.y])
+            yield mech.turns_ok(self, self.x)
+            yield mech.turns_ok(self, self.y)
 
     return Rig()
 

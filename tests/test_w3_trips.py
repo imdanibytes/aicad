@@ -1,4 +1,4 @@
-"""`mech.trips` (W3 Task 8; spec §6; plan Decisions 22 to 28) on the `Bed` of `tests/w3_trips_bed.py`: each rule
+"""`mech.trips_ok` (W3 Task 8; spec §6; plan Decisions 22 to 28) on the `Bed` of `tests/w3_trips_bed.py`: each rule
 fails alone when one thing moves, and passes on its fix; `turns` leaves a switch's actuator to `trips`."""
 import pytest
 
@@ -87,7 +87,7 @@ def test_a_contact_already_present_at_the_end_is_no_hard_stop():
     slide beside it, nothing would judge it, so `trips` fails it, naming the pair (it passed before)."""
     alone = _trips(build(bed(skid=True, **SEEK)))
     assert alone.status == "fail" and "carried contact" in alone.message, alone.message
-    assert "skid_part against base" in alone.message and "mech.turns(self" in alone.message, alone.message
+    assert "skid_part against base" in alone.message and "mech.turns_ok(self" in alone.message, alone.message
     assert "in time" not in alone.message, alone.message
     built = build(bed(skid=True, turns=True, **SEEK))
     check = _trips(built)
@@ -181,7 +181,7 @@ def test_speed_comes_from_drives_or_is_refused():
 
     b = bed()
     b.record()
-    decl = mech.trips(b.sw, b.slide, "high")
+    decl = mech.trips_ok(b.sw, b.slide, "high")
     sibling = Drives(slide=b.slide, speed=100 * mm / s, accel=1000 * mm / s**2)
     got = speeds(decl, [decl, sibling])
     assert got[0] == pytest.approx(100.0) and got[1] == pytest.approx(1000.0)
@@ -196,10 +196,10 @@ def test_trips_refusals():
     for args, words in (((b.base, b.slide, "high"), "LimitSwitch"), ((b.sw, b.slide, "top"), '"low" or "high"'),
                         ((b.sw, b.base, "high"), "mech.Slide")):
         with pytest.raises(AicadError) as err:
-            mech.trips(*args)
+            mech.trips_ok(*args)
         assert words in err.value.message and err.value.code == "bad-check-args"
     with pytest.raises(AicadError) as err:
-        mech.trips(b.sw, b.slide, "high", pull_off=0 * mm)
+        mech.trips_ok(b.sw, b.slide, "high", pull_off=0 * mm)
     assert "pull_off" in err.value.message
 
 
@@ -221,7 +221,7 @@ def test_turns_sets_the_actuators_pairs_apart():
 
     b = bed()
     b.record()
-    sweep = mech.turns(b, b.slide)
+    sweep = mech.turns_ok(b, b.slide)
     assert sweep.pressed and all(type(p[1]).__name__ == "SwitchActuator" for p in sweep.pressed)
     assert not any(type(x).__name__ == "SwitchActuator" for pair in sweep.pairs for x in pair)
     assert len(sweep.pairs) + len(sweep.pressed) == len(_units(b)) - 1  # the carriage against every still unit
@@ -288,12 +288,12 @@ def test_turns_leaves_to_trips_only_its_own_strikers_on_its_own_slide():
 
     b = bed(layout="dog", switch_name="D2HW_ROLLER")
     b.record()
-    sweep = mech.turns(b, b.slide)
-    owned_by = mech.trips(b.sw, b.slide, "high", striker=[b.dog], **SEEK)
+    sweep = mech.turns_ok(b, b.slide)
+    owned_by = mech.trips_ok(b.sw, b.slide, "high", striker=[b.dog], **SEEK)
     owned = {id(b.sw): [owned_by]}
     got = {type(p[0]).__name__: _owner(sweep, p, owned) for p in sweep.pressed}
     assert got["Dog"] is owned_by and got["Block"] is None, got  # the carriage (a Block) is swept
-    anyone = {id(b.sw): [mech.trips(b.sw, b.slide, "high", **SEEK)]}
+    anyone = {id(b.sw): [mech.trips_ok(b.sw, b.slide, "high", **SEEK)]}
     assert all(_owner(sweep, p, anyone) is not None for p in sweep.pressed)
     gridded = dataclasses.replace(sweep, slide=None)  # a grid of several slides, or a motion that is no slide's
     assert all(_owner(gridded, p, anyone) is None for p in sweep.pressed)

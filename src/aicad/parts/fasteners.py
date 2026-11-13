@@ -1,7 +1,7 @@
 """Pivot and joint hardware as parts (hardware spec §2): `HexBolt`, `HexNut`, `Washer`, `ShoulderBolt`, `ChicagoScrew`,
 `SolidRivet`, `BlindRivet`, `Sleeve`, and `Pivot`, which places a fastener's whole stack along an axis: head, washers,
 the layers it passes (yours, not drawn by it), spacer sleeves, washers, nut. Each part's axis is its own z, its head's
-bearing face (or a nut's, a washer's) at z = 0. Its grip is checked by `grip(part)` / `grips(self)`
+bearing face (or a nut's, a washer's) at z = 0. Its grip is checked by `grip_ok(part)` / `grips_ok(self)`
 (`aicad.parts.grip_rules`, read from the build by `kernel.grip`). Pure Python."""
 from dataclasses import dataclass, field
 
@@ -60,7 +60,7 @@ class _Fastener(_Hardware):
         check_size(self.length, f"{type(self).__name__}(\"{self.spec.name}\") length", source)
         if not any(abs(self.length.value - v) < 1e-6 for v in lengths):
             raise PartError(f"{type(self).__name__}(\"{self.spec.name}\") length {self.length} is not a stock length: "
-                            f"{self.spec.name} comes in {', '.join(f'{v:g}' for v in lengths)}mm (grip(...) names the "
+                            f"{self.spec.name} comes in {', '.join(f'{v:g}' for v in lengths)}mm (grip_ok(...) names the "
                             f"one a stack takes)", source=source)
 
     @property
@@ -83,7 +83,7 @@ class _Fastener(_Hardware):
 class HexBolt(_Fastener):
     """A hex head bolt (`HexBolt("ISO 4014 M8", length=80*mm)`; ISO 4017 is threaded to its head), its head's
     bearing face at z = 0, the head below it, the shank along +z to `length` (a stock length of its spec). Ports
-    `head` (n −z, its hardware the spec) and `axis` (n +z). Its grip: `grip(self.bolt)`."""
+    `head` (n −z, its hardware the spec) and `axis` (n +z). Its grip: `grip_ok(self.bolt)`."""
 
     spec: HexBoltSpec = hex_bolt("ISO 4017 M8")
     length: Length = 40 * mm
@@ -331,7 +331,7 @@ class Pivot(Assembly):
     shoulder or a post leaves (default 0.1mm). The fastener is `self.bolt`, its nut `self.nut`, the washers
     `washer_head`, `washer_<gap>`/`washer_<gap>a`/`washer_<gap>b` and `washer_nut_<i>`, the sleeves `sleeve_<gap>`
     (gaps counted from 1). Place it like a part, its z along the pivot's axis (`.at(x, y, z, axis="+y")`); put it in
-    a `mech.Pin`'s `bolt=` to move it with its link. `grips(self)` checks it as built."""
+    a `mech.LinkPin`'s `bolt=` to move it with its link. `grips_ok(self)` checks it as built."""
 
     play: Length = 0.1 * mm
 
@@ -384,7 +384,7 @@ class Pivot(Assembly):
                 self.items, self.head_z, top = self._layout()
                 stack = self._stack(top)
         if given is not None:
-            fit = given  # a length you give is built as given; grip() says whether it fits
+            fit = given  # a length you give is built as given; grip_ok() says whether it fits
         if fit is None:
             raise PartError(f"Pivot({spec.name}): {gr.judge(spec, spec.lengths[-1], stack, True).message}",
                             source=source)
@@ -489,7 +489,7 @@ def sleeve_named(name) -> SleeveSpec:
 
 @dataclass(frozen=True, eq=False)
 class Grip(Declaration):
-    """`grip(fastener)`'s declaration: the fastener part (a `HexBolt`, `ShoulderBolt`, `ChicagoScrew`, `SolidRivet`
+    """`grip_ok(fastener)`'s declaration: the fastener part (a `HexBolt`, `ShoulderBolt`, `ChicagoScrew`, `SolidRivet`
     or `BlindRivet` anywhere below the checking assembly) whose grip is read from the build."""
 
     measured_by = Measured("aicad.kernel.grip:run_grip")
@@ -501,11 +501,11 @@ class Grip(Declaration):
 
 
 @declares
-def grip(fastener: Part, *, name: str | None = None) -> Grip:
+def grip_ok(fastener: Part, *, name: str | None = None) -> Grip:
     """Check `fastener`'s length against its grip as built (`aicad.parts.grip_rules`): read along its axis from its
     head's bearing face, its nut's face (a hex bolt's grip) and the far face of every layer, washer and sleeve it
     passes. A short or long one names the stock length that fits. In an assembly's checks(): `yield
-    grip(self.pivot_a.bolt)`; `grips(self)` yields one for every fastener below."""
+    grip_ok(self.pivot_a.bolt)`; `grips_ok(self)` yields one for every fastener below."""
     source = caller_source()
     if not isinstance(fastener, _Fastener):
         raise ModelError(f"grip takes a fastener part (HexBolt, ShoulderBolt, ChicagoScrew, SolidRivet, BlindRivet, "
@@ -514,9 +514,9 @@ def grip(fastener: Part, *, name: str | None = None) -> Grip:
 
 
 @declares(many=True)
-def grips(assembly: Part) -> tuple:
+def grips_ok(assembly: Part) -> tuple:
     """A `grip` for every fastener part below `assembly` (a Pivot's bolt among them), in tree order: `yield from
-    grips(self)`."""
+    grips_ok(self)`."""
     source = caller_source()
     out = []
 

@@ -305,9 +305,9 @@ class Stage(Assembly):
         self.extra_ports()
 
     def checks(self):
-        yield mech.drives(self.motor, self.slide, via=self.pair, accel=self.accel, speed=self.speed, supply=48,
+        yield mech.drives_ok(self.motor, self.slide, via=self.pair, accel=self.accel, speed=self.speed, supply=48,
                           force=self.cut, counter=self.counter)
-        yield mech.turns(self, self.slide)
+        yield mech.turns_ok(self, self.slide)
         for rail, taps in ((self.rails[0], self.bed.taps_a), (self.rails[1], self.bed.taps_b)):
             yield screw_fits(M3, 10 * mm, through=rail.holes, into=taps)     # HIWIN's Ø3.5, by engagement
         off, out, at = self.payload()

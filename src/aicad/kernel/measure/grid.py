@@ -161,14 +161,14 @@ def _square(node: Built, decl: Swept) -> None:
                 raise ModelError(f"turns: {a}'s and {b}'s slides are not square to each other ({off:.3g}deg off "
                                  f"square): a box of slides reads each pair's lines across each slide as built, which "
                                  f"holds for square slides (or slides along one line) alone: give them square "
-                                 f"directions (Slide along=), or sweep each on its own, mech.turns(self, slide), which "
+                                 f"directions (Slide along=), or sweep each on its own, mech.turns_ok(self, slide), which "
                                  f"checks each against the other where it is built, not the two moving together",
                                  path=node.part.path, code="bad-check-args", source=decl.source)
 
 
 def _once(node: Built, decl: Swept) -> None:
     """Refuse two slides of a box along one line (world) that move one part, neither carrying the other (batch 8,
-    after final review M7): `mech.turns` merges them into one axis when both are in one assembly's axes
+    after final review M7): `mech.turns_ok` merges them into one axis when both are in one assembly's axes
     (`kits.mech.checks._together`); from two assemblies' axes they would be swept as two, their ranges summed."""
     from aicad.kits.mech.checks import _carries, _leaves
     from aicad.kits.mech.covers import ONCE
@@ -777,7 +777,7 @@ def _line_refusal(node: Built, decl: RigidSweep, layout, a, b) -> None:
             names = _listed_names([short_name(grid.slides[i].part) for i in line_of])
             raise ModelError(f"turns: {names} slide along one line, and {short_name(a)} or {short_name(b)} is a "
                              f"belt, a cable or a drag chain one of them moves: sweep each of those slides on its own, "
-                             f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
+                             f"mech.turns_ok(self, slide)", path=node.part.path, code="bad-check-args",
                              source=decl.source)
 
 

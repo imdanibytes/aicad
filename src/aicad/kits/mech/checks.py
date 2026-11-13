@@ -5,9 +5,9 @@ evaluated, placed solids.
 
     def checks(self):
         yield from gb.checks()                                     # analytic: milliseconds
-        yield mech.meshes(self.sun, self.planets, gb.sun_planet)   # the measured flank gap is the mesh's, within 0.02mm
-        yield mech.meshes(self.planets, self.ring, gb.planet_ring)
-        yield mech.turns(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
+        yield mech.meshes_ok(self.sun, self.planets, gb.sun_planet)   # the measured flank gap is the mesh's, within 0.02mm
+        yield mech.meshes_ok(self.planets, self.ring, gb.planet_ring)
+        yield mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
 
 `meshes` measures each pair's smallest distance against `Mesh.flank_gap`: a
 gear misplaced or misphased is off it (`gear-mesh-gap`). `turns` moves the
@@ -28,10 +28,10 @@ Any pair and any train (G2a §3.4), each member moved in its own frame
 (`Spin`: a gear or a worm turned on its axis, a rack slid along its pitch
 line), never rebuilt:
 
-    yield mech.turns(self.a, self.b, mesh)            # a gear, rack or worm pair over one period of a
+    yield mech.turns_ok(self.a, self.b, mesh)            # a gear, rack or worm pair over one period of a
     train = mech.Train([(drive, self.worm, self.wheel), (rack, self.pinion, self.rack, -90 * deg)],
                        same_shaft=[(self.wheel, self.pinion, 6 * mm)])
-    yield mech.turns(self, train)                     # every link at once, over its longest link's period
+    yield mech.turns_ok(self, train)                     # every link at once, over its longest link's period
 
 A pair or a link farther apart at any step than in mesh (its flank gap +
 0.25·module, the tip clearance) fails `gear-mesh-gap`: a pinion run off its
@@ -41,8 +41,8 @@ stroke's far end is where a rack runs out); a train sweeps each link's two
 members, `also=[(x, y)]` more pairs, and moves the parts it carries
 (`Train(..., carried=[(self.carriage, self.rack)])`) with their members.
 
-A stroke (D1 spec §4): `turns(self, slide)` sweeps a `mech.Slide`'s part and
-carried parts over its range, and `turns(self, train, over=60*mm)` a train
+A stroke (D1 spec §4): `turns_ok(self, slide)` sweeps a `mech.Slide`'s part and
+carried parts over its range, and `turns_ok(self, train, over=60*mm)` a train
 with a lead screw over its nut's stroke, each moving part against every
 still unit (A1: a sub-assembly's parts) but the rides (rods, the screw), at
 10 steps, both ends sampled; between samples the kernel bisects translating
@@ -123,7 +123,7 @@ def _angle(value: object, what: str, source: str | None) -> Quantity:
 
 
 @declares
-def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance:
+def meshes_ok(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance:
     """Each gear of `a` against each of `b` (direct children; a pattern's
     instances), as placed: the smallest distance is `mesh.flank_gap` within
     `tol`, else `gear-mesh-gap`, naming each pair off. `tol` is along the
@@ -146,7 +146,7 @@ def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance
                         f"or mech.WormPair(...), got {value_text(mesh)}", source=source)
     if not isinstance(tol, Quantity) or tol.dim != "length" or not tol.value > 0:
         raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
-    _order("meshes", mesh, a, b, source)
+    _order("meshes_ok", mesh, a, b, source)
     worm = isinstance(mesh, WormPair)
     slack = slack_for(mesh.module if worm else mesh.a.module)
     return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack, slack_along=_along(mesh),
@@ -155,7 +155,7 @@ def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance
 
 
 def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name, source) -> RigidSweep:
-    """`turns(self, gb, sun=, planets=, ring=)` (G1): from crank c0 (the
+    """`turns_ok(self, gb, sun=, planets=, ring=)` (G1): from crank c0 (the
     assembly's `crank` param when it is an angle, else 0deg), step k at
     c0 + k·over/steps (`over` defaults to `gb.mesh_period`, which covers
     every phase), the evaluated sun and each planet moved rigidly from
@@ -170,7 +170,7 @@ def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name,
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
     if sun is None or planets is None or ring is None:
-        raise _bad("turns of a planetary: give sun=, planets= and ring=, as mech.turns(self, gb, sun=self.sun, "
+        raise _bad("turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, "
                    "planets=self.planets, ring=self.ring)", source)
     sun, ring = check_part(sun, "turns sun", source), check_part(ring, "turns ring", source)
     for what, gear in (("sun", sun), ("ring", ring)):
@@ -423,7 +423,7 @@ def _is_actuator(part) -> bool:
 def _set_apart(pairs) -> tuple:
     """`(pairs, pressed)` (W3 Decision 24): the pairs with a switch's actuator on one side set apart as `pressed`,
     the order of each kept (the moving unit first). The kernel passes a pressed pair as pressed by design only when a
-    `mech.trips` in the same checks() names its switch, the sweep moves along that trips' slide alone, and the pair's
+    `mech.trips_ok` in the same checks() names its switch, the sweep moves along that trips' slide alone, and the pair's
     other unit is one of its strikers (W3 fix batch 9: `kernel.trips.sweep_pressed`); the case is never set apart."""
     kept = tuple(p for p in pairs if not any(_is_actuator(x) for x in p))
     return kept, tuple(p for p in pairs if any(_is_actuator(x) for x in p))
@@ -511,7 +511,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
 
 
 def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> RigidSweep:
-    """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
+    """`turns_ok(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
     (or from where it is built, `over` further), against every still unit (`_units`) but its rides; a drag chain on
     it (R1, `Slide(chains=)`; batch 7: re-solved whole by the kernel at each step, its bend at half the travel),
     against them, the still units and the rides (batch 6)."""
@@ -615,11 +615,11 @@ def _samples(steps: int, span: float, explicit: bool) -> list[float]:
 
 
 def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
-    """`turns(a, b, mesh)`: a turned from its built pose by k·over/steps (`_samples`: default one period), b by the
+    """`turns_ok(a, b, mesh)`: a turned from its built pose by k·over/steps (`_samples`: default one period), b by the
     pair's relation, each in its own frame (`Spin`), never rebuilt; a touch is `gear-interference`, a pair farther
     apart than in mesh (`_engaged`) `gear-mesh-gap`."""
     if mesh is None:
-        raise _bad("turns of a pair: give the pair's Mesh or WormPair, mech.turns(self.a, self.b, mesh)", source)
+        raise _bad("turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)", source)
     a, b = check_part(a, "turns a", source), check_part(b, "turns b", source)
     for what, unit in (("a", a), ("b", b)):
         if isinstance(unit, PartPattern):
@@ -628,10 +628,10 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
         raise _bad(f"turns: a and b are both {a.path}; give the two members that mesh", source)
     kind, factor, period, module = pair_relation(mesh, source)
     if kind == "lift":
-        raise _bad(f"turns of a lead screw: its nut's stroke is a train's, mech.turns(self, mech.Train([(lead, "
+        raise _bad(f"turns of a lead screw: its nut's stroke is a train's, mech.turns_ok(self, mech.Train([(lead, "
                    f"self.{short_name(a)}, self.{short_name(b)})], carried=[(self.carriage, self.{short_name(b)})]), "
                    f"over=60*mm)", source)
-    _order("turns", mesh, a, b, source)
+    _order("turns_ok", mesh, a, b, source)
     steps, span = _steps(steps, source), _span(over, period, source)
     run = []
     for d in _samples(steps, span, over is not None):
@@ -680,7 +680,7 @@ def own_axis(assembly, motion) -> tuple:
 
 
 def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep:
-    """`turns(self, train)`: the input turned by k·over/steps from where the members are placed (`_samples`:
+    """`turns_ok(self, train)`: the input turned by k·over/steps from where the members are placed (`_samples`:
     default `train.period`, the longest link's), every member by its own motion (`Spin`) and each carried part by
     its member's (`Spin.carrier`), each link's two members checked (and the pairs `also`)."""
     _children(assembly, train.members + tuple(part for part, _ in train.carried) + _train_chains(train), "train",
@@ -714,7 +714,7 @@ def _train_chains(train) -> tuple:
 
 
 def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) -> RigidSweep:
-    """`turns(self, train, over=)` of a train with a lead screw or a belt (D1, G2b): `_lift_stroke`. A belt link's
+    """`turns_ok(self, train, over=)` of a train with a lead screw or a belt (D1, G2b): `_lift_stroke`. A belt link's
     direction is the layout's (G2b fix round 1): the kernel measures it (`RigidSweep.belt_links`) and builds the
     stroke with it (`RigidSweep.resolve`), so its steps are labelled, and an angle `over=` moves the carriage, the
     way the belt really runs."""
@@ -729,7 +729,7 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
 
 
 def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source, signs) -> RigidSweep:
-    """`turns(self, train, over=)` of a train with a lead screw (D1): `over` the first nut's stroke (a length, its
+    """`turns_ok(self, train, over=)` of a train with a lead screw (D1): `over` the first nut's stroke (a length, its
     change along the screw) or the input's turn (an angle); for a nut given as a `Slide`, by default the rest of its
     range, and never past it. Every nut and the parts it carries swept in a straight line, continuously (`_stroke`),
     against every other unit (`_units`) but the screws and the train's rides: still parts and the train's turning
@@ -799,7 +799,7 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
 
 
 def _swing_turns(assembly, swing, followers, steps, also, name, source) -> RigidSweep:
-    """`turns(self, swing)` or `turns(self, [swing, follower, ...])` (G2b): the swing's part and carried parts turned
+    """`turns_ok(self, swing)` or `turns_ok(self, [swing, follower, ...])` (G2b): the swing's part and carried parts turned
     from its range's low end to its high, each follower solved at each sample (the kernel), against every still unit
     (`_units`) but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by
     the moving parts' farthest reach from the axis. W1: a cable (or a belt) the swing moves a holder of is re-solved
@@ -847,10 +847,10 @@ LINKAGE_FIX = ("the links meet as it folds: move a link to another layer along t
 
 
 def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
-    """`turns(self, linkage)` (the folding chair): every link moved to its solved pose from the range's low end to
+    """`turns_ok(self, linkage)` (the folding chair): every link moved to its solved pose from the range's low end to
     its high, continuous; every pair of units of two links (or a link and a still unit) kept apart, but a pin's bolt
     and the link it turns in (their motion is a turn about the bolt's own axis: checked as built) and a catch's parts
-    (`mech.holds` sweeps those, but where they meet); a `rides` pair is swept too but at the pose where it bears
+    (`mech.catches_ok` sweeps those, but where they meet); a `rides` pair is swept too but at the pose where it bears
     (`RigidSweep.bears`: the run of touching samples at a range end). A pair side by side along the normal is
     proved apart at once (`kernel.measure`), and the kernel bisects the rest by each link's rate
     (`Linkage.rates`)."""
@@ -1071,7 +1071,7 @@ def _slide_name(slide) -> str:
 
 
 def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
-    """`turns(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
+    """`turns_ok(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
     number of slides; batch 5; batch 6: two slides too): each pair swept along the motion it has relative to the
     other: one slide's line (the others where they are built), or, moved by several, along each of them in turn over
     its whole range, on the product of the others' lines that the kernel picks for that pair from its boxes (`_Grid`:
@@ -1080,7 +1080,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     finds what this passes, and the list's order changes only which failure is named first (batch 5 overrode
     Decision 29's last slide on the product of the others' lines, batch 6 G2b's second slide on the first's lines
     alone, rides left out wholesale: each missed what a sweep of one of the slides found, and changed with the list's
-    order). A ride is its own slide's (as `turns(self, slide)` reads it): the pair is left out along the slides it
+    order). A ride is its own slide's (as `turns_ok(self, slide)` reads it): the pair is left out along the slides it
     rides on and swept along the others. `also` pairs join the class of their own relative motion, swept along every
     slide that moves them apart, a ride's too (batch 6, B5-I1: they asked for it). `allow` (R1): (cutter, part,
     depth) pairs whose cutter may enter the part up to `depth`. A pair with a cable some slide of its class bends
@@ -1122,7 +1122,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue
             rel = _relative(a, b, slides, deform)
-            # batch 5: a ride is its own slide's (as `turns(self, slide)` reads it): the pair is left out along the
+            # batch 5: a ride is its own slide's (as `turns_ok(self, slide)` reads it): the pair is left out along the
             # slides it rides on, and swept along the others (z plunging a part x carries into what x rides on)
             riding = frozenset(k for k in rel if (id(a), id(b)) in ridden[k] or (id(b), id(a)) in ridden[k])
             if rel and riding != rel:
@@ -1219,12 +1219,12 @@ def _line(s, others, n: int):
 
 
 @declares
-def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
+def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
           also=None, allow=None, name: str | None = None) -> RigidSweep | Swept:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:
-    `turns(self, gb, sun=, planets=, ring=)` a planetary (G1); `turns(a, b, mesh)` a pair (a `Mesh` of gears or
+    `turns_ok(self, gb, sun=, planets=, ring=)` a planetary (G1); `turns_ok(a, b, mesh)` a pair (a `Mesh` of gears or
     a rack, a `WormPair`: a the worm) over one mesh period of a (a tooth; a rack's pitch; a worm's lead) at
-    `steps` samples; `turns(self, train)` a `Train`, every link at once over `train.period` (the longest link's),
+    `steps` samples; `turns_ok(self, train)` a `Train`, every link at once over `train.period` (the longest link's),
     `also=[(self.x, self.y)]` adding pairs to keep apart (a rack passing the worm, a carried carriage passing a
     rail), each with a part that moves. The sweep starts where the members are placed. `over` may be negative: the
     other way; given, it is sampled at both ends, steps + 1 samples (a stroke: over=train.input_for(self.rack,
@@ -1233,22 +1233,22 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     the pair; a pair or link farther apart than in mesh (its flank gap + 0.25·module) is `gear-mesh-gap`: out of
     mesh, a rack run off its end. `steps` defaults to 5 for gears.
 
-    A stroke (D1 spec §4): `turns(self, slide)` a `mech.Slide` over its whole range (`over=` a length: from where
-    it is built, that far); `turns(self, train, over=60*mm)` a train with a lead screw over its nut's change (or
+    A stroke (D1 spec §4): `turns_ok(self, slide)` a `mech.Slide` over its whole range (`over=` a length: from where
+    it is built, that far); `turns_ok(self, train, over=60*mm)` a train with a lead screw over its nut's change (or
     `over=` the screw's turn, an angle). Both are continuous: `steps` (default 10) samples, both ends, and between
     them the kernel bisects translating parts until proved apart (a turning gear or pulley: at the samples, a
     contact bisected back to where it starts); a part the stroke runs into fails, naming where they first meet, to
     0.1mm (a plain failed check, no code), and a still part touching a moving one as built is named for
     `carried=`. A `Slide`'s positions keep to its range.
 
-    `turns(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
-    the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box: square to each other, or
+    `turns_ok(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
+    the rectangle along lines; any number of slides (R1: `turns_ok(self, [x, y, z])`, the box: square to each other, or
     along one line, two carriages on one rail swept along their relative travel; two slides of one part along one
     line, neither carrying the other (a dual-drive gantry's two screws), or a slide given twice, one axis over the
     positions both reach, declared in one assembly's axes (from two, refused: give the one that carries it; covers
     takes that one slide alone); a list of one slide is that slide);
-    `turns(self, swing)` or
-    `turns(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
+    `turns_ok(self, swing)` or
+    `turns_ok(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
     reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
     the depth along its `tip` port's direction (a sacrificial spoilboard; a part pattern or a sub-assembly: each of its
     parts); every other contact is a collision.
@@ -1261,17 +1261,17 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
               else motion_of(second, "turns", source))
     if isinstance(second, list) and len(second) == 1 and isinstance(second[0], Slide):
-        second = second[0]  # batch 7 (m1): a list of one slide is that slide, turns(self, slide)
+        second = second[0]  # batch 7 (m1): a list of one slide is that slide, turns_ok(self, slide)
 
     if allow is not None and not (isinstance(second, Slide) or (isinstance(second, (list, tuple)) and all(
             isinstance(i, Slide) for i in second))):
         raise _bad("turns allow= is for slides (a cutter entering a spoilboard as the axes move): "
-                   "mech.turns(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])", source)
+                   "mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])", source)
     for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
                         ("over", over)):
         if value is not None and isinstance(second, Swing):
             raise _bad(f"turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
-                       f"mech.turns(self, swing) or mech.turns(self, [swing, follower])", source)
+                       f"mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])", source)
     from aicad.kits.mech.linkage import Linkage
 
     if isinstance(second, Linkage):
@@ -1279,7 +1279,7 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
                             ("over", over), ("allow", allow)):
             if value is not None:
                 raise _bad(f"turns of a linkage takes no {what}: it sweeps the whole range (Linkage range=), "
-                           f"mech.turns(self, linkage)", source)
+                           f"mech.turns_ok(self, linkage)", source)
         return _linkage_turns(first, second, steps, also, name, source)
     if isinstance(second, Swing):
         second = [second]
@@ -1287,8 +1287,8 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
         for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
                             ("over", over)):
             if value is not None:
-                raise _bad(f"turns of a list takes no {what}: mech.turns(self, [slide_x, slide_y]) or "
-                           f"mech.turns(self, [swing, follower])", source)
+                raise _bad(f"turns of a list takes no {what}: mech.turns_ok(self, [slide_x, slide_y]) or "
+                           f"mech.turns_ok(self, [swing, follower])", source)
         items = list(second)
         if len(items) >= 2 and all(isinstance(i, Slide) for i in items):
             return _grid_turns(first, items, steps, also, name, source, _allow(allow, source))
@@ -1299,19 +1299,19 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     if isinstance(second, Slide):
         for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring)):
             if value is not None:
-                raise _bad(f"turns of a slide takes no {what}: mech.turns(self, slide), over= for a stroke from "
+                raise _bad(f"turns of a slide takes no {what}: mech.turns_ok(self, slide), over= for a stroke from "
                            f"where it is built", source)
         return _slide_turns(first, second, steps, over, also, name, source, _allow(allow, source))
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):
         for what, value in (("mesh", mesh), ("also", also)):
             if value is not None:
-                raise _bad(f"turns of a planetary takes no {what}: mech.turns(self, gb, sun=self.sun, "
+                raise _bad(f"turns of a planetary takes no {what}: mech.turns_ok(self, gb, sun=self.sun, "
                            f"planets=self.planets, ring=self.ring)", source)
         return _planetary_turns(first, second, sun, planets, ring, crank, GEAR_STEPS if steps is None else steps,
                                 over, name, source)
     if isinstance(second, Train):
         if mesh is not None:
-            raise _bad("turns of a train takes no mesh: each link names its pair, mech.turns(self, train)", source)
+            raise _bad("turns of a train takes no mesh: each link names its pair, mech.turns_ok(self, train)", source)
         if crank is not None:
             raise _bad("turns of a train takes no crank: it sweeps from the members as placed; give over= for "
                        "how far (train.input_for(member, change))", source)
@@ -1319,5 +1319,5 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     for what, value in (("crank", crank), ("also", also)):
         if value is not None:
             raise _bad(f"turns of a pair takes no {what}: it sweeps a from the pair as placed, over= for how far, "
-                       f"mech.turns(self.a, self.b, mesh)", source)
+                       f"mech.turns_ok(self.a, self.b, mesh)", source)
     return _pair_turns(first, second, mesh, GEAR_STEPS if steps is None else steps, over, name, source)

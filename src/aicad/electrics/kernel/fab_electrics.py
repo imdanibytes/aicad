@@ -7,8 +7,8 @@ checked build and the circuit walk, never typed in:
   is out of aicad's scope, spec §9); W4: a machine with a cabled mains input has one line for what of its mains
   side aicad still does not hold (`MAINS_CABLED`: the neutral, the coil's return, the commissioning tests);
 - `adjusted_notes`: the build-order note for each switch set at assembly (`LimitSwitch(adjusted=True)` with a passing
-  `mech.trips`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says);
-- `seek_only_notes`, `seek_only_gaps` (W3 fix batch 14): for each switch whose `mech.trips` passed with
+  `mech.trips_ok`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says);
+- `seek_only_notes`, `seek_only_gaps` (W3 fix batch 14): for each switch whose `mech.trips_ok` passed with
   `seek_only=True`, a commissioning note at its build-order step and a `GAPS.md` line: the pass leans on the
   controller's soft limits and homing seek rate, which no part holds.
 

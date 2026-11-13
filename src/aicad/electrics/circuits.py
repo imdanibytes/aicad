@@ -41,7 +41,7 @@ SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"
 
 
 @dataclass(frozen=True)
-class Load:
+class CircuitLoad:
     """A port a circuit feeds: `amps` what it draws (None: not found, `rule` says why and what to give), `rule` how
     that figure was found, `source` where it comes from. W3 fix batch 16: `basis` where the figure comes from (one of
     `aicad.core.power.BASES`, or "declared": a figure of your own; `rated` lists each not its maker's), `asked` the
@@ -367,29 +367,29 @@ class Circuits:
                 self._of[id(c)] = circuit
         return circuit
 
-    def _load(self, port, pw, volts, cables, source=None, source_port=None) -> Load:
+    def _load(self, port, pw, volts, cables, source=None, source_port=None) -> CircuitLoad:
         """What the load `port` draws (Decision 3); `source` the circuit's `Power.out` (None on a signal circuit):
         one that sets the current (`set_by="motor"`) holds a load over its `amps` there (W3 fix batch 16)."""
         src = _fix_source(pw, port)
         name, basis = _label(port), pw.draw_basis
         if pw.role == "signal_in":
-            return Load(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", GRBL_PULL_UP, "typical")
+            return CircuitLoad(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", GRBL_PULL_UP, "typical")
         if pw.ac and pw.ac_amps:  # W4: its maker's input current at rated load, at the circuit's volts
             if volts is None:
-                return Load(port, None, f"{name}: its circuit's volts are not found (a pass-through's passes= reaches "
+                return CircuitLoad(port, None, f"{name}: its circuit's volts are not found (a pass-through's passes= reaches "
                                         f"no source)", src, basis)
             got, how = pw.ac_draw(volts)
             if pw.rated is not None and pw.feeds:  # at its load: its feeds' watts over its rating, where known
                 out = self._feed_watts(port, pw, cables)
                 if out is not None:
                     frac = min(1.0, out / pw.rated.value)
-                    return Load(port, got * frac, f"{name} draws {how} x its load, {out:.4g}W of its "
+                    return CircuitLoad(port, got * frac, f"{name} draws {how} x its load, {out:.4g}W of its "
                                                   f"{pw.rated.value:g}W ({frac:.0%}) = {got.value * frac:.3g}A",
                                 src, basis)
-                return Load(port, got, f"{name} draws {how}, at rated load (its feeds' draw not known)", src, basis)
-            return Load(port, got, f"{name} draws {how}", src, basis)
+                return CircuitLoad(port, got, f"{name} draws {how}, at rated load (its feeds' draw not known)", src, basis)
+            return CircuitLoad(port, got, f"{name} draws {how}", src, basis)
         if pw.ac and pw.amps is None and pw.watts is None and not pw.feeds:
-            return Load(port, None, f"{name}: its mains draw is not given: Power.into(..., ac=True, ac_amps=((115*V, "
+            return CircuitLoad(port, None, f"{name}: its mains draw is not given: Power.into(..., ac=True, ac_amps=((115*V, "
                                     f"6.8*A), (230*V, 3.4*A))) from its maker", src, basis)
         if pw.amps is not None:
             top = None if source is None or source.set_by != "motor" else source.amps
@@ -398,17 +398,17 @@ class Circuits:
                 held = Source(said, f"{_label(source_port)}'s Power.out(set_by=\"motor\")",
                               source.draw_basis if source.draw_basis in ("maker", "standard") else "typical",
                               note=f"the most it sets, basis {source.draw_basis}")
-                return Load(port, top, f"{name} draws {top}, the most {_label(source_port)} sets (its own {pw.amps}: "
+                return CircuitLoad(port, top, f"{name} draws {top}, the most {_label(source_port)} sets (its own {pw.amps}: "
                                        f"held lower)", held, source.draw_basis, asked=pw.amps, peak=pw.peak)
-            return Load(port, pw.amps, f"{name} draws {pw.amps} (its power=)", src, basis, peak=pw.peak)
+            return CircuitLoad(port, pw.amps, f"{name} draws {pw.amps} (its power=)", src, basis, peak=pw.peak)
         if pw.watts is not None:
             if volts is None:
-                return Load(port, None, f"{name} gives watts= ({pw.watts}) and its source sets no volts: give "
+                return CircuitLoad(port, None, f"{name} gives watts= ({pw.watts}) and its source sets no volts: give "
                                         f"Power.into(..., amps=)", src, basis)
-            return Load(port, pw.watts / volts, f"{name} draws {pw.watts} / {volts} = {pw.watts / volts}", src, basis)
+            return CircuitLoad(port, pw.watts / volts, f"{name} draws {pw.watts} / {volts} = {pw.watts / volts}", src, basis)
         if pw.feeds and (pw.share is not None or pw.efficiency is not None):
             return self._through(port, pw, volts, src, cables)
-        return Load(port, None, f"{name}'s draw is not found: give Power.into(..., amps=) or watts=", src, basis)
+        return CircuitLoad(port, None, f"{name}'s draw is not found: give Power.into(..., amps=) or watts=", src, basis)
 
     def _feed_watts(self, port, pw, cables) -> float | None:
         """W4: the watts a mains input's feeds give (each feed circuit's draw at its volts), or None where any is not
@@ -430,7 +430,7 @@ class Circuits:
             total += self.draw_of(solved).watts.value
         return total
 
-    def _through(self, port, pw, volts, src, cables) -> Load:
+    def _through(self, port, pw, volts, src, cables) -> CircuitLoad:
         """A pass-through's draw: `share ×` its feeds' currents, or their watts over `efficiency × U`."""
         name, owner = _label(port), port_origin(port).owner
         draws, missing = [], []
@@ -445,7 +445,7 @@ class Circuits:
                 text = (f"a pass-through feeds itself: {name} draws through {_label(out)}, whose circuit holds "
                         f"{name}: a driver's output feeds a load of its own, not its own input")
                 self._refuse(cables, text)
-                return Load(port, None, text, src)
+                return CircuitLoad(port, None, text, src)
             if key not in self._nodes:
                 missing.append(f"{_label(out)} has no cable")
                 continue
@@ -467,33 +467,33 @@ class Circuits:
         # between them: each counts its share, so the circuit feeding them counts it once
         n_par = max((len(self._shared.get(id(port_origin(c.source)), ())) for _, c in draws), default=0)
         if missing:
-            return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}, not known: {'; '.join(missing)}",
+            return CircuitLoad(port, None, f"{name} draws through {', '.join(pw.feeds)}, not known: {'; '.join(missing)}",
                         src, basis)
         if not draws:
-            return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}: {'; '.join(missing)}", src, basis)
+            return CircuitLoad(port, None, f"{name} draws through {', '.join(pw.feeds)}: {'; '.join(missing)}", src, basis)
         if pw.share is not None:
             if isinstance(pw.share, float):  # one share for every feed
                 amps = sum((self.draw_of(c).amps.value for _, c in draws), 0.0)
                 feeds = ", ".join(f"{_label(o)} {self.draw_of(c).amps}" for o, c in draws)
                 if n_par > 1:
                     got = amps * pw.share / n_par * A
-                    return Load(port, got, f"{name} draws {pw.share:g} x {feeds} / {n_par} (in parallel with "
+                    return CircuitLoad(port, got, f"{name} draws {pw.share:g} x {feeds} / {n_par} (in parallel with "
                                            f"{n_par - 1} other contact{'s' if n_par > 2 else ''} onto it) = {got}",
                                 src, basis)
                 got = amps * pw.share * A
-                return Load(port, got, f"{name} draws {pw.share:g} x {feeds} = {got}", src, basis)
+                return CircuitLoad(port, got, f"{name} draws {pw.share:g} x {feeds} = {got}", src, basis)
             # W3 fix batch 16: each feed at its own share (a chopper's 0.67, a linear regulator's 1.0)
             terms = [(pw.share_for(o.name), self.draw_of(c).amps, o) for o, c in draws]
             got = sum(k * a.value for k, a, _ in terms) * A
             said = " + ".join(f"{k:g} x {_label(o)} {a}" for k, a, o in terms)
-            return Load(port, got, f"{name} draws {said} = {got}", src, basis)
+            return CircuitLoad(port, got, f"{name} draws {said} = {got}", src, basis)
         watts = [self.draw_of(c).watts for _, c in draws]
         if volts is None or any(w is None for w in watts):
-            return Load(port, None, f"{name}: its feeds' watts or its own volts are not known: give "
+            return CircuitLoad(port, None, f"{name}: its feeds' watts or its own volts are not known: give "
                                     f"Power.into(..., amps=) or share=", src, basis)
         total = sum(w.value for w in watts)
         got = Quantity(total, watts[0].dim) / (pw.efficiency * volts)
-        return Load(port, got, f"{name} draws {Quantity(total, watts[0].dim)} / ({pw.efficiency:g} x {volts}) = "
+        return CircuitLoad(port, got, f"{name} draws {Quantity(total, watts[0].dim)} / ({pw.efficiency:g} x {volts}) = "
                                f"{got}", src, basis)
 
     def _tree_for(self, key):

@@ -54,7 +54,7 @@ warning); cables (none modelled: one axis alone; examples/plotter routes the mac
 import math
 
 from aicad import (M2, M3, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, deg,
-                   M3_HEATSET, Support, hole, holds, joint, min_wall, mm, no_interference, reach, s, screw_fits, xyz)
+                   M3_HEATSET, Support, hole, holds_ok, joint, min_wall, mm, no_interference, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
@@ -303,13 +303,13 @@ class PlotterAxis(Assembly):
                            rides=[self.servo])
         pen = mech.Follower(self.sleeve, along="+z", rides_on=swing, carried=[self.pen], stop=-self.raised())
         yield from mech.belt_ok(self.belt, slide=x)
-        yield mech.turns(self, x)
-        yield mech.turns(self, [swing, pen])
-        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, x)]), accel=2000 * mm / s**2,
+        yield mech.turns_ok(self, x)
+        yield mech.turns_ok(self, [swing, pen])
+        yield mech.drives_ok(self.motor, mech.Train([(self.belt, self.pulley, x)]), accel=2000 * mm / s**2,
                           speed=200 * mm / s)
-        yield mech.sag(self.rods[0], x)
-        yield mech.sag(self.rods[1], x)
-        yield mech.lifts(self.servo, pen)
+        yield mech.sag_ok(self.rods[0], x)
+        yield mech.sag_ok(self.rods[1], x)
+        yield mech.lifts_ok(self.servo, pen)
         yield screw_fits(M3, 8 * mm, through=self.bridge.screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 25 * mm, through=self.mount.pull, into=self.slider.nut)
         yield screw_fits(M2, 8 * mm, through=self.servo.tab_holes, into=self.carriage.servo_pilots)
@@ -318,7 +318,7 @@ class PlotterAxis(Assembly):
         yield reach(self.servo.tab_holes, at=x.to(0 * mm))
         yield reach([self.sleeve.grub_a, self.sleeve.grub_b], at=x.to(0 * mm))
         yield reach([self.pulley.grub_a, self.pulley.grub_b])
-        yield holds(self.bridge, self.rods, self.mount, loads=self.belt, supports=Support(self.base))
+        yield holds_ok(self.bridge, self.rods, self.mount, loads=self.belt, supports=Support(self.base))
         yield screw_fits(M3, 12 * mm, through=self.base.bridge_holes, into=self.bridge.inserts)
         yield screw_fits(M3, 12 * mm, through=self.base.mount_holes, into=self.mount.inserts)
         # screwed up from under the board at the bench, before it stands on its feet: the desk would block them

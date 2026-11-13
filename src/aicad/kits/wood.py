@@ -52,12 +52,12 @@ glue across the grain (a glue line more than 100mm across one part's grain
 and along the other's fails: the wood splits or the joint lets go) and each
 tenon's grain (it must run along the tenon) and how far a glued tenon moves
 across its glue line (over 1mm warns `wood-tenon-width`: twin tenons); and
-`wood.movement(top, held_by=[...], moves_with=[...])` moves the board
+`wood.movement_ok(top, held_by=[...], moves_with=[...])` moves the board
 through its year, across its width and in its thickness, against every part
 that holds it, each solid-wood holder moving too about its own fixed line
 (`aicad.processes.wood.kernel.wood_checks`): a slot, a groove or a button's gap too short
 fails, and so does a button whose tongue leaves its groove. A flatsawn board
-cups (`wood-cup` over 1mm, unless a `wood.movement` names it: held flat).
+cups (`wood-cup` over 1mm, unless a `wood.movement_ok` names it: held flat).
 
 Each rule reads only the geometry it names; glue strength and fixings'
 screws are not checked. A rule reads a board's thickness as its smallest
@@ -86,7 +86,7 @@ from aicad.kits import KitJoint, check_call, role_of
 from aicad.core.vec import cross as _cross
 
 __all__ = ["Button", "ButtHinge", "Movement", "Peg", "Wedge", "butt", "butt_hinge", "checks", "dado", "dado_depth",
-           "dovetail", "finger_joint", "groove", "groove_depth", "mitre", "mortise_tenon", "movement", "rebate",
+           "dovetail", "finger_joint", "groove", "groove_depth", "mitre", "mortise_tenon", "movement_ok", "rebate",
            "rebate_depth", "seasonal", "tenons_meet"]
 
 _EPS = 1e-6  # mm: thicknesses and depths closer than this agree
@@ -1544,7 +1544,7 @@ def seasonal(material: str, size: Quantity, *, sawn: str = "flat", across: str =
     """How far `size` (a width, or a distance from a board's fixed line) of `material`, sawn `sawn` ("flat",
     "quarter", "rift"), across its `"width"` or its `"thickness"`, shrinks and swells over the project's `[wood]` year
     (`aicad.processes.wood.wood_rules`: the Wood Handbook's coefficients and its sorption model). Size a slot, a groove or a gap with
-    it in `build()`; `wood.movement` checks the result as modelled.
+    it in `build()`; `wood.movement_ok` checks the result as modelled.
 
         grow = wood.seasonal("white_oak", 330 * mm, sawn="quarter")   # a breadboard peg 330mm from the middle
         self.slot = Extrude(Sketch.slot(peg + grow.total, peg, along="v").on(...), cut=True)"""
@@ -1642,7 +1642,7 @@ class WoodJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class WoodMovement(Declaration):
-    """`wood.movement` (`aicad.processes.wood.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
+    """`wood.movement_ok` (`aicad.processes.wood.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
     `moves_with` carried with it; `fixed_at` the part on its fixed line across its width (None: its middle); `bite`
     (mm). Naming a board here holds it flat: its `wood-cup` warning is dropped."""
 
@@ -1707,7 +1707,7 @@ def checks(assembly: Assembly) -> tuple:
 
 
 @declares
-def movement(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = None, bite: Quantity = 3 * mm,
+def movement_ok(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = None, bite: Quantity = 3 * mm,
              name: str | None = None) -> WoodMovement:
     """A check that solid-wood `board` (a table top) can move through its year (`aicad.processes.wood.wood_rules`: the `[wood]`
     humidity range, its species and how it was sawn) against every part that holds it, `held_by` (the aprons, the
@@ -1730,22 +1730,27 @@ def movement(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = Non
     dropped."""
     source = caller_source()
     if not isinstance(board, Part) or isinstance(board, PartPattern):
-        raise ModelError(f"wood.movement() board must be a part like self.top, got {value_text(board)}",
+        raise ModelError(f"wood.movement_ok() board must be a part like self.top, got {value_text(board)}",
                          code="bad-check-args", source=source)
     held = tuple(held_by) if isinstance(held_by, (list, tuple)) else (held_by,)
     carried = tuple(moves_with) if isinstance(moves_with, (list, tuple)) else (moves_with,)
     for what, group in (("held_by", held), ("moves_with", carried)):
         for p in group:
             if not isinstance(p, (Part, PartPattern)) or p is board:
-                raise ModelError(f"wood.movement() {what} takes parts (or patterns) other than the board, got "
+                raise ModelError(f"wood.movement_ok() {what} takes parts (or patterns) other than the board, got "
                                  f"{value_text(p)}", code="bad-check-args", source=source)
     if not held:
-        raise ModelError("wood.movement() held_by names no part: name what holds the board (its frame, its pegs)",
+        raise ModelError("wood.movement_ok() held_by names no part: name what holds the board (its frame, its pegs)",
                          code="bad-check-args", source=source)
     if fixed_at is not None and not isinstance(fixed_at, Part):
-        raise ModelError(f"wood.movement() fixed_at is a part on the board's fixed line (a centre peg), got "
+        raise ModelError(f"wood.movement_ok() fixed_at is a part on the board's fixed line (a centre peg), got "
                          f"{value_text(fixed_at)}", code="bad-check-args", source=source)
-    b = to_mm(bite, "wood.movement bite", source)
+    b = to_mm(bite, "wood.movement_ok bite", source)
     if b < 0:
-        raise ModelError(f"wood.movement() bite={value_text(bite)} is negative", code="bad-check-args", source=source)
+        raise ModelError(f"wood.movement_ok() bite={value_text(bite)} is negative", code="bad-check-args", source=source)
     return WoodMovement(board, held, carried, fixed_at, b, name=name, source=source)
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

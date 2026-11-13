@@ -13,13 +13,13 @@ In an assembly's checks(), the chambers of the placed model (`aicad.kits.fluid.k
 
     inlet = fluid.opening(self.body.inlet, 24 * mm)          # a frame port, n out of the fluid; the disc closing it
     outlet = fluid.opening(self.bonnet.outlet, 20 * mm)
-    yield fluid.passages(inlet, outlet, vents=[self.bonnet.vent])          # joined, sealed, the vent open
-    yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")],
+    yield fluid.passages_ok(inlet, outlet, vents=[self.bonnet.vent])          # joined, sealed, the vent open
+    yield fluid.passages_ok(inlet, outlet, joined=(), apart=[("inlet", "outlet")],
                          moved={self.piston: (0 * mm, 0 * mm, -lift)})    # shut on its seat
-    yield fluid.walls(inlet, outlet, pressure=15 * fluid.bar, safety=4)    # every wetted metal wall
-    yield fluid.walls(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)  # and its fatigue, ports and thread roots
+    yield fluid.walls_ok(inlet, outlet, pressure=15 * fluid.bar, safety=4)    # every wetted metal wall
+    yield fluid.walls_ok(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)  # and its fatigue, ports and thread roots
 
-The analytic helpers: `orifice_flow(area, dp)` and `orifice_drop(flow, area)` (Cd 0.62), `thread_holds(...)` (a
+The analytic helpers: `orifice_flow(area, dp)` and `orifice_drop(flow, area)` (Cd 0.62), `thread_holds_ok(...)` (a
 threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute); `fluid.fatigue`
 holds the cycled walls' figures and formulas (Marin, Basquin, Goodman, a port's and a thread root's Kt). Springs are
 `mech.CompressionSpring` (its `fatigue_checks` for a cycled one) and `mech.CoilSpring`; pipe threads
@@ -33,10 +33,10 @@ from aicad.kits.fluid.passages import (
            bar,
            lpm,
            opening,
-           passages,
-           walls,
+           passages_ok,
+           walls_ok,
 )
-from aicad.kits.fluid.pressure import WATER, orifice_drop, orifice_flow, thread_holds
+from aicad.kits.fluid.pressure import WATER, orifice_drop, orifice_flow, thread_holds_ok
 from aicad.kits.fluid.regulator import Regulator, regulator
 from aicad.kits.fluid.seals import (
            SECTIONS,
@@ -49,7 +49,7 @@ from aicad.kits.fluid.seals import (
            quad_ring,
            xring,
 )
-from aicad.kits.fluid.washers import Seated, Washer, WasherSpec, seated, washer
+from aicad.kits.fluid.washers import Seated, Washer, WasherSpec, seated_ok, washer
 
 __all__ = [
            "SECTIONS",
@@ -80,13 +80,21 @@ __all__ = [
            "orifice_drop",
            "orifice_flow",
            "oring",
-           "passages",
+           "passages_ok",
            "pipe",
            "quad_ring",
            "regulator",
-           "seated",
-           "thread_holds",
-           "walls",
+           "seated_ok",
+           "thread_holds_ok",
+           "walls_ok",
            "washer",
            "xring",
 ]
+
+
+from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
+from aicad.core.deprecated import old_function as _old_function  # noqa: E402
+
+passages = _old_function(__name__, "passages", passages_ok)  # the module `passages` shares the old name
+
+__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

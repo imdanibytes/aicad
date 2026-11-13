@@ -53,7 +53,7 @@ class Axis(Assembly):
         return mech.Train([(self.belt, self.pulley, slide)])
 
     def checks(self):
-        yield mech.drives(self.motor, self.train(), accel=self.accel, speed=self.speed, friction=self.friction,
+        yield mech.drives_ok(self.motor, self.train(), accel=self.accel, speed=self.speed, friction=self.friction,
                           closed_loop=self.closed_loop)
         yield check("the gantry's mass is read", self.gantry.mass > 1 * kg, measured=mass(self.gantry))
 
@@ -123,8 +123,8 @@ class Rail(Assembly):
         self.rod = Rod(self.d, length=400 * mm).at(0 * mm, 0 * mm, 10 * mm, axis="+x")
 
     def checks(self):
-        yield mech.sag(self.rod, 1.0197 * kg, 400 * mm, share=2)
-        yield mech.sag(self.rod, 1.0197 * kg, share=2, name="from its supports")
+        yield mech.sag_ok(self.rod, 1.0197 * kg, 400 * mm, share=2)
+        yield mech.sag_ok(self.rod, 1.0197 * kg, share=2, name="from its supports")
 
 
 def test_sag_by_the_research_numbers():
@@ -192,7 +192,7 @@ class Lift(Assembly):
         self.servo = Servo("SG90")
 
     def checks(self):
-        yield mech.lifts(self.servo, self.load, arm=12 * mm, preload=self.preload)
+        yield mech.lifts_ok(self.servo, self.load, arm=12 * mm, preload=self.preload)
 
 
 @pytest.mark.parametrize("attrs, status, warns, words", [
@@ -297,7 +297,7 @@ def _screw_drive(accel, force=None):
             lead = mech.LeadScrewPair(self.screw, self.nut)
             slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
                                carried=[self.nut, self.bearings], rides=[self.rods])
-            yield mech.drives(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s, force=force)
+            yield mech.drives_ok(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s, force=force)
 
     return next(c for c in build(Driven()).checks if c.name.startswith("drives"))
 
@@ -325,7 +325,7 @@ def test_drives_of_a_slide_via_its_belt():
     class Via(Axis):
         def checks(self):
             slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
-            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
+            yield mech.drives_ok(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
                               friction=self.friction)
 
     c = next(x for x in build(Via()).checks if x.name.startswith("drives"))
@@ -346,7 +346,7 @@ def test_drives_via_a_belt_with_no_pulley_names_the_fix():
 
         def checks(self):
             slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
-            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed)
+            yield mech.drives_ok(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed)
 
     [c] = [x for x in build(Idled()).checks if x.status == "fail"]
     assert c.code == "bad-check-args" and "no pulley" in c.message, c.message
@@ -368,7 +368,7 @@ def test_sag_and_lifts_record_what_they_were_given():
     """Review minors 7, 8: the rod's diameter, a default share's provenance, the lifts preload."""
     r = next(x for x in build(Rail()).checks if x.name.startswith("sag"))
     assert _input(r, "d").value == 8 * mm and _input(r, "d").provenance == "datasheet"
-    lone = build(type("One", (Rail,), {"checks": lambda self: [mech.sag(self.rod, 1 * kg, 400 * mm)]})())
+    lone = build(type("One", (Rail,), {"checks": lambda self: [mech.sag_ok(self.rod, 1 * kg, 400 * mm)]})())
     share = _input(next(x for x in lone.checks if x.name.startswith("sag")), "share")
     assert share.value == 1 and share.provenance == "typical"
     lift = build(type("L", (Lift,), {"preload": 5 * N})())
@@ -479,7 +479,7 @@ def test_drives_of_a_train_whose_first_link_is_a_gear_stage_is_refused():
 
     s = Driven().record()
     with pytest.raises(AicadError) as exc:
-        mech.drives(s.motor, s.train(), accel=500 * mm / s_ ** 2, speed=10 * mm / s_)
+        mech.drives_ok(s.motor, s.train(), accel=500 * mm / s_ ** 2, speed=10 * mm / s_)
     assert exc.value.code == "bad-check-args" and "first link" in exc.value.message, exc.value.message
     assert "via=" in exc.value.message, exc.value.message
 
@@ -503,7 +503,7 @@ def test_drives_refuses_a_negative_or_non_finite_value(over, words):
     kw = {"accel": 2000 * mm / s_ ** 2, "speed": 200 * mm / s_, **over}
     a = Axis().record()
     with pytest.raises(AicadError) as exc:
-        mech.drives(a.motor, a.train(), **kw)
+        mech.drives_ok(a.motor, a.train(), **kw)
     assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
     assert "*" in exc.value.message, exc.value.message  # names a value that works
 

@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.kits import composite
-from aicad.kits.composite.analysis import Cylinder, _qbar, netting
+from aicad.kits.composite.analysis import VesselCylinder, _qbar, netting
 
 RADII = st.floats(20, 200)
 OPENINGS = st.floats(0.12, 0.6)
@@ -63,7 +63,7 @@ def test_the_wall_is_linear_below_yield_and_balanced_after_autofrettage(helicals
                          liner=composite.Liner(composite.AL6061_T6, wall * mm),
                          helical=composite.Plies(composite.T700_EPOXY, helicals, 0.6 * mm),
                          hoop=composite.Plies(composite.T700_EPOXY, hoops, 0.4 * mm))
-    cyl = Cylinder(v)
+    cyl = VesselCylinder(v)
     small, double = cyl.path([1.0, 2.0])
     assert double.u == pytest.approx(2 * small.u, rel=1e-6) and double.ex == pytest.approx(2 * small.ex, rel=1e-6)
     _, zero = cyl.path([auto, 0.0])

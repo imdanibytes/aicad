@@ -41,8 +41,8 @@ class PenLift(Assembly):
     def checks(self):
         swing = self.lift()
         pen = mech.Follower(self.collar, along="+z", rides_on=swing)
-        yield mech.turns(self, [swing, pen])
-        yield mech.lifts(self.servo, pen)
+        yield mech.turns_ok(self, [swing, pen])
+        yield mech.lifts_ok(self.servo, pen)
 
 
 def _checks(**attrs):
@@ -205,7 +205,7 @@ def test_a_follower_rises_against_gravity_whichever_way_along_points():
     class Down(PenLift):
         def checks(self):
             swing = self.lift()
-            yield mech.turns(self, [swing, mech.Follower(self.collar, along="-z", rides_on=swing)])
+            yield mech.turns_ok(self, [swing, mech.Follower(self.collar, along="-z", rides_on=swing)])
 
     [c] = build(Down()).checks
     assert c.status == "pass" and "collar travels 4.82mm" in c.message, c.message
@@ -215,7 +215,7 @@ def test_a_follower_square_to_gravity_is_refused():
     class Level(PenLift):
         def checks(self):
             swing = self.lift()
-            yield mech.turns(self, [swing, mech.Follower(self.collar, along="+y", rides_on=swing)])
+            yield mech.turns_ok(self, [swing, mech.Follower(self.collar, along="+y", rides_on=swing)])
 
     [c] = build(Level()).checks
     assert c.status == "fail" and c.code == "bad-gear" and "square to gravity" in c.message, c.message
@@ -231,7 +231,7 @@ def test_a_swing_takes_no_over():
 
     s = PenLift().record()
     with pytest.raises(AicadError) as exc:
-        mech.turns(s, s.lift(), over=10 * deg)
+        mech.turns_ok(s, s.lift(), over=10 * deg)
     assert "turns of a swing takes no over" in exc.value.message, exc.value.message
 
 

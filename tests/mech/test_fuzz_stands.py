@@ -1,4 +1,4 @@
-"""Property-based fuzz of `mech.stands` round two (loads from the model, spec section B), on the folding chair's
+"""Property-based fuzz of `mech.stands_ok` round two (loads from the model, spec section B), on the folding chair's
 linkage with the seat a tube frame (side rails either side, cross rails at its ends).
 
 The oracles:
@@ -57,8 +57,8 @@ class Seat(Assembly):
 
 def chair():
     f, r, s, k = Block(), Block(), Seat(), Block()
-    lk = mech.Linkage(f, [mech.Pin("a", f, PA, r, PA), mech.Pin("b", f, PB, s, PB), mech.Pin("c", r, PC, k, PC),
-                          mech.Pin("d", k, PD, s, PD)], drive="a", range=(0 * deg, 86 * deg), normal="-y")
+    lk = mech.Linkage(f, [mech.LinkPin("a", f, PA, r, PA), mech.LinkPin("b", f, PB, s, PB), mech.LinkPin("c", r, PC, k, PC),
+                          mech.LinkPin("d", k, PD, s, PD)], drive="a", range=(0 * deg, 86 * deg), normal="-y")
     feet = [(f, (430.0, 0.0)), (r, (-40.0, 0.0))]
     stops = [mech.Stop(r, (420, 418), s, (0, 1))]
     return lk, (f, r, s, k), feet, stops

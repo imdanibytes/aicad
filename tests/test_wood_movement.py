@@ -1,6 +1,6 @@
 """Solid wood's movement, round two (spec 2026-10-28 wood and timber round two, B): a board's cup
-(`aicad.wood_rules.cup`, the `wood-stock` info and the `wood-cup` warning, held flat by a `wood.movement`), a glued
-tenon's movement across its glue line (`wood-tenon-width`), and `wood.movement` in the board's thickness, against
+(`aicad.wood_rules.cup`, the `wood-stock` info and the `wood-cup` warning, held flat by a `wood.movement_ok`), a glued
+tenon's movement across its glue line (`wood-tenon-width`), and `wood.movement_ok` in the board's thickness, against
 holders that move too. Oracles are closed forms written here from the Wood Handbook's ΔD = D·C·ΔMC."""
 import math
 
@@ -68,7 +68,7 @@ def test_a_wide_flatsawn_board_cups_and_warns():
     assert cup > rules.CUP_LIMIT
     msg = found["wood-cup"].message
     need = math.ceil(2 * math.sqrt(cup / rules.CUP_LIMIT))  # boards narrow enough to cup under the limit
-    assert f"boards = {need}" in msg and "quarter" in msg and "wood.movement(" in msg, msg
+    assert f"boards = {need}" in msg and "quarter" in msg and "wood.movement_ok(" in msg, msg
     assert rules.cup(WHITE_OAK, "flat", 400 / need, 22, SEASON.swing) <= rules.CUP_LIMIT
     assert "wood-cup" not in _wood(build(QuarterSlab(), OAK))
     assert "wood-cup" not in _wood(build(GluedSlab(width=300 * mm), OAK))  # 150mm boards cup 0.67mm
@@ -92,7 +92,7 @@ class HeldFlat(Assembly):
 
     def checks(self):
         if self.hold:
-            yield wood.movement(self.slab, held_by=[self.batten])
+            yield wood.movement_ok(self.slab, held_by=[self.batten])
 
 
 def test_a_board_wood_movement_names_is_held_flat():
@@ -201,7 +201,7 @@ def _panel(groove: Part):
             self.rail = groove.at(0 * mm, 155 * mm, -20 * mm)  # y from 140 to 170: the panel 10mm in its groove
 
         def checks(self):
-            yield wood.movement(self.panel, held_by=[self.rail])
+            yield wood.movement_ok(self.panel, held_by=[self.rail])
 
     [c] = build(Framed(), OAK).checks
     return c

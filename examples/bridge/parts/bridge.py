@@ -46,7 +46,7 @@ yield (the worst 140MPa, a diagonal's end bending at its eccentric node, of 355M
 6.3.1 buckling (curve a, gamma_M1 1.1 as EN 1993-2 asks; the worst a diagonal at 111kN of 320kN), the mid-span sag
 under the crowd (15mm against span/360, 83mm), the first vertical frequency over 5Hz (7.7Hz: EN 1990 A2.4.3.2 asks
 a comfort check under 5Hz); each nailing (EC5 spacings, edge and end distances, penetration); the middle stringer's bending, shear and sag
-(`framing.span`, EN 1995-1-1); the steel's mass
+(`framing.span_ok`, EN 1995-1-1); the steel's mass
 (8.4t, 281kg a metre, under 350: the two-panel bridge, all ends, reads 300). The members are the lightest of the listed sizes the checks and the joints' geometry allow: the chords stay
 219.1mm so the girders (139.7mm) and the diagonals fit side by side round them; 219.1 x 10 chords, 114.3 x 6.3
 diagonals and 139.7 x 8 end diagonals read 120MPa and 115kN of 393kN (9.9t).
@@ -234,7 +234,7 @@ class Bridge(Assembly):
     def checks(self):
         yield from self.strength()
         n = round(self.span.value / PANEL)
-        yield framing.span(self.deck.middle, supports=[self.truss.seat_a, self.truss.seat_b],
+        yield framing.span_ok(self.deck.middle, supports=[self.truss.seat_a, self.truss.seat_b],
                            dead=0.4 * kPa, imposed=crowd_load(n * PANEL / 1000) * kPa,
                            spacing=(LINES[1] - LINES[0]) * mm, on_plan=False)
         steel = mass(self.truss)
@@ -260,7 +260,7 @@ class Bridge(Assembly):
                   for y in LINES]
 
         def on_girders(total_kn, factor=1.0):
-            return [weld.Load(p(x, y, 0), (0 * kN, 0 * kN, -total_kn * share * factor * kN)) for x, y, share in
+            return [weld.FrameLoad(p(x, y, 0), (0 * kN, 0 * kN, -total_kn * share * factor * kN)) for x, y, share in
                     shares]
 
         cases = {"ultimate": [weld.Weight(GAMMA_G), *on_girders(deck, GAMMA_G), *on_girders(crowd * area, GAMMA_Q)],

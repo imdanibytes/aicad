@@ -3,7 +3,7 @@ cylinder faces on the boring bar's axis at the bar's radius, the turn they span 
 
 - `stretches(built, origin, direction, r, world=)`: one part's halves (`Half`), one per stretch along the axis it
   seats the bar over (a gearbox's front and back walls: two), in its placed (`world`) or own axes; `halves` sums them.
-- `run`: the `mech.split_bores` check: each part's half is half a turn in every stretch, so the two halves together
+- `run`: the `mech.split_bores_ok` check: each part's half is half a turn in every stretch, so the two halves together
   go the whole way round (the split passes through the axis); else it fails, naming how far off the axis it passes.
 - `split_rows`: the hole table's rows of a part's split bores (`aicad.hole.kernel.fab_holes.hole_rows`), one per
   stretch: its half, its fit, "bored with <other> bolted on", through where the part ends at both its ends."""

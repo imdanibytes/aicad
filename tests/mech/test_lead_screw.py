@@ -80,7 +80,7 @@ class Stand(Assembly):
     steps = None
 
     def checks(self):
-        yield mech.turns(self, self.train(), over=self.over, steps=self.steps)
+        yield mech.turns_ok(self, self.train(), over=self.over, steps=self.steps)
 
 
 def stroke(**attrs):
@@ -200,10 +200,10 @@ def test_lead_screw_turns_refusals():
     s = Stand().record()
     lead = mech.LeadScrewPair(s.screw, s.nut)
     with pytest.raises(ModelError) as exc:
-        mech.turns(s, s.train())
+        mech.turns_ok(s, s.train())
     assert exc.value.code == "bad-check-args" and "needs over=" in exc.value.message
     with pytest.raises(ModelError) as exc:
-        mech.turns(s.screw, s.nut, lead)
+        mech.turns_ok(s.screw, s.nut, lead)
     assert "its nut's stroke is a train's" in exc.value.message
     from aicad.kits.mech import GearError
 

@@ -4,7 +4,7 @@ tests/skills/test_e1_recipes.py; the A1 recipe (A1 spec §7), built by tests/ski
 (R1 spec §5), built by tests/skills/test_r1_recipes.py; the R2 recipe last (a router's tool tip), a project file on
 examples/router, built in a copy of it by tests/skills/test_r2_recipes.py."""
 from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check,
-                   deg, hole, holds, joint, min_wall, mm, reach, s, screw_fits, xyz)
+                   deg, hole, holds_ok, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
@@ -157,8 +157,8 @@ class BeltAxis(Assembly):
     def checks(self):
         travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
         yield from mech.belt_ok(self.belt, slide=travel)
-        yield mech.turns(self, travel)
-        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
+        yield mech.turns_ok(self, travel)
+        yield mech.drives_ok(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
                           speed=200 * mm / s)
 
 
@@ -275,8 +275,8 @@ class PenLift(Assembly):
     def checks(self):
         swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
         pen = mech.Follower(self.sleeve, along="+z", rides_on=swing, carried=[self.pen])
-        yield mech.turns(self, [swing, pen])
-        yield mech.lifts(self.servo, pen)
+        yield mech.turns_ok(self, [swing, pen])
+        yield mech.lifts_ok(self.servo, pen)
         yield reach(self.servo.tab_holes)
 
 
@@ -329,7 +329,7 @@ class LoopFrame(Part):
 
 class StiffLoop(Assembly):
     """A belt loop whose frame holds its tension: the pulley's motor and the idler's mount joined by ribs at the
-    belt's height (the belt's plane at z 13); holds(...) on the loop and belt_ok's frame rule pass."""
+    belt's height (the belt's plane at z 13); holds_ok(...) on the loop and belt_ok's frame rule pass."""
 
     def build(self):
         self.frame = LoopFrame()
@@ -347,7 +347,7 @@ class StiffLoop(Assembly):
     def checks(self):
         travel = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
         yield from mech.belt_ok(self.belt, slide=travel)
-        yield holds(self.frame, loads=self.belt)
+        yield holds_ok(self.frame, loads=self.belt)
         yield screw_fits(M3, 8 * mm, through=self.frame.screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 25 * mm, through=self.frame.pull, into=self.slider.nut)
 
@@ -372,7 +372,7 @@ class TwoAxes(Assembly):
         self.y = LoopAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
     def checks(self):
-        yield mech.turns(self, [self.x.travel, self.y.travel])
+        yield mech.turns_ok(self, [self.x.travel, self.y.travel])
         yield from mech.belt_ok(self.y.belt, slide=self.y.travel)
 
 
@@ -424,9 +424,9 @@ class BallScrewAxis(Assembly):
         slide = mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm,
                            carried=[self.nut, self.carriages], rides=[self.rails, self.screw])
         pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
-        yield mech.drives(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+        yield mech.drives_ok(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
                           force=30 * N)
-        yield mech.turns(self, slide)
+        yield mech.turns_ok(self, slide)
 
 
 # The R2 recipe: building-mechanisms' "A router's tool tip", the router's tip checked over its three axes at the design

@@ -276,7 +276,7 @@ class Drive:
         if self.kind == "turn":
             return fx.Crank(self.body, self.centre, self.at, self.slot)
         if self.kind == "load":
-            return fx.Load(self.body, self.at, self.along)
+            return fx.FlexLoad(self.body, self.at, self.along)
         return fx.Push(self.body, self.at, self.along)
 
 

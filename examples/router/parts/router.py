@@ -285,7 +285,7 @@ the DM556T (20 to 50V) is the row. Cables: each motor's chain cable to its drive
 LRS-350's output to each driver's DC block, a CF9_3X014 step cable from the board to each driver's control along the
 front edge with X's cable, the board's and the converter's feeds from the LRS-50, the PWM cable from the board to
 the converter and the speed cable from it to the governor's control; the spindle's cable to the governor's spindle
-output. The switches (mech.trips; all three adjusted=True, set at assembly on slots: W3 fix batch 14, trips reads
+output. The switches (mech.trips_ok; all three adjusted=True, set at assembly on slots: W3 fix batch 14, trips reads
 the slots and fails adjusted=True on a mount that cannot move): X a D2HW_ROLLER on a 6061 plate (`XSwitchPlate`, two
 M3 through 3mm slots along x) on a 6061 block on the left upright's inner face, its dog on X's plate; Y a D2HW_ROLLER
 on a 6061 post on the base under the table's west overhang, the post's foot on two M4 through 3mm slots along y, its
@@ -1090,12 +1090,12 @@ class Router(Assembly):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield mech.turns(self, [x, y, z], allow=[(self.x.cutter, self.y.spoil, 2 * mm)])  # into the spoilboard
+        yield mech.turns_ok(self, [x, y, z], allow=[(self.x.cutter, self.y.spoil, 2 * mm)])  # into the spoilboard
         # the area on the table, which Y moves along +y: its corners are read where the parts are built, so they go
         # with the table's own position (at any -o y_pos=) and the spindle's axis over x 0, y 0 at mid-travel
         area = (xyz(x=-150 * mm, y=self.y_pos - 150 * mm, z=SPOIL_TOP),
                 xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
-        yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
+        yield mech.covers_ok(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
         # R2: the tip's stiffness against the spoilboard over the 9 poses, the loop at the cut each axis is driven
         # against and a wood tolerance, then at a lighter aluminium point (0.025mm at 9N, half the research's cut, the
@@ -1109,9 +1109,9 @@ class Router(Assembly):
         # W3 Task 11: the limit switches. X and Y are tripped by the homing seek only (grbl's 500mm/min, the
         # stage's accel): at the rapid the stopping distance runs past the hard stop, so soft limits keep rapids
         # off them; Z, head-on on the motor plate, takes the rapid (lib/stage.py's speed and accel)
-        yield mech.trips(self.x_switch, x, "low", striker=self.x.dog, accel=self.x.accel, seek_only=True)
-        yield mech.trips(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True)
-        yield mech.trips(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel)
+        yield mech.trips_ok(self.x_switch, x, "low", striker=self.x.dog, accel=self.x.accel, seek_only=True)
+        yield mech.trips_ok(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True)
+        yield mech.trips_ok(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel)
         yield from cables_ok(self, by=[x, y, z])
         # W3 Task 11: rated="list", not "all": "all" fails on what no part here publishes (the motors' stock leads'
         # gauge, the drivers' and the DLC32's and the governor's own terminals, the governor's derating, the board's

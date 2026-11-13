@@ -30,9 +30,7 @@ RED = {
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
-    "test_no_kit_shadows_an_aicad_name": "P2-2: mech.holds, mech.Pin, composite.Cylinder...",
     "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
-    "test_no_module_redefines_a_unit": "P2-2: fluid.bar and composite.bar",
     "test_no_copied_functions": "P2-3: helper functions copied between modules",
     "test_context_vars_live_in_the_run_context": "P3: ContextVars in 16 modules",
     "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
@@ -241,7 +239,7 @@ def _public(module: str) -> dict:
 
 
 def test_no_kit_shadows_an_aicad_name():
-    """A kit's name means what `aicad`'s does, or is another name: `mech.Pin` is not `aicad.Pin`."""
+    """A kit's name means what `aicad`'s does, or is another name: `mech.LinkPin` is not `aicad.Pin`."""
     import aicad
 
     bad = set()
@@ -251,6 +249,38 @@ def test_no_kit_shadows_an_aicad_name():
             if module and getattr(importlib.import_module(module), name) is not obj and not isinstance(obj, type(aicad)):
                 bad.add((kit, name, module))
     _fail("kit names that shadow aicad's", bad)
+
+
+# The part tests the spec's §4.2 names (they say what they check and fill no role a kit's check does), and the bundles a
+# kit yields from in one go (`wood.checks(self)`, `weld.frame_checks(...)`)
+PRIMITIVES = {"check", "min_wall", "max_overhang", "no_interference", "apart", "fits", "gap", "smooth", "screw_fits",
+              "threads_mate", "reach"}
+
+
+def test_every_check_ends_in_ok():
+    """Phase 5 (Daniel, 2026-11-13): a check a part yields is named `<what>_ok` (`holds_ok`, `mech.turns_ok`), so a
+    check reads as one; the old names are deprecated aliases (`aicad.core.deprecated`)."""
+    bad = set()
+    for ns in ("aicad", *KITS):
+        for name, obj in _public(ns).items():
+            if (callable(obj) and getattr(obj, "__declares__", False) and not name.endswith("_ok")
+                    and name not in PRIMITIVES and name != "checks" and not name.endswith("_checks")):
+                bad.add((ns, name))
+    _fail("checks not named <what>_ok", bad)
+
+
+def test_old_check_names_warn():
+    """Each renamed name still reads, as its new name, with a DeprecationWarning."""
+    from aicad.core.deprecated import RENAMED
+
+    for ns, names in RENAMED.items():
+        mod = importlib.import_module(ns)
+        for old, new in names.items():
+            if old in vars(mod):  # a module of the old name sits in the package: the old name is a warning wrapper
+                assert vars(mod)[old].__wrapped__ is getattr(mod, new), (ns, old)
+                continue
+            with pytest.warns(DeprecationWarning, match=new):
+                assert getattr(mod, old) is getattr(mod, new), (ns, old)
 
 
 def test_public_class_names_are_unique():

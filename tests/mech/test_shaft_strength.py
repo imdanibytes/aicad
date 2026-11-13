@@ -67,7 +67,7 @@ def test_a_train_frame_must_be_a_datum_frame():
 
 def _typed(r, z_gear, toward, bearings, turning, role="a", **kw):
     rating = kw.pop("rating")
-    return mech.Shaft(gears=[(rating, role, z_gear * mm, toward * deg)], bearings=[(z * mm, ball_bearing("6204"))
+    return mech.ShaftLoads(gears=[(rating, role, z_gear * mm, toward * deg)], bearings=[(z * mm, ball_bearing("6204"))
                                                                                   for z in bearings],
                       speed=500 * rpm, turning=turning, **kw)
 
@@ -75,7 +75,7 @@ def _typed(r, z_gear, toward, bearings, turning, role="a", **kw):
 def test_shaft_of_reads_what_the_typed_form_takes():
     r = rig(normal="+y", link_at=60.0, input_turn=17.0)
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    read = mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
+    read = mech.ShaftLoads.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
     # the pinion's face from z 10 (same_shaft) for 20mm: its middle at 20; the bearings' centres 7mm past their n;
     # toward the wheel: the link's 60deg less the shaft's own turn (17deg, the input's)
     [g] = read.gears
@@ -92,11 +92,11 @@ def test_shaft_of_reads_what_the_typed_form_takes():
 def test_the_wheel_shaft_turns_the_other_way():
     r = rig(normal="+z")
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    read = mech.Shaft.of(r, r.shaft_g, train=r.train(), ratings=[rating], bearings=[r.bearing_g0, r.bearing_g1])
+    read = mech.ShaftLoads.of(r, r.shaft_g, train=r.train(), ratings=[rating], bearings=[r.bearing_g0, r.bearing_g1])
     [g] = read.gears
     assert g.role == "b" and read.turning == "cw"
     assert read.speed.value == pytest.approx(500 * 19 / 41)
-    flipped = mech.Shaft.of(r, r.shaft_g, train=r.train(), ratings=[rating], bearings=[r.bearing_g0, r.bearing_g1],
+    flipped = mech.ShaftLoads.of(r, r.shaft_g, train=r.train(), ratings=[rating], bearings=[r.bearing_g0, r.bearing_g1],
                             input="cw")
     assert flipped.turning == "ccw" and flipped.net_thrust.value == pytest.approx(-read.net_thrust.value)
 
@@ -104,7 +104,7 @@ def test_the_wheel_shaft_turns_the_other_way():
 def test_shaft_of_reads_the_keys_on_it():
     r = rig(keys=True)
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    read = mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
+    read = mech.ShaftLoads.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
     seats = sorted(n[1:] for n in read.notches if n[0] == "keyseat")
     assert seats == [pytest.approx((22.0, 38.0)), pytest.approx((45.0, 55.0))]
     kinds = {r.kind for r in read.notch_results()}
@@ -115,7 +115,7 @@ def test_a_bearing_off_the_axis_is_refused_naming_how_far():
     r = rig(off=0.5)
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
     with pytest.raises(AicadError, match=r"bearing_p0 sits 0.5mm off shaft_p's axis"):
-        mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
+        mech.ShaftLoads.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
 
 
 def test_shaft_of_refusals():
@@ -123,11 +123,11 @@ def test_shaft_of_refusals():
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
     other = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=1 * N * m, speed=500 * rpm, width=5 * mm)
     with pytest.raises(AicadError, match="no Rating"):
-        mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[other], bearings=[r.bearing_p0, r.bearing_p1])
+        mech.ShaftLoads.of(r, r.shaft_p, train=r.train(), ratings=[other], bearings=[r.bearing_p0, r.bearing_p1])
     with pytest.raises(AicadError, match="not a member"):
-        mech.Shaft.of(r, r.bearing_p0, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
+        mech.ShaftLoads.of(r, r.bearing_p0, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
     with pytest.raises(AicadError, match="two bearings"):
-        mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0])
+        mech.ShaftLoads.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0])
 
 
 # --- a simply supported shaft against the hand formulas ---------------------------------------------------------------
@@ -136,7 +136,7 @@ def _simple(torque=20.0, d=30.0, span=200.0, overhang=60.0, **kw):
     """A spur pinion at mid-span of a Ø`d` shaft on bearings at 0 and `span`, its coupling `overhang` past the far
     bearing."""
     rating = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=torque * N * m, speed=500 * rpm, width=20 * mm)
-    shaft = mech.Shaft(gears=[(rating, "a", span / 2 * mm, 0 * deg)], speed=500 * rpm,
+    shaft = mech.ShaftLoads(gears=[(rating, "a", span / 2 * mm, 0 * deg)], speed=500 * rpm,
                        bearings=[(0 * mm, ball_bearing("6206")), (span * mm, ball_bearing("6206"))],
                        steps=[(-20 * mm, (span + overhang + 20) * mm, d * mm)], coupling=(span + overhang) * mm, **kw)
     return rating, shaft
@@ -166,7 +166,7 @@ def test_an_off_centre_load_matches_the_hand_formula():
     # a spur pinion at a = 60 on a 200mm span (b = 140): the reactions P b/L and P a/L, the deflection under the load
     # P a^2 b^2 / (3 E I L)
     rating = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    shaft = mech.Shaft(gears=[(rating, "a", 60 * mm, 0 * deg)], speed=500 * rpm,
+    shaft = mech.ShaftLoads(gears=[(rating, "a", 60 * mm, 0 * deg)], speed=500 * rpm,
                        bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
                        steps=[(-20 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
     p = math.hypot(rating.ft.value, rating.fr.value)
@@ -181,7 +181,7 @@ def test_a_helical_gears_thrust_shifts_the_reactions_by_its_moment():
     # a helical pinion at mid-span: its thrust Fa at the pitch radius r is a couple Fa r in the radial plane, so the
     # reactions are hypot(Fr/2 -+ Fa r / L, Ft/2), and the moment along the shaft jumps by Fa r at the gear
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    shaft = mech.Shaft(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
+    shaft = mech.ShaftLoads(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
                        bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
                        steps=[(-20 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
     ft, fr, fa = rating.ft.value, rating.fr.value, rating.fa.value
@@ -200,19 +200,19 @@ def test_a_typed_shoulder_fillet_is_used_and_one_at_no_step_refused():
     kw = dict(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
               bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
               steps=[(-20 * mm, 50 * mm, 25 * mm), (50 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
-    sharp = {r.z: r for r in mech.Shaft(**kw).notch_results() if r.kind == "shoulder"}
-    round_ = {r.z: r for r in mech.Shaft(**kw, notches=[("shoulder", 50 * mm, 2 * mm)]).notch_results()
+    sharp = {r.z: r for r in mech.ShaftLoads(**kw).notch_results() if r.kind == "shoulder"}
+    round_ = {r.z: r for r in mech.ShaftLoads(**kw, notches=[("shoulder", 50 * mm, 2 * mm)]).notch_results()
               if r.kind == "shoulder"}
     assert "r 0.4" in sharp[50].label and "r 2" in round_[50].label
     assert round_[50].betas[1] < sharp[50].betas[1] and round_[50].fatigue > sharp[50].fatigue
     with pytest.raises(AicadError, match=r"at no step of its diameters \(its shoulders: 50mm\)"):
-        mech.Shaft(**kw, notches=[("shoulder", 60 * mm, 1 * mm)])
+        mech.ShaftLoads(**kw, notches=[("shoulder", 60 * mm, 1 * mm)])
 
 
 def test_shaft_of_reads_a_keyseat_cut_with_no_key():
     r = rig(cut=True)
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    read = mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
+    read = mech.ShaftLoads.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
     assert [n[1:] for n in read.notches] == [pytest.approx((40.0, 56.0))]
     assert "keyseats z 40..56" in read.read
 
@@ -220,7 +220,7 @@ def test_shaft_of_reads_a_keyseat_cut_with_no_key():
 def test_a_gear_flipped_on_its_shaft_reads_the_same():
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
     plain, flipped = rig(link_at=30.0), rig(link_at=30.0, flip_pinion=True)
-    a, b = (mech.Shaft.of(x, x.shaft_p, train=x.train(), ratings=[rating], bearings=[x.bearing_p0, x.bearing_p1])
+    a, b = (mech.ShaftLoads.of(x, x.shaft_p, train=x.train(), ratings=[rating], bearings=[x.bearing_p0, x.bearing_p1])
             for x in (plain, flipped))
     assert world_frame(flipped, flipped.pinion, "t", None)[3] == pytest.approx((0.0, -1.0, 0.0))
     assert b.gears[0].z == pytest.approx(a.gears[0].z) and b.turning == a.turning
@@ -230,7 +230,7 @@ def test_a_gear_flipped_on_its_shaft_reads_the_same():
 def test_a_stepped_shaft_bends_more_where_it_is_thinner():
     _, plain = _simple()
     rating = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    stepped = mech.Shaft(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
+    stepped = mech.ShaftLoads(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
                          bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
                          steps=[(-20 * mm, 50 * mm, 25 * mm), (50 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
     # the thin end's curvature is (30/25)^4 = 2.07 times the plain shaft's: more deflection, the near slope larger
@@ -267,7 +267,7 @@ def test_the_twist_is_information_unless_asked():
 
 def test_the_typed_shaft_without_steps_keeps_its_bearing_checks_only():
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
-    shaft = mech.Shaft(gears=[(rating, "a", 30 * mm, 0 * deg)], speed=500 * rpm,
+    shaft = mech.ShaftLoads(gears=[(rating, "a", 30 * mm, 0 * deg)], speed=500 * rpm,
                        bearings=[(0 * mm, ball_bearing("6204")), (100 * mm, ball_bearing("6204"))])
     assert len(list(shaft.checks())) == 4
     with pytest.raises(AicadError, match="steps"):
@@ -281,7 +281,7 @@ def test_the_typed_shaft_without_steps_keeps_its_bearing_checks_only():
 def test_bad_strength_inputs_are_refused(bad):
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
     with pytest.raises(AicadError):
-        mech.Shaft(gears=[(rating, "a", 30 * mm, 0 * deg)], speed=500 * rpm,
+        mech.ShaftLoads(gears=[(rating, "a", 30 * mm, 0 * deg)], speed=500 * rpm,
                    bearings=[(0 * mm, ball_bearing("6204")), (100 * mm, ball_bearing("6204"))], **bad)
 
 

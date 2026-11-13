@@ -53,7 +53,7 @@ def test_a_belt_driven_slide_with_no_slides_named_is_refused_naming_r3(tmp_path)
     [c] = [c for c in build_file("parts/tipaxis.py", root=root, only=["tip_ok"]).checks if c.name.startswith("tip_ok")]
     assert c.status == "fail" and c.code == "bad-load", c.message
     assert "tip_ok: carriage is driven by the belt belt: " in c.message and "R2 spec §10" in c.message, c.message
-    assert "holds(...)" in c.message and "moves freely" not in c.message and "declare its drive" not in c.message
+    assert "holds_ok(...)" in c.message and "moves freely" not in c.message and "declare its drive" not in c.message
 
 
 def test_the_cutters_fix_offers_only_what_lowers_its_term():

@@ -1,9 +1,9 @@
-"""`covers(tip, area, by=[slides])` (R1 spec §4): a tip reaches every point of a rectangle (a face, or two corners)
+"""`covers_ok(tip, area, by=[slides])` (R1 spec §4): a tip reaches every point of a rectangle (a face, or two corners)
 over its slides' ranges, the shortfall named on each side. A router's working area and a plotter's sheet are both
 this check. Measured by `aicad.kits.mech.kernel.covers_measured`.
 
-    yield mech.covers(self.x.cutter.tip, self.y.spoilboard.top, by=[self.x.travel, self.y.travel, self.z.travel])
-    yield mech.covers(self.pen.tip, (xyz(x=-74*mm, y=-105*mm, z=0*mm), xyz(x=74*mm, y=105*mm, z=0*mm)),
+    yield mech.covers_ok(self.x.cutter.tip, self.y.spoilboard.top, by=[self.x.travel, self.y.travel, self.z.travel])
+    yield mech.covers_ok(self.pen.tip, (xyz(x=-74*mm, y=-105*mm, z=0*mm), xyz(x=74*mm, y=105*mm, z=0*mm)),
                       by=[x, y], on=self.bed)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -24,7 +24,7 @@ ONCE = "give each axis once; for a dual-drive gantry, the one slide that carries
 
 @dataclass(frozen=True, eq=False)
 class Covers(Declaration):
-    """`covers(...)`'s declaration: `tip` a frame port (a cutter's or a pen's tip), `area` a face port or two
+    """`covers_ok(...)`'s declaration: `tip` a frame port (a cutter's or a pen's tip), `area` a face port or two
     `xyz` corners in the checking assembly's axes, `slides` the motions it reaches over, `on` the part a corner
     area moves with (None: fixed)."""
 
@@ -42,7 +42,7 @@ class Covers(Declaration):
 
 
 @declares
-def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
+def covers_ok(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     """The `tip` (a frame or datum port of a child: an `EndMill`'s `tip`) reaches all of `area` (a face port of a
     child, its face's extent in its plane; or two `xyz` corners of a rectangle in the checking assembly's axes, on
     one plane, moving with the part `on` when given) over the ranges of the `by` slides (`mech.Slide`s, or a

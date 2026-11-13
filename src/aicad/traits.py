@@ -57,7 +57,7 @@ TRAITS = {t.name: t for t in (
     Trait("seal", "an O-ring, a washer or a diaphragm squeezed between two parts: its overlap with them is by design "
           "(parts-overlap leaves it out); it closes the gap it sits in (fluid.passages_ok); never a wetted wall "
           "(fluid.walls_ok), never a clamp on another seal (fluid.seated_ok)", "gland (a fluid.Gland)",
-          "ORing, Washer, Diaphragm"),
+          "ORing, SealWasher, Diaphragm"),
     Trait("spring", "a coil spring drawn at one length: its coils are bought, never a load-path member", "spec (a "
           "mech.CompressionSpring)", "CoilSpring"),
     Trait("cable-carrier", "carries cables (a drag chain): never a structural member; sheath, span and chain rules",

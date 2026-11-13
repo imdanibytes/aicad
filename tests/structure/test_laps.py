@@ -186,7 +186,7 @@ def test_a_u_bolted_round_a_part_joins_the_part(far):
 
 def test_contacts_that_did_not_settle_are_said(monkeypatch):
     # out of passes, the frame solver reports the state reached (Solution.converged False): holds says so
-    import aicad.kernel.structure as ks
+    from aicad.structure.kernel import structure_readings as ks  # where the frame is solved
 
     real = ks.solve
     monkeypatch.setattr(ks, "solve", lambda frame, fixed, loads, **kw: real(frame, fixed, loads, passes=0))

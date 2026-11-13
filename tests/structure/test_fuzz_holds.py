@@ -33,7 +33,7 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, mm
 from aicad.core.units import Quantity
-from aicad.kernel import structure as kstruct
+from aicad.structure.kernel import structure_readings  # where holds solves the frame
 from aicad.parts import Extrusion
 from aicad.parts import frame_data as fd
 from aicad.profile import Profile
@@ -149,14 +149,14 @@ def simply_supported(sec: Section, L: float, F) -> np.ndarray:
 def solves():
     """Every `frame.solve` holds runs: `(frame, fixed, loads, solution)`."""
     seen = []
-    real = kstruct.solve
+    real = structure_readings.solve
 
     def spy(frame, fixed, loads, **kw):
         sol = real(frame, fixed, loads, **kw)
         seen.append((frame, fixed, loads, sol))
         return sol
 
-    with mock.patch.object(kstruct, "solve", spy):
+    with mock.patch.object(structure_readings, "solve", spy):
         yield seen
 
 

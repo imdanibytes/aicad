@@ -3,7 +3,7 @@ their texts never meet each other or the view's lines. Sheet mm, Helvetica's wid
 
 `place_marks(box, marks, origin, s, lines=(), name="")` places one view's marks (`drawing.dimension.MARKS`; its
 `box` in model mm, its (0, 0) at `origin` on the sheet, `s` sheet mm per model mm, `lines` its own primitives on the
-sheet) and returns a `Placement`. In order:
+sheet) and returns a `MarkPlacement`. In order:
 
 1. **Ordinates** (ISO 129-1 §9.3) in one band along the view's bottom and left edges. Values closer than `PITCH`
    are jogged apart along their edge (the least total move that keeps them in order), the extension line kinked
@@ -13,7 +13,7 @@ sheet) and returns a `Placement`. In order:
    dimensioning): the holes' ordinates are not drawn (the origin's `0` and a pocket's corners still are), and a
    table of `Hole | <x> | <y>` (the view's shop axes; a `Face` column when the holes come from more than one
    face, or any from the far side) is made, in blocks side by side, with a `Holes | Size` table of the view's hole callouts beside it
-   (`Placement.table_prims`, its upper left at (0, 0); `drawing.sheet` puts it in the free space as a view of its
+   (`MarkPlacement.table_prims`, its upper left at (0, 0); `drawing.sheet` puts it in the free space as a view of its
    own). The hole callouts' leaders are dropped: a dense view's leaders were what crossed and piled up, and the ids
    beside the holes tie each hole to its row, its letter to its size.
 3. **Hole ids** (`A1`), `LABEL` high, at the first of the circle's four diagonal spots where the text meets no other
@@ -22,7 +22,7 @@ sheet) and returns a `Placement`. In order:
    dropped (`not placed`). Fix batch 8: a spot is clean when the id keeps `READ` mm from every other text, is
    nearer its own hole than any other (of its letter too) and sits by a point of its circle within the view's drawn
    lines' box; an id with only a free spot is placed there but `crowded`, as is a pair of holes at least `APART` mm
-   apart whose circles come within `READ` on the sheet, and any two texts that overlap (`Placement.crowded`, a
+   apart whose circles come within `READ` on the sheet, and any two texts that overlap (`MarkPlacement.crowded`, a
    `crowded: ...` note), which `drawing.sheet` counts like a mark not placed. Every id keeps `READ` clear round it
    for the texts placed after.
 4. **Linear dimensions** outside the view's box, on the side nearer their points, in bands `BAND` apart from
@@ -37,13 +37,13 @@ sheet) and returns a `Placement`. In order:
    each soft crossing (`_Space.crossings`: a hidden line, an ordinate's or a linear dimension's line, `ZONE` for an
    ordinate band, so the free sides come first). A leader crossing anything hard (another leader or shoulder, a
    hole circle not its own, a visible line inside the view, running on a line) is taken only when no clean spot is
-   within `REACH_MORE` mm, and counts in `Placement.crossed` (M9b fix batch 5), which `drawing.sheet` treats as a
+   within `REACH_MORE` mm, and counts in `MarkPlacement.crossed` (M9b fix batch 5), which `drawing.sheet` treats as a
    mark not placed when it picks the scale. A leader whose tip would lie on the circle outside the view's box (a
    saddle's half bore, whose arc there is not drawn) runs on through the centre to the far side (`_tip`). Callouts
    on one side stack along it; two shoulders keep `KNEE` apart,
    so no two leaders meet at one knee.
 
-`Placement`: the primitives (sheet mm), the notes (`not placed: ...`), what each mark's record became (`outcomes`:
+`MarkPlacement`: the primitives (sheet mm), the notes (`not placed: ...`), what each mark's record became (`outcomes`:
 `{ref: "drawn" | "table" | "not placed"}`), the count not placed, whether the view went to table mode, the box of it
 all (`extent`), the hole table, the callouts whose leaders cross something hard (`crossed`) and each leader's
 `(tip, knee, shoulder's end, centre)` (`leaders`). With `table_on_cross`, a view whose hole callouts' leaders cross
@@ -413,7 +413,7 @@ def _seg_circle(p, q, c, r) -> bool:
 
 
 @dataclass(frozen=True)
-class Placement:
+class MarkPlacement:
     """One view's marks placed (the module docstring)."""
 
     prims: tuple
@@ -942,12 +942,12 @@ def _table(labels, ords, calls, x, top, block_h) -> list:
     return out
 
 
-def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=(), table_on_cross: bool = False) -> Placement:
+def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=(), table_on_cross: bool = False) -> MarkPlacement:
     """`marks` (`drawing.dimension.MARKS`) of a view whose box is `box` (model mm), its (0, 0) at `origin` on the
     sheet at `s`, placed (the module docstring). `lines`: the view's own primitives on the sheet (those of
     `OBSTACLE_KINDS` are what hole ids keep off); `keep`: other marks' primitives already on it (a section's cut line
     and letters), which every text keeps off; `name`: the view's, for the notes. `table_on_cross`: a view whose hole
-    callouts' leaders could only cross something (`Placement.crossed`) locates its holes by a table instead."""
+    callouts' leaders could only cross something (`MarkPlacement.crossed`) locates its holes by a table instead."""
     got = _place(box, marks, origin, s, lines, name, keep, False)
     if table_on_cross and got.crossed and not got.table and any(isinstance(m, CalloutMark) and m.holes
                                                                 for m in marks):
@@ -955,7 +955,7 @@ def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=(), table_
     return got
 
 
-def _place(box, marks, origin, s, lines, name, keep, force_table) -> Placement:
+def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlacement:
     at = _at(origin, s)
     box = box or (0.0, 0.0, 0.0, 0.0)
     B = (*at((box[0], box[1])), *at((box[2], box[3])))
@@ -1038,7 +1038,7 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> Placement:
     clashes = _text_clashes(prims)  # none by construction; any left is reported, and counted as crowded
     notes += [f"texts overlap: {a!r} and {b!r}{on}" for a, b in clashes]
     rows = _table(labels, ords, hole_calls, 0.0, 0.0, max(B[3] - B[1], 120.0)) if table else []
-    return Placement(tuple(prims), tuple(notes), outcomes, len(dropped) + len(missed) + len(missed_a) +
+    return MarkPlacement(tuple(prims), tuple(notes), outcomes, len(dropped) + len(missed) + len(missed_a) +
                      len(missed_c), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders),
                      len(crowded) + len(clashes) + len(close))
 

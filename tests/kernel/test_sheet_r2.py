@@ -272,9 +272,9 @@ def test_the_sheet_sections_round_two_keys(tmp_path):
 
 
 def test_nesting_places_parts_apart_and_on_the_sheet():
-    from aicad.kernel.nest import Item, nest
+    from aicad.kernel.nest import NestItem, nest
 
-    items = [Item(f"P{i}", box(0, 0, 100, 100)) for i in range(4)] + [Item("L", box(0, 0, 240, 45))]
+    items = [NestItem(f"P{i}", box(0, 0, 100, 100)) for i in range(4)] + [NestItem("L", box(0, 0, 240, 45))]
     got = nest(items, (250, 250), 5)
     assert not got.unplaced
     placed = [p for s in got.sheets for p in s.placed]
@@ -290,14 +290,14 @@ def test_nesting_places_parts_apart_and_on_the_sheet():
         for i, a in enumerate(s.placed):
             for b in s.placed[i + 1:]:
                 assert a.polygon.distance(b.polygon) >= 5 - 1e-6
-    too_big = nest([Item("X", box(0, 0, 300, 10))], (250, 250), 5)
+    too_big = nest([NestItem("X", box(0, 0, 300, 10))], (250, 250), 5)
     assert too_big.unplaced and not too_big.sheets
 
 
 def test_nesting_turns_a_part_to_fit():
-    from aicad.kernel.nest import Item, nest
+    from aicad.kernel.nest import NestItem, nest
 
-    got = nest([Item("T", box(0, 0, 40, 200))], (250, 100), 5)
+    got = nest([NestItem("T", box(0, 0, 40, 200))], (250, 100), 5)
     (p,) = got.sheets[0].placed
     assert p.turn in (90, 270)
     assert p.place((0, 0)) == pytest.approx(tuple(p.polygon.exterior.coords[0])) or p.polygon.bounds[2] <= 245

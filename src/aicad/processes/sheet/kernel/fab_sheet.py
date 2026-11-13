@@ -235,7 +235,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     from aicad.drawing.dxf import write_dxf
     from aicad.fab.gaps import Gap
     from aicad.kernel.export import _write
-    from aicad.kernel.nest import Item, nest, nest_view
+    from aicad.kernel.nest import NestItem, nest, nest_view
 
     size = tuple(sorted((float(q.value) for q in profile.sheet_size), reverse=True))
     gap = float(profile.sheet_nest_gap.value)
@@ -243,7 +243,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     for row, material, flat in rows:
         key = (material or "sheet", round(flat.thickness, 4))
         for k in range(max(1, int(round(row.qty)))):
-            groups.setdefault(key, []).append(Item(row.id if row.qty <= 1 else f"{row.id}-{k + 1}", flat.polygon,
+            groups.setdefault(key, []).append(NestItem(row.id if row.qty <= 1 else f"{row.id}-{k + 1}", flat.polygon,
                                                    [e for e in flat.edges]))
     files, gaps = [], []
     lines = ["## Nesting", "",

@@ -42,7 +42,7 @@ from aicad.core.pins import pins_of
 from aicad.drawing import sheet as sheets
 from aicad.drawing import text as metrics
 from aicad.drawing.model import (
-    Placed,
+    PlacedView,
     Poly,
     Seg,
     Sheet,
@@ -909,9 +909,9 @@ def diagram(root, landings=None, fields=None) -> Diagram:
                    tuple((label, tuple(b.label for b in col)) for label, col in columns))
 
 
-def _placed(key, prims) -> Placed:
+def _placed(key, prims) -> PlacedView:
     prims = canonical(prims)
-    return Placed(key, "", (0.0, 0.0), 1.0, prims, box_of(prims))
+    return PlacedView(key, "", (0.0, 0.0), 1.0, prims, box_of(prims))
 
 
 __all__ = ["Dest", "Diagram", "diagram", "stages"]

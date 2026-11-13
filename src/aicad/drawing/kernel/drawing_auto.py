@@ -1024,7 +1024,7 @@ def _any(item: str, half: str) -> tuple:
 def _cut_feature(path: str, source, recs):
     """The lint's `Feature` of a cut from its instances or regions (`cut_items`): each located along its plan axes
     and sized along them (a dimension between its faces, or both its corners) and along its depth."""
-    from aicad.drawing.lint import Feature
+    from aicad.drawing.lint import LintFeature
 
     located, sized = [], []
     for c in recs:
@@ -1040,7 +1040,7 @@ def _cut_feature(path: str, source, recs):
         sized += [((f"sized {i} {ax}",), (f"corner {i} {ax} lo", f"corner {i} {ax} hi")) for ax in plan]
         if c["depth"] is not None:
             sized.append(((f"sized {i} {AXES[c['k']]}",),))
-    return Feature(path, (), source, tuple(located), tuple(sized), items=tuple(c["item"] for c in recs))
+    return LintFeature(path, (), source, tuple(located), tuple(sized), items=tuple(c["item"] for c in recs))
 
 
 def features(node, parent, rows, cuts) -> list:
@@ -1053,7 +1053,7 @@ def features(node, parent, rows, cuts) -> list:
     last (at the part's line)."""
     from aicad.core.boolean import Cut
     from aicad.core.features import Chamfer, Fillet, Holes, Revolve
-    from aicad.drawing.lint import Feature
+    from aicad.drawing.lint import LintFeature
     from aicad.cables.clips import MountCut
     from aicad.core.flats import WrenchFlats
     from aicad.thread.feature import Thread
@@ -1065,7 +1065,7 @@ def features(node, parent, rows, cuts) -> list:
     def holes(path, source):
         got = per.pop(path, [])
         located = tuple(((f"located {r.hole} {ax}",),) for r in got for ax in _plan(r.face))
-        return Feature(path, tuple(r.hole for r in got), source, located,
+        return LintFeature(path, tuple(r.hole for r in got), source, located,
                        tuple(((f"sized {r.hole}",),) for r in got))
 
     by_feature: dict = {}
@@ -1078,24 +1078,24 @@ def features(node, parent, rows, cuts) -> list:
         elif f.path in by_feature:
             out.append(_cut_feature(f.path, f._source, by_feature[f.path]))
         elif isinstance(f, (Fillet, Chamfer)):
-            out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
+            out.append(LintFeature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
                                items=(f.path,)))
         elif isinstance(f, Revolve) and getattr(f, "cut", False):  # its profile (`_turned`): shoulders, diameters
-            out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
+            out.append(LintFeature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
                                items=(f.path,)))
         elif isinstance(f, (Thread, WrenchFlats)):  # its callout sizes it (a designation, AF), its length locates it
-            out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
+            out.append(LintFeature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
                                items=(f.path,)))
         else:
             kind = OTHER_CUTS.get(type(f).__name__) if getattr(f, "cut", False) else OTHER.get(type(f).__name__)
             if kind is not None:
-                others.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
+                others.append(LintFeature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
                                       auto=False, kind=kind, items=(f.path,)))
     for f in (parent.part.features if parent is not None else ()):
         if isinstance(f, Cut) and f.path in by_feature:  # read from the region it removed (drawing_regions)
             others.append(_cut_feature(f.path, f._source, by_feature[f.path]))
         elif isinstance(f, Cut) and not isinstance(f, MountCut) and f.target is node.part:
-            others.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
+            others.append(LintFeature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
                                   auto=False, kind="assembly cut", items=(f.path,)))
     out += others
     return out + [holes(k, node.part._source) for k in list(per)]

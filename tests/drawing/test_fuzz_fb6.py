@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 
 from aicad.drawing import text as metrics
 from aicad.drawing.dimension import DEV, dim_texts, split_limits, text_width
-from aicad.drawing.lint import Feature, undimensioned
+from aicad.drawing.lint import LintFeature, undimensioned
 from aicad.drawing.tolerance import num, tol_text
 
 deviation = st.integers(-500, 500).map(lambda k: k / 1000)
@@ -48,7 +48,7 @@ def test_limits_read_back_and_stack(value, a, b, angle):
 @given(st.integers(1, 6), st.data())
 def test_every_key_counts(n, data):
     ids = [f"A{i + 1}" for i in range(n)]
-    feature = Feature("p.h", tuple(ids), "f.py:1", tuple(((f"located {h} {ax}",),) for h in ids for ax in "xy"),
+    feature = LintFeature("p.h", tuple(ids), "f.py:1", tuple(((f"located {h} {ax}",),) for h in ids for ax in "xy"),
                       tuple(((f"sized {h}",),) for h in ids))
     records = [{"covers": (f"located {h} {ax}",), "placed": "drawn"} for h in ids for ax in "xy"]
     records.append({"covers": tuple(f"sized {h}" for h in ids), "placed": "table"})

@@ -11,7 +11,7 @@ from aicad.core.units import newtons_text as _n
 
 
 NOISE = 1e-6  # N: a share this small is the solver's float noise, not a load (numeric tolerance, not data)
-# batch 8 (M9): a joint with no printed ply (a bracket into a T-nut, a BK10 on a plate): what `rate` rates is the
+# a joint with no printed ply (a bracket into a T-nut, a BK10 on a plate): what `rate` rates is the
 # plastic's hold, so neither its pull nor its shear is rated
 METAL_UNKNOWN = ("metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not "
                  "rated: tip_ok reads a face-to-face joint's slip and decompression (R2), not its proof load): check "
@@ -128,7 +128,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
     printed_into = into if isinstance(into, d.Printed) else None
     printed_through = through if isinstance(through, d.Printed) else None
     mats = [m for m in (printed_into, printed_through) if m is not None]
-    if not mats:  # batch 8 (M9): no printed ply, so nothing here rates it: never "x0 of its capacity"
+    if not mats:  # no printed ply, so nothing here rates it: never "x0 of its capacity"
         return ScrewRating(0.0, "", [], METAL_UNKNOWN)
     cap = d.capacity(kind if kind != "clearance" else "nut_trap", size,
                      (printed_into or printed_through).name if mats else "petg", slot)
@@ -209,7 +209,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         sc = _sc(weaker[0]) if weaker else "σ_c"
         if share.shear <= slip:
             lines.append(f"shear {_n(share.shear)} held by friction: {clamp_text}")
-        elif bearing is None:  # batch 8 (M9): no printed ply at the screw: its shank's bearing is not rated
+        elif bearing is None:  # no printed ply at the screw: its shank's bearing is not rated
             unknown = unknown or "no printed ply at the screw: its shank's bearing unknown"
             lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
                          f"; no printed ply at the screw, so the shank's bearing is not rated")

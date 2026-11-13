@@ -26,19 +26,19 @@ LEVELS = (ERROR, WARNING, INFO)
 # evaluating, e.g. `invalid-solid`) stops the build and cannot be allowed.
 ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
              "uncacheable-part",
-             # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
+             # a positive Draft that moves a face outward: it already leaned further (fix round 1)
              "draft-reduces",
              # a G2 fillet's corner patch, tangent only, its curvature jump measured (freeform round two, `kernel.blends`)
              "blend-corner",
              # a blind hole or cut whose depth runs out of its wall and into more material (2026-10-27, `kernel.walls`)
              "cut-second-wall",
-             # the port and assembly lints (M2d Task 3, `aicad.lints`)
+             # the port and assembly lints (`aicad.lints`)
              "port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small",
-             # a stated load on a face that bears on nothing (M2d Task 6, round 2 revisions)
+             # a stated load on a face that bears on nothing (round 2 revisions)
              "load-unsupported",
              # a part carried on a hole pattern with no load stated where it touches (M2d, after the proof loop)
              "load-unstated",
-             # a cut that leaves a closed void inside its target (M2d final review, friction 44)
+             # a cut that leaves a closed void inside its target (friction 44)
              "internal-void",
              # a printed metric M5 thread: it prints, M6 and up print reliably (G2a)
              "printed-thread-small",
@@ -48,7 +48,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "belt-mesh", "belt-idler", "belt-face", "belt-tensioner",
              # G2b round 2: a clamp's span off its slide, its tension change under Gates' minimum
              "belt-align",
-             # G2b Task 8: a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
+             # a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
              # servo holding a preload, a rod's sag over its judged limit
              "inertia-ratio", "servo-preload", "rod-sag",
              # E1: a passing screw_fits(load=) or holds that warns: a joint carrying load with no capacity data
@@ -126,7 +126,7 @@ ALLOWABLE = tuple(dict.fromkeys(ALLOWABLE))  # once each: the process lints repe
 # build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)
 PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fab-stock-length", "fab-contact-wire"})
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
-# them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
+# them to one feature, instance, face or port. The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
 SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
             "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void",
@@ -137,9 +137,9 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "parts-overlap",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
             "short-engagement",
-            # W3 fix batch 7: cables_ok's current warning, by the cable it flags (allow on= that cable)
+            # cables_ok's current warning, by the cable it flags (allow on= that cable)
             "cable-current",
-            # W3 fix batch 15: electrics_ok's driver-current, by the driver's port it flags (allow on= that port, or
+            # electrics_ok's driver-current, by the driver's port it flags (allow on= that port, or
             # on= the board or driver that owns it)
             "driver-current")
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
@@ -208,12 +208,12 @@ STOPPING = frozenset({
     # to itself, or of a part already placed); joints and placements that place each other in a loop (§3.6);
     # port() of something that is not a frame (§3.2); a pattern joint that fits at several turns, given no turn=
     "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
-    # cuts between an assembly's parts that cut each other in a loop (M2d Task 1)
+    # cuts between an assembly's parts that cut each other in a loop
     "cut-cycle",
     # a drill() that cannot be recorded or evaluated (matched holes spec §2): a target that is no part of the
     # assembly's (a pattern, a Tool, an assembly), a mate with no hole axis, an axis meeting no face square to it
     "bad-drill",
-    # a joint a woodworker would not cut, refused by a kit's rule on its meeting (M2d Task 2)
+    # a joint a woodworker would not cut, refused by a kit's rule on its meeting
     "bad-joinery",
     # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none, a size a spec
     # constructor has none of (`vesa.MIS_D(90)`, naming the sizes it has)
@@ -252,7 +252,7 @@ STOPPING = frozenset({
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
     "structure-unsolved",
-    # R2 fix A2 (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
+    # (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
     # motion from a soft one (holds, tip_ok)
     "ill-conditioned",
     # R3 (spec §5): tip_ok(measured=)'s fit needs the joints scaled outside 0.3 to 3x: the model misses a term
@@ -321,7 +321,7 @@ STOPPING = frozenset({
 # thread designation of M5 or larger, or a Tr one, and says "thread" in its
 # prose, and no loaded file uses `aicad.thread` or `hole.tapped`: it points to
 # `aicad help threads` and `aicad://reference/threads`; `aicad._build`, G2a);
-# and the info notes a spec hole's cut makes (`INFO_NOTES`, M6a final re-review).
+# and the info notes a spec hole's cut makes (`INFO_NOTES`).
 # The info notes evaluation makes (`kernel.holes`, reported by `kernel.lint` at the feature's line, cached with
 # the part): `hole-stops-at-wall` (a spec hole with no depth stopped where it first came out, and the part has
 # more material further on its axis: give depth= the span to go through it all); `hole-through-everything` (its
@@ -344,7 +344,7 @@ INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-f
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the
 # limits it is drawn with (spec §11); reported with the drawing and in GAPS.md, never by a build, never allowed.
-# M9 fix batch 8: the info `undimensioned-body`, a body joined from several solids whose steps no `Dim` gives.
+# the info `undimensioned-body`, a body joined from several solids whose steps no `Dim` gives.
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
                       "bad-skill", "card-available", "gears-available", "holes-available",
                       "threads-available", "undimensioned-feature", "undimensioned-body",
@@ -726,7 +726,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
               f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
               f"{len(failed)} failed" if failed else None,
               _count(warnings, "warning") if warnings else None,
-              f"{infos} info" if infos else None]  # M2d Task 8: an info row is easy to miss without its count
+              f"{infos} info" if infos else None]  # an info row is easy to miss without its count
     # a partial build (--only, --skip) is never ok: what did not run did not pass
     status = "ok" if result.ok else "partial" if partial is not None and not error_codes and not failed else "FAILED"
     lines = [f"{status} — " + ", ".join(c for c in counts if c)]

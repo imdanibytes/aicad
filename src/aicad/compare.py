@@ -1,4 +1,4 @@
-"""Comparing options (M2d §4, Task 7): the pure half of `aicad compare`.
+"""Comparing options (M2d §4): the pure half of `aicad compare`.
 
 An **option** is one design to compare: a name, a part file (`:Class`
 allowed) and its overrides (`"KEY=VALUE"` strings), so one file may be
@@ -19,7 +19,7 @@ box and mass and renders it; then, here:
   (`{"passed", "total", "failed": [names]}`) and `lints` (code -> count of
   the unsuppressed diagnostics whose code is a lint, `aicad.lints.LINTS`).
 - `differences(trees, numbers=None)`: what differs between the options'
-  trees, one line each, in this order (`KINDS`, M2d Task 8): from
+  trees, one line each, in this order (`KINDS`): from
   `numbers`, the size or mass when they differ by more than 1%; parts
   present in only some options (by path relative to the root, so two files
   with different root classes still compare part by part); a part's
@@ -223,7 +223,7 @@ def numbers(reply: dict) -> dict:
         "checks": {"passed": sum(1 for c in checks if c["status"] == "pass"), "total": len(checks),
                    "failed": [c["name"] for c in checks if c["status"] != "pass"]},
         "lints": dict(sorted(lints.items())),
-        "allowed": allowed,  # lint diagnostics an allow() accepted (M2d Task 8)
+        "allowed": allowed,  # lint diagnostics an allow() accepted
     }
 
 
@@ -268,7 +268,7 @@ def _spread(values: list[float]) -> bool:
 
 
 def _kit_key(owner: str, call: dict) -> tuple:
-    """How a kit call is matched across options (M2d Task 8): by the parts
+    """How a kit call is matched across options: by the parts
     it joins (`args` `a` and `b`) in its assembly, so a finger joint in one
     option and a rebate in another at the same corner meet; by its name when
     it does not name two parts."""
@@ -316,7 +316,7 @@ def _kit_values(made: dict[str, list[dict]], names) -> dict[str, str]:
     return out
 
 
-# The kinds of difference, in the order they are listed (M2d Task 8: the numbers first, kit calls before params).
+# The kinds of difference, in the order they are listed (the numbers first, kit calls before params).
 KINDS = ("size", "mass", "parts", "process", "kits", "params", "features")
 MAX_PER_KIND = 8  # lines of one kind the text and the sheet show; the JSON keeps them all
 

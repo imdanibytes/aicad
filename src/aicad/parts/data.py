@@ -141,7 +141,7 @@ def _plain(q: Quantity) -> Quantity:
     return Quantity(q.value, q.dim)
 
 
-# batch 8 (carry-over 1): how much wider than a maker's stated hole a screw's head must be to bear on it
+# (carry-over 1): how much wider than a maker's stated hole a screw's head must be to bear on it
 HEAD_BEARS = Source("a screw head's bearing on a maker's stated hole", "the head at least 1mm wider than the hole "
                     "(0.5mm a side)", "typical",
                     note="assumed: no maker states one; it covers ISO 4762's least head diameter (0.22mm under the "
@@ -149,7 +149,7 @@ HEAD_BEARS = Source("a screw head's bearing on a maker's stated hole", "the head
                          "bears 0.2mm a side and pulls through")
 HEAD_MARGIN = sourced(1.0 * mm, HEAD_BEARS)
 
-# batch 10 (fuzz B21): the largest size a part's length takes, aicad's bound (not a maker's number): far past it
+# (fuzz B21): the largest size a part's length takes, aicad's bound (not a maker's number): far past it
 # OpenCascade loses its fixed tolerances and fails, hangs (a BallScrew 3.6e81mm long spun in its fuse) or crashes (a
 # face 1e200mm out segfaults: OCCT-050). The kernel refuses a sketch past it (`kernel.sketch.sketch_face`).
 SIZE_LIMIT = Quantity(1e6, "length")
@@ -157,7 +157,7 @@ SIZE_LIMIT = Quantity(1e6, "length")
 
 def check_size(value: Quantity, what: str, source) -> None:
     """Refuse a part's length `value` that is not finite or is larger than `SIZE_LIMIT` (a kilometre), naming `what`
-    (`DragChain("IGUS_08_20_R38") stroke`) and the limit (batch 10, fuzz B17, B21). Its sign is the caller's to
+    (`DragChain("IGUS_08_20_R38") stroke`) and the limit (fuzz B17, B21). Its sign is the caller's to
     check."""
     v = value.value
     if not math.isfinite(v):
@@ -450,7 +450,7 @@ def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None
         spec = dataclasses.replace(spec, lead=_lead(lead))
     if brake is not None:
         brake = require(brake, "torque", "Nema brake", caller_source())
-        if brake.value < 0:  # batch 7 (audit m10)
+        if brake.value < 0:  # (audit m10)
             raise PartError(f"Nema brake {brake}: a power-off brake's static torque is 0N·m or more, from your motor's "
                             f"datasheet (brake=1.5*N*m)", source=caller_source())
         spec = dataclasses.replace(spec, brake=brake)
@@ -675,8 +675,8 @@ def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical",
         have = sorted({f"{c.d1.value:g}x{c.d2.value:g}mm" + ("" if c.style == "helical" else f" (od {c.od.value:g})")
                        for c in COUPLERS if c.style == kind})
         bores = {round(v.value, 6) for c in COUPLERS for v in (c.d1, c.d2)}
-        if round(max(a, b), 6) not in bores:  # batch 8 (carry-over 4): an SFU2005's 12mm journal, say
-            # batch 9: the D30's blue spider (4N·m, 46N·m/rad: its least, Misumi's), and a small bore it has (7 to
+        if round(max(a, b), 6) not in bores:  # (carry-over 4): an SFU2005's 12mm journal, say
+            # the D30's blue spider (4N·m, 46N·m/rad: its least, Misumi's), and a small bore it has (7 to
             # 12mm: a 5mm motor shaft gets the 8mm a motor with an 8mm shaft takes)
             big, little = max(a, b), min(a, b)
             if little < 7:

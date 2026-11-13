@@ -49,7 +49,7 @@ isolated port's: a load reversed on it is then reversed, never a short to the pa
 **Needed pins** (`needed(port, pin)`, `wired_pins(port)`): the pins a cable must land; the rest a part has but a
 cable may leave (said per rule at `needed`).
 
-Carry-overs (W5 Task 1 fix batch 1):
+Carry-overs:
 - a "lead" Power (`Power.into(None)`, no feeds) is taken to be a stepper's four coil ends: no brushed or three-phase
   motors yet;
 - no differential output role (an `out+`/`out-` pair driving an opto's `in+`/`in-`);
@@ -225,7 +225,7 @@ class Pin:
                            f"{value_text(self.net)}")
         elif self.role in SIGNALS:
             if self.net is None and self.derived is True:
-                pass  # a derived signal pin: the port's one signal, unnamed (matched by direction, W5 Task 2)
+                pass  # a derived signal pin: the port's one signal, unnamed (matched by direction)
             elif not (isinstance(self.net, str) and self.net.strip()):
                 raise _bad(f"Pin {self.name} is an {value_text(self.role)} signal pin: its net names the signal, like "
                            f"Pin(\"{self.name}\", \"{self.role}\", net=\"step\"), got net={value_text(self.net)}")

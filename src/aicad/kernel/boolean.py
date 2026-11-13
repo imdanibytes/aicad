@@ -136,7 +136,7 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
     path among `"hits"` or `"misses"`. The target's effective key
     (`Built.key`) becomes the cut's key.
 
-    A tool that is a meeting's region (M2d Task 2) is evaluated with the
+    A tool that is a meeting's region is evaluated with the
     meeting, in its `a`'s frame (`meeting_region`), and moved into the
     target's: its key holds the meeting's parts' own keys and their
     relative placement, and its faces are tagged with the region's key
@@ -301,7 +301,7 @@ def removed_volumes(built) -> dict[str, float]:
     return out
 
 
-# --- meetings (M2d Task 2) ---------------------------------------------------------------------------
+# --- meetings ---------------------------------------------------------------------------
 
 _AXES = "xyz"
 _FACES = ("+x", "-x", "+y", "-y", "+z", "-z")

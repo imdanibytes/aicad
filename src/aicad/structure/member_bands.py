@@ -42,7 +42,7 @@ LI_POINT = Source("Li et al., Sci. Rep. 5:17054 (2015), Table 1", "a corner-supp
                   "point load: 0.039142·P·a²/D", "public", url="https://www.nature.com/articles/srep17054")
 BASE_FE = Source("R2 feasibility study (the base)", "the router base's plate FE under point ties: 1.47x the corner "
                  "rule's x2 end out of its plane", "typical", note="derived; a plate FE, not a test")
-SHORT_SIDE = Source("R2 feasibility study's Ritz, a corner-supported plate under a uniform load (R2 fix C)",
+SHORT_SIDE = Source("R2 feasibility study's Ritz, a corner-supported plate under a uniform load",
                     "against aicad's E·I member spanning its short side, at aspects 1 to 5", "typical",
                     url="docs/superpowers/research/research_notes/Router stiffness and machining rules/r2_feasibility/"
                         "probes/plate_coefficients_checker/rect_short_side_ritz.out.txt",
@@ -50,7 +50,7 @@ SHORT_SIDE = Source("R2 feasibility study's Ritz, a corner-supported plate under
                          "agreeing to 4 digits; its 1.5 and 2.0 rows are rect_corners_ritz.py's; past 5 x r⁴, the "
                          "trend of the long span's strip. assumed: its in-plane use (the strong axis' soft end), an "
                          "extrapolation: the research's §2.2 checked an out-of-plane coefficient against the in-plane "
-                         "band by FE only for the near-square base (R2 fix C2)")
+                         "band by FE only for the near-square base")
 TYPICAL_IT = Source("item and Bosch Rexroth profile data (R1 research)", "It/I: item's 20 x 20 0.097, item's and "
                     "Bosch's 40 x 40s 0.13 to 0.15", "typical",
                     note="Misumi publishes no It; the band's 0.10 soft end is 3% over item's 20 x 20 (T5 m6)")
@@ -146,7 +146,7 @@ def plate(width: float, depth: float, length: float) -> MemberBand | None:
         return None
     across = width / length if length > 0 else math.inf
     factor = short_side(across) if math.isfinite(across) else math.inf
-    if factor > SOFT_IN_PLANE:  # R2 fix C, T5 I2
+    if factor > SOFT_IN_PLANE:  # I2
         out = factor * OUT_OF_PLANE_SOFT / SOFT_IN_PLANE
         return MemberBand((STIFF, factor), (STIFF, out), (1.0, 1.0), "bounded",
                           f"a {width:.0f} x {length:.0f} x {depth:.3g}mm plate read across its short span (it is "

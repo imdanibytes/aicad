@@ -58,7 +58,7 @@ def _fit(d: float, fit: str) -> tuple[str, list]:
     """`⌀8 H7 (+0.015/0)` and no gap, or the plain `⌀8 H7` and its gap; a fit named with what to do about it
     (`press: give the interference on the drawing`, `hole.spec.MACHINED_FITS`) reads `⌀8 (press fit)`, the sentence
     in the gap alone; a printed part's (`hole.spec.BORE_FITS`) reads `⌀8 (slide fit)` and no gap."""
-    if fit in BORE_FITS:  # a printed part's fit (final review): its allowance is in the drilled size, no limits
+    if fit in BORE_FITS:  # a printed part's fit: its allowance is in the drilled size, no limits
         return f"⌀{_n(d)} ({fit} fit)", []
     name, _, why = str(fit).partition(":")
     if why:

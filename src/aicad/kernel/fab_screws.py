@@ -109,7 +109,7 @@ def _side(unit, s, profile=None):
 
 def head_side(unit, s, profile=None):
     """`(where screw s's head bears, whether it runs against its clearance hole)` on `unit` (world), the hole on its
-    axis; None when none is. A hole drilled the screw's way: its mouth (W3 fix batch 14: along a slot, where the screw
+    axis; None when none is. A hole drilled the screw's way: its mouth (W3: along a slot, where the screw
     sits in it). Hardware spec §3: a hole drilled from the other face (a screw driven up through a base into a part
     above, the hole drilled down from the base's top) bears the head on its far end, the part's thickness along the
     hole past its mouth (`hole_checks.through_depth_at`); None when that hole is blind, short of the far end (the

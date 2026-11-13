@@ -2,7 +2,7 @@
 
 The design is the plate feasibility study's (`docs/superpowers/research/research_notes/Router stiffness R3/
 r3_feasibility_plates.md`, its prototype `r3_feasibility/plates/plate_se.py`), built here on plain data: the kernel
-(Task 4) reads the domain, the thickness and the patches from the B-rep and the connection graph and hands them in as
+ reads the domain, the thickness and the patches from the B-rep and the connection graph and hands them in as
 numpy arrays.
 
 - **Fields:** Kirchhoff bending w and plane-stress membrane u, v on the mid-plane, D = E·t³/12(1 − ν²) and
@@ -23,7 +23,7 @@ numpy arrays.
   node's rigid motion there: never the field's rotation, which locks); at the soft end, and for any `kind="mean"`
   patch, the RBE3 mean: the patch's weighted least-squares rigid motion is the node's (six rows), over the same
   screw centres. The spec's soft end adds the washer ring; it is left out here (departure, the controller's
-  decision): with the ring the soft end read stiffer than the stiff end about the normal (Task 3's review: the
+  decision): with the ring the soft end read stiffer than the stiff end about the normal (the
   difference's least eigenvalue −2.7%), and the study's router numbers used the centres alone. A patch of fewer
   than three non-collinear points takes a washer ring (`RING` points at radius d round each screw) and is mean at
   both ends: rigid rings lock (the study's `router_tip_rings_N16.out.txt`). A screw whose axis lies in the plate's

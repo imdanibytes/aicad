@@ -35,7 +35,7 @@ def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
 def mass_inertia(tops, profile) -> tuple[float, tuple | None, tuple | None]:
     """`mass_and_centre`'s grams and centre, and the bodies' rotary inertia about that centre (3 x 3, g·mm², world
     axes): each body's own (OCCT's, about its centre of mass, per unit density) times its density, moved to the
-    common centre by the parallel axis theorem (R3 Task 7: the first mode's mass points)."""
+    common centre by the parallel axis theorem (the first mode's mass points)."""
     rows = []
     for top in tops:
         for n in nodes(top, tools=False):

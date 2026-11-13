@@ -233,7 +233,7 @@ class Metal:
     g: Sourced | None = None
 
 
-# R1 (batch 3): an EndMill is carbide; a holds path through one needs its stiffness and strength
+# R1: an EndMill is carbide; a holds path through one needs its stiffness and strength
 CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modulus 600GPa, tensile strength 1440MPa, "
                  "compressive strength 5300 to 7000MPa", "typical",
                  url="https://www.azom.com/article.aspx?ArticleID=2278",
@@ -280,7 +280,7 @@ def material(name: str):
     """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data). R1: an extrusion's
     effective-density material (a catalogue profile's `extrusion_hfs5_2040`, in `aicad.process.MATERIALS`; a spec of
     your own's `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
-    `[materials.extrusion_foo]` is not (batch 4)."""
+    `[materials.extrusion_foo]` is not."""
     from aicad.process import MATERIALS
 
     found = PRINTED.get(name) or METAL.get(name)
@@ -386,7 +386,7 @@ class Allowable:
         sf = f"SF {self.sf.value:g}{', a design choice' if 'design choice' in cite(self.sf.source) else ''}"
         source = getattr(self.strength, "source", None)
         if self.metal:
-            # batch 8 (carry-over 13): an extrusion's effective-density key is EN AW-6063 T5, and Hydro's value is
+            # (carry-over 13): an extrusion's effective-density key is EN AW-6063 T5, and Hydro's value is
             # the maker's, not typical
             who = "EN AW-6063 T5" if self.metal.startswith(EXTRUSION_PREFIX) else self.metal
             typical = "typical " if source is None or getattr(source, "kind", None) == "typical" else ""

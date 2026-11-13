@@ -126,7 +126,7 @@ TORSION_SOLVED_CELLS = Source("a warping solve on Misumi's traced outline (R3), 
                               note=f"derived: {SOLVED_WITH}; no fixture has a closed joint cell (item's look-alike "
                                    f"40x20 publishes an It 27% under the traced 2040's), so tip_ok bands it from the "
                                    f"solve at its stiff end to the typical 0.1·I at its soft end")
-# holds' J (R3 final review): a strength check takes the torsion band's conservative end, the least J (τ = T·t/J reads
+# holds' J: a strength check takes the torsion band's conservative end, the least J (τ = T·t/J reads
 # high, never low); tip_ok keeps the whole band
 TORSION_STRENGTH = Source("a warping solve on Misumi's traced outline (R3), less the fixtures' 7%", "holds' J for a "
                           "single-module profile: the solve x (1 − 0.07), the conservative end of tip_ok's ±7% band",
@@ -324,7 +324,7 @@ BRACKET_TYPICAL = Source("a die-cast corner bracket's envelope", "an L of two le
                          "typical",
                          note="assumed: Misumi's drawings were not tabulated (R1 research); the 5-series L bracket is "
                               "20 x 20 with Ø5.2 to 5.3 holes; a bracket screws into its profiles' slots, whose "
-                              "centres lie half the series from a profile's edge (R1 batch 9: the leg's middle, 12mm "
+                              "centres lie half the series from a profile's edge (R1: the leg's middle, 12mm "
                               "from the corner, put an HBLFSN5's screws 2mm off a 20-series slot)")
 
 
@@ -351,7 +351,7 @@ class TNutSpec(_BoughtIn):
         return f'TNut("{self.name}")'
 
     def extra(self) -> dict:
-        return {"screw": self.screw.name}  # batch 8 (carry-over 3): the catalog line names the thread it takes
+        return {"screw": self.screw.name}  # (carry-over 3): the catalog line names the thread it takes
 
 
 MISUMI_NUTS_ANALOGY = Source(MISUMI_NUTS.title, MISUMI_NUTS.where, "maker", url=MISUMI_NUTS.url,
@@ -410,18 +410,18 @@ class BracketSpec(_BoughtIn):
     @property
     def hole_at(self) -> Quantity:
         """Where each leg's hole is, from the corner's outside face (the other leg's back): over its profile's slot
-        centre, half the leg (a leg as long as its profile is wide, BRACKET_TYPICAL), derived (R1 batch 9)."""
+        centre, half the leg (a leg as long as its profile is wide, BRACKET_TYPICAL), derived."""
         source = getattr(self.leg, "source", None)
         half = Quantity(self.leg.value / 2, "length")
         return sourced(half, source) if source is not None else half
 
     def extra(self) -> dict:
-        page = getattr(self.allowable, "source", None) or MISUMI_BRACKETS  # batch 8: its own page (6 series p. 2-585)
+        page = getattr(self.allowable, "source", None) or MISUMI_BRACKETS  # its own page (6 series p. 2-585)
         return {"allowable": f"{self.allowable} per bracket ({page.where.split(';')[0]})",
                 "screw": self.screw.name}
 
 
-# batch 8 (carry-over 3): the 6 series' brackets cite their own page, p. 2-585, not the 5 series' p. 2-537
+# (carry-over 3): the 6 series' brackets cite their own page, p. 2-585, not the 5 series' p. 2-537
 MISUMI_BRACKETS_6_PAGE = Source(MISUMI_BRACKETS.title, "p. 2-585 on (6 series: die-cast 2 x CBM6 1176N, light HBLSP6 "
                                 "980N); 'the load applied when all mounting holes of the brackets are fixed with "
                                 "screws and the brackets can hold the position without break or sliding' (p. 2-535)",
@@ -456,7 +456,7 @@ def bracket(name: str = "HBLFSN5") -> BracketSpec:
     return BRACKETS[key]
 
 
-# --- R3 (HTMCNC, Task 9): the hobby "2028" bracket -------------------------------------------------------------------
+# --- R3: the hobby "2028" bracket -------------------------------------------------------------------
 # HTMCNC's "Corner Bracket 28x20x28mm": legs 28, 20 wide, one hole a leg. Its listings publish no thickness, hole or
 # rating: those are labelled assumptions. Its leg is longer than its profile is wide, so its hole is not at half the
 # leg (BracketSpec.hole_at's rule, which BRACKETS holds to): it is a spec of its own, `Bracket(spec=BRACKET_2028)`,
@@ -558,7 +558,7 @@ class ChainSpec(_BoughtIn):
         p = require(given, "length", f"{self.name} length pitch", source).value
         k = self.k.value if self.k is not None else math.pi * self.r.value + 2 * p
         links = (s / 2 + k) / p if s > 0 and p > 0 else math.nan
-        if not (math.isfinite(s) and math.isfinite(p) and math.isfinite(links)):  # batch 10 (fuzz B17): no overflow
+        if not (math.isfinite(s) and math.isfinite(p) and math.isfinite(links)):  # (fuzz B17): no overflow
             raise PartError(f"ChainSpec {self.name}: its stroke and pitch are finite lengths over 0, its links a "
                             f"finite count, got {stroke} and {given}", source=source)
         return Quantity(math.ceil(links - 1e-9) * p, "length")
@@ -591,4 +591,4 @@ __all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15",
            "ExtrusionSpec", "IGUS_08_CHAINS", "OUTLINES", "Outline", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040",
            "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6",
            *BRACKETS, *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]
-__all__ += ["BRACKET_2028", "LongLegBracketSpec"]  # R3 Task 9: a spec of its own, outside BRACKETS
+__all__ += ["BRACKET_2028", "LongLegBracketSpec"]  # a spec of its own, outside BRACKETS

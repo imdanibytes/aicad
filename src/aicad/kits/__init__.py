@@ -1,4 +1,4 @@
-"""Kits (spec §6, M2d Task 2): functions that record a craft's joints as
+"""Kits (spec §6): functions that record a craft's joints as
 core nodes, nothing else. `aicad.kits.wood` is the first.
 
 A kit call returns a `KitJoint`. Assigned in an `Assembly`'s `build()`

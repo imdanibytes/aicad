@@ -104,7 +104,7 @@ def screw_for_hole(d: Quantity) -> Bolt | None:
 
 MAKER_HOLE = ("the maker's own hole: its drawing's diameter (and counterbore), not an ISO 273 fit; "
               "screw_fits passes any screw thinner than it, its head wider than it")
-# W3 fix 5: a maker's hole whose drawing names its screw and is no wider than it (Omron's D2F: 2mm (+0.12/0) for M2)
+# a maker's hole whose drawing names its screw and is no wider than it (Omron's D2F: 2mm (+0.12/0) for M2)
 NAMED_HOLE = ("named=True: the maker's drawing names this screw for its hole, which is no wider than the screw's "
               "nominal diameter: the screw goes in at no clearance (an external thread's major diameter is at most its "
               "nominal, ISO 965-1: 6h's upper deviation is 0, 6g's below it); screw_fits passes it, says so, and "
@@ -196,7 +196,7 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
     for M2, `hole.clearance(M2, d=2*mm, named=True)`): drawn at the maker's diameter, the screw passes at no
     clearance and `screw_fits` says so; a hole under the screw is still refused.
 
-    W3 fix batch 14: `slot=` a slotted hole, its screw free to sit anywhere over that length `along` the drilled
+    `slot=` a slotted hole, its screw free to sit anywhere over that length `along` the drilled
     face's "u" or "v", or the part's "x", "y" or "z" as it lies in the face (`hole.clearance(M4, seat="counterbore",
     slot=4*mm, along="x")`: an adjustable bracket's). Each segment (a counterbore too) is cut as a slot of its own
     width; `screw_fits` passes a screw anywhere along it (coaxial across it), `reach` reaches its head at either end
@@ -295,7 +295,7 @@ SLOTTED = ("a slotted clearance hole (an adjustable bracket's): the model's own 
 
 
 def _slotted(spec: HoleSpec, bolt: Bolt, slot, along, source) -> HoleSpec:
-    """`spec` (a clearance hole) slotted `slot` long `along` (W3 fix batch 14: `clearance(..., slot=, along=)`)."""
+    """`spec` (a clearance hole) slotted `slot` long `along` (W3: `clearance(..., slot=, along=)`)."""
     import dataclasses
 
     who = _name(bolt)

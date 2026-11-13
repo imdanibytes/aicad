@@ -131,7 +131,7 @@ def _path(items, source) -> tuple:
     from aicad.kits.fdm import PrintSplit
 
     for item in items:
-        if isinstance(item, PrintSplit):  # an fdm.split (Task 9): its pieces
+        if isinstance(item, PrintSplit):  # an fdm.split: its pieces
             out.extend(item.pieces)
             continue
         item = check_part(item, "holds path", source)  # A1: a part port is the part it exports

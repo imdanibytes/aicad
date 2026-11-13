@@ -56,7 +56,7 @@ IGUS_CF10_AMPS = Source("igus CF10 datasheet (2014-11-12, chipdip mirror, DOC028
                         "0.25mm² 5A, 0.34mm² 7A, 0.5mm² 10A, 0.75mm² 14A, 1.0mm² 17A, 1.5mm² 21A, 2.5mm² 30A",
                         "maker", url="https://static.chipdip.ru/lib/531/DOC028531709.pdf",
                         note="fetched by W3 Task 2 (2026-10-23)")
-# W5 Task 4: the CF9 and CF10 rows keep numbered cores (no `colors`): their core colours were not reached
+# the CF9 and CF10 rows keep numbered cores (no `colors`): their core colours were not reached
 IGUS_CORE_COLOURS = Source("igus chainflex CF9 and CF10 product pages (igus.eu/product/CF9, /CF10)", "core "
                            "identification: not shown", "maker", url="https://www.igus.eu/product/CF9",
                            note="tried 2026-10-28 (W5): the pages' text gives the core-count selector only, their "
@@ -268,7 +268,7 @@ class CableSpec(_BoughtIn):
         if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
             raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
                             f"got {value_text(self.cores)}", source=source)
-        # fix batch 4 (final review m11): "no" is truthy (the harness wrote shield: true), and a harness writes the
+        #: "no" is truthy (the harness wrote shield: true), and a harness writes the
         # pins and colours against the core count
         for what, words, example in (("flex_rated", "whether it is rated for a moving chain", "flex_rated=False"),
                                      ("shielded", "whether it has a screen", "shielded=True")):
@@ -437,7 +437,7 @@ class Terminal(_BoughtIn):
     rating: float | None = None
     rating_source: Source | None = None
     pins: int | None = None
-    per_core: bool = False  # W1 fixes: a ferrule's count is the cores', a housing's one per end
+    per_core: bool = False  # a ferrule's count is the cores', a housing's one per end
     what: str = ""
     source: str = field(default="", compare=False)
     contact: str | None = None  # F1: the crimp contact's catalogue part number; None: unpublished (a GAPS line)
@@ -522,11 +522,11 @@ class Terminal(_BoughtIn):
                             f"{', '.join(TERMINAL_FORMS)} (form=\"ring\" for a ring or fork lug, form=\"plug\" a "
                             f"soldered plug), or left out: a ferrule if per_core, else a housing; got {value_text(self.form)}",
                             source=source)
-        if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
+        if not isinstance(self.per_core, bool):  # any truthy value counted a ferrule per core
             raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
                             f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
                             source=source)
-        # fix batch 4 (fix 1's re-review I1): a ferrule or a lug goes on each core, a housing once per end; the count
+        # (fix 1's re-review I1): a ferrule or a lug goes on each core, a housing once per end; the count
         # (cables_ok, the fab pack's to-buy rows) reads per_core, so the two never disagree
         if self.form in ("housing", "plug") and self.per_core:
             raise PartError(f"Terminal {self.name}: a housing goes once on each cable end, so per_core=True contradicts "
@@ -735,7 +735,7 @@ TERMINALS = {t.name: t for t in (
 )}
 PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
 
-# W5 fix batch 4: twin ferrules, two conductors of one section in one ferrule (a pin wiring_ok's landed rule says holds
+# twin ferrules, two conductors of one section in one ferrule (a pin wiring_ok's landed rule says holds
 # two), by that section (mm²): the BOM's wiring rows buy one a pin
 PHOENIX_AI_TWIN_05 = Source("Phoenix Contact AI-TWIN 2X 0,5 - 8 WH (3200933)", "a twin ferrule for two 0.5mm² "
                             "conductors; contact 8mm, sleeve 15mm; white (RAL 9010)", "maker",

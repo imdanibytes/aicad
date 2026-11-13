@@ -1,4 +1,4 @@
-"""A dimension's marks and how each is drawn (M9 spec §7, §8). On a sheet, `drawing.place` (spec §9, M9b Task 9)
+"""A dimension's marks and how each is drawn (M9 spec §7, §8). On a sheet, `drawing.place` (spec §9)
 decides where they go and draws them with these pieces (`_linear` at a band's offset, `_angle` moved out, `_head`);
 `dim_prims` draws one mark alone, at the first band.
 Sheet mm, the `dim` kind (continuous narrow, the writers' `dims` layer), its text on the `dims` layer. Pure.
@@ -40,7 +40,7 @@ LABEL = 2.5  # a hole id's text height
 DEV = 2.5  # stacked limit deviations' height (ISO 129-1 §8: the upper above the lower, after the nominal size)
 DEV_GAP = 0.6  # mm between the nominal and its deviations, and between the two deviations' lines
 # the upper deviation's baseline above the lower's: their cap heights `DEV_GAP` apart, and at least their Helvetica
-# boxes (ascent 0.75 em, descent 0.21 em, `place.text_box`) clear by 0.05mm (M9 fix batch 8 review)
+# boxes (ascent 0.75 em, descent 0.21 em, `place.text_box`) clear by 0.05mm
 STACK = max(DEV * CAP_HEIGHT + DEV_GAP, DEV * (0.75 + 0.21) + 0.05)
 _LIMITS = re.compile(r"^(.*\S) (\()?([+\-]\d[\d.]*|0)/([+\-]\d[\d.]*|0)(\))?$")
 

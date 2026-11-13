@@ -47,8 +47,8 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     `select` (a build's `--only`/`--skip`, `aicad._build._verdicts`): every
     part's `checks()` declares first, then `select` is called once with the
-    names of all the declared checks, in order, and their functions (R2 fix
-    H1: `Declaration.function`, None for none), and returns which run (by name
+    names of all the declared checks, in order, and their functions
+    (`Declaration.function`, None for none), and returns which run (by name
     and function);
     the others are not measured. It may raise to refuse them all (none runs).
     A failed `checks()` is reported whatever it keeps.
@@ -97,7 +97,7 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
             if defaults:
                 _default_orders(declared)
-            # R2 fix H1: each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
+            # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
             wants = None if select is None else select([label for _, _, labels in declared for label in labels],
                                                        [d.function for _, (found, _), _ in declared for d in found])
             if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
@@ -616,7 +616,7 @@ def _mate(node: Built, decl, mates: dict | None):
 def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: dict | None) -> CheckResult:
     """A failing `no_interference` of a screw and its nut whose `threads_mate` (declared in the same checks())
     passes: the thread is built at a phase where it overlaps, so the message names the turn to build it at (G2a
-    final fixes P2: the after-probe's 29mm³)."""
+    the after-probe's 29mm³)."""
     if result.status != FAIL or not mates:
         return result
     pair = {decl.a, decl.b}
@@ -687,7 +687,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 
 
 def run_refused(node: Built, decl: Refused, call: MeasureCall) -> CheckResult:
-    """R1 batch 9: refused at its line in checks(): this check's failure alone."""
+    """Refused at its line in checks(): this check's failure alone."""
     raise decl.error
 
 
@@ -792,7 +792,7 @@ def run_threads_mate(node: Built, decl: ThreadsMate, call: MeasureCall) -> Check
 
 
 def name_sweep(node: Built, decl: "RigidSweep | Swept", call: MeasureCall) -> None:
-    """A1 final fixes: the parts the user named (a pair, also=), exported."""
+    """The parts the user named (a pair, also=), exported."""
     for p in decl.named:
         _child(node, p, decl)
 
@@ -839,7 +839,7 @@ def _home(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
     motion's own assembly when `part` lives deeper (a motor exported from its mount: reached from there through its
     export), `part`'s when the motion is its or has none, and the assembly holding both when the motion is the deeper
     (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part.
-    `links` (a drives' belt and pulley, A1 batch) are held there too, so the band is solved where it lives."""
+    `links` (a drives' belt and pulley) are held there too, so the band is solved where it lives."""
     _child(node, part, decl)
     chain, p = [], part.owner
     while p is not None and p is not node.part:

@@ -257,7 +257,7 @@ def _boolean_lines() -> list[str]:
             KIT_HEAD, *(f"  {name}  {note}" for name, note in KIT_FUNCTIONS)]
 
 
-# Idioms (M2d Task 8: friction 25, 35, 38, 96): the loops and variations the practice runs asked for.
+# Idioms (friction 25, 35, 38, 96): the loops and variations the practice runs asked for.
 IDIOMS = (
     ("datums in a loop (a datum is never made inline in .on())",
      "self.levels = Datum.offsets(self.origin, [10*mm, 20*mm, 30*mm]); "
@@ -501,7 +501,7 @@ def features_text() -> str:
     return "\n".join(lines)
 
 
-# A worked joint (M2d Task 8: friction 60, 68, 85, 90, 96), checked by tests/test_m2d_friction.py.
+# A worked joint (friction 60, 68, 85, 90, 96), checked by tests/test_m2d_friction.py.
 JOINT_WORKED = (
     "  worked: a base Box(100, 50, 10) with port top (its top: n +z, u +x, v +y, origin (0, 0, 10)) and a lid "
     "Box(40, 20, 4) modelled lip-up, port seat on its top; joint(self.base.top, self.lid.seat, offset=(10*mm, "

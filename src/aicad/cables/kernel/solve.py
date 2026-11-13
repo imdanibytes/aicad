@@ -605,7 +605,7 @@ def gate(built: Built, cable) -> None:
 
     top = cable.owner
     for target in (*(p.owner for p in cable.stops), *cable.chains):
-        if target is not top and not target.path.startswith(top.path + "."):  # fix batch 4 (m6): outside it
+        if target is not top and not target.path.startswith(top.path + "."):  # (m6): outside it
             common = target.owner
             while common is not None and not (top.path == common.path or top.path.startswith(common.path + ".")):
                 common = common.owner

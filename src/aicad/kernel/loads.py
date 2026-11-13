@@ -1,4 +1,4 @@
-"""The loads `holds` checks (E1 spec §2, Task 5), generated from the model: a belt's span tension at its wraps and
+"""The loads `holds` checks (E1 spec §2), generated from the model: a belt's span tension at its wraps and
 clamps, each part's weight at its centre of mass (gravity the built root's -z), a `drives` check's peak force at the
 moved mass's centre, and the agent's own `Load`s; each carried to the path through what joins the parts
 (`kernel.connections`), and the supports that hold the path. Working units N, mm, N·mm."""
@@ -70,7 +70,7 @@ def units_of(node: Built, part) -> list[str]:
 
 def holder_at(node: Built, port, point) -> str | None:
     """The child standing for `port`'s part that holds `point` (its origin): the part the port is declared on (A1
-    final fixes: a forwarded port's own, `port_origin`), else its owner's; of a sub-assembly's units (A1) the nearest
+    a forwarded port's own, `port_origin`), else its owner's; of a sub-assembly's units (A1) the nearest
     to it only when that part is itself a sub-assembly (a neighbour touching the port never wins a tie)."""
     keys = units_of(node, port_origin(port).owner) or units_of(node, port.owner)
     if len(keys) <= 1:
@@ -140,7 +140,7 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Poin
 def drive_forces(node: Built, decl, reader, case: str) -> list[PointLoad]:
     """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
     driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
-    short. R1 batch 4: also the weight along a slide off level and its `force=` along the slide: what the drive
+    short. also the weight along a slide off level and its `force=` along the slide: what the drive
     pushes through its screw or belt into the frame. Batch 7 (audit I1): a counterbalance (`counter=`) is not taken
     off: it reacts on the frame through its own anchor, relieving the screw, not the frame, so the frame carries
     m·(g + a) + friction + the force whatever it is (drives' thrust, torque and holding rules count it)."""
@@ -172,7 +172,7 @@ def _placed(node: Built, vector) -> np.ndarray:
 
 def user_force(node: Built, load, case: str, axes: Built | None = None) -> PointLoad:
     """A `Load` as a `PointLoad`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z), and
-    its moment, in the axes of the assembly that declared it (batch 7, audit I2: `axes`, default `node`), placed into
+    its moment, in the axes of the assembly that declared it (audit I2: `axes`, default `node`), placed into
     the world's as every port and the gravity are."""
     from aicad.structure.holds import LoadError
 
@@ -324,7 +324,7 @@ def held_at(graph, p: str, nb: str, what: str) -> list[GroundHold]:
     for one screw), else one at the link (held in place, free to turn in the pinned bound). A1: a sliding joint
     holds only across its axis (force, and moment with the joints rigid), never along it or about it: a link of
     sliding joints alone is held so at each, and a linear bearing riding a rod holds `p` as its ride does (the Task 8
-    review's I1: they held a carriage along its rods)."""
+    they held a carriage along its rods)."""
     from aicad.kernel.frame_model import _group, _joint
 
     link = graph.link(p, nb)

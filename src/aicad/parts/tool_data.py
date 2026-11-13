@@ -144,7 +144,7 @@ class ColletSpec(_BoughtIn):
     trim router's own, its maker's)."""
 
     kind: ClassVar[str] = "collet"
-    # batch 8 (carry-over 20): no size words here, "er20" finds the ER20 by its name, not every collet; its phrases
+    # (carry-over 20): no size words here, "er20" finds the ER20 by its name, not every collet; its phrases
     # match only whole ("collet nut" finds the collets, "nut" alone the bolts)
     aliases: ClassVar[tuple[str, ...]] = ("collet", "er collet")
     phrases: ClassVar[tuple[str, ...]] = ("collet nut", "collet chuck")
@@ -189,7 +189,7 @@ ROUTER_1_4 = ColletSpec("ROUTER_1_4", sourced(0.25 * inch, MAKITA), sourced(0.25
                         insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
 ROUTER_8MM = ColletSpec("ROUTER_8MM", sourced(8 * mm, KRESS), sourced(8 * mm, KRESS), sourced(20 * mm, NOSE_ASSUMED),
                         sourced(20 * mm, NOSE_ASSUMED), insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
-# R3 (HTMCNC, Task 9): the Makita's 6mm collet cone, for the 6mm shaft its builder measured with. The catalogue's
+# R3: the Makita's 6mm collet cone, for the 6mm shaft its builder measured with. The catalogue's
 # MAKITA_RT0701C keeps its 1/4in collet (a catalogue router seats only its own); a 6mm Makita is
 # Spindle(spec=dataclasses.replace(MAKITA_RT0701C, collet="ROUTER_6MM")), a head of your own that seats it
 MAKITA_6MM = Source("Makita RT0700C (Makita Hong Kong's product page)", "'Collet capacity 6mm,8mm,1/4\",3/8\"'",
@@ -242,7 +242,7 @@ class EndMillSpec(_BoughtIn):
         return {"flutes": self.flutes, "end": self.end}
 
     def fault(self) -> str | None:
-        """What is wrong with a spec of your own, naming the field and its fix (batch 10, fuzz B16: flutes=0 cut 0N, a
+        """What is wrong with a spec of your own, naming the field and its fix (fuzz B16: flutes=0 cut 0N, a
         plain 6 for d= crashed), or None: `shank`, `d`, `flute_l` and `oal` finite lengths over 0, `flutes` a whole
         number of 1 or more."""
         for name in ("shank", "d", "flute_l", "oal"):
@@ -291,7 +291,7 @@ def _same_nut(c: ColletSpec, other: ColletSpec) -> bool:
 
 
 def seats(head: "ToolSpec", c: ColletSpec) -> bool:
-    """Whether head `head` takes collet `c` (batch 8, M1: the head's nut decides the collet): a spindle an ER collet
+    """Whether head `head` takes collet `c` (M1: the head's nut decides the collet): a spindle an ER collet
     for its own collet's nut (an ER11 in an ER11 nut; never an ER20, nor the ER11 nut's collet on the DC52's mini
     nut); a trim router its maker's own collet, or a `ColletSpec(..., system="router")` of your own. A head whose
     collet is not in `COLLETS` (a ToolSpec of your own) takes any."""
@@ -350,7 +350,7 @@ def seat_refusal(head: "ToolSpec", cutter: EndMillSpec, holder: ColletSpec, inse
 
 def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
     """What to do about a shank outside `holder`'s range: for an ER collet, the ER collets that hold it and that a
-    catalogue head takes (batch 8: never an ER16, which none does), those for this nut first (an ER20 does not fit an
+    catalogue head takes (never an ER16, which none does), those for this nut first (an ER20 does not fit an
     ER11's nut: another head's); the cutters `holder` holds; a `ColletSpec(...)` of your own. A router's collet is its
     maker's: no other collet is named for it (another router's does not fit), and the ColletSpec it is told to write
     is marked `system="router"`."""
@@ -364,7 +364,7 @@ def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
     if here:
         fixes.append(f"a collet that holds it in this nut ({_names(here)})")
     if there:
-        # batch 4: a head by its own collet's nut, so the C3D_ER11_8 names the ER11 heads (not by its collet's name)
+        # a head by its own collet's nut, so the C3D_ER11_8 names the ER11 heads (not by its collet's name)
         heads = _takers(cutter.shank, [c for c in fits if c.name in there])
         said = ", ".join(f"the {head} takes {' or '.join(names)}" for head, names in heads if names)
         fixes.append(f"{'one' if here else 'a collet that holds it'} in a head with another nut ({_names(there)}"

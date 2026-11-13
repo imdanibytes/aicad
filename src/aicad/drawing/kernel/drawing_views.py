@@ -5,7 +5,7 @@ pure drawing model (`aicad.drawing.model`), and the centre lines and cosmetic th
   is up x (toward the viewer), so `front` (looking +Y) has +X right and +Z up, `top` (looking -Z) +X right and +Y
   up, `right` (looking -X) +Y right and +Z up, `left` -Y right, `back` -X right, `bottom` (looking +Z) +X right and
   -Y up: each view is the one ISO 5456-2 turns about the front view's edges, and first and third angle differ only
-  in where the views go (`aicad.drawing.sheet`, Task 4). `iso` looks from +X -Y +Z, Z up.
+  in where the views go (`aicad.drawing.sheet`). `iso` looks from +X -Y +Z, Z up.
 - `project`: the exact HLR (`HLRBRep_Algo`) of a shape already in its shop frame: visible sharp edges and
   silhouettes (`outline`), hidden ones (`hidden`); smooth (`Rg1`) and seam lines left out. Lines stay segments,
   circles and arcs stay arcs, the rest become polylines at 0.01mm. A silhouette or hidden line keeps only the

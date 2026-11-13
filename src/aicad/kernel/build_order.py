@@ -300,7 +300,7 @@ class _Ctx:
         self.positions = S._positions(decl)
         self.cables = _cables(node, decl) | S._belts(node)
         self.compound = False  # two-leg ways out tried (`states._two_legs`): only once no straight order is found
-        self.tools = {}  # W3 Task 11: each step's screws driven with the tool the model's reach() gives their holes
+        self.tools = {}  # each step's screws driven with the tool the model's reach() gives their holes
         for d in _reaches(node, declared):
             if d.tool is not None or d.room is not None:
                 for t in d.targets:
@@ -635,7 +635,7 @@ def _holds_up(stands: set, screwed: dict, bottoms: dict | None = None) -> set:
     assembly's lowest, `bottoms`: a base, a foot; with no `bottoms`, it stands on nothing and no screw joins it to
     anything). A part that only hangs from the stander (a bracket under a plate, screwed to it alone, clear of the
     ground: X's mast and riser under its plate; a washer pushed up into the valve's socket) is fitted after it, not
-    before (review T11 I1)."""
+    before."""
     under: dict = {}
     for a, b in stands:
         under.setdefault(a, set()).add(b)

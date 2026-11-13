@@ -500,7 +500,7 @@ def corners(body: CncBody) -> list:
                 continue  # a floor's fillet along another axis: the tool along this one never meets it
             if _turn(body, f) >= math.pi - 1e-6:
                 continue  # a slot's end or a bore (half a turn or more, over its whole surface): the depth rule's
-            beside = _fillet_floor(body, f, k)  # final review I2: a floor's fillet is that floor's edge
+            beside = _fillet_floor(body, f, k)  # a floor's fillet is that floor's edge
             if beside is not None:
                 if beside:
                     required.append(beside)
@@ -557,7 +557,7 @@ def _fillet_floor(body: CncBody, f: _Face, k: int) -> tuple | None:
     """For a concave cylinder `f` along axis k (a fillet), the setups that cut it as a floor's edge, or () when the
     depth rule reads that floor instead, or None (it is a corner): a plane beside it (across an edge) that is a floor
     along an axis k2 square to k is cut along k2 with the fillet as its edge (a ball or bull-nose end), as a sharp
-    floor edge is (final review I2: a deep channel's r1 floor fillets read as corners along the channel, 60mm deep,
+    floor edge is (a deep channel's r1 floor fillets read as corners along the channel, 60mm deep,
     "round it to r ≥ 20mm" in a 3mm channel). Within the depth rule along k2, that setup is needed (`required_setups`);
     past it, where `pockets` reports that floor along k2, the depth rule's message is the one; else it stays a
     corner."""
@@ -1083,7 +1083,7 @@ def pockets(body: CncBody) -> list:
 def _better_axis(body: CncBody, f: _Face, k: int, width: float) -> bool:
     """Whether floor `f` along axis k (its pocket `width` wide) is machined within the ratio as a wall along another
     axis that reaches it: its adjacent floor along that axis passes, or, with none (it runs through along it), its run
-    along it is within the ratio times `width` (final review I2: a 3mm channel running 60mm through the part is never
+    along it is within the ratio times `width` (a 3mm channel running 60mm through the part is never
     cut along its run within 4 x; a 3mm slot through a 10mm lug is)."""
     for k2 in reached(body, f):
         if k2 // 2 == k // 2:
@@ -1122,7 +1122,7 @@ def _round_floor_at(body: CncBody, f: _Face, k: int) -> tuple[float, float] | No
 
 def round_floors(body: CncBody) -> list:
     """`[(face record, axis index, height, top)]`, as `floors` gives them, for a cavity whose bottom is round (final
-    review I2: a full-round-bottomed channel has no planar floor, and read nothing; a shallow arc read as a corner
+    a full-round-bottomed channel has no planar floor, and read nothing; a shallow arc read as a corner
     along the channel, "round it to r ≥ 20mm"): a concave cylinder, not made by `Holes`, along a setup axis, reached
     along an axis k square to its own whose lowest line along k lies on it, below the part's top: its height that
     line's (`_round_floor_at`). A floor's fillet is one too, reading its floor's cavity."""

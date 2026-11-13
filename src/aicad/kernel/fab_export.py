@@ -155,7 +155,7 @@ def _screw_ids(bom) -> dict:
 
 def _notes(result, settings=None) -> dict:
     """`{a part's path: its build-order notes}`: each switch's setting at assembly, then its commissioning (W3 fix
-    batch 14: a seek_only switch's controller settings; with `settings`, the pack's `controller/` that holds them)."""
+    a seek_only switch's controller settings; with `settings`, the pack's `controller/` that holds them)."""
     out: dict = {}
     seek = seek_only_notes(result)
     if settings is not None:

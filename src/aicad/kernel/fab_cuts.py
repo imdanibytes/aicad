@@ -302,7 +302,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         a = b = ""
         stock = None
         shown = _g(length)
-        if has(part, "belt"):  # F1 Task 11: an open belt clamped at both ends, a closed one a loop
+        if has(part, "belt"):  # an open belt clamped at both ends, a closed one a loop
             a = b = "" if part.closed else "clamped: its engagement in the length"
             if part.closed:
                 stock = "a closed loop of its pitch length"

@@ -54,7 +54,7 @@ def _stop_motions(node: Built, stop) -> frozenset:
 
 def seats(node: Built, port) -> list:
     """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated), those with a body: the parts it sits
-    on (`parts.cable_checks.sits_on`, the rule turns leaves them out of the stop's own spans by too, W1 fix batch 6:
+    on (`parts.cable_checks.sits_on`, the rule turns leaves them out of the stop's own spans by too,:
     its own part and the parts jointed to it that the same motions move, a board on its tray; Decision 18 puts a
     board's terminals on its tray's ports)."""
     from aicad.kernel.units import _below

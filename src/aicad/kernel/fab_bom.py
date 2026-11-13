@@ -68,7 +68,7 @@ def _spec_source(part) -> str:
     the spec's own source text, else the plain statement that it has none."""
     spec = optional(part, "spec")
     if spec is None:
-        given = getattr(part, "bought_source", None)  # W3 fix batch 14: a part of your own states its source
+        given = getattr(part, "bought_source", None)  # a part of your own states its source
         if given is None or given == "":
             return NO_SPEC
         url = getattr(given, "url", None)
@@ -271,7 +271,7 @@ def _bought(root, leaves, result, profile):
             gaps.append(FabGap(_short(root, part.path), f"{entry['name']}: no source for this bought part",
                             "give its spec a Source (a datasheet or catalogue page), or a part of your own "
                             "bought_source=Source(...)"))
-        if entry["qty"] == 1:  # W3 fix batch 14: what the part says the model does not check of it
+        if entry["qty"] == 1:  # what the part says the model does not check of it
             said_all = getattr(part, "not_checked", ()) or ()
             # fab gaps 2026-11-07: a lone string is one note, never a line per character
             for said in ((said_all,) if isinstance(said_all, str) else said_all):
@@ -328,7 +328,7 @@ def _buys(root, profile) -> list:
 
 
 def _wiring_rows(root) -> list:
-    """W5 fix batch 4: the landings' link wires and twin ferrules (`fab.wiring.sundries`), group "wiring", last in
+    """The landings' link wires and twin ferrules (`fab.wiring.sundries`), group "wiring", last in
     their kinds (the other rows' ids unchanged)."""
     from aicad.fab.bom import WIRING_GROUP
     from aicad.electrics.wiring_tables import sundries
@@ -346,7 +346,7 @@ def _fastener_rows(root, profile):
     diags: list = []
     screws, gaps = screw_rows(root, profile, diags)
     clips = clip_screws(root)
-    specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # F1 Task 11: the gap names the clip's spec
+    specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # the gap names the clip's spec
     from aicad.cables.kernel.clip_reach import clip_screw_reach
 
     # fab gaps 2026-11-07: each clip screw's key cut against the finished machine (`kernel.clip_reach`); a gap only

@@ -1,7 +1,7 @@
 """The aicad MCP server (spec §6): `aicad mcp serve --stdio`.
 
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
-`query`, `render`, `export`, `drawing` (M9), `catalog` and `compare` (M2d Task 7: `options`,
+`query`, `render`, `export`, `drawing` (M9), `catalog` and `compare` (`options`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
 and `debug`). `find` (`words`: a string or a list) is `aicad help --find`,
 the search over every reference page, exported name, skill, guide and
@@ -271,7 +271,7 @@ Skip = Annotated[str | list[str] | None, Field(
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
-# the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner (M2d Task 8)
+# the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner
 VIEWS = ("iso", "front", "back", "left", "right", "top", "bottom",
          *(f"along{s}{a}" for a in "xyz" for s in "+-"),
          *(f"from{x}x{y}y{z}z" for x in "+-" for y in "+-" for z in "+-"))
@@ -333,7 +333,7 @@ def _trace_root(action: str, params: dict, root: str | None, file: str | None):
 
 
 def server_timeout() -> float:
-    """The server's limit per request, in seconds (batch 10, a batch 9 leftover): `AICAD_TIMEOUT` in its environment,
+    """The server's limit per request, in seconds `AICAD_TIMEOUT` in its environment,
     else the CLI's default (600s), as the CLI reads it (`aicad.supervise.resolve_timeout`); 0, or more than
     `MAX_TIMEOUT`, is no limit (`MAX_TIMEOUT` itself, the worker's watchdog needing a number). A value that is no
     number of seconds raises `TimeoutSettingError`."""
@@ -1315,7 +1315,7 @@ def serve_stdio() -> int | None:
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="aicad mcp: %(message)s")
     try:
         tools = AicadTools()
-    except TimeoutSettingError as err:  # batch 10: a bad AICAD_TIMEOUT stops the server at start, naming it
+    except TimeoutSettingError as err:  # a bad AICAD_TIMEOUT stops the server at start, naming it
         print(f"aicad mcp serve: {err}", file=sys.stderr)
         return 2
     try:

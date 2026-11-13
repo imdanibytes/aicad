@@ -268,7 +268,7 @@ class ClipSpec(_BoughtIn):
     material: str = "nylon"
     reopenable: bool = False
     grips_wall: bool = False
-    base: Quantity | None = None  # F1: the base's thickness at its fixing hole, which its screw clamps (None: unpublished)
+    base: Quantity | None = None  # the base's thickness at its fixing hole, which its screw clamps (None: unpublished)
     source: str = field(default="", compare=False)
 
     @property
@@ -435,7 +435,7 @@ def article(word: str) -> str:
 
 def _noted_sources(spec) -> str:
     """Its values' sources, once each, a typical one marked "(typical)", and an unverified or assumed one's note in
-    brackets beside it (W2 fix: "unverified" and "assumed" are visible on the catalogue line)."""
+    brackets beside it ("unverified" and "assumed" are visible on the catalogue line)."""
     from aicad.parts.data import _source_text
 
     own = getattr(spec, "source", "") or "your own (no source given)"

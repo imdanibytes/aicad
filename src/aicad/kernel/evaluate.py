@@ -109,10 +109,10 @@ class Built:
     placed_by: dict[str, dict] = field(default_factory=dict)
     notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
     tools: dict = field(default_factory=dict)  # each feature's tool boxes, in the part's own frame (`LocalBody.tools`)
-    # the part's effective cache key: its own part key, or the key of the last cut applied to it (M2d Task 1)
+    # the part's effective cache key: its own part key, or the key of the last cut applied to it
     key: str | None = None
     # the part's own body and key, as its build() made them, before any cut of its assembly: what a
-    # meeting reads (M2d Task 2)
+    # meeting reads
     own: TaggedShape | None = None
     own_key: str | None = None
     # an assembly's evaluated meetings, by `Meeting`, each in its `a`'s own frame (`kernel.boolean.MeetingResult`)
@@ -310,13 +310,13 @@ def cut_direction_of(built: "Built", feature: Extrude) -> str | None:
 # One step of placing a part's children (`_placement_order`): `("place",
 # child)` for a child placed by `.at()`/`.on()`, `("datum", datum)` for an
 # assembly's datum, `("joint", joint)` for a joint (or a deprecated mate),
-# `("cut", cut)` for an assembly's cut (M2d Task 1), `("meeting", meeting)`
-# for an assembly's meeting (M2d Task 2).
+# `("cut", cut)` for an assembly's cut, `("meeting", meeting)`
+# for an assembly's meeting.
 Step = tuple[str, object]
 
 
 def _at_child(part: Part, at) -> Part | None:
-    """The direct child of `part` whose placement moves a clip's `at` (W2, fix batch B): a frame port's part, or a
+    """The direct child of `part` whose placement moves a clip's `at`: a frame port's part, or a
     chain's slot's chain (its bracket's port, `kernel.clips.slot_way`); None for a point in the host's axes, or a port
     of `part`'s own."""
     if getattr(at, "_aicad_slot_port", False):
@@ -334,12 +334,12 @@ def _placement_order(part: Part) -> list[Step]:
     order: each step runs after the step that places the child whose port
     it uses (a child's placement or joint) and after the assembly datum it
     is built on, so a chain lands where its anchor ends up regardless of
-    declaration order. A cut (M2d Task 1) runs after the placements of its
+    declaration order. A cut runs after the placements of its
     target and its tools, after every cut applied to its tools and after
     the cuts recorded on its target before it (cuts on one target apply in
     recording order); a placement, joint or datum that uses a cut's faces
     runs after that cut.
-    A meeting (M2d Task 2) runs after the placements of its two parts and
+    A meeting runs after the placements of its two parts and
     reads their own bodies, so it never waits for a cut; a cut by one of its
     regions runs after it.
     The owner's origin, its own faces and ports, and a deprecated `Part`'s
@@ -420,7 +420,7 @@ def _placement_order(part: Part) -> list[Step]:
         # The cuts recorded on the same target before this one: cuts on one
         # target apply in recording order, so a placement on a later cut's
         # face (which pulls that cut ahead) never reads a body missing an
-        # earlier cut (final review A1). A pocket, a tool placed on its floor
+        # earlier cut. A pocket, a tool placed on its floor
         # and a cut by that tool stay acyclic: the second cut comes after the
         # first both ways.
         same = cuts_of[id(step[1].target)]
@@ -450,7 +450,7 @@ def _placement_order(part: Part) -> list[Step]:
             first += [drill_step[id(f)] for m in what.under if id(f := _drill_holes(m)) in drill_step]
             first += [s for mate in mates for s in cuts_of.get(id(holder(mate)), [])]
             # after every cut on the target, recorded before or after it: a drill goes into the part as the assembly
-            # cuts it, so a face read off the cut body before the drills never misses a later pocket (review 2)
+            # cuts it, so a face read off the cut body before the drills never misses a later pocket
             return (first + cuts_of.get(id(target), [])
                     + [s for s in drills if s[1].target is target and s[1].order < what.order and s is not step])
         return after_frame(what.anchor)
@@ -800,7 +800,7 @@ def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad)
 
 def _any_turn(built: "Built", part: Part, j: Joint, names: tuple, anchor: "PortFrame",
               moving: "PortFrame") -> str:
-    """The `ambiguous-joint` of two single holes, naming the fix (R1 batch 9, router after-probe b: "join at any turn;
+    """The `ambiguous-joint` of two single holes, naming the fix ("join at any turn;
     say which" named none): `turn=`; a T-nut jointed to a clearance hole lands on the screw's head side, so it also
     names `flip=True` and the offset that sets its top on the far face (the thickness at the hole of the part that
     holds the holes, as modelled, through any sub-assembly that exports them), at the turn that lays its length along
@@ -815,7 +815,7 @@ def _any_turn(built: "Built", part: Part, j: Joint, names: tuple, anchor: "PortF
     from aicad.hole.kernel.hole_checks import hole_axes, through_depth_of
 
     try:
-        # review of batch 9 F1: the Built that holds the holes (a sub-assembly's bracket), not the child that moves
+        # the Built that holds the holes (a sub-assembly's bracket), not the child that moves
         owner = built.children[child.name].owner_of(holes.wall)
         t = through_depth_of(owner, holes, active_profile())
         axis = hole_axes(owner, holes)[0] if t is not None else None
@@ -835,7 +835,7 @@ def _any_turn(built: "Built", part: Part, j: Joint, names: tuple, anchor: "PortF
 def _nut_turn(built: "Built", part: Part, owner: "Built", nut: "Built", point, anchor: Frame,
               moving: Frame) -> tuple[int, str]:
     """`(turn, why)`: the turn (0 or 90deg) of a T-nut's hole-to-hole joint that lays its length (its y) along the
-    slot (review of batch 9 F1: 0deg alone put it across the slot of a bracket turned 90deg). The slot's direction is
+    slot (0deg alone put it across the slot of a bracket turned 90deg). The slot's direction is
     the axis of the extrusion `point` (just past the hole's far face, in `built`'s frame) is in, among the parts
     already where they go; else, a guess, a `Bracket`'s width (where a bracket jointed face to slot at turn=0 has
     the slot); else 0deg, said to be one."""

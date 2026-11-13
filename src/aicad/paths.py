@@ -20,9 +20,9 @@ feature, face, port or frame.
   selector; a general direction reads `face((0, 0.6, 0.8))`),
   `bracket.origin` (an origin) and `bookshelf.posts` (a whole part
   pattern, a `PartPattern`).
-- from M2d (Task 2): `box.fl_meeting` (a meeting: no faces, measurable),
+- from M2d: `box.fl_meeting` (a meeting: no faces, measurable),
   and a region's faces on a target, `box.front.cut_by[fl_meeting.slabs]`.
-- from M2d (Task 1): `box.c1` (a `Cut`), its faces `box.c1.faces` and one
+- from M2d: `box.c1` (a `Cut`), its faces `box.c1.faces` and one
   tool's `box.c1.cut_by[front]`, and the same faces from the target's side,
   `box.side.cut_by[front]` (the cut of `side`'s assembly whose tool is
   `front`; it reads back as `box.c1.cut_by[front]`).
@@ -72,7 +72,7 @@ class UnknownPathError(AicadError):
 _DERIVED: tuple[tuple[type, dict[str, int]], ...] = (
     (Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}), (Split, {"below": 1, "above": 1}))
 
-# R1 batch 9: a name may hold a "-" between its characters (a port of your own, port("mount-a", ...), which port()
+# a name may hold a "-" between its characters (a port of your own, port("mount-a", ...), which port()
 # takes); a sign starts no name, so a selector's direction (face(-x)) and a key ([-u]) read as before
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*")
 _INDEX = re.compile(r"\d+")

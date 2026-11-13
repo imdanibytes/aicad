@@ -70,7 +70,7 @@ class Dim:
     `view` to put it in (None: the view that shows it true), `along` (`x`, `y` or `z` of the part's own axes: two
     hole axes' distance along it), `tol` (± mm, or `(upper, lower)`), `fit` (an ISO 286 class, a diameter's),
     `nominal` (a diameter's intended size, mm, which its text and limits are drawn on; None: the modelled size to
-    0.001mm, M9 fix batch 7) and `source` (the user's `file.py:LINE` that made it). Made by `Dim.distance`,
+    0.001mm) and `source` (the user's `file.py:LINE` that made it). Made by `Dim.distance`,
     `Dim.diameter` and `Dim.angle`."""
 
     kind: str

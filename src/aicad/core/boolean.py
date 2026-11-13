@@ -15,7 +15,7 @@ Pure Python: this records intent; `aicad.kernel.boolean` cuts.
   material, no mass, no lints, left out of export and render. `approach`
   (a class attribute) is the direction, in its own axes, along which it
   leaves its seat (a plug pulled out), or None.
-- `meeting(a, b)` (M2d Task 2): where two direct children meet, the
+- `meeting(a, b)`: where two direct children meet, the
   overlap of their own placed bodies (or, if they only touch, the faces
   they share), recorded in the assembly and evaluated after both are
   placed. It changes no geometry. Its regions (`m`, `m.slabs(n)[1::2]`,
@@ -132,7 +132,7 @@ class Cut(Feature):
     cut applied to that tool) from the direct child `target`. `by` is a
     direct child part, a `Tool`, a part pattern (each instance, in index
     order) or a list of them (applied in list order). `clearance` grows a
-    region tool (M2d Task 2); on a part or tool it must be 0. Its one
+    region tool; on a part or tool it must be 0. Its one
     role, `faces`, is every face it made on the target; `cut_by[key]` the
     faces one tool made (`key` the tool's name: `front`, `posts[2]`)."""
 
@@ -166,7 +166,7 @@ class Cut(Feature):
         self.target = target
         self.tools = tuple(tools)
         self.clearance = float(gap)
-        self._kit = None  # the kit call that made it (M2d Task 2), else None
+        self._kit = None  # the kit call that made it, else None
         # a kit's cut by parts that may not reach the target (a weld bead by the tabs welded near it): a part
         # tool that overlaps none of it is passed over, not refused `no-effect`
         self._may_miss = False
@@ -302,7 +302,7 @@ def cuts_of(part: Part) -> list[Cut]:
     return [f for f in features if isinstance(f, Cut) and f.target is part]
 
 
-# --- meetings and their regions (M2d Task 2) -----------------------------------------------------------
+# --- meetings and their regions -----------------------------------------------------------
 
 
 def _number(value: float) -> str:

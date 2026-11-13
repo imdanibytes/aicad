@@ -78,7 +78,7 @@ class Port:
     power: Power | None = None  # W3: the port's electrical role (`aicad.Power`), forwarded like `hardware`
     pins: tuple = ()  # W5: its terminals (`aicad.Pin`), a forwarded port's always its child's
     isolated: bool = False  # W5: its `-` pins are not its part's internal common
-    common: bool = True  # W5 fix 3: False, its `-` is switched (a low-side output's M-), not its part's 0V
+    common: bool = True  # False, its `-` is switched (a low-side output's M-), not its part's 0V
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -106,14 +106,14 @@ class Port:
 
 
 # A Port's own fields: an export's target may have a port, feature, child or param of one of these names (a NEMA's
-# `face`), which the field would otherwise shadow (batch 10, fuzz B4).
+# `face`), which the field would otherwise shadow (fuzz B4).
 _PORT_FIELDS = frozenset(f.name for f in dataclasses.fields(Port))
 
 
 class Export(Port):
     """A part or motion port (A1 spec §2), as `self.port("plate", self.sheet)` makes it. It stands for what it
     exports: the user's code reads the exported part's own members through it, a `face` port, a `load` param or a
-    child named `name` included (batch 10, fuzz B4: `self.bed.plate.face` is the sheet's port `face`, as
+    child named `name` included (fuzz B4: `self.bed.plate.face` is the sheet's port `face`, as
     `self.bed.plate.top` is its `top`). aicad's own code, which handles the export as a port, reads the port's
     fields: the caller decides, as `caller_source` tells the user's line from aicad's."""
 
@@ -205,7 +205,7 @@ def export_name(holder: "Part", target: object) -> str:
 def _fresh(level: "Part", below: str, target: object) -> str:
     """The name `level` forwards its child's export `below` (`inner.travel`) under: the export's own name while
     `level` has nothing else by it (`_free`), else the child's name before it (`inner_travel`), numbered if that is
-    taken too (batch 10, fuzz B13: the advice named a port the level already had, another motion)."""
+    taken too (fuzz B13: the advice named a port the level already had, another motion)."""
     child, name = below.split(".")[0].split("[")[0], below.split(".")[-1]
     candidates = [name, f"{child}_{name}"] + [f"{child}_{name}{n}" for n in range(2, 100)]
     return next((c for c in candidates if _free(level, c, target)), candidates[-1])
@@ -248,7 +248,7 @@ def export_gap(top: "Part", target: object) -> list[tuple["Part", str]]:
 
 def build_name(part: "Part") -> str:
     """`Head.build()`: where `part`'s exports are added, the build() of the first class in its MRO that defines one
-    (A1 final fixes: a subclass that only sets what its base builds, examples/plotter's PenAxis, has none of its own:
+    (a subclass that only sets what its base builds, examples/plotter's PenAxis, has none of its own:
     BeltAxis.build())."""
     owner = next((c for c in type(part).__mro__ if "build" in vars(c)), type(part))
     return f"{owner.__name__}.build()"
@@ -380,7 +380,7 @@ def kit_class(cls) -> bool:
     their params (`class SunGear(mech.SpurGear): spec = ...`), whose build runs wholly in aicad; one that overrides
     `build()` (a hub over the gear) is the user's. A kit part's features, ports and errors name the line that
     constructed it (`Part.record`, `source_of`), and its ports are the kit's interface, which `unused-port` skips
-    (G1 Task 7, fix rounds 1 and 2)."""
+    (fix rounds 1 and 2)."""
     builder = next((c for c in cls.__mro__ if "build" in c.__dict__ and c is not Part), None)
     if builder is None:
         return False
@@ -566,7 +566,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
     sku: str | None = None
     own_row: bool = False
     shop_frame: tuple | None = None
-    # W3 fix batch 14: a bought part of your own (no catalogue spec): its `Source` (a datasheet or catalogue page, or
+    # a bought part of your own (no catalogue spec): its `Source` (a datasheet or catalogue page, or
     # its text), which the BOM's source column shows in place of a gap; and what the model does not check of it (a
     # tuple of plain sentences: a mount nothing models, a rating nobody read), one GAPS.md line each. Class attributes,
     # also constructor keywords, as above
@@ -617,7 +617,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
             valid = ", ".join(sorted(self._param_specs)) or "none"
             annotations = _annotations(type(self))
             plain = sorted(name for name in unknown if name in annotations)
-            # R1 batch 9 (probe a: `mount_xs = (...)`): an unannotated class attribute names itself and its type
+            # (`mount_xs = (...)`): an unannotated class attribute names itself and its type
             attrs = sorted(name for name in unknown if name not in annotations and _plain_attribute(type(self), name))
             # M2d Task 8 (friction 55): say which types a parameter takes, and why a declared one is not
             if plain:
@@ -654,7 +654,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_drills", [])  # `drill()` steps this assembly recorded, in order (matched holes §2)
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
-        # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
+        # `aicad.core.boolean.KitCall`s, in order.
         object.__setattr__(self, "_kit_calls", [])
         # How the parent places this part (`.at()` / `.on()`, spec §3.3): a
         # `Placement`, or None (it sits on its owner's origin, or a mate
@@ -839,7 +839,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
             return
         first = lost[0]
         kit = getattr(first, "_kit_pending", None)
-        if kit is not None:  # a kit call's nodes (M2d Task 2): the call was never assigned
+        if kit is not None:  # a kit call's nodes: the call was never assigned
             raise ModelError(
                 f"{kit}(...) made here is never assigned to self.<name>, so the assembly does not record its "
                 f"joint: assign it, as in self.fl = {kit}(...)",
@@ -1431,7 +1431,7 @@ def moved_child(part: "Part", port: Port) -> "Part | None":
 
 @dataclass(frozen=True, eq=False)
 class Follows:
-    """One `follows(spec, **roles)` (M2e Task 2): the spec and what each of its roles is bound to (in the card's
+    """One `follows(spec, **roles)`: the spec and what each of its roles is bound to (in the card's
     order), and the line of the call."""
 
     spec: "Spec"
@@ -1441,7 +1441,7 @@ class Follows:
 
 @dataclass(frozen=True, eq=False)
 class ScopedAllow:
-    """One `allow(code, reason, on=on)` (M2d Task 3) and its line."""
+    """One `allow(code, reason, on=on)` and its line."""
 
     code: str
     reason: str
@@ -1493,7 +1493,7 @@ def allow_covers(on: object, flag: object) -> bool:
     `allow(on=)` target) or inside it: an instance or a face tag of the
     feature `on`, a face tag of the instance `on`, a face tag the face ref
     `on` names, or the port a forwarding port `on` re-exposes; or, for a
-    child part `on`, anything of it or its descendants (M2d Task 8) and
+    child part `on`, anything of it or its descendants and
     the faces a cut made in them (L1); for `FlagSets`, every flag of
     either of its sets."""
     if isinstance(flag, FlagSets):
@@ -1535,7 +1535,7 @@ def _allow_text(on: object) -> str:
     return str(on)
 
 
-# `port(load=)`'s spellings beyond the six axis directions (M2d Task 3).
+# `port(load=)`'s spellings beyond the six axis directions.
 LOAD_WORDS = {"down": "-z", "up": "+z"}
 
 
@@ -1791,7 +1791,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
             source=source,
         )
     if isinstance(anchor, Port):
-        # R1 batch 8 (M1): a part may refuse what joins one of its ports (a spindle's nut takes only a cutter in a
+        # (M1): a part may refuse what joins one of its ports (a spindle's nut takes only a cutter in a
         # collet its nut holds): `_joint_rule(port name, other port, source)` on the declaring part's class.
         ends = (port_origin(anchor), port_origin(moving))
         for mine, other in (ends, ends[::-1]):

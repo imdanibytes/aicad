@@ -61,7 +61,7 @@ from aicad import timing
 from aicad.errors import AicadError
 
 ENV = "AICAD_TIMEOUT"
-# R1 batch 9: a router-class machine builds in 75s quiet and up to 5 minutes on a shared machine (the after-probes)
+# a router-class machine builds in 75s quiet and up to 5 minutes on a shared machine (the after-probes)
 DEFAULT_TIMEOUT = 600.0
 MAX_TIMEOUT = 1e7  # seconds (about 116 days): a larger limit is no limit
 INTERRUPT_GRACE = 2.0
@@ -586,7 +586,7 @@ def timeout_diagnostic(progress: dict | None, target: str, timeout: float, comma
     from aicad.diagnostics import ERROR, Diagnostic
 
     stage, activity = _activity(progress, target)
-    # R1 batch 9: name a longer limit to rerun with (twice this one, at least the default)
+    # name a longer limit to rerun with (twice this one, at least the default)
     longer = timeout_text(max(2 * timeout, DEFAULT_TIMEOUT))[:-1]
     advice = ("Try different dimensions for this feature" if stage == "evaluate"
               else "Look for a loop or a slow call there")

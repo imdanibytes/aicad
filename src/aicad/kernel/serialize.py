@@ -67,7 +67,7 @@ The header is
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
-A cut result (format 8, M2d Task 1) is an ordinary entry under the cut's
+A cut result (format 8) is an ordinary entry under the cut's
 key (`aicad.cache.cut_key`): the target's cut body in its own frame, its
 `cut_by` tags naming each cut of the assembly as `@<name>`
 (`aicad.cache.cut_paths`), and one `tools` row, `@<name>` with index null,
@@ -105,10 +105,10 @@ from aicad.kernel.tagged import LocalBody, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 10  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
+FORMAT = 10  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes";
 # 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2);
 # 7: adds "tool_breps", the solids of tools that are not their own box (harden 3);
-# 8: an entry may be a cut result (M2d Task 1): a target's cut body, keyed by `aicad.cache.cut_key`;
+# 8: an entry may be a cut result: a target's cut body, keyed by `aicad.cache.cut_key`;
 # 9: adds "drilled", the frame each Holes was drilled on when it was cut (M6a frames fix);
 # 10: adds "points", each xyz a feature resolved and its (u, v) (L1)
 _DIGEST = 32

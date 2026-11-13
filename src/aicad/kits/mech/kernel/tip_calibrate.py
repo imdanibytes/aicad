@@ -47,7 +47,7 @@ from aicad.structure.tip_data import (
 JOINTS = ("joint", "bracket", "bounded")  # the terms calibration scales (`Term.cls`)
 # the root's: |log c(s) − log c*| under TOL (a dial reads 3 figures at best), or a step in log s under STEP. On the
 # router a solve's rounding, read through the joints' 5% of its compliance, dithers s in its sixth figure (R3 Task 8's
-# probe: 50 solves a fit to 1e-8, against 25 to these)
+# 50 solves a fit to 1e-8, against 25 to these)
 TOL, STEP = 1e-7, 1e-6
 SECANT = 40  # the secant's steps before `_root` finishes by bisection
 WIDE = (1e-4, 1e4)  # how far the interval's roots are sought past the bracket

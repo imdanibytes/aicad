@@ -118,7 +118,7 @@ def _hex(colour: Quantity_Color) -> str:
 
 
 def _name(label, text: str) -> None:
-    """Name `label` `text`, read as UTF-8 (M6c review: without `True` each byte of a non-ASCII name became its own
+    """Name `label` `text`, read as UTF-8 (without `True` each byte of a non-ASCII name became its own
     character, and the file held `GerÃ¤t` for `Gerät`)."""
     TDataStd_Name.Set_s(label, TCollection_ExtendedString(text, True))
 

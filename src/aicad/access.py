@@ -282,7 +282,7 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
 
     source = caller_source()
     targets = list(holes) if isinstance(holes, (list, tuple)) else [holes]
-    # a hole-pattern port (a servo's tabs, a board's mounting): its Holes (G2b final fixes)
+    # a hole-pattern port (a servo's tabs, a board's mounting): its Holes
     targets = [t.ref if isinstance(t, Port) and t.kind == "pattern" and isinstance(t.ref, Holes) else t
                for t in targets]
     if not targets:
@@ -329,7 +329,7 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
 
 
 def _empty(empty, targets, source) -> tuple:
-    """`reach(empty=)`'s Holes (R2 H2, after-probe stuck point 7): a Holes or a list of them, none a target's."""
+    """`reach(empty=)`'s Holes (after-probe stuck point 7): a Holes or a list of them, none a target's."""
     from aicad.core.features import Holes
 
     if empty is None:
@@ -383,7 +383,7 @@ def _without(without, targets, source) -> tuple:
     if without is None:
         return ()
     items = list(without) if isinstance(without, (list, tuple)) else [without]
-    # A1 final fixes: a part port (self.mast.t) stands for its part, as `check_part` takes it
+    # a part port (self.mast.t) stands for its part, as `check_part` takes it
     items = [export_target(p) if isinstance(p, Port) and p.kind == "part" else p for p in items]
     if not all(isinstance(p, (Part, PartPattern)) for p in items):
         raise _bad(f"reach without= takes a part, self.cover, or a list of them (left out of the tool's way), got "

@@ -1,4 +1,4 @@
-"""Card rules run in the build (M2e Task 3, M2e spec section 3): `run_follows` measures every `follows()` record's
+"""Card rules run in the build (M2e spec section 3): `run_follows` measures every `follows()` record's
 rules on the evaluated tree and turns each into a `follows-rule` check; `KernelMeasure` is the `Measure` a rule reads
 geometry through.
 
@@ -123,7 +123,7 @@ class KernelMeasure:
         return self._role(role) in self.follows.roles
 
     def kind(self, role: str) -> str:
-        """What `role` was bound to (M2e Task 8), as `follows()` judged it: `"face"` (a face ref or a face port),
+        """What `role` was bound to, as `follows()` judged it: `"face"` (a face ref or a face port),
         `"pattern"` (a `Holes` feature, one hole of it, or a hole-pattern port), `"feature"` (any other feature or
         feature instance) or `"part"`."""
         self.path(role)  # unbound: not-measurable
@@ -159,7 +159,7 @@ class KernelMeasure:
         faces' one plane that holds their outline (`_in_plane_extent`), however the face is turned or tilted. Faces
         that are not planar, or not all in one plane, are `not-measurable`.
 
-        With `seen_from` (M2e Task 6), another role, a planar face set: `role`'s faces of any kind (a feature role:
+        With `seen_from`, another role, a planar face set: `role`'s faces of any kind (a feature role:
         the faces it contributes, an opening's walls) seen square to that face's plane, the same rectangle round
         their projection onto it."""
         path = self.path(role)
@@ -180,7 +180,7 @@ class KernelMeasure:
         return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
 
     def extent_axes(self, role: str, seen_from: str | None = None) -> tuple[tuple, tuple]:
-        """The directions of `extent`'s two sides (M2e Task 6 fix 2): `(long_dir, short_dir)`, unit vectors in world
+        """The directions of `extent`'s two sides: `(long_dir, short_dir)`, unit vectors in world
         coordinates along the larger and the smaller extent of the same smallest rectangle, each up to its sign
         (a square's first is the first side found). `seen_from` as for `extent`."""
         path = self.path(role)
@@ -198,7 +198,7 @@ class KernelMeasure:
 
     def silhouette(self, role: str) -> tuple[Quantity, Quantity]:
         """The two extents, larger first, of the whole body of the part a planar face set belongs to, seen square
-        to the face (M2e Task 6): the smallest-area rectangle in the face's plane round the body's projection onto
+        to the face: the smallest-area rectangle in the face's plane round the body's projection onto
         it. A wall plate's outline is its silhouette seen from its front face, which a bevelled or rounded front
         edge leaves smaller than the plate."""
         path = self.path(role)
@@ -211,7 +211,7 @@ class KernelMeasure:
         return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
 
     def countersinks(self, role: str) -> list[dict | None]:
-        """For each hole of a hole-pattern role, in `points` order (M2e Task 6): the cone its wall opens into,
+        """For each hole of a hole-pattern role, in `points` order: the cone its wall opens into,
         coaxial with the wall and meeting it (a countersink, a `Chamfer` on the hole's edge or a tapered cut alike),
         as `{"angle": its included angle, "diameter": its widest, "mouth": the centre of its widest circle}`; of
         several such cones (a hole countersunk on both sides), the one whose mouth is nearest the face the hole is
@@ -246,14 +246,14 @@ class KernelMeasure:
     def span(self, role: str, axis: tuple) -> tuple[Quantity, Quantity]:
         """The least and the greatest position, along the world direction `axis` (three numbers, made a unit
         vector), of a role's faces (a face role's; a feature role's contribution, as `bbox()` reads it) or of a
-        part role's placed body (M2e Task 7): the tight bounds (`BRepBndLib.AddOptimal`) of the shape in a frame
+        part role's placed body: the tight bounds (`BRepBndLib.AddOptimal`) of the shape in a frame
         whose z is `axis`, so a screw's tip or a bevel's top is found however the part is turned. Exact for planes,
         cylinders and cones; on a freeform surface the bound can be slightly loose. A hole-pattern role (a `Holes`,
-        one hole of it, or a port of either) spans its holes' faces (M2e Task 9).
+        one hole of it, or a port of either) spans its holes' faces.
         `dot(point, axis)` of a point on a plane gives that plane's position on the same line."""
         path = self.path(role)
         n = _direction(axis, "span")
-        if self._pattern(role) is not None:  # M2e Task 9: a hole pattern's walls (a port of one has no faces)
+        if self._pattern(role) is not None:  # a hole pattern's walls (a port of one has no faces)
             with _measuring(path):
                 frame = _to_local(n, _basis(n)[0])
                 bounds = [_tight_bounds(f, frame) for _, hole in self._holes(role) for f in hole.faces]
@@ -269,7 +269,7 @@ class KernelMeasure:
         return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
 
     def _body(self, role: str):
-        """The placed body shape of a part role, or of the part a face role's face belongs to (M2e Task 10)."""
+        """The placed body shape of a part role, or of the part a face role's face belongs to."""
         path = self.path(role)
         value = self.follows.roles[role]
         if isinstance(value, Part):
@@ -284,7 +284,7 @@ class KernelMeasure:
 
     def body_span(self, role: str, axis: tuple) -> tuple[Quantity, Quantity]:
         """The least and the greatest position along the world direction `axis` (made a unit vector) of the whole
-        body of the part a face role belongs to (or of a part role's body), as placed (M2e Task 10): a bin's height
+        body of the part a face role belongs to (or of a part role's body), as placed: a bin's height
         is `body_span(footprint, up)`'s two ends apart, however it is turned. Tight bounds, as `span`."""
         path = self.path(role)
         n = _direction(axis, "body_span")
@@ -294,7 +294,7 @@ class KernelMeasure:
 
     def in_body(self, role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool:
         """Whether the world `point` lies in the solid body of the part a face role belongs to (or of a part role),
-        as placed, on its surface included (within `ON_FACE`) (M2e Task 10): probing a section where no face is
+        as placed, on its surface included (within `ON_FACE`): probing a section where no face is
         bound, a Gridfinity bin's feet or a baseplate's sockets."""
         path = self.path(role)
         if len(point) != 3 or not all(isinstance(q, Quantity) and q.dim == "length" for q in point):
@@ -308,7 +308,7 @@ class KernelMeasure:
 
     def axis(self, role: str) -> tuple:
         """The direction (a world unit vector, up to its sign) of the axis of a role's cylindrical faces, or of a
-        hole pattern's holes (M2e Task 8 fix 1): the cylinders' own axis, exact however the part is turned. Faces
+        hole pattern's holes: the cylinders' own axis, exact however the part is turned. Faces
         with no cylinder, or cylinders whose axes are not parallel (within 1e-9 as a cosine), are `not-measurable`."""
         path = self.path(role)
         with _measuring(path):
@@ -327,7 +327,7 @@ class KernelMeasure:
         return tuple(round(c, 12) + 0.0 for c in d)
 
     def flat_axes(self, role: str) -> tuple[tuple, ...]:
-        """A part role's body's own axes from its flat faces (M2e Task 9): the planar faces grouped by direction
+        """A part role's body's own axes from its flat faces: the planar faces grouped by direction
         (parallel, either way round, within 1e-9 as a cosine), each group's area summed; `n1` the largest group's
         normal, `n2` the next's made square to `n1`, and `n1 x n2`: a box's three axes, a board's thickness, then (as
         its faces' areas go) its width or length, however it is turned or its ends are cut. A body with one group

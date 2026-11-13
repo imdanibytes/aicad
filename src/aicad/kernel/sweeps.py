@@ -21,7 +21,7 @@ The routes, and why (the spike):
   (a disc or an annulus) is in the solid.
 - `loft` is `BRepOffsetAPI_ThruSections`, keyed through `GeneratedFace`,
   its wires ordered by key; its planar sides, which OCCT always makes as
-  B-splines, are rebuilt as planes by a recorded substitution (M2b Task 4).
+  B-splines, are rebuilt as planes by a recorded substitution.
 """
 import math
 from collections.abc import Hashable
@@ -102,7 +102,7 @@ SEW_TOL = 1e-6
 
 
 # `BRepOffsetAPI_DraftAngle` leaves a face untouched (no image at all) for a
-# draft angle below 1e-4 rad, whatever the face's size (measured, M2b Task 2):
+# draft angle below 1e-4 rad, whatever the face's size (measured):
 # so a smaller taper is refused rather than built straight.
 MIN_TAPER = math.degrees(1e-4)
 
@@ -127,7 +127,7 @@ def tapered_prism(
     `ops._primitive_cone`; M2 decision 2026-09-29): exact to where it
     closes, with the same faces, tags and frames as the draft route.
 
-    DraftAngle's limits (M2b Task 2): a taper of at most `MIN_TAPER` it
+    DraftAngle's limits: a taper of at most `MIN_TAPER` it
     would leave untilted, so it is refused; a result whose only faults are
     curved drafted faces failing `BRepCheck` alone is repaired when the
     repair keeps the volume and every face (`_repaired`), else refused.
@@ -415,7 +415,7 @@ def _herringbone(feature: Hashable, sf: SketchFace, depth: float, twist: float, 
     middle face. Names: `start` the sweep's `FirstShape`, `end` its mirror, `side[key]` the `Generated` face and
     its mirror. Not one sweep along a kinked auxiliary helix: OCCT approximates every face after the kink (degree
     10, 12 spans: volumes 50x slower), nor a fuse of two sweeps (their ~160 coincident B-spline edges took 15s with
-    the guards); this takes 0.1s, every face exact (G2a Task 1, fix round 1)."""
+    the guards); this takes 0.1s, every face exact (fix round 1)."""
     f = sf.frame
     half = depth / 2
     op = _twist_sweep(feature, sf, half, twist, head)
@@ -484,7 +484,7 @@ def _repaired(shape, tilted: set) -> tuple:
 
     OCCT's `DraftAngle` sometimes returns a solid of the right volume whose
     drafted cone fails `BRepCheck` on its face alone (a D shape widened
-    6deg over 32mm, not over 16mm or 64mm: the fuzz, M2b Task 2); the fix
+    6deg over 32mm, not over 16mm or 64mm: the fuzz); the fix
     rebuilds only that face's parameter curves. A repair that changes the
     volume or the faces (it cut DraftAngle's narrowed circle, before
     circles became cones, to a sliver) is refused, and so is any result
@@ -559,7 +559,7 @@ def revolve(
             shape = _shape_or_raise(op, feature, head)
         except Exception as err:
             # an edge a hair off the axis can fail the sweep itself, even raising inside MakeRevol (the M2b
-            # Task 3 review): say so
+            # say so
             cause = None if getattr(err, "cause", None) else _near_axis(sf, point, direction)
             if cause is None:
                 raise
@@ -1059,7 +1059,7 @@ def _planar_sides(feature, head: str, shape, caps: set) -> tuple:
     rebuilt as a face on a true `Geom_Plane`, substituted with
     `BRepTools_ReShape`; `image_of` maps each face of `shape` to its face
     in the result through the substitution recorded there
-    (`ReShape.Value`), never by geometry (M2b Task 4, controller decision:
+    (`ReShape.Value`), never by geometry (controller decision:
     OCCT's loft sides are always B-splines, so a planar one could not be
     placed on, drafted, opened by a shell or merged with a coplanar face).
 

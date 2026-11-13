@@ -180,7 +180,7 @@ CONTACT_STYLES = ("spring", "button", "dual")
 
 @dataclass(frozen=True)
 class Contact:
-    """A battery contact (M2e Task 8), from its maker's drawing: `style`
+    """A battery contact, from its maker's drawing: `style`
     `"spring"` (the cell's negative end presses it), `"button"` (the flat
     contact the cell's positive button touches) or `"dual"` (a button and a
     spring side by side, `pitch` apart, joining two cells in series), for
@@ -277,7 +277,7 @@ WOOD_SCREW_HEADS = ("countersunk", "pan")
 
 @dataclass(frozen=True)
 class WoodScrew:
-    """A wood screw (M2e Task 9), a US gauge (`gauge` 6, 8, 10 or 12) of
+    """A wood screw, a US gauge (`gauge` 6, 8, 10 or 12) of
     ASME B18.6.1: `d` its body (major thread) diameter, `root_d` its thread's
     root; `head` `"countersunk"` (a flat head, its cone `head_angle`
     included, `head_d` across at the top and `head_h` deep) or `"pan"` (a

@@ -120,7 +120,7 @@ class Solved:
 
 
 def _key(node: Built, port) -> str:
-    """The moves key of what holds `port` (R1 batch 9, W1 feasibility): its own part's or assembly's path below
+    """The moves key of what holds `port` (W1 feasibility): its own part's or assembly's path below
     `node`, a forwarded port followed down to the port it re-exposes (its owner as given, the forwarding assembly,
     is no unit, so no step moved it)."""
     from aicad.core.part import port_origin
@@ -156,7 +156,7 @@ def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None 
 
 def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple, tuple, float]]:
     """A clamp end's exits `(point, direction, engagement)` in the assembly's frame: a frame port's origin and u
-    (12mm engaged: six teeth); a `hole.belt_clamp` port's two slot ends (G2b Task 7), each on the belt's pitch line
+    (12mm engaged: six teeth); a `hole.belt_clamp` port's two slot ends, each on the belt's pitch line
     (`clamp_pitch_offset` from the slot's centre line, away from its ridges) and mid-plane (half the belt's width
     + `CLAMP_DEPTH` below the face), its direction out of the slot, engaging the clamp's teeth x 2mm (a plain
     slot's length). `solve_belt` takes the exit nearer the end's wrap."""
@@ -190,7 +190,7 @@ def _normal(n, placement=None) -> tuple:
     """The plane's normal: the first wrap's axis, turned so its largest component *in the belt's declaring assembly's
     axes* is positive (a belt is seen from its assembly's +z, or +x or +y when it stands up), `placement` mapping
     those axes to the frames' (None: the same). The senses were written in that assembly's axes, so the rule is read
-    there: an assembly placed upside down or on a -x face solves as it does flat (R1 batch 10, B1). Components within
+    there: an assembly placed upside down or on a -x face solves as it does flat. Components within
     `NORMAL_TIE` of the largest tie, and the first of them (x, then y, then z) decides, so a plane at 45deg does not
     flip its normal, and every sense, on float noise."""
     local = n

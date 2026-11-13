@@ -85,7 +85,7 @@ Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 `top` down -Z, `bottom` up +Z. `along+x` ... `along-z` looks along that
 axis; `from+x-y+z` (any signs, each axis once in x, y, z order) looks from
 that corner toward the origin: `from+x-y+z` is an iso that sees the front,
-`from+x-y-z` one that sees the underside (M2d Task 8: friction 26, 61,
+`from+x-y-z` one that sees the underside (friction 26, 61,
 99). Z is up on screen except when the camera looks along z, where +Y is
 up. Each view is fitted to what it shows with a margin.
 

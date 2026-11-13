@@ -1,4 +1,4 @@
-"""The wood kit (spec §6, M2d Task 2): box and carcass joints between
+"""The wood kit (spec §6): box and carcass joints between
 boards, each recorded as core nodes only, a `meeting` and the `Cut`s it
 makes (and, for `butt_hinge`, the `ButtHinge` parts it places on the
 meeting's `edge_frame` and cuts with), plus a rule that refuses a joint a

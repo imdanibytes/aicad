@@ -157,7 +157,7 @@ class BuildResult:
         (`aicad.skills.matching`, M2d), and `cards` the spec cards the build
         follows, sorted by name: `[{"name", "specs", "why", "checks": [{"id",
         "text", "source"}]}]`, `checks` the followed specs' conventions, each
-        once (M2e Task 4). A build that skipped its checks adds `"checked":
+        once. A build that skipped its checks adds `"checked":
         false`; any other leaves the key out. A partial build (`only=`,
         `skip=`) adds `"partial": {"only", "skip", "run", "of", "passed"}`
         (`Partial.to_dict`), its `ok` false; any other leaves the key out."""
@@ -445,7 +445,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
 
     def select(declared: list[str], functions: list = ()):
         every = [*declared, *rule_names(built)]
-        made = [*functions, *[None] * (len(every) - len(functions))]  # R2 fix H1: each check's function (rules none)
+        made = [*functions, *[None] * (len(every) - len(functions))]  # each check's function (rules none)
         refused = chosen.refusal(every, part.path, made) if chosen.refuse_unknown else None
         if refused is not None:
             raise ModelError(refused, path=part.path, code="unknown-check")
@@ -601,8 +601,8 @@ def _with_guides(result: BuildResult, part: Part) -> BuildResult:
     `bad-skill` warning for each skill that does not load (M2d). And
     `result.cards`, the cards `part`'s tree follows, and, for a build that
     evaluated, the `card-available` hints, before the skills read the codes
-    (M2e Task 4), the `gears-available` hint (G1 Task 7), the `threads-available` hint (G2a Task 10) and the
-    `holes-available` hint (M6a Task 8)."""
+   , the `gears-available` hint, the `threads-available` hint and the
+    `holes-available` hint."""
     with span("build.guides"):
         return _guided(result, part)
 
@@ -625,7 +625,7 @@ def _guided(result: BuildResult, part: Part) -> BuildResult:
     return result
 
 
-# --- spec cards (M2e Task 4) -------------------------------------------------------------------
+# --- spec cards -------------------------------------------------------------------
 
 
 def _followed(part: Part) -> list[tuple[str, object]]:
@@ -710,7 +710,7 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
     keyword appears. Keywords shorter than 3 characters and the module's
     `WEAK_KEYWORDS` (generic words) do not count; the module's
     `HINT_KEYWORDS` (strong compounds of weak words, `2x4 studs`, too many
-    to list among the card's keywords) count too (M2e final review)."""
+    to list among the card's keywords) count too."""
     import importlib
 
     from aicad.cards import CARDS, spec_call
@@ -738,11 +738,11 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
     return out
 
 
-# --- the gears-available hint (G1 Task 7) ---------------------------------------------------------
+# --- the gears-available hint ---------------------------------------------------------
 
 GEAR_WORDS = ("gear", "gears", "gearbox", "planetary", "involute")
 # Generic alone (climbing gear, camping gear): as a card module's `WEAK_KEYWORDS`, never counted by itself, only in
-# the compounds of `GEAR_HINT_WORDS` (G1 Task 7, fix round 1)
+# the compounds of `GEAR_HINT_WORDS` (fix round 1)
 WEAK_GEAR_WORDS = ("gear",)
 GEAR_HINT_WORDS = ("spur gear", "ring gear", "sun gear", "planet gear", "gear ratio", "gear train", "gear teeth")
 
@@ -794,7 +794,7 @@ def _uses_mech(file: str) -> bool:
     return False
 
 
-# --- the threads-available hint (G2a Task 10) -----------------------------------------------------------------------
+# --- the threads-available hint -----------------------------------------------------------------------
 
 DESIGNATION = re.compile(r"\b(M(\d+(?:\.\d+)?)(?:x\d+(?:\.\d+)?)?|Tr\d+(?:\.\d+)?x\d+(?:\.\d+)?)\b")
 # "thread" or "threads" as a word, not in a hyphenated compound (a thread-forming screw), nor "threaded" (a threaded
@@ -881,7 +881,7 @@ def _hand_thread(file: str) -> tuple[int, str, str] | None:
     return None
 
 
-# --- the holes-available hint (M6a Task 8) -------------------------------------------------------------------------
+# --- the holes-available hint -------------------------------------------------------------------------
 
 _UNITS = ("mm", "cm", "inch")  # the unit names a diameter typed by hand multiplies
 
@@ -1272,7 +1272,7 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
         return any(getattr(f, "target", None) is on for f in flags)
     if code == "load-unstated" and isinstance(on, Part):
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
-        # its message and help recommend (final review B4)
+        # its message and help recommend
         return any(allow_covers(on, f) for f in ports)
     if code == "mould-inside-corner":
         # the corner is where two features meet (a wear bar's root in its groove): the one allowed is the one left square

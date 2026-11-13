@@ -64,12 +64,12 @@ POOL = 6  # the terms that move the soft end most alone: pairs and threes are so
 
 def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tuple:
     """`(terms, soft end mm, settled)`: the smallest set of uncertain terms whose stiff ends, the rest at their soft
-    ends, hold direction `c` within `allowed` at every pose (T7 I6, the controller's decision: the fix that would
+    ends, hold direction `c` within `allowed` at every pose (the controller's decision: the fix that would
     settle a straddle, not the term that swings most). Every single term is tried, then pairs and threes of the
     `POOL` that lower the soft end most alone; with none, the three that do best (settled False). `memo` shares the
     solves between directions (one solve reads all three). A mixed configuration aicad refuses (`IllConditioned`; R2's
     `Undecided`, retired in R3, was one) gives `(None, the refusal, False)`: the verdict is decided already, so the
-    check stands and its deciding line says it can't tell (fix-D-rereview m4)."""
+    check stands and its deciding line says it can't tell."""
     terms = [t.key for t in loop.terms.values() if t.uncertain]
 
     def at(group, pose):
@@ -111,8 +111,8 @@ def _search(terms: list, at, allowed: float, k: int, poses: int) -> tuple:
 
 
 def _fix(node, decl, loop, key) -> tuple[str, str]:
-    """`(fix, test)` for a term: its kind's (`tip_data.FIXES`), a cutter's read from the cutter fitted and its cut
-    (`tip_data.cutter_fix`, R2 fix H1, the final review's I3)."""
+    """`(test)` for a term: its kind's (`tip_data.FIXES`), a cutter's read from the cutter fitted and its cut
+    (`tip_data.cutter_fix`)."""
     cls = loop.terms[key].cls if key in loop.terms else "member"
     fix, test = td.FIXES.get(cls, td.FIXES["member"])
     part = node.children[key].part if cls == "cutter" and key in node.children else None
@@ -168,9 +168,7 @@ def _dir(node, decl, c: int) -> np.ndarray:
 
 
 def _peak_words(node, decl, loop, c: int, f: float) -> str:
-    """", the cutter at its cut's <N> peak" in a direction's head where the cutter is read above the load (R2 fix H1,
-    the after-probe's stuck point #2: a light cut's peak, 20 to 26x its mean, decided aluminium and the head showed
-    only the loop's 0.352N): its factor across the tool, or along it for a load along the tool; else ""."""
+    """", the cutter at its cut's <N> peak" in a direction's head where the cutter is read above the load: its factor across the tool, or along it for a load along the tool; else ""."""
     if not loop.is_tool or not getattr(decl, "peak", ()):
         return ""
     along, across = decl.peak
@@ -183,7 +181,7 @@ def _mass_points(node, decl, loop, profile, k: int) -> list:
     carries off it (a dangling drag chain, a motor: R2's), each a `modes.MassPoint` at its centre where it stands at
     the pose with its own rotary inertia (the kernel's mass properties), carried rigidly from its own frame nodes: all
     of them, an RBE3-style mean (a plate superelement's attach nodes, a sliced member's along its length), so no one
-    node's rotation swings it on a long arm (R3 Task 4: a plate's mass at its nearest attach node read X's Rayleigh
+    node's rotation swings it on a long arm (a plate's mass at its nearest attach node read X's Rayleigh
     38.3 to 56.9Hz). A part with no node of its own rides the nearest node of any (R2's). The mean is a deviation
     from the spec's "nearest node of its own", kept as the conservative reading: on the router it reads the mode lower
     than the nearest node does (R3 Task 7's probe: X 20.1 against 21.3Hz with the machine hung from its work)."""
@@ -244,7 +242,7 @@ def _unit_loads(masses: list) -> list:
 
 
 def _ground(node, decl, loop, k: int) -> tuple[list, str]:
-    """`(nodes, words)`: where the bench holds the machine for its first mode (R3 Task 7 review). Each standing
+    """`(nodes, words)`: where the bench holds the machine for its first mode. Each standing
     `aicad.parts.Foot` (on the lowest plane, `feet_ok`'s: `kernel.feet.STAND_TOL`) is followed through the connection
     graph, across parts off the loop that no slide carries, to the stationary loop parts it carries (the root: the
     router's base); each is held at its own frame node nearest the foot's top. None with no foot (the machine then
@@ -396,7 +394,7 @@ def _play(loop, node, decl, c: int) -> tuple[float, list]:
 
 
 def _free(loop, readings, c: int, end: str) -> str:
-    """A band end that is a mechanism at some pose: "a mechanism at <the pose>" (R2 fix batch A: never dropped)."""
+    """A band end that is a mechanism at some pose: "a mechanism at <the pose>" (never dropped)."""
     got = free_at(readings, c, end)
     return f"a mechanism at {loop.poses[got.pose][0]}" if got is not None else "a mechanism"
 
@@ -428,14 +426,14 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         allowed = f / target
         stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
         centre = band_of(readings, c, "centre")
-        if stiff is None:  # a mechanism at any pose's stiff end: the loop does not hold there (R2 fix batch A)
+        if stiff is None:  # a mechanism at any pose's stiff end: the loop does not hold there
             free = free_at(readings, c, "stiff")
             return _result(node, decl, FAIL, f"tip_ok {way} at {loop.poses[free.pose][0]}: {free.free}",
                            code="bad-load", inputs=inputs)
         k = (soft or centre or stiff)[1]
         pose = loop.poses[k][0]
         springs = loop.springs[k]
-        # each direction on its own: another's mechanism at this pose and end never blanks this one's (R2 fix D)
+        # each direction on its own: another's mechanism at this pose and end never blanks this one's
         mid = solve_pose(node, loop, decl, k)
         lo_sol = solve_pose(node, loop, decl, k, lambda key: "stiff")
         hi_sol = solve_pose(node, loop, decl, k, lambda key: "soft")
@@ -458,14 +456,14 @@ def report(node, decl, loop, readings, profile, calibrated=None):
                 f"({stated})")
         lines = [head]
         load_line = next((i.value for i in loop.inputs if i.name == "load"), None)
-        if load_line:  # R2 fix B2: the loop at the load or the cut's mean, the cutter at its peak
+        if load_line:  # the loop at the load or the cut's mean, the cutter at its peak
             lines.append(f"  load: {load_line}")
         ranked = sorted(parts_mid.items(), key=lambda kv: -kv[1])
         total = sum(v for _, v in ranked) or 1.0
         for i, (key, v) in enumerate(ranked):
             term = loop.terms.get(key)
             words = term.model if term is not None else key
-            # R2 fix G1: at a soft end that is a mechanism no term has a share to read (it read 0µm for every term)
+            # at a soft end that is a mechanism no term has a share to read (it read 0µm for every term)
             band = (f"{_um(parts_lo.get(key, 0.0))}–"
                     f"{_um(parts_hi.get(key, 0.0)) if solved(hi_sol, c) else 'a mechanism'}")
             kind = term.kind if term is not None else "derived"
@@ -516,7 +514,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
                                 "the joint terms' stiffness factor fitted to the dial (tip_ok measured=)"))
         lines.append(f"  reference: {td.CLASSES}")
         if solved(mid, c):
-            try:  # the first mode's own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
+            try:  # the first mode's own stiffness: a configuration the verdict did not solve
                 got = _first_mode(node, decl, loop, c, f, profile, k, modes_memo)
             except IllConditioned as err:
                 got = None
@@ -537,7 +535,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         blocks.append("\n".join(lines))
         inputs.append(Input(f"{way}", head, "derived"))
     grounds = [m[4] for memo_ in modes_memos.values() for m in memo_.values() if m is not None]
-    if grounds:  # the record says where the first mode's machine is held (R3 Task 7 review: the bench's root)
+    if grounds:  # the record says where the first mode's machine is held (the bench's root)
         inputs.append(Input("first mode's ground", grounds[0], "derived",
                             "where the bench holds the machine: its standing feet followed to the loop's stationary "
                             "parts, each held at its node nearest a foot"))
@@ -588,7 +586,7 @@ def _joints(sol, springs: list, c: int, label: str, warns: list, lines: list) ->
         m_u, m_v = abs(float(force[4])), abs(float(force[5]))
         shear = float(np.hypot(force[1], force[2]))
         if reading.m_dec is not None:
-            opening = reading.opening(m_u, m_v)  # a corner opens past 1 (R2 fix C, T7 I4: each axis alone let a
+            opening = reading.opening(m_u, m_v)  # a corner opens past 1 (T7 I4: each axis alone let a
             # joint pass at up to twice the combined moment)
             if opening > 1:
                 warns.append(("decompresses", f"{s.term} ({label}, at the worst pose for the tip): "

@@ -72,7 +72,7 @@ from aicad.traits import has
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
 # The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
 # review), which a shift along the line of centres opens by the sine of the working angle (about 0.35): 0.02mm parts
-# 7µm; at larger modules 0.007·module keeps that ratio (G1 Task 6 review: no false fail from m1.5 to m3)
+# 7µm; at larger modules 0.007·module keeps that ratio (no false fail from m1.5 to m3)
 SLACK = 0.02 * mm
 SLACK_PER_MODULE = 0.007
 
@@ -287,7 +287,7 @@ def _leaves(parts) -> tuple:
 
 
 def _assemblies(parts) -> tuple:
-    """The sub-assemblies among `parts` and every one below them (R1 batch 9: a port an assembly owns moves as it
+    """The sub-assemblies among `parts` and every one below them (R1: a port an assembly owns moves as it
     does, so a sweep keys it as `Slide.to()` does)."""
     out = []
 
@@ -306,7 +306,7 @@ def _assemblies(parts) -> tuple:
 def _clamp_parts(belt) -> tuple:
     """The parts a belt's clamps sit on, which its sweep leaves out: its ports' owners as given and what a forwarded
     port follows down to (`clamp_owners`), parts only. A clamp on a frame port an assembly owns leaves out none of
-    that assembly's parts (R1 batch 9 review: skipping them all passed a wall the head carries across the run)."""
+    that assembly's parts (skipping them all passed a wall the head carries across the run)."""
     return tuple(p for p in (*belt.end_owners, *belt.clamp_owners) if getattr(p, "kind", None) != "assembly")
 
 
@@ -338,10 +338,10 @@ def _sits_on(part, top) -> tuple:
     """What a belt or a cable is never swept against: a belt's wraps and its clamps' parts; a cable's (W1) its chains
     (their fit is cables_ok's slot and width) and the parts every free span of it has a stop on
     (`parts.cable_checks.seated_by_every_span`: a stop sits on its own part and the parts jointed to it that the same
-    motions move, declared in `top` or below; W1 fix batch 5, cable-probe b: the board under a tray's terminal), parts
+    motions move, declared in `top` or below; the board under a tray's terminal), parts
     only. A part only some spans' stops sit on is swept against the others: the kernel leaves out of the cable's pair
     with it only the spans cables_ok's clear reads it against, the ones a stop of which sits on it or whose ends never
-    move apart from it (`kernel.measure._Bands.cleared`; W1 fix batch 6: a carriage holding the junction ran its
+    move apart from it (`kernel.measure._Bands.cleared`; a carriage holding the junction ran its
     skirt through the same cable's span along the base, which neither check read)."""
     if has(part, "cable"):
         from aicad.cables.ok import seated_by_every_span
@@ -355,7 +355,7 @@ def _sits_on(part, top) -> tuple:
 def _moving_belts(assembly, moving) -> tuple:
     """The belts and cables among `assembly`'s units a stroke moves (G2b; W1): one of whose holders moves (a wrap,
     what holds a clamp, an end or a clip, a chain); each is re-solved at every step (its body deforms)."""
-    ids = {id(p) for p in (*_leaves(moving), *_assemblies(moving))}  # R1 batch 9: a clamp an assembly holds
+    ids = {id(p) for p in (*_leaves(moving), *_assemblies(moving))}  # a clamp an assembly holds
     return tuple(c for c in _units(assembly) if _deformable(c) and any(id(p) in ids for p in _held_by(c)))
 
 
@@ -384,10 +384,9 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     link's, listed first: `slack`, `along` and `engaged` are theirs, as a train's), `span` the most any unit
     translates (mm, the bisection's bound). A belt whose wraps or clamps move (G2b, `_moving_belts`) is no still
     part: the kernel re-solves its band at every step and probe (`RigidSweep.belts`), swept against all but its
-    wraps, its clamps' owners and the rides. `extra` (`also=`'s pairs) are named (`_named`). `slide` (W3 fix batch
-    9): the one `mech.Slide` the stroke moves along, which a `trips` must name to own a pressed pair (None: none)."""
+    wraps, its clamps' owners and the rides. `extra` (`also=`'s pairs) are named (`_named`). `slide`: the one `mech.Slide` the stroke moves along, which a `trips` must name to own a pressed pair (None: none)."""
     ts = tuple(k / n for k in range(n + 1))
-    held = _assemblies(translating)  # R1 batch 9: a clamp on a moving assembly itself moves the belt too
+    held = _assemblies(translating)  # a clamp on a moving assembly itself moves the belt too
     translating = _leaves(translating)  # A1: a moving sub-assembly is swept by its parts
     movers = (*translating, *(m for pair in rest for m in pair))
     belts = _moving_belts(assembly, (*movers, *held))
@@ -416,7 +415,7 @@ def _set_apart(pairs) -> tuple:
     """`(pairs, pressed)` (W3 Decision 24): the pairs with a switch's actuator on one side set apart as `pressed`,
     the order of each kept (the moving unit first). The kernel passes a pressed pair as pressed by design only when a
     `mech.trips_ok` in the same checks() names its switch, the sweep moves along that trips' slide alone, and the pair's
-    other unit is one of its strikers (W3 fix batch 9: `kernel.trips.sweep_pressed`); the case is never set apart."""
+    other unit is one of its strikers (W3: `kernel.trips.sweep_pressed`); the case is never set apart."""
     kept = tuple(p for p in pairs if not any(_is_actuator(x) for x in p))
     return kept, tuple(p for p in pairs if any(_is_actuator(x) for x in p))
 
@@ -473,7 +472,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
     """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner), unless `motion`,
     the motion moving it, is exported up to one of `assembly`'s direct children (A1). An unexported one names the
     exports to add as `unexported` does for drives, sag, lifts and belt_ok (`self.port("travel", self.slide)`).
-    `call` (A1 final fixes) begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
+    `call` begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
     as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
     from aicad.core.part import build_name, export_name
     from aicad.errors import ADDRESSING
@@ -505,8 +504,8 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
 def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> RigidSweep:
     """`turns_ok(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
     (or from where it is built, `over` further), against every still unit (`_units`) but its rides; a drag chain on
-    it (R1, `Slide(chains=)`; batch 7: re-solved whole by the kernel at each step, its bend at half the travel),
-    against them, the still units and the rides (batch 6)."""
+    it (R1, `Slide(chains=)`; re-solved whole by the kernel at each step, its bend at half the travel),
+    against them, the still units and the rides."""
     _children(assembly, (*slide.moving, *slide.chains), "slide", source, motion=slide)
     if over is None:
         p0, p1 = slide.lo, slide.hi
@@ -529,7 +528,7 @@ def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> 
     extra = _also(also, assembly, source, {*slide.moving, *slide.chains})
     ridden = _leaves(slide.rides)
     # each loop against its slide's own parts, which it moves apart from (the slide's, vouched for by its export: A1),
-    # and against its rides (batch 6, T10 review I2: the carriage touches them by design, the loop none of them)
+    # and against its rides (the carriage touches them by design, the loop none of them)
     chained = tuple((c, m) for c in slide.chains for m in _leaves(slide.moving) if m not in ridden)
     chained += tuple((c, r) for c in slide.chains for r in ridden)
     sweep = _stroke(assembly, (*slide.moving, *slide.chains), (), at, n, abs(p1 - p0), extra + chained, slide.rides,
@@ -542,8 +541,8 @@ def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> 
 def _allow(allow, source) -> tuple:
     """`allow=[(cutter, part, depth), ...]` (R1): each a child cutter with a `tip` port (`aicad.parts.EndMill`, or
     any part with one), a child part it may enter (a sacrificial spoilboard; a part pattern or a sub-assembly: each of
-    its parts, batch 4), and how deep, a length over 0; a cutter is not its own part, and a pair is given once
-    (batch 5: the kernel read the last entry's depth and named the first's)."""
+    its parts), and how deep, a length over 0; a cutter is not its own part, and a pair is given once
+    (the kernel read the last entry's depth and named the first's)."""
     if allow is None:
         return ()
     many = isinstance(allow, list) or (isinstance(allow, tuple) and all(isinstance(i, tuple) for i in allow))
@@ -638,7 +637,7 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
 def _also(also, assembly, source, moving=None) -> tuple:
     """`also`'s pairs; with `moving` (a train's members and carried parts), each pair must hold one of them, else
     the pair is two still solids and the sweep proves nothing about it (`bad-check-args`, naming `carried=`). Their
-    parts are named (`_named`): the kernel refuses one below a direct child that is not exported (A1 final fixes)."""
+    parts are named (`_named`): the kernel refuses one below a direct child that is not exported."""
     if also is None:
         return ()
     if not isinstance(also, (list, tuple)):
@@ -658,13 +657,13 @@ def _also(also, assembly, source, moving=None) -> tuple:
 
 
 def _named(pairs) -> tuple:
-    """The parts of `pairs` (`also=`'s), once each, in order: the sweep's `named` (A1 final fixes, review I1), which
+    """The parts of `pairs` (`also=`'s), once each, in order: the sweep's `named`, which
     the kernel resolves with the export rule before it sweeps."""
     return tuple(dict.fromkeys(p for pair in pairs for p in pair))
 
 
 def own_axis(assembly, motion) -> tuple:
-    """The part whose port a swing of `assembly`'s own turns about (`Swing.about`, A1 final fixes): named by the user,
+    """The part whose port a swing of `assembly`'s own turns about (`Swing.about`): named by the user,
     so resolved as any check's named part (a direct child's, or exported up to one: a grandchild's port is refused);
     () for an exported swing, whose axis its own assembly holds, or any other motion."""
     about = getattr(motion, "about", None)
@@ -780,7 +779,7 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
     # a screw turns in place inside its nut and the carriage's clearance: never swept against them; every other
     # member (a gear, a pulley on the screw's end) is, at the samples, as it turns
     ridden = train.rides + tuple(dict.fromkeys(d for d in (train.driver(m) for m in lifts) if d is not None))
-    # batch 6 (T10 review I2): each loop against the rides and the screws too, which only the carriage touches
+    #: each loop against the rides and the screws too, which only the carriage touches
     chained += tuple((c, r) for c, _ in chains for r in dict.fromkeys(_leaves(ridden)))
     slack = min((slack_for(pair_relation(link.pair)[3]).value for link in gears), default=0.0) * mm
     sweep = _stroke(assembly, translating, rest, at, n, stroke, extra + chained, ridden, label_name, source,
@@ -796,7 +795,7 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     (`_units`) but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by
     the moving parts' farthest reach from the axis. W1: a cable (or a belt) the swing moves a holder of is re-solved
     at every step, swept as at a stroke (`_belt_pairs`); a cable's bound its swung ends' reach plus 2R, or its
-    motion measured between two poses when larger (W1 review fixes: `kernel.measure._swing_stroke`, `_cable_motion`)."""
+    motion measured between two poses when larger (`kernel.measure._swing_stroke`, `_cable_motion`)."""
     moving = tuple(swing.moving)
     lifted = tuple(p for f in followers for p in f.moving)
     _children(assembly, moving, "swing", source, motion=swing)
@@ -948,7 +947,7 @@ def _owners(part) -> list:
 
 class _Grid:
     """Several slides' box (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing; R1: N slides;
-    batch 5, overriding Decision 29; batch 6: two slides too): `slides` the slides that move a class of pairs apart,
+    overriding Decision 29; two slides too): `slides` the slides that move a class of pairs apart,
     in the list's order, a pair swept continuously along each of them in turn on lines of the others that the kernel
     picks for it from its boxes, with where each is built among them (`kernel.measure._grid_sweep`). `line(k, ps)`:
     `slides[k]`'s whole range, each other slide of the class at its position in `ps` (mm along it, in order), the
@@ -1046,7 +1045,7 @@ def _together(a, b) -> int:
 
 
 def _as_axes(slides) -> list:
-    """The slides as the axes they move along (final review M7): those moving one part together (`_together`), and a
+    """The slides as the axes they move along: those moving one part together (`_together`), and a
     slide given twice, one `_Together` (the first's place in the list); the others as given."""
     groups: list = []
     for s in slides:
@@ -1064,39 +1063,39 @@ def _slide_name(slide) -> str:
 
 def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     """`turns_ok(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
-    number of slides; batch 5; batch 6: two slides too): each pair swept along the motion it has relative to the
+    number of slides;; two slides too): each pair swept along the motion it has relative to the
     other: one slide's line (the others where they are built), or, moved by several, along each of them in turn over
     its whole range, on the product of the others' lines that the kernel picks for that pair from its boxes (`_Grid`:
     along each slide, spaced under the two parts' combined width across it, over the band where their boxes meet)
     with where each is built among them. So no sweep of some of the slides (one alone, or a pair in either order)
-    finds what this passes, and the list's order changes only which failure is named first (batch 5 overrode
-    Decision 29's last slide on the product of the others' lines, batch 6 G2b's second slide on the first's lines
+    finds what this passes, and the list's order changes only which failure is named first (no slide is checked only
+    on the product of the others' lines
     alone, rides left out wholesale: each missed what a sweep of one of the slides found, and changed with the list's
     order). A ride is its own slide's (as `turns_ok(self, slide)` reads it): the pair is left out along the slides it
     rides on and swept along the others. `also` pairs join the class of their own relative motion, swept along every
-    slide that moves them apart, a ride's too (batch 6, B5-I1: they asked for it). `allow` (R1): (cutter, part,
+    slide that moves them apart, a ride's too (B5-I1: they asked for it). `allow` (R1): (cutter, part,
     depth) pairs whose cutter may enter the part up to `depth`. A pair with a cable some slide of its class bends
-    is proved over the class's whole box instead of on lines (W1 review fix: `kernel.measure._cable_box`): a cable
+    is proved over the class's whole box instead of on lines (`kernel.measure._cable_box`): a cable
     is no belt, and its shape between the lines is none of theirs."""
     for s in slides:
         _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
     label = name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})"
-    slides = _as_axes(slides)  # final review M7: a dual-drive gantry's two slides, a slide given twice: one axis
+    slides = _as_axes(slides)  # a dual-drive gantry's two slides, a slide given twice: one axis
     if len(slides) == 1 and not isinstance(slides[0], _Together):
         return _slide_turns(assembly, slides[0], steps, None, also, label, source, allow)
     # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
     moving = tuple(dict.fromkeys(p for s in slides for p in (*_leaves(s.moving), *s.chains)))
-    # batch 6 (T10 review I2): a slide's drag chain rides on none of its rides (the carriage does, not its loop)
+    #: a slide's drag chain rides on none of its rides (the carriage does, not its loop)
     ridden = [s.ride_pairs() if isinstance(s, _Together) else
               {(id(m), id(r)) for m in _leaves(s.moving) for r in _leaves(s.rides)} for s in slides]
     units = _units(assembly)
     belts = [c for c in units if _deformable(c)]
     deform = {}
     for belt in belts:
-        if has(belt, "cable"):  # W1: a chain's moving bracket goes with its slide, its fixed one with the chain
+        if has(belt, "cable"):  # a chain's moving bracket goes with its slide, its fixed one with the chain
             deform[belt] = _cable_deform(belt, slides)
             continue
-        own = (*belt.wrap_parts, *_leaves(belt.clamp_owners))  # R1 batch 9: the parts holding its clamps
+        own = (*belt.wrap_parts, *_leaves(belt.clamp_owners))  # the parts holding its clamps
         rigid = frozenset(k for k, s in enumerate(slides) if all(p in _leaves(s.moving) for p in own))
         bend = frozenset(k for k, s in enumerate(slides) if any(p in _leaves(s.moving) for p in own)) - rigid
         deform[belt] = (rigid, bend)
@@ -1114,7 +1113,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue
             rel = _relative(a, b, slides, deform)
-            # batch 5: a ride is its own slide's (as `turns_ok(self, slide)` reads it): the pair is left out along the
+            # a ride is its own slide's (as `turns_ok(self, slide)` reads it): the pair is left out along the
             # slides it rides on, and swept along the others (z plunging a part x carries into what x rides on)
             riding = frozenset(k for k in rel if (id(a), id(b)) in ridden[k] or (id(b), id(a)) in ridden[k])
             if rel and riding != rel:
@@ -1131,7 +1130,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     sweeps, what = [], []
     for rel, riding in sorted(classes, key=lambda key: (sorted(key[0]), sorted(key[1]))):
         pairs, pressed = _set_apart(tuple(classes[(rel, riding)]))  # W3: a switch's actuator's pairs, set apart
-        # W3 fix batch 9 (M4): a belt paired only with an actuator is re-solved too, if the kernel sweeps that pair
+        # (M4): a belt paired only with an actuator is re-solved too, if the kernel sweeps that pair
         belts_here = tuple(b for b in belts if any(b in p for p in (*pairs, *pressed)))
         if len(rel) > 1:
             ks = sorted(rel)
@@ -1152,7 +1151,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             continue
         k = next(iter(rel))
         at, ts, span = _line(slides[k], tuple(o for j, o in enumerate(slides) if j != k), n)
-        # W1 fix batch 3 (Task 9 review minor 5): the pass names as re-solved only the cables this slide bends
+        #: the pass names as re-solved only the cables this slide bends
         bent = tuple(b for b in belts_here if not has(b, "cable") or k in deform[b][1])
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
                                  fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
@@ -1166,7 +1165,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
 
 def _movers(slides) -> tuple:
     """Each slide's `(units it moves, drag chains it rolls)` for `_moves_at` (W3 speed pass: read once per line, not
-    per pose: the parts a slide moves are the same at every position). R1 batch 9 (W1 feasibility): a moved
+    per pose: the parts a slide moves are the same at every position). A moved
     sub-assembly and those below it too, as `Slide.to()` keys them (a port on an assembly itself stayed where it was
     built, 150mm off)."""
     return tuple(((*_leaves(s.moving), *_assemblies(s.moving)), tuple(s.chains)) for s in slides)
@@ -1176,7 +1175,7 @@ def _moves_at(slides, positions, movers=None) -> dict:
     """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
     of those in one frame; slides of two sub-assemblies, whose axes differ, composed); a drag chain's loop half its
     slide's (R1). A slide that moves a sub-assembly moves each of its units (`_leaves`, as `_relative` reads it), so
-    a unit with a slide of its own inside it (an axis' carriage on a gantry) is moved by both (R1 Task 10: the kernel
+    a unit with a slide of its own inside it (an axis' carriage on a gantry) is moved by both (the kernel
     gives a unit's own motion precedence over its sub-assembly's, so a sub-assembly's alone dropped the gantry's)."""
     from aicad.checks import Composed, sum_shifts
 
@@ -1253,7 +1252,7 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
               else motion_of(second, "turns", source))
     if isinstance(second, list) and len(second) == 1 and isinstance(second[0], Slide):
-        second = second[0]  # batch 7 (m1): a list of one slide is that slide, turns_ok(self, slide)
+        second = second[0]  # (m1): a list of one slide is that slide, turns_ok(self, slide)
 
     if allow is not None and not (isinstance(second, Slide) or (isinstance(second, (list, tuple)) and all(
             isinstance(i, Slide) for i in second))):

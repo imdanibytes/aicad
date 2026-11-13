@@ -43,7 +43,7 @@ from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at
 
 FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
-# R2 Task 11: read from the B-rep (`kernel.cnc_brep`)
+# read from the B-rep (`kernel.cnc_brep`)
 BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
               "cnc-acute-edge")
 CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)

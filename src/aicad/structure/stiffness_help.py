@@ -13,15 +13,15 @@ held to theirs by tests/test_r3_help.py. Pure Python."""
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
 # The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them; the router's
-# with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (R2 fix
-# G1, the Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
-# "router_soft" the router's soft end along Y (R2 fix G2: the page says the pass's whole band)
+# with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (the
+# Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
+# "router_soft" the router's soft end along Y (the page says the pass's whole band)
 WORKED = {"weak": 912, "two_z": 891, "router": 59, "router_soft": 390}  # fab gaps 2026-11-08: the spindle's nose read
-# from its shaft (R3 Task 4, the plates superelements, with the nose rigid: 882, 861, 28.6 and 89.1)
-# R2 fix G2 (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
-# order, each a whole line but those ending in "…", cut there (final review m6: the head's centre and target, and
+# from its shaft (the plates superelements, with the nose rigid: 882, 861, 28.6 and 89.1)
+# (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
+# order, each a whole line but those ending in "…", cut there (the head's centre and target, and
 # the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
-# report (spaces collapsed). R3 Task 4: re-read from the build with the plates as superelements (its review: the
+# report (spaces collapsed). R3 Task 4: re-read from the build with the plates as superelements (the
 # centre their compliance's middle, the first mode and the closing forces re-read); fab gaps 2026-11-08: re-read
 # with the spindle's nose from its shaft, its first term
 SAMPLE = (
@@ -43,13 +43,13 @@ SAMPLE = (
     "then 99.3µm; …",
     "terms: 14 derived, 2 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.4 N/µm (rigid)",
-    "first mode 38.9Hz (lumped; Dunkerley 24.6 ≤ f ≤ Rayleigh 116)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
+    "first mode 38.9Hz (lumped; Dunkerley 24.6 ≤ f ≤ Rayleigh 116)",  # was "≤ 56.9Hz (Rayleigh, …)"
     "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
 MODE_SAMPLE = next(line for line in SAMPLE if line.startswith("first mode "))  # the page's first mode, the build's
-PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("3. left: "))  # R3 Task 10: a plate superelement's term
-# R3 Task 4: the router's reports print no cross line now (each under 10% of its direction's motion); the weak
+PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("3. left: "))  # a plate superelement's term
+# the router's reports print no cross line now (each under 10% of its direction's motion); the weak
 # router's along y does
 CROSS = "cross: 3.27e+03µm across it at the centre (63%)"  # the weak router's report, along y
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm

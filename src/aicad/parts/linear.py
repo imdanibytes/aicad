@@ -92,7 +92,7 @@ class ShaftSupport(Part):
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.thickness) / 2, _plain(s.axis_h)), normal="+y")
         self.rod_bore = Holes(_plain(s.shaft), at=[xyz(x=0 * mm, z=_plain(s.axis_h))]).through(self.block.front)
         half = _plain(s.hole_pitch) / 2
-        # batch 8 (M2): from the base plate's top, where the heads sit (the upright splits that face: a frame on it)
+        # from the base plate's top, where the heads sit (the upright splits that face: a frame on it)
         self.holes_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.base_t)), normal="+z")
         self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
                            ).through(self.holes_frame)

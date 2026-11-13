@@ -71,8 +71,8 @@ class Slide(Exported):
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
     a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried="). `chains` (R1):
     `aicad.parts.DragChain` children fixed at mid-stroke, their moving end going with the part, their bend at half
-    its travel (`half`; batch 7: each re-solved whole there): in `turns` against still parts, the slide's own and its
-    rides (batch 6), and in `to()`."""
+    its travel (`half`; each re-solved whole there): in `turns` against still parts, the slide's own and its
+    rides, and in `to()`."""
 
     port_name = "travel"
 
@@ -100,7 +100,7 @@ class Slide(Exported):
         self.check(position, "Slide at", source)
         self.part, self.vector, self.at = part, vector, position
         self.at_value = at  # W1: the value given (a parameter's own), so a pose is named as its -o override
-        # R1 batch 9 (probe c): a part of a sub-assembly the slide already moves (its part, or one carried) moves with
+        # a part of a sub-assembly the slide already moves (its part, or one carried) moves with
         # it as a unit: taken, once (it was refused "inside gantry, which does not export this motion")
         listed = expand(carried, "Slide carried", source)
         self.carried = tuple(c for c in listed if not _within(c, (part, *listed)))
@@ -142,7 +142,7 @@ class Slide(Exported):
     def half(self, position: float) -> Shift:
         """A drag chain's motion (R1): its bend's, half the part's, from where it is built (a chain fixed at
         mid-stroke rolls its bend at half the carriage's speed: igus), a `Roll`, which the kernel re-solves the whole
-        chain at (batch 7)."""
+        chain at."""
         return Roll(tuple(round((position - self.at) * c / 2, 12) + 0.0 for c in self.vector), frame=self.frame)
 
     def label(self, position: float) -> str:
@@ -197,9 +197,9 @@ def _ends(supports, coupler, source) -> tuple:
     items = []
     for p in (supports if isinstance(supports, (list, tuple)) else (supports,)):
         p = export_target(p)
-        items.extend(p.instances if isinstance(p, PartPattern) else (p,))  # final review c6: a pattern, as Slide's
+        items.extend(p.instances if isinstance(p, PartPattern) else (p,))  # a pattern, as Slide's
     items = tuple(items)
-    coupler = export_target(coupler)  # A1: an export stands for its part (batch 4: each a part drives names)
+    coupler = export_target(coupler)  # A1: an export stands for its part (each a part drives names)
     for part in items:
         if not isinstance(part, (EndSupport, PillowBlock)):
             raise GearError(f"a screw pair's supports are its end supports, EndSupport(\"BK10\") and "
@@ -238,7 +238,7 @@ def _journals(spec, supports, source) -> None:
     from aicad.parts.screw_data import BALL_SCREWS, FIXED_ENDS, FLOATING_ENDS
 
     if spec.fixed not in FIXED_ENDS or not supports or spec.fixed_end is not None or spec.floating_end is not None:
-        return  # batch 8 (M3): a spec of your own's journals (fixed-fixed, say) are its drawing's, not read here
+        return  # a spec of your own's journals (fixed-fixed, say) are its drawing's, not read here
     name = spec.name
     fixed = [p for p in supports if support_kind(p) == "fixed"]
     floating = [p for p in supports if support_kind(p) != "fixed"]
@@ -332,13 +332,13 @@ class LeadScrewPair:
 
     @property
     def nut_part(self):
-        """The nut's part, when one was given (batch 7, audit m13: named, as the screw's is)."""
+        """The nut's part, when one was given (audit m13: named, as the screw's is)."""
         return getattr(self, "_nut_part", None)
 
     @property
     def parts(self) -> tuple:
-        """The parts it names (batch 4: `drives` resolves each as a check's named part, A1): its screw's part, its
-        nut's (batch 7), its supports and its coupler, those given."""
+        """The parts it names (`drives` resolves each as a check's named part, A1): its screw's part, its
+        nut's, its supports and its coupler, those given."""
         return tuple(p for p in (self.screw_part, self.nut_part, *self.supports, self.coupler) if p is not None)
 
     def travel(self, angle) -> Quantity:
@@ -376,7 +376,7 @@ class BallScrewPair(LeadScrewPair):
             if abs(nut_spec.screw_d.value - spec.d.value) > 1e-9:
                 raise GearError(f"BallScrewPair: the {nut_spec.name} nut is for a {nut_spec.screw_d.value:g}mm "
                                 f"screw, the screw is {spec.name}: BallNut(\"{spec.nut}\")", source=source)
-            if spec.nut and nut_spec.name != spec.nut:  # batch 7 (audit I8): a 1605's nut is 16mm, as a 1610's
+            if spec.nut and nut_spec.name != spec.nut:  # (audit I8): a 1605's nut is 16mm, as a 1610's
                 raise GearError(f"BallScrewPair: the {nut_spec.name} nut is for an {nut_spec.name} screw, the screw "
                                 f"is {spec.name} (its lead {spec.lead}): its own nut, BallNut(\"{spec.nut}\")",
                                 source=source)

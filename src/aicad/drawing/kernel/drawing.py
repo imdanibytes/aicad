@@ -1,4 +1,4 @@
-"""A made part's drawing (M9 spec §2-§4; first cut, M9a Task 4): its views in its shop frame (exact HLR,
+"""A made part's drawing (M9 spec §2-§4; first cut): its views in its shop frame (exact HLR,
 `kernel.drawing_views`) with their centre lines and threads, its sections and details, laid out in projection on the
 sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
 
@@ -249,7 +249,7 @@ def _same_span(x, y, tol: float = REPEAT_TOL) -> bool:
 
 def without_repeats(auto: list, auto_marks: dict, dims: list, skip=()) -> tuple[list, dict, dict]:
     """`(auto, auto_marks, covers)`: `auto` and its marks less each automatic linear size a declared distance on the
-    same view repeats (fix batch 8): the same span along the same direction (shop frame, within `REPEAT_TOL` mm) and
+    same view repeats: the same span along the same direction (shop frame, within `REPEAT_TOL` mm) and
     the same value; the declared one is kept, the marks' refs follow the records left, and `covers` (`{index in dims:
     (...)}`: the declared ones that replace one) is what the dropped records covered, which their declared ones then
     cover for the lint. `skip`: indices of `dims` that replace nothing (one not placed: `part_drawing` draws again)."""
@@ -404,7 +404,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             full, full_marks, notes = full + recs, {**full_marks, FLAT: got}, notes + flat_notes
     feats = features(node, parent, rows, cuts[0])
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
-    covers = [declared_covers(rec, rows, cuts[0], mounts, others) for rec in dims]  # the lint's (fix batch 6)
+    covers = [declared_covers(rec, rows, cuts[0], mounts, others) for rec in dims]  # the lint's
 
     from aicad.processes.cast.kernel.fab_cast import drawing_notes as _cast_notes
 

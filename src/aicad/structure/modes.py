@@ -11,7 +11,7 @@ For one K, one T and one M the three are ordered by construction: trace ≥ λ_m
 and the lumped mode is the minimum of the Rayleigh quotient uᵀKu / uᵀTᵀMTu over every u, which the static shape is
 one of (fᵀu = uᵀKu). `band` computes them together and holds them to that order.
 
-Held dofs (`held`, R3 Task 7 review): the loop solved with only the work held, a node held as well is conditioned on
+Held dofs (`held`): the loop solved with only the work held, a node held as well is conditioned on
 by unit loads at its dofs: F_c = F_mm − F_mf·F_ff⁺·F_fm is exactly the compliance with those dofs at zero (the Schur
 complement of the held block), and the static shape conditioned the same way (its reactions at the held dofs added) is
 the constrained model's own, so the order holds on it too.

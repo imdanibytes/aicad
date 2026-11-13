@@ -314,7 +314,7 @@ class PartMarks:
                         "a feature (self.rib) or one instance of a feature pattern"),
             "part": (isinstance(value, _part.Part), "a part: this one, or a child of this assembly"),
         }
-        # a role may take several kinds (M2e Task 8: "face or part"): any of them
+        # a role may take several kinds ("face or part"): any of them
         ok = any(takes[k][0] for k in role.kinds)
         wants = "; or ".join(takes[k][1] for k in role.kinds)
         if not ok:

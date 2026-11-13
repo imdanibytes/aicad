@@ -202,7 +202,7 @@ def _mount_cut_of(source, face):
 
 
 def _wide_roof_text(mount, span: float) -> str:
-    """The `potential-overhang` text for a mount's roof wider than a short bridge (fix batch F, fix D re-review m7): the
+    """The `potential-overhang` text for a mount's roof wider than a short bridge: the
     span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""
     from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
     from aicad.cables.clip_catalogue import BEHIND_LENGTH

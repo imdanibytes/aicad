@@ -279,7 +279,7 @@ class Analysis:
                         mm2 = None if ld.cable.spec.mm2 is None else ld.cable.spec.mm2.value
                         self.sections.setdefault(t.key, []).extend([mm2] * n)
         self.levels: dict = {}  # net name -> [(status, text, unrated note or None)]
-        self.unrated: list = []  # (what, fix)
+        self.unrated: list = []  # (what)
         self.estimated: list = []
         for net in nets:
             if net.with_role("out") and net.with_role("in", "in+"):
@@ -931,7 +931,7 @@ def _firmware(decl, nets, an):
 
 
 def unrated(nets) -> list:
-    """`[(what, fix)]`: the derived pins on cabled ports, the unpublished levels, the estimated opto currents, the
+    """`[(what)]`: the derived pins on cabled ports, the unpublished levels, the estimated opto currents, the
     twin ferrules not read."""
     an = analysis(nets)
     items, seen = [], set()

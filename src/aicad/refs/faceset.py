@@ -50,7 +50,7 @@ class ReferenceCardinalityError(ReferenceDiagnostic):
         msg = f"{ref}: expected {'' if exact else 'at least '}{count} {noun}, got {actual}"
         split = exact and actual > count
         if split and divided_by is not None and divided_by != cause:
-            # a split's kept crease divides the faces, not the feature that last changed them (M2b Task 6)
+            # a split's kept crease divides the faces, not the feature that last changed them
             msg += f" (split by '{divided_by}', whose crease stays through later merges"
             if cause is not None:
                 msg += f"; last changed by '{cause}'"

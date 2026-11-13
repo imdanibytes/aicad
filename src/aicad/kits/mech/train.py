@@ -78,7 +78,7 @@ def _spec(member):
 
 def order_fault(pair, a, b) -> str | None:
     """Why `a` and `b` are the wrong way round for `pair`, where the kit's parts make their roles known, else None
-    (G2a final review I1: swapped, a sweep turns the rack about its own z and fails `gear-interference` with advice
+    (swapped, a sweep turns the rack about its own z and fails `gear-interference` with advice
     to re-place parts placed right). A rack pair's rack is b: a part whose `spec` is a `RackSpec` (a `Rack`, a
     `RackPiece`); a worm pair's worm is a (`Worm`), its wheel b (`WormWheel`); a gear pair's members carry its
     specs in its order (a part whose `spec` is the mesh's b given as a, and b's its a)."""
@@ -156,7 +156,7 @@ class Train(Exported):
     link's a is the input. Refusals are `bad-gear`, at the line: a member no link reaches from the input, a rack
     that drives a link, a member driven two ways that disagree.
 
-    `carried=[(part, member), ...]` (G2a Task 10): child parts fixed to a member, moved with it by `turns` (a
+    `carried=[(part, member), ...]`: child parts fixed to a member, moved with it by `turns` (a
     carriage jointed to the rack's `back` port, a screw in that carriage); `poses` does not place them (place them
     on the member, `joint(self.rack.back, self.carriage.mount)`).
 
@@ -315,13 +315,13 @@ class Train(Exported):
         return self.input
 
     def ported_parts(self) -> tuple:
-        """`Exported.ported_parts`, and the drag chains on the slides its links drive (R1 batch 6, as a Slide's own
+        """`Exported.ported_parts`, and the drag chains on the slides its links drive (as a Slide's own
         export names them): a motion port's assembly holds them as its own children too."""
         return tuple(dict.fromkeys((*super().ported_parts(), *(c for s in self._slides.values() for c in s.chains))))
 
     def pair_parts(self) -> tuple:
         """Each screw pair's own parts (its screw, nut, supports and coupler): an exported Train vouches for them in
-        its parent's drives, as for a belt link's band (R1 batch 7, audit I11). Not in `ported_parts`: a support may
+        its parent's drives, as for a belt link's band (audit I11). Not in `ported_parts`: a support may
         sit in a child sub-assembly that exports it, and the Train is still this assembly's to export."""
         pairs = (p for link in self.links if isinstance(link.pair, LeadScrewPair) for p in link.pair.parts)
         return tuple(dict.fromkeys(pairs))

@@ -89,7 +89,7 @@ def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | No
     """`(file as given, class name, absolute file, root)`. A relative file is
     relative to `root` when one is given, else to the working directory;
     with a `root` holding no such file, a file relative to the working
-    directory that exists is taken (R1 batch 9: `aicad build
+    directory that exists is taken (R1: `aicad build
     docs/p/parts/a.py --root docs/p`)."""
     file, name = _split(target)
     path = Path(file)
@@ -253,7 +253,7 @@ def _import_error(err: BaseException, file: str, root: Path | None = None) -> Pr
     """`import-error` at the user's line: a SyntaxError's own file and line,
     else the innermost user frame of the traceback. A module not found that
     is a project file under another path (`from pcb import X` for
-    parts/pcb.py) names the import that works (G2b final fixes)."""
+    parts/pcb.py) names the import that works."""
     if isinstance(err, SyntaxError):
         source = f"{err.filename}:{err.lineno}" if err.filename and err.lineno else None
         return ProjectError(f"{type(err).__name__}: {err.msg}", path=file, code="import-error", source=source)
@@ -332,7 +332,7 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
     if len(candidates) > 1:
         names = ", ".join(c.__name__ for c in candidates)
         first = candidates[0].__name__
-        raise ProjectError(  # probe FINDINGS #17: the fixes first, then the parts (a long list cut them off)
+        raise ProjectError(  # probe FINDINGS #the fixes first, then the parts (a long list cut them off)
             f"several parts: name one ({file}:{first}), set __main_part__ = {first}, or mark a helper module "
             f"__main_part__ = None (aicad test skips it); its parts: {names}",
             path=file, code="ambiguous-part",
@@ -466,7 +466,7 @@ def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
         wrong_dim = quantity is not None or _is_number(stripped)
         error = UnitError if wrong_dim else OverrideError
         raise error(expected_quantity(text, meta), path=key)
-    from aicad.catalog_search import all_items, import_name  # batch 10: the bought parts' specs too (-o end_mill=C3D_102)
+    from aicad.catalog_search import all_items, import_name  # the bought parts' specs too (-o end_mill=C3D_102)
 
     items = [item for item in all_items() if isinstance(item, meta)]
     for item in items:

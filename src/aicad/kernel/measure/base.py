@@ -42,7 +42,7 @@ def circuits_for(root):
 
 def landings_for(root):
     """`root`'s `Landings` (W5 spec §2): `aicad.electrics.landing.landings_for`, landed once per run (pure: the
-    declaration reads the same object, W5 fix batch 3)."""
+    declaration reads the same object)."""
     from aicad.electrics.landing import landings_for as land
 
     return land(root)
@@ -96,9 +96,9 @@ def _units(built: Built) -> list[Built]:
 
 
 def _measured(unit: Built) -> Built:
-    """`unit` as a check measures it (W1 review fix, soundness 3): a `DragChain` its closed envelope where it is built
+    """`unit` as a check measures it (soundness 3): a `DragChain` its closed envelope where it is built
     (`kernel.chains.envelope_of`: R1's solid, which its crossbars and cables fill; it is drawn as its open channel),
-    an assembly holding one (at any depth) with each such chain so (fix batch 2: measured whole, it read the open
+    an assembly holding one (at any depth) with each such chain so (measured whole, it read the open
     channel), made once for the placed unit and kept on it (one object, so a sweep's pairs keyed by it stay one); any
     other unit itself."""
     from aicad.kernel.chains import envelope_of, is_chain
@@ -184,5 +184,5 @@ def _is_wiring(part) -> bool:
 
 
 def _mm3(x: float) -> str:
-    """A follower's position (mm) to three decimals, a float's -1e-12 as 0, never "-0" (G2b final fixes)."""
+    """A follower's position (mm) to three decimals, a float's -1e-12 as 0, never "-0"."""
     return f"{round(x, 3) + 0.0:g}"

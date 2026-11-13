@@ -286,7 +286,7 @@ def _common_split(table, a: FaceKey, b: FaceKey):
 
 def _require_siblings_follow(target: TaggedShape, labelled: list[tuple[str, FaceKey]], neutral: Frame,
                              neutral_label: str, feature: Hashable) -> None:
-    """Pieces of one face (M2b Task 6, the spike's probe 9). A drafted face
+    """Pieces of one face (the spike's probe 9). A drafted face
     and a neighbour in its own plane (a sibling piece of a split face, or a
     face a later fuse kept apart from it) can part only along their shared
     edge: the draft turns the face about the line where it meets the

@@ -365,7 +365,7 @@ class GearSpec:
         return f"{head} (less would undercut): {fix}" if undercut else f"{head}; {fix}"
 
     def _pointed_fix(self, auto: bool) -> tuple[bool, str]:
-        """(whether less shift would undercut, the fix) for pointed teeth. When the shift is the auto one (or below
+        """(whether less shift would undercut) for pointed teeth. When the shift is the auto one (or below
         it), less shift would undercut: name the fewest teeth whose auto shift keeps a tip after the backlash in
         force, a higher pressure angle or a smaller addendum; otherwise less shift, a smaller addendum or more
         teeth."""
@@ -468,7 +468,7 @@ class GearSpec:
 
     # --- checks -------------------------------------------------------------------------
 
-    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
+    @declares(many=True)  # a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """The spec's own checks, at the user's line (`yield from spec.checks()` in a part's `checks()`): no
         undercut; the top land (at least the nozzle on an FDM project, else more than 0mm); on FDM, the module

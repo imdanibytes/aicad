@@ -16,8 +16,8 @@ The worst pose is sampled (`sample`): every slide that moves a span's ends apart
 included, a swing at the step that keeps the same bound; a span's length changes no faster than its ends' relative
 position while it keeps its word, so half a step per motion, added, makes the sampled worst never short of the true
 one. Where its word may change between two neighbouring samples (the length can jump there, or the span stop
-turning), the step is refined down to 0.01mm (`_refine`, W1 fix batch 4); off a plane, where a word ends is read to
-first order, its straight's reach to 0 included (`_straight_reach`, W1 fix batch 5).
+turning), the step is refined down to 0.01mm (`_refine`); off a plane, where a word ends is read to
+first order, its straight's reach to 0 included (`_straight_reach`).
 
 All lengths mm, angles radians (a swing's positions degrees)."""
 import math
@@ -248,7 +248,7 @@ WORDS = ((1, 1), (-1, -1), (1, -1), (-1, 1))  # each planar word's two turns: L 
 
 def solve(P, U, Q, V, R, stop: bool = False):
     """The shortest arc-line-arc from (P, U) to (Q, V) at R for N spans at once (arrays (N, 3); R (N,) or a number):
-    `(length, d)`, length (N,) nan where none exists, d (N, 3) its tangent's direction. `stop` (W1 fix batch 3, the
+    `(length, d)`, length (N,) nan where none exists, d (N, 3) its tangent's direction. `stop` (the
     sampler's): once one span is confirmed to have none, the rest still unsolved are left unread, their length inf (a
     planar span with no word, or a fallback fan batch with a span none of its seeds closes)."""
     length, d, _, _ = _solve(P, U, Q, V, R, stop)
@@ -306,7 +306,7 @@ def _solve(P, U, Q, V, R, stop: bool = False):
             sub_l = np.where(better, length, sub_l)
             sub_d = np.where(better[..., None], d, sub_d)
         lost = np.nonzero(np.isnan(sub_l))[0]
-        for i in range(0, len(lost), FAN_BATCH):  # no seed closed: the fixed fan, damped (W1 fix: the five seeds all
+        for i in range(0, len(lost), FAN_BATCH):  # no seed closed: the fixed fan, damped (the five seeds all
             j = lost[i:i + FAN_BATCH]             # fell back to the chord where an end faces away, a false "no span")
             sub_l[j], sub_d[j] = _fanned(w_[j], u_[j], v_[j], R_[j])
             if stop and np.isnan(sub_l[j]).any():  # one confirmed to have none: the rest left unread
@@ -347,7 +347,7 @@ def span(a: Way, b: Way, radius: float) -> FreeSpan | None:
 
 
 def spans(problems) -> list:
-    """`span` of each `(a, b, radius)` of `problems`, solved at once (W1 review fixes: a sweep's cell reads a cable at
+    """`span` of each `(a, b, radius)` of `problems`, solved at once (a sweep's cell reads a cable at
     nine poses; one solve of them all, not nine)."""
     if not problems:
         return []
@@ -517,9 +517,9 @@ class Sampled:
     sampled length plus `bound`, at `worst_at` (a position per motion, in `motions`' order), `shortest` its shortest
     at `shortest_at`, `poses` how many were solved, `steps` each motion's step, `broken` the first pose found at which
     it can't turn at its radius (None: none), `broken_at` every such pose found (an array, (k, m): a position per
-    motion), for the room a turn needs to be read there without solving the grid again (fix batch 2). A span found
-    broken is sampled no further (W1 fix batch 3: its length and reaches fail whatever the rest reads): its worst and
-    shortest are nan, `poses` the ones read. `refined` (W1 fix batch 4): how many of `poses` were solved between
+    motion), for the room a turn needs to be read there without solving the grid again. A span found
+    broken is sampled no further (W1: its length and reaches fail whatever the rest reads): its worst and
+    shortest are nan, `poses` the ones read. `refined`: how many of `poses` were solved between
     neighbouring samples near a change of the span's word (`_refine`), and `fine` the width (mm of the ends' relative
     motion) its refinement stopped at: `FINE`, or wider where it ran out of `REFINE_MAX` (0: nothing to refine)."""
 
@@ -575,7 +575,7 @@ def _relative(moves_a: dict, moves_b: dict, k) -> float:
     return float(np.linalg.norm(va - vb))
 
 
-# --- refining between samples where the span's word may change (W1 fix batch 4) ---------------------------------------
+# --- refining between samples where the span's word may change ---------------------------------------
 
 @dataclass(frozen=True)
 class _Reading:
@@ -614,7 +614,7 @@ def _straight_reach(u, v, R, d, s) -> np.ndarray:
     s/|∇s|, ∇s the straight's gradient over w = b − a with the directions held. The closing equation w = F(d, s) =
     R·tan(θ₁/2)·(u + d) + s·d + R·tan(θ₂/2)·(d + v) has the Jacobian [∂F/∂d (two directions on the sphere, by
     central differences), d]; s's row of its inverse is c/(d·c), c the cross product of the two d columns, so s/|∇s| =
-    s·|d·c|/|c| (W1 fix batch 5, the re-review's N1: off a plane s moves up to about 5x faster than the end the
+    s·|d·c|/|c| (off a plane s moves up to about 5x faster than the end the
     margin read, and the word ended unseen between two samples). Arrays of N; 0 where the Jacobian is singular."""
     h = 1e-6
     e1, e2 = _basis(d)
@@ -639,7 +639,7 @@ def _reading(P, U, Q, V, R, length, d, side1, side2) -> _Reading:
     |D|·sin(180deg − turn) (or |D| from under 90deg); an inner word's turns change faster, by up to (s + 2R)/(|D|·s)
     rad per mm, and its circles meet once |D| − 2R = s²/(√(s² + 4R²) + 2R) is used up. Exact in a plane. Off it a
     word whose arcs turn in nearly square planes reads as outer, but ends where its straight reaches 0, and the
-    straight moves faster than its ends (W1 fix batch 5, the re-review's N1): there the margin is also bounded by the
+    straight moves faster than its ends: there the margin is also bounded by the
     straight's own reach (`_straight_reach`, to first order). Each taken at `SAFETY` of itself: a straight ending at a
     fold (a square root, as an inner word's does) comes in at half its first-order reach."""
     u, v = _unit(np.asarray(U, dtype=float)), _unit(np.asarray(V, dtype=float))
@@ -741,8 +741,8 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
     step's change of the ends' relative position on each sampled motion, added: the true worst is never above
     `worst`, and at most `bound` under it, while the span keeps its word between samples: between two neighbouring
     samples where it may not (Decision 33: the length jumps where the shortest word stops existing), the step is
-    refined down to `FINE` (`_refine`, W1 fix batch 4), the refined poses' lengths counted and the bound kept on top.
-    At the first pose found where it can't turn the sampling stops (W1 fix batch 3: no length is counted for such a
+    refined down to `FINE` (`_refine`), the refined poses' lengths counted and the bound kept on top.
+    At the first pose found where it can't turn the sampling stops (W1: no length is counted for such a
     span, so the rest of the grid can't change a verdict; on a grid mostly too tight, the fallback fan at every pose
     was 19s): that pose, and those confirmed with it, are kept."""
     keys = tuple(k for k in range(len(motions)) if moves_a.get(k) != moves_b.get(k))
@@ -786,14 +786,14 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
     for i in range(0, grid.shape[0], CHUNK):
         g = grid[i:i + CHUNK]
         lengths[i:i + CHUNK], read, bad = _solved(a, b, radius, moves_a, moves_b, keys, ats, g)
-        if len(bad):  # W1 fix batch 3: broken here, so length and reaches fail whatever the rest reads: stop
+        if len(bad):  # broken here, so length and reaches fail whatever the rest reads: stop
             solved = i + len(g) - int(np.isinf(lengths[i:i + CHUNK]).sum())
             return Sampled(keys, math.nan, (), math.nan, (), bound, solved, tuple(spacing), _floats(g[bad[0]]),
                            g[bad])
         reads.append(read)
     poses, more, refined, fine, bad = _refine(a, b, radius, moves_a, moves_b, keys, ats, axes, grid,
                                               _Reading.joined(*reads), [h * r for h, r in zip(spacing, rates)])
-    if bad is not None:  # broken between two samples (W1 fix batch 4): as above
+    if bad is not None:  # broken between two samples: as above
         return Sampled(keys, math.nan, (), math.nan, (), bound, len(lengths), tuple(spacing), _floats(poses[bad[0]]),
                        poses[bad], refined, fine)
     grid, lengths = np.concatenate([grid, poses]), np.concatenate([lengths, more])

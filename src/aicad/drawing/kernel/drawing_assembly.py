@@ -12,7 +12,7 @@ part in view, and the BOM table above the title block, continued on further shee
   (`render._rasterise`, `PIXEL` sheet mm a pixel), each pixel keeping its body; each body's visible pixel deepest
   inside its own outline (`render.deepest_spots`, the placement of `render --labels` and `--steps`), in BOM order.
   A row's balloon points at its first instance in tree order with a spot (`MIN_DEPTH` px inside, `MIN_PIXELS`
-  seen), and only that instance keeps the later balloons' spots clear (fix batch 6). A row with bodies in view and
+  seen), and only that instance keeps the later balloons' spots clear. A row with bodies in view and
   no spot is noted `not visible: P12, B03`. A fastener has no body, so it is in the table only; a body with no BOM
   row (a part the BOM lists under no kind) is drawn, never ballooned.
 - **The balloons** (ISO 6433): circles `BALLOON` mm across with the row's id (`P07`, `B12`), their centres on a ring
@@ -531,7 +531,7 @@ def _under(path: str, under: str) -> bool:
 
 def _rows_under(bom, under: str) -> tuple[list, list]:
     """`(rows, whole)`: the BOM rows with a part under `under`, in the BOM's order, each counted there (`each` rows
-    with members: the members under it; fix batch 6), and the ids of those whose qty stays the whole machine's."""
+    with members: the members under it), and the ids of those whose qty stays the whole machine's."""
     from dataclasses import replace
 
     mine = {r.id for p, r in bom.row_of.items() if _under(p, under)}

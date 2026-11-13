@@ -507,7 +507,7 @@ def _made_line(node: dict) -> str | None:
 
 
 def cut_text(cut: dict) -> str:
-    """`c1  Cut(side, by=front)  removes 2000mm³` (M2d Task 1): a cut, its
+    """`c1  Cut(side, by=front)  removes 2000mm³`: a cut, its
     target and tools by their names in the assembly, and, once evaluated,
     the volume it removed (`fmt`: the tree's `mm3` reads `mm³`)."""
     by = cut["by"][0] if len(cut["by"]) == 1 else f"[{', '.join(cut['by'])}]"
@@ -520,7 +520,7 @@ def cut_text(cut: dict) -> str:
 
 
 def meeting_text(meeting: dict) -> str:
-    """`m  meeting(front, left)  overlap 8100mm³` (M2d Task 2): a meeting,
+    """`m  meeting(front, left)  overlap 8100mm³`: a meeting,
     its parts by their names in the assembly, and, once evaluated, its kind
     and size (an overlap's volume, a contact's shared area)."""
     text = f"{meeting['name']}  meeting({meeting['a']}, {meeting['b']})"
@@ -533,7 +533,7 @@ def meeting_text(meeting: dict) -> str:
 
 def kit_call_text(call: dict) -> str:
     """`fl  wood.finger_joint(front, left)  reason: strong corner` (M2d
-    Task 2): a kit call with its parts and any argument it was given."""
+    a kit call with its parts and any argument it was given."""
     args = dict(call["args"])
     shown = [args.pop("a", "?"), args.pop("b", "?")]
     for name, value in args.items():
@@ -773,14 +773,14 @@ def query_text(out: dict) -> list[str]:
     return lines
 
 
-# How to declare a bolt or insert the catalog lacks (M2d Task 6): shown under any bolt or insert, and under no match.
+# How to declare a bolt or insert the catalog lacks: shown under any bolt or insert, and under no match.
 CUSTOM_HARDWARE = [
     'your own: Bolt(name="M8", d=8*mm, head_d=13*mm, head_h=8*mm, nut_af=13*mm, nut_h=6.8*mm, '
     'clearances={"close": 8.4*mm, "normal": 9*mm, "loose": 10*mm})',
     '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
     'your own: Insert(name="M5_HEATSET", bolt=M5, hole_d=6.4*mm, depth=9.5*mm)',
 ]
-# How to declare a battery contact the catalog lacks (M2e Task 8): shown under any contact.
+# How to declare a battery contact the catalog lacks: shown under any contact.
 CUSTOM_CONTACT = [
     'your own: spring = Contact(name="MY_SPRING", maker="Acme", style="spring", cell="AA", spring_free=6*mm, '
     'spring_working=3*mm, width=8*mm, height=12*mm, source="Acme\'s drawing")',
@@ -791,7 +791,7 @@ CUSTOM_CONTACT = [
 ]
 
 
-# How to declare a wood screw the catalog lacks (M2e Task 9): shown under any wood screw.
+# How to declare a wood screw the catalog lacks: shown under any wood screw.
 CUSTOM_WOOD_SCREW = [
     'your own: MY_4MM = WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm, head="countersunk", head_d=8*mm, '
     'head_h=2.8*mm, head_angle=90*deg, pilot_softwood=2.5*mm, pilot_hardwood=3*mm, clearances={"normal": 4.5*mm}, '
@@ -840,7 +840,7 @@ CUSTOM_BY_KIND = {
                     'flange_t=7*mm, pilot=28*mm, screw=M3, source="your unit\'s drawing")); a block draws centre_h, '
                     'body_w, ear_h (pitch_along for four holes), a flange flange_d, flange_t, pilot)'],
     "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
-    # batch 8 (carry-over 3): R1's frame and head kinds
+    # (carry-over 3): R1's frame and head kinds
     "extrusion": ['your own: Extrusion(spec=dataclasses.replace(parts.HFS5_2040, name="MY_2040", mass_per_m=900*g/m, '
                   'source="your profile\'s maker"), length=400*mm)  (and its slot=, slot_depth=, tap=, its section\'s '
                   'area=, ix=, iy=, j= from its maker\'s table)'],
@@ -947,7 +947,7 @@ def miss_lines(out: dict, carded: bool = False) -> list[str]:
 
 
 def catalog_text(out: dict) -> list[str]:
-    """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card. No query
+    """A line per item, then `cards: vesa (aicad card vesa)` when the query names a spec card. No query
     (quick fix 8): the kinds, each with its count, a query to try and its first names. No item: where to go
     (`miss_lines`), then the cards."""
     cards = ["cards: " + ", ".join(f"{c['name']} (aicad card {c['name']})" for c in out["cards"])] \
@@ -984,7 +984,7 @@ def catalog_text(out: dict) -> list[str]:
             cells.append(f"source {item['source']}")
         lines.append("  ".join(cells))
     fits = out.get("fits")
-    # said when it matters (M2d Task 8, friction 74): no project here, or a project whose [fits] are its own
+    # said when it matters (friction 74): no project here, or a project whose [fits] are its own
     if fits and any(item["kind"] in ("bolt", "bearing", "wood_screw") for item in out["items"]) and (
             fits["from"] == "defaults" or fits.get("custom")):
         allowances = ", ".join(f"{k} {fmt(v)}" for k, v in fits.items() if k not in ("from", "custom"))
@@ -1002,7 +1002,7 @@ def catalog_text(out: dict) -> list[str]:
     return lines + cards
 
 
-# --- spec cards (M2e Task 4) --------------------------------------------------------------------------
+# --- spec cards --------------------------------------------------------------------------
 
 
 def card_index_text() -> str:
@@ -1139,7 +1139,7 @@ def export_text(out: dict) -> list[str]:
 
 def drawing_text(out: dict) -> list[str]:
     """M9: a line per drawing (`P01 plate  A4 1:2  <svg path>`), then each other file it wrote, each stale one it
-    removed (`removed: <path> (a format not written now)`, fix batch 7), its notes and its findings (`info:
+    removed (`removed: <path> (a format not written now)`), its notes and its findings (`info:
     undimensioned-feature: ...`, M9b), one a line."""
     lines = []
     for d in out["drawings"]:
@@ -1156,7 +1156,7 @@ def error_text(error: dict, text: str | None = None) -> list[str]:
     """`error: <code>: <message>`, and a caret under `text` at the error's
     1-based `column` when it has one, labelled with the code and what was
     not understood (the message up to its first `: ` or `;`), so the caret
-    line read alone still says what is wrong (M2d Task 6)."""
+    line read alone still says what is wrong."""
     lines = [f"error: {error['code']}: {error['message']}"]
     column = error.get("column")
     if text is not None and isinstance(column, int) and column >= 1:
@@ -1292,7 +1292,7 @@ def _card_why(card: dict) -> str:
 
 
 def cards_lines(cards: list[dict]) -> list[str]:
-    """The block after the skills block (M2e Task 4), from a build reply's `"cards"`: a line naming the cards the
+    """The block after the skills block, from a build reply's `"cards"`: a line naming the cards the
     build follows and how to read one, then each card's conventions as Check items, with their sources, under a line
     naming its specs and why; `[]` when the build follows none.
 
@@ -1316,7 +1316,7 @@ def cards_lines(cards: list[dict]) -> list[str]:
 
 
 def compare_files(out: dict) -> list[str]:
-    """The files `compare` wrote, after its sheet's text (M2d Task 7): the
+    """The files `compare` wrote, after its sheet's text: the
     sheet and the markdown beside it."""
     sheet = Path(out["sheet"])
     return [f"wrote {sheet}", f"wrote {sheet.with_name('compare.md')}"]
@@ -1385,7 +1385,7 @@ def render_file(name: str, view: str, section: dict | None, print_pose: bool = F
                 field: str | None = None) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
-    never overwrites the plain view (M2d Task 8: friction 22). A negative
+    never overwrites the plain view (friction 22). A negative
     offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
     part in its print pose (L1 `render --print`) is `<name>-print-<view>...`,
     an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`, a field's (`render --field stress`)

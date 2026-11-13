@@ -283,9 +283,14 @@ def test_old_check_names_warn():
 
 
 def test_public_class_names_are_unique():
-    """Each public class name names one class across aicad (five `Load`s are five meanings)."""
+    """Each public class name names one class across aicad (five `Load`s are five meanings).
+
+    The skills' example projects (`aicad.skills.<skill>.example...`) are left out: they are user projects shipped
+    beside a skill, not library classes, and a project's `Plate` or `Stand` is the user's own name to pick."""
     seen = {}
     for m in s.modules().values():
+        if m.name.startswith("aicad.skills.") and ".example" in m.name:
+            continue
         for d in s.defs(m, ast.ClassDef):
             if not d.name.startswith("_"):
                 seen.setdefault(d.name, []).append(m.name)

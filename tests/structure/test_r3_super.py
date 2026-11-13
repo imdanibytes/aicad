@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import aicad.structure.frame as fr
+import aicad.structure.frame_linear as frame_linear
 from aicad.errors import AicadError
 from aicad.structure.frame import Beam, Frame, IllConditioned, Linear, Spring, Super, Tie, kinematic, solve
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
@@ -167,9 +168,11 @@ def test_a_supers_k_per_band_end_reuses_the_classification_and_reads_as_its_own_
     real = fr._free_motions
     for scale in (0.25, 4.0):
         want = solve(_as_super(f, {0, 2}, scale), fixed, load)
-        monkeypatch.setattr(fr, "_free_motions", lambda K: calls.append(1) or real(K))
+        for _module in (fr, frame_linear):  # solve reads it in frame, Linear in frame_linear
+            monkeypatch.setattr(_module, "_free_motions", lambda K: calls.append(1) or real(K))
         got = lin.solve([load], supers=[scale * s.K for s in g.supers])
-        monkeypatch.setattr(fr, "_free_motions", real)
+        for _module in (fr, frame_linear):  # solve reads it in frame, Linear in frame_linear
+            monkeypatch.setattr(_module, "_free_motions", real)
         assert float(np.abs(got.u[0] - want.u).max()) <= 1e-10 * float(np.abs(want.u).max())
         assert np.allclose(got.super_energy[0], want.super_energy, rtol=1e-9)
     assert not calls

@@ -12,7 +12,8 @@ from aicad.checks import Input
 from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Frame, Linear, Tie
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Frame, Tie
+from aicad.structure.frame_linear import Linear
 from aicad.traits import has
 from aicad.core.part_fields import optional
 from aicad.kernel.evaluate import port_frame

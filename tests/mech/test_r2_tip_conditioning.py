@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import aicad.structure.frame as fr
+import aicad.structure.frame_linear as frame_linear
 from aicad import build_file
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
 
@@ -57,7 +58,8 @@ def weak_margins(tmp_path_factory):
         return real_verdict(self, Fr, size, at)
 
     mp = pytest.MonkeyPatch()
-    mp.setattr(fr, "_free_motions", free_motions)
+    for _module in (fr, frame_linear):  # solve reads it in frame, Linear in frame_linear
+        mp.setattr(_module, "_free_motions", free_motions)
     mp.setattr(fr._Free, "verdict", verdict)
     try:
         root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("w") / "router", ignore=IGNORE))

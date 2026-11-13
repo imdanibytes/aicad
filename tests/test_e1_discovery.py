@@ -16,7 +16,7 @@ from aicad.structure.help import STRUCTURE_EXAMPLE
 
 def test_help_structure_covers_the_spec():
     text = structure_text()
-    for words in ("holds(*path", "Load(port", "Support(", "The bounds", "fixity-decides", "needs FEA",
+    for words in ("holds_ok(*path", "Load(port", "Support(", "The bounds", "fixity-decides", "needs FEA",
                   "Saint-Venant", "folds", "k_orient", "SF 2.5 short, 4 sustained", "Joints", "pull-out", "Seams",
                   "frame rule", "Limits", "Example: a tower on a base"):
         assert words in text, words
@@ -59,12 +59,12 @@ def test_help_materials_has_the_strength_table():
 def test_the_api_lists_the_structure_area():
     text = api_text()
     # R1 Task 10: and feet_ok
-    assert "structure (aicad.structure: loads, supports, holds): feet_ok, holds, Load, Support" in text
+    assert "structure (aicad.structure: loads, supports, holds_ok): feet_ok, holds_ok, Load, Support" in text
     assert any(line.startswith("aicad.kits.fdm: ") and "split" in line for line in text.splitlines())
 
 
 @pytest.mark.parametrize("skill, item, words", [
-    ("building-mechanisms", "load-path", "holds("),
+    ("building-mechanisms", "load-path", "holds_ok("),
     ("building-mechanisms", "load-path", "frame rule"),
     ("designing-for-fdm", "layers", "across its layers"),
     ("designing-for-fdm", "bed-face", "fdm.split"),

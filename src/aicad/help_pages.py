@@ -128,7 +128,7 @@ _AREAS = {
     "aicad.thread.mate": "checks (aicad.checks, aicad.access)", "aicad.catalog": "hardware (aicad.catalog)",
     "aicad.core.units": "units", "aicad._build": "building", "aicad.project": "building",
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
-    "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
+    "aicad.structure": "structure (aicad.structure: loads, supports, holds_ok)",
     "aicad.fab.declare": FAB_AREA,
     "aicad.drawing.decl": "drawings (a part's drawing(): aicad help drawing)",
     "aicad.sim": "simulation mode (a part's probes(): aicad help sim)",

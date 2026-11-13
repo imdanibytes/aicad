@@ -146,7 +146,7 @@ def meshes_ok(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDista
                         f"or mech.WormPair(...), got {value_text(mesh)}", source=source)
     if not isinstance(tol, Quantity) or tol.dim != "length" or not tol.value > 0:
         raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
-    _order("meshes", mesh, a, b, source)
+    _order("meshes_ok", mesh, a, b, source)
     worm = isinstance(mesh, WormPair)
     slack = slack_for(mesh.module if worm else mesh.a.module)
     return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack, slack_along=_along(mesh),
@@ -631,7 +631,7 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
         raise _bad(f"turns of a lead screw: its nut's stroke is a train's, mech.turns_ok(self, mech.Train([(lead, "
                    f"self.{short_name(a)}, self.{short_name(b)})], carried=[(self.carriage, self.{short_name(b)})]), "
                    f"over=60*mm)", source)
-    _order("turns", mesh, a, b, source)
+    _order("turns_ok", mesh, a, b, source)
     steps, span = _steps(steps, source), _span(over, period, source)
     run = []
     for d in _samples(steps, span, over is not None):

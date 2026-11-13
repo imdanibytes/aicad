@@ -26,7 +26,7 @@ Printing: each gear flat on its face (its axis along Z, the teeth along the laye
 its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
 at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds.
 building-mechanisms: bought-in (the 5mm D-shaft, modelled here: aicad.parts has no D-shaft; its flat typical);
-stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, lead-screw, motor-mount,
+stroke (mech.turns_ok over the carrier's turn, every gear at its pose); n/a: guide-rods, lead-screw, motor-mount,
 reach, nut-traps, load-path and cables (no rods, linear bearings, lead screw, motor plate, screws, nuts, hung load or
 cable here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
@@ -71,9 +71,9 @@ class Gearbox(Assembly):
 
     def checks(self):
         yield from GB.checks()
-        yield mech.meshes(self.sun, self.planets, GB.sun_planet)
-        yield mech.meshes(self.planets, self.ring, GB.planet_ring)
-        yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
+        yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)
+        yield mech.meshes_ok(self.planets, self.ring, GB.planet_ring)
+        yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
         yield no_interference(self.carrier, self.planets)
         yield no_interference(self.sun, self.shaft)
         yield no_interference(self.carrier, self.shaft)
@@ -82,11 +82,11 @@ class Gearbox(Assembly):
 __main_part__ = Gearbox
 ```
 
-Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: undercut, top land, contact ratio and the planetary conditions. `mech.meshes` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](../images/g1/gearbox-iso.png), [top](../images/g1/gearbox-top.png)
+Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: undercut, top land, contact ratio and the planetary conditions. `mech.meshes_ok` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns_ok` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](../images/g1/gearbox-iso.png), [top](../images/g1/gearbox-top.png)
 
 Helical gears, worms, racks and trains (G2a) follow the same layers. `mech.GearSpec(20, 1.5*mm, helix_angle=20*deg, hand="right")` is a helical gear: `module` is the normal module, a pair has opposite hands (`mech.Mesh` refuses one hand, naming the fix), and `mech.SpurGear` twists its teeth along a true helix (`Extrude(..., twist=)`; with `herringbone=True`, one Extrude whose two halves twist opposite ways). `mech.WormPair(module=, starts=, wheel_teeth=, worm_d=)` is a worm drive: the worm's axial module, its ratio, lead angle, centre distance and a `self_locking` band that is never a guarantee; `mech.Worm` is a ZI worm swept along a true helix, `mech.WormWheel` a plain helical wheel (point contact). `mech.Mesh(PINION, mech.RackSpec.of(PINION))` is a rack pair (`travel_per_turn` is π·m·z) and `mech.Rack` the rack, running its length along +x from its origin, in `segments=` when it is longer than the bed. A `mech.Train` chains pairs through shared shafts: one input turn places every member (`train.poses(train.input_at(member, position))`), and parts fixed to a member move with it (`carried=`: a carriage jointed to the rack's `back` port).
 
-A slide is proved in two checks, each sweeping from where the members are built, every solid moved rigidly: `mech.turns(self, train)` turns it one period finely (the teeth mesh, at any position), and `mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[...])` runs the whole stroke coarsely from its start, sampling both ends, so a rack too short fails `gear-mesh-gap` where the pinion runs off it, and a carried carriage that hits the rail fails `gear-interference` (an `also=` pair with neither part moving is refused, naming `carried=`):
+A slide is proved in two checks, each sweeping from where the members are built, every solid moved rigidly: `mech.turns_ok(self, train)` turns it one period finely (the teeth mesh, at any position), and `mech.turns_ok(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[...])` runs the whole stroke coarsely from its start, sampling both ends, so a rack too short fails `gear-mesh-gap` where the pinion runs off it, and a carried carriage that hits the rail fails `gear-interference` (an `also=` pair with neither part moving is refused, naming `carried=`):
 
 ```python
 """A worm drive, a rack and the carriage on it: a 30:1 worm turns a wheel, a pinion on the wheel's shaft drives the
@@ -142,10 +142,10 @@ class Drive(Assembly):
     def checks(self):
         train = self.train()
         yield from DRIVE.checks()
-        yield mech.meshes(self.worm, self.wheel, DRIVE)
-        yield mech.meshes(self.pinion, self.rack, RACK)
-        yield mech.turns(self, train)
-        yield mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16,
+        yield mech.meshes_ok(self.worm, self.wheel, DRIVE)
+        yield mech.meshes_ok(self.pinion, self.rack, RACK)
+        yield mech.turns_ok(self, train)
+        yield mech.turns_ok(self, train, over=train.input_for(self.rack, 80*mm), steps=16,
                          also=[(self.carriage, self.rail)], name="stroke")
 
 
@@ -158,28 +158,28 @@ A `mech.Swing` is a part turned about an axis over a range, a servo's horn: `mec
 
 | Call | Takes a Swing? |
 |---|---|
-| `mech.turns(self, swing)`, `mech.turns(self, [swing, follower])` | Yes: its whole range, each `mech.Follower` solved at each sample (no `over=`, no `allow=`) |
+| `mech.turns_ok(self, swing)`, `mech.turns_ok(self, [swing, follower])` | Yes: its whole range, each `mech.Follower` solved at each sample (no `over=`, no `allow=`) |
 | `reach(..., at=swing.to(20*deg))` | Yes: a position inside its range, alone, in a list with slides' positions, or in `any_of([...])` |
-| `mech.Follower(part, along="+z", rides_on=swing)`, `mech.lifts(servo, follower)` | Yes: a part the swing lifts, and the servo's torque for it |
+| `mech.Follower(part, along="+z", rides_on=swing)`, `mech.lifts_ok(servo, follower)` | Yes: a part the swing lifts, and the servo's torque for it |
 | `cables_ok(self, by=[slide, swing])` | Yes: in `by=`, not `at=`, with the other motions that move the cables' ends, clips and chains, each kept by `build()`; it samples the swing's turn |
 | `self.port("lift", swing)` | Yes: a sub-assembly exports it, as it does a Slide |
-| `mech.covers(tip, area, by=[...])` | Not yet: Slides only, so a tip's reach over a swing's arc is not checked |
-| `mech.drives(motor, load, ...)` | Not yet: a Train or a Slide that a belt or a lead screw moves; no joint torque from a force at the tip, so write a `check()` of it |
+| `mech.covers_ok(tip, area, by=[...])` | Not yet: Slides only, so a tip's reach over a swing's arc is not checked |
+| `mech.drives_ok(motor, load, ...)` | Not yet: a Train or a Slide that a belt or a lead screw moves; no joint torque from a force at the tip, so write a `check()` of it |
 | `mech.Belt(..., tensioner=)` | Not yet: the Slide that moves one of the belt's idlers |
-| `mech.turns` over two joints | Not yet: a second Swing, or a Swing with a Slide, is refused. Sweep each swing alone, the other placed by an Angle param (`-o shoulder=30deg`) and built `at=` it |
+| `mech.turns_ok` over two joints | Not yet: a second Swing, or a Swing with a Slide, is refused. Sweep each swing alone, the other placed by an Angle param (`-o shoulder=30deg`) and built `at=` it |
 
 Each "not yet" refuses a Swing at the call, naming what it takes. `mech.planar_motion(p0, p1)` returns `(turn deg, du mm, dv mm)`, the rigid motion in the plane that takes one `Pose` to another: `turns` of a planetary moves the sun and planets by it. It moves nothing itself and solves no linkage: for a closed loop of links, use a `mech.Linkage`.
 
 ### Linkages
 
-A `mech.Linkage` is links pinned into closed loops in one plane, one turn driving them all: a four-bar, a folding chair. Each link (a child part or sub-assembly) is built at drive 0 in its own frame, its points in its own x and y; `mech.Pin(name, a, pa, b, pb, d=8*mm, bolt=[...])` says link `a`'s point `pa` turns on link `b`'s `pb`. The linkage solves where every link stands at any drive angle, places them, and is a motion like a Slide or a Swing:
+A `mech.Linkage` is links pinned into closed loops in one plane, one turn driving them all: a four-bar, a folding chair. Each link (a child part or sub-assembly) is built at drive 0 in its own frame, its points in its own x and y; `mech.LinkPin(name, a, pa, b, pb, d=8*mm, bolt=[...])` says link `a`'s point `pa` turns on link `b`'s `pb`. The linkage solves where every link stands at any drive angle, places them, and is a motion like a Slide or a Swing:
 
 ```python fragment
 self.lk = mech.Linkage(self.front, [
-    mech.Pin("a", self.front, A, self.rear, A, d=8 * mm, bolt=[self.bolt_a_l, self.bolt_a_r]),
-    mech.Pin("b", self.front, B, self.seat, B, d=8 * mm),
-    mech.Pin("c", self.rear, C, self.struts, C, d=8 * mm),
-    mech.Pin("d", self.struts, D, self.seat, D, d=8 * mm),
+    mech.LinkPin("a", self.front, A, self.rear, A, d=8 * mm, bolt=[self.bolt_a_l, self.bolt_a_r]),
+    mech.LinkPin("b", self.front, B, self.seat, B, d=8 * mm),
+    mech.LinkPin("c", self.rear, C, self.struts, C, d=8 * mm),
+    mech.LinkPin("d", self.struts, D, self.seat, D, d=8 * mm),
 ], drive="a", range=(0 * deg, 86.6 * deg), at=self.fold, normal="-y",
     rides=[(self.seat.pad_l, self.rear)], name="fold")
 self.lk.place()                    # every link .at() its pose for `fold`
@@ -188,10 +188,10 @@ self.port("folding", self.lk)      # aicad render --animate folding
 
 | Call | What it does |
 |---|---|
-| `mech.turns(self, lk)` | Sweeps every pair of parts on two links (and each moving part against the still ones) over the whole range, continuously: a pair side by side along the plane's normal is proved apart at once, the rest bisected between steps. A pin's bolt is not swept against the link it turns in, nor a `rides` pair (a stop and what it bears on) |
+| `mech.turns_ok(self, lk)` | Sweeps every pair of parts on two links (and each moving part against the still ones) over the whole range, continuously: a pair side by side along the plane's normal is proved apart at once, the rest bisected between steps. A pin's bolt is not swept against the link it turns in, nor a `rides` pair (a stop and what it bears on) |
 | `lk.pose(link, angle)`, `lk.point(link, p, angle)`, `lk.pin_point(name)` | A link's frame (u, v, turn), a point of it, a pin, at an angle: for placing bolts and for a `check()` |
 | `lk.to(angle)` | A pose for `reach(..., at=)` |
-| `mech.stands(lk, loads=, feet=, stops=, friction=0.3, weight=True, sides=2, curve="c")` | Its statics at one pose (`at=`, default as built), with each link's own weight read from the build (`weight=False` to leave it out), every load split between the two side frames by its lever across them and each side solved on its own: held, each stop pushing, on its feet, the feet's grip (shared by how hard each presses; `friction=None` for feet blocked by a test rig), each link's in-plane `weld.tube`s as beams against the metal's yield over 1.1, its cross rails as beams between their ends, each tube in compression against buckling (EN 1993-1-1 6.3.1, curve c for cold-formed tube, k = 1 between pins), each pin in shear, in bearing on the tube walls (EN 1993-1-8) and in the tube's crushing (its Table 7.2) |
+| `mech.stands_ok(lk, loads=, feet=, stops=, friction=0.3, weight=True, sides=2, curve="c")` | Its statics at one pose (`at=`, default as built), with each link's own weight read from the build (`weight=False` to leave it out), every load split between the two side frames by its lever across them and each side solved on its own: held, each stop pushing, on its feet, the feet's grip (shared by how hard each presses; `friction=None` for feet blocked by a test rig), each link's in-plane `weld.tube`s as beams against the metal's yield over 1.1, its cross rails as beams between their ends, each tube in compression against buckling (EN 1993-1-1 6.3.1, curve c for cold-formed tube, k = 1 between pins), each pin in shear, in bearing on the tube walls (EN 1993-1-8) and in the tube's crushing (its Table 7.2) |
 | `mech.Push(link, at, (Fu, Fv), z=, side=)` | A load at a link's point, along the plane's axes; `z` across the frame (the link's own z) or `side` (0 to 1 between the side planes), the middle by default |
 | `mech.Sling(a, rail_a, b, rail_b, load=, sag=, at=, pad=, z=)` | A canvas hung between two rails: its pull H = M0 / sag (the cable theorem; W L / 8 sag spread evenly) bends side rails out of their plane between the cross rails and presses those end-on, or enters the statics between rails crossing the plane; `pad` a loading pad (a diameter, or (length, width)) at `at` and `z` |
 
@@ -205,11 +205,11 @@ R2 = mech.Rating(STAGE2, torque=R1.torque_b, speed=R1.speed_b, width=26 * mm, ma
 
 def checks(self):
     yield from R1.checks()   # pitting, each gear's root bending, the overlap ratio
-    yield from mech.Shaft(gears=[(R1, "b", 10 * mm, 0 * deg), (R2, "a", -19 * mm, 180 * deg)],
+    yield from mech.ShaftLoads(gears=[(R1, "b", 10 * mm, 0 * deg), (R2, "a", -19 * mm, 180 * deg)],
                           bearings=[(-47 * mm, ball_bearing("6204")), (35 * mm, ball_bearing("6204"))],
                           speed=R1.speed_b, turning="cw").checks(life=20000 * HOUR)
     yield from mech.key_checks(25 * mm, R1.torque_b, 8 * mm)  # the key's straight length
 ```
 
-`mech.Rating` is ISO 6336 method B for an external pair (its forces, contact and root stresses, safeties against S_H 1.0 and S_F 1.4); `mech.Shaft` solves one shaft's two bearing reactions from its gears' forces in the shaft's own axes and reads each bearing's L10 life and static safety; `mech.parallel_key` and `mech.key_checks` are DIN 6885-1's keys and their hub pressure, and `mech.Key` the key as a part, jointed by its `seat` to its keyseat's floor so the build order takes it off with its shaft. In the build order two gears in mesh slide out of mesh along their axis, a helical pair turning as it goes (a herringbone does not): `SpurGear` and `RingGear` say so with their "gear" trait, and a shaft with its pinion cut on it says it with `traits = frozenset({"gear"})` and `spec = P1`. The loads are typed numbers, not read from the model: the shaft's z positions and the `toward` angles are the layout's, so keep them beside it (`aicad help gears`). What the reducer still lacks is in [its findings](../superpowers/practice/2026-10-27-reducer-helical-findings.md).
+`mech.Rating` is ISO 6336 method B for an external pair (its forces, contact and root stresses, safeties against S_H 1.0 and S_F 1.4); `mech.ShaftLoads` solves one shaft's two bearing reactions from its gears' forces in the shaft's own axes and reads each bearing's L10 life and static safety; `mech.parallel_key` and `mech.key_checks` are DIN 6885-1's keys and their hub pressure, and `mech.Key` the key as a part, jointed by its `seat` to its keyseat's floor so the build order takes it off with its shaft. In the build order two gears in mesh slide out of mesh along their axis, a helical pair turning as it goes (a herringbone does not): `SpurGear` and `RingGear` say so with their "gear" trait, and a shaft with its pinion cut on it says it with `traits = frozenset({"gear"})` and `spec = P1`. The loads are typed numbers, not read from the model: the shaft's z positions and the `toward` angles are the layout's, so keep them beside it (`aicad help gears`). What the reducer still lacks is in [its findings](../superpowers/practice/2026-10-27-reducer-helical-findings.md).
 

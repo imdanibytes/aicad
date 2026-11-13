@@ -30,14 +30,14 @@ def results():
 
 def test_a_refused_check_fails_alone_and_the_rest_run(results):
     names = [c.name for c in results]
-    assert names[:5] == ["before", "screw_fits", "bad holds", "turns", "after"], names
+    assert names[:5] == ["before", "screw_fits", "bad holds", "turns_ok", "after"], names
     assert "checks" not in names, [(c.name, c.message) for c in results]
     assert results[0].passed and results[4].passed
     fits, bad, turns = results[1:4]
     assert fits.name == "screw_fits" and fits.status == "fail" and fits.code == "bad-check-args", fits
     assert "screw_fits into= takes a Holes" in fits.message and fits.source.endswith("test_r1_refused_check.py:20")
     assert bad.name == "bad holds" and bad.status == "fail" and bad.code == "bad-load", bad
-    assert turns.name == "turns" and turns.status == "fail" and turns.code, turns
+    assert turns.name == "turns_ok" and turns.status == "fail" and turns.code, turns
 
 
 def test_outside_checks_a_refusal_still_raises_at_its_line():

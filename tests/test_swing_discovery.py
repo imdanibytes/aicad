@@ -42,8 +42,8 @@ def _section(text: str) -> str:
 def test_help_gears_has_the_table():
     section = _section(topic_text("gears"))
     for words in ("mech.turns_ok(self, swing)", "mech.turns_ok(self, [swing, follower])", "at=swing.to(",
-                  "mech.lifts_ok(servo, follower)", "cables_ok(self, by=[slide, swing])", "takes no Swing yet", "covers(",
-                  "drives(", "tensioner=", "two joints"):
+                  "mech.lifts_ok(servo, follower)", "cables_ok(self, by=[slide, swing])", "takes no Swing yet",
+                  "covers_ok(", "drives_ok(", "tensioner=", "two joints"):
         assert words in section, words
 
 

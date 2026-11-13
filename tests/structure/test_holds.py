@@ -166,7 +166,7 @@ def test_a_step_is_an_unrecognised_notch():
 
 RIG = '''
 from aicad import Assembly, Box, Datum, N, Part, mm
-from aicad.structure import Load, Support, holds
+from aicad.structure import Load, Support, holds_ok
 
 
 class Bar(Part):

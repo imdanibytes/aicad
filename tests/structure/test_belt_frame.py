@@ -65,7 +65,7 @@ def test_a_frame_it_cannot_model_passes_with_the_reason():
 
     [c] = [c for c in build(Loose()).checks if c.name.endswith("frame")]
     assert c.passed and c.message == ("the frame between its wraps is not checked: nothing joins pulley to idler: "
-                                      "holds(...) on the parts between them checks it")
+                                      "holds_ok(...) on the parts between them checks it")
 
 
 # --- the rule's branches on a frame's readings as given (E1 Fix C1, the Task 8 review's I2 and minors) ------------

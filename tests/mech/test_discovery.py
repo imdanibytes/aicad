@@ -222,7 +222,7 @@ def test_help_gears_covers_g2a():
                   "herringbone=True", "30deg", "45deg", "Worm and wheel", "axial module", "self_locking",
                   "never guaranteed", "not throated", "point contact", "pose_wheel", "worm_frame", "Racks",
                   "travel_per_turn", "pi·m·z", "segments=", "rack-longer-than-bed", "Trains", "same_shaft",
-                  "input_for", "turns(self, train)", "one period",
+                  "input_for", "turns_ok(self, train)", "one period",
                   # the reviews' notes (G2a Tasks 6 to 9): what was built
                   "Extrude(..., twist=, herringbone=True)", "6% at 20deg, 13% at 30deg", "turn 0", "ZI",
                   "about 1 to 2s to build", "the hand opposite its pinion's", "back", "input_at", "train.period",

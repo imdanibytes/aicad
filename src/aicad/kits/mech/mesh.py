@@ -56,7 +56,7 @@ class Mesh:
         yield from mesh.checks()                  # both gears' checks, then the pair's
 
     A pair that cannot mesh is refused at its line (`bad-gear`), naming
-    the fix: different modules or pressure angles, a ring as a, two rings,
+    different modules or pressure angles, a ring as a, two rings,
     a ring no larger than its mate, shifts that leave no working angle;
     helical gears of different helix angles, of one hand, or a herringbone
     with a plain helical gear."""
@@ -244,7 +244,7 @@ class Mesh:
 
     # --- checks -------------------------------------------------------------------------
 
-    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
+    @declares(many=True)  # a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """Both gears' own checks (`GearSpec.checks`), then the pair's (`pair_checks`), at the user's line:
         `yield from mesh.checks()` in a part's `checks()`."""
@@ -471,7 +471,7 @@ class Mesh:
 
     def _rack_checks(self, label: str):
         """A rack pair's analytic checks: the same module, the pinion's involute reaching the rack tip's contact
-        (fix: a smaller root fillet, or more shift on the pinion), each tip clear of the other's root, the contact
+        (a smaller root fillet, or more shift on the pinion), each tip clear of the other's root, the contact
         ratio (at least 1.2, a note under 1.3)."""
         a = self.a
         yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",

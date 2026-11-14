@@ -84,9 +84,7 @@ def __getattr__(name: str):
         new = _renamed("aicad", name)  # a check renamed in the audit's phase 5: `holds` is `holds_ok`
         if new is not None:
             return __getattr__(new)
-        from aicad.errors import UnknownRoleError  # also an AttributeError, so hasattr() works
-
-        raise UnknownRoleError(f"module 'aicad' has no attribute '{name}'")
+        raise AttributeError(f"module 'aicad' has no attribute '{name}'")  # builtin-ok: a module __getattr__ raises it
     value = getattr(import_module(module), name)
     globals()[name] = value  # later lookups skip this hook
     return value

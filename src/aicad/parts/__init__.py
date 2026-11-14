@@ -1,5 +1,5 @@
 """Bought-in parts (D1 spec §1): `from aicad.parts import LM8UU, Nema, LinearBearing`. Each part's data is sourced
-(`aicad.parts.data`; `aicad catalog lm8uu` prints it with its sources) and each is a `Part` (Task 2): `process =
+(`aicad.parts.data`; `aicad catalog lm8uu` prints it with its sources) and each is a `Part`: `process =
 "none"`, a material, a simple but dimensionally correct body, ports naming its mating faces and axes. Pure Python."""
 from aicad.parts.data import *  # noqa: F403 (the data's names are the package's)
 from aicad.parts import drive_data  # after data: data loads drive_data itself for its NEMA torque

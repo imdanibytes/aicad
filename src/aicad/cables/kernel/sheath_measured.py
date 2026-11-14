@@ -28,6 +28,7 @@ from aicad.kernel.units import rel
 from aicad.cables import rules as cr
 from aicad.cables import clip_rules as clr
 from aicad.traits import has
+from aicad.cables.kernel.shared import piece_box as _piece_box
 
 SPLIT_MAX = 12  # cables: a bundle of more is not split by trying every two-way split (2^11 of them)
 
@@ -174,14 +175,6 @@ class Meet:
 def _box(pieces, r: float) -> tuple:
     boxes = [_piece_box(p, r) for p in pieces]
     return np.min([b[0] for b in boxes], axis=0), np.max([b[1] for b in boxes], axis=0)
-
-
-def _piece_box(piece, rho: float) -> tuple:
-    """`(lo, hi)`: a box holding `piece`'s pipe at `rho` (`kernel.cable_checks._piece_box`'s reading: its ends, middle,
-    an arc's sag)."""
-    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
-    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
-    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag
 
 
 def _apart_boxes(x, y) -> bool:

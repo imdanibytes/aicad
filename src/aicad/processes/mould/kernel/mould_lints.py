@@ -62,6 +62,7 @@ from aicad.kernel.faces import FaceKey
 from aicad.processes.mould.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
 from aicad.kernel.common import findings_lint
 from aicad.traits import has
+from aicad.kernel.cnc_brep import first_sample as _point
 
 CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin", "mould-sink",
          "mould-rib", "mould-boss-sink")
@@ -785,11 +786,6 @@ def _inserted_test(node):
         return any(insert(tag) for tag in table.get(FaceKey(face), ()))
 
     return inserted
-
-
-def _point(brep, f):
-    found = brep.samples(f.face)
-    return tuple(found[0][0]) if found else None
 
 
 def lint(code: str):

@@ -1,4 +1,4 @@
-"""A part's declared drawing (M9 spec §7, M9b Task 7): its `drawing()` run with the error isolation `checks()` has, and
+"""A part's declared drawing (M9 spec §7): its `drawing()` run with the error isolation `checks()` has, and
 each `Dim` it yields resolved by `measure` on the build into a plain record in the part's shop frame. Kernel.
 
 - **`run_drawing(node)`**: the declarations (`Dim`, `Section`, `Detail`, `Note`, `Auto`) in order, each `Section`
@@ -12,7 +12,7 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
   cannot index; `"body.top"` is this part's even when the root has a `body` too), then one as `measure` takes it
   (full, or from under the root's name). A path that names nothing, or nothing of this part, is `unknown-path`, with
   the close matches under the part; besides the part's own, a clip screwed to it and a `Cut` of it in its assembly
-  (`drawing_auto.guests`: `c_mount.faces`, a clip mount's hole) may be named (fix batch 6). A `Datum.axial` is a plane (it answers `.normal`), so it measures as a plane,
+  (`drawing_auto.guests`: `c_mount.faces`, a clip mount's hole) may be named. A `Datum.axial` is a plane (it answers `.normal`), so it measures as a plane,
   never as the axis it contains.
 - **The expression** (`expr`): `distance(a, b)`, `a.diameter` or `angle(a, b)`, run by `measure_expr.measure`; its
   refusals pass through with their codes (`unknown-path`, `not-measurable`, `ambiguous-measure`). Each ref is also

@@ -1,4 +1,4 @@
-"""The checks a spec-made `Holes` brings (M6a spec §4), and the screw stack's numbers (`screw_fits`, Task 6).
+"""The checks a spec-made `Holes` brings (M6a spec §4), and the screw stack's numbers (`screw_fits`).
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.units import Quantity, mm
 
@@ -21,7 +21,7 @@ def nut_geometry(spec) -> tuple[float, float, float, float]:
     pitch = spec.item.pitch.value if spec.item.pitch is not None else 0.0
     return inset, pocket.length.value, spec.item.nut_h.value, pitch
 
-# W3 fix batch 14: a screw's length tolerance, +/- half of ISO 286's IT15 for its nominal length (js15: ISO 4762's
+# a screw's length tolerance, +/- half of ISO 286's IT15 for its nominal length (js15: ISO 4762's
 # l min / l max columns, an M4x10's 9.71 to 10.29); typical: the table's grades from memory, not fetched this batch
 IT15 = ((3, 0.40), (6, 0.48), (10, 0.58), (18, 0.70), (30, 0.84), (50, 1.00), (80, 1.20), (120, 1.40))  # (to mm, IT)
 LENGTH_TOL = ("typical: a screw's length tolerance +/- half ISO 286's IT15 (js15), as ISO 4762 tabulates l min and l "

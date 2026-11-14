@@ -1,4 +1,4 @@
-"""A part on a load path as frame members (E1 spec §3, Task 4): sliced at stations along one of its own axes (the
+"""A part on a load path as frame members (E1 spec §3): sliced at stations along one of its own axes (the
 one nearest the line between its farthest attach points), each station's regions grouped (the pieces a hole splits
 off over one station or a run of them, between one region before and one after, no longer than they are deep, join
 as one composite section a station: `sections.composite`), regions of neighbouring stations that overlap linked,

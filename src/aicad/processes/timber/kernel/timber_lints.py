@@ -13,6 +13,7 @@ from aicad.processes.timber import framing_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import area, bounds, faces_of, is_planar, plane_normal, volume, vertices_of
 from aicad.core.part_fields import optional
+from aicad.kernel.lint_common import call_source as _source
 
 SIDE = 1e-3  # mm: a face this near one of the section's four sides lies on it
 END = 1e-3  # mm: a vertex this near the body's end is at it
@@ -67,10 +68,6 @@ def longest(part) -> float | None:
     """The longest length (mm) `part`'s stock is sold in, or None with no spec."""
     spec = optional(part, "spec")
     return max(q.value for q in spec.stock_lengths) if spec is not None else None
-
-
-def _source(part):
-    return part.__dict__.get("_call_source") or part._source
 
 
 def _not_member(part, code):

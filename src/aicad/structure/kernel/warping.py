@@ -164,7 +164,7 @@ def _traced(loop) -> list:
 
 
 def outline_polygon(outer, holes=()):
-    """R3 Task 6: a traced outline (a catalogue profile's, `frame_data.OUTLINES`, or a fixture's) as the shapely
+    """A traced outline (a catalogue profile's, `frame_data.OUTLINES`, or a fixture's) as the shapely
     Polygon a slice's face becomes (`polygon`): its arcs at the same chord, valid and oriented."""
     from shapely.geometry import Polygon
     from shapely.geometry.polygon import orient
@@ -182,7 +182,7 @@ CATALOGUE_MESH = 2000  # a catalogue outline's mesh (A/2000): solved once, not p
 
 
 def solve_outline(outer, holes=(), mesh: float = CATALOGUE_MESH) -> _Solved:
-    """R3 Task 6: a traced outline's warping solve (`outline_polygon`), fresh (never the store's: the catalogue's
+    """A traced outline's warping solve (`outline_polygon`), fresh (never the store's: the catalogue's
     data are made from it once, `tools/solve_extrusions.py`, and tested against it), at A/`mesh`; its shear centre's
     offset in the outline's own axes."""
     poly = outline_polygon(outer, holes)

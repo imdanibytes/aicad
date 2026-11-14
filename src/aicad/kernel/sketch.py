@@ -47,7 +47,7 @@ class SketchFace:
     edges: Mapping[Key, TopoDS_Edge]
     frame: Frame
     # `(kind, dims)` of a rect or circle, which `ops.extrude` builds as the
-    # OCCT box or cylinder primitive (M2a Task 4), else None
+    # OCCT box or cylinder primitive, else None
     primitive: tuple[str, Mapping[str, float]] | None = None
     # the closed-form inradius (`core.sketch.inradius_of`), None for a `points` polygon or a path
     closed_inradius: float | None = field(default=None, repr=False)
@@ -140,7 +140,7 @@ def _offset_inradius(face: TopoDS_Face, tol: float = 1e-4) -> float:
     of the mitred offset, where a tapered side would collapse or a neck
     pinch the section in two (an L's arms vanish at their half-width, a
     dumbbell pinches at its neck's), and where the taper is taken to close
-    (M2b Task 2, fix round 1). The value returned is the largest offset
+    (fix round 1). The value returned is the largest offset
     seen to keep the shape. The edges are counted on the offset at `tol`,
     not on the face: OCCT's offset of a spline splits it into several
     edges at any distance (the mouse's base outline: 4 edges, 7 offset)."""
@@ -328,7 +328,7 @@ def _numbers(value) -> list[float]:
 
 
 def _check_far(kind: str, dims: Mapping[str, object], frame: Frame, owner: str) -> None:
-    """OCCT-050's guard (batch 10, fuzz B21): refuse a sketch whose plane's origin or any size lies beyond
+    """OCCT-050's guard (fuzz B21): refuse a sketch whose plane's origin or any size lies beyond
     `SIZE_LIMIT` from the origin, or is not finite. `BRepBuilderAPI_MakeFace(plane, wire, True)` segfaults on a
     35mm circle 1e200mm out (a DragChain of a 2e291mm stroke), and raises at 1e50mm: no part is that large."""
     from aicad.parts.data import SIZE_LIMIT  # pure Python; imported here, as the kernel's other catalog reads are
@@ -348,7 +348,7 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str 
     plane, its normal along `frame.n`. `owner` (the sweeping feature's path)
     names a segment the kernel cannot make (`plate.rail.side[crown]`). A sketch farther out than
     `parts.data.SIZE_LIMIT` (a kilometre), or of a size not finite, is refused before OpenCascade sees it: a face
-    1e200mm out segfaults it (OCCT-050, batch 10)."""
+    1e200mm out segfaults it (OCCT-050)."""
     _check_far(kind, dims, frame, owner)
     if kind == "text":
         raise AicadError(f"{owner}: a text sketch is lettering, for an Extrude only (each glyph its own face)",

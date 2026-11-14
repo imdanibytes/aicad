@@ -30,9 +30,6 @@ RED = {
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
-    "test_no_copied_functions": "P2-3: helper functions copied between modules",
-    "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
-    "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
 }
 
 

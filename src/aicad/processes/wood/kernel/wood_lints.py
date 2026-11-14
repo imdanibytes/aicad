@@ -26,6 +26,7 @@ from OCP.BRepBndLib import BRepBndLib
 
 from aicad.processes.wood import wood_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
+from aicad.kernel.lint_common import call_source as _source
 
 # the process registry's interface (`Process.lints_module`)
 CODES = ("wood-stock", "wood-blank", "wood-mixed", "wood-grain", "wood-cup")
@@ -181,10 +182,6 @@ def mixed_text(d: dict, profile) -> str:
     moves = sum(d["moves"]) if d["moves"] is not None else 0.0
     return (f"glued up from boards sawn differently: {'; '.join(boards)}; its {d['width']:.4g}mm width moves "
             f"{moves:.2g}mm over the year, the sum of its boards' ({season.text()}){step_text}")
-
-
-def _source(part):
-    return part.__dict__.get("_call_source") or part._source
 
 
 def findings(part, shape, profile) -> list[Diagnostic]:

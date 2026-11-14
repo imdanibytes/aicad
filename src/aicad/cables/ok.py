@@ -42,7 +42,7 @@ class CableRule(Declaration):
 
     def warn_flags(self) -> frozenset:
         """What its warning flags: its cable, so `allow("cable-current", on=self.lead, ...)` in the assembly that
-        records the cable covers that cable's current only (W3 fix batch 7)."""
+        records the cable covers that cable's current only."""
         return frozenset({self.cable})
 
 
@@ -282,7 +282,7 @@ def chain_cables(chain) -> tuple:
 
 
 def jointed(part) -> tuple:
-    """The parts jointed to `part` (W1 fix batch 3: a stop is seated on its part or on one of these, a board on its
+    """The parts jointed to `part` (W1: a stop is seated on its part or on one of these, a board on its
     tray), either side of a joint in any assembly above it, a forwarded port followed to its own; no assembly, and no
     drag chain, belt or cable (they bend: nothing sits on them)."""
     from aicad.core.part import Port
@@ -308,9 +308,9 @@ def sits_on(port, top, motions=None) -> tuple:
     """The parts a stop `port` sits on: its own part (the part of the port it forwards) and the parts jointed to it
     (`jointed`: a board on its tray) that the same motions move (declared in `top` or below it: `motions`, a part's
     motion ids, `parts.cables.motions_of`'s by default). One rule for `cables_ok`'s seated and clear and for `turns`
-    (W1 fix batch 5, cable-probe b: a terminal on its board's edge passed seated and clear, which read the board as
+    (a terminal on its board's edge passed seated and clear, which read the board as
     its part, while turns, which left out the tray only, swept the cable into the board): turns leaves these out of the
-    sweep of each span the stop ends (fix batch 6: `seated_by_every_span`, `kernel.measure._Bands.cleared`), and clear
+    sweep of each span the stop ends (`seated_by_every_span`, `kernel.measure._Bands.cleared`), and clear
     reads each span against its stops' ones, less its first and last d/2 there."""
     from aicad.cables.cable import motions_of
 
@@ -339,10 +339,9 @@ def span_stops(cable, enter) -> tuple:
 
 def seated_by_every_span(cable, top) -> tuple:
     """The parts that each free span of `cable` has a stop on (`sits_on`), whichever bracket each of its chains is
-    entered by (`span_stops`): `turns` leaves these out of the cable's whole sweep (W1 fix batch 6). Any other part a
+    entered by (`span_stops`): `turns` leaves these out of the cable's whole sweep. Any other part a
     stop sits on is swept against the spans `cables_ok`'s clear doesn't read it against: those none of whose own two
-    stops sits on it, and whose ends move apart from it (`kernel.measure._Bands.cleared`). Fix batch 5's concern 1:
-    leaving every stop's parts out of the whole cable, a carriage holding the cable's junction ran its skirt through
+    stops sits on it, and whose ends move apart from it (`kernel.measure._Bands.cleared`). leaving every stop's parts out of the whole cable, a carriage holding the cable's junction ran its skirt through
     the same cable's span along the base, and neither check read it."""
     import itertools
 
@@ -396,7 +395,7 @@ def waypoint_motions(cable) -> list:
 def motions_above(cable) -> list:
     """`[(what, motion, part, holder), ...]`: each motion declared above the cable's assembly (in `holder`'s build(),
     up to the root) that moves one of its ends, clips or chains through a part below that assembly (`part`, the
-    lowest on its line), not the assembly whole (W1 fix batch 4, fix 2 re-review minor 2: the owner gap's residual).
+    lowest on its line), not the assembly whole (the owner gap's residual).
     The cable's own cables_ok can't sample it, and laid without it the span is k_fixed and one length, short by up to
     its travel."""
     from aicad.cables.cable import declared_motions
@@ -449,7 +448,7 @@ def _slid(motion, part) -> bool:
     """Whether `motion` is a `Train` that moves `part` as one of its slid links' members (`Train.slide`), or as a
     part one of them carries: its motion is that link's Slide's travel, so the Slide sampled samples it. A Follower
     is never: it lifts its part along its own line, on top of whatever carries it, and that lift is never sampled
-    (fix batch 2, rules re-review N1: a kept Slide carrying the lifted part let it through)."""
+    (rules re-review N1: a kept Slide carrying the lifted part let it through)."""
     from aicad.kits.mech.train import Train
 
     if not isinstance(motion, Train):
@@ -538,12 +537,12 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))
     motions = tuple({id(m): m for m in motions}.values())  # once each: a slide listed twice is one axis, not two
     cables = cables_below(machine)
-    if not cables:  # fix batch 4 (fix 2 re-review minor 4): first, before anything by= lists
+    if not cables:  #: first, before anything by= lists
         raise ModelError(f"cables_ok: {machine.path} has no Cable below it: declare one in build(), "
                          f"Cable(\"CF10_4X05C\", ends=(a, b), via=[...])", code="bad-check-args", source=source)
     for m in motions:
         if isinstance(m, Exported) and hasattr(m, "moving") and not isinstance(m, (Slide, Swing)):
-            if not any(_moves(m, c) is not None for c in cables):  # fix batch 2 (rules re-review M1)
+            if not any(_moves(m, c) is not None for c in cables):  # (rules re-review M1)
                 raise ModelError(f"cables_ok: by= lists a {type(m).__name__} ({value_text(m)}), which moves no "
                                  f"cable's end, clip or chain here: leave it out of by= (it lists the motions that "
                                  f"move them)", code="bad-check-args", source=source)
@@ -569,7 +568,7 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
                              code="bad-check-args", source=source)
     listed = {id(m) for m in motions}
     for cable in cables:
-        for what, m, part, holder in motions_above(cable):  # fix batch 4 (fix 2 re-review minor 2)
+        for what, m, part, holder in motions_above(cable):  #
             fix = unexported(holder, m) or f"declare it in {build_name(cable.owner)} and export it"
             raise ModelError(f"cables_ok: {short_name(cable)}'s {getattr(what, 'name', what)} moves with "
                              f"{short_name(part)}'s motion, declared above {short_name(cable.owner)} in "

@@ -64,7 +64,7 @@ def plain(q: Quantity) -> Quantity:
     return Quantity(q.value, q.dim)
 
 
-# --- helpers the card modules share (M2e final review): text, sizes, the project's allowance, sketches ------------
+# --- helpers the card modules share: text, sizes, the project's allowance, sketches ------------
 
 
 def range_text(lo: Quantity, hi: Quantity) -> str:
@@ -375,23 +375,23 @@ class Measure(Protocol):
         exact for planes, cylinders and cones, perhaps slightly loose on a freeform surface. A plane's
         position on the same line is `dot(point on it, axis)`, so `span(screw, n)[1] - dot(face centre, n)` is how
         far a screw reaches past a face with normal `n`. A hole-pattern role (a `Holes`, one hole of it, or a port of
-        either) spans its holes' faces (M2e Task 9)."""
+        either) spans its holes' faces."""
 
     def body_span(self, role: str, axis: tuple[float, float, float]) -> tuple[Quantity, Quantity]:
         """As `span`, of the whole body of the part a face role belongs to (or of a part role's body), as placed
-        (M2e Task 10): a Gridfinity bin's height is its two ends apart along its footprint's normal."""
+       : a Gridfinity bin's height is its two ends apart along its footprint's normal."""
 
     def in_body(self, role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool:
         """Whether the world `point` lies in the solid body of the part a face role belongs to (or of a part role),
-        its surface included (M2e Task 10): for probing a section no face is bound to, a bin's feet or a baseplate's
+        its surface included: for probing a section no face is bound to, a bin's feet or a baseplate's
         sockets, at points where material must be or must not be."""
 
     def axis(self, role: str) -> tuple[float, float, float]:
         """The direction, a world unit vector up to its sign, of the axis of a role's round faces (its cylinders,
-        all parallel: a bore's wall, a curved floor) or of a hole pattern's holes (M2e Task 8 fix 1)."""
+        all parallel: a bore's wall, a curved floor) or of a hole pattern's holes."""
 
     def flat_axes(self, role: str) -> tuple[tuple[float, float, float], ...]:
-        """A part role's body's own axes from its flat faces (M2e Task 9), world unit vectors each up to its sign:
+        """A part role's body's own axes from its flat faces, world unit vectors each up to its sign:
         `n1` the normal of its largest set of parallel flat faces (their areas summed), `n2` the next set's made square
         to it, and `n1 x n2`. A board's or panel's `n1` is its thickness; its width and length lie along the other two
         (which way round depends on their faces' areas). `span` along each gives its three sizes, however it is turned

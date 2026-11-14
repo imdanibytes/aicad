@@ -25,13 +25,9 @@ from aicad.core.sources import Factor
 from aicad.core.units import A, N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.data import _s
 
 CM2 = (10 * mm) ** 2  # an inertia's g·cm²
-
-
-def _s(values, source: Source, unit: Quantity = mm) -> tuple:
-    """`values` as `Sourced` quantities of `unit` on `source`."""
-    return tuple(sourced(v * unit, source) for v in values)
 
 
 def _span(v: float, lo: float, hi: float, source: Source, unit: Quantity = mm) -> Sourced:
@@ -558,9 +554,9 @@ class ServoSpec(_BoughtIn):
     range_hi: Quantity
     spline_teeth: int = 21
     source: str = field(default="", compare=False)
-    volts: tuple = ()  # W3 Task 12: its supply window (low, high) in volts, plain numbers; () not stated
-    stall_amps: float | None = None  # W3 Task 12: its stall current in A (assumed); fix batch 16: its lead's peak=
-    run_amps: float | None = None  # W3 Task 12: its running current in A (assumed), what its lead draws
+    volts: tuple = ()  # its supply window (low, high) in volts, plain numbers; () not stated
+    stall_amps: float | None = None  # its stall current in A (assumed); its lead's peak=
+    run_amps: float | None = None  # its running current in A (assumed), what its lead draws
     power_source: Source | None = field(default=None, compare=False)
 
     @property
@@ -886,7 +882,7 @@ class BoardSpec(_BoughtIn):
         if twice:
             raise PartError(f"BoardSpec {self.name}: port {twice[0]} is named twice (a Board has mounting, top and "
                             f"bottom of its own): rename it (name=\"{twice[0]}_2\")", source=caller_source())
-        # W3 fix 5 (Task 4 review M10): a Board's own names, and the `<name>_at` frame each port is on, are one
+        # a Board's own names, and the `<name>_at` frame each port is on, are one
         # namespace with its ports: a clash is refused here, at the spec's line, not at build with a namespace error
         taken = _board_names()
         for p in self.ports:
@@ -895,7 +891,7 @@ class BoardSpec(_BoughtIn):
                 raise PartError(f"BoardSpec {self.name}: port {p.name}: a Board names {clash} itself (its "
                                 f"{'frame for this port' if clash != p.name else 'own feature, port or attribute'}); "
                                 f"rename the port (name=\"{p.name}_in\")", source=caller_source())
-        # (Task 4 review M9) a port's connector lies on the board: 0 to its length along x, 0 to its width along y
+        # a port's connector lies on the board: 0 to its length along x, 0 to its width along y
         for p in self.ports:
             x, y = p.at[0].value, p.at[1].value
             if not (-1e-9 <= x <= self.length.value + 1e-9 and -1e-9 <= y <= self.width.value + 1e-9):
@@ -1202,7 +1198,7 @@ class MotorTorque:
     source: Source | None = None
     curves: tuple = ()  # R1: ((volts, ((rpm, fraction), ...)), ...), lowest supply first
     twin: str = ""  # R1: the model whose curves these are, when not its own
-    current_source: Source | None = None  # W3 fix 5: the winding current's Source (the row's), where not the curve's
+    current_source: Source | None = None  # the winding current's Source (the row's), where not the curve's
 
     def pullout_at(self, rpm_value: float) -> float | None:
         """The fraction of holding torque at `rpm_value`, linear between the table's speeds; None past its last."""
@@ -1241,7 +1237,7 @@ class MotorTorque:
 
 
 def _rpm_ok(rpm_value: float) -> None:
-    """Refuse a speed that is no motor speed (R1 batch 10 B3): a negative rpm read the 0rpm fraction, a NaN the last."""
+    """Refuse a speed that is no motor speed: a negative rpm read the 0rpm fraction, a NaN the last."""
     if not (isinstance(rpm_value, (int, float)) and math.isfinite(rpm_value) and rpm_value >= 0):
         from aicad.core.graph import ModelError
 
@@ -1315,7 +1311,7 @@ STEPPERONLINE_23HS22 = Source("StepperOnline 23HS22-2804S drawing (oyostepper.co
                               note="read 2026-10-27 (fetched on theaiserver: omc-stepperonline.com refused it); its "
                                    "length and shaft were not read, so they keep STEPPERONLINE's row. Was 1.2N·m, the "
                                    "lower of two resellers' listings")
-# batch 7 (audit m5): the AA's figures are the research's reading of Proax's listing (frame_motors_chains.md:189)
+# (audit m5): the AA's figures are the research's reading of Proax's listing (frame_motors_chains.md:189)
 ORIENTAL_PKP_AA = Source("Oriental Motor PKP268D28AA (Proax's listing)", "76mm (2.99in), 2.26N·m (320oz-in), 2.8A, "
                          "1.23Ω, 4.4mH, 494g·cm² (2.70oz-in²)", "maker",
                          url="https://proax.ca/en/product/2232589/oripkp268d28aa")
@@ -1420,7 +1416,7 @@ def nema23_model(name: str) -> Nema23Model:
 
 ETA = Factor(0.85, ORIENTAL)  # a belt or rack drive's efficiency, 0.85 to 0.95: the conservative end
 SAFETY = Factor(2.0, ORIENTAL)  # S_f for an open-loop stepper (RK series)
-# W3 fix batch 15 (Decision 36): a stepper's torque at a phase current under its rating, in proportion to it
+# (Decision 36): a stepper's torque at a phase current under its rating, in proportion to it
 CURRENT_TORQUE = Source("Jones, Stepping Motor Physics (University of Iowa)", "a stepper's torque is 'directly "
                         "proportional to the currents' in the absence of saturation", "typical",
                         url="https://homepage.cs.uiowa.edu/~jones/step/physics.html",

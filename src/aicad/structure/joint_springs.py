@@ -43,7 +43,7 @@ EC3_PINNED = Source("EN 1993-1-8 §5.2.2.5, joint classification by stiffness (R
                     "a joint is nominally pinned when S·L/(E·I) ≤ 0.5 of the member it connects (rigid at ≥ 8 braced, "
                     "25 unbraced)", "typical",
                     url="https://www.ideastatica.com/support-center/support-center-knowledge-base/joint-classification-en",
-                    note="taken as an unclassified joint's soft end (R2 fix C, the controller's decision): the "
+                    note="taken as an unclassified joint's soft end: the "
                          "softest a joint can be and still not be read as pinned; no test anchors such a joint")
 PINNED_LIMIT = Factor(0.5, EC3_PINNED)  # S·L/(E·I) at EC3's nominally pinned boundary
 SLIP_MU = Factor(0.2, Source("R2 research: joint rotational stiffness", "μ ≈ 0.2 in its worked slip example",
@@ -79,7 +79,7 @@ class FaceToFace:
     def closure(self, moment_u: float, moment_v: float) -> float:
         """The preload a screw needs (N) to keep the joint closed under these moments: 6M/(n·b) for each row, summed
         at the corner (Navier: a uniformly preloaded b_u x b_v contact opens first at a corner, n·F_p = 6|M_u|/b_v +
-        6|M_v|/b_u; R2 fix C, T4 I2: the larger row alone understated it by up to 2x)."""
+        6|M_v|/b_u; the larger row alone understated it by up to 2x)."""
         return (6 * abs(moment_u) / (self.n * self.width[1]) if self.width[1] > 0 else 0.0) + \
             (6 * abs(moment_v) / (self.n * self.width[0]) if self.width[0] > 0 else 0.0)
 
@@ -152,12 +152,11 @@ def bounded(words: str, held: tuple, turn: tuple, member: str, loop: dict | None
     pinned bound frees (a row of screws free about its line, one screw every way: `held` is what it still holds),
     EN 1993-1-8's nominally pinned limit S·L/(E·I) = 0.5 over `member` (the member it joins), `turn` that member's
     own rotational stiffness about the joint's rows (n, u, v; `member_turn`), labelled typical; its centre the middle
-    of its compliance. Never rigid at its soft end, never pinned inside the band (R2 fix C, T4 I3): pinned only in the
+    of its compliance. Never rigid at its soft end, never pinned inside the band: pinned only in the
     outer pinned bound, where it may be a mechanism; a straddle it decides says "stiffen it or test it". Where `turn`
     cannot scale a freed row (no member joined, a `turn` of 0; a member with no beams, `member_turn`'s inf), the
-    softest of the `loop`'s members (each name's `member_turn`) that can scales it, said so, as R2 fix C took the
-    loop's softest member for a joint between two blocks (R2 fix C3); only where none on the loop can is it pinned at
-    its soft end, E1's pinned bound, the soft side, and says why (R2 fix C2). EN 1993-1-8 classifies bending only: one
+    softest of the `loop`'s members (each name's `member_turn`) that can scales it, said so, as the loop's softest member is taken for a joint between two blocks; only where none on the loop can is it pinned at
+    its soft end, E1's pinned bound, the soft side, and says why. EN 1993-1-8 classifies bending only: one
     screw frees every way, so one row is the member's torsion (G·J/L), and that reading is aicad's extension, said
     so."""
     inf = math.inf
@@ -210,7 +209,7 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     its share of the corner's row (the row over `count`): the corner's in plane is the brackets' sum, in parallel, at
     every end. Its out of plane and torsion stay the placeholder's 0.25x of it, pinned to 1x (a coupon loads its
     plane only). Its kind is its weakest row's (`springs.KINDS`): every bracket given, its in-plane row is given but its
-    out of plane and torsion stay the placeholder (R3 Task 8 review: kind `placeholder`, those rows calibratable by a
+    out of plane and torsion stay the placeholder (kind `placeholder`, those rows calibratable by a
     dial, `kernel.tip_calibrate`); some given, the table's."""
     series = series_of(size, series)
     c, lo, hi, kind = BRACKET_ROWS[series]

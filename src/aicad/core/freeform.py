@@ -34,17 +34,12 @@ from aicad.core.spine import Spine
 from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_feature_args as _args
+from aicad.core.spine import _point
 
 Vec = tuple[float, float, float]
 
 GAP = 1e-6  # mm: points closer than this are one point (a ring all of one point is a tip)
 AROUND, ALONG = 48, 24  # the constructors' default points per ring, and rings
-
-
-def _point(p, what: str, source: str | None) -> Vec:
-    if not (isinstance(p, (tuple, list)) and len(p) == 3):
-        raise _args(f"{what} is a point (x, y, z) of lengths, like (0*mm, 0*mm, 10*mm), got {value_text(p)}", source)
-    return tuple(to_mm(c, what, source) + 0.0 for c in p)
 
 
 def _is_point(value) -> bool:

@@ -73,7 +73,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     unknown process raises `unknown-process`."""
     diags: list[Diagnostic] = []
     for node in _walk(built):
-        if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints (M2d Task 1)
+        if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints
             continue
         codes = PROCESSES[process_of(node.part, profile).value].lints
         if not codes:
@@ -134,7 +134,7 @@ def _shells(shape) -> list:
 
 
 def _internal_voids(built: Built) -> list[Diagnostic]:
-    """`internal-void` (final review A2, friction 44): for each part an
+    """`internal-void` (friction 44): for each part an
     assembly cuts, when its body after the cuts has more shells than its own
     body before them, the cuts left a closed void inside it that no face
     reaches (a screw `Tool` modelled wholly inside a solid slab removes
@@ -241,8 +241,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     and that forwarding port is used or belongs to the root (the root's ports are the model's external
     interface). A port that states a load (`load=`) is an interface to the
     world by intent (a wall face the wall holds up), so it is not reported
-    (M2d Task 6), and neither is a hole-pattern port given its `hardware=`
-    (its screws bought in, listed for the bill of materials; M2d Task 8),
+   , and neither is a hole-pattern port given its `hardware=`
+    (its screws bought in, listed for the bill of materials),
     nor a port of a kit's ready-made part (a Part class of the aicad
     package, or a subclass that only sets its params: `core.part.kit_class`,
     judged by the class that defines `build()`; `mech.SpurGear`'s `bottom`, `top` and
@@ -283,7 +283,7 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
             continue  # a kit's ready-made part: its ports are the kit's interface
         for name, port in part.ports.items():
             # a loaded port (`load=`) is an interface to the world by intent (a wall face, a shelf's seat); a
-            # hole pattern given its hardware is there for the bill of materials, its screws bought in (M2d Task 8)
+            # hole pattern given its hardware is there for the bill of materials, its screws bought in
             if used(port) or id(port) in forwarded_by or port.load is not None or port.kind in ("part", "motion") or (
                     port.kind == "pattern" and port.hardware is not None):
                 continue

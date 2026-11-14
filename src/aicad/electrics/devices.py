@@ -227,12 +227,12 @@ class SwitchCase(Part):
         else:
             self.body = _box(g.case)
             screw = _screw(s.fixing)
-            # drilled from its back (fix 5): a screw's head bears there and it runs out of the mounting face into a
+            # drilled from its back: a screw's head bears there and it runs out of the mounting face into a
             # bracket, gripping the case's width (drilled from the front, it gripped nothing)
             self.holes = Holes(_maker_holes(screw, g.hole_d * mm, named=True),
                                at=[xyz(x=x * mm, z=0 * mm) for x in g.holes]).through(self.body.back)
             self.port("mount", self.holes, face=self.body.front, **({} if screw is None else {"hardware": screw}))
-            if g.post is not None:  # the D2HW's -C: a moulded post locates it, one screw holds it (review I2)
+            if g.post is not None:  # the D2HW's -C: a moulded post locates it, one screw holds it
                 x, d, length = g.post
                 self.post_body = Cylinder(d / 2 * mm, length * mm).at(x * mm, 0 * mm, 0 * mm, axis="-y")
                 self.post_frame = Datum.frame(at=(x * mm, 0 * mm, 0 * mm), normal="-y")
@@ -333,7 +333,7 @@ SUPPLY_AC = {"LRS-350": ((90, 264), MW_LRS350_CURVE, "read"), "LRS-600": ((90, 2
              "RSP-500": ((85, 264), MW_RSP500_CURVE, "assumed"), "LRS-50": ((85, 264), MW_LRS50_CURVE, "assumed"),
              "SE-600": ((90, 264), MW_SE600_CURVE, "assumed; switch-selected 90 to 132 or 180 to 264")}
 STRIP_PITCH = 9.5  # mm: the Mean Well strips' drawn pitch (datasheets.md)
-# a series' terminal blocks, from datasheets.md's terminal lines (Task 4 review M7): (the AC input's socket, its
+# a series' terminal blocks, from datasheets.md's terminal lines: (the AC input's socket, its
 # positions, the DC output's socket, its positions, the output block's end: -1 the input's end, 1 the far end); one
 # strip where both name one socket (the LRS-350's and LRS-600's nine, the LRS-50's five), else two blocks side by
 # side on one end (RSP-500's TB1 and TB2: assumed side by side) or one at each end (SE-600), each centred
@@ -388,7 +388,7 @@ class PowerSupply(Part):
     `ac_in` (`Power.into((90*V, 264*V), ac=True, ac_amps=, feeds=("dc_out",), rated=)`: W4, its row's input current
     at rated load, scaled by its output's load; checked once a cable reaches it), `fg` (`Power.earth()`: W4, its FG
     terminal, the strip's position after its AC pair). The terminals sit on the -x end at
-    mid-height (assumed, `BOX_TERMINALS`), the SE-600's output at its +x end. Its blocks are its series' (review M7):
+    mid-height (assumed, `BOX_TERMINALS`), the SE-600's output at its +x end. Its blocks are its series':
     the LRS-350's and LRS-600's nine-position `MW_BARRIER`, the LRS-50's five (`MW_BARRIER_5`), the RSP-500's and
     SE-600's three-position input (`MW_BARRIER_3`) and six-position output (`MW_BARRIER_6`). It weighs as a board's
     envelope (`BOX_MASS`, assumed: the rows give no mass)."""
@@ -406,7 +406,7 @@ class PowerSupply(Part):
         return _box_material(self, None)
 
     def thread_source(self, holes) -> str | None:
-        """W3 fix batch 14: the maker's word for `holes`' drawn depth (`hole_checks`' bought-thread rule): a catalogue
+        """The maker's word for `holes`' drawn depth (`hole_checks`' bought-thread rule): a catalogue
         row's base_thread depth with its source; None where the depth is assumed (a supply of your own, drawn 3mm,
         or a row whose depth is unpublished)."""
         from aicad.electrics.device_catalogue import SUPPLIES
@@ -484,7 +484,7 @@ class StepperDriver(Part):
     """A stepper driver (`StepperDriver("DM556")`; `aicad catalog stepper driver`): its outline box, origin at its base's
     centre. Ports: `mount` (its four Ø3.5 base holes, 112 apart and 22.5 across, as Figure 1 draws them, for M3 from
     above through its end ears: each ear 6 long and 3 thick under the open space beside the case, `DRIVER_EARS`,
-    assumed: Figure 1 draws neither, so `screw_fits(M3, ...)` grips 3mm, not the box's height (review M1); the
+    assumed: Figure 1 draws neither, so `screw_fits(M3, ...)` grips 3mm, not the box's height; the
     recommended side slots are not modelled; a driver of your own with other `holes` keeps them through its box,
     centred, assumed), `dc_in` (`Power.into(volts, feeds=("motor",), share=0.67)`: Gecko's ceiling of the motor's
     current), `motor` (`Power.out(None, <its peak current>, set_by="motor")`: the motor's own current, within its
@@ -545,7 +545,7 @@ class StepperDriver(Part):
         pins = driver_pins(s)  # W5: P1 and P2's terminals (a driver of your own: derived)
         self.port("dc_in", self.dc_frame, hardware=block, pins=pins.get("dc_in"),
                   power=Power.into((s.volts[0] * V, s.volts[1] * V), feeds=("motor",), share=s.share,
-                                   basis=basis_of(s.source_of("share")),  # W3 fix batch 16: its share's own kind
+                                   basis=basis_of(s.source_of("share")),  # its share's own kind
                                    source=f"{where}; share {s.share:g}: Gecko's ceiling of the motor's current"
                                           f"{placed}"))
         self.port("motor", self.motor_frame, hardware=block, pins=pins.get("motor"),
@@ -637,13 +637,13 @@ class SpeedController(Part):
                       power=Power.into(window, feeds=("spindle",), share=1.0, basis="assumed",
                                        source=f"{where}; share 1.0 assumed: a PWM board draws at most its load's "
                                               f"current{placed}"))
-        # W5 fix batch 3: its spindle output is low-side switched (common=False): its M- is the switching MOSFET's
+        # its spindle output is low-side switched (common=False): its M- is the switching MOSFET's
         # drain, not its 0V, so the nets never join it to its control's GND (controller_pins says so in M-'s source)
         self.port("spindle", self.spindle_frame, hardware=socket("DEVICE_BLOCK"), pins=pins.get("spindle"),
                   common=False,
                   power=Power.out(s.volts_out[1] * V, s.amps * A,
                                   source=f"{where}: {s.volts_out[0]:g} to {s.volts_out[1]:g}V, {s.amps:g}A{placed}"))
-        if s.control_volts is not None:  # review M6: its external analog input, by its field, never its text
+        if s.control_volts is not None:  # its external analog input, by its field, never its text
             self.control_frame = Datum.frame(at=(-L / 2, W / 4, H / 2), normal="-x")
             self.port("control", self.control_frame, pins=pins.get("control"),
                       power=Power.signal("in", form="analog", volts=s.control_volts * V,

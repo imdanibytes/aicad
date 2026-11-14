@@ -9,7 +9,7 @@ via (T8 I1), or, where no one clip can be pasted, none (Decision 26: share one b
 model's parts, clips and cables and against every clip and span offered before it (`kernel.clip_clear`, the reading
 the clip rule `clear` makes once it is pasted), so pasting any of the printed fixes, or all of them, never makes two
 things collide as built: a clip that would, or whose spans would, is moved along its span (up to a quarter of the
-spacing), else withheld, saying why and naming a fix (W2 fix E3). A part another motion moves is `turns`' to sweep.
+spacing), else withheld, saying why and naming a fix. A part another motion moves is `turns`' to sweep.
 
 All lengths mm, in the checking node's frame."""
 import math
@@ -142,7 +142,7 @@ def _span(node, decl, f, facts_of):
 
 @dataclass
 class _Plan:
-    """A `cables_ok`'s proposals, made once for its node (W2 fix E2): each over-long still span's text, by `(id(cable),
+    """A `cables_ok`'s proposals, made once for its node: each over-long still span's text, by `(id(cable),
     span index)`; the names offered (never two alike); what was offered so far (`kernel.clip_clear.Near`: each clip's
     body and the spans it makes), which every later proposal is read against; a shared span's text, by its clips; and
     `facts_of`."""
@@ -161,7 +161,7 @@ class _Decl:
 
 
 def _plan(node, decl, facts_of) -> _Plan:
-    """Every over-long still span's proposal below `node` (W2 fix E2), for `decl`'s motions and gravity: each cable
+    """Every over-long still span's proposal below `node`, for `decl`'s motions and gravity: each cable
     below it in tree order, each of its spans in order, each proposal read against the ones made before it (so the
     lines printed in one build never collide, whichever of them are pasted); a span its clips' cables share made once,
     the same text in every member's line (T8 I1)."""
@@ -436,7 +436,7 @@ def _rows(ask, process: str, case) -> object:
     """The rows a proposal tries on a host of `process`, in order (W2 spec §8, Decision 25): the nearest clip's on a
     part of that process, the process's default (a `TIE_SLOT` printed, an `HT_MB4A` screwed elsewhere), then the
     smallest catalogue base whose window holds the bundle there (`clip_rules.rows_for`, which reads `case`):
-    `(spec, fix)` each."""
+    `(spec)` each."""
     from aicad.cables.clip_catalogue import CLIPS
     from aicad.process import is_printed, process_of
     from aicad.profile import active_profile
@@ -580,13 +580,13 @@ def _case(node, ask, host_built, seat, width: float):
 def _offer(node, ask, point, tangent, room: float, accept=None) -> tuple:
     """`(Offer, None, False)` for a clip under `point` on the run (`room` mm of straight either side), or `(None, why,
     beside)` (`beside`: what blocks it is a cable it doesn't hold, which lies along the run and so blocks every place:
-    W2 fix E3): on the face its members can name (`_hosts`; one of the members' own assembly first, a face looking up, the nearest), the
+    on the face its members can name (`_hosts`; one of the members' own assembly first, a face looking up, the nearest), the
     first row (`_rows`) whose axis reaches the cable within `clip_rules.REACH`, whose width fits the straight, which
     passes there by the clip rules' own verdict (`clip_rules.passes`: its fixing, tie and window, its mount and
-    footprint on the face, the host's temperature, surface and the span it hangs: T8 I2, W2 fix D), whose body clears
+    footprint on the face, the host's temperature, surface and the span it hangs: T8 I2), whose body clears
     every part but its host, every clip, every cable but its members and everything offered before it
     (`kernel.clip_clear`, the clear rule's reading: W2 fix E2), and which `accept(offer)` passes (None, else why not:
-    the spans it makes, read before the place is taken, W2 fix E3); of those, the first its rules warn nothing for,
+    the spans it makes, read before the place is taken); of those, the first its rules warn nothing for,
     else the first, naming what it will warn (`clip_rules.warnings_of`, E's re-review m1). Where none is offered, the
     reason given is the face under the cable's (looking up) where one was tried, else the first host's (E2's re-review
     m4)."""
@@ -665,7 +665,7 @@ def _offer(node, ask, point, tangent, room: float, accept=None) -> tuple:
             offer = Offer(spec.name, fix, u.part, u.part.owner, face, at, along, width, way, body,
                           clr.warnings_of(spec, fix, case))
             why = accept(offer) if accept is not None else None
-            if why is not None:  # W2 fix E3: its spans fail here; the next row, then the next place
+            if why is not None:  # its spans fail here; the next row, then the next place
                 spanned = spanned or f"its {spec.name} on {rel(node, u.part)} makes spans that fail: {why}"
                 continue
             if not offer.warns:
@@ -772,7 +772,7 @@ def propose(node, decl, f, fr, limit: float, members, plan) -> str:
                 break
             first = first or why
             beside = beside or (why if by_cable else None)
-        if offer is None:  # W2 fix E3: a cable beside it blocks every place; else the nearest place's reason
+        if offer is None:  # a cable beside it blocks every place; else the nearest place's reason
             first = beside or first
             if shared:
                 return _by_hand(fr, members, *_ends(view), f"at {_mm(s_)} along it: {first}")
@@ -790,7 +790,7 @@ def propose(node, decl, f, fr, limit: float, members, plan) -> str:
 
 
 def _offered(plan, ask, fr, offers, names, made) -> None:
-    """What a proposal offers joins `plan`'s (W2 fix E2), for every proposal after it to clear: each clip's body, and
+    """What a proposal offers joins `plan`'s, for every proposal after it to clear: each clip's body, and
     each member's spans as they would run once it is pasted."""
     from aicad.cables import rules as cr
 

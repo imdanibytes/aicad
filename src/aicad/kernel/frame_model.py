@@ -1,4 +1,4 @@
-"""A load path as one frame (E1 spec §3, Task 7): each path part's members (`kernel.members`), the ties between them
+"""A load path as one frame (E1 spec §3): each path part's members (`kernel.members`), the ties between them
 (a screw group a joint: rigid in the rigid bound, in the pinned bound free to turn about its screws' line (a row) or
 every way (one screw); a planar contact one-way along its normal; a rod pressed in a bore held across its axis; a
 bare `joint()` rigid, or a ball), the loads where they reach the path, the supports. Built once (the slicing is the
@@ -42,7 +42,7 @@ class FrameJoint:
     plies: tuple = (0.0, 0.0)  # the material along the screws in a and in b at the first screw (mm)
     grip: list = field(default_factory=list)  # its patch's corners: (a's node, b's node, the patch's rows)
     where: str = ""  # where it is, when another joint joins the same two parts ("at x -247mm")
-    support: bool = False  # a support's screw group: one of its parts is off the path (E1 final fixes, R-I2)
+    support: bool = False  # a support's screw group: one of its parts is off the path (R-I2)
 
     def held(self, bound: str) -> tuple:
         if bound == "rigid" or self.pattern == "spread":

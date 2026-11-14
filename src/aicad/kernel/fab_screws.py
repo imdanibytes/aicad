@@ -17,6 +17,7 @@ from aicad.core.vec import dot as _dot
 from aicad.core.graph import walk as _walk
 from aicad.core.part_fields import optional
 from aicad.traits import has
+from aicad.kernel.common import short_path as _short
 
 RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
 STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
@@ -108,7 +109,7 @@ def _side(unit, s, profile=None):
 
 def head_side(unit, s, profile=None):
     """`(where screw s's head bears, whether it runs against its clearance hole)` on `unit` (world), the hole on its
-    axis; None when none is. A hole drilled the screw's way: its mouth (W3 fix batch 14: along a slot, where the screw
+    axis; None when none is. A hole drilled the screw's way: its mouth (W3: along a slot, where the screw
     sits in it). Hardware spec §3: a hole drilled from the other face (a screw driven up through a base into a part
     above, the hole drilled down from the base's top) bears the head on its far end, the part's thickness along the
     hole past its mouth (`hole_checks.through_depth_at`); None when that hole is blind, short of the far end (the
@@ -353,11 +354,6 @@ def _screw_of(s):
     if getattr(item, "kind", None) == "bolt" and abs(item.d.value - s.screw.d.value) < 1e-9:
         return item
     return s.screw
-
-
-def _short(root, path: str) -> str:
-    r = root.part.path
-    return path[len(r) + 1:] if path.startswith(r + ".") else path
 
 
 def _length_diag(level: str, s, where: str, message: str, source=None):

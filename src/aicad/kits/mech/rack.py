@@ -181,7 +181,7 @@ class RackSpec:
                             source=source or caller_source())
         return list(zip(bounds, bounds[1:]))
 
-    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
+    @declares(many=True)  # a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """The tooth's top land (at least the nozzle on FDM, else more than 0mm, after the backlash in force); on FDM
         the module at least 1mm (a note), as GearSpec's."""

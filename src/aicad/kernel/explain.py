@@ -546,7 +546,7 @@ def explain_taper(sf, depth: float, taper: float, *, through: bool = False) -> s
 def explain_narrow(sf, depth: float, taper: float, through: bool = False) -> str | None:
     """Why a tapered extrude that does not close still failed to build: it
     changes its section's width more than OCCT's `DraftAngle` could follow.
-    Measured (M2b Task 2, fix round 1): a slot whose straight part is under
+    Measured (fix round 1): a slot whose straight part is under
     about 0.15 of its width (nearly a circle) fails once its end narrows
     below 1/21 of its start, as DraftAngle's circle did (circles are now
     cones and build to where they close; other slots, rects, polygons and
@@ -581,7 +581,7 @@ def explain_narrow(sf, depth: float, taper: float, through: bool = False) -> str
 # --- loft --------------------------------------------------------------------------------------
 
 # How close (mm) two loft sections may come: closer, they share a plane (their normals parallel) or
-# touch (spec §5.5, M2b Task 4).
+# touch (spec §5.5).
 LOFT_GAP = 1e-6
 
 

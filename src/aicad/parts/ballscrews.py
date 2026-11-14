@@ -48,7 +48,7 @@ class BallScrew(Part):
 
     def build(self):
         s = self.spec
-        check_size(self.length, f"BallScrew(\"{s.name}\") length", caller_source())  # batch 10 (fuzz B21)
+        check_size(self.length, f"BallScrew(\"{s.name}\") length", caller_source())  # (fuzz B21)
         fixed, floating = s.ends()
         if fixed is not None:
             e = _plain(s.journal) if s.journal is not None else _plain(fixed.e)
@@ -61,7 +61,7 @@ class BallScrew(Part):
             raise PartError(f"BallScrew length {self.length} leaves no thread between its ends ({start} and "
                             f"{e + f}): a longer screw", source=caller_source())
         self.thread_start, self.thread_end = start.value, shoulder.value
-        if isinstance(floating, FixedEnd):  # batch 8 (M3): fixed-fixed, a bearing journal at the far end too
+        if isinstance(floating, FixedEnd):  # fixed-fixed, a bearing journal at the far end too
             self.float_journal = Cylinder(_plain(floating.bearing) / 2, start)
         elif floating is not None:
             at, w = _plain(floating.groove_at), _plain(floating.groove_w)
@@ -121,7 +121,7 @@ class BallNut(Part):
         self.port("screws", self.holes, **_screw_hardware(s.screw))
 
 
-# batch 8 (M3): the fields each shape of support unit draws beyond EndSupportSpec's required ones
+# the fields each shape of support unit draws beyond EndSupportSpec's required ones
 _DRAWS = {"block": ("centre_h", "body_w", "ear_h"), "flange": ("flange_d", "flange_t", "pilot")}
 
 

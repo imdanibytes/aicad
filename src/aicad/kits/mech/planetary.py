@@ -41,7 +41,7 @@ MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries 
 REPAIR = 2  # teeth: a ring or sun this near a valid set is repaired, and the repair said
 SUN_FIRST = 9  # options() tries suns from here up
 SUN_LAST = 40  # ... to here without fits_in (a refusal's nearest sets reach past it, round the given sun)
-RING_ADDENDUM_FLOOR = 0.6  # FreeCAD's internal addendum; below it the contact ratio falls under 1.2 (Task 4 review)
+RING_ADDENDUM_FLOOR = 0.6  # FreeCAD's internal addendum; below it the contact ratio falls under 1.2
 RING_ADDENDUM_MARGIN = 0.005  # modules the cut ring tip keeps beyond the interference point (the spline is ~0.002m)
 NEAREST = 3  # sets a refusal names
 
@@ -283,7 +283,7 @@ class Planetary:
         return (f"planets clash: each planet's tips span {_mm(tips)}, but neighbours' centres are {_mm(gap)} apart; "
                 f"{fewer}, a larger sun or smaller planets"), (fits[0] if fits else None)
 
-    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
+    @declares(many=True)  # a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """Every spec's checks (sun, planet, ring), both meshes' pair checks, then the set's: coaxial, assembly,
         neighbour, and the repairs made (a passing check whose note lists them, only when there are some)."""

@@ -213,7 +213,7 @@ def _versions() -> dict[str, object]:
         "aicad_source": digest.hexdigest(),
         "build123d": _version("build123d"),
         "OCP": getattr(OCP, "__version__", "unknown"),
-        # R3 Task 5: the kernel's section solve (`kernel.warping`) reads J by it, so a cached holds or tip_ok result
+        # the kernel's section solve (`kernel.warping`) reads J by it, so a cached holds or tip_ok result
         # re-runs when it changes (its own store keys its solves by the same version)
         "sectionproperties": _version("sectionproperties"),
         "format": FORMAT,
@@ -389,7 +389,7 @@ def _canonical(value) -> object:
 
 
 # Profile fields only the fab pack and the drawings read, never a check, a lint or a part's build: left out of the
-# verdicts' and the checks' keys (`check_dump`, M9 fix batch 7), so a new drawing projection replays every check.
+# verdicts' and the checks' keys (`check_dump`), so a new drawing projection replays every check.
 NOT_CHECKED = frozenset({"cnc_tolerance", "drawing_projection", "drawing_sheet", "drawing_formats"})
 
 
@@ -632,7 +632,7 @@ def part_key(part: Part, profile: Profile, memo: dict | None = None) -> str | No
 
 def cut_key(target_key: str | None, tool_keys: list[str | None], relative: list[list[list[float]]],
             clearance: float, name: str = "") -> str | None:
-    """The cache key of a cut's result (spec §5.3, M2d Task 1): a sha256 over
+    """The cache key of a cut's result (spec §5.3): a sha256 over
     `["cut", FORMAT, name, target_key, tool_keys, relative, clearance]`.
     `target_key` and each of `tool_keys` is that part's effective key: its
     own part key, or the key of the last cut applied to it (which holds the

@@ -381,7 +381,7 @@ KINDS = {"screw": "screws", "nut": "nuts", "t-nut": "T-nuts", "insert": "inserts
 
 
 def bought(spec, plan: Mount) -> tuple:
-    """What `plan` (a clip of `spec`'s mount) buys, `((kind, item, count, why), ...)` (W2 spec §9; fix T7 I1, m5): each
+    """What `plan` (a clip of `spec`'s mount) buys, `((kind, item, count, why), ...)` (W2 spec §9): each
     item by its kind (`plan.kinds`), a screw named with its length under its head (ISO 4762). The clip's base at its
     hole, which the screw clamps, is unpublished, and at most the clip's height. Where nothing stops the tip
     (`plan.thread`'s most is None) the base is taken at that height and the shortest stock length (`aicad.hole`'s
@@ -459,7 +459,7 @@ def _rule_c(spec, plan: Mount, item: str, lo: float, hi: float | None, words: st
     return f"{item}x{n:g}", why
 
 
-# --- the rows a failure offers (W2 fix: one catalogue-driven helper) -------------------------------------------------
+# --- the rows a failure offers (one catalogue-driven helper) -------------------------------------------------
 
 SCREWED = ("screw_base", "adhesive_base", "p_clip")  # the families a screw can fix (a base's fixing hole, a P-clip's)
 FIXED = {"adhesive_base": "adhesive", "adhesive_clip": "adhesive", "screw_base": "screw", "p_clip": "screw"}
@@ -535,7 +535,7 @@ def mount_fault(spec, fix: str | None, plan: Mount, case: ClipCase) -> tuple | N
     """`(cause, facts)`: the first reason `cables_ok`'s mount rule fails a clip of `spec`, fixed by `fix`, whose mount
     where it meets `case` is `plan` (`mount_plan`'s there); None: it passes. The one predicate the rule
     (`kernel.clip_checks._mount`, which words each cause and its fix) and the rows a failure offers (`passes`) read
-    (W2 fix D: an offered row never fails the rule it is offered for). The causes, in order:
+    (an offered row never fails the rule it is offered for). The causes, in order:
 
     - "slot": a T-slot clip off its slot (`got`: the host's slot, None: no extrusion);
     - "refused": the host can't take its mount (`plan.refused`, its `why`);
@@ -582,7 +582,7 @@ def mount_fault(spec, fix: str | None, plan: Mount, case: ClipCase) -> tuple | N
 def adhesive_faults(spec, fix: str | None, case: ClipCase) -> tuple:
     """`((cause, facts), ...)`: what `cables_ok`'s adhesive rule warns of (clip-adhesive) for a clip of `spec` stuck on
     (`fix` "adhesive" or "both") where it meets `case`; none for one not stuck on, or a value `case` does not read. The
-    one predicate the rule (`kernel.clip_checks._adhesive`) and the rows a warning offers (`passes`) read (W2 fix D):
+    one predicate the rule (`kernel.clip_checks._adhesive`) and the rows a warning offers (`passes`) read:
 
     - "temp": the host's `case.temp` outside its adhesive's own window (`lo`, `hi`; unpublished: not checked);
     - "surface": no source tests its adhesive on `case.material` (`surface_class`);
@@ -630,7 +630,7 @@ def _bundle_passes(spec, tie, D: float, how: str) -> bool:
 
 
 def passes(spec, case: ClipCase, fix: str | None = None, *, bundle: str = "rule") -> bool:
-    """Whether a row of `spec` is a fix that works for `case` (W2 spec §3, §7; W2 fix D): fixed by `fix` (a base's or
+    """Whether a row of `spec` is a fix that works for `case` (W2 spec §3, §7): fixed by `fix` (a base's or
     P-clip's: else its family's default), with the tie `Clip` would give it, no rule of `cables_ok` failing it there,
     by the rules' own predicates: its fixing there, a tie for a tie-based row, the bundle (`bundle`: "rule" as the fits
     and tie rules read it, "holding" where the offer is for the bundle, "same" for the row itself by another fixing,
@@ -662,7 +662,7 @@ WARNED_FIX = {"short-engagement": "a thicker wall", "clip-printed": "turn the pa
 
 def warnings_of(spec, fix: str | None, case: ClipCase) -> tuple:
     """The codes `cables_ok`'s rules warn for a clip of `spec` fixed by `fix` (a base's: else its family's default)
-    where it meets `case` and passes there (`passes`), in the rules' order (W2 fix E2, E's re-review m1: a proposal
+    where it meets `case` and passes there (`passes`), in the rules' order (E's re-review m1: a proposal
     prefers a row that warns nothing, else names what its row will warn): fits' clip-fit (the bundle near the top of
     its window, or loose in a P-clip), and mount's clip-printed (a push mount's hole across the print, or the plan's
     own: a tie slot's legs, an edge clip on a printed flange), short-engagement (a tapped screw under 2·d in
@@ -735,7 +735,7 @@ def row_text(spec, fix: str | None = None) -> str:
 
 
 def offer(case: ClipCase, *groups, before=(), after=(), not_=(), none: str = NONE_FITS) -> str:
-    """What a failure offers (W2 fix: messages name a fix that works): `before` (fixes that are not rows: "a thicker
+    """What a failure offers (messages name a fix that works): `before` (fixes that are not rows: "a thicker
     boss there"), then each group `(words, rows_for's keywords)` that has a row passing `case`, as "words (ROW)", then
     `after` (a fix of the row itself the caller has checked passes: `fix="both"`), joined "a, b, or c"; `none` when
     nothing is left."""
@@ -849,7 +849,7 @@ AICAD_PROPOSAL = Source("aicad's own proposal geometry", "a proposed clip goes o
 REACH = Factor(2.0, AICAD_PROPOSAL)  # mm past the clip's axis height a proposal's face may lie from the cable's axis
 SQUARE = Factor(0.05, AICAD_PROPOSAL)  # |n·t| at most this: the face is square to the run
 UNDER = Factor(-0.7, AICAD_PROPOSAL)  # n·down under this: the face looks up, under the cable
-STEP = Factor(5.0, AICAD_PROPOSAL)  # mm: a proposed clip's places along its span this far apart (E re-review m7)
+STEP = Factor(5.0, AICAD_PROPOSAL)  # mm: a proposed clip's places along its span this far apart
 AICAD_CLEAR = Source("aicad's own search for a clip's clear place", "a clip that runs into a neighbour is moved along "
                      "its run, then across its face, 1mm at a time to 50mm either way (then to 0.1mm), to the nearest "
                      "place where its body clears every part but its host, every other clip and every cable it doesn't "
@@ -862,7 +862,7 @@ AICAD_CLEAR = Source("aicad's own search for a clip's clear place", "a clip that
                           "margin: W2 fix E3)")
 MOVE_STEP = Factor(1.0, AICAD_CLEAR)  # mm: the move search's step
 MOVE_REACH = Factor(50.0, AICAD_CLEAR)  # mm: the farthest the move search looks, each way
-MOVE_MARGIN = Factor(1.0, AICAD_CLEAR)  # mm: past the least move, where that still clears (W2 fix E3)
+MOVE_MARGIN = Factor(1.0, AICAD_CLEAR)  # mm: past the least move, where that still clears
 
 
 def span_limit(d: float, vertical: bool, stated: float | None = None) -> tuple:
@@ -922,7 +922,7 @@ def _tnuts() -> dict:
 
 def __getattr__(name: str):
     """`FIR_TREES`: the catalogue's push mounts that grip a hole's wall (a blind hole takes them), read from their rows'
-    `grips_wall` (W2 fix: a fir tree is known by its data, not its name)."""
+    `grips_wall` (a fir tree is known by its data, not its name)."""
     if name == "FIR_TREES":
         from aicad.cables.clip_catalogue import CLIPS
 

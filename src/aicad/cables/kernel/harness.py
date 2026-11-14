@@ -52,7 +52,7 @@ CUT_SUM = ("# cut mm = (free mm - taut mm) x (1 + slack) + taut mm + chain mm + 
            "+ end a mm + end b mm + loop mm, rounded up to 10mm (never down); free mm the free spans at their worst, "
            "the bound in, less the bracket-to-clamp spans (clamps mm); taut mm the part of it on still spans between "
            "supports, which takes no slack; a stock lead or a length= cable is not cut")
-# the to-buy block's clip lines (W2 spec §9; fix T7 m5), said under it for the lines it has (`clips_note`)
+# the to-buy block's clip lines (W2 spec §9), said under it for the lines it has (`clips_note`)
 CLIPS_NOTE = {
     "clips": "clips: one per catalogue clip, by row (a printed TIE_SLOT is its host's own feature: none bought)",
     "no clips": "clips: none bought (a printed TIE_SLOT is its host's own feature)",
@@ -308,10 +308,10 @@ def power_table(root: str, circ, records: dict) -> str:
     for port, pw, name in checked:
         owner, _, pname = name.rpartition(".")
         rec = records[name]
-        ambient = float(rec["ambient"].value)  # W3 fix batch 16 (M4): the numbers the check used, never its text
+        ambient = float(rec["ambient"].value)  # (M4): the numbers the check used, never its text
         margin = float(rec["margin"].value)
         draw = circ.draw(port)
-        if draw is None:  # fix batch 6: a refused circuit's source has no draw, never 0A
+        if draw is None:  # a refused circuit's source has no draw, never 0A
             notes.append(f"{name}: no block: its circuit is refused (cables_ok says why), so it has no draw")
             continue
         rating = pw.amps.value
@@ -366,7 +366,7 @@ def _span(pins: list) -> str:
 
 def harness(root: str, records: dict, poles: dict | None = None, landed: dict | None = None) -> dict:
     """The WireViz harness (0.4.1's keys): a connector per end port, a cable per `Cable`, straight through. A
-    connector's pincount is its terminal's pins where it gives them (W1 fix batch 5, cable-probe b: every connector
+    connector's pincount is its terminal's pins where it gives them (every connector
     was written 4 pins, a 3-pin JST XH too), else one per core landed there, said in its notes; a cable lands the
     cores both its ends take, wire i to its pin i, the rest cut back at both ends, said in its notes. A junction (a
     `Terminal` port two cables end at) is one set of pins both cables land on. W3 (spec §7): `poles` (`socket_poles`)

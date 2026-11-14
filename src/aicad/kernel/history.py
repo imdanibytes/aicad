@@ -12,7 +12,7 @@ from aicad.refs.tags import Tag, TagTable
 def shapes_of(shapes) -> list:
     """The shapes in an OCCT shape list (`Modified()`'s result), in order.
     Python's iterator over an OCP list costs about 2ms per list, even an
-    empty one (M2a Task 5, fix round 1), and `propagate` asks for one per
+    empty one (fix round 1), and `propagate` asks for one per
     face, so this reads them through `Size`/`First`/`Last`, and a longer
     list through a copy it empties."""
     n = shapes.Size()

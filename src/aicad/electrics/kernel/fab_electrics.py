@@ -8,7 +8,7 @@ checked build and the circuit walk, never typed in:
   side aicad still does not hold (`MAINS_CABLED`: the neutral, the coil's return, the commissioning tests);
 - `adjusted_notes`: the build-order note for each switch set at assembly (`LimitSwitch(adjusted=True)` with a passing
   `mech.trips_ok`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says);
-- `seek_only_notes`, `seek_only_gaps` (W3 fix batch 14): for each switch whose `mech.trips_ok` passed with
+- `seek_only_notes`, `seek_only_gaps`: for each switch whose `mech.trips_ok` passed with
   `seek_only=True`, a commissioning note at its build-order step and a `GAPS.md` line: the pass leans on the
   controller's soft limits and homing seek rate, which no part holds.
 
@@ -35,8 +35,8 @@ def _node(result, path: str):
 
 
 def ambient_of(rated) -> float | None:
-    """The `ambient` `electrics_ok` ran at, read from its `rated` record's own input (W3 fix batch 16, the final
-    review's M5: never an assumed figure); None for a record with no inputs (a check that errored, its line already
+    """The `ambient` `electrics_ok` ran at, read from its `rated` record's own input (the final
+    never an assumed figure); None for a record with no inputs (a check that errored, its line already
     failing the build)."""
     return next((float(i.value) for i in rated.inputs if i.name == "ambient"), None)
 
@@ -137,7 +137,7 @@ def adjusted_notes(result) -> dict:
         on = f": {slots.value}" if slots is not None else ""
         if t is None:
             tol = ""
-        else:  # W3 fix batch 15 (review M6): the setting's budget, and what the pass leaves past it
+        else:  # the setting's budget, and what the pass leaves past it
             t_mm = getattr(t.value, "value", t.value)
             left = getattr(room.value, "value", None) if room is not None else None
             tol = (f"; trips took no mount tolerance, so t = {t.value}, the switch's own operating tolerance: set it "
@@ -152,7 +152,7 @@ def adjusted_notes(result) -> dict:
 
 def _seek_only(result) -> list:
     """`(switch node, its passing trips record, the record's "seek only" input)` for each switch whose trips passed
-    with `seek_only=True` (W3 fix batch 14)."""
+    with `seek_only=True`."""
     out = []
     for node, c in _switch_trips(result):
         seek = next((i for i in c.inputs if i.name == "seek only"), None)

@@ -12,6 +12,7 @@ import math
 
 from aicad.core.part import Part
 from aicad.core.units import Quantity
+from aicad.traits import has
 
 
 class Sheath(Part):
@@ -51,7 +52,7 @@ class Sheath(Part):
         owner = self.owner
         if owner is None:
             return ()
-        return tuple(c for c in owner.children.values() if _is_cable(c) and passes(c, self._clips))
+        return tuple(c for c in owner.children.values() if has(c, "cable") and passes(c, self._clips))
 
     @property
     def bundle(self) -> float:
@@ -82,12 +83,6 @@ def density(ods, g_per_m) -> float:
 
     d = bundle_d(ods)
     return sum(g_per_m) / (math.pi * (d / 2) ** 2) if d > 0 else 0.0
-
-
-def _is_cable(part) -> bool:
-    from aicad.cables.cable import Cable
-
-    return isinstance(part, Cable)
 
 
 def passes(cable, clips) -> bool:
@@ -121,7 +116,7 @@ def register(assembly, cable) -> None:
     of `assembly`'s cables passes, one per pair of consecutive clips another runs straight between too; once each."""
     from aicad.cables.clips import is_clip
 
-    others = [c for c in assembly.children.values() if _is_cable(c) and c is not cable]
+    others = [c for c in assembly.children.values() if has(c, "cable") and c is not cable]
     if not others:
         return
     have = {tuple(id(c) for c in s.clips) for s in sheaths_of(assembly)}

@@ -36,7 +36,7 @@ GRBL_DEFAULTS = Source("grbl 1.1 defaults.h", "DEFAULT_HOMING_SEEK_RATE 500.0 (m
                        "(mm)", "typical",
                        url="https://github.com/gnea/grbl/blob/bfb67f0c7963fe3ce4aaf8a97f9009ea5a8db36e/grbl/defaults.h",
                        note="Limit switches and homing.md, firmware table; FluidNC's pulloff_mm is 1.0 too (Motor.h)")
-# W3 fix batch 14: what a seek_only switch leans on, the controller's settings (the fab pack's commissioning note)
+# what a seek_only switch leans on, the controller's settings (the fab pack's commissioning note)
 GRBL_SETTINGS = Source("Grbl v1.1 Configuration (gnea/grbl wiki)", "$20 soft limits (boolean, needs homing $22 on), "
                        "$130/$131/$132 X/Y/Z max travel (mm), $25 homing seek (mm/min)", "typical",
                        url="https://github.com/gnea/grbl/wiki/Grbl-v1.1-Configuration",
@@ -136,7 +136,7 @@ def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_o
     stop before the hard stop (`d` = v²/2a at the axis's speed), not crushed (a lever pressed at most 90% of its least
     overtravel, held past its release point until the axis stops: a dog's flat at least t + d long; a sensor's target
     within its assured gap, never touching its face), and the pull-off clears the release band; and, off the line
-    (fix batch 9), no striker presses the actuator's envelope deeper than its contact line accounts for. All
+   , no striker presses the actuator's envelope deeper than its contact line accounts for. All
     measured: the
     actuator's depression along its contact line (its `actuator` port) at each pose past the end, the hard stop by the
     stroke sweep (the slide's moving parts against every still part but the actuator: the case counts), the trip

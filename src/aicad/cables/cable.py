@@ -53,7 +53,7 @@ def _below_root(path: str) -> str:
 
 
 def _got(value) -> str:
-    """What was given where a frame port was wanted, in words that name the fix (W1 fix batch 4, final review m6:
+    """What was given where a frame port was wanted, in words that name the fix (final review m6:
     `value_text` fell back to Python's repr, `<...Block object at 0x...>`): a port of another kind, a part (one of its
     frame ports named), a face, a parameter read where a port of the same name was meant (the after-probe's stuck
     point 4: the parameter shadows the port), else the value."""
@@ -107,7 +107,7 @@ def _shadowing(value) -> tuple | None:
     for part in (*holder.__dict__.get("_children", {}).values(), holder):
         if not isinstance(part, Part):
             continue
-        for name, spec in part._param_specs.items():  # fix batch 5 (re-review minor 4): a Length or Angle only (a
+        for name, spec in part._param_specs.items():  # a Length or Angle only (a
             if spec[0] == "quantity" and part.__dict__.get(name) is value:  # catalogue constant is many parts' too)
                 return ("self" if part is holder else _below_root(part.path)), name
     return None
@@ -115,7 +115,7 @@ def _shadowing(value) -> tuple | None:
 
 def _no_bracket(port: Port, what: str, source) -> None:
     """Refuse a drag chain's own bracket port (`chain.moving`, `chain.fixed`, or a port forwarded from one) as an end
-    or a clip (W1 review): nothing attaches a bracket to the carriage in the model, so its port is moved by the
+    or a clip: nothing attaches a bracket to the carriage in the model, so its port is moved by the
     chain's roll, half the travel (spec §3's 75mm); a cable rides the chain through `via` instead."""
     from aicad.parts.frame import DragChain
 
@@ -215,7 +215,7 @@ class Cable(Part):
             else:
                 raise CableError(f"via lists the clips (frame ports) and drag chains (DragChain) the cable passes, and "
                                  f"its catalogue clips (Clip), in order from ends[0]; got {_got(item)}", source=source)
-        if spec.stock is not None and not spec.flex_rated and seen:  # fix batch 4 (m3): a rated one rides
+        if spec.stock is not None and not spec.flex_rated and seen:  # (m3): a rated one rides
             raise CableError(f"{spec.name} is not chain-rated ({spec.stock.source.title}: a plain lead): end it at a "
                              f"port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
                              f"and run a chain cable (CF10_4X05C) from there through the chain: two Cables",
@@ -230,12 +230,12 @@ class Cable(Part):
             length = require(length, "length", "Cable length", source)
             if not (math.isfinite(length.value) and length.value > 0):
                 raise CableError(f"length is the length it is cut to, over 0mm, got {length}", source=source)
-        if current is not None:  # fix batch 5 (cable-probe b): a current, never a bare number
+        if current is not None:  #: a current, never a bare number
             if isinstance(current, (int, float)) and not isinstance(current, bool):
                 raise CableError(f"current is the current through it, in amps: current={current:g}*A (from aicad "
                                  f"import A), got {current:g}", source=source)
             if not (isinstance(current, Quantity) and current.dim == "current" and current.value >= 0
-                    and math.isfinite(current.value)):  # fix batch 4 (m11): inf
+                    and math.isfinite(current.value)):  # (m11): inf
                 raise CableError(f"current is the current through it, a finite one (current=2.8*A), got "
                                  f"{value_text(current)}", source=source)
             current = current.value
@@ -550,7 +550,7 @@ def _core_key(key, spec, what: str, source) -> int:
         if 1 <= key <= n:
             return key
         bigger = ""
-        if key > n:  # a core the cable lacks: a cable with that many (W5 fix batch 3)
+        if key > n:  # a core the cable lacks: a cable with that many
             from aicad.electrics.wiring_ok import bigger_cable
 
             other = bigger_cable(spec, key)
@@ -761,7 +761,7 @@ def motions_of(part, top) -> tuple[frozenset, frozenset]:
     (or a sub-assembly holding it), and, for a `DragChain`, those that roll it (its slide's `chains`: they move its
     moving bracket, not its fixed one).
 
-    It stops at `top`, the cable's owner (task-1 minor 3, decided in fix batch 2), and a nested cable's k is still
+    It stops at `top`, the cable's owner , and a nested cable's k is still
     read right: a motion of a part inside a sub-assembly (or a roll of its chain) is that sub-assembly's to declare
     and export (`turns` and `cables_ok` refuse one made above it: "the Slide is made inside root.s, not one it
     exports"), so one declared above the cable's owner moves the owner, or an ancestor, whole: every waypoint of the

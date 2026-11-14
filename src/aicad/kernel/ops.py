@@ -85,7 +85,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "embosses": frozenset({"top", "wall"}),
     "extruded_holes": frozenset({"collar", "wall"}),
     "perforation": frozenset({"wall"}),
-    "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
+    "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
     "flats": frozenset({"flat", "shoulder"}),  # wrench flats: every flat, and where they stop in material
     "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
@@ -797,7 +797,7 @@ def _primitive_prism(feature: Hashable, sf: SketchFace, depth: float, index: int
     tags and frames (the Task 1 spike, kill criterion 3), and the same
     topology as a 1d `Box` or `Cylinder`, so their face order, the kernel's
     behaviour on them (fillets, exports) and cached bodies stay as they
-    were (M2a Task 4). Faces are named by the sketch's roles: `start`
+    were. Faces are named by the sketch's roles: `start`
     (on the sketch plane), `end`, and a rect's `side[key]` by the outward
     normal of each side in the sketch frame (`+u` along u, ...), each read
     from the builder's own faces (`TopFace()`, `LateralFace()`, ...), so no
@@ -937,7 +937,7 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
 def _instance_named(feature: Hashable, index: int | None):
     """A pattern instance's tool that fails to build names that instance
     (`feature[i]`), as its `no-effect` does, so a batched pattern and the
-    one-at-a-time route report the same path (M2b Task 2, fix round 1)."""
+    one-at-a-time route report the same path (fix round 1)."""
     try:
         yield
     except KernelOpError as err:
@@ -1422,7 +1422,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         merging = copier.Shape()
         merging_table = propagate(table, copier, merging, feature)
         unify = ShapeUpgrade_UnifySameDomain(merging, True, True, True)
-        # a split face's pieces never merge back (M2b Task 5); nor a flange's end with the sheet's edge it lies in
+        # a split face's pieces never merge back; nor a flange's end with the sheet's edge it lies in
         for edge in [*_kept_edges(merging_table, merging), *_flange_end_edges(merging_table, merging)]:
             unify.KeepShape(edge)
         try:
@@ -1477,7 +1477,7 @@ def _pieces(table: TagTable) -> dict[FaceKey, set[tuple[Hashable, str]]]:
 
 
 def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
-    """The edges of `shape` a coplanar merge must keep (M2b Task 5): each
+    """The edges of `shape` a coplanar merge must keep: each
     edge shared by a face carrying `Tag(s, "below")` and one carrying
     `Tag(s, "above")` of the same split `s`, the edge a split made between
     two pieces of one face. `ShapeUpgrade_UnifySameDomain` would otherwise
@@ -1487,7 +1487,7 @@ def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
         return []
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    kept, seen = [], ShapeMap()  # a hashed map, not a list scanned with IsSame (M2b Task 6)
+    kept, seen = [], ShapeMap()  # a hashed map, not a list scanned with IsSame
     for key, sides in pieces.items():
         if not any(side == "below" for _, side in sides):
             continue
@@ -2226,7 +2226,7 @@ def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) 
 
 def _one_surface(a, b) -> bool:
     """Two neighbouring pieces of one split face still lie on one surface
-    (M2b Task 6: compared as surfaces, since a draft can turn one piece
+    (compared as surfaces, since a draft can turn one piece
     away): both planar in one plane (1e-9 in normal, 1e-6mm in offset), or
     both curved with every sampled point of `b` on `a`'s untrimmed surface
     (1e-6mm)."""

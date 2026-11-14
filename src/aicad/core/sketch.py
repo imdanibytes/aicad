@@ -298,7 +298,7 @@ class Sketch(Placeable):
         and `width` wide, centred, its length along u (`along="v"`: along
         v, the same slot turned 90deg): keys `+u`, `-u`, `+v`, `-v` name the
         side each edge faces, so the round ends are `±u` (`±v` when
-        `along="v"`) and the flats the other two (M2d Task 8: friction 24)."""
+        `along="v"`) and the flats the other two (friction 24)."""
         source = caller_source()
         length_mm, width_mm = to_mm(length, "Sketch.slot length", source), to_mm(width, "Sketch.slot width", source)
         _positive(width_mm, "slot width", source)

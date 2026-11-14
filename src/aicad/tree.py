@@ -96,7 +96,7 @@ def _port(port: Port, load_angles: dict | None = None) -> dict:
     out["ref"] = str(port.ref)
     out["load"] = None if port.load is None else [c + 0.0 for c in port.load]  # M2d: [x, y, z] or null
     if load_angles is not None and str(port) in load_angles:
-        # M2d Task 8: the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall;
+        # the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall;
         # on a hardware hole pattern, a load of its part runs across its holes: the part hangs from its fixings
         out["load_across"] = 45.0 < load_angles[str(port)] < 135.0
     if port.kind == "pattern" and (port.ref.__dict__.get("_matched") is None or port.ref.at_given):
@@ -201,7 +201,7 @@ def _with_kit(out: dict, sketch) -> dict:
 
 
 def cut_record(cut: Cut, removed: dict | None = None) -> dict:
-    """The §4.3 record of a cut (M2d Task 1): `{"name", "target", "by",
+    """The §4.3 record of a cut: `{"name", "target", "by",
     "clearance", "kit", "source", "path", "removed"}`, the target and tools
     by their names in the assembly; `"removed"` is the volume it removed
     (mm3) when the build evaluated it (`removed`: `{cut path: mm3}`), else
@@ -215,7 +215,7 @@ def cut_record(cut: Cut, removed: dict | None = None) -> dict:
 
 
 def meeting_record(meeting: Meeting, evaluated: dict | None = None) -> dict:
-    """The §4.3 record of a meeting (M2d Task 2): `{"name", "path", "a",
+    """The §4.3 record of a meeting: `{"name", "path", "a",
     "b", "rule", "kit", "source", "kind", "volume", "area"}`, its parts by
     their names in the assembly, `rule` whether it has one, `kit` the kit
     call that made it (its name) or None; `kind` (`"overlap"` or
@@ -234,7 +234,7 @@ def meeting_record(meeting: Meeting, evaluated: dict | None = None) -> dict:
 
 
 def kit_call_record(call, nodes: dict, evaluated: dict | None = None) -> dict:
-    """The §4.3 record of a kit call (M2d Task 2): `{"name", "call",
+    """The §4.3 record of a kit call: `{"name", "call",
     "args", "reason", "made", "source", "code"}`; `code` is each node it
     made in core spelling, valid in the assembly's `build()`
     (`self.fl_front = Cut(self.front, by=self.fl_meeting.slabs(5)[1::2])`),
@@ -265,7 +265,7 @@ def _node_code(node, counts: dict) -> str:
 
 
 def follows_record(follows: Follows) -> dict:
-    """The §4.3 record of a `follows()` (M2e Task 2): `{"card", "spec", "roles", "source"}`, `roles` mapping each
+    """The §4.3 record of a `follows()`: `{"card", "spec", "roles", "source"}`, `roles` mapping each
     bound role to the path of what it is bound to."""
     return {"card": follows.spec.card, "spec": str(follows.spec),
             "roles": {role: str(value) for role, value in follows.roles.items()}, "source": follows.source}
@@ -299,7 +299,7 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     `sections`, `ruled`, `at`, `neutral`); a port has its `kind`, its `ref` (the
     path it names, as `face` still does) and, for a hole pattern, `count`.
 
-    M2d adds (Task 1): an assembly's `cuts` (`cut_record`, each with its
+    M2d adds: an assembly's `cuts` (`cut_record`, each with its
     `removed` volume where `removed`, `{cut path: mm3}`, has it, else None;
     its cuts are not in `features`), a part node's `cut_by` (the paths of
     the cuts applied to it; an assembly or a tool cannot be cut, so has none), and a `Tool`'s `"kind": "tool"` with `approach` (`[x, y,
@@ -323,7 +323,7 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     out = {
         "path": part.path,
         "class": type(part).__name__,
-        "source": source_of(part),  # a kit part's constructing line (G1 Task 7, fix round 2)
+        "source": source_of(part),  # a kit part's constructing line (fix round 2)
         "params": {name: _plain(value) for name, value in part.params().items()},
         "process": None if tool else process_of(part, profile, strict=False).to_dict(),
         "material": None if tool else material_of(part, profile, strict=False).to_dict(),
@@ -351,7 +351,7 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     if instance is not None:
         out["pattern"], out["index"] = instance[0].path, instance[1]
     follows = part.__dict__.get("_follows") if part.__dict__.get("_recorded") else None
-    if follows:  # M2e Task 2: only when the part follows a spec, so earlier replies are unchanged
+    if follows:  # only when the part follows a spec, so earlier replies are unchanged
         out["follows"] = [follows_record(f) for f in follows]
     if incomplete:
         out["incomplete"] = True

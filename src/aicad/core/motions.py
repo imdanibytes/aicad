@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 class Spin:
     """A unit's motion in its own frame (G2a): turned `turn` degrees about its own z axis through its own origin
     (right-handed), then shifted `shift` (mm) along its own x, y and z: a gear or a worm turning on its axis, a
-    rack sliding along its pitch line, wherever the assembly placed it. `carrier`, a direct child (G2a Task 10):
+    rack sliding along its pitch line, wherever the assembly placed it. `carrier`, a direct child:
     the motion is in that unit's frame instead, so a part carried by a train member (a carriage on a rack) moves
     as the member does."""
 
@@ -33,7 +33,7 @@ class Shift:
 
 @dataclass(frozen=True)
 class Roll(Shift):
-    """A drag chain's motion on its slide (R1 batch 7, `mech.Slide.half`): `vector` its bend's, half the slide's
+    """A drag chain's motion on its slide (`mech.Slide.half`): `vector` its bend's, half the slide's
     travel (a fixed end at mid-stroke: igus), so a reader that moves the chain rigidly moves its bend right; the
     kernel's sweeps and `reach(at=)` re-solve the whole chain instead, its moving end moved twice `vector` along its
     runs (`kernel.chains`). Never summed with a `Shift` (`sum_shifts`)."""
@@ -71,12 +71,12 @@ class Composed:
 def combine(moveds) -> "Moved":
     """Several `Moved`s as one (G2b): each unit moved by every one that moves it, its turns (a `Rotate`, a `Spin`)
     first, in list order, then its `Shift`s summed: a swing's angle is about its axis as built, and the axis' owner
-    rides the same slide, so the list's order never matters (G2b final fixes: a shift listed first moved the unit off
+    rides the same slide, so the list's order never matters (a shift listed first moved the unit off
     the axis it then turned about). The labels joined by " and ", the `mech` motions each came from kept (A1 final
-    fixes: `Moved.motions`). A unit inside a sub-assembly another of them moves (an axis' carriage on a gantry: R1
-    batch 6, as `mech`'s grid since b78c6d0f) takes that sub-assembly's motion too, with its own: the kernel gives a
+    `Moved.motions`). A unit inside a sub-assembly another of them moves (an axis' carriage on a gantry: R1
+    as `mech`'s grid since b78c6d0f) takes that sub-assembly's motion too, with its own: the kernel gives a
     unit's own motion precedence over its sub-assembly's, so the gantry's alone was dropped. When a sub-assembly above
-    it turns (a slide inside a swinging arm: R1 batch 7), each level's motion is applied in turn, its own first: its
+    it turns (a slide inside a swinging arm), each level's motion is applied in turn, its own first: its
     slide's shift is along the arm as built, then the arm turns it (applied after the arm's turn, it moved along the
     slide's direction as built, the arm's turn left out of it)."""
     order, own, seq = [], {}, 0
@@ -98,7 +98,7 @@ def combine(moveds) -> "Moved":
         while holder is not None:  # each sub-assembly above it that one of them moves
             levels.append(list(own.get(id(holder), [])))
             holder = getattr(holder, "owner", None)
-        if any(split(level)[0] for level in levels[1:]):  # batch 7: a turning sub-assembly above: level by level
+        if any(split(level)[0] for level in levels[1:]):  # a turning sub-assembly above: level by level
             parts = tuple(m for level in levels for turns, shifts in (split(level),)
                           for m in (*turns, *sum_shifts(shifts)))
         else:
@@ -115,7 +115,7 @@ def sum_shifts(shifts) -> tuple:
     frame; two sub-assemblies' axes may differ, so theirs stay apart, composed). `combine`'s and `mech`'s grid's."""
     frames = {}
     for sh in shifts:
-        key = (id(sh.frame), type(sh))  # batch 7: a chain's Roll is re-solved, never summed into a rigid Shift
+        key = (id(sh.frame), type(sh))  # a chain's Roll is re-solved, never summed into a rigid Shift
         had = frames.get(key)
         frames[key] = sh if had is None else type(sh)(tuple(a + b for a, b in zip(had.vector, sh.vector)),
                                                       frame=sh.frame)
@@ -126,7 +126,7 @@ def sum_shifts(shifts) -> tuple:
 class Moved:
     """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a
     `Spin`, a `Rotate`, a `Planar` (`mech.Linkage`) or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
-    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one. `motions` (A1 final fixes): the `mech` motions it
+    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one. `motions`: the `mech` motions it
     comes from (`combine`: each one's), which the kernel holds to the export rule as `turns` does; the parts a
     hand-made one moves are named, each a direct child or exported up to one."""
 

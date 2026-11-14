@@ -8,6 +8,7 @@
 - `sewn-width` (warning): the cut piece's narrower side wider than the roll: it can't be cut in one piece."""
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.common import findings_lint
+from aicad.kernel.lint_common import mm_text as _mm
 
 CODES = ("sewn-stock", "sewn-width")
 
@@ -25,10 +26,6 @@ def findings(node, profile) -> list[Diagnostic]:
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
     return findings_lint(findings, code)
-
-
-def _mm(x: float) -> str:
-    return f"{x:.3g}mm" if x < 100 else f"{x:.0f}mm"
 
 
 def describe(part, profile) -> dict | None:

@@ -104,6 +104,7 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
 from aicad.kits.mech.spec import check_of
+from aicad.core.units import is_number as _number
 
 SAFETY = 1.1  # a member's stress against yield over this
 FRICTION = 0.3  # a foot's grip on the floor: rubber on a smooth floor, typical
@@ -155,10 +156,6 @@ def _force(value, what: str, source) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
     raise _bad(f"{what} is a force (N, or N as a number), got {value_text(value)}", source)
-
-
-def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 class Push:

@@ -326,12 +326,12 @@ def _same_body(a, b) -> bool:
     come first and are cheap. In doubt (a cut fails), not alike: the
     instance gets its own file. Volume and box alone are not enough: a notch
     on +x and one on -x match both; nor is a volume within a relative
-    tolerance and a Common covering it (M6c review: a 1mm pilot hole in one
+    tolerance and a Common covering it (a 1mm pilot hole in one
     of three 300 x 300 x 10mm plates passed both, and the STEP lost its
     faces). A part whose body its assembly solves after placing it (a cable,
     a belt: `solved_by_owner`) is compared by its body alone: its cache key
     is its declaration's, the same for two cables of one spec on different
-    routes (F1 Task 11: the pack's assembly STEP drew Y's cable with X's
+    routes (the pack's assembly STEP drew Y's cable with X's
     body)."""
     if a.key is not None and a.key == b.key and not getattr(type(a.part), "solved_by_owner", False):
         return True
@@ -378,7 +378,7 @@ def pieces(node) -> list[tuple[str, int, object]]:
 
 
 def _made(found: list, profile) -> tuple[list, list[dict]]:
-    """`found` (`pieces`) less its bought-in parts, and those skipped (M6a final fix P4): when any piece has a
+    """`found` (`pieces`) less its bought-in parts, and those skipped: when any piece has a
     making process (fdm, sls, cnc), a piece of effective process `"none"` (a board, a motor: bought in) is not a
     print file and is left out, `{"part", "process", "why"}`; when none has one (a project with no process), every
     piece is written, as before."""

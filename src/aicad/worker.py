@@ -45,7 +45,7 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   target (as in `build_file`), and the text shows sources relative to it.
 - Any other action (`test`, `catalog`, `compare`) -> `{"schema": 1, "id": n,
   "action": <output>}` (`test` and `compare` send progress lines while they
-  build). `compare` (M2d Task 7) builds two or more options one after
+  build). `compare` builds two or more options one after
   another through the worker's cache, each in its own project's disk
   cache, renders each one's iso view and writes the comparison sheet
   (`aicad.actions._compare`).

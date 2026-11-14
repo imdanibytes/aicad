@@ -27,6 +27,7 @@ from aicad.cables.catalogue import KABELSCHLEPP_10D, TERMINALS
 from aicad.cables.ok import chain_cables
 from aicad.cables.path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
 from aicad.traits import has
+from aicad.cables.kernel.shared import piece_box as _piece_box
 
 ROOM_POSES = 32  # a span broken over many sampled poses: the room it needs is read at this many of them, spread
 
@@ -189,7 +190,7 @@ def _items(chain) -> list:
 def _holds(spec, items, separator: float | None) -> bool:
     """Whether chain `spec` holds `items` in one row (`cable_rules.layout` in it): every slot within its inner height,
     the slots and separators within its inner width (`separator` thick, else its spec's; one of unknown thickness
-    `cable_rules.SEPARATOR_FLOOR`, aicad's own: fix batch 2, any width over the slots held one)."""
+    `cable_rules.SEPARATOR_FLOOR`, aicad's own: any width over the slots held one)."""
     lay = cr.layout(items, spec.inner_w.value, spec.inner_h.value)
     slots, bi = sum(lay.slots), spec.inner_w.value
     if not lay.slots:
@@ -205,7 +206,7 @@ def _passing_chain(chain, need_r: float | None = None, also=None) -> str:
     """The smallest catalogue chain (by R, then inner width) that bends at `need_r` or more (default: the larger of
     `chain`'s R and its stiffest cable's k_moving·d) and holds its cables (`_holds`, a separator `chain`'s given
     thickness) (Decision 22: bend, slot, width and stack name it the same way); `also(spec, items, separator)` a rule
-    it must pass too (fill's, narrow's: fix batch 4)."""
+    it must pass too (fill's, narrow's)."""
     from aicad.parts.frame_data import CHAINS
 
     items = _items(chain)
@@ -283,7 +284,7 @@ def _bend(node, decl, f: Facts):
             what = (f"bends at R{r:g} or more (its stiffest cable, {stiff.spec.name}) and holds its cables' "
                     f"{_mm(sum(lay.slots))} of slots" + (" and their separators" if lay.count else ""))
             found = _passing_chain(chain, r)
-            if found == NO_CHAIN:  # fix batch 3 (Task 11 review minor 9): no smallest one to name
+            if found == NO_CHAIN:  #: no smallest one to name
                 failed.append(f"{line}: too tight ({cr.IGUS_RADIUS.title}): no catalogue chain {what}: a chain of "
                               f"your own (DragChain(spec=ChainSpec(...)))")
             else:
@@ -314,7 +315,7 @@ def _broken(node, decl, f: Facts, free, s) -> tuple:
     """`(where, have, need)` for a span with no length (Facts.unsolved): as built, or else the sampled pose at which
     it needs the most room, `have` its ends' distance there and `need` the room `cable_path.room` gives (None: no
     distance along that line gives a span: a port must turn; reported at the first such pose). Read at up to
-    `ROOM_POSES` of its broken poses (the sampler's, `Sampled.broken_at`: fix batch 2, the grid was solved again),
+    `ROOM_POSES` of its broken poses (the sampler's, `Sampled.broken_at`: the grid was solved again),
     spread over them, and kept on `f`."""
     if free.index in f.rooms:
         return f.rooms[free.index]
@@ -418,7 +419,7 @@ def _turn(node, decl, f: Facts):
                    f"{where}: "
                    f"{_mm(have)} between them, {fix}")
         if spec.stock is not None and k.source is KABELSCHLEPP_10D:  # a stock lead's 10·d is aicad's choice: a
-            # warning; its length and reach fail (fix batch 4, m3: only where the k is aicad's, not your datasheet's)
+            # warning; its length and reach fail (m3: only where the k is aicad's, not your datasheet's)
             return PASS, (message + f" (its {k.value:g}·d is aicad's choice, so this is a warning, cable-turn; but a "
                           "span that can't turn has no length, so its reaches and length lines fail until it turns)"), \
                 "cable-turn", ()
@@ -443,7 +444,7 @@ def _rated(node, decl, f: Facts):
                    and (c.shielded or not spec.shielded)
                    and (radius is None or c.radius(True) <= radius + 1e-9)), key=lambda c: c.od.value)
     use = fits[0].name if fits else "a chain-rated cable (none in the catalogue bends that tight: a larger chain)"
-    k = spec.k_moving  # fix batch 4 (m3): its own k where your datasheet gives one, 10·d (aicad's choice) where not
+    k = spec.k_moving  # (m3): its own k where your datasheet gives one, 10·d (aicad's choice) where not
     whose = ", aicad's choice" if k.source is KABELSCHLEPP_10D else ""
     laid = f"{k.value:g}·d ({k.source.title}{whose})"
     return PASS, (f"{spec.name} is not rated for a moving chain or span (igus' failure modes: strands fatigue, cores "
@@ -451,7 +452,7 @@ def _rated(node, decl, f: Facts):
                   f"allow('cable-unrated', reason=...)"), "cable-unrated", ()
 
 
-# --- seated and clear: the cable as built against what doesn't move (W1 fix batch 3) ---------------------------------
+# --- seated and clear: the cable as built against what doesn't move ---------------------------------
 
 def _gap(node: Built, b: Built, point) -> float:
     """The distance from `point` (world) to `b`'s placed bodies, 0 inside them, cached per run."""
@@ -469,7 +470,7 @@ def _gap(node: Built, b: Built, point) -> float:
     if key not in cache:
         shape = cache.setdefault(("shape", id(b)), b.shape)
         found = BRepExtrema_DistShapeShape(shape, BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex())
-        # W1 fix batch 5 (its fuzz run): a point inside a placed body read its distance to the nearest face, not 0
+        # (its fuzz run): a point inside a placed body read its distance to the nearest face, not 0
         # (InnerSolution is never set for a compound of solids against a vertex: OCCT-052)
         inside = found.InnerSolution() or any(
             BRepClass3d_SolidClassifier(solid, gp_Pnt(*point), 1e-7).State() == TopAbs_IN for solid in solids_of(shape))
@@ -509,8 +510,8 @@ SEAT_EPS = 1e-6  # mm: a stop's distance this far over its reach is within it (t
 def contact_fix(name: str, solved, location, other: str) -> str:
     """What to do with the cable `name` (solved at the failing pose: `solved`) where it meets `other` at `location`
     (world): route its free span nearest the contact with a clip, or move the stop of that span nearest there that may
-    move (`_movable`'s: a clip, a junction or a plain port, never a bracket or a part's own exit). W1 fix batch 4 (the
-    after-probe's smaller frictions: turns and clear said where a cable touched, not what to do with it)."""
+    move (`_movable`'s: a clip, a junction or a plain port, never a bracket or a part's own exit). Turns and
+    clear say what to do where a cable touches, not only where."""
     from aicad.kernel.measure import _span_points
 
     spans = [fr for fr in solved.free if fr.pieces] if solved is not None else []
@@ -573,7 +574,7 @@ def _seated(node, decl, f: Facts):
         names = rel(node, own) + "".join(f" (and {rel(node, p)}, jointed to it, {_mm(g)})" for g, p in found
                                          if p is not own)
         own_gap = next((g for g, p in found if p is own), None)
-        if own_gap is None:  # fix batch 4 (m4): its own part has no body (`seats` leaves it out), a jointed one does
+        if own_gap is None:  # (m4): its own part has no body (`seats` leaves it out), a jointed one does
             if kind == "clip":
                 what, where = f"clip {label(node, port)}", f"on the face the cable lies on (d/2 = {_mm(r)} off it)"
             else:
@@ -625,7 +626,7 @@ def pose_grid(motions, keys, steps, extra=()) -> tuple:
         widest[2] = max(2, widest[2] // 2 + 1)
     grid = np.stack(np.meshgrid(*(np.linspace(lo, hi, n) for lo, hi, n in axes), indexing="ij"), axis=-1)
     grid = grid.reshape(-1, len(axes))
-    if len(grid) > CLEAR_POSES:  # fix batch 5 (re-review minor 2): ten motions or more have over 1,000 corners alone
+    if len(grid) > CLEAR_POSES:  # ten motions or more have over 1,000 corners alone
         grid = grid[np.unique(np.linspace(0, len(grid) - 1, CLEAR_POSES).round().astype(int))]
     extra = [p for p in dict.fromkeys(tuple(q) for q in extra)  # a refined pose is off the grid
              if not np.any(np.all(np.abs(grid - np.asarray(p)) <= 1e-9, axis=1))]
@@ -655,16 +656,8 @@ def _moved_trsf(moves: dict, keys, ats, pose):
     return out.Multiplied(turn)
 
 
-def _piece_box(piece, rho: float) -> tuple:
-    """`(lo, hi)`: a box holding `piece`'s pipe at radius `rho`: its start, middle and end, an arc's sag between them
-    (R(1 − cos(θ/4))) and `rho` around."""
-    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
-    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
-    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag
-
-
 def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
-    """A span whose ends move apart (W1 fix batch 4, final review I1: `turns` leaves a span's own stops' parts out of
+    """A span whose ends move apart (`turns` leaves a span's own stops' parts out of
     its sweep, so such a span was read against them as built only) against the parts its stops sit on, at its sampled
     poses
     (`_clear_grid`), each such part where its stop's motions put it, the span less its first and last d/2 where a
@@ -718,12 +711,12 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
 def _clear(node, decl, f: Facts):
     """Each free span as built against every part that never moves apart from it (the same motions move both: a
     still span and the frame) and the parts its own stops sit on (`seats`; `turns` leaves those out of this span's
-    sweep, and sweeps it against another stop's part that moves apart from it: W1 fix batch 6), its chains and every
+    sweep, and sweeps it against another stop's part that moves apart from it), its chains and every
     cable left out: no deeper into one than `cable_rules.CONTACT`. A stop's own contact is its own: the span is
     read less its first and last d/2 where a stop sits on that part. Pruned by the pieces' boxes (`_box_gap`), then
     measured piece by piece (`_Pieces`) at the radius less CONTACT, so a cable lying on a face (exactly d/2 off it)
     is clear of it. A span whose ends move apart is read against its stops' parts at its sampled poses too
-    (`_flexing`, W1 fix batch 4)."""
+    (`_flexing`)."""
     from OCP.TopLoc import TopLoc_Location
 
     from aicad.cables.kernel.solve import label
@@ -769,7 +762,7 @@ def _clear(node, decl, f: Facts):
                      f"read against its stops' parts at each sampled pose: turns leaves them out of its sweep)")
             from aicad.kits.mech.swing import Swing
 
-            kinds = " or ".join(sorted({"Swing" if isinstance(decl.motions[k], Swing) else "Slide"  # fix batch 5
+            kinds = " or ".join(sorted({"Swing" if isinstance(decl.motions[k], Swing) else "Slide"
                                         for k in f.sampled[fr.index].motions}))
             fix = (f"add a clip (a port in via=) to route round it, turn the port of {' and '.join(stops)} (its n) "
                    f"away from that part, or keep the motion off that side ({kinds} range=)")
@@ -782,7 +775,7 @@ def _clear(node, decl, f: Facts):
                    f"port {half} ({_mm(r)}) off it")
         else:
             whose = " (as built: they never move apart, so turns never sweeps them together)"
-            move = _nearest_stop(fr, centre)  # fix batch 4 (the after-probe's smaller frictions)
+            move = _nearest_stop(fr, centre)  # (the after-probe's smaller frictions)
             fix = "add a clip (a port in via=) to route round it" + (
                 f", or move {move}, the stop of it nearest the overlap" if move is not None else "")
         return FAIL, (f"{_span_text(fr)} passes into {name}{whose}: {into}, deeper than the {cr.CONTACT.value:g}mm a "
@@ -862,7 +855,7 @@ def cable_current(node: Built, cable) -> tuple:
     `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
     cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
     named below `node`; `(None, "")` when none is known, `(None, the walk's reason)` on a power circuit whose loads
-    have no figure (fix batch 6). A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
+    have no figure. A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
     sources, a loop) raises its refusal (`bad-cable`) here, never at record time."""
     from aicad.kernel.measure import circuits_for
     from aicad.cables.cable import CableError
@@ -889,7 +882,7 @@ def cable_current(node: Built, cable) -> tuple:
             return cable.current, f"{rel(node, cable)}'s current=; {from_}'s {figure}"
         if found.amps is not None:
             return found.amps.value, f"{from_}: {found.rule}"
-        if cable.current is None:  # fix batch 6 (Task 5's M1): the walk's reason, never W1's figure in its place
+        if cable.current is None:  # (Task 5's M1): the walk's reason, never W1's figure in its place
             return None, f"{from_}: {found.rule}"
     if cable.current is not None:
         return cable.current, f"{rel(node, cable)}'s current="
@@ -1065,7 +1058,7 @@ def _have(cable) -> tuple:
                                                      f"({_source(spec.stock, spec.source)})")
 
 
-# --- the per-cable rules, continued (Task 6) --------------------------------------------------------------------------
+# --- the per-cable rules, continued --------------------------------------------------------------------------
 
 def _reaches(node, decl, f: Facts):
     from aicad.cables.cable import is_exit
@@ -1167,7 +1160,7 @@ def _length(node, decl, f: Facts):
         + (f"; {_mm(t['taut'])} taut between supports" if t["taut"] else ""))
     from aicad.cables import path as cable_path
 
-    fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # fix batch 5: the step reached
+    fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # the step reached
     short = fine > FINE.value * (1 + 1e-9)
     refined = (f"refined where a span's word may change down to {fine:.3g}mm only, short of {FINE.value:g}mm: its "
                f"{cable_path.REFINE_MAX:,} refining solves ran out" if short else
@@ -1328,7 +1321,7 @@ def _grouping(node, cable) -> tuple:
     """`(grouped, riding, unknown)`: Kollmorgen's 0.8 where another cable that carries current (a known current over a
     signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone. `unknown` names each
     chain-mate whose current is not known (none found, or its circuit refused): not counted, and the record says so
-    (fix batch 7, M3: never silently taken as unloaded)."""
+    (M3: never silently taken as unloaded)."""
     from aicad.electrics.ampacity import GROUPED_TWO
     from aicad.cables.ok import chain_cables
     from aicad.electrics.circuits import SIGNAL_AMPS
@@ -1369,7 +1362,7 @@ def _current(node, decl, f: Facts):
     def label(p):
         return f"{rel(node, p.owner)}.{p.name}"
 
-    if amps is None:  # fix batch 7 (I1): the fits are read whatever the current (Decision 15); the ratings are not
+    if amps is None:  # (I1): the fits are read whatever the current (Decision 15); the ratings are not
         found = links(cable, circuit, amps=None, ambient=ambient, label=label, known=False)
         fails, _ = verdict(found)
         inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(), lk.provenance if lk.rating is not None else "derived",
@@ -1384,7 +1377,7 @@ def _current(node, decl, f: Facts):
     found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
                   label=label)
     fails, overs = verdict(found)
-    # fix batch 7 (M2): a rated link's provenance follows its source's kind (a maker's or a standard's: datasheet;
+    # (M2): a rated link's provenance follows its source's kind (a maker's or a standard's: datasheet;
     # a public table, an assumed gauge: typical), never "datasheet" for every rating
     inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(),
                     lk.provenance if lk.rating is not None else "derived", lk.source or lk.basis) for lk in found]
@@ -1403,7 +1396,7 @@ def _resistance(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     if spec.mm2 is None:
         return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
-    given = given_length(cable)  # the length it comes in: its resistance doesn't depend on its path (fix batch 2)
+    given = given_length(cable)  # the length it comes in: its resistance doesn't depend on its path
     if given is None and f.unsolved:  # never a chord
         return PASS, (f"not checked: no length where {_no_length(node, decl, f)} (the turn line's fix first)"), None, ()
     cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in
@@ -1573,7 +1566,7 @@ def measure_chain_rule(node: Built, decl):
             message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
                        f"{_mm(bi)}: no width left for a separator (its thickness is unpublished, and any is over the "
                        f"0mm left): a wider chain ({_passing_chain(chain)})")
-        elif (bi - slots) / lay.count < cr.SEPARATOR_FLOOR.value - 1e-9:  # fix batch 2 (rules re-review M2)
+        elif (bi - slots) / lay.count < cr.SEPARATOR_FLOOR.value - 1e-9:  # (rules re-review M2)
             status = FAIL
             message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
                        f"{_mm(bi)}: {_mm((bi - slots) / lay.count)} for each separator, under "

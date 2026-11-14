@@ -383,12 +383,6 @@ def _place_like(tool: Part, of: Part, assembly: Assembly) -> None:
     object.__setattr__(tool, "_placed_by", (".at()", source))
 
 
-def _reason(call: str, reason, source):
-    if reason is not None and not isinstance(reason, str):
-        raise ModelError(f"{call}() reason= is a sentence saying why this joint, got {value_text(reason)}",
-                         code="bad-feature-args", source=source)
-
-
 def nail(through: Part, into: Part, *, nails: int | None = None, size: str = "3.35x75", skew: bool = False,
          predrill: bool = False, reason: str | None = None) -> KitJoint:
     """Nail `through` to `into`: `nails` round wire nails (2 by default) of `size` (`"3.35x75"`, d x length in mm, one

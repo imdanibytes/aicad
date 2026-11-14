@@ -164,7 +164,7 @@ def runs_checks(name: str, params: dict) -> bool:
     if params.get("checks") is not None:
         return params["checks"]
     if name == "drawing" and params.get("assembly") not in (None, False):
-        return True  # the BOM's cable rows need `cables_ok` (final review): the pack's row ids, not others
+        return True  # the BOM's cable rows need `cables_ok`: the pack's row ids, not others
     return name == "render" and params.get("highlight") == ["diagnostics"]
 
 
@@ -368,9 +368,9 @@ def _tree_index(tree: dict) -> dict:
                 refs(instance, names)
         for port in node["ports"]:
             out.setdefault(port["path"], ("port", port))
-        for cut in node.get("cuts", ()):  # an assembly's cuts (M2d Task 1)
+        for cut in node.get("cuts", ()):  # an assembly's cuts
             out[cut["path"]] = ("cut", cut)
-        for meeting in node.get("meetings", ()):  # its meetings and kit calls (M2d Task 2)
+        for meeting in node.get("meetings", ()):  # its meetings and kit calls
             out[meeting["path"]] = ("meeting", meeting)
         for call in node.get("kit_calls", ()):
             out[f"{node['path']}.{call['name']}"] = ("kit", call)
@@ -391,7 +391,7 @@ def _tree_index(tree: dict) -> dict:
 
 def _measure(result, params) -> dict:
     """One expression: its reply (`{"expr", "value", "location"?}` or
-    `{"expr", "error"}`). A list (M2d Task 8: friction 41): `{"results":
+    `{"expr", "error"}`). A list (friction 41): `{"results":
     [reply, ...]}`, one per expression in order, all from the one build; a
     bad expression is its own reply's error and the others still measure."""
     from aicad.kernel.measure_expr import measure
@@ -587,8 +587,7 @@ def _export(result, params) -> dict:
 def _drawing(result, params) -> dict:
     """M9: each drawing written under `<out_dir>/drawings/` (`kernel.drawing_export.write_drawings`; the out dir as
     `export` resolves it), a row each, the first's PNG base64 (the one an agent reads back). Like `render`, it draws a
-    build with errors (their rows follow); one with no geometry is refused with its first error's code (`bad-profile`:
-    fix batch 7), else `needs-body`."""
+    build with errors (their rows follow); one with no geometry is refused with its first error's code (`bad-profile`), else `needs-body`."""
     from aicad.drawing.decl import refused
     from aicad.drawing.kernel.drawing_export import DIR, write_assembly, write_drawings
     from aicad.kernel.export import out_root
@@ -684,10 +683,10 @@ def catalog_item(item, profile) -> dict:
     `[fits] hole` an FDM part adds (`hole_allowance`), an
     insert's hole, a bearing's housing bore per fit (`fit()`); a
     connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d); a
-    battery contact's maker, style, cell, sizes and source (M2e Task 8: those
+    battery contact's maker, style, cell, sizes and source (those
     it has, a spring's reaches, a button's, a dual's pitch, a snap-on's
     panel); a wood screw's gauge, sizes, head, pilot holes, shank (clearance)
-    holes per fit (`clearance()`) and source (M2e Task 9); a flat head's head,
+    holes per fit (`clearance()`) and source; a flat head's head,
     angle and source; a shaft's sizes and source; a panel part's thread, hole,
     flat, panel range, source and `what` it is (M6a); `import`, the
     name to import it by, when that is not its `name`."""
@@ -710,7 +709,7 @@ def catalog_item(item, profile) -> dict:
         return out
     out = {"kind": item.kind, "name": item.name}
     imported = import_name(item)
-    if imported is not None and imported != item.name:  # M2e Task 6: the bolt "6-32" is UNC6_32 in Python
+    if imported is not None and imported != item.name:  # the bolt "6-32" is UNC6_32 in Python
         out["import"] = imported
     if isinstance(item, Bolt):
         out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
@@ -720,7 +719,7 @@ def catalog_item(item, profile) -> dict:
             if item.source is not None:
                 out["source"] = item.source
         out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
-        # M6a final review: hole.clearance's sizes, ISO 273 as drilled, and what FDM adds to them
+        # hole.clearance's sizes, ISO 273 as drilled, and what FDM adds to them
         out["hole_clearance"] = {f: _plain(d) for f, d in (clearance_table(item) or {}).items()}
         out["hole_allowance"] = _plain(profile.hole_allowance)
     elif isinstance(item, Insert):
@@ -785,7 +784,7 @@ def _catalog(params, cache) -> dict:
     query = params["query"]
     if query is None or not query.strip():  # quick fix 8: the kinds, each with a query to try
         return {"query": None, "items": [], "fits": fits, "cards": [], "kinds": kinds()}
-    # M2e Task 4: the spec cards whose name, title or keywords match, so a lookup by a standard's name finds its card
+    # the spec cards whose name, title or keywords match, so a lookup by a standard's name finds its card
     cards = [{"name": c.name, "title": c.title} for c in find_cards(query)]
     out = {"query": query, "items": [catalog_item(item, profile) for item in lookup(query)], "fits": fits,
            "cards": cards}
@@ -795,7 +794,7 @@ def _catalog(params, cache) -> dict:
 
 
 def _card(params, cache) -> dict:
-    """`aicad card` (M2e Task 4): `{"cards": [entry]}`, the index (`aicad.cards.card_entry`), with `"broken": [{"name",
+    """`aicad card`: `{"cards": [entry]}`, the index (`aicad.cards.card_entry`), with `"broken": [{"name",
     "error"}]` when a card module does not import (the others still listed), or with `name`, `{"card": ...}`
     (`aicad.cards.card_data`). A name no card has is `unknown-card`, naming the close matches; a broken one's is
     `bad-card`."""
@@ -835,7 +834,7 @@ COMPARE_SIZE = (600, 450)  # px, each option's iso render on the comparison shee
 
 
 def _compare(params, cache) -> dict:
-    """`aicad compare` (M2d Task 7): build each option (`aicad.compare`:
+    """`aicad compare`: build each option (`aicad.compare`:
     a name, a file and its overrides), one after another through `cache`
     (each in its own project's disk cache), measure its box and mass
     (`bbox(<root>)`, `mass(<root>)`) and render its iso view, every view at
@@ -1058,7 +1057,7 @@ ACTIONS: dict[str, ActionSpec] = {
                        "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
     "measure": ActionSpec(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
-        "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)
+        "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings
     "query": ActionSpec(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,

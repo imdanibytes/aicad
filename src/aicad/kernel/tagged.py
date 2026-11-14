@@ -182,7 +182,7 @@ def is_stale(ts: TaggedShape, tag: Tag, is_draft_tag) -> bool:
     least one) carries a tag `is_draft_tag` accepts (a draft's `faces`),
     and none of them lies on the frame (`frame_lies_on`). A tag whose face
     a coplanar fuse merged with a drafted face keeps its frame while that
-    face still lies on it (M2b Task 6, fix round 2)."""
+    face still lies on it (fix round 2)."""
     frame = ts.frames.get(tag)
     keys = ts.table.faces_with(tag)
     return (frame is not None and bool(keys)

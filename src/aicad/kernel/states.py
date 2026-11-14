@@ -29,7 +29,7 @@ taken off before it (as declared), else its declared way dropped (its own may be
 straight direction, swept like any other, so it is never offered for a bent path: review T9 I3). A blocked fastening
 screw's fix is verified the same way. The record states the limits: straight lines only, rigid parts, no flexing
 covers, what remains not checked as held. A part a target screw is driven into is never taken off (`bad-check-args`:
-the screw would hold nothing), and a target screw is never counted as a part's own fastening screw (review T9 I2).
+the screw would hold nothing), and a target screw is never counted as a part's own fastening screw.
 
 **The sweep** (`_travel`) is exact where nothing touches. A moving body can first enter an obstacle only where one of
 its faces whose outward normal has a part along the motion meets one of the obstacle's whose outward normal has a part
@@ -75,6 +75,7 @@ from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import dot as _dot
+from aicad.core.units import as_mm as _mm
 
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
 STEP = 0.5  # mm: where a moving body's faces touch an obstacle's, the sweep steps this far and cuts
@@ -83,7 +84,7 @@ STEPS = 2000  # the most steps a sweep takes along touching faces before it call
 DEPTH = 3  # rounds of a proposal (R2 spec §7)
 # the six axes in the order tried (the checking node's axes): lifted off first, set down last (a design choice)
 SIX = ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0))
-# what a verified state does not check (review T9 I2: a part left holding nothing is not caught in general; the
+# what a verified state does not check (a part left holding nothing is not caught in general; the
 # part a target screw is driven into is refused, `_needed`)
 LIMITS = "straight lines only, rigid parts, no flexing covers, what remains not checked as held"
 UP = math.cos(math.pi / 4)  # F1: a contact's normal with z over this points up into the part standing on it
@@ -426,7 +427,7 @@ class MoverGuide:
     guide: str
     axis: tuple
     kind: str
-    through: bool = True  # review: no obstacle along its line (a catalogue pair, or a rail, screw or rod), else one
+    through: bool = True  # no obstacle along its line (a catalogue pair, or a rail, screw or rod), else one
 
 
 def _meshed(a, b) -> tuple | None:
@@ -558,10 +559,6 @@ def _envelope(unit, shape):
     return out
 
 
-def _mm(q) -> float:
-    return float(getattr(q, "value", q))
-
-
 def _threaded(a, b) -> tuple | None:
     """The world axis of `_thread_pair(a, b)` (a made screw in its tapped hole), else None."""
     pair = _thread_pair(a, b)
@@ -658,7 +655,7 @@ def _belts(node) -> frozenset:
 
 def _holding(g, movers: frozenset, left: frozenset, skip=frozenset()) -> list:
     """The graph's screws with one end in `movers` and the other in what remains (neither left out), but those whose
-    ids are in `skip` (the targets': never a part's own fastening screws, review T9 I2)."""
+    ids are in `skip` (the targets': never a part's own fastening screws)."""
     return [s for s in g.all_screws if (s.a in movers) != (s.b in movers)
             and s.a not in left and s.b not in left and id(s) not in skip]
 
@@ -718,7 +715,7 @@ def _short(node, path: str) -> str:
 def _screw_heads(node, flat, screws, tools=None, profile=None):
     """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.ScrewConnection`), where it bears
     (`fab_screws.head_at`: its clearance hole's mouth, or a hole drilled against it its far end), its axis out of the
-    part it is driven into, where `moves` puts its part. `tools` (W3 Task 11): a clearance Holes' path to the
+    part it is driven into, where `moves` puts its part. `tools`: a clearance Holes' path to the
     `(tool, room)` the model's own `reach` drives its screws with."""
     from aicad.kernel.fab_screws import head_at
     from aicad.hole.kernel.hole_checks import _world, hole_axes, screw_mouth
@@ -730,7 +727,7 @@ def _screw_heads(node, flat, screws, tools=None, profile=None):
         if got is None:
             continue
         point, out = got
-        for a in hole_axes(unit, s.through):  # the hole it is in, by name (W3 fix batch 14: along a slot too)
+        for a in hole_axes(unit, s.through):  # the hole it is in, by name (W3: along a slot too)
             _, into, _ = _world(unit, a)
             if abs(_dot(into, s.axis)) > 0.999 and screw_mouth(unit, a, s.through, s.point) is not None:
                 placed.append((a.name(s.through), s.through.path, point, out, s.screw, unit, s.a))
@@ -905,7 +902,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
     `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
     verified (`_settle`: the parts in the way taken off first, a declared way dropped), else only named (a search's
-    own trials). `tools` (W3 Task 11, build_order's): a Holes' path to the `(tool, room)` its screws are driven with
+    own trials). `tools` (build_order's): a Holes' path to the `(tool, room)` its screws are driven with
     (`_screw_heads`). `compound` (build_order's, when its plan needed one): a part with no straight way out may come
     off in two legs (`_two_legs`)."""
     order = list(decl.without) if order is None else list(order)
@@ -1117,7 +1114,7 @@ def words(node, offs, brief: bool = False) -> str:
         screws = f"its {held} reached" if held else "no screw holds it"
         if o.empty:
             screws += f", {o.empty} hole{'s' if o.empty > 1 else ''} left empty (empty=)"
-        if o.unplaced:  # review T9 minor: a screw not placed as a head was not reached; never counted as one
+        if o.unplaced:  # a screw not placed as a head was not reached; never counted as one
             screws = (f"its {held}: {len(o.screws) - o.unplaced} reached, {o.unplaced} unchecked (its clearance "
                       f"hole's axis not found)")
         how = "declared" if o.declared else "clear"
@@ -1266,7 +1263,7 @@ def _offer_text(node, decl, trial, verdict) -> str:
     if trial.desk != decl.desk:
         extra += f", desk={trial.desk}"
     said = words(node, verdict.offs, brief=True)
-    # final review m10: an offer is a verified state; it says what that does not check, as the verified text does
+    # an offer is a verified state; it says what that does not check, as the verified text does
     return f"reach(..., without=[{names}]{extra}) clears it, verified: {said} off first; checked: {LIMITS}"
 
 

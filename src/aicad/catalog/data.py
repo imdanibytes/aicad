@@ -14,11 +14,11 @@ hex nuts, and their clearances ASME B18.2.8's close/normal/loose (the inch
 series ISO 273's fine/medium/coarse mirror; no metric row is near enough).
 Inserts: typical ruthex-style heat-set inserts, values as given by the brief.
 Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size.
-Battery contacts (M2e Task 8): Keystone's, from its catalog M65's drawings
+Battery contacts: Keystone's, from its catalog M65's drawings
 (the snap-on and the spring and button contacts) and its contact layout
 tables; the derivation of each value is in
 docs/superpowers/research/cards/cells.md.
-Wood screws (M2e Task 9): ASME B18.6.1's #6 to #12, countersunk (flat) and
+Wood screws: ASME B18.6.1's #6 to #12, countersunk (flat) and
 pan heads, as AFT Fasteners' and Engineers Edge's tables give them, their
 shank and pilot holes from the makers' drill charts; the derivation is in
 docs/superpowers/research/cards/wood_screws.md.
@@ -48,7 +48,7 @@ M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.
 M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm, pitch=0.5 * mm)
 M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm, pitch=0.7 * mm)
 M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm, pitch=0.8 * mm)
-# M6 (M2e Task 5, the VESA MIS-F screw): ISO 4762 head 10mm across, 6mm high; ISO 4032 nut 10mm across flats, 5.2mm.
+# M6 (the VESA MIS-F screw): ISO 4762 head 10mm across, 6mm high; ISO 4032 nut 10mm across flats, 5.2mm.
 M6 = Bolt(name="M6", d=6 * mm, head_d=10.0 * mm, head_h=6.0 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm, pitch=1.0 * mm)
 # M8 (R1, a 30-series extrusion's end tap, an M8 rubber mount): ISO 4762 head 13mm across, 8mm high; ISO 4032 nut
 # 13mm across flats, 6.8mm; ISO 261 coarse pitch 1.25mm; ISO 273 clearances 8.4/9/10mm; DIN 974-1's 15mm counterbore
@@ -59,14 +59,14 @@ M8 = Bolt(name="M8", d=8 * mm, head_d=13.0 * mm, head_h=8.0 * mm, nut_af=13.0 * 
 M10 = Bolt(name="M10", d=10 * mm, head_d=16.0 * mm, head_h=10.0 * mm, nut_af=16.0 * mm, nut_h=8.4 * mm, pitch=1.5 * mm)
 M12 = Bolt(name="M12", d=12 * mm, head_d=18.0 * mm, head_h=12.0 * mm, nut_af=18.0 * mm, nut_h=10.8 * mm,
            pitch=1.75 * mm)
-# #6-32 UNC (M2e Task 6, the US wall plate screw, `aicad.cards.nema_wd6`): an oval countersunk head, not a cap
+# #6-32 UNC (the US wall plate screw, `aicad.cards.nema_wd6`): an oval countersunk head, not a cap
 # screw. d 0.138in; head_d the head's largest, 0.279in (edge sharp), and head_h its countersunk side, 0.083in (the
 # raised oval adds to 0.128in in all): ASME B18.6.3's #6 oval head, per Torqbolt's table
 # (https://torqbolt.com/asme-b18-6-3-slotted-oval-countersunk-head-machine-screws-dimensions-standards-specifications);
 # its hex machine screw nut 5/16in across flats, 7/64in thick (ASME B18.6.3, 0.102 to 0.114in).
 UNC6_32 = Bolt(name="6-32", d=0.138 * inch, head_d=0.279 * inch, head_h=0.083 * inch, nut_af=0.3125 * inch,
                nut_h=7 / 64 * inch, pitch=inch / 32)
-# 1/4-20 and 3/8-16 UNC (M2e Task 7, the camera tripod screws of ISO 1222, `aicad.cards.iso_1222`): socket head cap
+# 1/4-20 and 3/8-16 UNC (the camera tripod screws of ISO 1222, `aicad.cards.iso_1222`): socket head cap
 # screws, head 0.375 x 0.250in and 0.562 x 0.375in (ASME B18.3, the largest, per Fuller Fasteners' table,
 # https://fullerfasteners.com/tech/ansi-asme-b18-3-specifications-hex-socket-head-cap-screws/); their hex nuts 7/16 x
 # 7/32in and 9/16 x 21/64in (ASME B18.2.2, per Torqbolt's table,
@@ -123,7 +123,7 @@ CLEARANCE = {
     "3/8-16": {"close": 0.391 * inch, "normal": 0.406 * inch, "loose": 0.422 * inch},
 }
 
-# Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief. M2.5 (M2d Task 6):
+# Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief. M2.5:
 # typical, a short M2.5 insert's 3.5mm hole, 4mm deep (makers list about 3.5 to 3.6mm; check the datasheet).
 _RUTHEX = ("Ruthex standard inserts (3DJake's listing): M3 hole 4.0mm, 5.7mm long, wall 1.6mm; M4 5.6mm, 8.1mm, "
            "2.1mm: https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten")
@@ -139,7 +139,7 @@ M4_HEATSET = Insert(name="M4_HEATSET", bolt=M4, hole_d=5.6 * mm, depth=8.1 * mm,
 # Standard 608 bearing: 8mm bore, 22mm OD, 7mm width.
 BEARING_608 = Bearing(name="BEARING_608", bore=8 * mm, od=22 * mm, width=7 * mm)
 
-# USB Type-C (M2d Task 3), typical values: the receptacle's opening is 8.94 x 3.26mm (the USB Type-C
+# USB Type-C, typical values: the receptacle's opening is 8.94 x 3.26mm (the USB Type-C
 # specification's receptacle); a plug's tip about 8.25 x 2.40mm, inserted about 6.65mm; its overmold about 11 to
 # 13 x 6 to 8mm (the M2d research, docs/superpowers/research/2026-10-01-construction-conventions.md §6), taken
 # here as 12.4 x 6.5mm and 20mm long; its mouth within 1mm of the outside (`max_recess`, the default: the research's
@@ -152,7 +152,7 @@ USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.
 # same research. The `opening-too-small` lint names the range when an overmold must enter a wall.
 OVERMOLD_RANGES = {"USB_C": ((11 * mm, 13 * mm), (6 * mm, 8 * mm))}
 
-# Battery contacts (M2e Task 8, the `cells` card, `aicad.cards.cells`): Keystone Electronics' catalog M65 (Keystone
+# Battery contacts (the `cells` card, `aicad.cards.cells`): Keystone Electronics' catalog M65 (Keystone
 # Europe's copy, _KEYSTONE), its drawings in inches. Each reach is from the contact's seat, the face it mounts on
 # facing the cell: a snap-on contact's panel's inner face, a plate contact's wall (the seats Keystone's layout tables
 # measure 'L' between). A spring's free reach is its drawing's; its working reach the least Keystone's own layouts
@@ -217,7 +217,7 @@ KEYSTONE_5251 = Contact(name="KEYSTONE_5251", maker="Keystone", style="spring", 
 CONTACTS = [KEYSTONE_209, KEYSTONE_228, KEYSTONE_290, KEYSTONE_291, KEYSTONE_204, KEYSTONE_238, KEYSTONE_5240,
             KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251]
 
-# Wood screws (M2e Task 9, the `wood_screws` card, `aicad.cards.wood_screws`): ASME B18.6.1, per AFT Fasteners' table
+# Wood screws (the `wood_screws` card, `aicad.cards.wood_screws`): ASME B18.6.1, per AFT Fasteners' table
 # (Engineers Edge's the same). d is the basic diameter; the flat head's head_d its largest (A, edge sharp), head_h its
 # height (H, reference), its cone 82deg (Aspen Fasteners' #8); the pan head's head_d and head_h its largest (B, K).
 # root_d is Bolt Depot's chart's root (as Ray Girling copies it; NDS table L3's run about 0.02in larger). The shank

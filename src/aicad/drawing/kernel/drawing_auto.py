@@ -1,7 +1,7 @@
-"""A made part's automatic dimensions and callouts (M9 spec §8, M9b Task 8): read from its shop blank, its hole
+"""A made part's automatic dimensions and callouts (M9 spec §8): read from its shop blank, its hole
 table's rows (`kernel.fab_holes.hole_rows`) and its feature graph, before the declared ones, unless its `drawing()`
 yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' are) and the mark its view draws
-(`drawing.dimension`), which `drawing.place` places (spec §9, Task 9); each mark carries its record's `ref`
+(`drawing.dimension`), which `drawing.place` places (spec §9); each mark carries its record's `ref`
 (`("auto", i)`), and the sheet adds each record's `placed` (`drawn`, `table`, `not placed`).
 
 - **Overall sizes** (`kind` `size`): the blank's X and Y in the plan view (`top`), Z in `front` (else the first drawn
@@ -17,11 +17,10 @@ yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' 
   to its lowest-numbered hole; a fit outside the tables is a gap, in the drawing's notes. Holes its view sees from
   the far side (a `-Z` hole in `top`; `far` True) say so: `..., from -Z (far side)` (`drawing.callouts.far_text`).
   Every hole's table id (`A1`) is printed beside it.
-- **Pockets** (`kind` `size`; `cut_items`): each instance of a cutting `Extrude` (a pattern's `pk[0]`, `pk[1]`, ...,
-  fix batch 6). A blind one: its depth from the face it opens on (the floor's `.normal` reply in `basis`, the floor's
+- **Pockets** (`kind` `size`; `cut_items`): each instance of a cutting `Extrude` (a pattern's `pk[0]`, `pk[1]`, ...). A blind one: its depth from the face it opens on (the floor's `.normal` reply in `basis`, the floor's
   point there, `depth` along it) in a view that shows it true, one per feature and face (its instances share it),
   and its floor's two corners (`bbox(<instance>.end)`) by ordinates in the view that sees it end on, which locate it
-  and give its plan sizes (dimensioned once, fix batch 5). A through cut (`depth=None`, a cut-out): its walls'
+  and give its plan sizes (dimensioned once). A through cut (`depth=None`, a cut-out): its walls'
   corners (`bbox(<instance>)`), seen end on along the normal of the face its sketch is on. A view missing is a `not
   placed` note.
 - **Fillets and chamfers** (`kind` `edge`): one callout each (`4× R3`, `C1`), its count the edges it rounds (one
@@ -46,6 +45,7 @@ from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.kernel.measure_expr import measure
 from aicad.kits.mech.fits import declared_fit
 from aicad.traits import has
+from aicad.drawing.kernel.drawing_dims import _vec
 
 AXES = "xyz"
 # the views that see a face end on, best first (spec §8)
@@ -70,10 +70,6 @@ def places_of(part, profile) -> int:
         return PROCESSES[process_of(part, profile).value].places
     except (AicadError, KeyError):
         return 3
-
-
-def _vec(q) -> np.ndarray:
-    return np.array([float(v["value"]) if isinstance(v, dict) else float(v) for v in q])
 
 
 def _pt(p) -> tuple:
@@ -398,7 +394,7 @@ def _end(v: float, lo: float, hi: float) -> str:
 
 def _pockets(a: _Auto, cuts) -> None:
     """Each pocket's depth (one per feature and face it opens on: its instances share it) and each instance's floor
-    corners by ordinates (fix batch 6: per instance; a through cut's walls' extent). A region read from its tool
+    corners by ordinates (per instance; a through cut's walls' extent). A region read from its tool
     (`kernel.drawing_regions`): a prism's corners by ordinates, each along both axes of its section; a round one's
     centre by ordinates and its diameter (and depth) by a callout; a slot's ends' centres by ordinates and its width
     and length by a callout; one of any other shape by its box's corners, with a
@@ -468,7 +464,7 @@ def _pockets(a: _Auto, cuts) -> None:
                                   "gaps": (), "located": (), "sized": (item,), "far": False, "covers": ()})
                 a.marks[end_on].append(CalloutMark(a.views[end_on].flat(centre), text, bore / 2,
                                                    ref=("auto", len(a.records) - 1)))
-        # dimensioned once (fix batch 5): its floor's two corners' ordinates locate it and give its plan sizes
+        # dimensioned once: its floor's two corners' ordinates locate it and give its plan sizes
         for corner, end in ((lo, "lo"), (hi, "hi")):
             a.ordinate(end_on, corner, {"feature": item, "corner": _pt(corner), "end": end, "sizes": True})
     for group in depths.values():
@@ -857,7 +853,7 @@ def _edges(a: _Auto, node) -> None:
         path = f.path
         got = a.box(f"bbox({path})")
         faces = _edge_faces(a, node, f) if got is not None else []
-        # the view that sees an edge end on, where the arc or bevel is drawn (fix batch 5), its leader to that face
+        # the view that sees an edge end on, where the arc or bevel is drawn, its leader to that face
         pick = next(((v, q) for v in EDGE_VIEWS if v in a.views for q, k in faces
                      if abs(float(a.views[v].axes[2][k])) > 1 - 1e-9), None)
         if pick is None and faces and a.views:
@@ -1103,7 +1099,7 @@ def features(node, parent, rows, cuts) -> list:
 
 def guests(node, parent) -> tuple[dict, tuple]:
     """`(mounts, paths)`: what of `parent` (the assembly holding `node`) a drawing of `node`'s part may name besides
-    the part itself (fix batch 6): each clip screwed to it and each `Cut` of it (`paths`); `mounts` maps a clip's
+    the part itself: each clip screwed to it and each `Cut` of it (`paths`); `mounts` maps a clip's
     path and its mount cut's to its mount's feature (`<clip> mount`, the hole table's)."""
     from aicad.core.boolean import Cut
     from aicad.cables.clips import MountCut
@@ -1150,7 +1146,7 @@ def _in_box(p, c) -> bool:
 
 def declared_covers(rec: dict, rows, cuts, mounts: dict, others=()) -> tuple:
     """The coverage keys (`drawing.lint`) of the declared dimension `rec` (`kernel.drawing_dims`, its `refs`; fix
-    batch 6): it covers only the holes and cut instances it names, and a distance only along its own direction, a
+    it covers only the holes and cut instances it names, and a distance only along its own direction, a
     shop axis (one at a slant covers none). A ref names a hole by its `measure` path, or by its feature's (for a
     clip's mount: the clip or its mount cut, which `mounts` maps to the mount's feature) when the dimension's point
     on that ref lies on the hole's axis; a cut instance of `cuts` by its path, or by its feature's when the point

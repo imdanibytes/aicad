@@ -75,7 +75,7 @@ _SIDE = 1e-3  # mm: how far either side of a face a sample is classified
 
 
 # `port-obstructed`: joined parts whose footprints cover at least this share of the face's bare area hold the
-# face, and only what stands under them counts (final review B3)
+# face, and only what stands under them counts
 _MATES_HOLD = 0.5
 
 
@@ -155,7 +155,7 @@ def load_angles(built: Built) -> dict[str, float]:
     """`{port path: θ}` for every loaded face port on one flat face (or
     several facing one way): θ the angle (deg) between its load and the
     face's inward normal, as `load-on-brace` reads it. Skill matching uses
-    it (M2d Task 8): a load across its face (45deg < θ < 135deg) is a part
+    it: a load across its face (45deg < θ < 135deg) is a part
     hung on a wall or fixed to its side, which is what `mounting-and-bracing`
     is about; a load square into a face (a box on the floor, a board on its
     standoffs) is not.
@@ -562,7 +562,7 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     # theirs: where they sit is measured, so only what stands under them counts (they clear it or cut it),
     # and what stands beside them is the locating geometry they sit between (a battery between its cradle's
     # walls, a lid inside its rim), which no_interference checks. A small mate (a washer) leaves most of the
-    # face to whatever else the port carries, so the whole face still counts there (final review B3).
+    # face to whatever else the port carries, so the whole face still counts there.
     # The features whose tool box holds the whole outline (the Box a Shell hollowed, round its own floor) hold
     # the face itself: they are named only where nothing else stands (final review B-M2).
     k = _OBSTRUCT_GRID - 1
@@ -615,7 +615,7 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     one = len(names) == 1
     if cutters:
         joined = f"{cutters[0].part.path}, joined here, cuts through {'it' if one else 'them'}"
-    elif mates:  # the joined parts clear it: never say they cut (final review B3)
+    elif mates:  # the joined parts clear it: never say they cut
         mated = _listed(list(dict.fromkeys(m.part.path for m in mates)))
         joined = (f"{mated}, joined here, {'clears' if len(mates) == 1 else 'clear'} {'it' if one else 'them'}, "
                   f"but a part seated on the rest of the face would cut through {'it' if one else 'them'}")
@@ -797,7 +797,7 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, li
     body's axes (`_local_frame`): `load-on-brace` reads the faces lying in
     its plane by their outward normal (both ways: faces facing different
     ways), or, with none there, the frame's n as the face's outward normal
-    (final review B2: an arm's underside given as a frame); `load-across-
+    (an arm's underside given as a frame); `load-across-
     layers` reads the faces only. A curved face is not read."""
     faces, normals = [], []
     if port.kind == "face":

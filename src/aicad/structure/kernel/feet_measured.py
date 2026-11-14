@@ -29,7 +29,7 @@ STAND_TOL = 0.1  # mm: a foot whose bottom is this close to the lowest foot's st
 
 
 def _in_order(path: str) -> list:
-    """A path's sort key, its numbers read as numbers: feet[2] before feet[10] (batch 7, T10 review minor 5)."""
+    """A path's sort key, its numbers read as numbers: feet[2] before feet[10]."""
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", path)]
 
 
@@ -88,12 +88,12 @@ def measure_feet(node: Built, decl, profile):
     every = sorted(_feet(node), key=lambda u: _in_order(rel(node, u.part)))
     if not every:
         raise ModelError(f"{path} stands on no aicad.parts.Foot: add {_rated()}", path=path, code="bad-check-args")
-    # batch 7 (T10 review minor 2): only the feet on the plane it stands on (the lowest foot's bottom, as reach's desk
+    #: only the feet on the plane it stands on (the lowest foot's bottom, as reach's desk
     # reads it) carry it; a bumper on a lid or a side is no support
     z0 = min(bounds(f.shape)[2] for f in every)
     feet = [f for f in every if bounds(f.shape)[2] <= z0 + STAND_TOL]
     above = [rel(node, f.part) for f in every if f not in feet]
-    # batch 8 (M10): a part reaching below the feet's plane is what the machine stands on, not its feet
+    # a part reaching below the feet's plane is what the machine stands on, not its feet
     low = [(bounds(u.shape)[2], name) for name, u in units(node).items()
            if not has(u.part, "foot") and u.solids() and bounds(u.shape)[2] < z0 - STAND_TOL]
     if low:
@@ -115,7 +115,7 @@ def measure_feet(node: Built, decl, profile):
         x0, y0, _, x1, y1, _ = bounds(f.shape)
         names.append(rel(node, f.part))
         points.append(((x0 + x1) / 2, (y0 + y1) / 2))
-    own = node.to_local(centre)  # R1 batch 10 B14: named in the machine's own axes (L1), not the world's
+    own = node.to_local(centre)  # B14: named in the machine's own axes (L1), not the world's
     where = f"its centre of mass at ({_c(own[0])}, {_c(own[1])})mm"
     inputs = [Input("mass", Quantity(grams, "mass"), "measured", "its bodies' volumes times their densities"),
               Input("feet", str(len(feet)), "measured", ", ".join(names))]
@@ -137,7 +137,7 @@ def measure_feet(node: Built, decl, profile):
         return _result(node, decl, FAIL, f"{where} lies outside its feet: {', '.join(lifted)} lift off "
                        f"(the machine tips): move the feet out round the centre of mass, or add one under it{left}",
                        inputs=inputs)
-    if lifted:  # batch 7 (T10 review minor 1): inside the feet, it rocks on the others rather than tipping
+    if lifted:  #: inside the feet, it rocks on the others rather than tipping
         mx, my, _ = node.to_local(tuple(sum(p[i] for p in points) / len(points) for i in (0, 1)) + (z0,))
         return _result(node, decl, FAIL, f"{where} lies inside its feet, but far off their middle: shared as "
                        f"equal-stiffness feet under a rigid machine, {', '.join(lifted)} would have to pull (a share "

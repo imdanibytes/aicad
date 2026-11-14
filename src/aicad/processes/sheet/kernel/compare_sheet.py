@@ -1,4 +1,4 @@
-"""The picture of `aicad compare` (M2d Task 7): the options' renders side
+"""The picture of `aicad compare`: the options' renders side
 by side, each under a label with its name.
 
 `compose(images, out)` takes `(name, path)` pairs in order, a path being

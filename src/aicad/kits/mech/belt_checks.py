@@ -21,7 +21,7 @@ def belt_ok(belt, slide=None, *, slack=None) -> tuple:
     """Each of `RULES` for `belt` (a child `mech.Belt` of this assembly), against `slide` (the `mech.Slide` its clamps
     ride on: the spans that change length must be parallel to it) when given; `slack` the installation slack, as
     idler travel (default `drive_data.INSTALL_SLACK`, 2mm: aicad's heuristic). A tuple of `BeltRule`s, its arguments
-    checked at the call (R1 batch 9 review: a generator refused inside the caller's `yield from`)."""
+    checked at the call (a generator refused inside the caller's `yield from`)."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import Slide
 

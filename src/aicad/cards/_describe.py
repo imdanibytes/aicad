@@ -1,4 +1,4 @@
-"""A card described as data (M2e Task 4): its index entry (`card_entry`), its spec constructors with their helpers,
+"""A card described as data: its index entry (`card_entry`), its spec constructors with their helpers,
 examples, roles, rules and conventions (`card_data`, what `aicad card NAME --json` gives and
 `aicad.replies.card_text` prints), and how a part file names its first example spec (`spec_call`, for the
 `card-available` hint).
@@ -276,7 +276,7 @@ def card_data(card: Card) -> dict:
     [{"spec", "values": [{"name", "value", "source", "kind", "typical", "tolerance"}]}], "roles": [{"name", "kind",
     "kinds", "doc", "optional"}], "rules": [{"id", "text", "source", "needs"}], "conventions": [{"id", "text",
     "source"}]}`. `doc` is the docstring's first sentence. A role's `kind` is as declared, perhaps several joined by
-    " or " (`"face or part"`, M2e Task 8), and `kinds` lists them (`["face", "part"]`). The helpers (`spec_helpers`),
+    " or " (`"face or part"`), and `kinds` lists them (`["face", "part"]`). The helpers (`spec_helpers`),
     roles, rules and conventions are those of its examples' spec classes and its own, each once. A
     `CardError("bad-card")` as `spec_groups`."""
     short = card.module.rpartition(".")[2]

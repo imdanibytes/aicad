@@ -49,7 +49,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> C
             return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}{note}",
                            code=err.code)
     bands, broken = _Bands(node, decl, shared), None
-    if decl.belts or _rolled_chains(decl):  # R1 batch 7: a chain's moving end past its stroke fails there too
+    if decl.belts or _rolled_chains(decl):  # a chain's moving end past its stroke fails there too
         stepped = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
         bands.stepped = (decl.steps, stepped)  # W3 speed pass: the sweep reads the same moves (`sweep_samples`)
         found = bands.first_broken(stepped)
@@ -95,8 +95,8 @@ def grid_band(across, ia: tuple, ib: tuple, s: float) -> tuple[float, float] | N
 
 def grid_gap(across, ia: tuple, ib: tuple, s: float) -> float:
     """The least gap between a pair's extents along `across` over its whole range (mm; 0 where they overlap): `ia`,
-    `ib` as built, `s` how `across` moves a relative to b. A lower bound on the pair's distance throughout (batch 7,
-    B6 (b): a pair that never meets says how near it comes)."""
+    `ib` as built, `s` how `across` moves a relative to b. A lower bound on the pair's distance throughout (a
+    pair that never meets says how near it comes)."""
     gaps = []
     for p in (across.lo, across.hi):
         d = s * (p - across.at)
@@ -115,7 +115,7 @@ def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool, widen: tuple
     region cut there reaches it). With one slide swept across a band (G2b's rectangle), a region where the pair
     touches that spans the band's width is crossed by a line. A belt `across` bends (`bends`) adds both ends of the
     range: its band is its loop less the gap between its clamps, which moves with the slide, so every point of the
-    loop is present at one end or at neither. `widen` (final review c9): how far a's extent reaches further, low and
+    loop is present at one end or at neither. `widen`: how far a's extent reaches further, low and
     high, as other slides along the same line move it (the band only: the lines' spacing is the pair's width)."""
     lines: list[float] = []
     band = grid_band(across, (ia[0] + widen[0], ia[1] + widen[1]), ib, s)
@@ -131,8 +131,8 @@ def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool, widen: tuple
     return sorted({round(p, 9) for p in lines})
 
 
-SQUARE_EPS = 1e-6  # |cos| between two slides of a box taken as square (batch 6, B5 minor: the band filters need it)
-PARALLEL_EPS = 1e-9  # 1 - |cos| between two slides of a box taken as along one line (batch 7, B6 (a))
+SQUARE_EPS = 1e-6  # |cos| between two slides of a box taken as square (B5 minor: the band filters need it)
+PARALLEL_EPS = 1e-9  # 1 - |cos| between two slides of a box taken as along one line (B6 (a))
 
 
 def _grid_vectors(node: Built, grid) -> list[tuple]:
@@ -145,7 +145,7 @@ def _grid_vectors(node: Built, grid) -> list[tuple]:
 
 
 def _square(node: Built, decl: Swept) -> None:
-    """Refuse a box whose slides are neither square to each other nor along one line (batch 6, B5 minor; batch 7,
+    """Refuse a box whose slides are neither square to each other nor along one line (B5 minor;,
     B6 (a): two carriages on one rail are swept along their relative travel, `_grouped_sweep`): each pair's lines and
     bands are read across each slide as built, and another slide's travel changes a part's extent across it unless
     the two are square, so the lines would miss where the pair meets."""
@@ -157,7 +157,7 @@ def _square(node: Built, decl: Swept) -> None:
             cos = sum(p * q for p, q in zip(vs[i], vs[j]))
             if SQUARE_EPS < abs(cos) < 1 - PARALLEL_EPS:
                 a, b = (short_name(sweep.grid.slides[k].part) for k in (i, j))
-                off = math.degrees(math.asin(min(1.0, abs(cos))))  # batch 7: how far off square, not the angle
+                off = math.degrees(math.asin(min(1.0, abs(cos))))  # how far off square, not the angle
                 raise ModelError(f"turns: {a}'s and {b}'s slides are not square to each other ({off:.3g}deg off "
                                  f"square): a box of slides reads each pair's lines across each slide as built, which "
                                  f"holds for square slides (or slides along one line) alone: give them square "
@@ -167,8 +167,8 @@ def _square(node: Built, decl: Swept) -> None:
 
 
 def _once(node: Built, decl: Swept) -> None:
-    """Refuse two slides of a box along one line (world) that move one part, neither carrying the other (batch 8,
-    after final review M7): `mech.turns_ok` merges them into one axis when both are in one assembly's axes
+    """Refuse two slides of a box along one line (world) that move one part, neither carrying the other:
+    `mech.turns_ok` merges them into one axis when both are in one assembly's axes
     (`kits.mech.checks._together`); from two assemblies' axes they would be swept as two, their ranges summed."""
     from aicad.kits.mech.checks import _carries, _leaves
     from aicad.kits.mech.covers import ONCE
@@ -191,7 +191,7 @@ def _once(node: Built, decl: Swept) -> None:
 
 
 def _parallel(vs) -> list[list[int]]:
-    """A box's slides grouped by line (batch 7, B6 (a)): each group the indices of slides along one line (parallel,
+    """A box's slides grouped by line (B6 (a)): each group the indices of slides along one line (parallel,
     either way), in order of their first slide."""
     groups: list[list[int]] = []
     for i, v in enumerate(vs):
@@ -205,7 +205,7 @@ def _parallel(vs) -> list[list[int]]:
 
 @dataclass
 class _Axis:
-    """One line of a pair's box (batch 7, B6 (a)): a slide (`slides` one index, its own positions), or slides along
+    """One line of a pair's box (B6 (a)): a slide (`slides` one index, its own positions), or slides along
     one line (two carriages on one rail), its coordinate their relative travel `d` = Σ coef·(p - at) along the
     first's direction, `lo` to `hi` (0 as built); `lines` the pair's positions of it at which others are swept."""
 
@@ -216,7 +216,7 @@ class _Axis:
     at: float
     lines: list
     skip: bool = False
-    relative: bool = False  # final review c9: `d`, a pair's travel along a line, even with one slide on it
+    relative: bool = False  # `d`, a pair's travel along a line, even with one slide on it
 
     def realize(self, x: float, grid) -> dict:
         """Each of its slides' position (mm along it) at the coordinate `x`: a slide's own; along one line, from the
@@ -235,7 +235,7 @@ class _Axis:
 
 
 CELL_POSES = 20_000  # cells a cable's box (`_cable_box`) reads at most before it gives up, failing (never a pass)
-BOX_SOLVES = 4096  # poses whose solves a cable's box keeps at once, the last asked for (fix batch 2)
+BOX_SOLVES = 4096  # poses whose solves a cable's box keeps at once, the last asked for
 # mm of each slide: a cell across a jump of the cable's shape (a span that can't turn at some of its poses, drawn as
 # its chord) is cut down to this half-width, its centres read, then taken as apart (Decision 3's window narrower
 # than a step: cables_ok's turn names the span)
@@ -253,7 +253,7 @@ def _trsf_key(t) -> tuple | None:
 
 
 def _bent_cable(grid, a, b) -> bool:
-    """Whether `a` or `b` is a cable some slide of the box bends (W1 review fix, soundness 1): its shape at a pose
+    """Whether `a` or `b` is a cable some slide of the box bends (soundness 1): its shape at a pose
     inside the box is not one of its shapes on the lines of the others' positions (G2b's argument, every point of a
     belt's loop present at one end of the range or at neither, is a band's), so the pair is proved over the whole box
     (`_cable_box`)."""
@@ -288,20 +288,20 @@ def _placement(t) -> tuple:
 
 def _chorded(solved, unread=frozenset()) -> tuple:
     """Whether each free span of a solved cable can't turn (drawn as its chord), in order; but those in `unread` (W1
-    fix batch 6: the spans `_cable_box`'s pairs all leave out)."""
+    the spans `_cable_box`'s pairs all leave out)."""
     return tuple(f.span is None for f in solved.free if f.index not in unread)
 
 
 def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     """A pair with a cable some slide of the box bends (`_bent_cable`), proved apart over the whole box of its slides
-    (W1 review fix, soundness 1: G2b's lines missed a post the cable meets on a 5mm patch between them). The box is
+    (soundness 1: G2b's lines missed a post the cable meets on a 5mm patch between them). The box is
     cut into cells, each read at its centre: the cable re-solved there (`_Bands`), and each point of its centre line
     (`_cable_points`) taken as far from the other as its span is (its pieces' centre lines' distance less its
     radius, else their boxes' gap) or as the point is from the other's box (a point between two read: the nearer,
     less half their spacing), less how far it moves within the cell. That is measured at the cell's lattice (its
     corners and its edges' and faces' middles) and taken `MOTION_SAFETY` times over: the least of the cable's own
     motion plus the most the other moves (`_speed`), and, when the slides shift the other whole (a part, not a band
-    re-solved), the cable's motion less the other's shift, pose by pose (fix batch 2: a part on the head beside the
+    re-solved), the cable's motion less the other's shift, pose by pose (a part on the head beside the
     cable's moving end barely moves past it, and the sum failed it over the whole box). A cell whose every point
     stays clear so is proved; else it is cut in three across the slide that moves the pair most, down to `REFINE` (a
     continuous sweep's floor), or, across a jump of the cable's shape (a span that can't turn at some of its poses
@@ -309,7 +309,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     cells, solved, jumped)`: the first touch found, a `CheckResult` (None: proved); the nearest reading `(distance,
     label, where, a path, b path)`; how many cells were read, and poses solved (a cell's lattice too); how many cells
     were taken as apart across a jump. Past `CELL_POSES` cells, a failure that names the nearest (never a pass). The
-    last `BOX_SOLVES` poses' solves are kept (fix batch 2: every one was, 2.3GB on a three-slide box); one dropped is
+    last `BOX_SOLVES` poses' solves are kept (every one was, 2.3GB on a three-slide box); one dropped is
     solved again if asked (the same solve: a solve is a function of its pose)."""
     import heapq
 
@@ -337,7 +337,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     # None (a belt or a drag chain re-solved: its points move as no one transform moves them)
     shifted = [None if k in bands else k for k in (rel(node, (y if x.part is cable else x).part) for x, y in pairs)]
     away = [(y if x.part is cable else x).part for x, y in pairs]
-    left: list = []  # W1 fix batch 6: each pair's spans clear reads against its other part (`_Bands.cleared`), and
+    left: list = []  # each pair's spans clear reads against its other part (`_Bands.cleared`), and
     # the spans no pair reads; read once, its spans the same at every pose
     clear, axis = decl.clear.value, _node_axis(node)
     solves: dict = {}  # pose -> (the cable solved there, each pair's other's placement there or None), the last
@@ -501,7 +501,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 box = uo.box_at(to)
                 far = min([far, *(float(np.min(_box_distances(pts, box))) for shape in shapes
                                   for s_, pts in zip(spans, shape) if len(pts) and s_ not in skip[j])])
-            # a point between two read lies within half their spacing of one of them (fix batch 2: as below)
+            # a point between two read lies within half their spacing of one of them (as below)
             half = max((float(np.max(np.linalg.norm(np.diff(pts, axis=0), axis=1))) / 2 for shape in shapes
                         for pts in shape if len(pts) > 1), default=0.0)
             forget()
@@ -518,7 +518,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             box = uo.box_at(to)
             for s_, pts in zip(spans, points):
                 if s_ in skip[j]:
-                    continue  # W1 fix batch 6: a span clear reads against the other (`_Bands.cleared`)
+                    continue  # a span clear reads against the other (`_Bands.cleared`)
                 mine = [i for i, tag in enumerate(tags) if tag == f"span{s_}"]
                 if not mine:
                     continue  # under the drawing floor: nothing of it to meet
@@ -570,7 +570,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         return proved, None, margin, jumps
 
     def failed(sample, solved=None):
-        hint = _cable_hint(node, sample, lambda part: solved if part is cable else None)  # fix batch 4
+        hint = _cable_hint(node, sample, lambda part: solved if part is cable else None)
         return _result(node, decl, FAIL, f"at {sample.label}, {sample.a} and {sample.b} touch or overlap: "
                        f"{decl.fix}{hint}", sample.distance * mm, f"> {decl.clear} at every pose of the box",
                        code=decl.code or None, location=sample.location)
@@ -606,7 +606,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
 
 def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
-    """Several slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides; batch 5; batch 6: two slides
+    """Several slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides;; two slides
     too): each pair swept continuously along each slide of its class in turn (but those it rides along,
     `grid.skip`), over its whole range, on the product of its own lines of the others (`grid_lines` along each, from
     the pair's boxes as built) and where each is built (when the pair's boxes meet along it there: elsewhere no line
@@ -620,12 +620,12 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     grid = decl.grid
     vs = _grid_vectors(node, grid)
     groups = _parallel(vs)
-    if any(len(g) > 1 for g in groups):  # batch 7, B6 (a): slides along one line, swept along their relative travel
+    if any(len(g) > 1 for g in groups):  # (a): slides along one line, swept along their relative travel
         return _grouped_sweep(node, decl, vs, groups)
     units: dict = {}
     shared: dict = {}
     results, met, never = [], 0, 0
-    nearest = None  # batch 7, B6 (b): (gap, a, b) of the never-meeting pair whose boxes come nearest
+    nearest = None  # (b): (gap, a, b) of the never-meeting pair whose boxes come nearest
     swept = [[0, 0] for _ in grid.slides]  # lines and pairs along each slide
     last = len(grid.slides) - 1
     meeting, bent = [], []
@@ -633,7 +633,7 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         if _bent_cable(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
             bent.append((a, b))
             continue
-        # where it is built: its sweep alone, or with another's; R1 batch 7: a drag chain on its own slide re-solved
+        # where it is built: its sweep alone, or with another's; a drag chain on its own slide re-solved
         gaps: list = []
         lines = [_slide_lines(node, decl, grid, i, a, b, units, vs, shared, gaps) for i in range(len(grid.slides))]
         if not all(lines):
@@ -652,7 +652,7 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                 at, ts, span = grid.line(k, ps)
                 line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
                                   fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow,
-                                  straight=True)  # B1: one slide's shifts on the others' fixed lines
+                                  straight=True)  # one slide's shifts on the others' fixed lines
                 result = _rigid_sweep(node, line, shared)
                 if not result.passed:
                     return result
@@ -677,7 +677,7 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         message = (f"each pair along each of its slides in turn, the others on lines (where they are built, and "
                    f"spaced under the pair's combined width across each over the band where their boxes meet): "
                    f"{count(lines_total, met)}{tail}")
-    if any(x.chains for x in grid.slides):  # final review c8: what a drag chain's width is along its own slide
+    if any(x.chains for x in grid.slides):  # what a drag chain's width is along its own slide
         message += "; a drag chain's width along its own slide its height (its bend's thickness, its least)"
     message += _never_text(never, across, nearest) + boxed
     measured = [r for r in results if r.measured is not None]
@@ -741,7 +741,7 @@ def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict,
 
 
 def _never_text(never: int, across: str, nearest) -> str:
-    """`"; 3 pairs never meet across x and y (their boxes; the nearest, a and b, stay at least 2mm apart)"`: batch 7,
+    """`"; 3 pairs never meet across x and y (their boxes; the nearest, a and b, stay at least 2mm apart)"`:,
     B6 (b), the closest reading of the pairs left out (their boxes' least gap: a lower bound on their distance)."""
     if not never:
         return ""
@@ -752,7 +752,7 @@ def _never_text(never: int, across: str, nearest) -> str:
 
 
 def _line_layout(grid, groups) -> list:
-    """A box's axes (final review c9): each `(slides, whether the class rides along them, its line's other part)`,
+    """A box's axes: each `(slides, whether the class rides along them, its line's other part)`,
     slides along one line split into the ridden ones and the others."""
     layout = []
     for g in groups:
@@ -782,7 +782,7 @@ def _line_refusal(node: Built, decl: RigidSweep, layout, a, b) -> None:
 
 
 def _lined(node: Built, decl: Swept) -> None:
-    """Every box's one-line refusal (`_line_refusal`) before any sweep (R1 batch 10 B11): raised mid-sweep, it came
+    """Every box's one-line refusal (`_line_refusal`) before any sweep: raised mid-sweep, it came
     only when its class was swept before one that fails, so the slides' order chose a refusal or a collision."""
     for sweep in decl.sweeps:
         if sweep.grid is None:
@@ -796,7 +796,7 @@ def _lined(node: Built, decl: Swept) -> None:
 
 
 def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
-    """`_grid_sweep` of a box with slides along one line (batch 7, B6 (a): two carriages on one rail; a box refused
+    """`_grid_sweep` of a box with slides along one line (B6 (a): two carriages on one rail; a box refused
     them, G2b's rectangle passed them unsoundly): a pair's distance changes with such slides only through its travel
     along that line relative to the other, `d` = Σ coef·(p - at) (coef the slide's speed of one less the other's,
     signed by its direction: `_Axis`), so they are one axis of its box, swept continuously over d's whole range (the
@@ -910,7 +910,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
 
 def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, units: dict, v: tuple,
                  store: dict, gaps: list | None = None) -> list[float]:
-    """A drag chain's pair's lines along the chain's own slide (`grid.slides[i]`, R1 batch 7): the slide re-solves
+    """A drag chain's pair's lines along the chain's own slide (`grid.slides[i]`): the slide re-solves
     the chain (its runs change length), so the rigid band (`grid_band`) does not hold. Where the chain's extent
     along the slide over its whole range (its two ends' boxes hold every place between: `kernel.chains.extent_along`)
     meets the other's (moved with the slide too, when it moves it), lines over the band of positions at which the
@@ -935,7 +935,7 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
             gaps.append(max(o0 + d0 - c1, c0 - (o1 + d1)))
         return []
     p0, p1 = slide.lo, slide.hi
-    if moved:  # final review c8: where the other's extent, moved with the slide, meets the chain's whole sweep
+    if moved:  # where the other's extent, moved with the slide, meets the chain's whole sweep
         p0, p1 = grid_band(slide, (o0, o1), (c0, c1), moved) or (slide.lo, slide.hi)
     width = (o1 - o0) + chain.spec.outer_h.value
     k = max(1, math.ceil((p1 - p0) / max(width - GRID_EPS, GRID_EPS)))
@@ -957,7 +957,7 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
     passes = []
     for k, (sweep, words) in enumerate(zip(decl.sweeps, decl.what)):
         if sweep.grid is not None and len(_parallel(_grid_vectors(node, sweep.grid))) < len(sweep.grid.slides):
-            words = f"over {_listed_names([short_name(x.part) for x in sweep.grid.slides])}"  # batch 7: no rectangle
+            words = f"over {_listed_names([short_name(x.part) for x in sweep.grid.slides])}"  # no rectangle
         if split is not None and split.only is not None:  # a piece of a spread check (`check_pool`): sweep k alone
             if k == split.only:
                 split.got[k] = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))

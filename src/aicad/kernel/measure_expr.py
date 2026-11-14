@@ -84,11 +84,11 @@ What each name measures (all in world coordinates, as placed):
   before the draft no longer says whose part of it is whose). And a whole
   part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
-- from M2d (Task 2): a meeting (`box.fl_meeting`): `.volume` (its overlap,
+- from M2d: a meeting (`box.fl_meeting`): `.volume` (its overlap,
   0 for a contact), `.area` (a contact's shared area, else the overlap's
   surface), `.center` (the centre of its box in its `a`'s axes),
   `bbox(box.fl_meeting)`; a bare meeting path gives all four.
-- from M2d (Task 1): a cut's faces (`box.c1.faces`, `box.c1.cut_by[front]`,
+- from M2d: a cut's faces (`box.c1.faces`, `box.c1.cut_by[front]`,
   `box.side.cut_by[front]`) as any face set; `box.c1.removed`, the volume
   the cut removed (mm3); `bbox(box.c1)`, the box of the removed region. A
   `Tool` carries no material: `mass()` and a part's volume leave it out.
@@ -239,7 +239,7 @@ class _Target:
     shape: object  # the solids' or faces' compound (None for a frame)
     frame: Frame | None = None  # a datum's or frame port's placed frame
     frame_kind: str = "a datum"
-    meeting: object = None  # a meeting's `(result, placed centre)` (M2d Task 2)
+    meeting: object = None  # a meeting's `(result, placed centre)`
     note: str | None = None  # what a feature or instance was reduced to: `as its 3 faces` (L1)
     reduced: object = None  # the feature or instance a face set was reduced from (L1)
 
@@ -372,11 +372,11 @@ class _Evaluator:
 
     def _hole_target(self, name: str, hole: Hole, column: int | None, index: int | None = None) -> _Target:
         """One hole of a `Holes` drilled at several offsets on one face
-        (M2d Task 8): its wall and floor faces, the ones of the feature's
+       : its wall and floor faces, the ones of the feature's
         faces lying in the box of that hole's own tool (`Built.tools`, one
         per hole in `at` order). A hole whose tool overlaps another's (the
         two merged into one opening) is `not-measurable`, naming them
-        (fix round 1). `index` (M2e Task 3) picks the instance of a `Holes`
+        (fix round 1). `index` picks the instance of a `Holes`
         pattern, whose holes are `hole.number` within that instance."""
         feature = hole.feature
         owner = self.built.owner_of(Ref(feature, "wall"))
@@ -582,7 +582,7 @@ class _Evaluator:
         return path
 
     def _removed(self, path: PathExpr) -> tuple[object, object] | None:
-        """`box.c1.removed`: the volume a cut removed (M2d Task 1), with the
+        """`box.c1.removed`: the volume a cut removed, with the
         removed region's centre; None when `path` is not one."""
         head, _, last = path.text.rpartition(".")
         if last != "removed" or not head:
@@ -652,7 +652,7 @@ class _Evaluator:
     def meeting_prop(target: _Target, name: str) -> tuple[object, object]:
         """A meeting's `volume` (0 for a contact), `area` (a contact's shared
         area, else the overlap's surface), `center` (the centre of its box in
-        its `a`'s axes, placed) or `bbox` (M2d Task 2)."""
+        its `a`'s axes, placed) or `bbox`."""
         result, centre = target.meeting
         location = _round(list(centre))
         if name == "volume":

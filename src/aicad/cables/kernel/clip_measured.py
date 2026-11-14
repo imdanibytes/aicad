@@ -55,7 +55,7 @@ def _case(holder, clip, **more):
 
 
 def _offer_case(node, holder, decl, **more):
-    """`_case` with what an offer must also pass (W2 fix D): the host's service temperature and material, the steady
+    """`_case` with what an offer must also pass: the host's service temperature and material, the steady
     load, and whether a vertical span hangs from it, so a row offered for one failure clears the rest of its rules
     there (an adhesive base offered for a short screw never warns clip-adhesive on a 70°C host)."""
     from aicad.process import material_of
@@ -139,7 +139,7 @@ def _tie(node, holder, decl):
     lo, hi = (None if t.bundle[0] is None else t.bundle[0].value), t.bundle[1].value
     if D > hi + 1e-9 or (lo is not None and D < lo - 1e-9):
         case = _offer_case(node, holder, decl)
-        # W2 fix E2: only a tie the row still mounts with there (a printed tie slot's slots are its tie's size: a
+        # only a tie the row still mounts with there (a printed tie slot's slots are its tie's size: a
         # wider tie's can run off the face), by the mount rule's own verdict
         ties = [x for x in clr.ties_holding(D, None if g is None else g.value, not_=(t.name,))
                 if clr.mount_fault(clip.spec, clip.fix, clr.mount_plan(
@@ -185,7 +185,7 @@ def _mount(node, holder, decl):
               Input("mount", plan.words, "derived", f"{s.family} on {process} ({clr.AICAD_MIDDLE.title})")]
     inputs += [Input(f"buy {kind}: {item}", n, "derived", why) for kind, item, n, why in clr.bought(s, plan)]
     case = _case(holder, clip)
-    fault = clr.mount_fault(s, clip.fix, plan, case)  # the verdict the rows it offers are read by too (W2 fix D)
+    fault = clr.mount_fault(s, clip.fix, plan, case)  # the verdict the rows it offers are read by too
     if fault is not None:
         return FAIL, _mount_failure(node, holder, decl, plan, fault, host, seat), None, tuple(inputs)
     warns, lines = [], [f"{s.name} on {host}'s face: {plan.words}"]
@@ -331,7 +331,7 @@ def _adhesive(node, holder, decl):
         return PASS, f"{s.name} is not stuck on ({clip.fix or s.family}): no adhesive to check", None, ()
     _, why = _host_temp(holder, clip, active_profile())
     case = _offer_case(node, holder, decl)
-    faults = dict(clr.adhesive_faults(s, clip.fix, case))  # the verdict the rows it offers are read by (W2 fix D)
+    faults = dict(clr.adhesive_faults(s, clip.fix, case))  # the verdict the rows it offers are read by
     both = clip.fix != "both" and clr.passes(s, case, "both", bundle="same")
     screwed = clr.offer(case, ("a screw base", {"families": ("screw_base",)}), none="")
     lines, warns = [], []
@@ -435,11 +435,11 @@ def _hold(node, holder, decl):
 
 
 def _clear(node, holder, decl):
-    """W2 fix E2: the clip's body as built clear of every part but its host, every other clip and every cable it
+    """The clip's body as built clear of every part but its host, every other clip and every cable it
     doesn't hold (`kernel.clip_clear`, the reading a proposal is offered by); a FAIL names each it runs into and the
     least move that clears them all, as the `at=` to paste: along the run first (its cable stays straight), then
     across its face, never one that leaves a span of its own cables unable to turn or over a limit it kept, and
-    `clip_rules.MOVE_MARGIN` past the boundary where that still clears (W2 fix E3, E2's re-review minor 1)."""
+    `clip_rules.MOVE_MARGIN` past the boundary where that still clears (E2's re-review minor 1)."""
     from aicad.cables.kernel import clip_clear as cc
     from aicad.cables.kernel.measured import facts
     from aicad.cables.kernel.shared import _motions
@@ -487,7 +487,7 @@ def _volume_text(v: float) -> str:
 
 
 def _keeps_spans(node, clip, decl, ways):
-    """`keeps(k, mm)` for `clip_clear.clear_move` (W2 fix E3, E2's re-review minor 1): whether the clip moved `mm` along
+    """`keeps(k, mm)` for `clip_clear.clear_move` (E2's re-review minor 1): whether the clip moved `mm` along
     `ways[k]` (the node's frame) leaves every free span of its own cables that turns as built still turning, and one
     within its limit (`span_checks._still`, as the span rule reads it) still within it, each solved again from the
     moved clip's ways (`cable_path.span`)."""

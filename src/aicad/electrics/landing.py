@@ -622,7 +622,7 @@ def _matched(cable, ends, use, pe_terms, junction) -> Landing:
                             "output's port its - pin (its G, GND), or land the in- by wiring=")
     refusal = None
     # an output left over at one end and an input of another signal at the other (a PWM output on a 0-10V input):
-    # no wiring= lands them as one signal: a converter between them (W5 fix batch 3)
+    # no wiring= lands them as one signal: a converter between them
     crossed = [(ga, gb) for sa, ga in left if ga.role == "out" for sb, gb in left
                if sb != sa and gb.role in ("in", "in+") and ga.net is not None and gb.net is not None
                and ga.net != gb.net]
@@ -804,7 +804,7 @@ def _declared(cable, ends, use, pe_terms, junction) -> Landing:
     refusal = None
     if problems:
         refusal = f"{_cable_label(cable)}: its wiring= can't be landed: {'; '.join(problems)}"
-    # what is optional as matching would pair it (W5 fix batch 3): a needed pin a match pairs with an optional one (the
+    # what is optional as matching would pair it: a needed pin a match pairs with an optional one (the
     # board's E with the DM556T's open_ok ENA+) is optional here too, so a declared copy of a matched landing lands
     optional = _optional_keys(_pairs(G[0], G[1], use)[0]) if G[0] and G[1] else set()
     _count(cores, use)

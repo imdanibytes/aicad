@@ -429,7 +429,7 @@ class Rack(Assembly):
     teeth (y = h_a·m_n − height; u +x, v +z, n −y outward): `joint(self.rack.back, self.carriage.mount)` puts a
     carriage on it. Printed lying on its side (its face width along z, as modelled).
 
-    `back_holes=(hole, [x, ...])` (G2a final fixes P4) drills mounting holes into the back face at mid-width, at each
+    `back_holes=(hole, [x, ...])` drills mounting holes into the back face at mid-width, at each
     x along the rack, on the piece that holds it: `hole` a hole spec (`hole.pilot(M3, kind="forming")`,
     `hole.insert(...)`, `hole.clearance(...)`) or a diameter; `(hole, [x, ...], depth)` sets the depth, else the
     spec's own, else as deep as allowed: the bar under the tooth roots less the profile's `min_wall`. A hole deeper

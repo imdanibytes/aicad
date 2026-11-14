@@ -23,7 +23,7 @@ HIWIN_PLAY = Source("Hiwin MGN/MGW catalogue H-MG22, Table 3.75", "MGN ZF 4-10µ
 ACCURACY = ("uncalibrated: lumped models like this have been 11% to 2x off measured (Røsjordet & Hovland); one hobby "
             "check came in 1.9x too stiff (LiamN); joints carry up to 65-70% of a machine tool's compliance (Laspas), "
             "so their bands carry most of it")
-# R2 fix H1 (the final review's m7): the hobby range is the R2 research's own survey ("every hobby router measured so
+# the hobby range is the R2 research's own survey ("every hobby router measured so
 # far sits at 0.03-2.5 N/µm", REPORT), not Majda et al.'s, who give the two classes
 CLASSES = ("2 N/µm long-overhang machines, 30 stiff machine tools (Majda et al.); hobby routers measured so far 0.03 "
            "to 2.5 (the R2 research's own survey)")
@@ -37,10 +37,10 @@ MODE_OMITS = ("the compliances the report omits, its feet's own give (it is held
               "each part's give between its nodes (its mass carried rigidly from them)")
 GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's largest clearance (HIWIN_PLAY)
 
-# (fix, test) by what a term is
+# (test) by what a term is
 FIXES = {
     # the general words (`aicad help stiffness`); a check's own line reads the cutter fitted and its cut (`cutter_fix`,
-    # R2 fix H1, the final review's I3: this line offered the router the cutter it carries, and a feed and a collet
+    # this line offered the router the cutter it carries, and a feed and a collet
     # that raise or leave a one-flute cutter's peak)
     "cutter": ("a shorter stickout (a shorter catalogue cutter of its diameter where there is one, else a stub of your "
                "own, EndMillSpec(...)), or a larger diameter; at its cut's peak, on two flutes or more cutting on one "
@@ -67,7 +67,7 @@ FIXES = {
 
 def cutter_fix(name: str, d: float, out: float, flutes: int, shorter: list, teeth: int | None,
                runout: float | None) -> str:
-    """A cutter term's fix read from the cutter fitted (R2 fix H1, the final review's I3): `name`, its diameter `d`
+    """A cutter term's fix read from the cutter fitted: `name`, its diameter `d`
     and stickout `out` (mm), its `flutes`; `shorter` the catalogue cutters of its diameter its collet holds that
     stand out less, `(name, stickout mm)`, shortest first; `teeth` its cut's effective teeth and `runout` (mm), None
     with no cut. Only what lowers the term: a shorter cutter where the catalogue has one (else a stub of your own), a

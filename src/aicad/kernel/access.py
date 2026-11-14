@@ -47,7 +47,7 @@ class _Head:
     screw: object
     owner: object  # the Built that holds the hole or port
     seat: str = ""  # the part a pilot, insert or tapped screw's head sits on (G2b), else ""
-    tool: object = None  # W3 Task 11: the tool the model's own reach() gives its holes (build_order), None: by screw
+    tool: object = None  # the tool the model's own reach() gives its holes (build_order), None: by screw
     room: float | None = None  # and that reach's room=
 
 
@@ -85,7 +85,7 @@ def _turn(v, trsf):
 
 def _port_owner(node, decl, target: Port):
     """The placed part holding port `target`: a direct child, or the part a forwarded port's origin is on, or a
-    part exported up to a direct child (A1); else refused, as `_holder` refuses holes (review I1: a grandchild's
+    part exported up to a direct child (A1); else refused, as `_holder` refuses holes (a grandchild's
     port was checked where it was built, whatever `at=` moved)."""
     from aicad.core.part import port_origin
 
@@ -167,7 +167,7 @@ def _heads(node, decl, moves, without=frozenset(), profile=None) -> list[_Head]:
                 out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner,
                                  seat))
                 continue
-            # W3 fix batch 14: a slotted hole's screw may sit anywhere along it: its head reached at the middle and
+            # a slotted hole's screw may sit anywhere along it: its head reached at the middle and
             # at each end of the free length
             for k, where in ((0.0, ""), (-1.0, " (its slot's - end)"), (1.0, " (its slot's + end)")):
                 at = tuple(p + k * slot[1] * v for p, v in zip(point, slot[0]))
@@ -181,7 +181,7 @@ SEAT_STACK = 4  # parts a screw is taken to clamp, at most
 
 def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[float, str]:
     """`(how far along out from the mouth the head sits, the part it sits on)` for a screw driven into `owner`'s
-    pilot, insert or tapped hole (G2b review): out from the mouth, any other unit below `node` (A1, by path) whose
+    pilot, insert or tapped hole: out from the mouth, any other unit below `node` (A1, by path) whose
     material the axis passes with a gap (a clearance hole: the axis point is outside it, a point `d/2 + 0.5`mm to
     its side inside it) and that touches the last exit is the part clamped, and the head sits on its outer face;
     stacked parts to `SEAT_STACK`. `mouth` and `out` are at the position (`moves`), each unit's ray in its own
@@ -194,7 +194,7 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
     radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
     line = gp_Lin(gp_Pnt(*mouth), gp_Dir(*out))
 
-    def near(key, unit) -> bool:  # A1 batch: a deep machine's many units, most far off the screw's axis
+    def near(key, unit) -> bool:  # a deep machine's many units, most far off the screw's axis
         box, t = _box(unit.shape), moves.get(key)
         box = box if t is None else box.Transformed(t)
         box.Enlarge(radii[-1] + 1e-3)
@@ -425,11 +425,10 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
                 fixes.append(f"a ball-end key gripped {r:g}mm out, {toward}, clears it "
                              f"(tool={call}room={r:g}*mm))")
             break
-    from aicad.kits.mech.checks import _is_cable
 
     if has(hit.unit.part, "belt"):  # a belt is not drilled: the screw or the run moves
         access = f"the screw moved off {name}'s run, or the run off the screw's axis (a pulley or clamp elsewhere)"
-    elif _is_cable(hit.unit.part):  # nor a cable (reach(cables=True)): it is routed elsewhere
+    elif has(hit.unit.part, "cable"):  # nor a cable (reach(cables=True)): it is routed elsewhere
         access = f"{name} routed off the screw's axis (a clip elsewhere), or fitted after it (reach(..., cables=False))"
     fixes.append(access)
     return "; or ".join(fixes)
@@ -450,7 +449,7 @@ def _bodies(node, moves, bands=None, without=frozenset()) -> list:
             fresh, t = bands.placed(key, moves, ("step", 0))
             out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
-        t, unit = moves.get(key), _measured(unit)  # W1 fix: a drag chain its closed envelope, as a sweep reads it
+        t, unit = moves.get(key), _measured(unit)  # a drag chain its closed envelope, as a sweep reads it
         shape, box = _as_built(unit)
         out.append((unit, shape, box, t))
     return out
@@ -473,25 +472,24 @@ def _moved_belts(node, moves, cables: bool = True) -> list:
     """The belts and cables among the units below `node` (A1, by path) whose holders `moves` moves (G2b: a belt's
     wraps and clamps' parts; W1: a cable's ends' and clips' parts and its chains): their bodies change. `cables`
     False: the belts only (reach leaves the cables out, `_cables`)."""
-    from aicad.kits.mech.checks import _deformable, _held_by, _is_cable
+    from aicad.kits.mech.checks import _deformable, _held_by
 
-    return [u.part for u in _units_of(node).values() if _deformable(u.part) and (cables or not _is_cable(u.part))
+    return [u.part for u in _units_of(node).values() if _deformable(u.part) and (cables or not has(u.part, "cable"))
             and any(rel(node, p) in moves for p in _held_by(u.part))]
 
 
 def _cables(node, decl) -> frozenset:
     """The cables' paths below `node` reach leaves out of the tool's way and off the seats: every one, unless
     `reach(cables=True)` (they go in after the screws are driven, and a key pushes one aside)."""
-    from aicad.kits.mech.checks import _is_cable
 
     if decl.cables:
         return frozenset()
-    return frozenset(k for k, u in _units_of(node).items() if _is_cable(u.part))
+    return frozenset(k for k, u in _units_of(node).items() if has(u.part, "cable"))
 
 
 def positions_named(node, decl) -> None:
     """Refuse a position (`decl.at`: a `Moved`, or each of `any_of`'s) that reaches past an export (A1 final fixes,
-    review I1): each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a
+    each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a
     direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
     this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
     named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
@@ -504,7 +502,7 @@ def positions_named(node, decl) -> None:
     for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
         vouched = set()
         for m in moved.motions:
-            named = (*m.moving, *getattr(m, "chains", ()))  # R1 batch 6: an exported slide carries its drag chains
+            named = (*m.moving, *getattr(m, "chains", ()))  # an exported slide carries its drag chains
             _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
             for p in own_axis(node.part, m):
                 _child(node, p, decl)
@@ -532,7 +530,7 @@ def measure_reach(node, decl, profile):
         said, left, off = states.words(node, verdict.offs), verdict.left | _cables(node, decl), verdict.left
 
     def offer():  # R2: the parts in the way taken off, verified (only a failure's words ask for it), from the state
-        return states.propose(node, decl, profile, off)  # as verified: its companions off too (review T9 minor)
+        return states.propose(node, decl, profile, off)  # as verified: its companions off too
 
     result = (_any_of(node, decl, profile, left, offer) if isinstance(decl.at, AnyOf) else
               _reach(node, decl, profile, left=left, offer=offer).result)
@@ -733,7 +731,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
 
 
 def name_reach(node, decl, call) -> None:
-    """A1 final fixes: the motions a `reach`'s position comes from, exported as turns' are (`positions_named`)."""
+    """The motions a `reach`'s position comes from, exported as turns' are (`positions_named`)."""
     positions_named(node, decl)
 
 

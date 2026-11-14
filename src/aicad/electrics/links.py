@@ -41,7 +41,7 @@ class ElectricLink:
     or a standard, "typical" from a public table or an assumed figure, "declared" a port's own `Power` with no source
     text; "derived" where there is no rating).
 
-    The fields a reader classifies a link by, so that nobody reads `basis`'s words (W3 fix batch 8): `exit` the end is
+    The fields a reader classifies a link by, so that nobody reads `basis`'s words: `exit` the end is
     a part's own lead (no terminal to rate), `to_socket` a ferrule's or a ring's rating passes to its socket
     (Decision 3), `wire_read` the terminal's wire range against the core, a terminal's or a junction's mate's (True
     read, False its range is unpublished, None the core's section is unpublished: that gap is the conductor's),

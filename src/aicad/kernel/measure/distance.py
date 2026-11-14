@@ -260,7 +260,7 @@ class _Unit:
         for p in points:
             q = p if back is None else p.Transformed(back)
             for classifier, box in self._classifiers:
-                # OCCT-045 (R1 batch 9): a point off the solid's box is outside it, asked or not. The classifier
+                # OCCT-045: a point off the solid's box is outside it, asked or not. The classifier
                 # skips its own box test for a solid it loads as a hole in space, and calls every such point IN
                 if box.IsOut(q):
                     continue
@@ -368,7 +368,7 @@ class _Pieces(_Unit):
     bound on its piece's. A piece measured before against the same unit, both where they were or both shifted alike,
     is not measured again (`keys`: each piece's geometry; the memo is the other unit's): a cable is re-solved at every
     step, and most of its spans (the ones on the frame, the ones on one carriage) are where they were. `spans` (a
-    sweep's, W1 fix batch 6): each piece's free span's index, so a pair reads only the spans cables_ok's clear doesn't
+    sweep's): each piece's free span's index, so a pair reads only the spans cables_ok's clear doesn't
     read against its other part (`without`, `_Bands.cleared`)."""
 
     def __init__(self, built: Built, pieces: list | None, keys: list, spans: list | None = None, units=None):
@@ -394,7 +394,7 @@ class _Pieces(_Unit):
 
     def without(self, spans) -> "_Pieces":
         """The cable less the pieces of the free spans `spans` (their indices), as a `_Pieces` of its own (W1 fix
-        batch 6: a span is never swept against the parts its own two stops sit on, which cables_ok's clear reads it
+        a span is never swept against the parts its own two stops sit on, which cables_ok's clear reads it
         against; the cable's other spans are: `_Bands.cleared`), made once per set; itself when none of its pieces is
         in them."""
         if not spans or self.spans is None:
@@ -475,7 +475,7 @@ def _box_gap(ux: _Unit, uy: _Unit, tx, ty) -> float:
 
 def _outward(shape):
     """`shape` with each inside-out solid (a negative volume: its faces turned in) reversed to the solid it bounds
-    (OCCT-045, R1 batch 9): a classifier reads an inside-out solid as a hole in space, everything outside it IN, and
+    (OCCT-045): a classifier reads an inside-out solid as a hole in space, everything outside it IN, and
     `BRepExtrema_DistShapeShape` reads 0 to anything outside it; a sweep read two solids 168mm apart as touching."""
     solids = solids_of(shape)
     flipped = []

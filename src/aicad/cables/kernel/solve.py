@@ -25,6 +25,7 @@ from aicad.cables.path import PIECE_TOL, PathLine, Way, chain_line, moved_piece,
 from aicad.cables.cable import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
 from aicad.traits import has
+from aicad.kernel.common import moved_point as _moved
 
 VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
 # mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-051: MakePipe along a spine
@@ -42,15 +43,6 @@ def is_wiring(part) -> bool:
     no load and joining nothing."""
 
     return is_cable(part) or has(part, "sheath")
-
-
-def _moved(point, direction, trsf):
-    """A point and a direction moved by a step's `trsf` (None: as placed)."""
-    if trsf is None:
-        return tuple(point), tuple(direction)
-    p = gp_Pnt(*point).Transformed(trsf)
-    d = gp_Dir(*direction).Transformed(trsf)
-    return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
 
 
 def stop_way(node: Built, port, moves=None) -> Way:
@@ -613,7 +605,7 @@ def gate(built: Built, cable) -> None:
 
     top = cable.owner
     for target in (*(p.owner for p in cable.stops), *cable.chains):
-        if target is not top and not target.path.startswith(top.path + "."):  # fix batch 4 (m6): outside it
+        if target is not top and not target.path.startswith(top.path + "."):  # (m6): outside it
             common = target.owner
             while common is not None and not (top.path == common.path or top.path.startswith(common.path + ".")):
                 common = common.owner

@@ -25,7 +25,7 @@ the base circle), `flank_k_cw`, `fillet_k_cw`, `root_k` (the space's floor),
 
 Both sketches carry `kit="mech"` (`Sketch.kit`): the tree records it on the
 feature that uses them, and a build that draws gears is routed to the
-working-to-a-standard skill (G1 Task 7)."""
+working-to-a-standard skill."""
 import dataclasses
 import functools
 import math

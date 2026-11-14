@@ -14,6 +14,7 @@ from typing import ClassVar
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, mm
 from aicad.parts.data import _BoughtIn, _refuse
+from aicad.parts.data import _key
 
 _DAY = "read 2026-10-28 (hardware spec §3)"
 
@@ -133,10 +134,6 @@ def _pin(standard: str, d: float, fit: str) -> DowelPinSpec:
 
 DOWEL_PINS = {p.name: p for p in (*(_pin("ISO 8734", d, "m6") for d in _8734),
                                   *(_pin("ISO 2338", d, f) for f in ("m6", "h8") for d in _2338))}
-
-
-def _key(name) -> str | None:
-    return " ".join(name.strip().upper().replace("_", " ").split()) if isinstance(name, str) else None
 
 
 def dowel_pin(name: str = "ISO 8734 6") -> DowelPinSpec:

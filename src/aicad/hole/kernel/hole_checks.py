@@ -1,5 +1,5 @@
 """The hole vocabulary's checks, measured (M6a spec §4): a spec-made `Holes`' own checks (`HoleCheck`) on its
-part's body as modelled, and `screw_fits` (`ScrewFits`, Task 6) on the placed assembly. Walls are read along rays
+part's body as modelled, and `screw_fits` (`ScrewFits`) on the placed assembly. Walls are read along rays
 (`IntCurvesFace_ShapeIntersector`, Decision 15), never by a boolean: `insert wall` and `pilot wall` from the hole's
 axis outward, 36 rays at 10, 25, 50 and 75% of its depth, the thinnest run of material outside the hole; `under seat`
 along the axis from the seat's floor, 8 rays just outside the bore; `panel` along the axis from the drilled face, 8
@@ -77,7 +77,7 @@ class HoleAxis:
 
 @dataclass(frozen=True)
 class IntoAxis(HoleAxis):
-    """An into hole of a `screw_fits` (batch 9: its into= may be several parts' holes): the `HoleAxis`, with the
+    """An into hole of a `screw_fits` (its into= may be several parts' holes): the `HoleAxis`, with the
     `holes` it is one of and the placed part that holds them (`built`). It names itself by its own Holes, whatever
     Holes a message passes."""
 
@@ -89,7 +89,7 @@ class IntoAxis(HoleAxis):
 
 
 def _group(into) -> tuple:
-    """A `ScrewFits.into` as a tuple of Holes: one Holes, or several of one kind (batch 9)."""
+    """A `ScrewFits.into` as a tuple of Holes: one Holes, or several of one kind."""
     return into if isinstance(into, tuple) else (into,)
 
 
@@ -233,8 +233,7 @@ def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, ro
 def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float, outline: HoleOutline | None = None) -> \
         list[tuple[float | None, tuple]]:
     """`(material run along the axis, start)` from `depth` (plus `STEP`) at `radius` off the axis, `ACROSS`
-    rays round it; the run is None for a ray that starts outside the material. A slotted hole's `outline` (W3 fix
-    batch 14): each ray `radius - outline.r` outside its stadium's side instead, so none starts in the slot."""
+    rays round it; the run is None for a ray that starts outside the material. A slotted hole's `outline`: each ray `radius - outline.r` outside its stadium's side instead, so none starts in the slot."""
     out = []
     for k in range(ACROSS):
         angle = 2 * math.pi * k / ACROSS
@@ -250,7 +249,7 @@ def _through_depth(rays: Rays, a: HoleAxis, outline: HoleOutline) -> float:
     ring (`_rings`), else (a boss thinner than that) just outside its bore, else (a lead-in chamfer wider
     than both) on its outer ring; 0 when no ring starts in the material."""
     near, far = _rings(outline)
-    if outline.slot is not None:  # W3 fix batch 14: beside a slot's side, all round it
+    if outline.slot is not None:  # beside a slot's side, all round it
         near, far = max(RING * outline.r, outline.r) + OFF, 2 * outline.r + OFF
     for radius in (near, outline.r + OFF, far):
         runs = [run for run, _ in _axial_runs(rays, a, 0.0, radius, outline) if run is not None]
@@ -261,7 +260,7 @@ def _through_depth(rays: Rays, a: HoleAxis, outline: HoleOutline) -> float:
 
 def through_depth_of(node: Built, holes, profile) -> float | None:
     """How thick `node`'s part is along `holes`' first hole, as modelled (mm, `_through_depth`): where a nut under
-    it sits, past the far face (R1 batch 9: an ambiguous T-nut joint names it); None for a hole with no spec or with
+    it sits, past the far face (R1: an ambiguous T-nut joint names it); None for a hole with no spec or with
     no material round it."""
     axes = hole_axes(node, holes) if holes.spec is not None else []
     if not axes:
@@ -540,7 +539,7 @@ def _off_axis(tp: tuple, td: tuple, ip: tuple) -> float:
 
 
 def slot_world(b: Built, a: HoleAxis, spec) -> tuple | None:
-    """W3 fix batch 14: a slotted clearance hole's `(unit direction, half length)` as placed (world), None for a
+    """A slotted clearance hole's `(unit direction, half length)` as placed (world), None for a
     hole that is not slotted (`kernel.holes.slot_vector`)."""
     from aicad.hole.kernel.holes import slot_vector
 
@@ -569,7 +568,7 @@ def in_slot(tp: tuple, td: tuple, ip: tuple, slot) -> tuple[float, float]:
 
 def screw_mouth(unit: Built, a: HoleAxis, holes, point: tuple, tol: float = 0.2) -> tuple | None:
     """Where a screw whose axis passes `point` (world, parallel to the hole) meets hole `a`'s mouth (world): the
-    mouth, or along a slotted hole's slot to the screw (W3 fix batch 14); None when the screw passes more than `tol`
+    mouth, or along a slotted hole's slot to the screw; None when the screw passes more than `tol`
     off it (past a slot's free length by more)."""
     mouth, into, _ = _world(unit, a)
     slot = slot_world(unit, a, holes.spec) if getattr(holes.spec, "slot_length", None) else None
@@ -589,7 +588,7 @@ def _off(t_hole: tuple, i_point: tuple, slot) -> float:
 
 def _paired(through: list, into: list, slots: list | None = None) -> list:
     """Each through hole with its nearest into hole, one to one (Decision 17); a slotted through hole's `slots` (W3
-    fix batch 14: `slot_world`, one per through hole) take any into hole along their free length as on the axis."""
+    `slot_world`, one per through hole) take any into hole along their free length as on the axis."""
     slots = slots or [None] * len(through)
     found = sorted((_off((tp, td), ip, slots[i]), i, j) for i, (tp, td, _) in enumerate(through)
                    for j, (ip, _, _) in enumerate(into))
@@ -602,14 +601,14 @@ def _paired(through: list, into: list, slots: list | None = None) -> list:
 
 
 def _slots(t_built: Built, through, t_holes: list) -> list | None:
-    """Each through hole's `slot_world` (W3 fix batch 14), None when its spec is not slotted."""
+    """Each through hole's `slot_world`, None when its spec is not slotted."""
     if getattr(through.spec, "slot_length", None) is None:
         return None
     return [slot_world(t_built, ta, through.spec) for _, _, ta in t_holes]
 
 
 def _slot_note(t_built: Built, through, t_holes: list, i_holes: list) -> str:
-    """A passing fit's words for a slotted through hole (W3 fix batch 14): where along the slots the screws sit, of
+    """A passing fit's words for a slotted through hole: where along the slots the screws sit, of
     their free length."""
     slots = _slots(t_built, through, t_holes)
     if slots is None:
@@ -641,7 +640,7 @@ def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *,
                              "into the other", None, None, ip)
     slot = slot_world(t_built, ta, through.spec) if getattr(through.spec, "slot_length", None) else None
     off, along_slot = in_slot(tp, td, ip, slot)
-    if slot is not None and abs(along_slot) > slot[1] + COAXIAL + 1e-9:  # W3 fix batch 14: past the slot's end
+    if slot is not None and abs(along_slot) > slot[1] + COAXIAL + 1e-9:  # past the slot's end
         past = abs(along_slot) - slot[1]
         return HoleOutcome(FAIL, f"{ia.name(into)} lies {abs(along_slot):.2f}mm along {ta.name(through)}'s slot from its "
                              f"centre, {past:.2f}mm past its free +/-{slot[1]:g}mm: move {t_built.part.path} "
@@ -650,7 +649,7 @@ def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *,
                        ip)
     if off > COAXIAL + 1e-9:
         move, mover = _move(node, tp, td, ip), t_built.part.path
-        if isinstance(into, tuple):  # batch 9: one of several into parts is off: move it, not the through part
+        if isinstance(into, tuple):  # one of several into parts is off: move it, not the through part
             move, mover = tuple(-c for c in move), ia.built.part.path
         return HoleOutcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
                              f"{COAXIAL:g}mm); move {mover} by {_shown(move)} to line them up", round(off, 6) * mm,
@@ -659,13 +658,13 @@ def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *,
 
 
 def _thread(built: Built) -> float | None:
-    """A part's own thread when it is shorter than its tapped hole (a T-nut's height: batch 8), else None."""
+    """A part's own thread when it is shorter than its tapped hole (a T-nut's height), else None."""
     thread_of = getattr(type(built.part), "thread_length", None)
     return thread_of(built.part) if callable(thread_of) else None
 
 
 def _wall(built: Built, a: HoleAxis, profile, cache: dict) -> float | None:
-    """R2 fix G1: how thick `built`'s part is along its hole `a` from the hole's mouth, as modelled (`_through_depth`:
+    """How thick `built`'s part is along its hole `a` from the hole's mouth, as modelled (`_through_depth`:
     the thinnest material run beside the bore), the most thread a tap there holds; None where no material is read.
     `cache` keeps each part's rays and each hole's reading for one check, and lists the axes read (`axes`)."""
     key = (id(built), id(a.holes), a.index, a.number)
@@ -692,7 +691,7 @@ def measure_screw_fits(node: Built, decl, profile) -> HoleOutcome:
     build (Decision 16), the blind depth; the worst pair reported (and the largest offset). A pair that faces
     opposite ways, or whose into hole starts before its through hole, fails naming both holes. A through part drawn
     as an envelope its screws run the height of (a KP pillow block, its foot not drawn: `grip_note()`) says so beside
-    any length it names (batch 9)."""
+    any length it names."""
     o = _screw_fits(node, decl, profile)
     t_built = _holder(node, decl.through, "through", decl)
     note_of = getattr(type(t_built.part), "grip_note", None)
@@ -717,7 +716,7 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
     into = group[0]  # the group's kind: one spec and depth (`aicad.checks._one_kind`)
     t_built = _holder(node, through, "through", decl)
     i_holes = []
-    for holes in group:  # batch 9: several parts' holes, each pair by position
+    for holes in group:  # several parts' holes, each pair by position
         i_built = _holder(node, holes, "into", decl)
         if t_built is i_built:
             raise ModelError(f"the through and into holes are both {t_built.part.path}'s: a screw joins two parts",
@@ -747,7 +746,7 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
     run_out = kind == "clinch_thread" and hi is None and most is not None
     if run_out:
         hi = most.value
-    # W3 Task 11, fix batch 14: a bought part's own thread shorter than the least engagement (Mean Well's M4, L = 3,
+    # a bought part's own thread shorter than the least engagement (Mean Well's M4, L = 3,
     # in a supply's sheet-steel base): where the part's maker states that depth (`thread_source`), it is the most a
     # screw may run in, so the screw's tip stays its length tolerance under it (the longest of its lot) and the least
     # asked is a pitch under that (ISO 4753's chamfered point, its incomplete thread, engages nothing past it); the
@@ -777,14 +776,14 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
     expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
     hole_text = (f"the {drawn:g}mm thread of the {into.depth:g}mm {kind} hole" if tl is not None and into.depth else
                  f"the {drawn:g}mm {kind} hole" if drawn is not None else f"the {kind} hole")
-    # R1 batch 8 (carry-over 14): a part whose thread is shorter than its tapped hole (a T-nut: its height, the hole
+    # (carry-over 14): a part whose thread is shorter than its tapped hole (a T-nut: its height, the hole
     # on to the slot's floor) says so; a screw engages only its thread, its tip in the rest
-    # R2 fix G1: a tap run through its part holds at most the part's own thickness along it (`_wall`): a longer
+    # a tap run through its part holds at most the part's own thickness along it (`_wall`): a longer
     # screw engages that much and its tip stands out of the far face; read as a thread, the plate's
     worst, widest, grips, walls = None, 0.0, [], {}
     for t_hole, i_hole in _paired(t_holes, i_holes, _slots(t_built, through, t_holes)):
         (_, _, ta), (ip, _, ia) = t_hole, i_hole
-        i_built = ia.built  # batch 9: each pair's own into part
+        i_built = ia.built  # each pair's own into part
         thread = _thread(i_built)
         if thread is None and kind == "tapped" and tl is None and into.depth is None:
             thread = _wall(i_built, ia, profile, walls)
@@ -804,7 +803,7 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
         if worst is None or margin < worst[0]:
             worst = (margin, engaged, ip, f"{ta.name(through)} into {ia.name(into)}", i_built, thread, ia)
     margin, engaged, where, pair, i_built, thread, ia = worst
-    plate = id(ia) in {id(a) for a in walls.get("axes", ())}  # the thread is the part's thickness (R2 fix G1)
+    plate = id(ia) in {id(a) for a in walls.get("axes", ())}  # the thread is the part's thickness
     measured = round(min(engaged, thread) if plate else engaged, 6) * mm
     if margin >= -FIT_TOL:
         threaded = min(engaged, thread) if thread is not None else engaged
@@ -832,19 +831,19 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
                       t_built, i_built, len(grips), min(g for g, _ in grips), threaded)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
-    if plate and thread < lo - FIT_TOL:  # R2 fix G1: a plate thinner than the least engagement
+    if plate and thread < lo - FIT_TOL:  # a plate thinner than the least engagement
         return HoleOutcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path} is "
                              f"{thread:.3g}mm thick along {hole_text}, under the {lo:g}mm of thread {size} needs "
                              f"({why}){worst_pair}; no screw length fixes that: a thicker part or a boss round the hole, "
                              "or a nut behind it", measured, expected, where)
-    if thread is not None and thread < lo - FIT_TOL:  # batch 9: no length fixes a thread under the least engagement
+    if thread is not None and thread < lo - FIT_TOL:  # no length fixes a thread under the least engagement
         bottoms = (f", and it bottoms out, running {engaged:.1f}mm into {hole_text}"
                    if hi is not None and engaged > hi + FIT_TOL else "")
         return HoleOutcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path}'s "
                              f"thread is {thread:g}mm, shorter than the {lo:g}mm of thread {size} needs ({why})"
                              f"{bottoms}{worst_pair}; no screw length fixes that: a taller nut (at least {lo:g}mm of "
                              "thread), or a smaller screw in a nut tapped for it", measured, expected, where)
-    if assumed:  # W3 fix batch 14: no length engages the rule's least in a bought part's assumed depth
+    if assumed:  # no length engages the rule's least in a bought part's assumed depth
         fits = f": no length engages {lo:g}mm in {hole_text}; {assumed}"
     else:
         fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind, thread, plate)
@@ -861,7 +860,7 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
 
 
 def _maker_depth(node: Built, decl, group: tuple, profile) -> tuple:
-    """W3 fix batch 14: the maker's word for a bought part's own thread depth (`process` "none" by `process_of`),
+    """The maker's word for a bought part's own thread depth (`process` "none" by `process_of`),
     every into part's, read from its `thread_source(holes)` (a `PowerSupply`'s row's base_thread source):
     `("maker", the source)` when each states it; else, for bought parts, `("assumed", why the depth is not the
     maker's)`; `(None, None)` for a part that is made, which keeps the rule as it is."""
@@ -882,7 +881,7 @@ def _maker_depth(node: Built, decl, group: tuple, profile) -> tuple:
 
 
 def _named_note(decl) -> str:
-    """W3 fix 5: the words of a passing fit through a maker's hole that its drawing names for this screw and that is
+    """The words of a passing fit through a maker's hole that its drawing names for this screw and that is
     no wider than it (`hole.clearance(M2, d=2*mm, named=True)`): the screw goes in at no clearance, said, never
     hidden."""
     spec = decl.through.spec
@@ -919,7 +918,7 @@ def _engaging_fix(screw, low: float, high: float, need: float, hi: float | None,
         str | None:
     """The shortest stock screw that engages `need` past the deepest grip `high` and stays within the hole's `hi` past
     the shallowest `low` (T10 m5: every pair, as `_fitting` reads them), else one in a tap deepened to what it
-    engages; None when no stock length does. R2 fix G1: `wall` the part's thickness along the hole: a through tap
+    engages; None when no stock length does. `wall` the part's thickness along the hole: a through tap
     (`hi` None) engages at most that, a longer screw's tip standing out of the far face; a deeper tap is offered only
     where the part holds its thread, else the tap run through it; under `need`, no length does."""
     size = size_name(screw)
@@ -1041,7 +1040,7 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, p
     trap whose screw's tip stands out of the part's far face passes, warning `screw-protrudes` (E1 Fix C1), naming
     the length that ends inside (`_ends_inside`), unless the tip runs into a part (`_tip_hits`): that fails. The
     worst pair is reported, named when the pairs' grips differ; the wall over its nut goes to the rating
-    (`load=`). Each pair's into hole is read on its own part (batch 9: into= may be several parts' traps)."""
+    (`load=`). Each pair's into hole is read on its own part (into= may be several parts' traps)."""
     through, into, screw = decl.through, _group(decl.into)[0], decl.screw
     path = group_path(decl.into)
     inset, depth, nut_h, pitch = nut_geometry(into.spec)
@@ -1139,7 +1138,7 @@ class _Out(NamedTuple):
     cos: float
     start: tuple
     direction: tuple
-    part: str = ""  # the part it stands out of (batch 9: each pair's own)
+    part: str = ""  # the part it stands out of (each pair's own)
 
 
 def _ends_inside(screw, size: str, spec, outs: list, pitch: float, depth: float, walls: list) -> str:
@@ -1210,8 +1209,8 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
     """What a failure suggests: the shortest stock length that engages `lo` to `hi` past every pair's grip (the
     pairs' grips span `shallowest` to `deepest`, each `(grip, into hole's name)`), else, for a metric screw, the
     nearest stock lengths either side and what each lacks or exceeds, else the range of lengths that would, else
-    why no one length does. `thread` a part's own thread shorter than its hole (a T-nut's, batch 9): the engagement
-    said is at most it, the tip past it, as the passing message says it; with `plate` (R2 fix G1) it is the part's
+    why no one length does. `thread` a part's own thread shorter than its hole (a T-nut's): the engagement
+    said is at most it, the tip past it, as the passing message says it; with `plate` it is the part's
     thickness along a through tap, the tip out of its far face."""
     (low, low_hole), (high, _) = shallowest, deepest
     room = None if hi is None else hi - (high - low)
@@ -1242,7 +1241,7 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
     if long is not None:
         over = round(long - low - hi, 2) + 0.0
         hole_name = "the pilot" if kind == "pilot" else f"the {kind} hole"
-        if thread is not None:  # batch 10 (batch 9 leftover): a T-nut's hole runs to the slot's floor: no deeper
+        if thread is not None:  # a T-nut's hole runs to the slot's floor: no deeper
             said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole}, whose hole goes no deeper (a "
                         f"T-nut's ends at the slot's floor) — lift its head {over:g}mm or more (a washer or spacer "
                         f"under it, or a thicker plate)")

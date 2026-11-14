@@ -47,9 +47,8 @@ def clip_screw_reach(root) -> list[ClipReach]:
     from aicad.cables.kernel.clip_bodies import mount_hole
     from aicad.kernel.fab_screws import _clips
     from aicad.kernel.units import rel
-    from aicad.kits.mech.checks import _is_cable
 
-    cables = frozenset(k for k, u in _units(root).items() if _is_cable(u.part) or _sheathed(u.part))
+    cables = frozenset(k for k, u in _units(root).items() if has(u.part, "cable") or _sheathed(u.part))
     every = None
     out = []
     for clip, node in _clips(root):

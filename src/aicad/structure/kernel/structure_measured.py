@@ -1,4 +1,4 @@
-"""`holds` measured (E1 spec §3, Task 7): the path's loads in cases (each belt alone; the weight; each drive's peak;
+"""`holds` measured (E1 spec §3): the path's loads in cases (each belt alone; the weight; each drive's peak;
 the agent's loads by kind), each solved on the path's frame with its joints rigid and pinned (the two bounds); the
 deflections and the belts' slack; each member's stress at its stations against its print direction's allowable,
 outside its joints' Saint-Venant zones, a hole's Kt applied; each member's validity (L/d, steps, large deflection);
@@ -19,6 +19,8 @@ from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default
 from aicad.structure import data as d
 from aicad.structure.frame import IllConditioned, Unsolved, _axes, solve
 from aicad.traits import has
+from aicad.core.units import mm_record as _mm
+from aicad.core.units import newtons_record as _n
 
 
 @dataclass(eq=False)
@@ -109,14 +111,6 @@ def _x(use: float) -> str:
     return f"{use:.3g}"
 
 
-def _mm(x: float) -> str:
-    return record_text(Quantity(x, "length"))
-
-
-def _n(x: float) -> str:
-    return record_text(Quantity(x, "force"))
-
-
 _TEMP_WHY = {"declared": "declared", "stepper": "touches a stepper (40-60°C, assumed 50)", "room": "room"}
 
 
@@ -132,7 +126,7 @@ def _service_temp(part, g, name: str, profile) -> tuple[float, str]:
 def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
     by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
-    kept in `lost` (R1 batch 9: `measure_holds` fails on them when no case is left)."""
+    kept in `lost` (R1: `measure_holds` fails on them when no case is left)."""
     from aicad.kits.mech.sizing import Drives
     from aicad.structure.holds import WEIGHT, Load
 
@@ -516,7 +510,7 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
         # along the tab's root lifts the tab's side, the prying of it about the patch's far edge (a tab running along
         # u turns about v; along v, about u). The moment about the tab's own direction never passes its root (FixAB:
         # the rigid bridge's 6.07 N·m), and a moment that presses the tab's side down bears on its own tip, which
-        # unloads its root: the research's plain cantilever on the uplift (E1 final fixes, R-I1: on the net pull alone
+        # unloads its root: the research's plain cantilever on the uplift (R-I1: on the net pull alone
         # a tower's tab under a sideways push read 0MPa)
         out.tab = _tab(model, j, points, (float(force[0]), float(moment[1]), float(moment[2])), path, case, profile)
     return out
@@ -722,7 +716,7 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
     on.sort(key=lambda nb: frozenset((part, nb)) not in model.read_jointed)  # its joint() read as a contact first
     off = [nb for nb in near if nb not in model.members]
     rides = _riding(model, bound, part, mode)
-    if rides:  # A1: free along its sliding joints, the axis' own motion (the Task 8 review's minor 2: not a screw)
+    if rides:  # A1: free along its sliding joints, the axis' own motion (not a screw)
         axis, slid = rides
         fix = (f"{part} slides along {axis} on its sliding joints ({', '.join(slid)}): that is its axis' motion, "
                f"which its drive holds, not the frame: size a push along it with mech.drives_ok and load {part} across "
@@ -821,7 +815,7 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     lonely = _disconnected(path, links)
     between = _between(g, path, lonely) if lonely else []
     unread = _t_slot(g, path + between, links)
-    if unread:  # R1 batch 9: members joined only by T-slot hardware off the path, touching or apart, say it alike
+    if unread:  # members joined only by T-slot hardware off the path, touching or apart, say it alike
         return _result(node, decl, FAIL, _t_slot_text(g, path, lonely, between, unread), code="bad-load")
     if lonely:
         named = (f" (off it: {', '.join(between)}): {_holds_call(path + between)}" if between else "")
@@ -834,7 +828,7 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
         cases = _cases(node, decl, declared, g, path, reader, profile, lost)
     except LoadError as err:
         return _result(node, decl, FAIL, err.message, code="bad-load")
-    if not cases:  # R1 batch 9: it passed "nothing to hold" (probe a's tip load on a beam that never carried it)
+    if not cases:  # it passed "nothing to hold" (a tip load on a beam that never carried it)
         return _result(node, decl, FAIL, _unreached_text(g, path, lost), code="bad-load")
     try:
         held = _supports(node, decl, g, path) if decl.supports or any(not c.balance for c in cases) else []
@@ -854,7 +848,7 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
                            spare)
     try:
         readings = [_readings(model, case, bound, p, profile, decl) for case in cases for bound in BOUNDS]
-    except IllConditioned as err:  # R2 fix H1 (the after-probe's stuck point #8): a drive beside the path, off it
+    except IllConditioned as err:  # (the after-probe's stuck point #8): a drive beside the path, off it
         off = _drives_off(node, g, path)
         if not off:
             raise
@@ -865,7 +859,7 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
 def _drives_off(node, g, path: list) -> str:
     """"; <the drive> beside the path has parts off it: add <them> to the path" for each ball-screw pair whose nut or
     fixed support stands on the path or is joined to a part of it, naming its nut, screw and fixed support not on the
-    path; "" for none (R2 fix H1, the after-probe's stuck point #8: its Y path, plate, carriages, rails, bed and base,
+    path; "" for none (the after-probe's stuck point #8: its Y path, plate, carriages, rails, bed and base,
     was `ill-conditioned`, its softest motions bending the rails and the base, though the drive's spring stood
     between the bed and the plate; with the nut, the screw and the BK10 on the path it held, and the agent found them
     by trial)."""
@@ -951,7 +945,7 @@ def _through_bearings(g, path: list, links: dict) -> dict:
         if name in path or not has(kid.part, "bushing"):
             continue
         # its rods: the path parts it rides (an LM8UU on its rod); its holders: those it is pressed in, or sits in a
-        # pocket of with a sliding fit (a snug pocket, +0.25mm: held in it as pressed, the Task 8 review's minor 5)
+        # pocket of with a sliding fit (a snug pocket, +0.25mm: held in it as pressed)
         rides = [p for p in path if any(s.bearing for s in g.link(name, p).slides)]
         holders = [p for p in path if p not in rides and (g.link(name, p).touch is not None or g.link(name, p).slides)]
         for r in rides:
@@ -967,7 +961,7 @@ def _through_bearings(g, path: list, links: dict) -> dict:
 def _path_links(g, path: list) -> dict:
     """What joins the path's parts pairwise, `(a, b)` in path order -> `Link`: the graph's links and the sliding
     joints of the linear bearings between them (`_through_bearings`). `measure_holds` and belt_ok's frame rule share
-    it (the Task 8 review's minor 4: the rule did not join a carriage through its bearings)."""
+    it (the rule did not join a carriage through its bearings)."""
     links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
     links.update(_through_bearings(g, path, links))
     return links
@@ -986,7 +980,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     them, N·mm): the force across it and its moment as an edge load (`EDGE`), against a linear bearing's catalogue
     rating (an LM8UU's dynamic C, THK; another bearing's is `capacity-unknown`), or, a rod in a printed bore, against
     the bore's bearing, its weaker printed side's σ_c over the rod's projected area d x length, / SF (as a contact
-    bears). Over it, `over` keeps the joint's worst reading (one line a joint, the Task 8 review's minor 10)."""
+    bears). Over it, `over` keeps the joint's worst reading (one line a joint)."""
     from aicad.parts.drive_data import LM8UU_DYNAMIC
     from aicad.structure.joints import _sc
 
@@ -1054,7 +1048,7 @@ def _route(g, start: str, path) -> tuple:
 
 
 def _between(g, path: list, lonely: list) -> list:
-    """The parts off the path on a shortest route joining each part of `lonely` to the rest (R1 batch 9: "list the
+    """The parts off the path on a shortest route joining each part of `lonely` to the rest (R1: "list the
     parts between" names them), in route order, each once."""
     out: list = []
     for p in lonely:
@@ -1065,7 +1059,7 @@ def _between(g, path: list, lonely: list) -> list:
 
 
 def _t_slot(g, members: list, links: dict) -> list:
-    """R1 batch 9: the pairs of `members` that share no joint holds reads (no screw, press fit, sliding fit or
+    """The pairs of `members` that share no joint holds reads (no screw, press fit, sliding fit or
     joint() between them: a contact at most) while T-slot hardware off them joins them (`TNut`s in their slots,
     `Bracket`s, screwed to each other): `[(a, b, touching, hardware)]` in members' order. Batch 8 reads such a joint
     only with its hardware on the path; off it, b's and c's frames passed "4 parts, 0 joints" on their contacts."""
@@ -1097,7 +1091,7 @@ def _t_slot(g, members: list, links: dict) -> list:
 
 
 def _t_slot_text(g, path: list, lonely: list, between: list, unread: list) -> str:
-    """The T-slot refusal (R1 batch 9), alike for members that touch and members apart: which pairs, what joins
+    """The T-slot refusal, alike for members that touch and members apart: which pairs, what joins
     them off the path, and the call with the parts between and the hardware on it."""
     touching = [(a, b, hw) for a, b, touch, hw in unread if touch]
     apart = [(a, b, hw) for a, b, touch, hw in unread if not touch]
@@ -1119,7 +1113,7 @@ def _t_slot_text(g, path: list, lonely: list, between: list, unread: list) -> st
 
 
 def _unreached_text(g, path: list, lost: list) -> str:
-    """No load reaches the path (R1 batch 9: it passed "nothing to hold"): each load, the part it is on, why it
+    """No load reaches the path (R1: it passed "nothing to hold"): each load, the part it is on, why it
     stays off, and the call with the parts it goes through on the path."""
     said, add = [], []
     for f, why in lost:
@@ -1261,7 +1255,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     for r in solved:
         for kind, what, tf in r.bonds:
             if kind == "contact" and tf[0] > 0:
-                # its weaker printed side's compressive strength (the final review's m2: it read a's alone, and a
+                # its weaker printed side's compressive strength (it read a's alone, and a
                 # metal a skipped the check)
                 printed = [x for x in (path.info[what.a][0], path.info[what.b][0]) if isinstance(x, d.Printed)]
                 if printed:
@@ -1280,7 +1274,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             elif kind in ("touch", "jointed") and np.linalg.norm(tf[:3]) > 1e-6 and id(what) not in unknown:
                 unknown.add(id(what))  # once a bond, at the first reading it carries in
                 how, why = (("a press fit", "no data for a press fit or glue") if kind == "touch" else
-                            (what.how, what.unknown))  # R1 batch 8: a T-nut in its slot says so
+                            (what.how, what.unknown))  # a T-nut in its slot says so
                 warns.append(("capacity-unknown", f"{what.a}–{what.b} carries {_n(float(np.linalg.norm(tf[:3])))} by "
                                                   f"{how} ({r.case.name}): capacity unknown ({why})"))
     fails += [(1, text, fix) for _, text, fix in slid_over.values()]
@@ -1424,7 +1418,7 @@ def _rate_springs(solved: list, fails: list, warns: list, inputs: list) -> None:
 
 def _more(a: float, b: float) -> bool:
     """`a` over `b` by more than float noise (1e-6 of it): a tie keeps the first reading (rigid before pinned), so a
-    turned twin of a frame reads as the frame does (the A1 Task 7 review's minor 4)."""
+    turned twin of a frame reads as the frame does."""
     return a > b * (1 + 1e-6) + 1e-12
 
 
@@ -1437,13 +1431,13 @@ def _section_text(st) -> str:
           f"; Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)}) where it has one")
     if sec.kind == "catalog" and sec.cite:
         # R1: a bought extrusion's section is its catalogue's and its J its own source's (Misumi's a labelled typical),
-        # each named; its torsion stress reads the outline as the wall, conservative for an open profile (T5 review)
+        # each named; its torsion stress reads the outline as the wall, conservative for an open profile
         how, j_how = sec.cite
         return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 "
                 f"{sec.i2_eff:.3g}mm⁴ ({how}), J {sec.j:.3g}mm⁴ ({j_how}); von Mises of N/A + M·c/I and 1.5V/A + "
                 f"T·t/J with t the outline's smaller side (conservative: an open profile's walls are thinner) at the "
                 f"section's edge{kt}")
-    # R1 batch 9 (probe c): only a section with an infill core is an effective one; a metal's, or a print's at full
+    # only a section with an infill core is an effective one; a metal's, or a print's at full
     # infill, is its solid section (it read "walls round an infill core" on 6061)
     how = "effective: walls round an infill core" if sec.core else "the solid section"
     return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 {sec.i2_eff:.3g}mm⁴ "

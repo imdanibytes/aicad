@@ -144,7 +144,7 @@ text never has the blocks. The M2c
 `guides:` line is no longer printed (`"guides"` stays in the JSON,
 deprecated), and `aicad guide` notes its deprecation on stderr.
 
-`aicad compare` (M2d Task 7) builds each option (a positional FILE, named
+`aicad compare` builds each option (a positional FILE, named
 after its stem, or `--option "NAME FILE [-o K=V ...]"`) one after another
 through the cache and writes `<out>/compare/compare.png` (the iso renders
 side by side, at one scale, each labelled with its name),
@@ -627,7 +627,7 @@ def cmd_catalog(args) -> int:
 
 
 def cmd_card(args) -> int:
-    """The spec cards (M2e Task 4): the index, or the card NAME; `--json`
+    """The spec cards: the index, or the card NAME; `--json`
     their data. A name no card has is bad usage (2), its message naming the
     close matches; a card module that does not import is listed as broken in
     the index (0), and asking for it, or for a card that cannot be described,
@@ -674,7 +674,7 @@ def _compare_option(text: str):
 
 
 def cmd_compare(args) -> int:
-    """`aicad compare` (M2d Task 7): each positional FILE is an option named
+    """`aicad compare`: each positional FILE is an option named
     after its stem, then each `--option` in order. Prints the table, the
     errors and failed checks, the differences and the files written; exits
     0 once the sheet is written, whatever the options' builds did; 2 for
@@ -1250,7 +1250,7 @@ BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_expo
 
 
 def _compare_override_hint(argv: list[str]) -> str | None:
-    """For `aicad compare a.py b.py -o k=v` (final review C5): overrides
+    """For `aicad compare a.py b.py -o k=v`: overrides
     belong inside an `--option` string, which argparse alone reports as a
     bare `unrecognized arguments`. The usage error naming the fix, or None."""
     if not argv or argv[0] != "compare":
@@ -1267,7 +1267,7 @@ def _compare_override_hint(argv: list[str]) -> str | None:
 
 
 def _help_topic_hint(argv: list[str]) -> str | None:
-    """For `aicad help building-mechanisms` (R1 batch 9): a skill's name is not a help topic, which argparse alone
+    """For `aicad help building-mechanisms`: a skill's name is not a help topic, which argparse alone
     reports as a bare `invalid choice`. The usage error naming `aicad skill NAME`, or None."""
     if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in TOPIC_NAMES:
         return None

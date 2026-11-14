@@ -78,16 +78,16 @@ def test_the_bond_covers_a_run_with_no_piece_across_a_joint(start, length, phase
 @given(st.lists(st.tuples(*[st.floats(-20, 20, allow_nan=False)] * 3, *[st.floats(0, 8, allow_nan=False)] * 3),
                 max_size=30))
 def test_earlier_meeting_is_the_double_loops(raw):
-    from aicad.kernel import ops
+    from aicad.kernel import op_guards
     from aicad.kernel.boxes import double_loop
 
     boxes = [(x, y, z, x + dx, y + dy, z + dz) for x, y, z, dx, dy, dz in raw]
-    real = ops.bounds
-    ops.bounds = lambda shape: shape  # each fake tool's shape is its box
+    real = op_guards.bounds
+    op_guards.bounds = lambda shape: shape  # each fake tool's shape is its box
     try:
-        got = ops._earlier_meeting([type("Tool", (), {"shape": b})() for b in boxes])
+        got = op_guards._earlier_meeting([type("Tool", (), {"shape": b})() for b in boxes])
     finally:
-        ops.bounds = real
+        op_guards.bounds = real
     want = [[] for _ in boxes]
     for i, j in double_loop(boxes, tol=1e-7):
         want[j].append(i)

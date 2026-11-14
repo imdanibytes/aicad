@@ -1,6 +1,6 @@
 """M6c Task 3 (spec §3, Principle 3): the render meshes each distinct local body once and draws every instance by
 placing that mesh, and the pictures are byte-identical to the ones made with a mesh per body
-(`render.SHARE_MESHES = False`): on the 300-part fixture, the bookshelf and a few small examples, with highlights,
+(`render_scene.SHARE_MESHES = False`): on the 300-part fixture, the bookshelf and a few small examples, with highlights,
 labels, a section and an explode; a pattern cut differently instance by instance, and two cables of one
 declaration on different routes. The fixture is meshed 12 times (one per part class), not 300. OCCT-080 is why a
 body is meshed in its own frame either way."""
@@ -28,6 +28,7 @@ from aicad import (
 )
 from aicad.cache import BuildCache
 from aicad.kernel import render as R
+from aicad.kernel import render_scene as S  # the scene meshes the bodies
 from aicad.parts import Cable
 from tests.reach.test_cables_reach import Post
 
@@ -41,16 +42,16 @@ def _pngs(result, **kw) -> list[bytes]:
 
 def _both(result, monkeypatch, **kw) -> tuple[list[bytes], list[bytes]]:
     """`(shared, one mesh per body)` PNGs of the same render."""
-    monkeypatch.setattr(R, "SHARE_MESHES", True)
+    monkeypatch.setattr(S, "SHARE_MESHES", True)
     shared = _pngs(result, **kw)
-    monkeypatch.setattr(R, "SHARE_MESHES", False)
+    monkeypatch.setattr(S, "SHARE_MESHES", False)
     return shared, _pngs(result, **kw)
 
 
 def _counting(monkeypatch) -> list:
     """Each `_mesh` call's shape, as the scene meshes it."""
-    calls, mesh = [], R._mesh
-    monkeypatch.setattr(R, "_mesh", lambda shape, *a, **k: calls.append(shape) or mesh(shape, *a, **k))
+    calls, mesh = [], S._mesh
+    monkeypatch.setattr(S, "_mesh", lambda shape, *a, **k: calls.append(shape) or mesh(shape, *a, **k))
     return calls
 
 
@@ -82,7 +83,7 @@ def test_the_fixture_is_meshed_once_per_part_class(machine, monkeypatch):
     bodies = len(machine.built.bodies())
     assert bodies == 300
     assert len(calls) == 12, len(calls)  # the fixture's 12 part classes
-    monkeypatch.setattr(R, "SHARE_MESHES", False)
+    monkeypatch.setattr(S, "SHARE_MESHES", False)
     calls.clear()
     _pngs(machine, views=("iso",))
     assert len(calls) == bodies
@@ -160,10 +161,10 @@ def _scenes(result, monkeypatch, highlighted=frozenset(), labels=True):
     """`(shared, one mesh per body)` scenes of the result's bodies, and the number of meshes the shared one made."""
     bodies = result.built.bodies()
     calls = _counting(monkeypatch)
-    monkeypatch.setattr(R, "SHARE_MESHES", True)
+    monkeypatch.setattr(S, "SHARE_MESHES", True)
     shared = R._scene(bodies, set(highlighted), None, labels)
     made = len(calls)
-    monkeypatch.setattr(R, "SHARE_MESHES", False)
+    monkeypatch.setattr(S, "SHARE_MESHES", False)
     return shared, R._scene(bodies, set(highlighted), None, labels), made
 
 

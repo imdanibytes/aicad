@@ -13,6 +13,7 @@ import pytest
 from aicad import build_file
 from aicad.kernel import plates as kp
 from aicad.kernel import tip
+from aicad.kits.mech.kernel import tip_loops  # where the loop's shapes are read
 from aicad.structure import plates as sp
 from aicad.structure.frame import BeamFrame, Linear, Tie
 from tests.mech.test_fuzz_r3_tip_plates import _plate as box_plate
@@ -48,7 +49,7 @@ def router(tmp_path_factory):
     """The router's wood check, its loop and its readings (and the loads they read)."""
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
     got = {}
-    real_shape, real_solve = tip._shape, tip.solve_loop
+    real_shape, real_solve = tip_loops._shape, tip.solve_loop
 
     def shape(node, decl, profile):
         got["loop"] = real_shape(node, decl, profile)
@@ -58,12 +59,12 @@ def router(tmp_path_factory):
         got["readings"], got["forces"] = real_solve(node, loop, decl), [f for _, _, f in decl.loads]
         return got["readings"]
 
-    tip._shape, tip.solve_loop = shape, solve
+    tip_loops._shape, tip.solve_loop = shape, solve
     try:
         [c] = [c for c in build_file("parts/router.py", root=root, only=["tip_ok wood"]).checks
                if c.name == "tip_ok wood"]
     finally:
-        tip._shape, tip.solve_loop = real_shape, real_solve
+        tip_loops._shape, tip.solve_loop = real_shape, real_solve
     return c, got["loop"], got["readings"], got["forces"]
 
 
@@ -210,9 +211,9 @@ def test_the_box_and_the_slices_read_the_routers_members_alike(tmp_path_factory,
             box[u] = tip._box_reads_plate(b, n, t, axis)[0]
         return None, ""
 
-    real = tip._shape
-    monkeypatch.setattr(tip, "_plate", plate)
-    monkeypatch.setattr(tip, "_shape", lambda node, decl, profile: loops.append(real(node, decl, profile))
+    real = tip_loops._shape
+    monkeypatch.setattr(tip_loops, "_plate", plate)
+    monkeypatch.setattr(tip_loops, "_shape", lambda node, decl, profile: loops.append(real(node, decl, profile))
                         or loops[-1])
     build_file("parts/router.py", root=root, only=["tip_ok wood"])
     terms = loops[0].terms

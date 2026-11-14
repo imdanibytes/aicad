@@ -20,6 +20,7 @@ from aicad import (
 )
 from aicad.cache import BuildCache
 from aicad.kernel import render as R
+from aicad.kernel import render_scene as S  # the scene meshes the bodies
 
 PITCH = 40.0  # mm: a cell of the outer grid; an inner pattern stays inside its cell
 
@@ -109,16 +110,16 @@ def test_shared_meshes_render_byte_identical(program):
     assert all(n.key is not None for n, _ in bodies)  # cached, so the instances share a key: the case to fuzz
     kw = {"highlight": bodies[len(bodies) // 2][0].part.path} if lit else {}
     kw["labels"] = labels
-    calls, mesh = [], R._mesh
+    calls, mesh = [], S._mesh
     try:
-        R._mesh = lambda shape, *a, **k: calls.append(shape) or mesh(shape, *a, **k)
-        R.SHARE_MESHES = True
+        S._mesh = lambda shape, *a, **k: calls.append(shape) or mesh(shape, *a, **k)
+        S.SHARE_MESHES = True
         shared = _pngs(result, view, **kw)
         classes = len({(type(n.part), n.key) for n, _ in bodies})
         assert len(calls) == classes, (len(calls), classes)
-        R.SHARE_MESHES = False
+        S.SHARE_MESHES = False
         own = _pngs(result, view, **kw)
         assert len(calls) == classes + len(bodies)
     finally:
-        R._mesh, R.SHARE_MESHES = mesh, True
+        S._mesh, S.SHARE_MESHES = mesh, True
     assert shared == own

@@ -66,12 +66,14 @@ def test_the_reference_is_classified_once_per_zero_pattern_and_placement(monkeyp
     band end costs one Cholesky; another zero pattern classifies again; a pose placed again finds its own, and a new
     placement classifies again."""
     import aicad.structure.frame as fr
+    import aicad.structure.frame_linear as frame_linear
 
     f, fixed, nodes = _frame([(62.6e9, 64.7e3), (3e9, 2e4)], 0.7)
     lin = Linear(f, fixed)
     calls = []
     real = fr._free_motions
-    monkeypatch.setattr(fr, "_free_motions", lambda K: calls.append(1) or real(K))
+    for _module in (fr, frame_linear):  # solve reads it in frame, Linear in frame_linear
+        monkeypatch.setattr(_module, "_free_motions", lambda K: calls.append(1) or real(K))
     load = [{nodes[-1]: np.array([0, 0, P, 0, 0, 0.0])}]
     lin.solve(load)
     lin.solve(load, ks=[tuple(np.asarray(s.k) / 3) for s in f.springs])

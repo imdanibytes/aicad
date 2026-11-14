@@ -29,7 +29,6 @@ RED = {
     "test_foundation_imports_only_foundation": "P1-2: process and profile reach up to the process rules (phase 4)",
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
-    "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
 }
 
 

@@ -47,10 +47,10 @@ def crash_in_fillet_build():
     import functools
     from types import SimpleNamespace
 
-    from aicad.kernel import ops
+    from aicad.kernel import blend_ops, ops
 
     _CrashingFilletBuilder.Build = staticmethod(functools.partial(ctypes._string_at, 0, -1))
-    ops.BRepFilletAPI_MakeFillet = _CrashingFilletBuilder
+    blend_ops.BRepFilletAPI_MakeFillet = _CrashingFilletBuilder  # fillet builds in blend_ops
     note("fillet")
     ops.fillet(SimpleNamespace(shape=None), [object()], 1.0, "fillet0")
 
@@ -142,14 +142,14 @@ def test_a_result_comes_back_from_the_worker(log):
 
 
 def test_a_known_crash_is_logged_and_passes_and_the_worker_restarts(log):
-    with pytest.warns(KnownCrashWarning, match=r"SIG(SEGV|BUS) in op 'fillet' at ops\.py:\d+ in _shape_or_raise"):
+    with pytest.warns(KnownCrashWarning, match=r"SIG(SEGV|BUS) in op 'fillet' at op_guards\.py:\d+ in _shape_or_raise"):
         assert run(crash_in_fillet_build, isolate=True) is None
     [entry] = [json.loads(line) for line in log.read_text().splitlines()]
     assert entry["op"] == "fillet" and entry["known"] is True
     assert entry["signal"] in ("SIGSEGV", "SIGBUS")
     assert entry["call"] == "tests.kernel.test_fuzz_isolation:crash_in_fillet_build"
     assert entry["args"] == repr(())
-    assert entry["at"].startswith("ops.py:") and entry["at"].endswith(" in _shape_or_raise")
+    assert entry["at"].startswith("op_guards.py:") and entry["at"].endswith(" in _shape_or_raise")
     assert run(add, 1, 1, isolate=True) == 2  # a fresh worker
 
 
@@ -167,7 +167,8 @@ def test_a_crash_in_a_known_op_but_not_at_its_occt_call_fails(log, op):
 def test_known_sites_match_only_the_builder_calls():
     from tests.kernel.fuzz_isolation import known_site
     import aicad.kernel.faceops as faceops
-    import aicad.kernel.ops as ops
+    import aicad.kernel.blend_ops as blends  # fillet, chamfer and shell
+    import aicad.kernel.op_guards as guards  # _shape_or_raise
 
     def line_of(module, text, after=0):
         lines = open(module.__file__).read().splitlines()
@@ -177,14 +178,15 @@ def test_known_sites_match_only_the_builder_calls():
     assert known_site("draft", [(faceops.__file__, draft_build, "draft")])
     assert not known_site("draft", [(faceops.__file__, draft_build + 1, "draft")])  # our own query after it
     assert not known_site("fillet", [(faceops.__file__, draft_build, "draft")])
-    thick = line_of(ops, "op.MakeThickSolidByJoin(")
-    assert known_site("shell", [(ops.__file__, thick, "shell")])
-    assert not known_site("shell", [(ops.__file__, thick + 1, "shell")])
-    build = line_of(ops, "            op.Build()", after=line_of(ops, "def _shape_or_raise("))
-    call = line_of(ops, "shape = _shape_or_raise(op, feature, head)", after=line_of(ops, "def fillet("))
-    assert known_site("fillet", [(ops.__file__, build, "_shape_or_raise"), (ops.__file__, call, "fillet")])
-    chamfer = line_of(ops, "shape = _shape_or_raise(op, feature, head)", after=line_of(ops, "def chamfer("))
-    assert not known_site("fillet", [(ops.__file__, build, "_shape_or_raise"), (ops.__file__, chamfer, "chamfer")])
+    thick = line_of(blends, "op.MakeThickSolidByJoin(")
+    assert known_site("shell", [(blends.__file__, thick, "shell")])
+    assert not known_site("shell", [(blends.__file__, thick + 1, "shell")])
+    build = line_of(guards, "            op.Build()", after=line_of(guards, "def _shape_or_raise("))
+    call = line_of(blends, "shape = _shape_or_raise(op, feature, head)", after=line_of(blends, "def fillet("))
+    assert known_site("fillet", [(guards.__file__, build, "_shape_or_raise"), (blends.__file__, call, "fillet")])
+    chamfer = line_of(blends, "shape = _shape_or_raise(op, feature, head)", after=line_of(blends, "def chamfer("))
+    assert not known_site("fillet", [(guards.__file__, build, "_shape_or_raise"),
+                                     (blends.__file__, chamfer, "chamfer")])
     assert not known_site("fillet", [])
 
 

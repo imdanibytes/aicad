@@ -104,8 +104,8 @@ def test_with_its_joints_pinned_the_patch_bears_on_the_screws_line(footed):
 
 def test_a_joints_screws_and_its_tab_are_reported_each_in_its_worst_reading(monkeypatch):
     # the screws fail only rigid (made so), the tab worst pinned: each is said, neither hidden behind the other
-    import aicad.kernel.structure as ks
     from aicad.structure.joints import ScrewRating
+    from aicad.structure.kernel import structure_readings as ks  # where the joints are rated
 
     real = ks._rate_joint
 

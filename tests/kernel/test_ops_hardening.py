@@ -2,7 +2,7 @@
 merge fallback, and derived-face sources."""
 import pytest
 
-from aicad.kernel import ops
+from aicad.kernel import op_guards, ops
 from aicad.kernel.faces import edges_of_keys, exact_volume, faces_of, is_planar, volume
 from aicad.kernel.ops import _shape_or_raise, box, cut, cylinder, fillet, fuse
 from aicad.kernel.tagged import KernelOpError
@@ -44,7 +44,8 @@ def test_edges_of_adjacent_faces_are_deduped():
 
 def test_fuse_keeps_unmerged_union_when_merge_is_invalid(monkeypatch):
     verdicts = iter([True, False])  # the boolean result is valid, the merge is not
-    monkeypatch.setattr(ops, "is_valid", lambda shape: next(verdicts))
+    for module in (ops, op_guards):
+        monkeypatch.setattr(module, "is_valid", lambda shape: next(verdicts))
     part = fuse(box("a", 10, 10, 10), box("b", 10, 10, 10, at=(10, 0, 0)), "join")
     assert len(part.ref("a", "top")) == 1
     assert not part.ref("a", "top").one().face.IsSame(part.ref("b", "top").one().face)
@@ -65,7 +66,7 @@ def test_feature_identity_may_be_any_hashable():
 
 
 def test_shape_or_raise_rejects_invalid_result(monkeypatch):
-    monkeypatch.setattr(ops, "is_valid", lambda shape: False)
+    monkeypatch.setattr(op_guards, "is_valid", lambda shape: False)
     with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
         _shape_or_raise(FakeOp(), "f", "msg")
 
@@ -86,10 +87,10 @@ def test_fuse_of_contained_solid_raises_no_effect():
 
 def test_shape_or_raise_rejects_inside_out_solid(monkeypatch):
     """Found by fuzzing: BRepCheck passes an inside-out solid (negative volume)."""
-    monkeypatch.setattr(ops, "is_valid", lambda shape: True)
-    monkeypatch.setattr(ops, "volume", lambda shape: -433.0)
+    monkeypatch.setattr(op_guards, "is_valid", lambda shape: True)
+    monkeypatch.setattr(op_guards, "volume", lambda shape: -433.0)
     # read again exactly (OCCT-150), it is still inside out
-    monkeypatch.setattr(ops, "volume_props", lambda shape, exact: type("P", (), {"Mass": lambda self: -433.0})())
+    monkeypatch.setattr(op_guards, "volume_props", lambda shape, exact: type("P", (), {"Mass": lambda self: -433.0})())
     with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
         _shape_or_raise(FakeOp(), "f", "msg")
 
@@ -166,7 +167,8 @@ def test_the_guards_never_read_the_body_volume(monkeypatch):
     """Differencing body volumes put the noise on the body's scale (fix
     round 3): here `volume()` is wildly off, and the guards do not care."""
     real = ops.volume
-    monkeypatch.setattr(ops, "volume", lambda s: 1.5 * real(s) + 1000)
+    for module in (ops, op_guards):
+        monkeypatch.setattr(module, "volume", lambda s: 1.5 * real(s) + 1000)
     base = box("base", 100, 100, 100)
     assert_fused(base, (t := box("t", 1, 1, 1, at=(0, 0, 100))), fuse(base, t, "t"))
     assert_cut(base, (t := box("t", 1, 1, 1, at=(0, 0, 99))), cut(base, t, "t"))

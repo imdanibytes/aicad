@@ -148,9 +148,9 @@ def test_shell_with_no_openings_raises():
 
 
 def test_box_role_queries_are_covered_by_kernel_errors(monkeypatch):
-    from aicad.kernel import ops
+    from aicad.kernel import op_guards
 
-    real = ops.BRepPrimAPI_MakeBox
+    real = op_guards.BRepPrimAPI_MakeBox
 
     class Broken:
         def __init__(self, *args):
@@ -162,7 +162,7 @@ def test_box_role_queries_are_covered_by_kernel_errors(monkeypatch):
         def __getattr__(self, name):  # TopFace() etc.
             raise RuntimeError("raw OCCT failure")
 
-    monkeypatch.setattr(ops, "BRepPrimAPI_MakeBox", Broken)
+    monkeypatch.setattr(op_guards, "BRepPrimAPI_MakeBox", Broken)
     with pytest.raises(KernelOpError, match="b: box failed"):
         box("b", 10, 10, 10)
 

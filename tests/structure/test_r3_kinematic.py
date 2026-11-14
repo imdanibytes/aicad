@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import aicad.structure.frame as fr
+import aicad.structure.frame_linear as frame_linear
 from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Linear, Unsolved, kinematic, solve
 from tests.structure.test_fuzz_r2_conditioning import SLENDER, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import R_I1, _rot, slender, tip_loads
@@ -353,7 +354,8 @@ def router(tmp_path_factory):
         return got
 
     mp_ = pytest.MonkeyPatch()
-    mp_.setattr(fr, "_free_motions", free_motions)
+    for _module in (fr, frame_linear):  # solve reads it in frame, Linear in frame_linear
+        mp_.setattr(_module, "_free_motions", free_motions)
     mp_.setattr(fr._Free, "verdict", verdict)
     try:
         root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("k") / "router", ignore=IGNORE))

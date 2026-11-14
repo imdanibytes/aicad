@@ -260,7 +260,10 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
 
     from aicad.parts.cable_path import _place
 
-    monkeypatch.setattr(kc, "_place", place)
+    from aicad.cables.kernel import cable_lengths
+
+    for module in (kc, cable_lengths):  # the clearance reads its grid in one, the room in the other
+        monkeypatch.setattr(module, "_place", place)
     turn = {c.name: c for c in build(Sided()).checks}["cables_ok(cside): turn"]
     assert not turn.passed and "no distance along that line gives one: turn carriage.j0's port (its n) toward " \
         "base.s" in turn.message, turn.message

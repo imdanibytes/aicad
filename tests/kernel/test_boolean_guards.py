@@ -19,7 +19,7 @@ from OCP.collections import List_TopoDS_Shape
 
 from aicad import Box, Extrude, Part, Sketch, mm
 from aicad.kernel import feature_apply
-from aicad.kernel import ops
+from aicad.kernel import op_guards, ops
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.ops import box, compound, cut, fuse
@@ -249,7 +249,8 @@ def _with_blob(monkeypatch, at):
         shape = real(op, *args, **kwargs)
         return BRepAlgoAPI_Fuse(shape, box("blob", 0.5, 0.5, 0.5, at=at).shape).Shape()
 
-    monkeypatch.setattr(ops, "_shape_or_raise", stub)
+    for module in (ops, op_guards):  # fuse runs in ops, cut in op_guards
+        monkeypatch.setattr(module, "_shape_or_raise", stub)
 
 
 @pytest.mark.parametrize("op, tool_at", [(fuse, (0, 0, 10)), (cut, (0, 0, 8))], ids=["fuse", "cut"])
@@ -293,7 +294,7 @@ class _NotDone:
 def test_a_guard_boolean_that_is_not_done_refuses_the_result(builder, op, at, monkeypatch):
     """A cut's guards are Commons, a fuse's Cuts; the op's own boolean is
     the other builder, so only the guard reports not done."""
-    monkeypatch.setattr(ops, builder, _NotDone)
+    monkeypatch.setattr(op_guards, builder, _NotDone)
     with pytest.raises(KernelOpError) as exc:
         op(box("body", 10, 10, 10), box("tool", 2, 2, 2, at=at), "f")
     assert exc.value.code == "feature-failed"

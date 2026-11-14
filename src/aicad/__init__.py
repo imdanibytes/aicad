@@ -46,7 +46,8 @@ _LAZY = {
     **dict.fromkeys(("Flange", "Louvres", "Corner", "Hem", "Jog", "Embosses", "ExtrudedHoles", "Perforation"),
                    "aicad.core.sheet"),  # the PC case: sheet metal; round two
     **dict.fromkeys(("WrenchFlats", "spanner", "spanner_fits"), "aicad.core.flats"),  # wrench flats (hardware §4)
-    **dict.fromkeys(("Assembly", "Part", "attach", "drill", "joint", "mate"), "aicad.core.part"),
+    **dict.fromkeys(("Assembly", "Part"), "aicad.core.part"),
+    **dict.fromkeys(("attach", "drill", "joint", "mate"), "aicad.core.part_joints"),
     **dict.fromkeys(("A", "Angle", "Force", "Hz", "Length", "MPa", "N", "Pressure", "Torque", "bar", "cm", "deg", "g", "hypot", "inch", "kN", "kPa", "kg", "m", "mm", "mm2", "mm3", "psi", "rpm", "s", "sqrt", "um", "V", "W"), "aicad.core.units"),
     **dict.fromkeys(("Power",), "aicad.core.power"),  # W3
     **dict.fromkeys(("Pin",), "aicad.core.pins"),  # W5: a port's terminals

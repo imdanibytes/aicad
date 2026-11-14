@@ -10,7 +10,7 @@ from aicad.core.features import Box, Chamfer, Cylinder, Fillet, HelicalSweep, Ho
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.spine import Spine
-from aicad.kernel import faceops, helix, ops, spines, sweeps
+from aicad.kernel import blend_ops, faceops, helix, op_guards, ops, spines, sweeps
 from aicad.kernel.evaluate import _is_derived, evaluate
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
@@ -102,7 +102,7 @@ HELIX_HELPERS = {"helix_wire", "straight_wire", "meridian", "profile_area", "pap
 
 def test_every_public_op_is_exercised():
     public = {
-        {**FACEOPS_NAMES, **HELIX_NAMES}.get(name, name) for module in (ops, sweeps, faceops, helix)
+        {**FACEOPS_NAMES, **HELIX_NAMES}.get(name, name) for module in (ops, op_guards, blend_ops, sweeps, faceops, helix)
         for name, fn in inspect.getmembers(module, inspect.isfunction)
         if fn.__module__ == module.__name__ and not name.startswith("_")
         and not (module is helix and name in HELIX_HELPERS) and not (module is sweeps and name in SWEEP_HELPERS)

@@ -134,6 +134,16 @@ class Nema(Part):
 
         self.port("lead", self.lead_frame, power=_lead_power(s), pins=lead_pins(s.lead))
 
+    def turns_with(self, port) -> tuple | None:
+        """The volume that turns with what is fixed on its shaft (a hub or pulley in `mech.Spin(hub,
+        about=motor.shaft)`): `(radius, from, to)`, mm along `port`'s n from its origin, for its `shaft` and
+        `shaft_tip` ports; None for any other. The shaft stays part of its one body (its BOM, mass and drawings as
+        before): a spin leaves this volume out of the motor's still body instead."""
+        if port.owner is not self or port.name not in ("shaft", "shaft_tip"):
+            return None
+        r, length = self.spec.shaft.value / 2, self.spec.shaft_length.value
+        return (r, 0.0, length) if port.name == "shaft" else (r, -length, 0.0)
+
 
 def _lead_power(s) -> Power | None:
     """W3: a motor's lead draws its winding current at the volts its driver sets (`Power.into(None, amps=)`); None

@@ -280,6 +280,14 @@ _LINES = (
     "    turns over two joints   a second Swing, or a Swing with a Slide, in one turns is refused: sweep each swing "
     "alone, the other placed by an Angle param (-o shoulder=30deg) and built at=it",
     "",
+    "Spins: a part that turns without end (aicad help mech.Spin)",
+    "  spin = mech.Spin(self.impeller, about=self.motor.shaft, symmetry=14): an impeller, a fan, a pulley or a disc "
+    "on its axis; carried= turn with it, rides= are never swept against it",
+    "    mech.turns_ok(self, spin)   the whole turn by its revolved envelope (every angle at once, in seconds); only a "
+    "pair reaching inside it (a volute's tongue) is swept over one period, 360/symmetry deg; alone, never in a list",
+    "    about a motor's shaft port   the shaft turns with the rotor: a hub's bore on it is no clash (no rides=[motor])",
+    "    reach(..., at=spin.to(30*deg))   the rotor turned there",
+    "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
     "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "

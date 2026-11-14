@@ -61,6 +61,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | a nut held in a printed part | `hole.nut_trap(M3)`, `screw_fits(..., into=<the trap>)` |
 | a belt axis | `Pulley(20)` on the motor, `Idler(20)`, `mech.Belt([...], ends=...)`, `hole.belt_clamp()` on the carriage |
 | a pen lift | `Servo("SG90")`, `ServoHorn`, `mech.Swing` + `mech.Follower`, `mech.lifts_ok` |
+| a wheel that turns without end (an impeller in its volute, a fan, a blower, a disc; "spin it a full turn") | `mech.Spin(self.impeller, about=self.motor.shaft, symmetry=14)`, `mech.turns_ok(self, spin)`: the whole turn by its revolved envelope in seconds, one period swept only where a part reaches inside it; about a motor's `shaft` the shaft turns with it (no `rides=[motor]`); never a 360deg `Swing` (aicad help mech.Spin) |
 | a cable to the controller | `Cable("CF10_4X05C", ends=(junction, terminal), via=[self.chain, self.clip])`, the motor's stock lead a `Cable` to the junction, `yield from cables_ok(self, by=[...])`; one wire over another `over=[self.other]` (aicad help cables) |
 | a switch at a travel's end | `LimitSwitch("D2HW_ROLLER")`, `mech.trips_ok(switch, slide, "high", speed=, accel=)`; `turns` leaves its actuator to it (aicad help electrics) |
 | a cable held to a face | `self.clip = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=..., y=...), along="x", fix="screw")`, in each cable's via; span's proposals as printed (aicad help clips) |
@@ -70,7 +71,6 @@ the motion over its whole stroke, and that every screw can be reached once the p
 
 | the user says | in aicad |
 |---|---|
-| "a focus stage", "a Z axis" | a lead-screw Train, turns over the stroke |
 | "can I get a key on that screw?" | reach() on every screw, at the carriage's position |
 | "a plotter", "a pen plotter", "a CNC axis" | one belt axis class placed twice, turns(self, [self.x.travel, self.y.travel]) |
 | "a CNC router", "a mill" | one ball-screw stage placed three times, turns(..., allow=), covers, drives with a stated cut |

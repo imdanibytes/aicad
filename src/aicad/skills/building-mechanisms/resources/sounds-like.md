@@ -5,6 +5,7 @@ What a user says about a mechanism, and what it points to.
 | the user says | in aicad |
 |---|---|
 | "a focus stage", "a Z axis" | a lead-screw Train, turns over the stroke |
+| "a fan", "a blower", "an impeller in its volute", "spin it a full turn" | mech.Spin and turns_ok: the revolved envelope proves every angle at once |
 | "LM8UU", "linear bearings" | LinearBearing, hole.bore(LM8UU, fit="press", shoulder=True) |
 | "a stepper", "NEMA 17" | Nema(17), the nema_motor card for its plate |
 | "every screw reachable", "can I get a key in there?" | reach() on every screw, at the carriage's position |

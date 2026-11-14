@@ -1145,7 +1145,11 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     takes that one slide alone); a list of one slide is that slide);
     `turns_ok(self, swing)` or
     `turns_ok(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
-    reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
+    reported; `turns_ok(self, [lower, upper])`, any mix of Slides, Swings and Linkages (E1 (e), each given once,
+    nested or not: a linkage grounded on another's link, a swing whose part a slide carries): one check, each pair
+    swept continuously along every coordinate that moves it apart, on lines of its other coordinates at both ends, 3
+    values between and where each is built (`steps=`: the samples along each line), a failure naming every
+    coordinate's value. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
     the depth along its `tip` port's direction (a sacrificial spoilboard; a part pattern or a sub-assembly: each of its
     parts); every other contact is a collision.
 
@@ -1178,8 +1182,11 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
                            f"mech.turns_ok(self, [swing, follower])", source)
         if not ((len(kinds) >= 2 and all(_is(k, "slide") for k in kinds))
                 or (kinds and _is(kinds[0], "swing") and all(_is(k, "follower") for k in kinds[1:]))):
-            raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers "
-                       f"([swing, pen]), got {value_text(second)}", source)
+            if not (kinds and all(_is(k, "slide", "swing", "linkage") for k in kinds)):
+                raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its "
+                           f"Followers ([swing, pen]), got {value_text(second)}", source)
+            # E1 (e): slides, swings and linkages together, nested or not (each given once), as one check
+            kinds = tuple({id(k.motion): k for k in kinds}.values())
         return Mech(first, kinds, source=source).sweep(**sweep)
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):
         kind = PlanetaryKind(first, second, sun, planets, ring, crank)

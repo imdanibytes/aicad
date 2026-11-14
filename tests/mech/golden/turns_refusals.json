@@ -600,8 +600,18 @@
   "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
  ],
  "lk2 -": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg), Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
  ],
  "lk2 allow": [
   "ModelError",
@@ -612,8 +622,18 @@
   "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
  ],
  "lk2 also": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg), Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
  ],
  "lk2 crank": [
   "ModelError",
@@ -660,8 +680,18 @@
   "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "lk2 name": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg), Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "n",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
  ],
  "lk2 over": [
   "ModelError",
@@ -688,12 +718,22 @@
   "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "lk2 steps": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg), Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  4,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at 0deg",
+   "crank at 20deg"
+  ],
+  false
  ],
  "lk2 steps0": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg), Linkage(crank: 4 links, -20 to 40deg)]"
+  "turns steps: expected a whole number of steps, at least 1, got 0"
  ],
  "lk2 sun": [
   "ModelError",
@@ -712,8 +752,18 @@
   "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "lk_list -": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
  ],
  "lk_list allow": [
   "ModelError",
@@ -724,8 +774,18 @@
   "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
  ],
  "lk_list also": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
  ],
  "lk_list crank": [
   "ModelError",
@@ -772,8 +832,18 @@
   "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "lk_list name": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "n",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
  ],
  "lk_list over": [
   "ModelError",
@@ -800,12 +870,22 @@
   "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "lk_list steps": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg)]"
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  4,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at 0deg",
+   "crank at 20deg"
+  ],
+  false
  ],
  "lk_list steps0": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Linkage(crank: 4 links, -20 to 40deg)]"
+  "turns steps: expected a whole number of steps, at least 1, got 0"
  ],
  "lk_list sun": [
   "ModelError",
@@ -1808,8 +1888,8 @@
   "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "slide_swing -": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(collar, 0 to 5mm), Swing(horn, 0 to 30deg)]"
+  "Swept",
+  "turns(collar, horn)"
  ],
  "slide_swing allow": [
   "ModelError",
@@ -1820,8 +1900,8 @@
   "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
  ],
  "slide_swing also": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(collar, 0 to 5mm), Swing(horn, 0 to 30deg)]"
+  "Swept",
+  "turns(collar, horn)"
  ],
  "slide_swing crank": [
   "ModelError",
@@ -1868,8 +1948,8 @@
   "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "slide_swing name": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(collar, 0 to 5mm), Swing(horn, 0 to 30deg)]"
+  "Swept",
+  "n"
  ],
  "slide_swing over": [
   "ModelError",
@@ -1896,12 +1976,12 @@
   "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "slide_swing steps": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(collar, 0 to 5mm), Swing(horn, 0 to 30deg)]"
+  "Swept",
+  "turns(collar, horn)"
  ],
  "slide_swing steps0": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(collar, 0 to 5mm), Swing(horn, 0 to 30deg)]"
+  "turns steps: expected a whole number of steps, at least 1, got 0"
  ],
  "slide_swing sun": [
   "ModelError",
@@ -2478,8 +2558,18 @@
   "turns of a swing takes no sun: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
  ],
  "swing2 -": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Swing(horn, 0 to 30deg), Swing(horn, 0 to 30deg)]"
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
  ],
  "swing2 allow": [
   "ModelError",
@@ -2490,8 +2580,18 @@
   "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
  ],
  "swing2 also": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Swing(horn, 0 to 30deg), Swing(horn, 0 to 30deg)]"
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
  ],
  "swing2 crank": [
   "ModelError",
@@ -2538,8 +2638,18 @@
   "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "swing2 name": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Swing(horn, 0 to 30deg), Swing(horn, 0 to 30deg)]"
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
  ],
  "swing2 over": [
   "ModelError",
@@ -2566,12 +2676,22 @@
   "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
  ],
  "swing2 steps": [
-  "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Swing(horn, 0 to 30deg), Swing(horn, 0 to 30deg)]"
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  4,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 10deg",
+   "horn at 20deg"
+  ],
+  false
  ],
  "swing2 steps0": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Swing(horn, 0 to 30deg), Swing(horn, 0 to 30deg)]"
+  "turns steps: expected a whole number of steps, at least 1, got 0"
  ],
  "swing2 sun": [
   "ModelError",

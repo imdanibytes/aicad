@@ -17,16 +17,23 @@ The spec's `Mechanism` and `Pose` are `Mech` and `Posed` here: `flex.Mechanism` 
 `aicad.Pose` (a placement) hold those names, and a public class name names one class (`tests/architecture`).
 
 Pure Python: never imports OCP or `aicad.kernel` (as `core.motions`)."""
+import math
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Protocol, runtime_checkable
 
-from aicad.core.motions import Moved, combine
+from aicad.core.motions import Composed, Moved, combine
 from aicad.errors import AicadError
 
 
 class MechanismError(AicadError):
     code = "bad-mechanism"
+
+
+def _composed(motions):
+    """Motions in order as one: each `Composed` flattened, one alone as itself."""
+    flat = tuple(x for m in motions for x in (m.motions if isinstance(m, Composed) else (m,)))
+    return flat[0] if len(flat) == 1 else Composed(flat)
 
 
 @dataclass(frozen=True)
@@ -110,6 +117,9 @@ class MotionKind(Protocol):
     def bearing(self) -> tuple: ...  # unit pairs swept but forgiven where they bear at a range end (a linkage's rides)
     def rides(self) -> tuple: ...  # units it touches by design: neither moving nor still
     def units(self, assembly) -> tuple: ...  # the units a sweep of `assembly` measures, by the kit's rule
+    def leaves(self, parts) -> tuple: ...  # `parts` as such units (a sub-assembly: its own parts)
+    def base(self) -> tuple: ...  # the units it moves relative to (a linkage's ground, a slide's rails), or ()
+    def anchored(self) -> tuple: ...  # units that stay with its base (a linkage's parts carried on its ground)
     def check_args(self, given: dict, source) -> None: ...
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None,
               source=None): ...
@@ -174,31 +184,170 @@ class Mech:
         return [(k, q[off:off + len(k.coordinates())]) for k, off in zip(self.kinds, self._offsets)
                 if k.coordinates()]  # a kind with none (a follower) is solved by the kernel
 
+    @cached_property
+    def parents(self) -> tuple:
+        """Per kind, `(j, b)`: the body `b` of kind `j` it rides on (spec §2.1 "Nesting"), else None. A kind rides on
+        the smallest body of another that holds its base (a linkage grounded on another's link, a slide whose rails
+        an arm carries) or every unit it moves (a swing whose part a slide carries). Slides on slides are left to
+        `combine` (their shifts sum); a ride that would close a loop is none."""
+        sets = [[frozenset(id(u) for u in b.units) if b.coordinate is not None else frozenset() for b in k.bodies()]
+                for k in self.kinds]
+        out = [None] * len(self.kinds)
+        for i, k in enumerate(self.kinds):
+            base = frozenset(id(u) for u in k.base())
+            own = frozenset(id(u) for b in k.bodies() if b.coordinate is not None for u in b.units)
+            found = [(len(units), j, b) for j, other in enumerate(self.kinds) if j != i
+                     and not (k.word == other.word == "slide") for b, units in enumerate(sets[j])
+                     if units and ((base and base <= units) or (own and own <= units))]
+            for _, j, b in sorted(found):
+                up = j
+                while up is not None and up != i:
+                    up = out[up][0] if out[up] is not None else None
+                if up is None:  # no loop back to i
+                    out[i] = (j, b)
+                    break
+        return tuple(out)
+
+    @cached_property
+    def _depth(self) -> tuple:
+        def depth(i):
+            return 0 if self.parents[i] is None else 1 + depth(self.parents[i][0])
+
+        return tuple(depth(i) for i in range(len(self.kinds)))
+
+    @cached_property
+    def where(self) -> dict:
+        """`{id(unit): (unit, bodies)}`: for each unit some kind moves, the body of each kind that moves it (None:
+        none), a kind's riders (its units, its anchored ones) in the body it rides on, and that one's in the body it
+        rides on in turn."""
+        out = {}
+        for i, k in enumerate(self.kinds):
+            for b, body in enumerate(k.bodies()):
+                if body.coordinate is None:
+                    continue
+                for u in body.units:
+                    got = out.setdefault(id(u), (u, [None] * len(self.kinds)))[1]
+                    got[i] = b if got[i] is None else got[i]
+        for i in sorted(range(len(self.kinds)), key=lambda i: -self._depth[i]):  # the innermost first
+            if self.parents[i] is None:
+                continue
+            j, bj = self.parents[i]
+            riders = [u for u, got in out.values() if got[i] is not None] + list(self.kinds[i].anchored())
+            for u in riders:
+                got = out.setdefault(id(u), (u, [None] * len(self.kinds)))[1]
+                got[j] = bj if got[j] is None else got[j]
+        return {key: (u, tuple(got)) for key, (u, got) in out.items()}
+
+    def _bodies_at(self, q) -> list:
+        """Per kind, `{id(leaf): motion}` of its own moves at `q` (a sub-assembly's motion on each of its leaves, a
+        leaf's own first), or None for a kind with no coordinate."""
+        values = dict((id(k), v) for k, v in self._values(q))
+        out = []
+        for k in self.kinds:
+            if id(k) not in values:
+                out.append(None)
+                continue
+            got, size = {}, {}
+            for unit, motion in k.moves(values[id(k)]).moves:
+                leaves = self._leaves.get(id(unit))
+                if leaves is None:
+                    leaves = self._leaves[id(unit)] = k.leaves((unit,))
+                for leaf in leaves:
+                    if len(leaves) < size.get(id(leaf), math.inf):
+                        got[id(leaf)], size[id(leaf)] = motion, len(leaves)
+            out.append(got)
+        return out
+
+    @cached_property
+    def _leaves(self) -> dict:
+        """`{id(unit): its leaves}`, as each kind's moves key them (read once: the same at every pose)."""
+        return {}
+
+    @cached_property
+    def _firsts(self) -> tuple:
+        """Per kind, each body's first unit's id (a rider moves as it does), or None (no coordinate)."""
+        return tuple(tuple(id(b.units[0]) if b.coordinate is not None and b.units else None for b in k.bodies())
+                     for k in self.kinds)
+
+    def _chains(self, q) -> dict:
+        """`{id(unit): (unit, ((kind index, motion), ...))}`: each moved unit's motions at `q`, the innermost
+        kind's first (its own turn within what carries it), then each that carries it outward (`where`)."""
+        own = self._bodies_at(q)
+        order = sorted(range(len(self.kinds)), key=lambda i: -self._depth[i])
+        out = {}
+        for key, (u, bodies) in self.where.items():
+            chain = []
+            for i in order:
+                if bodies[i] is None or own[i] is None:
+                    continue
+                motion = own[i].get(key)
+                if motion is None:  # a rider: the body's motion (every unit of a body moves alike)
+                    motion = own[i][self._firsts[i][bodies[i]]]
+                chain.append((i, motion))
+            if chain:
+                out[key] = (u, tuple(chain))
+        return out
+
     def moves(self, q) -> Moved:
         """Every body at coordinate values `q`: one kind's own `moves`, several `combine`d (each unit by every
-        kind that moves it, nested levels as `combine` composes them), labelled each in turn."""
+        kind that moves it, nested levels as `combine` composes them), labelled each in turn. When a kind rides on
+        another's body (`parents`), each unit's motions compose from the innermost out (`_chains`): the outer moves
+        the inner rigidly, the inner turns within it."""
         parts = [k.moves(v) for k, v in self._values(q)]
         if len(parts) == 1:
             return parts[0]
-        joined = combine(parts)
-        return Moved(", ".join(p.label for p in parts), joined.moves, joined.motions)
+        label = ", ".join(p.label for p in parts)
+        if not any(p is not None for p in self.parents):
+            joined = combine(parts)
+            return Moved(label, joined.moves, joined.motions)
+        moves = tuple((u, _composed(m for _, m in chain)) for u, chain in self._chains(q).values())
+        return Moved(label, moves, tuple(dict.fromkeys(m for p in parts for m in p.motions)))
+
+    def before(self, q, i: int) -> dict:
+        """`{id(unit): motion}`: each unit kind `i` moves (with what rides it), the motions of the kinds inside it
+        at `q` (applied before its own: where its turn starts from), for those it has any."""
+        out = {}
+        for key, (_, chain) in self._chains(q).items():
+            kinds = [k for k, _ in chain]
+            if i in kinds and kinds.index(i) > 0:
+                out[key] = _composed(m for _, m in chain[:kinds.index(i)])
+        return out
+
+    def values(self, i: int, lines: int) -> tuple:
+        """Coordinate `i`'s values on a grid of `lines` intervals over its range, both ends, and where it is built."""
+        c = self.coordinates[i]
+        return tuple(sorted({*(c.lo + k / lines * (c.hi - c.lo) for k in range(lines + 1)), c.at}))
 
     def label(self, q) -> str:
         return ", ".join(k.label(v) for k, v in self._values(q))
 
-    def poses(self, over=None, steps=None) -> tuple:
+    def lines(self, along: int, lines=None, among=None) -> tuple:
+        """The fixed values of the other coordinates for each line along coordinate `along`: each of `among` (indices,
+        default all) on its grid of `lines` intervals (`values`), the rest where they are built; `lines` None: all
+        where they are built (one line)."""
+        among = range(len(self.coordinates)) if among is None else among
+        grids = [(self.values(j, lines) if lines is not None and j in among and j != along else (c.at,))
+                 for j, c in enumerate(self.coordinates)]
+        out = [()]
+        for j, grid in enumerate(grids):
+            out = [(*q, v) for q in out for v in ((None,) if j == along else grid)]
+        return tuple(out)
+
+    def poses(self, over=None, steps=None, lines=None) -> tuple:
         """The sampler (spec §2.2): one coordinate's samples (`Coordinate.samples`: both ends of a range); several:
-        each coordinate's line in turn, the others where they are built. `over` (one coordinate only): from where it
-        is built, that far."""
+        each coordinate's line in turn, the others where they are built, or (`lines`: a number of intervals) on a
+        grid of the others' values (`values`: both ends, `lines` intervals, and where each is built). `over` (one
+        coordinate only): from where it is built, that far."""
         cs = self.coordinates
         if over is not None and len(cs) != 1:
             raise MechanismError(f"poses over: for one coordinate, got {len(cs)}")
-        built, out = self.built, []
+        out = []
         for i, c in enumerate(cs):
-            for v in c.samples(steps, over):
-                q = (*built[:i], v, *built[i + 1:])
-                moved = self.moves(q)
-                out.append(Posed(q, moved.label, moved))
+            for fixed in self.lines(i, lines):
+                for v in c.samples(steps, over):
+                    q = (*fixed[:i], v, *fixed[i + 1:])
+                    moved = self.moves(q)
+                    out.append(Posed(q, moved.label, moved))
         return tuple(out)
 
     def sweep(self, *, steps=None, over=None, also=None, allow=None, name=None):

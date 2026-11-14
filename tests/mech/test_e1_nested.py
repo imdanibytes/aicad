@@ -1,0 +1,275 @@
+"""E1 amendment (e), the first gain (engine spec §2.1 "Nesting", §2.2): nested motions and mixed lists in one `turns`.
+
+- **Nested linkages.** A `mech.Linkage` whose ground is a link another linkage moves (the depth lamp's upper arm on
+  its elbow block): `place()` places its links relative to that ground as built, and in any pose its motions compose
+  with the outer's (the outer moves the whole inner linkage rigidly, then the inner turns within it).
+- **Mixed lists.** `turns_ok(self, [lower, upper])`, and any mix of Slides, Swings and Linkages: one check, each
+  coordinate's line swept continuously at a grid of the others' values (ends and where they are built included), every
+  moving body against the others and the still ones; a failure names the pose by every coordinate's value.
+
+The rigs are small: a two-parallelogram arm (`Arm`) with a post its upper bar reaches only with both arms raised, so
+only the mixed sweep finds it; a slide carrying a swing (`Carried`) whose arm reaches a wall only slid out and swung;
+a swing carrying a linkage (`Tilted`), its poses only."""
+import math
+
+import pytest
+
+from aicad import Angle, Assembly, Box, Datum, Part, build, deg, mm
+from aicad.checks import Composed, Planar, Rotate, Shift, Swept
+from aicad.kits import mech
+from aicad.mechanism import Mech
+from tests.mech.test_linkage import link
+
+G1, G2 = (0.0, 0.0), (0.0, 40.0)  # the lower arm's pivots on the ground
+E1, E2 = (100.0, 0.0), (100.0, 40.0)  # its pins on the elbow block, which the upper arm's pivots share
+H1, H2 = (200.0, 0.0), (200.0, 40.0)  # the upper arm's pins on the head
+RANGE = (-10 * deg, 40 * deg)
+
+
+class Post(Part):
+    """A 10 x 10 x 5mm block standing on its own origin."""
+
+    def build(self):
+        self.block = Box(10 * mm, 10 * mm, 5 * mm)
+
+
+class Arm(Assembly):
+    """Two parallelograms in the xy plane (normal +z), layers along z: the ground (z 0), the lower bars (z 6), the
+    elbow block (z 0), the upper bar a (z -6) and b (z -12), the head (z -18). The upper linkage is grounded on the
+    elbow block, which the lower one moves. `post`: a block in upper bar a's layer at (150, 126), which that bar
+    reaches only with both arms near 40deg (not with either at 0); `clear`: the post moved out of reach."""
+
+    shoulder: Angle = 0 * deg
+    elbow: Angle = 0 * deg
+    post = False
+    clear = False
+
+    def build(self):
+        self.ground = link((0, -10), (0, 50), 0)
+        self.la = link(G1, E1, 6)
+        self.lb = link(G2, E2, 6)
+        self.elbow_block = link((100, -10), (100, 50), 0)
+        self.ua = link(E1, H1, -6)
+        self.ub = link(E2, H2, -12)
+        self.head = link((200, -10), (200, 50), -18)
+        if self.post:
+            self.block = Post().at(150 * mm, (180 if self.clear else 126) * mm, -5.5 * mm)
+        self.lower = mech.Linkage(self.ground, [
+            mech.LinkPin("g1", self.ground, G1, self.la, G1), mech.LinkPin("g2", self.ground, G2, self.lb, G2),
+            mech.LinkPin("e1", self.la, E1, self.elbow_block, E1), mech.LinkPin("e2", self.lb, E2, self.elbow_block, E2),
+        ], drive="g1", range=RANGE, at=self.shoulder, name="shoulder")
+        self.lower.place()
+        self.upper = mech.Linkage(self.elbow_block, [
+            mech.LinkPin("u1", self.elbow_block, E1, self.ua, E1), mech.LinkPin("u2", self.elbow_block, E2, self.ub, E2),
+            mech.LinkPin("h1", self.ua, H1, self.head, H1), mech.LinkPin("h2", self.ub, H2, self.head, H2),
+        ], drive="u1", range=RANGE, at=self.elbow, name="elbow")
+        self.upper.place()  # its ground placed by the lower one: its links placed on the elbow block as built
+
+    def checks(self):
+        yield mech.turns_ok(self, [self.lower, self.upper])
+        yield mech.turns_ok(self, self.lower, name="lower alone")
+        yield mech.turns_ok(self, self.upper, name="upper alone")
+
+
+def _turn(axis, degrees, p):
+    """`p` turned `degrees` about unit `axis` through the origin (Rodrigues)."""
+    t = math.radians(degrees)
+    dot = sum(a * b for a, b in zip(axis, p))
+    cross = (axis[1] * p[2] - axis[2] * p[1], axis[2] * p[0] - axis[0] * p[2], axis[0] * p[1] - axis[1] * p[0])
+    return tuple(p[i] * math.cos(t) + cross[i] * math.sin(t) + axis[i] * dot * (1 - math.cos(t)) for i in range(3))
+
+
+def applied(motion, p):
+    """A planar (or composed, in order) motion of the arm's own axes applied to point `p` by hand."""
+    if isinstance(motion, Composed):
+        for m in motion.motions:
+            p = applied(m, p)
+        return p
+    assert isinstance(motion, Planar), motion
+    rel = tuple(a - o for a, o in zip(p, motion.origin))
+    return tuple(o + r + s for o, r, s in zip(motion.origin, _turn(motion.normal, motion.turn, rel), motion.shift))
+
+
+def motion_of(moved, part):
+    found = [m for u, m in moved.moves if u is part]
+    assert len(found) == 1, (part, moved.moves)
+    return found[0]
+
+
+@pytest.mark.parametrize("shoulder, elbow", [(0, 0), (20, 0), (25, -7), (-10, 40)])
+def test_the_upper_linkage_is_placed_on_its_ground_as_built(shoulder, elbow):
+    arm = Arm(shoulder=shoulder * deg, elbow=elbow * deg).record()
+    lo, up = arm.lower, arm.upper
+    # its pins on the elbow block stand where the lower linkage puts the block's points
+    for pin, point in (("u1", E1), ("u2", E2)):
+        want = lo.world(*lo.point(arm.elbow_block, point))
+        assert math.dist(up.world(*up.pin_point(pin)), want) < 1e-9
+    # and the head where the upper bar's far end is, the elbow kept level
+    a, b = math.radians(shoulder), math.radians(elbow)
+    want = (100 * math.cos(a) + 100 * math.cos(b), 100 * math.sin(a) + 100 * math.sin(b), 0.0)
+    assert math.dist(up.world(*up.pin_point("h1")), want) < 1e-9
+
+
+@pytest.mark.parametrize("shoulder, elbow", [(0, 0), (20, 5)])
+@pytest.mark.parametrize("q", [(0, 0), (40, 40), (-10, 25), (12.5, -10)])
+def test_a_pose_moves_the_upper_arm_with_the_lower_then_within_it(shoulder, elbow, q):
+    arm = Arm(shoulder=shoulder * deg, elbow=elbow * deg).record()
+    lo, up = arm.lower, arm.upper
+    m = Mech(arm, [lo, up])
+    moved = m.moves(q)
+    assert moved.label == f"shoulder at {q[0]:g}deg, elbow at {q[1]:g}deg"
+    for part, p in ((arm.ua, (150.0, 3.0)), (arm.head, (200.0, 30.0)), (arm.ub, (120.0, 40.0))):
+        built = up.world(*up.point(part, p))
+        # by hand: where the upper linkage puts the point in the elbow block's frame, then the lower carries it
+        want = lo.world(*lo.point(arm.elbow_block, up.point(part, p, q[1]), q[0]))
+        assert math.dist(applied(motion_of(moved, part), built), want) < 1e-6, part
+    for part, p in ((arm.la, (50.0, 0.0)), (arm.elbow_block, (100.0, 20.0))):
+        built = lo.world(*lo.point(part, p))
+        assert math.dist(applied(motion_of(moved, part), built), lo.world(*lo.point(part, p, q[0]))) < 1e-6
+
+
+def test_the_built_pose_moves_nothing():
+    arm = Arm(shoulder=15 * deg, elbow=-5 * deg).record()
+    m = Mech(arm, [arm.lower, arm.upper])
+    for _, motion in m.moves(m.built).moves:
+        p = (37.0, -11.0, 4.0)
+        assert math.dist(applied(motion, p), p) < 1e-9
+
+
+def test_either_order_moves_alike():
+    arm = Arm(shoulder=15 * deg).record()
+    a, b = Mech(arm, [arm.lower, arm.upper]), Mech(arm, [arm.upper, arm.lower])
+    pa = a.moves((30.0, 10.0))
+    pb = b.moves((10.0, 30.0))
+    for part in (arm.ua, arm.head, arm.la):
+        p = (123.0, 4.0, -2.0)
+        assert math.dist(applied(motion_of(pa, part), p), applied(motion_of(pb, part), p)) < 1e-9
+
+
+def test_the_mixed_sweep_is_one_check_of_lines():
+    arm = type("A", (Arm,), {"post": True})().record()
+    sweep = mech.turns_ok(arm, [arm.lower, arm.upper])
+    assert isinstance(sweep, Swept) and sweep.name == "turns(shoulder, elbow)"
+    labels = [label for s in sweep.sweeps for label, _ in s.steps]
+    assert "shoulder at 40deg, elbow at 40deg" in labels
+    assert all(s.between is not None and s.ts for s in sweep.sweeps)
+
+
+def _checks(**kw):
+    result = build(type("A", (Arm,), kw)())
+    return {c.name: c for c in result.checks}
+
+
+def test_only_the_mixed_sweep_finds_the_post():
+    checks = _checks(post=True)
+    assert checks["lower alone"].passed, checks["lower alone"].message
+    assert checks["upper alone"].passed, checks["upper alone"].message
+    mixed = checks["turns(shoulder, elbow)"]
+    assert not mixed.passed
+    assert "block" in mixed.message and "ua" in mixed.message, mixed.message
+    assert "shoulder at 40deg" in mixed.message or "elbow at 40deg" in mixed.message, mixed.message
+    assert "shoulder at" in mixed.message and "elbow at" in mixed.message, mixed.message
+
+
+def test_the_mixed_sweep_passes_with_the_post_clear():
+    checks = _checks(post=True, clear=True)
+    mixed = checks["turns(shoulder, elbow)"]
+    assert mixed.passed, mixed.message
+
+
+# --- a slide carrying a swing ---------------------------------------------------------------------------------------
+
+
+class Bar(Part):
+    """An 80 x 10 x 10mm arm along its own +x from its pivot, a frame port there (normal +z)."""
+
+    def build(self):
+        self.body = Box(80 * mm, 10 * mm, 10 * mm).at(40 * mm, 0 * mm, 0 * mm)
+        self.pivot_frame = Datum.frame(at=(0 * mm, 0 * mm, 5 * mm), normal="+z")
+        self.port("pivot", self.pivot_frame)
+
+
+class Carriage(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+
+class Carried(Assembly):
+    """A carriage sliding 0 to 60mm along +x, an arm on it swinging 0 to 90deg about +z (along +x at 0), a wall post
+    at (60, 75) in the arm's layer: reached only slid out and swung up. `listed`: the arm in the slide's `carried=`
+    (else the swing rides on the carriage, `rides=`); `clear`: the post out of reach."""
+
+    listed = False
+    clear = False
+
+    def build(self):
+        self.carriage = Carriage().at(0 * mm, 0 * mm, 0 * mm)
+        self.arm = Bar().at(0 * mm, 0 * mm, 20 * mm)
+        self.wall = Post().at(60 * mm, (100 if self.clear else 75) * mm, 18 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, 60 * mm),
+                                carried=[self.arm] if self.listed else [])
+        self.swing = mech.Swing(self.arm, about=self.arm.pivot, range=(0 * deg, 90 * deg),
+                                rides=[] if self.listed else [self.carriage])
+
+    def checks(self):
+        yield mech.turns_ok(self, [self.slide, self.swing])
+        yield mech.turns_ok(self, self.slide, name="slide alone")
+        yield mech.turns_ok(self, self.swing, name="swing alone")
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_a_slide_carries_a_swing(listed):
+    rig = type("C", (Carried,), {"listed": listed})().record()
+    m = Mech(rig, [rig.slide, rig.swing])
+    moved = m.moves((60.0, 90.0))
+    arm = motion_of(moved, rig.arm)
+    # the arm turned about its pivot as built, then carried along the slide
+    assert isinstance(arm, Composed) and isinstance(arm.motions[0], Rotate) and isinstance(arm.motions[1], Shift)
+    assert arm.motions[1].vector == pytest.approx((60.0, 0.0, 0.0))
+    assert motion_of(moved, rig.carriage).vector == pytest.approx((60.0, 0.0, 0.0))
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_only_the_mixed_sweep_finds_the_wall(listed):
+    checks = {c.name: c for c in build(type("C", (Carried,), {"listed": listed})()).checks}
+    assert checks["slide alone"].passed, checks["slide alone"].message
+    assert checks["swing alone"].passed, checks["swing alone"].message
+    mixed = checks["turns(carriage, arm)"]
+    assert not mixed.passed and "wall" in mixed.message and "arm" in mixed.message, mixed.message
+    assert "carriage at" in mixed.message and "arm at" in mixed.message, mixed.message
+
+
+def test_the_slide_and_swing_pass_with_the_wall_clear():
+    checks = {c.name: c for c in build(type("C", (Carried,), {"clear": True})()).checks}
+    assert checks["turns(carriage, arm)"].passed, checks["turns(carriage, arm)"].message
+
+
+# --- a swing carrying a linkage (poses only) ------------------------------------------------------------------------
+
+
+class Tilted(Assembly):
+    """A plate swinging about its pivot (+z, at the origin), a four-bar in the xy plane grounded on it."""
+
+    def build(self):
+        self.plate = Bar().at(0 * mm, 0 * mm, -20 * mm)
+        self.crank = link((0, 0), (40, 80), 6)
+        self.coupler = link((40, 80), (190, 110), 12)
+        self.rocker = link((200, 0), (190, 110), 6)
+        self.swing = mech.Swing(self.plate, about=self.plate.pivot, range=(0 * deg, 30 * deg))
+        self.lk = mech.Linkage(self.plate, [
+            mech.LinkPin("a", self.plate, (0, 0), self.crank, (0, 0)),
+            mech.LinkPin("c", self.crank, (40, 80), self.coupler, (40, 80)),
+            mech.LinkPin("d", self.coupler, (190, 110), self.rocker, (190, 110)),
+            mech.LinkPin("b", self.rocker, (200, 0), self.plate, (200, 0))],
+            drive="a", range=(-20 * deg, 40 * deg), name="crank")
+
+
+def test_a_swing_carries_a_linkage():
+    rig = Tilted().record()
+    m = Mech(rig, [rig.swing, rig.lk])
+    moved = m.moves((30.0, 25.0))
+    coupler = motion_of(moved, rig.coupler)
+    assert isinstance(coupler, Composed)
+    assert isinstance(coupler.motions[0], Planar) and isinstance(coupler.motions[1], Rotate)
+    assert coupler.motions[1].degrees == 30.0 and coupler.motions[0] == rig.lk.planar(rig.coupler, 25.0)
+    assert motion_of(moved, rig.plate).degrees == 30.0

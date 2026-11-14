@@ -498,7 +498,7 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
 
 def _planar_frame(node: Built, decl: RigidSweep) -> tuple:
     """`(origin, normal)` of a linkage sweep's plane axis in the world (`RigidSweep.planar`)."""
-    origin, normal, frame, _ = decl.planar
+    origin, normal, frame = decl.planar[:3]
     place = frame_of(node, Planar(frame=frame)).placement
     o, n = gp_Pnt(*origin), gp_Dir(*normal)
     if place is not None:
@@ -523,13 +523,20 @@ def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
         return math.sqrt(max(sum(a * a for a in rel_) - along * along, 0.0))
 
     stroke = 0.0
-    for parts, w, s in decl.planar[3]:
+    for parts, w, s, *before in decl.planar[3]:
         reach = 0.0
-        for part in parts:
-            box = _unit(units, _unit_of(node, part, decl)).box_at(None)
+        for part, moved in zip(parts, before[0] if before else (None,) * len(parts)):
+            box = _unit(units, _unit_of(node, part, decl)).box_at(_before(node, moved))
             reach = max([reach] + [out(c) for c in _corners(box)])
         stroke = max(stroke, w * reach + s)
     return stroke
+
+
+def _before(node: Built, motion) -> gp_Trsf | None:
+    """A nested sweep's unit's fixed motion inside the one swept (`RigidSweep.planar`'s and `swing`'s `before`: a
+    lamp's upper arm at its pose while the lower one moves), as a transform, or None: its points' speed is the swept
+    motion's rate at where that puts them."""
+    return None if motion is None else _motion_trsf(node, motion)
 
 
 def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built) -> bool:
@@ -551,7 +558,7 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
     in radians. A cable re-solved at its steps (soundness review 2): the arc at an end the swing moves turns
     with it, its centre at most R further out and its points 2R (its spans' largest radius), so each such end's
     distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs."""
-    about, span, moving = decl.swing
+    about, span, moving, *before = decl.swing
     frame = port_frame(node, about)
     o, n = frame.origin, frame.n
 
@@ -561,8 +568,8 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
         return math.sqrt(max(sum(a * a for a in rel) - along * along, 0.0))
 
     reach = 0.0
-    for part in moving:
-        box = _unit(units, _unit_of(node, part, decl)).box_at(None)
+    for part, moved in zip(moving, before[0] if before else (None,) * len(moving)):
+        box = _unit(units, _unit_of(node, part, decl)).box_at(_before(node, moved))
         lo, hi = box.CornerMin(), box.CornerMax()
         x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
         for c in ((x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)):
@@ -714,7 +721,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 resting.add((id(x), id(y)))
                 if rested is not None:
                     rested.append(on)
-    if decl.planar is not None:  # the folding chair: a pair side by side along the normal never meets
+    if decl.planar is not None and decl.planar[4:] != (False,):  # the folding chair: a pair side by side along
+        # the normal never meets (unless a nested sweep moves a unit off its layer: `planar`'s fifth, False)
         for a, b in groups:
             for x, y in _pairs(a, b):
                 if (id(x), id(y)) not in resting and _apart_across(node, decl, units, x, y):

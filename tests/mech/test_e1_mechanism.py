@@ -233,7 +233,8 @@ def test_turns_is_the_mechanisms_sweep(glide, pen):
     (lambda r: mech.turns_ok(r, r.lift(), over=5 * deg), "turns of a swing takes no over"),
     (lambda r: mech.turns_ok(r, [r.lift()], over=5 * deg), "turns of a list takes no over"),
     (lambda r: mech.turns_ok(r, r.lift(), allow=[]), "turns allow= is for slides"),
-    (lambda r: mech.turns_ok(r, [r.lift(), r.lift()]), "turns takes a list of Slides"),
+    (lambda r: mech.turns_ok(r, [mech.Follower(r.collar, along="+z", rides_on=r.lift())]),
+     "turns takes a list of Slides"),
     (lambda r: mech.turns_ok(r, mech.Follower(r.collar, along="+z", rides_on=r.lift())),
      "turns of a pair: give the pair's Mesh"),
 ])

@@ -39,7 +39,7 @@ from aicad.kits.mech.checks import (
     train_step,
 )
 from aicad.kits.mech.mesh import planar_motion
-from aicad.kits.mech.sweep_build import build
+from aicad.kits.mech.sweep_build import build, mixed
 from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
 
@@ -74,6 +74,16 @@ class _Kind:
 
     def units(self, assembly) -> tuple:
         return _units(assembly)
+
+    def leaves(self, parts) -> tuple:
+        return _leaves(parts)
+
+    def base(self) -> tuple:
+        """What it moves relative to, which a motion carrying it moves it with (`Mech.parents`): its rides."""
+        return self.rides()
+
+    def anchored(self) -> tuple:
+        return ()
 
     def rides(self) -> tuple:
         return ()
@@ -190,7 +200,9 @@ class SlideKind(_Kind):
         return {"fix": STROKE_FIX, "apart_fix": TRAIN_APART, "slide": self.motion}
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
-        if others:  # a list of slides (turns_ok has refused any other list)
+        if others and any(o.word != "slide" for o in others):  # slides, swings and linkages together
+            return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
+        if others:  # a list of slides
             allow = _allow(allow, source)
             axes, label = grid_axes(assembly, [self.motion, *(o.motion for o in others)], name, source)
             if len(axes) == 1 and not isinstance(axes[0], _Together):  # one slide (given twice): its own sweep
@@ -254,6 +266,8 @@ class SwingKind(_Kind):
         return {"fix": SWING_FIX}
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
+        if any(o.word != "follower" for o in others):  # slides, swings and linkages together
+            return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
         return build(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
 
 
@@ -319,6 +333,14 @@ class LinkageKind(_Kind):
         return tuple(Rate(math.degrees(rates[id(link)][0]) / span, rates[id(link)][1] / span, plane=plane)
                      for link in self._links())
 
+    def base(self) -> tuple:
+        """Its ground: a linkage grounded on a link another moves (the lamp's upper arm on its elbow block) rides it."""
+        return _leaves((self.motion.ground,))
+
+    def anchored(self) -> tuple:
+        """The parts carried with its ground (its pins' bolts there), which go where the ground goes."""
+        return _leaves(self.motion.members(self.motion.ground))
+
     def touching(self) -> tuple:
         """A pin's bolts and the link they turn in, and a catch's parts: never swept. (Its `rides` pairs are swept,
         but where they bear: `bearing`.)"""
@@ -356,6 +378,8 @@ class LinkageKind(_Kind):
         return {"fix": LINKAGE_FIX}
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
+        if others:  # slides, swings and linkages together
+            return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
         return build(assembly, (self,), steps=steps, also=also, name=name, source=source)
 
 

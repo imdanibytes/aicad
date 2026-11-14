@@ -24,15 +24,24 @@
   `also=`'s parts when the kind `names_also`, `allow=`'s) and `allow`.
 
 Gear meshes, planetaries and a belt train's sign deferral stay kind-owned sweeps (amendment (d)); a list of slides is
-the grid's (`checks._grid_turns`)."""
+the grid's (`checks._grid_turns`).
+
+**A mixed list** (amendment (e): `turns_ok(self, [lower, upper])`, any mix of slides, swings and linkages, nested or
+not) is `mixed`'s: one `Swept`, each pair along every coordinate that moves its two units apart (`Mech.where`: a
+different body of that coordinate's motion, or one moved and one not), but those whose motion has it touch by design
+(a carriage and its rail, a pin's bolt and its link: on lines of those, never along them), continuously as one kind's
+own sweep is, on lines of the pair's other coordinates at `MIX_LINES` intervals of each (both ends) and where each is
+built (`Mech.lines`), the rest where they are built. A step's label names every coordinate's value."""
 import math
 
-from aicad.checks import RigidSweep
+from aicad.checks import Composed, Planar, RigidSweep, Swept, short_name
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.mech.checks import (
     _allowed_parts,
     _also,
+    _as_axes,
     _belt_pairs,
+    _held_by,
     _leaves,
     _moving_belts,
     _named,
@@ -41,6 +50,9 @@ from aicad.kits.mech.checks import (
     _units,
     own_axis,
 )
+from aicad.mechanism import Mech
+
+MIX_LINES = 4  # a mixed list's lines: each other coordinate of a pair at 4 intervals of its range and where it is built
 
 
 def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=None, source=None) -> RigidSweep:
@@ -133,3 +145,124 @@ def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source,
     bodies = tuple(b for b in kind.bodies() if b.coordinate is not None)
     return RigidSweep(**stroke(kind, bodies, lo, hi, n), pairs=tuple(pairs), source=source,
                       named=own_axis(assembly, linkage), bears=bears, name=name, **kind.terms())
+
+
+def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> Swept:
+    """`turns_ok(self, [motion, ...])` of slides, swings and linkages together (the module docstring): `steps` the
+    samples along each line (default each coordinate's own), `also=` pairs swept along every coordinate that moves
+    them apart. Slides along one line moving one part are one axis (`checks._as_axes`), as in a list of slides."""
+    axes = [a.kinematics() for a in _as_axes([k.motion for k in kinds if k.word == "slide"])]
+    first = next((j for j, k in enumerate(kinds) if k.word == "slide"), None)
+    kinds = tuple(x for j, k in enumerate(kinds) if k.word != "slide" or j == first
+                  for x in (axes if k.word == "slide" else (k,)))
+    for k in kinds:
+        k.check_parts(assembly, (), source)
+    mech = Mech(assembly, kinds, source=source)
+    none = (None,) * len(kinds)
+
+    def on(u) -> tuple:
+        return mech.where[id(u)][1] if id(u) in mech.where else none
+
+    def rel(a, b) -> frozenset:
+        return frozenset(i for i, (x, y) in enumerate(zip(on(a), on(b))) if x != y)
+
+    declared = tuple(p for k in kinds for p in k.declared())
+    belts = _moving_belts(assembly, declared)
+    touching = [{p for a, b in k.touching() for p in ((id(a), id(b)), (id(b), id(a)))} for k in kinds]
+    bearing = {(id(a), id(b)) for k in kinds for a, b in k.bearing()}
+    classes: dict = {}
+
+    def add(key, pair) -> None:
+        got = classes.setdefault(key, [])
+        if not any(pair == p or pair[::-1] == p for p in got):
+            got.append(pair)
+
+    units = tuple(u for u in _units(assembly) if u not in belts)
+    for j, a in enumerate(units):
+        for b in units[j + 1:]:
+            r = rel(a, b)
+            riding = frozenset(i for i in r if (id(a), id(b)) in touching[i])
+            if r and riding != r:
+                first = a if on(a) != none else b
+                add((r, riding), (first, b if first is a else a))
+    moving = [u for u, got in mech.where.values() if got != none]
+    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving})
+    for a, b in extra:
+        if not rel(a, b):
+            raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
+                       f"sweep would never move them apart", source)
+        add((rel(a, b), frozenset()), (a, b))
+    for belt, c in _belt_pairs(assembly, belts, tuple(u for k in kinds for u in k.rides())):
+        held = _leaves(_held_by(belt))
+        r = frozenset(i for i in range(len(kinds)) if on(c)[i] is not None or any(on(h)[i] is not None for h in held))
+        if r:
+            add((r, frozenset()), (belt, c))
+    if not classes:
+        raise _bad("turns: nothing to sweep: no two children move apart with these motions", source)
+    label = name if name is not None else f"turns({', '.join(c.name for c in mech.coordinates)})"
+    named = tuple(dict.fromkeys(p for k in kinds for p in own_axis(assembly, k.motion))) + _named(extra)
+    sweeps, what = [], []
+    for r, riding in sorted(classes, key=lambda key: (sorted(key[0]), sorted(key[1]))):
+        pairs, pressed = _set_apart(tuple(classes[(r, riding)]))
+        here = tuple(b for b in belts if any(b in p for p in (*pairs, *pressed)))
+        for i in sorted(r - riding):
+            c = mech.coordinates[i]
+            n = c.default_steps if steps is None else _steps(steps, source)
+            for fixed in mech.lines(i, MIX_LINES, r):
+                sweeps.append(_line(mech, i, fixed, n, pairs, pressed, here, bearing, named, label, source))
+                held = [mech.kinds[j].label((fixed[j],)) for j in sorted(r) if j != i]
+                what.append(f"along {c.name}" + (f" with {', '.join(held)}" if held else ""))
+    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=named, name=label)
+
+
+def _line(mech, i, fixed, n, pairs, pressed, belts, bearing, named, label, source) -> RigidSweep:
+    """One line of a mixed sweep: coordinate `i` over its range, the others at `fixed` (its own entry None), each step
+    `mech.moves` there, bound by kind `i`'s rates where the kinds inside it put each unit (`Mech.before`)."""
+    kind, c = mech.kinds[i], mech.coordinates[i]
+
+    def q(t: float) -> tuple:
+        return (*fixed[:i], c.lo + t * (c.hi - c.lo), *fixed[i + 1:])
+
+    def at(t: float):
+        moved = mech.moves(q(t))
+        return moved.label, moved.moves
+
+    ts = tuple(k / n for k in range(n + 1))
+    span = c.hi - c.lo
+    before = mech.before(q(0.0), i)
+    rated = [(b, r) for b, (body, r) in enumerate(zip(kind.bodies(), kind.rates())) if body.coordinate is not None]
+
+    def units(b) -> tuple:
+        return tuple(u for u, got in mech.where.values() if got[i] == b)
+
+    def inside(us) -> tuple:  # each unit's fixed motion inside the swept one, given when any has one
+        moved = tuple(before.get(id(u)) for u in us)
+        return (moved,) if any(m is not None for m in moved) else ()
+
+    plane = next((r.plane for _, r in rated if r.plane is not None), None)
+    about = next((r.about for _, r in rated if r.about is not None), None)
+    if plane is not None:
+        entries = tuple((units(b), math.radians(r.turn * span), r.shift * span, *inside(units(b))) for b, r in rated)
+        bound = {"stroke": 1.0, "planar": (*plane, entries) + (() if _layered(mech, q(0.0), plane) else (False,))}
+    elif about is not None:
+        us = tuple(u for b, _ in rated for u in units(b))
+        bound = {"stroke": 0.0, "swing": (about, max(r.turn for _, r in rated) * span, us, *inside(us))}
+    else:
+        bound = {"stroke": max(abs(r.shift * span) for _, r in rated), "straight": True}
+    return RigidSweep(**bound, steps=tuple(at(t) for t in ts), between=at, ts=ts, pairs=pairs, source=source,
+                      belts=belts, named=named, pressed=pressed, name=label,
+                      bears=tuple(k for k, (a, b) in enumerate(pairs) if (id(a), id(b)) in bearing), **kind.terms())
+
+
+def _layered(mech, q, plane) -> bool:
+    """Whether every motion at `q` is a turn in `plane` (its normal, its frame): no unit then leaves its place along
+    the normal, so a pair side by side along it never meets (`RigidSweep.planar`'s layers)."""
+    _, n, frame = plane
+
+    def flat(m) -> bool:
+        if isinstance(m, Composed):
+            return all(flat(x) for x in m.motions)
+        return (isinstance(m, Planar) and m.frame is frame
+                and abs(abs(sum(a * b for a, b in zip(m.normal, n))) - 1) < 1e-9)
+
+    return all(flat(m) for _, m in mech.moves(q).moves)

@@ -8,7 +8,10 @@ The invariants (engine spec §4's E1 fuzz):
   coordinates: each one's line with the others where they are built;
 - one coordinate's pose is its motion's own `to()` (its moves; its label the motion's `label` at the position to
   1e-6, as `turns`' steps are labelled);
-- `turns_ok(self, slide)` is `Mech(self, [slide]).sweep()`.
+- `turns_ok(self, slide)` is `Mech(self, [slide]).sweep()`;
+- nested (amendment (e): the two-arm rig of `test_e1_nested.py`, built at random poses): the moves at the built
+  coordinates are the identity, and a pose moves each upper pin as the upper linkage puts it in the elbow block's
+  frame and the lower one then carries that frame, worked by hand.
 
 `ci` runs a few examples of each; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_E1` overrides it):
 
@@ -24,6 +27,7 @@ from aicad import deg, mm
 from aicad.checks import Rotate, Shift
 from aicad.kits import mech
 from aicad.mechanism import Mech
+from tests.mech.test_e1_nested import Arm, applied
 from tests.mech.test_slide import Glide
 from tests.mech.test_swing import PenLift
 
@@ -121,3 +125,31 @@ def test_several_coordinates_sweep_each_line(many, steps):
 def test_turns_is_the_mechanisms_sweep(slide, steps):
     assert (dataclasses.replace(mech.turns_ok(GLIDE, slide, steps=steps), source=None)
             == Mech(GLIDE, [slide]).sweep(steps=steps))
+
+
+ANGLES = st.floats(-10.0, 40.0)  # the arm's ranges
+
+
+@examples(25)
+@given(ANGLES, ANGLES, st.tuples(*[st.floats(-300, 300)] * 3))
+def test_nested_moves_at_the_built_coordinates_are_the_identity(shoulder, elbow, p):
+    arm = Arm(shoulder=shoulder * deg, elbow=elbow * deg).record()
+    m = Mech(arm, [arm.lower, arm.upper])
+    assert m.parents == (None, (0, m.kinds[0].bodies().index(next(
+        b for b in m.kinds[0].bodies() if arm.elbow_block in b.units))))
+    for _, motion in m.moves(m.built).moves:
+        assert max(abs(a - b) for a, b in zip(applied(motion, p), p)) < 1e-6
+
+
+@examples(25)
+@given(ANGLES, ANGLES, ANGLES, ANGLES, st.integers(0, 3), st.booleans())
+def test_a_nested_pose_is_the_outer_after_the_inner(shoulder, elbow, a, b, pin, flipped):
+    arm = Arm(shoulder=shoulder * deg, elbow=elbow * deg).record()
+    lo, up = arm.lower, arm.upper
+    m = Mech(arm, [up, lo] if flipped else [lo, up])
+    moved = m.moves((b, a) if flipped else (a, b))
+    pin = up.pins[pin]
+    [motion] = [mo for u, mo in moved.moves if u is pin.b]
+    built = up.world(*up.pin_point(pin))
+    want = lo.world(*lo.point(arm.elbow_block, up.pin_point(pin, b), a))
+    assert max(abs(x - y) for x, y in zip(applied(motion, built), want)) < 1e-6

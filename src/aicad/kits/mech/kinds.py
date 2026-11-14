@@ -1,11 +1,13 @@
-"""The `mech` motions as `aicad.mechanism.MotionKind`s (engine spec §2.1, E1 plan's amendment (b)): each motion's
-`kinematics()` is one of these adapters, and `mech.turns_ok` sweeps through `Mech.sweep`, which reaches the
-kind's own builder in `checks` unchanged (`_slide_turns`, `_grid_turns`, `_swing_turns`, `_linkage_turns`,
-`_train_turns` and `_lift_turns`, `_pair_turns`, `_planetary_turns`). A gear pair and a planetary are call shapes
-of `turns_ok`, not motions: it makes their `MeshKind` and `PlanetaryKind` itself.
+"""The `mech` motions as `aicad.mechanism.MotionKind`s (engine spec §2.1, E1 plan's amendments (b) and (c)): each
+motion's `kinematics()` is one of these adapters, and `mech.turns_ok` sweeps through `Mech.sweep`. A slide, a swing
+and its followers, and a linkage give the one builder its data (`sweep_build.build`: their sections, parts, stretch,
+rates and terms); a list of slides is the grid's (`checks._grid_turns`); a train, a gear pair and a planetary keep
+their own sweeps (`checks._train_turns` and `_lift_turns` with its belt-sign deferral, `_pair_turns`,
+`_planetary_turns`: amendment (d)). A gear pair and a planetary are call shapes of `turns_ok`, not motions: it makes
+their `MeshKind` and `PlanetaryKind` itself.
 
-The kinds also give each motion's coordinates, bodies and poses (`moves(values)` as the builder's own step at those
-values) for the one sampler; later E1 tasks build the sweep from them."""
+Every kind also gives its coordinates, bodies and poses (`moves(values)`: the sweep's own step at those values) for
+the one sampler."""
 import math
 
 from aicad.checks import Moved, Spin, short_name
@@ -13,6 +15,7 @@ from aicad.core.graph import bad_check_args as _bad
 from aicad.core.units import deg, require, value_text
 from aicad.kits.mech.checks import (
     GEAR_STEPS,
+    LINKAGE_FIX,
     LINKAGE_STEPS,
     STROKE_FIX,
     STROKE_STEPS,
@@ -24,7 +27,6 @@ from aicad.kits.mech.checks import (
     _grid_turns,
     _label,
     _leaves,
-    _linkage_turns,
     _pair_turns,
     _planetary_turns,
     _Together,
@@ -131,7 +133,8 @@ class SlideKind(_Kind):
         return (Body(_leaves(s.moving), 0),) + ((Body(tuple(s.chains), 0, True),) if s.chains else ())
 
     def moves(self, values) -> Moved:
-        """As `_slide_turns`' step at position p (no range check: `Slide.to` is the user's)."""
+        """Its part and carried parts at position p, its drag chains at half (no range check: `Slide.to` is the
+        user's)."""
         s, (p,) = self.motion, values
         move, half = s.shift(p), s.half(p)
         return Moved(s.label(round(p, 6)), (*((m, move) for m in s.moving), *((c, half) for c in s.chains)), (s,))
@@ -304,7 +307,7 @@ class LinkageKind(_Kind):
         return tuple(Body(_leaves(lk.members(link)), 0, link is not driven) for link in self._links())
 
     def moves(self, values) -> Moved:
-        """As `linkage_sweep`'s step at drive angle a."""
+        """Every link at its solved pose for drive angle a (`Linkage.moves`)."""
         lk, (a,) = self.motion, values
         return Moved(lk.label(round(a, 6)), lk.moves(a), (lk,))
 
@@ -312,7 +315,8 @@ class LinkageKind(_Kind):
         """`Linkage.rates` (per fraction of the range) per degree of the drive."""
         lk = self.motion
         rates, span = lk.rates(), lk.hi - lk.lo
-        return tuple(Rate(math.degrees(rates[id(link)][0]) / span, rates[id(link)][1] / span)
+        plane = (lk.origin, lk.n, lk.frame)
+        return tuple(Rate(math.degrees(rates[id(link)][0]) / span, rates[id(link)][1] / span, plane=plane)
                      for link in self._links())
 
     def touching(self) -> tuple:
@@ -332,8 +336,27 @@ class LinkageKind(_Kind):
         _refuse(given, (*ALL, "allow"), "turns of a linkage takes no {what}: it sweeps the whole range (Linkage "
                 "range=), mech.turns_ok(self, linkage)", source)
 
+    sections = ("links", "moving_still", "also")
+    names_also = False
+    empty = "turns: a linkage with nothing to sweep its links against"
+
+    def declared(self) -> tuple:
+        return tuple(self.motion.moving)
+
+    def groups(self) -> tuple:
+        """Every link's units, the ground's among them, in the linkage's order: each swept against the later ones."""
+        lk = self.motion
+        return tuple(_leaves(lk.members(link)) for link in lk.links)
+
+    def check_parts(self, assembly, others, source) -> None:
+        lk = self.motion
+        _children(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
+
+    def terms(self) -> dict:
+        return {"fix": LINKAGE_FIX}
+
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
-        return _linkage_turns(assembly, self.motion, steps, also, name, source)
+        return build(assembly, (self,), steps=steps, also=also, name=name, source=source)
 
 
 class TrainKind(_Kind):

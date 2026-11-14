@@ -16,13 +16,14 @@ from aicad.errors import AicadError
 from aicad.cables.kernel.shared import (_motions, _obstacles, _pipes, _span_text, _stop_motions,  # noqa: F401
                                         _store, _trimmed, _worst, seats, span_meets)
 from aicad.cables.kernel.solve import cable_plan, solve_cable
-from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.evaluate import Built
 from aicad.cables.kernel.span_measured import _lead_in, _span  # W2: the span rules
 from aicad.kernel.units import rel
 from aicad.cables import rules as cr
 from aicad.cables.catalogue import KABELSCHLEPP_10D
 from aicad.cables.ok import chain_cables
-from aicad.cables.path import Motion, Way, _place, sample
+from aicad.cables.kernel import posed
+from aicad.cables.path import Motion, Way, _place, _posed, sample
 from aicad.traits import has
 from aicad.cables.kernel.shared import piece_box as _piece_box
 from .cable_lengths import (  # noqa: F401  (moved; old paths kept)
@@ -44,32 +45,24 @@ def _moved_by(motion, part) -> bool:
     return False
 
 
-def _move(node: Built, motion):
-    """How `motion` moves a waypoint, in the world: a slide's ("shift", the world vector of 1mm along it), a swing's
-    ("turn", its axis' origin, its axis), per degree."""
-    from aicad.kernel.measure import _motion_trsf
-    from aicad.kits.mech.swing import Swing
-
-    if isinstance(motion, Swing):
-        frame = port_frame(node, motion.about)
-        return "turn", tuple(frame.origin), tuple(frame.n)
-    v = _motion_trsf(node, motion.shift(motion.at + 1.0)).TranslationPart()
-    return "shift", (v.X(), v.Y(), v.Z())
-
-
 def stop_moves(node: Built, stop, motions) -> dict:
     """The motions (by index into `motions`) that move a free span's end `stop` (("port", port), ("fixed", chain) or
-    ("moving", chain)), and how: a chain's fixed bracket moves as the chain does, its moving one with its slide too."""
+    ("moving", chain)), and how (`kernel.posed.moves`), read from the mechanism (`Mech.body_of`: a motion's body,
+    or a body another rides, the lamp's upper arm on the lower's elbow block): a chain's fixed bracket moves as the
+    chain does, its moving one with its slide too (as the slide's own part)."""
     kind, what = stop
-    out = {}
+    mech = posed.mechanism(node, motions)
+    bodies = {}
     for k, m in enumerate(motions):
-        if kind == "port":
-            moved = _moved_by(m, port_origin(what).owner)
-        else:
-            moved = _moved_by(m, what) or (kind == "moving" and any(what is c for c in getattr(m, "chains", ())))
-        if moved:
-            out[k] = _move(node, m)
-    return out
+        part = port_origin(what).owner if kind == "port" else what
+        if _moved_by(m, part):
+            b = mech.body_of(k, part)
+            bodies[k] = mech.body_of(k, m.part) if b is None else b
+        elif kind == "moving" and any(what is c for c in getattr(m, "chains", ())):
+            bodies[k] = mech.body_of(k, m.part)  # it rolls the chain: its moving bracket goes with the slide's part
+        elif mech.rider_of(k, part) is not None:  # E2: it rides that body (a linkage grounded on another's link)
+            bodies[k] = mech.rider_of(k, part)
+    return posed.moves(node, mech, bodies)
 
 
 def facts(node: Built, cable, motions) -> Facts:
@@ -78,7 +71,6 @@ def facts(node: Built, cable, motions) -> Facts:
     a cable they lie over are humped at the poses `kernel.crossings.read_cable` reads, and each such span's longest
     adds the most its humps add at those poses and as built, its shortest the least."""
     from aicad.cables.kernel.crossings import read_cable
-    from aicad.kits.mech.swing import Swing
 
     store = run_memo("facts")  # one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts
     key = (id(node), id(cable), tuple(id(m) for m in motions))
@@ -86,7 +78,7 @@ def facts(node: Built, cable, motions) -> Facts:
         return store[key]
     plan = cable_plan(node, cable)
     solved = solve_cable(node, cable, None, plan)
-    ranges = [Motion(m.lo, m.hi, m.at, turn=isinstance(m, Swing)) for m in motions]
+    ranges = [Motion(c.lo, c.hi, c.at, turn=c.unit == "deg") for c in posed.mechanism(node, motions).coordinates]
     sampled, moves = [], []
     for f in solved.free:
         moves_a, moves_b = stop_moves(node, f.stop_a, motions), stop_moves(node, f.stop_b, motions)
@@ -498,9 +490,22 @@ def pose_grid(motions, keys, steps, extra=()) -> tuple:
 
 def _moved_trsf(moves: dict, keys, ats, pose):
     """The transform `moves` (`stop_moves`' dict) gives at `pose` (a position per motion of `keys`, built at `ats`):
-    its turns first, then its shifts, as `cable_path._place` moves a waypoint; None when nothing moves."""
+    its turns first, then its shifts, as `cable_path._place` moves a waypoint (its poses each in turn, the innermost
+    first); None when nothing moves."""
     from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
+    posed_moves = _posed(moves, keys)
+    if posed_moves:
+        if all(pose[j] == ats[j] for _, j, _ in posed_moves):
+            return None
+        m = np.eye(4)
+        for _, j, table in posed_moves:
+            step = np.eye(4)
+            step[:3, :] = table.matrix(pose[j])
+            m = step @ m
+        out = gp_Trsf()
+        out.SetValues(*m[0], *m[1], *m[2])
+        return out
     turn, shift, moved = gp_Trsf(), np.zeros(3), False
     for j, k in enumerate(keys):
         move = moves.get(k)
@@ -624,10 +629,7 @@ def _clear(node, decl, f: Facts):
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'}, at {pose} (its ends move apart, so it is "
                      f"read against its stops' parts at each sampled pose: turns leaves them out of its sweep)")
-            from aicad.kits.mech.swing import Swing
-
-            kinds = " or ".join(sorted({"Swing" if isinstance(decl.motions[k], Swing) else "Slide"
-                                        for k in f.sampled[fr.index].motions}))
+            kinds = " or ".join(sorted({type(decl.motions[k]).__name__ for k in f.sampled[fr.index].motions}))
             fix = (f"add a clip (a port in via=) to route round it, turn the port of {' and '.join(stops)} (its n) "
                    f"away from that part, or keep the motion off that side ({kinds} range=)")
         elif stops:

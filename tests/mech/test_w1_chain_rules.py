@@ -440,9 +440,9 @@ def test_a_follower_is_refused_in_one_way(listed):
     Follower out, and with it listed for listing it, each sending the agent to the other; now every by= gets the
     same fix: end the cable on a part a Slide or a Swing moves."""
     message = _refused(type("PenLift", (PenLift,), {"listed": listed})())
-    assert "a Follower (Follower(collar on horn)), which cables_ok can't sample (it samples a mech.Slide's travel " \
-        "and a mech.Swing's turn): end the cable on a part a Slide or a Swing moves (horn, which the Follower rides " \
-        "on) or on a still part" in message, message
+    assert "a Follower (Follower(collar on horn)), which cables_ok can't sample (it samples a mech.Slide's travel, " \
+        "a mech.Swing's turn and a mech.Linkage's drive, each over its range): end the cable on a part a Slide, a " \
+        "Swing or a Linkage moves (horn, which the Follower rides on) or on a still part" in message, message
 
 
 class CarriedLift(PenLift):

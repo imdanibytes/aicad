@@ -110,6 +110,7 @@ class SpinKind(_Kind):
     carried parts one body turning about its axis."""
 
     word = "spin"
+    posed = True
 
     def coordinates(self) -> tuple:
         s = self.motion

@@ -351,11 +351,12 @@ _CABLES = (
     "cable-clamp) or None: the moving end's removed fails, the fixed end's warns.",
     "",
     "The checks: yield from cables_ok(self, by=[x, y, z]) in the assembly's checks(). by= lists the motions that move",
-    "the cables' ends, clips and chains (mech.Slide, mech.Swing, a sub-assembly's exported travel), every one: one",
-    "left out is refused, naming it, and each is kept by a build() (self.slide = mech.Slide(...)): one made in",
-    "checks() is refused. A waypoint a Follower moves, or a Train that no kept Slide also moves, is refused too",
-    "(cables_ok samples a Slide's travel and a Swing's turn): end the cable on a part a Slide or a Swing moves, or on",
-    "a still one, and list that. Every cable below the assembly and every chain carrying one, a check per rule:",
+    "the cables' ends, clips and chains (mech.Slide, mech.Swing, mech.Linkage, a sub-assembly's exported travel),",
+    "every one, and every one carrying them, however deep: one left out is refused, naming it, and each is kept by a",
+    "build() (self.slide = mech.Slide(...)): one made in checks() is refused. A waypoint a Follower or a Spin moves,",
+    "or a Train that no kept Slide also moves, is refused too (cables_ok samples a Slide's travel, a Swing's turn and",
+    "a Linkage's drive, over a range): end the cable on a part one of them moves, or on a still one, and list that.",
+    "Every cable below the assembly and every chain carrying one, a check per rule:",
     *_wrapped(
         "each cable: bend (the chain's R at least k_moving·d, else the smallest catalogue chain that bends at it), "
         "turn, seated (every stop on its part, above), clear (each free span, as built, no more than "

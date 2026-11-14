@@ -62,6 +62,7 @@ class _Kind:
     pairs, and its label from its moves."""
 
     word = "motion"
+    posed = False  # E2: whether a consumer may walk its poses itself (`MotionKind.posed`)
 
     def __init__(self, motion):
         self.motion = motion
@@ -133,6 +134,7 @@ class SlideKind(_Kind):
     """A `mech.Slide`: one coordinate in mm; its part and carried parts one body, its drag chains another at half."""
 
     word = "slide"
+    posed = True
 
     def coordinates(self) -> tuple:
         s = self.motion
@@ -217,6 +219,7 @@ class SwingKind(_Kind):
     """A `mech.Swing`: one coordinate in deg; its part and carried parts one body turning about its axis."""
 
     word = "swing"
+    posed = True
 
     def coordinates(self) -> tuple:
         s = self.motion
@@ -306,6 +309,7 @@ class LinkageKind(_Kind):
     turns against the ground."""
 
     word = "linkage"
+    posed = True
 
     def _links(self) -> tuple:
         return tuple(link for link in self.motion.links if link is not self.motion.ground)

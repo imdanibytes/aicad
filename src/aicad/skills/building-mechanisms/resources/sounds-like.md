@@ -16,6 +16,7 @@ What a user says about a mechanism, and what it points to.
 | "a pen lift", "a servo" | Servo, ServoHorn, mech.Swing + mech.Follower, mech.lifts_ok |
 | "will the motor cope?" | mech.drives_ok (torque at speed and the inertia ratio) |
 | "wiring", "a cable chain", "how long do I cut the cables?" | Cable through a DragChain (junctions before it), cables_ok, aicad export --format cables (aicad help cables) |
+| "a lamp's cable over its arms", "a cable through a linkage" | Cable, cables_ok(self, by=[lower, upper]): each mech.Linkage's drive sampled, a linkage grounded on another's link listed with it (aicad help gears) |
 | "which wire goes where", "a pinout", "a terminal table", "a wiring diagram" | pins= on the ports, cores landed by role (Cable(wiring=) where it is yours), yield from wiring_ok(self), wiring.md and aicad drawing --wiring (aicad help wiring) |
 | "cable clips", "tie mounts", "push pins", "stick-on clips" | Clip("HT_MB4A", on=..., face=..., at=..., along=...) from aicad catalog clip, its mount cut by the host's process (aicad help clips) |
 | "the chain is turned round", "it fails only at the far end of the stroke" | DragChain(..., reverse=True): a chain laid end for end (turn=180*deg) takes the slide's position as is |

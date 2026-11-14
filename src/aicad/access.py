@@ -27,6 +27,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
+from aicad.mechanism import Posed, together
 from aicad.core.graph import bad_check_args as _bad
 
 TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
@@ -220,14 +221,14 @@ def any_of(positions) -> AnyOf:
     position a `slide.to(...)` or a list of them together. A screw blocked in every position fails, naming its block
     at the first position in full and its blocker at each other; a position where a belt cannot run clears nothing
     (named; it fails the check only when no other position clears every screw)."""
-    from aicad.checks import Moved, combine
+    from aicad.checks import Moved
 
     source = caller_source()
     items = list(positions) if isinstance(positions, (list, tuple)) else [positions]
     out = []
     for item in items:
         if isinstance(item, (list, tuple)) and item and all(isinstance(m, Moved) for m in item):
-            item = combine(list(item)) if len(item) > 1 else item[0]
+            item = together(item)
         if not isinstance(item, Moved):
             raise _bad(f"any_of takes positions, slide.to(70*mm) (a Moved) or a list of them together, got "
                        f"{value_text(item)}", source)
@@ -254,7 +255,9 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     clamps (another child whose own clearance hole the axis runs through; a stack of up to four; at the mouth when
     none), or a `hole.nut_trap`, the screw driven from its bore's far end (G2b); `at` a list of positions is them
     together, in any order (a swing turns about its axis as built, then a slide carries it), `[x.to(105*mm),
-    y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each
+    y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there; E2: a motion riding another's
+    body (a linkage grounded on another's link) is carried by it, in any order (`aicad.mechanism.together`), and a
+    pose of `Mech(...).poses()` (a `Posed`) is a position. `at=any_of([...])` (E1): each
     screw reachable in one of the positions at least. `without` (E1) a direct child, a part pattern, or a list of
     them (empty: none) left out of the tool's way and off the head's seat (a cover off): not the part (or the
     pattern) whose screws it reaches. R2 (spec §7): `without` is ordered and verified, "taken off in this order" (a
@@ -276,7 +279,7 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     riders too) are left out of the tool's way and off the head's seat: they go in after the screws are driven, and a
     key pushes one aside; `cables=True` puts them in, for a screw driven with them fitted ("with cables"). Drag
     chains and clips are parts fitted before the cables: they stay in the way."""
-    from aicad.checks import Moved, Reach, combine
+    from aicad.checks import Moved, Reach
     from aicad.core.features import Holes
     from aicad.core.part import Port
 
@@ -312,11 +315,13 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     if tool is not None and not isinstance(tool, TOOLS):
         raise _bad(f"reach tool= is hex_key(), ball_key(), screwdriver() or thumb_screw(knob_d), or None for each "
                    f"screw's own, got {value_text(tool)}", source)
+    if isinstance(at, Posed):  # E2: a mechanism's pose (`Mech.poses()`)
+        at = at.moved
     if isinstance(at, (list, tuple)):  # G2b: several positions together
         if not at or not all(isinstance(m, Moved) for m in at):
             raise _bad(f"reach at= takes a position, slide.to(70*mm), or a list of them, [x.to(105*mm), "
                        f"y.to(0*mm)], got {value_text(at)}", source)
-        at = combine(at) if len(at) > 1 else at[0]
+        at = together(at)
     if at is not None and not isinstance(at, (Moved, AnyOf)):
         raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), a list of them, or any_of([...]), got "
                    f"{value_text(at)}", source)

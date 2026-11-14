@@ -26,7 +26,7 @@ from aicad.cables.catalogue import CABLES, PLAIN_END
 from aicad.cables.kernel.solve import label
 from aicad.cables.ok import chain_cables, override_of
 from aicad.kernel.measure import circuits_for
-from aicad.kits.mech.swing import Swing
+from aicad.cables.kernel.posed import unit as _unit
 
 
 ROOM_POSES = 32  # a span broken over many sampled poses: the room it needs is read at this many of them, spread
@@ -83,7 +83,7 @@ def pose_text(motions, keys, positions) -> str:
         m = motions[k]
         name = override_of(m)
         value = round(p, 3) + 0.0
-        out.append(f"-o {name}={value:g}{'deg' if isinstance(m, Swing) else 'mm'}" if name else m.label(value))
+        out.append(f"-o {name}={value:g}{_unit(m)}" if name else m.label(value))
     return " ".join(out) if all(t.startswith("-o ") for t in out) else ", ".join(out)
 
 
@@ -359,7 +359,7 @@ def _steps_text(decl, f: Facts) -> str:
         if s is None or not s.motions:
             continue
         for k, h in zip(s.motions, s.steps):
-            seen.setdefault(f"{h:.3g}{'deg' if isinstance(decl.motions[k], Swing) else 'mm'}", None)
+            seen.setdefault(f"{h:.3g}{_unit(decl.motions[k])}", None)
     return " and ".join(seen) or "1mm"
 
 

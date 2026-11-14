@@ -551,10 +551,90 @@ def _rotate(points, dirs, origin, axis, degrees):
     return turn(points - o) + o, turn(dirs)
 
 
+class PoseTable:
+    """E2: a body's world transform over its coordinate, from where it is built (`world(value)`: a 3x4 matrix, the
+    kernel's), each value's read once. Called with values (N,): `(R, t)`, (N, 3, 3) and (N, 3), a point p going to
+    R·p + t. Equal by `key` (the body and its motion), so two waypoints on one body move together."""
+
+    def __init__(self, key, world, lo: float, hi: float, at: float):
+        self.key, self.world, self.lo, self.hi, self.at = key, world, lo, hi, at
+        self._read: dict = {}
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, PoseTable) and other.key == self.key
+
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    def __repr__(self) -> str:
+        return f"PoseTable({self.lo:g} to {self.hi:g})"
+
+    def matrix(self, v: float) -> np.ndarray:
+        v = float(v)
+        got = self._read.get(v)
+        if got is None:
+            got = self._read[v] = np.asarray(self.world(v), dtype=float)
+        return got
+
+    def __call__(self, values):
+        values = np.asarray(values, dtype=float)
+        unique, back = np.unique(values, return_inverse=True)
+        mats = np.stack([self.matrix(v) for v in unique])[back.reshape(-1)]
+        return mats[:, :, :3], mats[:, :, 3]
+
+    def speed(self, points, dirs) -> tuple:
+        """`(mm, rad)` per unit of its coordinate: the fastest any of `points` moves and the fastest the body turns,
+        read at `RATE_SAMPLES` steps over its range, the steps within `RATE_HOT` of the fastest halved again until the
+        fastest grows by less than `RATE_SETTLED` (or `RATE_ROUNDS`: near a four-bar's toggle a link races, faster
+        than any fixed step reads), `RATE_MARGIN` on top (as `mech.Linkage.rates`)."""
+        if self.hi - self.lo <= 0:
+            return 0.0, 0.0
+        vs = np.linspace(self.lo, self.hi, RATE_SAMPLES + 1)
+        best = None
+        for _ in range(RATE_ROUNDS + 1):
+            R, t = self(vs)
+            moved = np.einsum("kij,nj->kni", R, points) + t[:, None, :]
+            h = np.diff(vs)
+            speeds = np.max(np.linalg.norm(np.diff(moved, axis=0), axis=-1), axis=1) / h
+            rel = np.einsum("kji,kjl->kil", R[:-1], R[1:])  # each step's turn, R_k^T R_k+1
+            turns = np.arccos(np.clip((np.trace(rel, axis1=1, axis2=2) - 1) / 2, -1.0, 1.0)) / h
+            now = (float(speeds.max()), float(turns.max()))
+            if best is not None and now[0] <= best[0] * (1 + RATE_SETTLED) and now[1] <= best[1] * (1 + RATE_SETTLED):
+                best = (max(best[0], now[0]), max(best[1], now[1]))
+                break
+            best = now if best is None else (max(best[0], now[0]), max(best[1], now[1]))
+            hot = (speeds >= RATE_HOT * now[0]) | (turns >= RATE_HOT * now[1])
+            vs = np.sort(np.concatenate([vs, (vs[:-1][hot] + vs[1:][hot]) / 2]))
+        return best[0] * RATE_MARGIN, best[1] * RATE_MARGIN
+
+
+RATE_SAMPLES = 64  # a pose table's steps for its rate (as `mech.Linkage.rates`)
+RATE_MARGIN = 1.25  # its margin: between samples a body may move faster than the chord says
+RATE_HOT = 0.5  # the steps halved again: within this fraction of the fastest
+RATE_SETTLED = 0.01  # done when a round grows the fastest by less than this
+RATE_ROUNDS = 12  # at most this many rounds (a step 1/4096 of the first)
+
+
+def _posed(moves: dict, keys) -> list:
+    """The pose moves of `keys` in `moves`, in their order (the innermost first): `[(rank, column, table), ...]`,
+    or [] when none is a pose."""
+    return sorted((moves[k][2], j, moves[k][1]) for j, k in enumerate(keys)
+                  if moves.get(k) is not None and moves[k][0] == "pose")
+
+
 def _place(way: Way, moves: dict, keys, ats, grid):
     """`way` at each pose of `grid` (N, m: a position per sampled motion, `keys` their indices, `ats` where each is
-    built): its turns first, then its shifts (as `aicad.checks.combine` moves a unit)."""
+    built): its turns first, then its shifts (as `aicad.checks.combine` moves a unit); a waypoint with poses (E2:
+    every move of it one) by each in turn, the innermost first."""
     n = grid.shape[0]
+    posed = _posed(moves, keys)
+    if posed:
+        p = np.broadcast_to(np.asarray(way.point, dtype=float), (n, 3)).copy()
+        d = np.broadcast_to(np.asarray(way.direction, dtype=float), (n, 3)).copy()
+        for _, j, table in posed:
+            R, t = table(grid[:, j])
+            p, d = np.einsum("nij,nj->ni", R, p) + t, np.einsum("nij,nj->ni", R, d)
+        return p, d
     p = np.broadcast_to(np.asarray(way.point, dtype=float), (n, 3)).copy()
     d = np.broadcast_to(np.asarray(way.direction, dtype=float), (n, 3)).copy()
     for j, k in enumerate(keys):
@@ -733,6 +813,41 @@ def _refine(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, keys, a
     return np.concatenate(found), np.concatenate(lengths), solved, fine, None
 
 
+def _pose_rate(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, k) -> float:
+    """E2: how fast motion `k` changes a span's length at most, per unit of it, where a pose moves an end: each end's
+    fastest speed (`PoseTable.speed`, read where the moves applied before it put the end: each of theirs over its
+    range) and 2R times the faster turn of either (its arc's change), added. As a swing's (r + 2R)·Δφ, for any
+    rigid motion of the ends."""
+    speed, turn = 0.0, 0.0
+    for way, moves in ((a, moves_a), (b, moves_b)):
+        move = moves.get(k)
+        if move is None:
+            continue
+        if move[0] == "shift":
+            speed += float(np.linalg.norm(np.asarray(move[1], dtype=float)))
+            continue
+        if move[0] == "turn":
+            o, ax = np.asarray(move[1], dtype=float), np.asarray(move[2], dtype=float)
+            ax = ax / np.linalg.norm(ax)
+            rel = np.asarray(way.point, dtype=float) - o
+            speed += math.radians(1.0) * float(np.linalg.norm(rel - (rel @ ax) * ax))
+            turn = max(turn, math.radians(1.0))
+            continue
+        points = np.asarray(way.point, dtype=float).reshape(1, 3)
+        dirs = np.asarray(way.direction, dtype=float).reshape(1, 3)
+        for _, _, table in [x for x in _posed(moves, tuple(moves)) if x[0] < move[2]]:  # those inside it
+            vs = np.linspace(table.lo, table.hi, INNER_SAMPLES + 1)
+            R, t = table(vs)
+            points = (np.einsum("kij,nj->kni", R, points) + t[:, None, :]).reshape(-1, 3)
+            dirs = np.einsum("kij,nj->kni", R, dirs).reshape(-1, 3)
+        v, w = move[1].speed(points, dirs)
+        speed, turn = speed + v, max(turn, w)
+    return speed + 2 * radius * turn
+
+
+INNER_SAMPLES = 16  # `_pose_rate`: where a move inside another puts an end, its range at this many steps
+
+
 def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions: list) -> Sampled:
     """The free span from `a` to `b` at `radius` over every pose of the motions that move its ends apart. `moves_a`,
     `moves_b`: motion index -> ("shift", world vector per mm) or ("turn", axis origin, axis direction), per degree;
@@ -754,7 +869,10 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
     counts, steps, rates = [], [], []
     for k in keys:
         m = motions[k]
-        if m.turn:
+        if any(moves.get(k) is not None and moves[k][0] == "pose" for moves in (moves_a, moves_b)):
+            rate = _pose_rate(a, b, radius, moves_a, moves_b, k)  # E2: mm of length per unit, at most
+            step = 2 * SWING_BOUND.value / max(rate, 1e-12)
+        elif m.turn:
             r = 0.0
             for way, moves in ((a, moves_a), (b, moves_b)):
                 move = moves.get(k)

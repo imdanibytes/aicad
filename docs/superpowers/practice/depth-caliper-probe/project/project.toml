@@ -1,0 +1,4 @@
+# An opposed four-piston hydraulic MTB disc brake caliper, post mount, 180mm x 2.0mm rotor, machined 6061-T6.
+[project]
+process = "cnc"
+material = "aluminium_6061"

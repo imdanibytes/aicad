@@ -1,0 +1,4 @@
+# A spring-balanced desk lamp: two parallelogram arms on a swivelling yoke and a weighted steel foot.
+[project]
+process = "cnc"
+material = "aluminium_6061"

@@ -37,10 +37,10 @@ import numpy as np
 from OCP.TopLoc import TopLoc_Location
 from PIL import Image, ImageFont
 
-from aicad.checks import RigidSweep, combine
+from aicad.checks import RigidSweep
 from aicad.core.part import Port, export_target
-from aicad.core.units import Quantity
 from aicad.errors import AicadError
+from aicad.mechanism import Mech
 from aicad.kernel.render import (
     BAD_ARGS_CODE,
     FONT_SIZE,
@@ -86,15 +86,12 @@ class Animation:
 
 
 def _span(motion) -> tuple:
-    """`(low, high, dim, unit)` of a motion's range."""
-    from aicad.kits.mech.linkage import Linkage
-    from aicad.kits.mech.slide import Slide
-    from aicad.kits.mech.swing import Swing
-
-    if isinstance(motion, Slide):
-        return motion.lo, motion.hi, "length", "mm"
-    if isinstance(motion, (Swing, Linkage)):
-        return motion.lo, motion.hi, "angle", "deg"
+    """`(low, high, dim, unit)` of a motion's range: its one coordinate's (E2: read from its kind, `MotionKind.posed`:
+    a Slide's, a Swing's, a Linkage's or a Spin's, nested or not)."""
+    kind = motion.kinematics() if hasattr(motion, "kinematics") else None
+    if kind is not None and kind.posed and len(kind.coordinates()) == 1:
+        c = kind.coordinates()[0]
+        return c.lo, c.hi, "length" if c.unit == "mm" else "angle", c.unit
     raise AicadError(f"animate takes a Slide, a Swing or a Linkage, exported as a motion port; "
                      f"{type(motion).__name__} has no range to move over", code=BAD_ARGS_CODE)
 
@@ -121,14 +118,12 @@ def motion_named(root_part, path: str):
 
 
 def _frame_moves(built, motions, t: float, stub):
-    """`{path: world trsf}` of every unit the motions move at fraction `t` of their ranges."""
+    """`{path: world trsf}` of every unit the motions move at fraction `t` of their ranges: the mechanism's pose there
+    (`Mech.moves`: a linkage grounded on another's link carried by it)."""
     from aicad.kernel.measure import _step_moves
 
-    moveds = []
-    for m in motions:
-        lo, hi, dim, _ = _span(m)
-        moveds.append(m.to(Quantity(lo + t * (hi - lo), dim)))
-    moved = combine(moveds) if len(moveds) > 1 else moveds[0]
+    mech = Mech(built.part, motions)
+    moved = mech.moves(tuple(c.lo + t * (c.hi - c.lo) for c in mech.coordinates))
     return _step_moves(built, stub, moved.moves)
 
 

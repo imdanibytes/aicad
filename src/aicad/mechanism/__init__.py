@@ -107,10 +107,13 @@ class Posed:
 @runtime_checkable
 class MotionKind(Protocol):
     """What a motion gives a `Mech` (`motion.kinematics()`). `motion` is the declaration it adapts; `word`
-    names its kind in refusals ("slide", "swing", ...)."""
+    names its kind in refusals ("slide", "swing", ...). `posed`: a consumer may walk its poses itself (`cables_ok`'s
+    by=, `render --animate`): a slide, a swing, a linkage, a spin; not a follower (the kernel solves it against its
+    swing), a train (the kernel signs its belts) or a gear pair's sampled period."""
 
     motion: object
     word: str
+    posed: bool  # its `moves` at any coordinate values are its bodies' rigid poses, read with no kernel solve (E2)
 
     def kinematics(self) -> "MotionKind": ...
     def coordinates(self) -> tuple: ...
@@ -265,21 +268,74 @@ class Mech:
         """Per kind, `{id(leaf): motion}` of its own moves at `q` (a sub-assembly's motion on each of its leaves, a
         leaf's own first), or None for a kind with no coordinate."""
         values = dict((id(k), v) for k, v in self._values(q))
-        out = []
-        for k in self.kinds:
-            if id(k) not in values:
-                out.append(None)
-                continue
-            got, size = {}, {}
-            for unit, motion in k.moves(values[id(k)]).moves:
-                leaves = self._leaves.get(id(unit))
-                if leaves is None:
-                    leaves = self._leaves[id(unit)] = k.leaves((unit,))
-                for leaf in leaves:
-                    if len(leaves) < size.get(id(leaf), math.inf):
-                        got[id(leaf)], size[id(leaf)] = motion, len(leaves)
-            out.append(got)
-        return out
+        return [self._own(k, values[id(k)]) if id(k) in values else None for k in self.kinds]
+
+    def _own(self, k, values) -> dict:
+        """`{id(leaf): motion}`: kind `k`'s own moves at its coordinate `values`."""
+        return self._by_leaf(k, k.moves(values))
+
+    def _by_leaf(self, k, moved) -> dict:
+        """`{id(leaf): motion}` of `moved` (kind `k`'s): a sub-assembly's motion on each of its leaves, a leaf's own
+        first."""
+        got, size = {}, {}
+        for unit, motion in moved.moves:
+            leaves = self._leaves.get(id(unit))
+            if leaves is None:
+                leaves = self._leaves[id(unit)] = k.leaves((unit,))
+            for leaf in leaves:
+                if len(leaves) < size.get(id(leaf), math.inf):
+                    got[id(leaf)], size[id(leaf)] = motion, len(leaves)
+        return got
+
+    @cached_property
+    def _kind_bodies(self) -> tuple:
+        return tuple(k.bodies() for k in self.kinds)
+
+    def body_of(self, i: int, part) -> int | None:
+        """The body of kind `i` that moves `part` (E2): a unit, a part inside one, or an assembly holding units it
+        moves (its first such unit's), with what rides on it (`where`); None when kind `i` does not move it."""
+        node = part
+        while node is not None:  # the part, or a unit above it
+            got = self.where.get(id(node))
+            if got is not None and got[1][i] is not None:
+                return got[1][i]
+            node = node.owner
+        for unit in self.kinds[i].leaves((part,)):  # an assembly: its units
+            got = self.where.get(id(unit))
+            if got is not None and got[1][i] is not None:
+                return got[1][i]
+        return None
+
+    def rider_of(self, i: int, part) -> int | None:
+        """`body_of`, only where `part` rides on that body (a kind riding on it moves it, or is grounded with it)
+        and is in no body of kind `i`'s own: a slide's drag chain, its own half-speed body, is not a rider."""
+        b = self.body_of(i, part)
+        if b is None:
+            return None
+        own = {id(u) for body in self._kind_bodies[i] for u in body.units}
+        node = part
+        while node is not None:
+            if id(node) in own:
+                return None
+            node = node.owner
+        return None if any(id(u) in own for u in self.kinds[i].leaves((part,))) else b
+
+    def carriers(self, part) -> tuple:
+        """`((kind index, body index), ...)`: every kind that moves `part` (`body_of`), the innermost first (a
+        linkage grounded on another's link before that one: the order `moves` composes a unit's motions in)."""
+        found = [(i, b) for i in range(len(self.kinds)) for b in (self.body_of(i, part),) if b is not None]
+        return tuple(sorted(found, key=lambda ib: (-self._depth[ib[0]], ib[0])))
+
+    def depth(self, i: int) -> int:
+        """How many kinds kind `i` rides on (`parents`): 0 for one on the still body."""
+        return self._depth[i]
+
+    def motion_at(self, i: int, b: int, values):
+        """Body `b` of kind `i` at that kind's coordinate `values`: its own motion from where it is built (every unit
+        of a body moves alike: its first unit's), in the assembly's terms (a `Shift`, a `Rotate`, a `Planar`)."""
+        body = self._kind_bodies[i][b]
+        own = self._own(self.kinds[i], tuple(values))
+        return own[id(body.units[0])]
 
     @cached_property
     def _leaves(self) -> dict:
@@ -292,10 +348,11 @@ class Mech:
         return tuple(tuple(id(b.units[0]) if b.coordinate is not None and b.units else None for b in k.bodies())
                      for k in self.kinds)
 
-    def _chains(self, q) -> dict:
-        """`{id(unit): (unit, ((kind index, motion), ...))}`: each moved unit's motions at `q`, the innermost
-        kind's first (its own turn within what carries it), then each that carries it outward (`where`)."""
-        own = self._bodies_at(q)
+    def _chains(self, q, own=None) -> dict:
+        """`{id(unit): (unit, ((kind index, motion), ...))}`: each moved unit's motions at `q` (or each kind's own
+        moves `own`, `_by_leaf`'s), the innermost kind's first (its own turn within what carries it), then each that
+        carries it outward (`where`)."""
+        own = self._bodies_at(q) if own is None else own
         order = sorted(range(len(self.kinds)), key=lambda i: -self._depth[i])
         out = {}
         for key, (u, bodies) in self.where.items():
@@ -381,3 +438,24 @@ class Mech:
         first, *others = self.kinds
         return first.sweep(self.assembly, others=tuple(others), steps=steps, over=over, also=also, allow=allow,
                            name=name, source=self.source)
+
+
+def together(moveds) -> Moved:
+    """Several positions as one (`reach(at=[...])`, `any_of`; E2), each a motion's (`slide.to(70*mm)`,
+    `linkage.to(30*deg)`): where one rides on another's body (`Mech.parents`: the lamp's upper arm grounded on the
+    lower's elbow block), as the mechanism's pose composes them (`Mech.moves`: what rides is carried, the innermost
+    motion first), in whatever order they are listed; else `combine`d as listed. The label and motions in the
+    list's order."""
+    moveds = list(moveds)
+    if len(moveds) == 1:
+        return moveds[0]
+    listed = combine(moveds)
+    motions = [m.motions[0] for m in moveds if len(m.motions) == 1 and hasattr(m.motions[0], "kinematics")]
+    if len(motions) != len(moveds) or len({id(m) for m in motions}) != len(motions):
+        return listed  # a hand-made position, or one motion twice
+    mech = Mech(None, motions)
+    if all(p is None for p in mech.parents):
+        return listed
+    own = [mech._by_leaf(k, moved) for k, moved in zip(mech.kinds, moveds)]
+    moves = tuple((u, _composed(m for _, m in chain)) for u, chain in mech._chains(None, own).values())
+    return Moved(listed.label, moves, listed.motions)

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
-from aicad.check_run import CheckRun, memo, running
+from aicad.check_run import CheckRun, current, memo, running
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall, NoInterference,
                           PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.graph import EncapsulationError, ModelError
@@ -20,8 +20,8 @@ from aicad.core.units import Bound, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
-from aicad.kernel.mass import nodes as _walk
-from aicad.profile import Profile
+from aicad.kernel.mass import MassReader, nodes as _walk
+from aicad.profile import Profile, active_profile
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance
@@ -466,6 +466,11 @@ def records_of(node: Built) -> list:
     seen = (memo("records") or {}).get(id(node.part))
     if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
         return list(seen[1])
+    run = current()
+    if run is None or run.mass is None:  # read outside a run (the fab pack from a cached build): a checks() that
+        # reads the model (centre_of_mass, mass) before its buy rows must not lose them (the blower probe)
+        with running(CheckRun(mass=MassReader(node, active_profile()))):
+            return records_of(node)
     token = _CHECKING.set(node.part)
     try:
         out = []

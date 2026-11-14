@@ -171,6 +171,23 @@ def test_buy_rows_merge_without_a_blank_used_on_entry():
     assert (glue.qty, glue.used_on) == (4, "a, b"), glue
 
 
+def test_buy_rows_after_a_model_read_are_kept_outside_a_check_run():
+    """The depth probes' blower: a checks() that reads the model (centre_of_mass) before its buy() rows lost them
+    when the BOM read the records outside a check run (the fab pack from a cached build)."""
+    from aicad import centre_of_mass
+
+    class Balanced(Assembly):
+        def build(self):
+            self.cap = Cap()
+
+        def checks(self):
+            centre_of_mass(self.cap)
+            yield buy("Set screw", 2, why="holds the hub")
+
+    r = build(Balanced(), checks=False)
+    assert [x.designation for x in bom_rows(r, r.profile)[0] if x.designation == "Set screw"] == ["Set screw"]
+
+
 def test_a_bought_part_with_no_source_is_a_gap_not_a_blank_or_a_quiet_label():
     class Bolt(Part):
         process = "none"

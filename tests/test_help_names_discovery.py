@@ -132,3 +132,17 @@ def test_topics_still_print_their_pages(name, capsys):
 
     code, out, _ = _help(capsys, name)
     assert code == 0 and out == topic_text(name) + "\n"
+
+
+def test_a_docstring_that_points_at_its_module_shows_the_module_docstring():
+    """The depth probes' lamp: `aicad help mech.Linkage` said "the module docstring", which help didn't show."""
+    from aicad.cli import main
+
+    import contextlib
+    import io
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        main(["help", "mech.Linkage"])
+    assert "the module docstring (aicad.kits.mech.linkage):" in out.getvalue()
+    assert "Planar linkages" in out.getvalue()

@@ -590,7 +590,7 @@ def read_cable(node, cable, motions, solved, sampled, moves, plan, decl=None):
     from aicad.cables.kernel.measured import pose_grid, stop_moves
     from aicad.cables.kernel.solve import solve_cables
     from aicad.cables.kernel.sheath_measured import _solved
-    from aicad.kits.mech.swing import Swing
+    from aicad.cables.kernel.posed import unit
     from aicad.cables.path import STEP
 
     overs = declared(node, cable, solved)
@@ -621,7 +621,7 @@ def read_cable(node, cable, motions, solved, sampled, moves, plan, decl=None):
             keys |= set(d)
     keys = tuple(sorted(keys))
     for k in keys:
-        steps.setdefault(k, 1.0 if isinstance(motions[k], Swing) else STEP.value)
+        steps.setdefault(k, 1.0 if unit(motions[k]) == "deg" else STEP.value)
     ats = [motions[k].at for k in keys]
     grid, whole = pose_grid(motions, keys, [steps[k] for k in keys], [
         tuple(dict(zip(ks, q)).get(k, motions[k].at) for k in keys) for ks, q in extra])

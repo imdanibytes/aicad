@@ -422,3 +422,37 @@ def test_a_mixed_line_names_the_units_it_holds():
     assert {id(arm.la), id(arm.lb), id(arm.elbow_block)} <= held  # the lower arm stands still along the elbow
     assert not any(w == s == 0.0 for _, w, s, *_ in lower.planar[3])  # along the shoulder everything moves
 
+
+# --- a check worker's key (the check pool) -----------------------------------------------------------------------------
+
+
+def test_a_linkages_check_key_holds_no_ids():
+    """A check worker rebuilds the tree and keys each check it measures; a key the parent's does not match ends the
+    worker (exit 6) and the parent measures its share. A linkage kept its carried parts (its pins' bolts) by id(link),
+    which differ between processes, so a mixed sweep was never spread. Its key reads the links themselves now."""
+    import json
+
+    from aicad.check_cache import _canon, _Context
+
+    rig = Arm().record()
+    lk = mech.Linkage(rig.ground, rig.lower.pins, drive="g1", range=RANGE, at=0 * deg,
+                      carried={rig.la: [rig.ground]}, guess={rig.lb: (0 * mm, 0 * mm, 0 * deg)})
+    assert lk.carried[id(rig.la)] == (rig.ground,) and lk.guess[id(rig.lb)] == (0.0, 0.0, 0.0)
+    text = json.dumps(_canon(lk, _Context(rig)))
+    for link in (rig.ground, rig.la, rig.lb, rig.elbow_block):
+        assert str(id(link)) not in text
+
+
+def test_solving_a_pose_leaves_a_mixed_sweeps_key_as_it_was():
+    """A worker keys each task before it measures it: the key of the mixed sweep must not change once a line was
+    measured (a linkage's solve cache was part of it, so the worker quit after its first line)."""
+    import json
+
+    from aicad.check_cache import _canon, _Context
+
+    arm = Arm().record()
+    sweep = mech.turns_ok(arm, [arm.lower, arm.upper])
+    before = json.dumps(_canon(sweep, _Context(arm)))
+    for s in sweep.sweeps:
+        s.between(0.37)
+    assert json.dumps(_canon(sweep, _Context(arm))) == before

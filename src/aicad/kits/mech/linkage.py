@@ -42,6 +42,7 @@ diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from functools import cached_property
 
 from aicad.checks import Moved, Planar, short_name
 from aicad.core.part import Part, PartPattern, _holder, moved_child
@@ -233,22 +234,24 @@ class Linkage(Exported):
             raise _bad(f"Linkage origin is (x, y, z), the plane's origin in the assembly's axes, got "
                        f"{value_text(origin)}", source)
         self.origin = tuple(_mm(c, "Linkage origin", source) for c in origin)
-        self.guess = {}
+        guessed = []  # (link, (u, v, turn)): kept by the link itself, `guess` keys them by id (see `carried`)
         for link, g in (guess or {}).items():
             if not any(link is k for k in links) or not isinstance(g, (tuple, list)) or len(g) != 3:
                 raise _bad(f"Linkage guess maps a link to (u, v, turn) of its frame at drive 0, got "
                            f"{value_text(g)}", source)
-            self.guess[id(link)] = (_mm(g[0], "guess u", source), _mm(g[1], "guess v", source),
-                                    math.radians(_deg(g[2], "guess turn", source)))
-        self.carried = {}
+            guessed.append((link, (_mm(g[0], "guess u", source), _mm(g[1], "guess v", source),
+                                   math.radians(_deg(g[2], "guess turn", source)))))
+        self._guessed = tuple(guessed)
+        carrying = []  # (link, parts), in order: `carried` keys them by id
         for link, parts in (carried or {}).items():
             if not any(link is k for k in links):
                 raise _bad(f"Linkage carried maps a link to the parts that move with it; {value_text(link)} is no "
                            f"link of it", source)
-            self.carried[id(link)] = expand(parts, "Linkage carried", source)
+            carrying.append((link, expand(parts, "Linkage carried", source)))
         for pin in pins:
             if pin.bolts:
-                self.carried[id(pin.a)] = self.carried.get(id(pin.a), ()) + pin.bolts
+                carrying.append((pin.a, pin.bolts))
+        self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
         self.catches = tuple(catches)
         for c in self.catches:
@@ -268,7 +271,6 @@ class Linkage(Exported):
                     if not self._on(part, link):
                         raise _bad(f"Catch {c.name}: {value_text(part)} does not move with {short_name(link)} (parts "
                                    f"are (x on a, y on b))", c.source)
-        self._cache: dict = {}
         self._size = max([1.0] + [math.hypot(*pt) for q in pins for pt in (q.pa, q.pb)])
         zero = self._close_at_zero(source)
         self._cache[0.0] = zero
@@ -431,6 +433,28 @@ class Linkage(Exported):
         return tuple(o + u * a + v * b + across * c for o, a, b, c in zip(self.origin, self.u, self.v, self.n))
 
     # --- placing -------------------------------------------------------------------------------------------------
+
+    @cached_property
+    def _cache(self) -> dict:
+        """`{drive deg: solved state}`, filled as poses are solved (0 at construction). Derived state, so a
+        `cached_property`: a check's key leaves it out, and solving a pose never changes the key (a check worker that
+        measured one line of a mixed sweep keyed the next one differently, and quit)."""
+        return {}
+
+    @cached_property
+    def carried(self) -> dict:
+        """`{id(link): parts}` that move with each link (`carried=`, then each pin's bolts with its link `a`). Derived
+        from `_carrying`, which holds the links themselves: a check's key reads the links, never their ids, which
+        differ from one process to the next (a check worker's key then matched the parent's no more)."""
+        out: dict = {}
+        for link, parts in self._carrying:
+            out[id(link)] = out.get(id(link), ()) + tuple(parts)
+        return out
+
+    @cached_property
+    def guess(self) -> dict:
+        """`{id(link): (u, v, turn rad)}` of `guess=`, from `_guessed` (as `carried`)."""
+        return {id(link): g for link, g in self._guessed}
 
     def place(self) -> None:
         """Place every link at its pose for `at` (in the assembly's build()): `.at(origin + u·U + v·V, turn=,

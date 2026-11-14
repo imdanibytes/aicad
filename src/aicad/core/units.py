@@ -232,6 +232,14 @@ class Quantity:
         unit = _symbol(self.dim)
         return f"{self.value:g}{unit[1:] if unit.startswith('1/') else unit}"  # `2/s`, not `21/s`
 
+    def __format__(self, spec: str) -> str:
+        """`f"{force:.0f}"` reads `6317N`: the spec formats the value in its base unit, then the unit (the caliper
+        probe's f-string on `thread.clamp_force` raised); `f"{force}"` is `str()`."""
+        if not spec:
+            return str(self)
+        unit = _symbol(self.dim)
+        return f"{format(self.value, spec)}{unit[1:] if unit.startswith('1/') else unit}"
+
     def to_plain(self) -> dict:
         return {"value": float(self.value), "unit": _symbol(self.dim, ascii_=True)}
 

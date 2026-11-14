@@ -466,6 +466,16 @@ def records_of(node: Built) -> list:
     seen = (memo("records") or {}).get(id(node.part))
     if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
         return list(seen[1])
+    from aicad.check_run import CheckRun, current, running
+
+    run = current()
+    if run is None or run.mass is None:  # read outside a run (the fab pack from a cached build): a checks() that
+        # reads the model (centre_of_mass, mass) before its buy rows must not lose them (the blower probe)
+        from aicad.kernel.mass import MassReader
+        from aicad.profile import active_profile
+
+        with running(CheckRun(mass=MassReader(node, active_profile()))):
+            return records_of(node)
     token = _CHECKING.set(node.part)
     try:
         out = []

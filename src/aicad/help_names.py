@@ -20,6 +20,7 @@ import dataclasses
 import difflib
 import inspect
 import re
+import sys
 import textwrap
 from importlib import import_module
 from typing import NamedTuple
@@ -220,7 +221,15 @@ def signature_lines(keyword: str, name: str, obj) -> list[str]:
 
 def _doc(obj) -> list[str]:
     doc = obj.__doc__ if isinstance(getattr(obj, "__doc__", None), str) else None
-    return inspect.cleandoc(doc).splitlines() if doc else ["(no docstring)"]
+    if not doc:
+        return ["(no docstring)"]
+    lines = inspect.cleandoc(doc).splitlines()
+    module = sys.modules.get(getattr(obj, "__module__", None) or "")
+    module_doc = getattr(module, "__doc__", None)
+    if "the module docstring" in doc and isinstance(module_doc, str) and module_doc.strip():
+        # a docstring that points at its module's (mech.Linkage): help shows that too (the depth probes' lamp)
+        lines += ["", f"the module docstring ({module.__name__}):", *inspect.cleandoc(module_doc).splitlines()]
+    return lines
 
 
 def _first_line(obj) -> str:

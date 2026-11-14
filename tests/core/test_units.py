@@ -165,3 +165,12 @@ def test_adding_two_dimensions_names_them():
     with pytest.raises(UnitError) as exc:
         2 * mm + 3 * deg
     assert "a length and an angle do not add" in exc.value.message, exc.value.message
+
+
+def test_a_format_spec_formats_the_value_and_keeps_the_unit():
+    """The depth probes' caliper: `f"{clamp:.0f}"` on a Quantity raised TypeError inside checks()."""
+    from aicad import N, mm
+
+    assert f"{6317.4 * N:.0f}" == "6317N"
+    assert f"{2.5 * mm:.2f}" == "2.50mm"
+    assert f"{2.5 * mm}" == str(2.5 * mm)

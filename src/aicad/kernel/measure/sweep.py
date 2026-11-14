@@ -27,7 +27,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import frame_of, fresh, memoised, rel
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import volume
-from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of
+from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, _units
 from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
@@ -540,10 +540,7 @@ def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, d
 def _unit_rates(node: Built, decl: RigidSweep, part, rate: float, rates: dict) -> None:
     """Record `rate` (mm per unit t, the most any point of `part` moves) for each unit `_pairs` makes of it, by path
     as `moving` keys them; a unit given twice keeps its larger."""
-    from aicad.kernel.measure.base import _units
-
-    for u in _units(_unit_of(node, part, decl)):
-        key = rel(node, u.part)
+    for key in (rel(node, u.part) for u in _units(_unit_of(node, part, decl))):
         rates[key] = max(rates.get(key, 0.0), rate)
 
 
@@ -556,13 +553,8 @@ def _pair_scale(decl: RigidSweep, rates: dict | None, kx, ky, moving: set, bands
     if rates is None or kx in bands or ky in bands:
         return decl.stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
 
-    def rate(k):
-        return rates[k] if k in rates else (decl.stroke if k in moving else None)
-
-    rx, ry = rate(kx), rate(ky)
-    if rx is None and ry is None:
-        return decl.stroke
-    return (rx or 0.0) + (ry or 0.0)
+    rx, ry = (rates[k] if k in rates else (decl.stroke if k in moving else None) for k in (kx, ky))
+    return decl.stroke if rx is None and ry is None else (rx or 0.0) + (ry or 0.0)
 
 
 def _before(node: Built, motion) -> gp_Trsf | None:
@@ -593,7 +585,7 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, di
     distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs. With it, each unit's own
     rate (`_unit_rates`: its own box's reach times the turn; a mixed line's held units, the tuple's fifth, 0)."""
     about, span, moving, *extra = decl.swing
-    before = extra[0] if extra else None
+    before = (extra or [None])[0]
     frame = port_frame(node, about)
     o, n = frame.origin, frame.n
 

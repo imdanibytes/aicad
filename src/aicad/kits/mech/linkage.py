@@ -466,9 +466,9 @@ class Linkage(Exported):
         ground from where the plane puts it to where it stands. Place the outer linkage first."""
         poses = self.solve(self.at)
         ground = self.ground.__dict__.get("_placement")
-        owner = getattr(self.ground, "_owner", None)
+        owner = self.ground._owner
         jointed = None if ground is not None or owner is None else next(
-            (j for j in getattr(owner, "_joints", ()) if moved_child(owner, j.moving) is self.ground), None)
+            (j for j in owner._joints if moved_child(owner, j.moving) is self.ground), None)
         if jointed is not None:
             raise _bad(f"Linkage {self.name}: its ground {short_name(self.ground)} is placed by {jointed._how} (at "
                        f"{jointed._source}), which place() cannot read: a nested linkage reads where its ground stands "

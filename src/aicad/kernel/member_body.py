@@ -13,19 +13,19 @@ from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import rel
-from aicad.mechanism.member import End, MemberState, Ring, Rod
+from aicad.mechanism.member import MemberEnd, MemberState, Hoop, Bar
 from aicad.refs.tags import Tag, TagTable
 
 LEAST = 1e-6  # mm: a primitive shorter or thinner than this is left out (a member solved to nothing there)
 
 
-def end_of(node: Built, port, moves=None) -> End:
+def end_of(node: Built, port, moves=None) -> MemberEnd:
     """A member's end at `port`: its frame's origin and n in `node`'s frame, moved at `moves` by what holds it (the
     part the port is declared on, keyed by its path below `node`)."""
     frame = port_frame(node, port)
     trsf = None if moves is None else moves.get(rel(node, port_origin(port).owner))
     point, n = moved_point(frame.origin, frame.n, trsf)
-    return End(point, n)
+    return MemberEnd(point, n)
 
 
 def state_at(node: Built, member, moves=None) -> MemberState:
@@ -34,7 +34,7 @@ def state_at(node: Built, member, moves=None) -> MemberState:
     return member.solve(end_of(node, a, moves), end_of(node, b, moves))
 
 
-def _rod(rod: Rod):
+def _rod(rod: Bar):
     v = tuple(q - p for p, q in zip(rod.start, rod.end))
     h = sum(c * c for c in v) ** 0.5
     if h < LEAST or rod.radius < LEAST:
@@ -42,7 +42,7 @@ def _rod(rod: Rod):
     return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*rod.start), gp_Dir(*v)), rod.radius, h).Shape()
 
 
-def _ring(ring: Ring):
+def _ring(ring: Hoop):
     """The ring as a revolved rectangle (no boolean: a sweep makes one at every probe)."""
     if ring.thickness < LEAST or ring.outer - ring.inner < LEAST:
         return None
@@ -64,7 +64,7 @@ def member_shape(state: MemberState):
     made = []
     for item in state.shape:
         try:
-            got = _rod(item) if isinstance(item, Rod) else _ring(item)
+            got = _rod(item) if isinstance(item, Bar) else _ring(item)
         except OCCT_ERRORS:
             got = None
         if got is not None:

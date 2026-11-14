@@ -40,6 +40,23 @@ class _BandBroken(Exception):
 STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pulley"
 
 
+def band_scale(bands, stroke: float, kx, ky, moving: set) -> float:
+    """The bisection's bound per unit t for a pair with a band (`sweep._pair_scale`): the sweep's largest,
+    doubled when both move or one is a band, as before; a member (E4) its own share instead: `member.bound` of the
+    sweep's largest (its points against its faster end's), doubled again, as its loops turn with their ends'
+    bodies (read over every pose solved so far: the steps', which the pair's boxes read first)."""
+    members = bands.members if isinstance(bands, _Bands) else {}
+    if kx not in members and ky not in members:
+        return stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
+    share = 0.0
+    for k in (kx, ky):
+        if k in members:
+            share += 2.0 * stroke * max((bound(s) for (n, _), s in bands._solved.items() if n == k), default=4.0)
+        elif k in bands or k in moving:
+            share += stroke
+    return share
+
+
 class _Bands:
     """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
     solved and swept once per set of moves (`kernel.belts`), in the world, so its transform is None. Memoised by
@@ -90,20 +107,6 @@ class _Bands:
     def __contains__(self, name) -> bool:
         return name in self.belts or name in self.chains
 
-    def scale(self, stroke: float, kx, ky, moving: set) -> float:
-        """The bisection's bound per unit t for a pair with a band (`sweep._pair_scale`): the sweep's largest,
-        doubled when both move or one is a band, as before; a member (E4) its own share instead: `member.bound` of the
-        sweep's largest (its points against its faster end's), doubled again, as its loops turn with their ends'
-        bodies (read over every pose solved so far: the steps', which the pair's boxes read first)."""
-        if kx not in self.members and ky not in self.members:
-            return stroke * (2.0 if (kx in moving and ky in moving) or kx in self or ky in self else 1.0)
-        share = 0.0
-        for k in (kx, ky):
-            if k in self.members:
-                share += 2.0 * stroke * max((bound(s) for (n, _), s in self._solved.items() if n == k), default=4.0)
-            elif k in self or k in moving:
-                share += stroke
-        return share
 
     def chain_place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
         """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its

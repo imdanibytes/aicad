@@ -32,7 +32,7 @@ from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _nod
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
 from .sweep_bands import (  # noqa: F401  (moved; old paths kept)
-    STROKE_BELT_FIX, TRAY_LIFT, _BandBroken, _Bands, _allowed, _pair_units, _trayed, _turned, _within,
+    STROKE_BELT_FIX, TRAY_LIFT, _BandBroken, band_scale, _Bands, _allowed, _pair_units, _trayed, _turned, _within,
 )
 
 
@@ -551,7 +551,7 @@ def _pair_scale(decl: RigidSweep, rates: dict | None, kx, ky, moving: set, bands
     reads it); neither known, the sweep's largest. With no rates, or a re-solved band in the pair: the sweep's
     largest, doubled when both move (`_both_move`), as before."""
     if rates is None or kx in bands or ky in bands:  # E4: a member's own share (`_Bands.scale`)
-        return bands.scale(decl.stroke, kx, ky, moving)
+        return band_scale(bands, decl.stroke, kx, ky, moving)
 
     rx, ry = (rates[k] if k in rates else (decl.stroke if k in moving else None) for k in (kx, ky))
     return decl.stroke if rx is None and ry is None else (rx or 0.0) + (ry or 0.0)

@@ -21,7 +21,7 @@ from hypothesis import strategies as st
 from aicad import mm
 from aicad.kits import mech
 from aicad.kits.mech.extension import compression_state
-from aicad.mechanism.member import End, Ring, Rod, to_segment
+from aicad.mechanism.member import MemberEnd, Hoop, Bar, to_segment
 
 FUZZ = settings.default.max_examples >= 1000
 FUZZ_EXAMPLES = int(os.environ.get("AICAD_FUZZ_E4", "300"))
@@ -58,7 +58,7 @@ def _dist_to_line(p, a, u) -> float:
 def test_forces_are_equal_and_opposite_and_on_the_force_line(spec, a, b, na, nb, pin):
     if math.dist(a, b) < 1e-3:
         return
-    s = spec.state(End(a, na), End(b, nb), pin)
+    s = spec.state(MemberEnd(a, na), MemberEnd(b, nb), pin)
     assert all(abs(x + y) < 1e-9 * max(1.0, abs(s.force)) for x, y in zip(s.force_on_a, s.force_on_b))
     u = [(q - p) / math.dist(a, b) for p, q in zip(a, b)]
     assert abs(sum(f * c for f, c in zip(s.force_on_a, u)) - s.force) < 1e-6 * max(1.0, abs(s.force))
@@ -76,7 +76,7 @@ def test_forces_are_equal_and_opposite_and_on_the_force_line(spec, a, b, na, nb,
 def test_a_compression_spring_pushes_equal_and_opposite(d, w, n, over, a, u, length):
     spring = mech.CompressionSpring(d * mm, w * d * mm, n, (n + 2) * d * over * mm)
     b = tuple(p + length * c for p, c in zip(a, u))
-    s = compression_state(spring, End(a), End(b))
+    s = compression_state(spring, MemberEnd(a), MemberEnd(b))
     push = max(spring.rate.value * (spring.free.value - s.length), 0.0)
     assert math.isclose(-s.force, push, rel_tol=1e-9, abs_tol=1e-9)
     assert all(abs(x + y) < 1e-9 * max(1.0, push) for x, y in zip(s.force_on_a, s.force_on_b))
@@ -89,10 +89,10 @@ def test_the_shape_spans_its_ports_within_its_reach(spec, a, b, na, nb, share):
         return
     pin = share * spec.inside_d.value  # a pin through its loops (`SpringBetween` refuses a wider one)
     tol = 1e-9 * (1 + max(map(abs, (*a, *b))))
-    s = spec.state(End(a, na), End(b, nb), pin)
+    s = spec.state(MemberEnd(a, na), MemberEnd(b, nb), pin)
     u = [(q - p) / math.dist(a, b) for p, q in zip(a, b)]
-    rods = [x for x in s.shape if isinstance(x, Rod)]
-    rings = [x for x in s.shape if isinstance(x, Ring)]
+    rods = [x for x in s.shape if isinstance(x, Bar)]
+    rings = [x for x in s.shape if isinstance(x, Hoop)]
     assert len(rods) == 1 and len(rings) == 2
     for p in (rods[0].start, rods[0].end):
         assert _dist_to_line(p, a, u) < tol * 100
@@ -101,7 +101,7 @@ def test_the_shape_spans_its_ports_within_its_reach(spec, a, b, na, nb, share):
         assert math.dist(ring.centre, port) <= ring.inner - pin / 2 + tol * 100
         assert abs(sum(x * y for x, y in zip(ring.normal, u))) < 1e-6  # a loop's plane holds the spring's line
     for item in s.shape:  # every point within reach of the segment between the ports
-        if isinstance(item, Rod):
+        if isinstance(item, Bar):
             far, ends = item.radius, (item.start, item.end)
         else:
             far, ends = item.outer, (item.centre,)

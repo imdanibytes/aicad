@@ -2,8 +2,8 @@
 between two ports of different bodies with a shape and a force but no body of its own to place (a spring hooked
 between two arms, a drag chain between its brackets).
 
-    state = member.solve(End(a_point, a_n), End(b_point, b_n))
-    state.shape          # its solid there, as primitives in the frame the ends are given in (`Rod`, `Ring`)
+    state = member.solve(MemberEnd(a_point, a_n), MemberEnd(b_point, b_n))
+    state.shape          # its solid there, as primitives in the frame the ends are given in (`Bar`, `Hoop`)
     state.force_on_a     # the force it puts on its end a (N, a vector); force_on_b on b: equal and opposite
     state.length         # mm between the points it acts at
     state.limits         # each `Limit` read there: its name, whether it holds, measured and expected
@@ -25,7 +25,7 @@ Vec = tuple  # (x, y, z), mm or N
 
 
 @dataclass(frozen=True)
-class End:
+class MemberEnd:
     """A member's end as it reads it: the `point` it acts at (mm) and its port's `n` (a unit vector: a pin's axis)."""
 
     point: Vec
@@ -33,7 +33,7 @@ class End:
 
 
 @dataclass(frozen=True)
-class Rod:
+class Bar:
     """A solid round bar from `start` to `end` (mm) of `radius`: a coil's envelope."""
 
     start: Vec
@@ -42,7 +42,7 @@ class Rod:
 
 
 @dataclass(frozen=True)
-class Ring:
+class Hoop:
     """A flat ring (a hook's loop of wire): centred on `centre`, its axis `normal`, from radius `inner` to `outer`,
     `thickness` thick along its axis (mm)."""
 
@@ -88,21 +88,21 @@ class MemberState:
 
 
 @runtime_checkable
-class Member(Protocol):
+class MemberKind(Protocol):
     """What a member gives: `ends` (its two frame ports, a then b) and `solve(a, b)`, its state between two `End`s."""
 
     @property
     def ends(self) -> tuple: ...
 
-    def solve(self, a: End, b: End) -> MemberState: ...
+    def solve(self, a: MemberEnd, b: MemberEnd) -> MemberState: ...
 
 
 def is_member(part) -> bool:
     """Whether `part` is a member (its class gives `ends` and `solve`)."""
-    return isinstance(part, Member)
+    return isinstance(part, MemberKind)
 
 
-def line(a: End, b: End) -> tuple:
+def line(a: MemberEnd, b: MemberEnd) -> tuple:
     """`(length, unit vector from a to b)`; the unit vector is +z at no length."""
     v = tuple(q - p for p, q in zip(a.point, b.point))
     size = math.sqrt(sum(c * c for c in v))
@@ -130,7 +130,7 @@ def reach_of(shape, a: Vec, b: Vec) -> float:
     of its centre."""
     out = 0.0
     for item in shape:
-        if isinstance(item, Rod):
+        if isinstance(item, Bar):
             out = max(out, max(to_segment(p, a, b) for p in (item.start, item.end)) + item.radius)
         else:
             out = max(out, to_segment(item.centre, a, b) + item.outer)

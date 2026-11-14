@@ -76,7 +76,7 @@ TRAITS = {t.name: t for t in (
     Trait("member", "a member between two ports of parts that move apart (a spring hooked between two arms): drawn "
           "by the kernel between its ports as placed and re-solved at every pose a sweep moves either end to, never "
           "moved rigidly (turns_ok); its force and limits at every pose (springs_ok)", "ends (two frame ports), "
-          "solve(a, b) (aicad.mechanism.member)", "SpringBetween, ExtensionSpring"),
+          "solve(a, b) (aicad.mechanism.member)", "SpringBetween"),
     Trait("clip", "holds cables to a host: drawn on its host, never a structural member; the clip rules", "spec",
           "Clip"),
 )}

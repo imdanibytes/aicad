@@ -21,7 +21,7 @@ import pytest
 
 from aicad import Assembly, Box, Cylinder, Datum, N, Part, build, deg, mm
 from aicad.kits import mech
-from aicad.mechanism.member import End, Member, Ring, Rod
+from aicad.mechanism.member import MemberEnd, MemberKind, Hoop, Bar
 from aicad.traits import has
 
 REPO = Path(__file__).resolve().parents[2]
@@ -86,20 +86,20 @@ def test_the_spec_refuses_what_it_cannot_be(make, words):
 
 
 def test_a_state_between_two_ends():
-    a, b = End((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), End((100.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    a, b = MemberEnd((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), MemberEnd((100.0, 0.0, 0.0), (0.0, 0.0, 1.0))
     st = SPEC.state(a, b, 4.0)
     assert st.length == pytest.approx(104.0)  # the pins' far sides: 100 + 4
     assert st.force == pytest.approx(SPEC.force(104 * mm).value)
     assert st.force_on_a == pytest.approx((st.force, 0, 0)) and st.force_on_b == pytest.approx((-st.force, 0, 0))
     [rod, ring_a, ring_b] = st.shape
-    assert isinstance(rod, Rod) and rod.radius == pytest.approx((12 + 1.6) / 2)
-    assert isinstance(ring_a, Ring) and ring_a.normal == pytest.approx((0, 0, 1))
+    assert isinstance(rod, Bar) and rod.radius == pytest.approx((12 + 1.6) / 2)
+    assert isinstance(ring_a, Hoop) and ring_a.normal == pytest.approx((0, 0, 1))
     # each loop's inside bears on its pin's far side
     assert ring_a.centre[0] - ring_a.inner == pytest.approx(-2.0)
     assert ring_b.centre[0] + ring_b.inner == pytest.approx(102.0)
     assert {x.name for x in st.limits} == {"stretched", "body stress", "loop bending", "loop torsion", "longest"}
     assert st.ok
-    slack = SPEC.state(a, End((50.0, 0.0, 0.0)), 4.0)
+    slack = SPEC.state(a, MemberEnd((50.0, 0.0, 0.0)), 4.0)
     assert slack.force == 0.0 and [x.name for x in slack.limits if not x.ok] == ["stretched"]
 
 
@@ -107,14 +107,14 @@ def test_a_compression_spring_on_the_protocol_reads_its_rules():
     spring = mech.CompressionSpring(1.9 * mm, 17 * mm, 6, 46 * mm)
     from aicad.kits.mech.extension import compression_state
 
-    st = compression_state(spring, End((0.0, 0.0, 0.0)), End((0.0, 0.0, 30.0)))
+    st = compression_state(spring, MemberEnd((0.0, 0.0, 0.0)), MemberEnd((0.0, 0.0, 30.0)))
     assert st.force == pytest.approx(-spring.force(30 * mm).value)  # it pushes
     assert st.force_on_a == pytest.approx((0, 0, -spring.force(30 * mm).value))
     assert sum(st.force_on_a[i] + st.force_on_b[i] for i in range(3)) == pytest.approx(0)
     by_check = {c.name.split(": ")[1]: c.ok for c in spring.checks(30 * mm, 40 * mm, axis_guided=True, name="s")}
     limits = {x.name: x.ok for x in st.limits}
     assert limits["shortest"] == by_check["shortest length"] and limits["stress"] == by_check["stress"]
-    assert not {x.name: x.ok for x in compression_state(spring, End((0, 0, 0)), End((0, 0, 50))).limits}["preload"]
+    assert not {x.name: x.ok for x in compression_state(spring, MemberEnd((0, 0, 0)), MemberEnd((0, 0, 50))).limits}["preload"]
 
 
 # --- a swing stretching a spring ------------------------------------------------------------------------------------
@@ -182,7 +182,7 @@ def test_a_spring_is_drawn_between_its_ports():
     r = (12 + 1.6) / 2
     assert z0 == pytest.approx(20 - r, abs=1e-3) and z1 == pytest.approx(20 + r, abs=1e-3)
     assert y0 < -60 and y1 > 0 and x0 < 40 and x1 > 80  # its loops round both pins
-    assert has(result.built.part.spring, "member") and isinstance(result.built.part.spring, Member)
+    assert has(result.built.part.spring, "member") and isinstance(result.built.part.spring, MemberKind)
     assert not [d for d in result.diagnostics if "spring" in d.message]  # hooked on its pins by design
 
 

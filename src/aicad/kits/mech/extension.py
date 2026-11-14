@@ -35,7 +35,7 @@ from aicad.kits.mech.checks import _units
 from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.spring import EN_10270, WIRES, CompressionSpring, SpringError
 from aicad.mechanism import Mech, MechanismError
-from aicad.mechanism.member import End, Limit, MemberState, Ring, Rod, line, pulls, reach_of
+from aicad.mechanism.member import MemberEnd, Limit, MemberState, Hoop, Bar, line, pulls, reach_of
 from aicad.run_context import checking_part as _CHECKING
 from aicad.traits import has
 
@@ -273,7 +273,7 @@ class ExtensionSpec:
                        expected=f"<= {hi:.0f}MPa (the preferred band {max(lo, 0):.0f} to {hi:.0f}MPa at index {w:.1f})",
                        fix="less initial tension, or a larger index", note=SHIGLEY_HOOKS.title)
 
-    def state(self, a: End, b: End, pin: float = 0.0) -> MemberState:
+    def state(self, a: MemberEnd, b: MemberEnd, pin: float = 0.0) -> MemberState:
         """Hooked on pins of diameter `pin` (mm; 0: `a` and `b` are where its loops bear) at `a` and `b`: its
         shape (its body a rod of its outside diameter, each loop a ring round its pin), pull and limits."""
         gap, u = line(a, b)
@@ -286,9 +286,9 @@ class ExtensionSpec:
         pb = tuple(p + pin / 2 * c for p, c in zip(b.point, u))
         mid = tuple((p + q) / 2 for p, q in zip(pa, pb))
         half = max(L - 2 * hook, 0.0) / 2  # slack, its body as long as the room between its loops (a bow)
-        shape = [Rod(tuple(m - half * c for m, c in zip(mid, u)), tuple(m + half * c for m, c in zip(mid, u)), r)]
+        shape = [Bar(tuple(m - half * c for m, c in zip(mid, u)), tuple(m + half * c for m, c in zip(mid, u)), r)]
         for end, at, s in ((a, pa, 1.0), (b, pb, -1.0)):
-            shape.append(Ring(tuple(p + s * inner * c for p, c in zip(at, u)), _across(end.n, u), inner, inner + d, d))
+            shape.append(Hoop(tuple(p + s * inner * c for p, c in zip(at, u)), _across(end.n, u), inner, inner + d, d))
         on_a, on_b = pulls(F, u)
         return MemberState(tuple(shape), on_a, on_b, L, self.limits(L), reach=reach_of(shape, a.point, b.point),
                            force=F)
@@ -324,14 +324,14 @@ def compression_limits(spec: CompressionSpring, length: float) -> tuple:
     )
 
 
-def compression_state(spec: CompressionSpring, a: End, b: End, pin: float = 0.0) -> MemberState:
+def compression_state(spec: CompressionSpring, a: MemberEnd, b: MemberEnd, pin: float = 0.0) -> MemberState:
     """A `mech.CompressionSpring` seated between `a` and `b`: a rod of its outside diameter between them, pushing
     them apart with rate x (L0 - L) (never pulling: 0 past L0)."""
     L, u = line(a, b)
     push = max(spec.rate.value * (spec.free.value - L), 0.0)
     on_a, on_b = pulls(-push, u)
     r = spec.outside_d.value / 2
-    return MemberState((Rod(tuple(a.point), tuple(b.point), r),), on_a, on_b, L, compression_limits(spec, L),
+    return MemberState((Bar(tuple(a.point), tuple(b.point), r),), on_a, on_b, L, compression_limits(spec, L),
                        reach=r, force=-push)
 
 
@@ -394,7 +394,7 @@ class SpringBetween(Part):
     def source(self) -> str | None:
         return self._member_source
 
-    def solve(self, a: End, b: End) -> MemberState:
+    def solve(self, a: MemberEnd, b: MemberEnd) -> MemberState:
         """Its state between ends `a` and `b` (`aicad.mechanism.member`)."""
         if isinstance(self._spec, ExtensionSpec):
             return self._spec.state(a, b, self._pin.value)

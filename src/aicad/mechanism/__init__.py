@@ -73,10 +73,14 @@ class Body:
 @dataclass(frozen=True)
 class Rate:
     """How fast a body moves per unit of its coordinate: `turn` degrees, and `shift` mm at its axis (a point at
-    reach r from it moves at most shift + turn·r·pi/180)."""
+    reach r from it moves at most shift + turn·r·pi/180). `about`: the axis (a port) a turn is about, when it is one
+    fixed axis (a swing's); `plane`: `(origin, normal, frame)` when the body moves in a plane (a linkage's links),
+    its turn about the normal and its frame's origin shifting in the plane."""
 
     turn: float = 0.0
     shift: float = 0.0
+    about: object = None
+    plane: tuple | None = None
 
 
 @dataclass(frozen=True, eq=False)

@@ -500,43 +500,6 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
                    f"assembly's own children", source)
 
 
-def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> RigidSweep:
-    """`turns_ok(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
-    (or from where it is built, `over` further), against every still unit (`_units`) but its rides; a drag chain on
-    it (R1, `Slide(chains=)`; re-solved whole by the kernel at each step, its bend at half the travel),
-    against them, the still units and the rides."""
-    _children(assembly, (*slide.moving, *slide.chains), "slide", source, motion=slide)
-    if over is None:
-        p0, p1 = slide.lo, slide.hi
-    else:
-        p0 = slide.at
-        p1 = p0 + require(over, "length", "turns over", source).value
-        if not (math.isfinite(p1) and p1 != p0):
-            raise _bad(f"turns over: a slide's stroke is a length other than 0 (negative: the other way), got "
-                       f"{value_text(over)}", source)
-        why = slide.outside(p1, f"turns over: {short_name(slide.part)} at")
-        if why is not None:
-            raise _bad(why, source)
-    n = STROKE_STEPS if steps is None else _steps(steps, source)
-
-    def at(t: float):
-        p = p0 + t * (p1 - p0)
-        move, half = slide.shift(p), slide.half(p)
-        return slide.label(round(p, 6)), (*((m, move) for m in slide.moving), *((c, half) for c in slide.chains))
-
-    extra = _also(also, assembly, source, {*slide.moving, *slide.chains})
-    ridden = _leaves(slide.rides)
-    # each loop against its slide's own parts, which it moves apart from (the slide's, vouched for by its export: A1),
-    # and against its rides (the carriage touches them by design, the loop none of them)
-    chained = tuple((c, m) for c in slide.chains for m in _leaves(slide.moving) if m not in ridden)
-    chained += tuple((c, r) for c in slide.chains for r in ridden)
-    sweep = _stroke(assembly, (*slide.moving, *slide.chains), (), at, n, abs(p1 - p0), extra + chained, slide.rides,
-                    name if name is not None else f"turns({short_name(slide.part)})", source, slide=slide)
-    sweep = dataclasses.replace(sweep, straight=True)  # B1: one slide's shifts, affine in t
-    sweep = dataclasses.replace(sweep, named=_named(extra)) if chained else sweep
-    return dataclasses.replace(sweep, allow=allow, named=sweep.named + _allowed_parts(allow)) if allow else sweep
-
-
 def _allow(allow, source) -> tuple:
     """`allow=[(cutter, part, depth), ...]` (R1): each a child cutter with a `tip` port (`aicad.parts.EndMill`, or
     any part with one), a child part it may enter (a sacrificial spoilboard; a part pattern or a sub-assembly: each of
@@ -1105,7 +1068,17 @@ def _slide_name(slide) -> str:
     return slide.words if isinstance(slide, _Together) else short_name(slide.part)
 
 
-def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
+def grid_axes(assembly, slides, name, source) -> tuple:
+    """`(axes, label)` of `turns_ok(self, [slide, ...])`: each slide's parts checked (`_children`), the slides as the
+    axes they move along (`_as_axes`: a dual-drive gantry's two slides, a slide given twice: one axis), and the
+    sweep's name. One axis of one slide is that slide's own sweep (`sweep_build`), named for the list."""
+    for s in slides:
+        _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
+    label = name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})"
+    return _as_axes(slides), label
+
+
+def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) -> Swept:
     """`turns_ok(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
     number of slides;; two slides too): each pair swept along the motion it has relative to the
     other: one slide's line (the others where they are built), or, moved by several, along each of them in turn over
@@ -1120,13 +1093,8 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     slide that moves them apart, a ride's too (B5-I1: they asked for it). `allow` (R1): (cutter, part,
     depth) pairs whose cutter may enter the part up to `depth`. A pair with a cable some slide of its class bends
     is proved over the class's whole box instead of on lines (`kernel.measure._cable_box`): a cable
-    is no belt, and its shape between the lines is none of theirs."""
-    for s in slides:
-        _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
-    label = name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})"
-    slides = _as_axes(slides)  # a dual-drive gantry's two slides, a slide given twice: one axis
-    if len(slides) == 1 and not isinstance(slides[0], _Together):
-        return _slide_turns(assembly, slides[0], steps, None, also, label, source, allow)
+    is no belt, and its shape between the lines is none of theirs. `slides`: the axes (`grid_axes`), `label` the
+    sweep's name."""
     # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
     moving = tuple(dict.fromkeys(p for s in slides for p in (*_leaves(s.moving), *s.chains)))
     #: a slide's drag chain rides on none of its rides (the carriage does, not its loop)

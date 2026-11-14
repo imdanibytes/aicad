@@ -10,12 +10,15 @@ import math
 
 from aicad.checks import Moved, Spin, short_name
 from aicad.core.graph import bad_check_args as _bad
-from aicad.core.units import deg
+from aicad.core.units import deg, require, value_text
 from aicad.kits.mech.checks import (
     GEAR_STEPS,
     LINKAGE_STEPS,
+    STROKE_FIX,
     STROKE_STEPS,
+    TRAIN_APART,
     _allow,
+    _children,
     _crank_start,
     _grid_turns,
     _label,
@@ -23,16 +26,18 @@ from aicad.kits.mech.checks import (
     _linkage_turns,
     _pair_turns,
     _planetary_turns,
-    _slide_turns,
     _swing_turns,
+    _Together,
     _train_turns,
     _units,
     belt_links,
+    grid_axes,
     lift_span,
     train_lifts,
     train_step,
 )
 from aicad.kits.mech.mesh import planar_motion
+from aicad.kits.mech.sweep_build import build
 from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
 
@@ -77,6 +82,34 @@ class _Kind:
     def bearing(self) -> tuple:
         return ()
 
+    # the one builder's data (`sweep_build.build`): its pair sections in order, whether a switch's actuator's pairs
+    # are set apart (`presses`), whether `also=`'s parts are named, the refusal when there is nothing to sweep
+    sections: tuple = ()
+    presses = False
+    names_also = True
+    empty = "turns: nothing to sweep"
+
+    def declared(self) -> tuple:
+        """The parts it moves as the motion names them (a sub-assembly as itself: a belt's clamp on it moves)."""
+        return ()
+
+    def groups(self) -> tuple:
+        return ()
+
+    def chained(self) -> tuple:
+        return ()
+
+    def terms(self) -> dict:
+        return {}
+
+    def check_parts(self, assembly, others, source) -> None:
+        return None
+
+    def stretch(self, over, source) -> tuple:
+        """Its coordinate's sweep, `(from, to)`: its range."""
+        [c] = self.coordinates()
+        return c.lo, c.hi
+
     def label(self, values) -> str:
         return self.moves(values).label
 
@@ -117,11 +150,52 @@ class SlideKind(_Kind):
         _refuse(given, ALL[:5], "turns of a slide takes no {what}: mech.turns_ok(self, slide), over= for a stroke "
                 "from where it is built", source)
 
+    sections = ("moving_still", "also", "chained", "belts")
+    presses = True  # W3: a switch's actuator's pairs, which a trips_ok on this slide owns
+    empty = "turns: nothing still to sweep the moving parts against (every other part rides or moves)"
+
+    def declared(self) -> tuple:
+        return (*self.motion.moving, *self.motion.chains)
+
+    def check_parts(self, assembly, others, source) -> None:
+        s = self.motion
+        _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
+
+    def stretch(self, over, source) -> tuple:
+        """Its range, low to high, or from where it is built `over` further (a length, not 0, within the range)."""
+        s = self.motion
+        if over is None:
+            return s.lo, s.hi
+        p1 = s.at + require(over, "length", "turns over", source).value
+        if not (math.isfinite(p1) and p1 != s.at):
+            raise _bad(f"turns over: a slide's stroke is a length other than 0 (negative: the other way), got "
+                       f"{value_text(over)}", source)
+        why = s.outside(p1, f"turns over: {short_name(s.part)} at")
+        if why is not None:
+            raise _bad(why, source)
+        return s.at, p1
+
+    def chained(self) -> tuple:
+        """Each drag chain's loop (R1) against its slide's own parts, which it moves apart from, but the rides, and
+        against the rides (the carriage touches them by design, the loop none of them)."""
+        s = self.motion
+        ridden = _leaves(s.rides)
+        return (tuple((c, m) for c in s.chains for m in _leaves(s.moving) if m not in ridden)
+                + tuple((c, r) for c in s.chains for r in ridden))
+
+    def terms(self) -> dict:
+        return {"fix": STROKE_FIX, "apart_fix": TRAIN_APART, "slide": self.motion}
+
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
         if others:  # a list of slides (turns_ok has refused any other list)
-            return _grid_turns(assembly, [self.motion, *(o.motion for o in others)], steps, also, name, source,
-                               _allow(allow, source))
-        return _slide_turns(assembly, self.motion, steps, over, also, name, source, _allow(allow, source))
+            allow = _allow(allow, source)
+            axes, label = grid_axes(assembly, [self.motion, *(o.motion for o in others)], name, source)
+            if len(axes) == 1 and not isinstance(axes[0], _Together):  # one slide (given twice): its own sweep
+                return build(assembly, (axes[0].kinematics(),), steps=steps, also=also, allow=allow, name=label,
+                             source=source)
+            return _grid_turns(assembly, axes, steps, also, label, name, source, allow)
+        return build(assembly, (self,), steps=steps, over=over, also=also, allow=_allow(allow, source), name=name,
+                     source=source)
 
 
 class SwingKind(_Kind):

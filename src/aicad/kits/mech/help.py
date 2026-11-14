@@ -288,6 +288,13 @@ _LINES = (
     "    about a motor's shaft port   the shaft turns with the rotor: a hub's bore on it is no clash (no rides=[motor])",
     "    reach(..., at=spin.to(30*deg))   the rotor turned there",
     "",
+    "Linkages: the motions of a mech.Linkage's drive (aicad help mech.Linkage)",
+    "    cables_ok(self, by=[lower, upper])   each drive sampled over its range; a linkage grounded on another's link "
+    "(a lamp's upper arm on the lower's elbow block) is carried by it: list both",
+    "    reach(..., at=[lower.to(30*deg), upper.to(-20*deg)])   positions together, in any order: the upper turned on "
+    "the elbow block, then carried by the lower",
+    "    aicad render --animate shoulder,elbow   motion ports moved together, the nested one carried",
+    "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
     "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "

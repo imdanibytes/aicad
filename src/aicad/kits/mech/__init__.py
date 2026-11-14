@@ -271,6 +271,7 @@ from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.spin import Spin
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
@@ -282,7 +283,7 @@ __all__ = ["Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",
-           "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
+           "SpurGear", "Spin", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "tip_ok", "trips_ok", "Trips",
            "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]

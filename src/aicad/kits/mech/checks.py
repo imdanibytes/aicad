@@ -1156,6 +1156,9 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     the depth along its `tip` port's direction (a sacrificial spoilboard; a part pattern or a sub-assembly: each of its
     parts); every other contact is a collision.
 
+    `turns_ok(self, spin)` (a `mech.Spin`, alone): the whole turn by the rotor's revolved envelope, one period swept
+    only for a pair that reaches inside it (`aicad.kits.mech.spin`).
+
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""
     source = caller_source()
@@ -1175,9 +1178,12 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
              "allow": allow, "also": also}
     kind = None if listed else kinds[0]
     sweep = {"steps": steps, "over": over, "also": also, "allow": allow, "name": name}
-    if _is(kind, "slide", "swing", "linkage"):  # swept alone; their refusals come before a planetary's sun=
+    if _is(kind, "slide", "swing", "linkage", "spin"):  # swept alone; their refusals come before a planetary's sun=
         kind.check_args(given, source)
         return Mech(first, (kind,), source=source).sweep(**sweep)
+    if listed and any(_is(k, "spin") for k in kinds):
+        raise _bad(f"turns: a Spin is proved alone, by its revolved envelope: mech.turns_ok(self, spin), and the "
+                   f"other motions in their own turns_ok, got {value_text(second)}", source)
     if listed:  # G2b: two slides, or a swing and its followers
         for what in ("mesh", "crank", "sun", "planets", "ring", "over"):
             if given[what] is not None:

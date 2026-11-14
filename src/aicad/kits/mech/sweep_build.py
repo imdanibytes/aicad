@@ -59,7 +59,7 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
     """`kinds[0]`'s sweep of `assembly` (its others: the followers it carries), as the module docstring says."""
     first, followers = kinds[0], tuple(kinds[1:])
     if followers and "followers" not in first.sections:  # they would be left out of still and never swept
-        raise ValueError(f"turns: {type(first).__name__} takes no followers")
+        raise _bad(f"turns: {type(first).__name__} takes no followers", source)
     first.check_parts(assembly, followers, source)
     p0, p1 = first.stretch(over, source)
     [coordinate] = first.coordinates()
@@ -100,7 +100,7 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
             pairs += [(m, s) for k in followers for b in k.bodies() for m in b.units
                       for s in (*still, *rides, *moving) if (id(m), id(s)) not in touching]
         else:  # a misspelt section would drop its pairs, and the clashes they guard, without a word
-            raise ValueError(f"turns: unknown sweep section {section!r} of {type(first).__name__}")
+            raise _bad(f"turns: unknown sweep section {section!r} of {type(first).__name__}", source)
     if not pairs and not pressed:
         raise _bad(first.empty, source)
     bearing = {(id(a), id(b)) for a, b in first.bearing()}

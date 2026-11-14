@@ -169,7 +169,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
     declared = tuple(p for k in kinds for p in k.declared())
     belts = _moving_belts(assembly, declared)
     touching = [{p for a, b in k.touching() for p in ((id(a), id(b)), (id(b), id(a)))} for k in kinds]
-    bearing = {(id(a), id(b)) for k in kinds for a, b in k.bearing()}
+    bearing = [{(id(a), id(b)) for a, b in k.bearing()} for k in kinds]  # each kind's: forgiven on its own lines only
     classes: dict = {}
 
     def add(key, pair) -> None:
@@ -209,15 +209,20 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
             c = mech.coordinates[i]
             n = c.default_steps if steps is None else _steps(steps, source)
             for fixed in mech.lines(i, MIX_LINES, r):
-                sweeps.append(_line(mech, i, fixed, n, pairs, pressed, here, bearing, named, label, source))
+                sweeps.append(_line(mech, i, fixed, n, pairs, pressed, here, bearing[i], named, label, source))
                 held = [mech.kinds[j].label((fixed[j],)) for j in sorted(r) if j != i]
                 what.append(f"along {c.name}" + (f" with {', '.join(held)}" if held else ""))
-    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=named, name=label)
+    lead = (f"clear: each pair proved clear continuously along each coordinate that moves it, on lines of its other "
+            f"coordinates at both ends, every 1/{MIX_LINES} of the range and where built; between those lines the "
+            f"others are sampled, not proved ({len(sweeps)} lines) | ")
+    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=named, name=label).with_lead(lead)
 
 
 def _line(mech, i, fixed, n, pairs, pressed, belts, bearing, named, label, source) -> RigidSweep:
     """One line of a mixed sweep: coordinate `i` over its range, the others at `fixed` (its own entry None), each step
-    `mech.moves` there, bound by kind `i`'s rates where the kinds inside it put each unit (`Mech.before`)."""
+    `mech.moves` there, bound by kind `i`'s rates where the kinds inside it put each unit (`Mech.before`). `bearing`:
+    kind `i`'s own bearing pairs (a linkage's `rides`), forgiven at this line's ends only when the line is along the
+    kind that declared them: along another coordinate their touch is a clash like any."""
     kind, c = mech.kinds[i], mech.coordinates[i]
 
     def q(t: float) -> tuple:

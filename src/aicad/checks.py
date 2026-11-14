@@ -29,6 +29,7 @@ the build adds as a warning) and an engineering check carries its record (`Check
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
                                     check_part, mass, short_name)
@@ -639,6 +640,13 @@ class Swept(Declaration):
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
     named: tuple = ()  # the parts the user named (`also=`'s), as `RigidSweep.named`
     allow: tuple = ()  # R1: `RigidSweep.allow`, which each of its sweeps carries too (named once in its pass)
+    # E1 (e): a mixed list's words before its lines' passes, what the lines prove together; set on the instance by
+    # `kits.mech.sweep_build.mixed` (`with_lead`), not a field, so the declarations' fingerprints are as before
+    lead: ClassVar[str] = ""
+
+    def with_lead(self, lead: str) -> "Swept":
+        object.__setattr__(self, "lead", lead)
+        return self
 
     def default_name(self) -> str:
         return "sweep"

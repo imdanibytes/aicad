@@ -237,11 +237,29 @@ class Mech:
             if self.parents[i] is None:
                 continue
             j, bj = self.parents[i]
+            holders = [(j, bj)] + self._holders(j, bj, i)
             riders = [u for u, got in out.values() if got[i] is not None] + list(self.kinds[i].anchored())
             for u in riders:
                 got = out.setdefault(id(u), (u, [None] * len(self.kinds)))[1]
-                got[j] = bj if got[j] is None else got[j]
+                for m, bm in holders:
+                    got[m] = bm if got[m] is None else got[m]
         return {key: (u, tuple(got)) for key, (u, got) in out.items()}
+
+    def _holders(self, j: int, bj: int, i: int) -> list:
+        """`[(m, bm)]`: per kind `m` other than `i` and `j`, its smallest body holding every unit of body `bj` of
+        kind `j` (a slide stack's outer carriage holding the inner one a swing rides on: slides on slides have no
+        `parents`, so a rider of the inner one inherits the outer's body here). Containment is transitive, so every
+        kind that carries the parent body, however deep, is found directly."""
+        parent = frozenset(id(u) for u in self.kinds[j].bodies()[bj].units)
+        out = []
+        for m, k in enumerate(self.kinds):
+            if m in (i, j) or not parent:
+                continue
+            held = [(len(b.units), bm) for bm, b in enumerate(k.bodies())
+                    if b.coordinate is not None and parent <= frozenset(id(u) for u in b.units)]
+            if held:
+                out.append((m, min(held)[1]))
+        return out
 
     def _bodies_at(self, q) -> list:
         """Per kind, `{id(leaf): motion}` of its own moves at `q` (a sub-assembly's motion on each of its leaves, a

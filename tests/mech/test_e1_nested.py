@@ -244,6 +244,12 @@ def test_the_slide_and_swing_pass_with_the_wall_clear():
     assert checks["turns(carriage, arm)"].passed, checks["turns(carriage, arm)"].message
 
 
+def test_the_mixed_pass_says_what_it_proves():
+    message = build(type("C", (Carried,), {"clear": True})()).checks[0].message
+    assert message.startswith("clear: each pair proved clear continuously along each coordinate"), message
+    assert "sampled, not proved" in message and "every 1/4 of the range and where built" in message, message
+
+
 # --- a swing carrying a linkage (poses only) ------------------------------------------------------------------------
 
 
@@ -285,3 +291,105 @@ def test_the_sampler_walks_each_line_on_a_grid_of_the_others():
     assert [q[1] for q in along[::3]] == [-10.0, 0.0, 15.0, 40.0]
     assert [q[0] for q in along[:3]] == [-10.0, 15.0, 40.0]
     assert poses[5].label == "shoulder at 40deg, elbow at 0deg"
+
+
+# --- a swing riding the top carriage of a slide stack ---------------------------------------------------------------
+
+
+class Stack(Assembly):
+    """An x carriage carrying a y carriage, an arm swinging on the y carriage (`rides=`): the arm must move with
+    both slides, the outer one included (slides on slides have no parent of their own)."""
+
+    def build(self):
+        self.xcar = Carriage().at(0 * mm, 0 * mm, 0 * mm)
+        self.ycar = Carriage().at(0 * mm, 0 * mm, 10 * mm)
+        self.arm = Bar().at(0 * mm, 0 * mm, 20 * mm)
+        self.x = mech.Slide(self.xcar, along="+x", range=(0 * mm, 60 * mm), carried=[self.ycar])
+        self.y = mech.Slide(self.ycar, along="+y", range=(0 * mm, 60 * mm), rides=[self.xcar])
+        self.sw = mech.Swing(self.arm, about=self.arm.pivot, range=(0 * deg, 90 * deg), rides=[self.ycar])
+
+
+def _shift_of(motion):
+    """The summed shift of a motion's Shift parts (a Rotate at 0deg moves nothing)."""
+    parts = motion.motions if isinstance(motion, Composed) else (motion,)
+    total = [0.0, 0.0, 0.0]
+    for p in parts:
+        if isinstance(p, Shift):
+            total = [a + b for a, b in zip(total, p.vector)]
+    return tuple(total)
+
+
+@pytest.mark.parametrize("q, want", [((50.0, 0.0, 0.0), (50.0, 0.0, 0.0)), ((50.0, 30.0, 0.0), (50.0, 30.0, 0.0)),
+                                     ((0.0, 30.0, 0.0), (0.0, 30.0, 0.0))])
+def test_a_swing_on_the_top_carriage_of_a_slide_stack_moves_with_both_slides(q, want):
+    rig = Stack().record()
+    moved = Mech(rig, [rig.x, rig.y, rig.sw]).moves(q)
+    assert _shift_of(motion_of(moved, rig.ycar)) == pytest.approx(want)
+    assert _shift_of(motion_of(moved, rig.arm)) == pytest.approx(want)
+
+
+# --- a linkage grounded on a part a joint places ---------------------------------------------------------------------
+
+
+class Jointed(Assembly):
+    """The four-bar of `Tilted`, its ground plate placed by `joint()` on a base: `place()` refuses it plainly."""
+
+    def build(self):
+        from aicad import joint
+
+        self.base = Bar()
+        self.plate = Bar()
+        joint(self.base.pivot, self.plate.pivot, offset=(0 * mm, 0 * mm, 20 * mm))
+        self.crank = link((0, 0), (40, 80), 6)
+        self.coupler = link((40, 80), (190, 110), 12)
+        self.rocker = link((200, 0), (190, 110), 6)
+        self.lk = mech.Linkage(self.plate, [
+            mech.LinkPin("a", self.plate, (0, 0), self.crank, (0, 0)),
+            mech.LinkPin("c", self.crank, (40, 80), self.coupler, (40, 80)),
+            mech.LinkPin("d", self.coupler, (190, 110), self.rocker, (190, 110)),
+            mech.LinkPin("b", self.rocker, (200, 0), self.plate, (200, 0))],
+            drive="a", range=(-20 * deg, 40 * deg), name="crank")
+        self.lk.place()
+
+
+def test_a_linkage_grounded_on_a_jointed_part_is_refused_plainly():
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError) as err:
+        Jointed().record()
+    assert "joint()" in str(err.value) and "place()" in str(err.value) and ".at()" in str(err.value), str(err.value)
+    assert "already placed" not in str(err.value), str(err.value)
+
+
+# --- a linkage's bearing pair on another coordinate's line ------------------------------------------------------------
+
+
+class Bearing(Assembly):
+    """The lower arm of `Arm`, built at 0deg, its bar `la` declared to bear on a stop (`rides=`) that a slide moves up
+    +y toward it: at the shoulder's -10deg end and the stop slid to 22mm they overlap. Along the shoulder (the stop
+    held at 22mm) that is the bearing pose at its range end, forgiven; along the stop's slide it is a clash."""
+
+    def build(self):
+        self.ground = link((0, -10), (0, 50), 0)
+        self.la = link(G1, E1, 6)
+        self.lb = link(G2, E2, 6)
+        self.elbow_block = link((100, -10), (100, 50), 0)
+        self.stop = Post().at(100 * mm, -45 * mm, 6.5 * mm)
+        self.lower = mech.Linkage(self.ground, [
+            mech.LinkPin("g1", self.ground, G1, self.la, G1), mech.LinkPin("g2", self.ground, G2, self.lb, G2),
+            mech.LinkPin("e1", self.la, E1, self.elbow_block, E1), mech.LinkPin("e2", self.lb, E2, self.elbow_block, E2),
+        ], drive="g1", range=RANGE, at=0 * deg, name="shoulder", rides=[(self.la, self.stop)])
+        self.slide = mech.Slide(self.stop, along="+y", range=(0 * mm, 22 * mm))
+
+    def checks(self):
+        yield mech.turns_ok(self, [self.lower, self.slide])
+        yield mech.turns_ok(self, self.lower, name="lower alone")
+        yield mech.turns_ok(self, self.slide, name="slide alone")
+
+
+def test_a_bearing_pair_bears_only_on_its_own_linkages_lines():
+    checks = {c.name: c for c in build(Bearing()).checks}
+    assert checks["lower alone"].passed and checks["slide alone"].passed
+    mixed = checks["turns(shoulder, stop)"]
+    assert not mixed.passed, mixed.message
+    assert "shoulder at -10deg" in mixed.message and "la" in mixed.message and "stop" in mixed.message, mixed.message

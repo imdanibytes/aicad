@@ -1149,7 +1149,10 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     nested or not: a linkage grounded on another's link, a swing whose part a slide carries): one check, each pair
     swept continuously along every coordinate that moves it apart, on lines of its other coordinates at both ends, 3
     values between and where each is built (`steps=`: the samples along each line), a failure naming every
-    coordinate's value. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
+    coordinate's value. Its pass says what that proves: continuous along each coordinate on those lines of the
+    others, sampled between them. Two or more slides in a mixed list are swept on that grid too, not by the slide
+    box's exact choice of lines (`turns_ok(self, [x, y, z])` alone): give a slide box with no swing or linkage as its
+    own list for that. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
     the depth along its `tip` port's direction (a sacrificial spoilboard; a part pattern or a sub-assembly: each of its
     parts); every other contact is a collision.
 

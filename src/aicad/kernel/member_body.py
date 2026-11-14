@@ -1,0 +1,83 @@
+"""A member's solid (engine spec §2.4, E4; `aicad.mechanism.member`): its ends read from its ports as placed (and
+moved by a pose's moves: what holds each port), its `solve` there, and its shape's primitives made solids. The
+kernel draws a member once its owner's parts are placed (`member_step`, from `kernel.belts.band_step`'s solved
+children) and a sweep re-solves it at every step and probe (`measure.sweep_bands._Bands`)."""
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+from aicad.core.part import port_origin
+from aicad.kernel.common import compound, moved_point
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.units import rel
+from aicad.mechanism.member import End, MemberState, Ring, Rod
+from aicad.refs.tags import Tag, TagTable
+
+LEAST = 1e-6  # mm: a primitive shorter or thinner than this is left out (a member solved to nothing there)
+
+
+def end_of(node: Built, port, moves=None) -> End:
+    """A member's end at `port`: its frame's origin and n in `node`'s frame, moved at `moves` by what holds it (the
+    part the port is declared on, keyed by its path below `node`)."""
+    frame = port_frame(node, port)
+    trsf = None if moves is None else moves.get(rel(node, port_origin(port).owner))
+    point, n = moved_point(frame.origin, frame.n, trsf)
+    return End(point, n)
+
+
+def state_at(node: Built, member, moves=None) -> MemberState:
+    """`member` solved between its ends as `moves` puts them (None: as placed)."""
+    a, b = member.ends
+    return member.solve(end_of(node, a, moves), end_of(node, b, moves))
+
+
+def _rod(rod: Rod):
+    v = tuple(q - p for p, q in zip(rod.start, rod.end))
+    h = sum(c * c for c in v) ** 0.5
+    if h < LEAST or rod.radius < LEAST:
+        return None
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*rod.start), gp_Dir(*v)), rod.radius, h).Shape()
+
+
+def _ring(ring: Ring):
+    if ring.thickness < LEAST or ring.outer - ring.inner < LEAST:
+        return None
+    n = gp_Dir(*ring.normal)
+    base = gp_Pnt(*(c - ring.thickness / 2 * k for c, k in zip(ring.centre, ring.normal)))
+    outer = BRepPrimAPI_MakeCylinder(gp_Ax2(base, n), ring.outer, ring.thickness).Shape()
+    if ring.inner < LEAST:
+        return outer
+    inner = BRepPrimAPI_MakeCylinder(gp_Ax2(base, n), ring.inner, ring.thickness).Shape()
+    cut = BRepAlgoAPI_Cut(outer, inner)  # fresh primitives, no part's body (OCCT-082 is about shared ones)
+    return cut.Shape() if cut.IsDone() else outer
+
+
+def member_shape(state: MemberState):
+    """The solids of `state.shape` as one compound."""
+    made = []
+    for item in state.shape:
+        try:
+            got = _rod(item) if isinstance(item, Rod) else _ring(item)
+        except OCCT_ERRORS:
+            got = None
+        if got is not None:
+            made.append(got)
+    return compound(made)
+
+
+def member_built(member, state: MemberState, key=None) -> Built:
+    """`member`'s evaluated child at `state`: its solids, every face tagged `body`, in its owner's frame."""
+    shape = member_shape(state)
+    tag = Tag(member, "body")
+    return Built(member, TaggedShape(shape, TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)})),
+                 key=key)
+
+
+def member_step(built: Built, member) -> None:
+    """Give `member` (a child of `built`'s part) its body between its ports as placed. It keeps the empty part's
+    cache key, as a belt's band does (`kernel.belts.band_step`)."""
+    old = built.children[member.name]
+    built.children[member.name] = member_built(member, state_at(built, member), key=old.key)

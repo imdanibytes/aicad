@@ -16,11 +16,13 @@ from OCP.gp import gp_Dir, gp_Pnt
 
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.member_body import member_step
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.belt import BeltError
 from aicad.kits.mech.belt_path import Arc2, Circle2, PathError, Point2, solve, teeth_in_mesh
 from aicad.refs.tags import Tag, TagTable
+from aicad.traits import has
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
@@ -396,7 +398,10 @@ def band_built(belt, shape, key=None) -> Built:
 
 
 def band_step(built: Built, belt) -> None:
-    """Give `belt` (a child of `built`'s part) its band, solved from the placed frames (G2b spec §2)."""
+    """Give `belt` (a child of `built`'s part) its band, solved from the placed frames (G2b spec §2); a member (E4: a
+    spring between two ports) its body between them (`kernel.member_body`)."""
+    if has(belt, "member"):
+        return member_step(built, belt)
     solved = solve_belt(built, belt)
     old = built.children[belt.name]
     # The band keeps the empty belt part's cache key, and every Belt has the same (no) params, so all belts share one

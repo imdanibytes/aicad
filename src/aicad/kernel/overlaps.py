@@ -144,7 +144,7 @@ def _exempt(built, a, b, held) -> bool:
     if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a) or _declared(a, b) or _declared(b, a):
         return True
     for band, other in ((a, b), (b, a)):
-        if has(band, "belt") and any(p is other for p in _sits_on(band, built.part)):
+        if has(band, "belt", "member") and any(p is other for p in _sits_on(band, built.part)):
             return True
     return False
 

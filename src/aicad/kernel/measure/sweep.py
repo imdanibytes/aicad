@@ -550,8 +550,8 @@ def _pair_scale(decl: RigidSweep, rates: dict | None, kx, ky, moving: set, bands
     that moves at some step but has no rate taking the sweep's largest, one that moves at none 0 (as `_both_move`
     reads it); neither known, the sweep's largest. With no rates, or a re-solved band in the pair: the sweep's
     largest, doubled when both move (`_both_move`), as before."""
-    if rates is None or kx in bands or ky in bands:
-        return decl.stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
+    if rates is None or kx in bands or ky in bands:  # E4: a member's own share (`_Bands.scale`)
+        return bands.scale(decl.stroke, kx, ky, moving)
 
     rx, ry = (rates[k] if k in rates else (decl.stroke if k in moving else None) for k in (kx, ky))
     return decl.stroke if rx is None and ry is None else (rx or 0.0) + (ry or 0.0)

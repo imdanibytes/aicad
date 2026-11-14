@@ -10,9 +10,12 @@ from aicad.core.units import mm
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.measure.base import _is_cable
 from aicad.kernel.measure.distance import _compound, _Pieces, _Unit, _unit
+from aicad.kernel.member_body import member_built, state_at
 from aicad.kernel.belts import band_built, band_shape, open_length, solve_belt, wrap_frame
 from aicad.kernel.chains import bracket_boxes, chain_at, is_chain, outside, travel_of, up_from_tray
 from aicad.kernel.tagged import TagTable, TaggedShape
+from aicad.mechanism.member import bound
+from aicad.traits import has
 from aicad.kernel.units import fresh, rel, units
 
 
@@ -59,6 +62,7 @@ class _Bands:
     def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
         # `hold` False (`reach(at=)`): a pose, not a stroke, so the open length is not held
         self.node, self.decl, self.belts, self.hold = node, decl, {rel(node, b): b for b in decl.belts}, hold
+        self.members = {k: b for k, b in self.belts.items() if has(b, "member")}  # E4: re-solved members
         store = {} if shared is None else shared
         if "chains" not in store:  # every drag chain unit below the node, by path: re-solved too
 
@@ -67,6 +71,7 @@ class _Bands:
         self._chain_shapes = store.setdefault("chain_shapes", {})  # (chain id, place) -> the chain built there
         self._chain_units = store.setdefault("chain_units", {})  # (path, place) -> its _Unit
         self._memo: dict = {}
+        self._member_units = store.setdefault("member_units", {})  # E4: (name, its shape rounded) -> its _Unit
         self._solved: dict = {}
         self._plans: dict = {}  # W1: each cable's plan, read once as built
         self._holders: dict = {}  # id(cable) -> (cable, what moves its body: `kernel.crossings.holders`)
@@ -84,6 +89,21 @@ class _Bands:
 
     def __contains__(self, name) -> bool:
         return name in self.belts or name in self.chains
+
+    def scale(self, stroke: float, kx, ky, moving: set) -> float:
+        """The bisection's bound per unit t for a pair with a band (`sweep._pair_scale`): the sweep's largest,
+        doubled when both move or one is a band, as before; a member (E4) its own share instead: `member.bound` of the
+        sweep's largest (its points against its faster end's), doubled again, as its loops turn with their ends'
+        bodies (read over every pose solved so far: the steps', which the pair's boxes read first)."""
+        if kx not in self.members and ky not in self.members:
+            return stroke * (2.0 if (kx in moving and ky in moving) or kx in self or ky in self else 1.0)
+        share = 0.0
+        for k in (kx, ky):
+            if k in self.members:
+                share += 2.0 * stroke * max((bound(s) for (n, _), s in self._solved.items() if n == k), default=4.0)
+            elif k in self or k in moving:
+                share += stroke
+        return share
 
     def chain_place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
         """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its
@@ -158,7 +178,12 @@ class _Bands:
     def solved(self, name: str, moves: dict, key):
         """The belt `name` solved at `moves` (`key` names the step or probe), checked. A cable (W1) solved under its
         plan, read once as built (`kernel.cables.cable_plan`): a span that can't turn is drawn as its chord, for
-        cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure."""
+        cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure. A member (E4):
+        its `MemberState` between its ends as `moves` puts them (`kernel.member_body`)."""
+        if name in self.members:
+            if (name, key) not in self._solved:
+                self._solved[(name, key)] = state_at(self.node, self.members[name], moves)
+            return self._solved[(name, key)]
         if (name, key) not in self._solved and _is_cable(self.belts[name]):
             from aicad.cables.kernel.solve import cable_plan, solve_cable
 
@@ -359,7 +384,18 @@ class _Bands:
     def placed(self, name: str, moves: dict, key) -> tuple[_Unit, gp_Trsf | None]:
         """The belt `name`'s band at `moves` as `(unit, transform)`: a band solved before at the same moves up to a
         common translation is that unit, moved by it (None: not moved); else its own, in the world. A drag chain
-       : built whole where its slide puts its moving end, moved by any other slide carrying it."""
+       : built whole where its slide puts its moving end, moved by any other slide carrying it. A member (E4): its
+        solids between its ends there, in the world."""
+        if name in self.members:
+            if (name, key) not in self._memo:
+                member = self.members[name]
+                state = self.solved(name, moves, key)
+                sig = (name, tuple(round(c, 9) for item in state.shape for v in vars(item).values()
+                                   for c in (v if isinstance(v, tuple) else (v,))))
+                if sig not in self._member_units:  # a pose that leaves it where another put it: that one's unit
+                    self._member_units[sig] = _Unit(member_built(member, state), divide=False)
+                self._memo[(name, key)] = (self._member_units[sig], None)
+            return self._memo[(name, key)]
         if name in self.chains and name not in self.belts:
             if (name, key) not in self._memo:
                 q, rigid = self.chain_place(name, moves, key)

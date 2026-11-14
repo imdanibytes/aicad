@@ -16,6 +16,7 @@ from aicad.kits.mech.checks import (
     LINKAGE_STEPS,
     STROKE_FIX,
     STROKE_STEPS,
+    SWING_FIX,
     TRAIN_APART,
     _allow,
     _children,
@@ -26,7 +27,6 @@ from aicad.kits.mech.checks import (
     _linkage_turns,
     _pair_turns,
     _planetary_turns,
-    _swing_turns,
     _Together,
     _train_turns,
     _units,
@@ -211,13 +211,13 @@ class SwingKind(_Kind):
         return (Body(_leaves(self.motion.moving), 0),)
 
     def moves(self, values) -> Moved:
-        """As `_swing_turns`' step at angle a."""
+        """Its part and carried parts turned to angle a (`Swing.rotate`)."""
         s, (a,) = self.motion, values
         move = s.rotate(a)
         return Moved(s.label(round(a, 6)), tuple((m, move) for m in s.moving), (s,))
 
     def rates(self) -> tuple:
-        return (Rate(1.0, 0.0),)
+        return (Rate(1.0, 0.0, about=self.motion.about),)
 
     def rides(self) -> tuple:
         return _leaves(self.motion.rides)
@@ -230,8 +230,28 @@ class SwingKind(_Kind):
         _refuse(given, ALL, "turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
                 "mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])", source)
 
+    sections = ("moving_still", "belts", "followers", "also")
+    empty = "turns: nothing still to sweep the swing against"
+
+    def declared(self) -> tuple:
+        return tuple(self.motion.moving)
+
+    def check_parts(self, assembly, others, source) -> None:
+        """Its parts and each follower's, each on its own export (A1); a follower rides on the swing's part."""
+        s = self.motion
+        _children(assembly, tuple(s.moving), "swing", source, motion=s)
+        for f in others:
+            _children(assembly, tuple(f.motion.moving), "follower", source, motion=f.motion)
+        for f in others:
+            if f.motion.rides_on is not s.part:
+                raise _bad(f"turns: the follower {short_name(f.motion.part)} rides on {short_name(f.motion.rides_on)}, "
+                           f"not the swing's part {short_name(s.part)}", source)
+
+    def terms(self) -> dict:
+        return {"fix": SWING_FIX}
+
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
-        return _swing_turns(assembly, self.motion, [o.motion for o in others], steps, also, name, source)
+        return build(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
 
 
 class FollowerKind(_Kind):
@@ -252,9 +272,13 @@ class FollowerKind(_Kind):
     def rates(self) -> tuple:
         return (None,)
 
+    def declared(self) -> tuple:
+        return tuple(self.motion.moving)
+
     def touching(self) -> tuple:
+        """Its units and the part it rides on (the swing's)."""
         f = self.motion
-        return tuple((m, r) for m in _leaves(f.moving) for r in _leaves((f.rides_on,)))
+        return tuple((m, f.rides_on) for m in _leaves(f.moving))
 
     def sweep(self, assembly, **_):
         raise MechanismError("a follower is swept with the swing it rides on: mech.turns_ok(self, [swing, follower])")

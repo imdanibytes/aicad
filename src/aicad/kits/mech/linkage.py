@@ -524,6 +524,14 @@ class Linkage(Exported):
             raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
         return Moved(self.label(a), self.moves(a), (self,))
 
+    def kinematics(self):
+        """The linkage as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.LinkageKind`): its coordinates, bodies and
+        poses, and its `turns` sweep."""
+        # lazily: kinds imports mech.checks, which imports this module
+        from aicad.kits.mech.kinds import LinkageKind
+
+        return LinkageKind(self)
+
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin
         point moves (mm), per unit of the range's fraction (t from 0 at low to 1 at high), read from the solve at

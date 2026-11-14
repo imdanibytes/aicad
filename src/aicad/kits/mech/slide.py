@@ -114,6 +114,14 @@ class Slide(Exported):
     def __repr__(self) -> str:
         return f"Slide({short_name(self.part)}, {self.lo:g} to {self.hi:g}mm)"
 
+    def kinematics(self):
+        """The slide as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.SlideKind`): its coordinates, bodies and
+        poses, and its `turns` sweep."""
+        # lazily: kinds imports mech.checks, which imports this module
+        from aicad.kits.mech.kinds import SlideKind
+
+        return SlideKind(self)
+
     def outside(self, position: float, what: str) -> str | None:
         """Why `position` (mm along the slide) is refused, outside the range; None inside it."""
         if self.lo - 1e-9 <= position <= self.hi + 1e-9:

@@ -53,17 +53,20 @@ found there bisected back to where it starts."""
 import dataclasses
 import math
 
-from aicad.checks import PartDistance, RigidSweep, Roll, Shift, Spin, Swept, check_part, short_name
+from aicad.checks import (Composed, PartDistance, RigidSweep, Roll, Shift, Spin, Swept, check_part, short_name,
+                          sum_shifts)
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, PartPattern
+from aicad.core.part import (Part, PartPattern, Port, build_name, export_gap, export_hint, export_name, export_target,
+                             one_level, port_origin)
 from aicad.core.units import Quantity, deg, mm, require, value_text
-from aicad.errors import caller_source
+from aicad.errors import ADDRESSING, caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import Planetary
-from aicad.kits.mech.slide import Slide
+from aicad.kits.mech.slide import Exported, Slide
 from aicad.kits.mech.spec import GearError
-from aicad.kits.mech.train import Train, order_fault, pair_relation
+from aicad.kits.mech.train import order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
+from aicad.mechanism import Mech
 from aicad.checks import declares
 from aicad.core.wording import and_list as _listed
 from aicad.core.graph import bad_check_args as _bad
@@ -183,10 +186,7 @@ def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name,
                    f"Planet().at_each(gb.planet_poses(self.crank)), got {got}", source)
     if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         raise _bad(f"turns steps: expected a whole number of steps, at least 1, got {value_text(steps)}", source)
-    if crank is None:
-        param = getattr(assembly, "crank", None)
-        crank = param if isinstance(param, Quantity) and param.dim == "angle" else 0 * deg
-    c0 = _angle(crank, "turns crank", source).value
+    c0 = _crank_start(assembly, crank, source)
     span = _angle(over if over is not None else gb.mesh_period, "turns over", source)
     period = span.value
     if not (math.isfinite(period) and period > 0):
@@ -202,6 +202,14 @@ def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name,
     return RigidSweep(steps=tuple(run), pairs=((sun, planets), (planets, ring)), slack=slack_for(gb.module),
                       code="gear-interference", fix=TURNS_FIX, source=source, named=(sun, planets, ring),
                       name=name if name is not None else f"turns({short_name(sun)}, {short_name(planets)}, {short_name(ring)})")
+
+
+def _crank_start(assembly, crank, source) -> float:
+    """A planetary sweep's first crank (deg): `crank`, else the assembly's `crank` param when it is an angle, else 0."""
+    if crank is None:
+        param = getattr(assembly, "crank", None)
+        crank = param if isinstance(param, Quantity) and param.dim == "angle" else 0 * deg
+    return _angle(crank, "turns crank", source).value
 
 
 def _along(pair) -> tuple | None:
@@ -423,8 +431,6 @@ def _set_apart(pairs) -> tuple:
 def motion_of(value, what: str, source):
     """A motion as a check takes it (A1 spec §2): a motion port (`self.x.travel`) as the motion it exports
     (`core.part.export_target`); a part port is refused (a motion was wanted); anything else as it is."""
-    from aicad.core.part import Port, export_target
-
     if isinstance(value, Port) and value.kind == "motion":
         return export_target(value)
     if isinstance(value, Port) and value.kind == "part":
@@ -436,8 +442,6 @@ def motion_of(value, what: str, source):
 def exported_motion(assembly, motion) -> bool:
     """Whether `motion` (declared in a sub-assembly below `assembly`) is exported up to one of `assembly`'s direct
     children (A1 spec §2): that child has a motion port whose origin is it."""
-    from aicad.core.part import port_origin
-
     holder = motion.part.owner
     while holder is not None and holder.owner is not assembly:
         holder = holder.owner
@@ -451,8 +455,6 @@ def unexported(assembly, motion) -> str | None:
     method (`self.axis.train()`: a new one at each call, never the exported one), to keep and export one. None when
     it is `assembly`'s own, exported all the way, or not below `assembly` (its own checks refuse that). Its port is
     named as `core.part.export_name` names it (a Slide's travel), the name `turns` refuses it with too."""
-    from aicad.core.part import build_name, export_gap, export_hint, export_name, one_level
-
     holder = motion.part.owner
     child = holder
     while child is not None and child is not assembly and child.owner is not assembly:
@@ -474,9 +476,6 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
     exports to add as `unexported` does for drives, sag, lifts and belt_ok (`self.port("travel", self.slide)`).
     `call` begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
     as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
-    from aicad.core.part import build_name, export_name
-    from aicad.errors import ADDRESSING
-
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
@@ -919,8 +918,6 @@ def _cable_deform(cable, slides) -> tuple:
     """`(rigid, bend)` of a cable (W1) over `slides`: the slides that move all its waypoints (its ends' and clips'
     parts; a chain's fixed bracket with the chain, its moving one with the chain or the chain's own slide), and those
     that move some but not all."""
-    from aicad.core.part import port_origin
-
     def moved(s):
         leaves = {id(p) for p in (*_leaves(s.moving), *_assemblies(s.moving))}
         out = []
@@ -1177,8 +1174,6 @@ def _moves_at(slides, positions, movers=None) -> dict:
     slide's (R1). A slide that moves a sub-assembly moves each of its units (`_leaves`, as `_relative` reads it), so
     a unit with a slide of its own inside it (an axis' carriage on a gantry) is moved by both (the kernel
     gives a unit's own motion precedence over its sub-assembly's, so a sub-assembly's alone dropped the gantry's)."""
-    from aicad.checks import Composed, sum_shifts
-
     out = {}
     for s, p, (members, chains) in zip(slides, positions, _movers(slides) if movers is None else movers):
         shift = s.shift(p)
@@ -1247,68 +1242,44 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""
     source = caller_source()
-    from aicad.kits.mech.swing import Follower, Swing
+    from aicad.kits.mech.kinds import MeshKind, PlanetaryKind  # kinds imports this module's builders
 
     second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
               else motion_of(second, "turns", source))
-    if isinstance(second, list) and len(second) == 1 and isinstance(second[0], Slide):
-        second = second[0]  # (m1): a list of one slide is that slide, turns_ok(self, slide)
+    listed = isinstance(second, (list, tuple))
+    kinds = tuple(i.kinematics() if isinstance(i, Exported) else None for i in (second if listed else (second,)))
+    if listed and len(kinds) == 1 and _is(kinds[0], "slide"):
+        second, listed = second[0], False  # (m1): a list of one slide is that slide, turns_ok(self, slide)
 
-    if allow is not None and not (isinstance(second, Slide) or (isinstance(second, (list, tuple)) and all(
-            isinstance(i, Slide) for i in second))):
+    if allow is not None and not all(_is(k, "slide") for k in kinds):
         raise _bad("turns allow= is for slides (a cutter entering a spoilboard as the axes move): "
                    "mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])", source)
-    for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
-                        ("over", over)):
-        if value is not None and isinstance(second, Swing):
-            raise _bad(f"turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
-                       f"mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])", source)
-    from aicad.kits.mech.linkage import Linkage
-
-    if isinstance(second, Linkage):
-        for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
-                            ("over", over), ("allow", allow)):
-            if value is not None:
-                raise _bad(f"turns of a linkage takes no {what}: it sweeps the whole range (Linkage range=), "
-                           f"mech.turns_ok(self, linkage)", source)
-        return _linkage_turns(first, second, steps, also, name, source)
-    if isinstance(second, Swing):
-        second = [second]
-    if isinstance(second, (list, tuple)):  # G2b: two slides, or a swing and its followers
-        for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
-                            ("over", over)):
-            if value is not None:
+    given = {"mesh": mesh, "crank": crank, "sun": sun, "planets": planets, "ring": ring, "over": over,
+             "allow": allow, "also": also}
+    kind = None if listed else kinds[0]
+    sweep = {"steps": steps, "over": over, "also": also, "allow": allow, "name": name}
+    if _is(kind, "slide", "swing", "linkage"):  # swept alone; their refusals come before a planetary's sun=
+        kind.check_args(given, source)
+        return Mech(first, (kind,), source=source).sweep(**sweep)
+    if listed:  # G2b: two slides, or a swing and its followers
+        for what in ("mesh", "crank", "sun", "planets", "ring", "over"):
+            if given[what] is not None:
                 raise _bad(f"turns of a list takes no {what}: mech.turns_ok(self, [slide_x, slide_y]) or "
                            f"mech.turns_ok(self, [swing, follower])", source)
-        items = list(second)
-        if len(items) >= 2 and all(isinstance(i, Slide) for i in items):
-            return _grid_turns(first, items, steps, also, name, source, _allow(allow, source))
-        if items and isinstance(items[0], Swing) and all(isinstance(i, Follower) for i in items[1:]):
-            return _swing_turns(first, items[0], items[1:], steps, also, name, source)
-        raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, "
-                   f"pen]), got {value_text(second)}", source)
-    if isinstance(second, Slide):
-        for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring)):
-            if value is not None:
-                raise _bad(f"turns of a slide takes no {what}: mech.turns_ok(self, slide), over= for a stroke from "
-                           f"where it is built", source)
-        return _slide_turns(first, second, steps, over, also, name, source, _allow(allow, source))
+        if not ((len(kinds) >= 2 and all(_is(k, "slide") for k in kinds))
+                or (kinds and _is(kinds[0], "swing") and all(_is(k, "follower") for k in kinds[1:]))):
+            raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers "
+                       f"([swing, pen]), got {value_text(second)}", source)
+        return Mech(first, kinds, source=source).sweep(**sweep)
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):
-        for what, value in (("mesh", mesh), ("also", also)):
-            if value is not None:
-                raise _bad(f"turns of a planetary takes no {what}: mech.turns_ok(self, gb, sun=self.sun, "
-                           f"planets=self.planets, ring=self.ring)", source)
-        return _planetary_turns(first, second, sun, planets, ring, crank, GEAR_STEPS if steps is None else steps,
-                                over, name, source)
-    if isinstance(second, Train):
-        if mesh is not None:
-            raise _bad("turns of a train takes no mesh: each link names its pair, mech.turns_ok(self, train)", source)
-        if crank is not None:
-            raise _bad("turns of a train takes no crank: it sweeps from the members as placed; give over= for "
-                       "how far (train.input_for(member, change))", source)
-        return _train_turns(first, second, steps, over, also, name, source)
-    for what, value in (("crank", crank), ("also", also)):
-        if value is not None:
-            raise _bad(f"turns of a pair takes no {what}: it sweeps a from the pair as placed, over= for how far, "
-                       f"mech.turns_ok(self.a, self.b, mesh)", source)
-    return _pair_turns(first, second, mesh, GEAR_STEPS if steps is None else steps, over, name, source)
+        kind = PlanetaryKind(first, second, sun, planets, ring, crank)
+    elif not _is(kind, "train"):  # a pair (or anything else, refused as one: a follower alone)
+        kind, first = MeshKind(first, second, mesh), None
+    kind.check_args(given, source)
+    return Mech(first, (kind,), source=source).sweep(**sweep)
+
+
+def _is(kind, *words) -> bool:
+    """Whether `kind` (a `MotionKind`, or None for what is no motion) is one of `words` ("slide", "swing", ...):
+    `turns_ok`'s argument checks, which read the call's shape (a list's members, which refusals come first)."""
+    return kind is not None and kind.word in words

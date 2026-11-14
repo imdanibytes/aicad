@@ -8,28 +8,29 @@ The kinds also give each motion's coordinates, bodies and poses (`moves(values)`
 values) for the one sampler; later E1 tasks build the sweep from them."""
 import math
 
-from aicad.checks import Moved, Roll, Spin, short_name
+from aicad.checks import Moved, Spin, short_name
 from aicad.core.graph import bad_check_args as _bad
-from aicad.core.units import deg, mm
+from aicad.core.units import deg
 from aicad.kits.mech.checks import (
     GEAR_STEPS,
     LINKAGE_STEPS,
     STROKE_STEPS,
     _allow,
     _crank_start,
-    _follow,
     _grid_turns,
     _label,
     _leaves,
     _linkage_turns,
     _pair_turns,
     _planetary_turns,
-    _signed,
     _slide_turns,
-    _spin,
     _swing_turns,
     _train_turns,
     _units,
+    belt_links,
+    lift_span,
+    train_lifts,
+    train_step,
 )
 from aicad.kits.mech.mesh import planar_motion
 from aicad.kits.mech.train import pair_relation
@@ -71,6 +72,9 @@ class _Kind:
         return ()
 
     def touching(self) -> tuple:
+        return ()
+
+    def bearing(self) -> tuple:
         return ()
 
     def label(self, values) -> str:
@@ -214,13 +218,17 @@ class LinkageKind(_Kind):
                      for link in self._links())
 
     def touching(self) -> tuple:
-        """A pin's bolts and the link they turn in, a catch's parts, and its `rides` pairs (bearing at a range
-        end)."""
+        """A pin's bolts and the link they turn in, and a catch's parts: never swept. (Its `rides` pairs are swept,
+        but where they bear: `bearing`.)"""
         lk = self.motion
         out = [(bolt, u) for pin in lk.pins for bolt in _leaves(pin.bolts) for u in _leaves(lk.members(pin.b))]
         out += [p for c in lk.catches for x, y in c.parts for p in _pairs(x, y)]
-        out += [p for x, y in lk.rides for p in _pairs(x, y)]
         return tuple(out)
+
+    def bearing(self) -> tuple:
+        """Its `rides` pairs, each way round: swept, but forgiven at the run of touching samples at a range end
+        (`RigidSweep.bears`)."""
+        return tuple(p for x, y in self.motion.rides for a, b in _pairs(x, y) for p in ((a, b), (b, a)))
 
     def check_args(self, given: dict, source) -> None:
         _refuse(given, (*ALL, "allow"), "turns of a linkage takes no {what}: it sweeps the whole range (Linkage "
@@ -232,15 +240,27 @@ class LinkageKind(_Kind):
 
 class TrainKind(_Kind):
     """A `mech.Train`: one coordinate, its input's turn in deg (a gear train's sampled over its period; a lead-screw
-    or belt train's over its first nut's slide range, belt signs as `Train` reads them, +1); a body per member with
-    the parts it carries, dependent but the input."""
+    or belt train's over its default sweep, the rest of its first nut's slide range from where it is built, as
+    `turns_ok` sweeps it: `checks.lift_span`); a body per member with the parts it carries, dependent but the input.
+    A belt link's direction is measured by the kernel (`deferred()`: the belt links, `RigidSweep.belt_links`), and
+    `signed(signs)` is the train with those signs (each slide part -> +1 or -1; unsigned: `Train`'s +1)."""
 
     word = "train"
 
+    def __init__(self, motion, signs=None):
+        super().__init__(motion)
+        self.signs = {} if signs is None else dict(signs)
+        self._step = None
+
     @property
     def lifts(self) -> tuple:
-        t = self.motion
-        return tuple(link.b for link in t.links if t.kind(link.b) in ("lift", "belt"))
+        return train_lifts(self.motion)
+
+    def deferred(self) -> tuple:
+        return belt_links(self.motion) if self.lifts else ()
+
+    def signed(self, signs) -> "TrainKind":
+        return TrainKind(self.motion, signs)
 
     def coordinates(self) -> tuple:
         t, lifts = self.motion, self.lifts
@@ -248,10 +268,9 @@ class TrainKind(_Kind):
         if not lifts:
             p = t.period.value
             return (Coordinate(name, 0.0, p, 0.0, "deg", GEAR_STEPS, True, p),)
-        s = t.slide(lifts[0])
-        if s is None:  # a nut on a screw with no slide: one turn (turns needs over=)
+        if t.slide(lifts[0]) is None:  # a nut on a screw with no slide: one turn (turns needs over=)
             return (Coordinate(name, 0.0, 360.0, 0.0, "deg", STROKE_STEPS),)
-        lo, hi = sorted(t.input_for(lifts[0], (end - s.at) * mm).value for end in (s.lo, s.hi))
+        lo, hi = sorted((0.0, lift_span(t, lifts, None, self.signs, None)))
         return (Coordinate(name, lo, hi, 0.0, "deg", STROKE_STEPS),)
 
     def _chains(self) -> tuple:
@@ -266,25 +285,11 @@ class TrainKind(_Kind):
         return out + ((Body(chains, 0, True),) if chains else ())
 
     def moves(self, values) -> Moved:
-        """As `_train_turns`' step at the input's d degrees, or `_lift_stroke`'s (belts at +1)."""
-        t, (d,) = self.motion, values
-        if not self.lifts:
-            moves = tuple((m, t.kind(m), _spin(t.kind(m), t.motion(m, d * deg))) for m in t.members)
-            spins = {m: spin for m, _, spin in moves}
-            held = tuple((part, Spin(spins[member].turn, spins[member].shift, carrier=member))
-                         for part, member in t.carried)
-            return Moved(_label(t.input, d, moves), tuple((m, spin) for m, _, spin in moves) + held, (t,))
-        gears = {m for link in t.links if t.kind(link.b) not in ("lift", "belt") for m in (link.a, link.b)}
-        still = set(t.belt_pulleys()) - {member for _, member in t.carried} - gears
-        moves = tuple((m, t.kind(m), _spin(t.kind(m), t.motion(m, d * deg), t.driver(m), t.along(m), m.owner))
-                      for m in t.members if m not in still)
-        spins = {m: s for m, _, s in moves}
-        held = tuple((part, _follow(spins[member], member)) for part, member in t.carried)
-        halves = tuple((c, Roll(tuple(v / 2 for v in spins[m].vector), frame=spins[m].frame))
-                       for c, m in self._chains())
-        label = f"{short_name(t.input)} {_signed(d)}deg" + "".join(
-            f" ({short_name(m)} {_signed(t.motion(m, d * deg).value, '.4g')}mm)" for m in self.lifts)
-        return Moved(label, tuple((m, s) for m, _, s in moves) + held + halves, (t,))
+        """`turns_ok`'s own step at the input's d degrees (`checks.train_step`), belts by `signs`."""
+        (d,) = values
+        if self._step is None:
+            self._step = train_step(self.motion, self.signs)
+        return Moved(*self._step(d), (self.motion,))
 
     def rates(self) -> tuple:
         t = self.motion

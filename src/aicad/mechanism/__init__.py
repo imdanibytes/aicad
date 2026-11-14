@@ -103,6 +103,7 @@ class MotionKind(Protocol):
     def label(self, values: tuple) -> str: ...
     def rates(self) -> tuple: ...  # one per body, a `Rate` or None (sampled only: no bound)
     def touching(self) -> tuple: ...  # unit pairs that touch by design, never swept
+    def bearing(self) -> tuple: ...  # unit pairs swept but forgiven where they bear at a range end (a linkage's rides)
     def rides(self) -> tuple: ...  # units it touches by design: neither moving nor still
     def units(self, assembly) -> tuple: ...  # the units a sweep of `assembly` measures, by the kit's rule
     def check_args(self, given: dict, source) -> None: ...
@@ -143,6 +144,10 @@ class Mech:
     @cached_property
     def touching(self) -> tuple:
         return tuple(p for k in self.kinds for p in k.touching())
+
+    @cached_property
+    def bearing(self) -> tuple:
+        return tuple(p for k in self.kinds for p in k.bearing())
 
     @cached_property
     def still(self) -> tuple:

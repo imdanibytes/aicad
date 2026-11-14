@@ -678,17 +678,12 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     moving = set(train.members) | {part for part, _ in train.carried} | set(_train_chains(train))
     extra = _also(also, assembly, source, moving)
     label_name = name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})"
-    lifts = [link.b for link in train.links if train.kind(link.b) in ("lift", "belt")]
+    lifts = list(train_lifts(train))
     if lifts:
         return _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source)
     steps, span = _steps(GEAR_STEPS if steps is None else steps, source), _span(over, train.period.value, source)
-    run = []
-    for d in _samples(steps, span, over is not None):
-        moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg))) for m in train.members)
-        spins = {m: spin for m, _, spin in moves}
-        held = tuple((part, Spin(spins[member].turn, spins[member].shift, carrier=member))
-                     for part, member in train.carried)
-        run.append((_label(train.input, d, moves), tuple((m, spin) for m, _, spin in moves) + held))
+    step = train_step(train)
+    run = [step(d) for d in _samples(steps, span, over is not None)]
     pairs = tuple((link.a, link.b) for link in train.links) + extra
     slack = min(slack_for(pair_relation(link.pair)[3]).value for link in train.links) * mm
     along = tuple(_along(link.pair) for link in train.links)
@@ -696,6 +691,77 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along, engaged=engaged,
                       code="gear-interference", fix=TRAIN_FIX, apart_code="gear-mesh-gap", apart_fix=TRAIN_APART,
                       source=source, name=label_name, named=_named(extra), fix_for=train.members)
+
+
+def train_lifts(train) -> tuple:
+    """The members a train's lead-screw and belt links drive along their slides (none: a gear train)."""
+    return tuple(link.b for link in train.links if train.kind(link.b) in ("lift", "belt"))
+
+
+def _signed_motion(train, signs, m, d: float) -> Quantity:
+    """Member `m`'s motion at the input's `d` degrees, a belt link's by its measured sign (`signs`: its slide part ->
+    +1 or -1; `Train` reads +1)."""
+    q = train.motion(m, d * deg)
+    return q if signs.get(m, 1) > 0 else Quantity(-q.value, q.dim)
+
+
+def train_step(train, signs=None):
+    """`step(d)`: `(label, motions)` of `train` at its input's `d` degrees, the one step `turns_ok`'s train sweeps and
+    `kinds.TrainKind.moves` both take. A gear train (no lifts): every member by its own motion (`Spin`), each carried
+    part by its member's (`Spin.carrier`), labelled with each rack's travel (`_label`). With lead-screw or belt links
+    (`signs`, G2b: a belt link's slide part -> its measured sign): every member but a still belt pulley (a solid of
+    revolution, unless a part is carried on it or it is a gear link's member), a nut along its screw or slide
+    (`_spin`), the carried parts with theirs (`_follow`), a slide's drag chains rolling at half its member's travel
+    (R1), labelled with each lift's travel."""
+    lifts = train_lifts(train)
+    if not lifts:
+        def step(d: float):
+            moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg))) for m in train.members)
+            spins = {m: spin for m, _, spin in moves}
+            held = tuple((part, Spin(spins[member].turn, spins[member].shift, carrier=member))
+                         for part, member in train.carried)
+            return _label(train.input, d, moves), tuple((m, spin) for m, _, spin in moves) + held
+
+        return step
+    signs = {} if signs is None else signs
+    chains = tuple((c, m) for m in lifts if train.slide(m) is not None for c in train.slide(m).chains)
+    gears = {m for link in train.links if train.kind(link.b) not in ("lift", "belt") for m in (link.a, link.b)}
+    still_pulleys = set(train.belt_pulleys()) - {member for _, member in train.carried} - gears
+
+    def step(d: float):
+        moves = tuple((m, train.kind(m), _spin(train.kind(m), _signed_motion(train, signs, m, d), train.driver(m),
+                                               train.along(m), m.owner))
+                      for m in train.members if m not in still_pulleys)
+        spins = {m: s for m, _, s in moves}
+        held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
+        halves = tuple((c, Roll(tuple(v / 2 for v in spins[m].vector), frame=spins[m].frame)) for c, m in chains)
+        label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
+            f" ({short_name(m)} {_signed(_signed_motion(train, signs, m, d).value, '.4g')}mm)" for m in lifts)
+        return label, tuple((m, s) for m, _, s in moves) + held + halves
+
+    return step
+
+
+def belt_links(train) -> tuple:
+    """A train's belt links as the kernel measures their direction (`RigidSweep.belt_links`, G2b fix round 1): each
+    `(belt, pulley, slide's moving parts, its direction, its slide part)`."""
+    return tuple((link.pair, link.a, train.slide(link.b).moving, Shift(train.slide(link.b).vector, frame=link.b.owner),
+                  link.b) for link in train.links if train.kind(link.b) == "belt")
+
+
+def lift_span(train, lifts, over, signs, source) -> float:
+    """A lead-screw or belt train's sweep, in degrees of its input from where it is built: `over` the first nut's
+    stroke (a length) or the input's turn (an angle); for a nut given as a `Slide`, by default the rest of its range,
+    up (else down)."""
+    first = train.slide(lifts[0])
+    if over is None and first is not None:  # the rest of the slide's range, up (else down)
+        over = (first.hi - first.at if first.hi > first.at + 1e-9 else first.lo - first.at) * mm
+    if over is None:
+        raise _bad("turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn",
+                   source)
+    if isinstance(over, Quantity) and over.dim == "length":
+        over = train.input_for(lifts[0], over).value * signs.get(lifts[0], 1) * deg
+    return _span(over, 360.0, source)
 
 
 def _train_chains(train) -> tuple:
@@ -708,9 +774,7 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
     direction is the layout's (G2b fix round 1): the kernel measures it (`RigidSweep.belt_links`) and builds the
     stroke with it (`RigidSweep.resolve`), so its steps are labelled, and an angle `over=` moves the carriage, the
     way the belt really runs."""
-    links = tuple((link.pair, link.a, train.slide(link.b).moving,
-                   Shift(train.slide(link.b).vector, frame=link.b.owner), link.b)
-                  for link in train.links if train.kind(link.b) == "belt")
+    links = belt_links(train)
     if not links:
         return _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source, {})
     return RigidSweep(belt_links=links, source=source, name=label_name, named=_named(extra),
@@ -728,18 +792,10 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
     +1 or -1, the measured direction of its motion along the slide per + turn of its pulley (`Train` reads +1)."""
 
     def motion(m, d: float) -> Quantity:  # a member's motion at the input's d degrees, a belt link's signed
-        q = train.motion(m, d * deg)
-        return q if signs.get(m, 1) > 0 else Quantity(-q.value, q.dim)
+        return _signed_motion(train, signs, m, d)
 
     first = train.slide(lifts[0])
-    if over is None and first is not None:  # the rest of the slide's range, up (else down)
-        over = (first.hi - first.at if first.hi > first.at + 1e-9 else first.lo - first.at) * mm
-    if over is None:
-        raise _bad("turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn",
-                   source)
-    if isinstance(over, Quantity) and over.dim == "length":
-        over = train.input_for(lifts[0], over).value * signs.get(lifts[0], 1) * deg
-    span = _span(over, 360.0, source)
+    span = lift_span(train, lifts, over, signs, source)
     for m in lifts:
         slide = train.slide(m)
         why = None if slide is None else slide.outside(slide.at + motion(m, span).value,
@@ -756,22 +812,13 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
     gears = [link for link in train.links if train.kind(link.b) not in ("lift", "belt")]
     rest = tuple((link.a, link.b) for link in gears)
     n = STROKE_STEPS if steps is None else _steps(steps, source)
-    # a belt's pulley (G2b) is a solid of revolution: its turn changes nothing, so it is left still and its pairs
-    # bisect as still ones (unless a part is carried on it, or it is a gear link's member, which its turn moves)
-    still_pulleys = (set(train.belt_pulleys()) - {member for _, member in train.carried}
-                     - {m for pair in rest for m in pair})
+    # a belt's pulley (G2b) is a solid of revolution: its turn changes nothing, so `train_step` leaves it still and
+    # its pairs bisect as still ones (unless a part is carried on it, or it is a gear link's member, which its turn
+    # moves)
+    step = train_step(train, signs)
 
     def at(t: float):
-        d = t * span
-        moves = tuple((m, train.kind(m), _spin(train.kind(m), motion(m, d), train.driver(m), train.along(m),
-                                               m.owner))
-                      for m in train.members if m not in still_pulleys)
-        spins = {m: s for m, _, s in moves}
-        held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
-        halves = tuple((c, Roll(tuple(v / 2 for v in spins[m].vector), frame=spins[m].frame)) for c, m in chains)
-        label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
-            f" ({short_name(m)} {_signed(motion(m, d).value, '.4g')}mm)" for m in lifts)
-        return label, tuple((m, s) for m, _, s in moves) + held + halves
+        return step(t * span)
 
     # the bisection's bound: the most any unit translates, a nut or a rack (and the parts each carries)
     stroke = max(abs(motion(m, span).value) for m in train.members if train.kind(m) != "turn")

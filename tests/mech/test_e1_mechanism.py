@@ -10,6 +10,7 @@ from aicad import deg, mm
 from aicad.checks import Composed, Moved, Planar, Rotate, Shift, Spin
 from aicad.core.graph import ModelError
 from aicad.kits import mech
+from aicad.kits.mech.checks import GEAR_STEPS, _samples, lift_span, train_lifts
 from aicad.kits.mech.kinds import (
     FollowerKind,
     LinkageKind,
@@ -116,6 +117,18 @@ def test_a_linkage_is_its_drive_and_a_body_per_moving_link(four):
     assert not bodies["input"].dependent and bodies["coupler"].dependent and bodies["output"].dependent
     assert ids(m.still) == {id(four.ground)}  # the ground link stays
     assert len(kind.rates()) == 3 and all(r.turn > 0 for r in kind.rates())
+
+
+def test_a_linkages_rides_bear_and_are_swept_never_touching(four):
+    """Review of amendment (b): a `rides` pair is swept (as `RigidSweep.bears`), so it is no touching pair."""
+    lk = four.lk
+    riding = mech.Linkage(four.ground, list(lk.pins), drive="a", range=(-20 * deg, 40 * deg), name="crank",
+                          rides=[(four.coupler, four.ground)])
+    kind = riding.kinematics()
+    pair = (id(four.coupler), id(four.ground))
+    assert pair not in {(id(a), id(b)) for a, b in kind.touching()}
+    assert {pair, pair[::-1]} == {(id(a), id(b)) for a, b in kind.bearing()}
+    assert lk.kinematics().bearing() == () and Mech(four, [riding]).bearing == kind.bearing()
 
 
 def test_a_train_is_its_input_turn(stand):
@@ -228,3 +241,69 @@ def test_the_refusals_keep_their_words(pen, call, words):
     with pytest.raises(ModelError) as err:
         call(pen)
     assert words in str(err.value), str(err.value)
+
+
+# --- a train's kind takes turns_ok's own steps (review of amendment (b)) ----------------------------------------
+
+
+def _train_rigs():
+    """(rig, its train, turns_ok's over=, steps=): gear trains, lead screws and belts (both layouts, a nested one)."""
+    from aicad.profile import Profile, using
+    from tests.mech.test_belt_motion import Axis
+    from tests.mech.test_lead_screw import Geared
+    from tests.mech.test_train import SPUR, Carried, Handled
+
+    class Belted(Axis):  # mid-range: either sign keeps to it
+        start = 50 * mm
+
+    class Under(Belted):
+        under = True
+
+    with using(Profile()):
+        stand, geared, carried, handled = Stand().record(), Geared().record(), Carried().record(), Handled().record()
+        belted, under = Belted().record(), Under().record()
+    belt = lambda r: mech.Train([(r.belt, r.pulley, r.slide())])  # noqa: E731
+    return [
+        ("stand", stand, stand.train(), 60 * mm, None), ("stand down", stand, stand.train(), -5 * mm, 3),
+        ("geared", geared, geared.train(), 40 * mm, 4),
+        ("carried", carried, carried.train(), 30 * deg, 4), ("carried default", carried, carried.train(), None, None),
+        ("handled", handled, mech.Train([(SPUR, handled.a, handled.b)], carried=[(handled.handle, handled.a)]),
+         None, None),
+        ("belt", belted, belt(belted), 360 * deg, None), ("belt mm", belted, belt(belted), -30 * mm, 3),
+        ("belt under", under, belt(under), 30 * mm, None), ("belt default", belted, belt(belted), None, 4),
+    ]
+
+
+def _same(moved: Moved, step) -> bool:
+    return (moved.label, moved.moves) == (step[0], tuple(step[1]))
+
+
+@pytest.mark.parametrize("case", range(10))
+def test_a_trains_moves_are_its_sweeps_steps(case):
+    label, rig, train, over, steps = _train_rigs()[case]
+    decl = mech.turns_ok(rig, train, over=over, steps=steps)
+    lifts = train_lifts(train)
+    kind = train.kinematics()
+    if not lifts:  # a gear train: sampled
+        n = GEAR_STEPS if steps is None else steps
+        span = (train.period.value if over is None else over.value)
+        ds = _samples(n, span, over is not None)
+        assert len(ds) == len(decl.steps)
+        assert all(_same(kind.moves((d,)), step) for d, step in zip(ds, decl.steps))
+        assert kind.deferred() == ()
+        return
+    runs = [({}, kind, decl)]
+    if decl.belt_links:  # the belt's direction is the kernel's: each sign's own sweep
+        part = decl.belt_links[0][4]
+        assert kind.deferred() == decl.belt_links
+        runs = [({part: sign}, kind.signed({part: sign}), decl.resolve({part: sign})) for sign in (1, -1)]
+    else:
+        assert kind.deferred() == ()
+    for signs, k, sweep in runs:
+        span = lift_span(train, lifts, over, signs, None)
+        for t, step in zip(sweep.ts, sweep.steps):
+            assert _same(k.moves((t * span,)), step), (label, signs, t)
+            assert _same(k.moves((t * span,)), sweep.between(t))
+        if over is None:  # the coordinate is the default sweep's
+            [c] = Mech(rig, [k]).coordinates
+            assert (c.lo, c.hi) == tuple(sorted((0.0, span)))

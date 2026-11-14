@@ -13,6 +13,11 @@ every body at those values), `rates()`, `touching()`, and `sweep(...)`, the kern
     for pose in mechanism.poses():      # each coordinate's samples, both ends
         pose.q, pose.label, pose.moved
 
+**Nesting** (amendment (e)): a motion rides the body of another that holds its base or every unit it moves
+(`parents`: the lamp's upper linkage grounded on the elbow block its lower one moves; a swing whose part a slide
+carries), and a pose moves each unit by the innermost motion first, then each that carries it (`where`, `moves`).
+`poses(lines=4)` samples each coordinate's line on a grid of the others' values, as a mixed `turns_ok` sweeps them.
+
 The spec's `Mechanism` and `Pose` are `Mech` and `Posed` here: `flex.Mechanism` (a compliant mechanism) and
 `aicad.Pose` (a placement) hold those names, and a public class name names one class (`tests/architecture`).
 

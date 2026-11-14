@@ -273,3 +273,15 @@ def test_a_swing_carries_a_linkage():
     assert isinstance(coupler.motions[0], Planar) and isinstance(coupler.motions[1], Rotate)
     assert coupler.motions[1].degrees == 30.0 and coupler.motions[0] == rig.lk.planar(rig.coupler, 25.0)
     assert motion_of(moved, rig.plate).degrees == 30.0
+
+
+def test_the_sampler_walks_each_line_on_a_grid_of_the_others():
+    arm = Arm().record()
+    m = Mech(arm, [arm.lower, arm.upper])
+    assert m.values(0, 2) == (-10.0, 0.0, 15.0, 40.0)  # both ends, 2 intervals, and where it is built
+    poses = m.poses(steps=2, lines=2)
+    assert len(poses) == 2 * 4 * 3
+    along = [p.q for p in poses[:12]]  # the shoulder's lines, the elbow held at each of its values
+    assert [q[1] for q in along[::3]] == [-10.0, 0.0, 15.0, 40.0]
+    assert [q[0] for q in along[:3]] == [-10.0, 15.0, 40.0]
+    assert poses[5].label == "shoulder at 40deg, elbow at 0deg"

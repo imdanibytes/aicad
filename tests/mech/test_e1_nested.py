@@ -393,3 +393,32 @@ def test_a_bearing_pair_bears_only_on_its_own_linkages_lines():
     mixed = checks["turns(shoulder, stop)"]
     assert not mixed.passed, mixed.message
     assert "shoulder at -10deg" in mixed.message and "la" in mixed.message and "stop" in mixed.message, mixed.message
+
+
+# --- the bisection's bound per pair (E1 speed (a)) --------------------------------------------------------------------
+
+
+def test_a_pair_is_bound_by_its_own_units_rates():
+    from aicad.kernel.measure.sweep import _pair_scale
+
+    decl = type("D", (), {"stroke": 10.0})()
+    rates = {"a": 4.0, "b": 3.0, "held": 0.0}
+    moving = {"a", "b", "held", "unrated"}
+    assert _pair_scale(decl, rates, "a", "b", moving, set()) == 7.0  # both move: their rates summed, not 2 x 10
+    assert _pair_scale(decl, rates, "a", "held", moving, set()) == 4.0  # held along this line: 0, not doubled
+    assert _pair_scale(decl, rates, "a", "still", moving, set()) == 4.0  # moves at no step
+    assert _pair_scale(decl, rates, "a", "unrated", moving, set()) == 14.0  # moves, no rate: the largest
+    assert _pair_scale(decl, rates, "x", "y", moving, set()) == 10.0  # neither known: the largest, as before
+    assert _pair_scale(decl, rates, "a", "b", moving, {"b"}) == 20.0  # a re-solved band: as before, doubled
+    assert _pair_scale(decl, None, "a", "b", moving, set()) == 20.0  # no rates (a slide): as before
+
+
+def test_a_mixed_line_names_the_units_it_holds():
+    arm = Arm().record()
+    sweep = mech.turns_ok(arm, [arm.lower, arm.upper])
+    lower = [s for s, w in zip(sweep.sweeps, sweep.what) if w.startswith("along shoulder")][0]
+    upper = [s for s, w in zip(sweep.sweeps, sweep.what) if w.startswith("along elbow")][0]
+    held = {id(u) for parts, w, s, *_ in upper.planar[3] if w == s == 0.0 for u in parts}
+    assert {id(arm.la), id(arm.lb), id(arm.elbow_block)} <= held  # the lower arm stands still along the elbow
+    assert not any(w == s == 0.0 for _, w, s, *_ in lower.planar[3])  # along the shoulder everything moves
+

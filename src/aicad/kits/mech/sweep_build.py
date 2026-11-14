@@ -246,12 +246,18 @@ def _line(mech, i, fixed, n, pairs, pressed, belts, bearing, named, label, sourc
 
     plane = next((r.plane for _, r in rated if r.plane is not None), None)
     about = next((r.about for _, r in rated if r.about is not None), None)
+    # the units the other coordinates move, held still along this line: their rate is 0 (the kernel's `_pair_scale`),
+    # so a pair of a moving unit and a held one is bound by the moving one's rate alone
+    held = tuple(u for u, got in mech.where.values() if got[i] is None)
     if plane is not None:
         entries = tuple((units(b), math.radians(r.turn * span), r.shift * span, *inside(units(b))) for b, r in rated)
+        entries += ((held, 0.0, 0.0),) if held else ()
         bound = {"stroke": 1.0, "planar": (*plane, entries) + (() if _layered(mech, q(0.0), plane) else (False,))}
     elif about is not None:
         us = tuple(u for b, _ in rated for u in units(b))
-        bound = {"stroke": 0.0, "swing": (about, max(r.turn for _, r in rated) * span, us, *inside(us))}
+        moved = inside(us)
+        bound = {"stroke": 0.0, "swing": (about, max(r.turn for _, r in rated) * span, us,
+                                          *((moved or (None,)) + (held,) if held else moved))}
     else:
         bound = {"stroke": max(abs(r.shift * span) for _, r in rated), "straight": True}
     return RigidSweep(**bound, steps=tuple(at(t) for t in ts), between=at, ts=ts, pairs=pairs, source=source,

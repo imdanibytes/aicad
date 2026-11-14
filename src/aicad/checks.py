@@ -557,7 +557,8 @@ class RigidSweep(Declaration):
     belt_links: tuple = ()  # G2b fix round 1: (belt, pulley, moving, along, part) per belt link, for `resolve`
     resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
     # G2b: (about port, span deg, moving units): the kernel bounds the bisection by r·dθ; a nested sweep's fourth (E1
-    # (e)): each unit's fixed motion inside the swing (or None), r read where that puts it
+    # (e)): each unit's fixed motion inside the swing (or None), r read where that puts it; a mixed line's fifth: the
+    # units held still along it (rate 0, the kernel bounding each pair by its own units' rates)
     swing: tuple | None = None
     followers: tuple = ()  # G2b: mech.Followers solved at every step against what they ride on
     # a box of slides (`mech.checks._Grid`; G2b's rectangle, R1's N slides): the kernel sweeps each pair along
@@ -587,7 +588,9 @@ class RigidSweep(Declaration):
     # w, s), ...))`: each link's units turn at most w (rad) and their frame moves at most s (mm) per unit of t, so the
     # kernel bounds the bisection by w·reach + s; and a pair whose extents along the normal never overlap is apart.
     # A nested sweep's (E1 (e)): a link's entry may hold a fourth, each unit's fixed motion inside it (or None), its
-    # reach read where that puts it; and a fifth, False, when a unit moves off its layer (no pair proved apart so)
+    # reach read where that puts it; and a fifth, False, when a unit moves off its layer (no pair proved apart so).
+    # The kernel bounds each pair by its own units' rates (w·its reach + s, summed); a mixed line adds an entry
+    # `(held units, 0, 0)` for the units the other coordinates hold still along it
     planar: tuple | None = None
     # the indices into `pairs` of pairs that bear on each other by design at one pose (`mech.Linkage(rides=)`: a stop
     # and the rail it bears on): each is swept as any pair but where it touches in the run of samples at an end of the

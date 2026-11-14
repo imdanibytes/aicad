@@ -181,7 +181,7 @@ STOPPING = frozenset({
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
     "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
-    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
+    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-mechanism",
     "not-a-check", "unsupported-check",
     # a build's --only or --skip prefix that starts no check's name (`aicad.checks.CheckFilter`): no check runs
     "unknown-check",

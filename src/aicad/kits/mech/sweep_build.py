@@ -46,6 +46,8 @@ from aicad.kits.mech.checks import (
 def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=None, source=None) -> RigidSweep:
     """`kinds[0]`'s sweep of `assembly` (its others: the followers it carries), as the module docstring says."""
     first, followers = kinds[0], tuple(kinds[1:])
+    if followers and "followers" not in first.sections:  # they would be left out of still and never swept
+        raise ValueError(f"turns: {type(first).__name__} takes no followers")
     first.check_parts(assembly, followers, source)
     p0, p1 = first.stretch(over, source)
     [coordinate] = first.coordinates()
@@ -85,6 +87,8 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
         elif section == "followers":
             pairs += [(m, s) for k in followers for b in k.bodies() for m in b.units
                       for s in (*still, *rides, *moving) if (id(m), id(s)) not in touching]
+        else:  # a misspelt section would drop its pairs, and the clashes they guard, without a word
+            raise ValueError(f"turns: unknown sweep section {section!r} of {type(first).__name__}")
     if not pairs and not pressed:
         raise _bad(first.empty, source)
     bearing = {(id(a), id(b)) for a, b in first.bearing()}
@@ -105,7 +109,7 @@ def stroke(kind, bodies, p0: float, p1: float, n: int) -> dict:
 
     ts = tuple(k / n for k in range(n + 1))
     span = p1 - p0
-    rates = kind.rates()[:len(bodies)]
+    rates = [r for b, r in zip(kind.bodies(), kind.rates()) if b.coordinate is not None]  # paired as `bodies`
     out = {"steps": tuple(at(t) for t in ts), "between": at, "ts": ts}
     plane = next((r.plane for r in rates if r.plane is not None), None)
     about = next((r.about for r in rates if r.about is not None), None)
@@ -126,5 +130,6 @@ def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source,
     kind = linkage.kinematics()
     [coordinate] = kind.coordinates()
     n = coordinate.default_steps if steps is None else _steps(steps, source)
-    return RigidSweep(**stroke(kind, kind.bodies(), lo, hi, n), pairs=tuple(pairs), source=source,
+    bodies = tuple(b for b in kind.bodies() if b.coordinate is not None)
+    return RigidSweep(**stroke(kind, bodies, lo, hi, n), pairs=tuple(pairs), source=source,
                       named=own_axis(assembly, linkage), bears=bears, name=name, **kind.terms())

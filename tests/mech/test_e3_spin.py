@@ -212,3 +212,91 @@ def test_a_swing_of_the_same_hub_sweeps_its_bore_through_the_shaft():
 
     [c] = build(Swung()).checks
     assert c.status == "fail" and "motor" in c.message, c.message
+
+
+# --- review fixes: symmetry by volume, faces that will not mesh, bisection near contact --------------------------------
+
+
+class ArchedWheel(Wheel):
+    """The 6-blade wheel with an arched cap on its blade at 180deg only: the cap's corners sit on the blade's top edge,
+    so no new vertex lies off the wheel turned 60deg, yet the wheel does not repeat."""
+
+    def build(self):
+        super().build()
+        self.cap_plane = Datum.frame(at=(0 * mm, -1 * mm, 0 * mm), normal="+y")
+        self.cap = Extrude(Sketch.path((-9 * mm, 11 * mm)).line_to((-28 * mm, 11 * mm))
+                           .arc_to((-9 * mm, 11 * mm), through=(-18.5 * mm, 15 * mm)).close().on(self.cap_plane), 2 * mm)
+
+
+class Lid(Part):
+    """A tongue hanging down over the blades at 180deg: x -22 to -15, y -1.5 to 1.5, z 12.5 to 20 (under the cap's arch,
+    above the plain blades' tops at z 11)."""
+
+    def build(self):
+        self.t = Box(7 * mm, 3 * mm, 7.5 * mm).at(-18.5 * mm, 0 * mm, 12.5 * mm)
+
+
+class CappedFan(Assembly):
+    symmetry = BLADES
+
+    def build(self):
+        self.cup = Cup()
+        self.wheel = ArchedWheel()
+        self.lid = Lid()
+
+    def checks(self):
+        yield mech.turns_ok(self, mech.Spin(self.wheel, about=self.cup.axis, symmetry=self.symmetry))
+
+
+@pytest.mark.parametrize("symmetry", [BLADES, 1])
+def test_a_feature_on_one_blade_without_new_vertices_breaks_the_symmetry(symmetry):
+    """The reviewer's case: one period's sweep of the plain blades misses the cap; the symmetry test, by the volume
+    the wheel turned 60deg holds past itself, sends it to the whole turn, which finds the cap at about 171deg."""
+    [c] = [c for c in build(type("G", (CappedFan,), {"symmetry": symmetry})()).checks if c.name.startswith("turns")]
+    assert c.status == "fail", c.message
+    assert "360deg" in c.message and "lid" in c.message, c.message
+    if symmetry == BLADES:
+        assert "does not repeat" in c.message, c.message
+    import re
+
+    angle = float(re.search(r"wheel at ([0-9.]+)deg", c.message).group(1))
+    assert 150 < angle < 210, c.message
+
+
+def test_a_face_that_will_not_mesh_sends_its_pair_to_the_sweep(monkeypatch):
+    """A mesh missing a face proves nothing by the envelope: the pair is swept, and the reply says why."""
+    from aicad.kits.mech.kernel import spin_measured
+
+    real = spin_measured.meshed
+    monkeypatch.setattr(spin_measured, "meshed", lambda shape: (*real(shape)[:2], False))
+    c, _ = _turns()
+    assert c.status == "pass", c.message
+    assert "0 of 1 pairs by its revolved envelope" in c.message and "would not mesh" in c.message, c.message
+    assert c.measured is not None and 1.4 < c.measured.value <= 1.5 + 1e-6, c.measured
+
+
+class _Dip:
+    """A stand-in rotor whose distance to its still unit is |angle - at| of rim travel (reach 30mm) less `dip`: below
+    0 only over 2 * dip of rim travel, round `at` deg."""
+
+    def __init__(self, at: float, dip: float):
+        self.at, self.dip = at, dip
+
+    def distance(self, other, mine=None):
+        import math
+
+        angle = math.degrees(mine.GetRotation().GetRotationAngle())
+        return abs(math.radians(angle - self.at)) * 30.0 - self.dip, []
+
+
+def test_a_contact_shorter_than_the_floor_step_is_found_by_bisection():
+    """Near contact the steps stop at 0.1mm of rim travel; a dip below clear only 0.02mm long between two such steps
+    is still found: each step's ends bound the distance between them, and a step they cannot prove is bisected."""
+    from aicad.kits.mech.kernel.spin_measured import SpinAxis, _swept
+
+    axis = SpinAxis.of((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    theta, d, _, failed, _ = _swept(_Dip(37.0, 0.01), object(), axis, 60.0, 30.0, 0.0)
+    assert failed and d <= 0.0 and abs(theta - 37.0) < 0.05, (theta, d)
+    # clear by a hair (0.0002mm): proved by the bisection, its closest sample found
+    theta, d, _, failed, _ = _swept(_Dip(37.0, -0.0002), object(), axis, 60.0, 30.0, 0.0)
+    assert not failed and 0.0 < d < 0.001 and abs(theta - 37.0) < 0.01, (theta, d)

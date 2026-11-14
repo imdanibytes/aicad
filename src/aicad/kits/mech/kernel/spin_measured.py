@@ -20,11 +20,19 @@ below the best node's distance less `GROW` and `TOL`, or not above `clear`) are 
 unit whose bound stays above `clear` is clear of the rotor at every angle: proved, the bound its distance. A still
 solid holding a rotor's vertex is 0 (the rotor inside it).
 
+**Faces that will not mesh.** A face OCCT leaves without triangles is missing from the mesh, so neither its rotor's
+envelope nor its still unit's gap can stand for the solid: every pair with such a unit is swept instead.
+
 **The fallback.** A pair the envelope cannot prove (a tongue inside the blade tips' circle) is swept over one period,
-360/symmetry deg, the symmetry confirmed first (`_repeats`: each of the rotor's vertices turned by the period lies in
-or on it, else the whole turn): each sample's exact distance d (`_Unit.distance`) proves the pair apart for the next
-(d - clear)/reach rad, reach the rotor's greatest radius; steps no shorter than `RESOLUTION` (0.1mm of the rim's
-travel, as a stroke's bisection, D1). The first sample at clear or closer fails, naming the angle.
+360/symmetry deg, the symmetry confirmed first (`_repeats`: the rotor turned by the period, cut by the rotor, and the
+rotor cut by it turned, both hold no volume past `SAME` of the rotor's (a feature on one blade only, adding no vertex
+of its own, is caught); else, or should the boolean fail, the whole turn). Each sample's exact distance d
+(`_Unit.distance`) proves the pair apart for the next (d - clear)/reach rad, reach the rotor's greatest radius (no
+point of it moves faster). Near contact the steps stop shrinking at `RESOLUTION` (0.1mm of the rim's travel): such a
+step is proved by both its ends, the distance between samples d0 and d1 a step of rim travel s apart never below
+(d0 + d1 - s)/2, and a step that bound cannot prove is bisected, down to `FINE` (0.001mm of the rim's travel). The
+first sample at clear or closer fails, naming the angle; a step still unproved at `FINE` is closer than clear by at
+most `FINE`/2, and the reply says it passed to within that.
 
 **A motor's shaft** (`Revolved.turning`, `Nema.turns_with`): its triangles are left out of the motor's still mesh,
 and a fallback measures the motor less the shaft's cylinder (`nd_cut`)."""
@@ -32,7 +40,9 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from OCP.BRep import BRep_Tool
+from OCP.Bnd import Bnd_Box
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -40,11 +50,12 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
 from OCP.TopAbs import TopAbs_IN, TopAbs_ON, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import FAIL, PASS
 from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.faces import faces_of, solids_of, vertices_of
+from aicad.kernel.faces import faces_of, solids_of, vertices_of, volume
 from aicad.kernel.measure.base import _result, _unit_of, _units
 from aicad.kernel.measure.distance import _Unit, _unit
 from aicad.kernel.nondestructive import nd_cut
@@ -57,7 +68,9 @@ FILL = 1 / 200  # of the unit's height: the longest band, gaps between levels sp
 TOL = 0.01  # mm: the gap's bound refined to within this of the closest node's distance
 DEPTH = 8  # the most times a triangle is split
 CAP = 400_000  # the most triangles a gap refines at once
-RESOLUTION = 0.1  # mm of the rim's travel: the fallback's shortest step
+RESOLUTION = 0.1  # mm of the rim's travel: the fallback's shortest step, before bisection
+FINE = 0.001  # mm of the rim's travel: the shortest step a bisection takes
+SAME = 1e-6  # of the rotor's volume: the most the rotor turned one period may differ from it and still repeat
 CHUNK = 4096
 
 
@@ -98,6 +111,7 @@ class Envelope:
     hi: np.ndarray
     rmin: np.ndarray
     rmax: np.ndarray
+    whole: bool = True  # every face meshed: else the envelope may miss what the missing faces bound
 
     @property
     def reach(self) -> float:
@@ -123,6 +137,13 @@ class Envelope:
 
 def mesh(shape) -> tuple[np.ndarray, np.ndarray]:
     """`(nodes (n, 3), triangles (m, 3))` of a copy of `shape` meshed to `DEFLECTION`, where it is placed."""
+    nodes, tris, _ = meshed(shape)
+    return nodes, tris
+
+
+def meshed(shape) -> tuple[np.ndarray, np.ndarray, bool]:
+    """`mesh`, and whether every face meshed (a face OCCT leaves without triangles is missing from it)."""
+    whole = True
     copied = BRepBuilderAPI_Copy(shape, True, False).Shape()
     BRepMesh_IncrementalMesh(copied, DEFLECTION, False, ANGULAR, False)
     nodes, tris, n = [], [], 0
@@ -130,6 +151,7 @@ def mesh(shape) -> tuple[np.ndarray, np.ndarray]:
         loc = TopLoc_Location()
         tri = BRep_Tool.Triangulation_s(face, loc)
         if tri is None or tri.NbTriangles() == 0:
+            whole = False
             continue
         t = loc.Transformation()
         m = np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)])
@@ -141,8 +163,8 @@ def mesh(shape) -> tuple[np.ndarray, np.ndarray]:
         tris.append(idx + n)
         n += len(pts)
     if not nodes:
-        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
-    return np.concatenate(nodes), np.concatenate(tris)
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), False
+    return np.concatenate(nodes), np.concatenate(tris), whole
 
 
 def _segment_gap(p: np.ndarray, q: np.ndarray) -> np.ndarray:
@@ -188,8 +210,8 @@ def _levels(t: np.ndarray) -> np.ndarray:
 
 def envelope(shape, axis: SpinAxis, inside=None) -> Envelope:
     """`shape`'s revolved envelope about `axis` (the module docstring). `inside(points)`: whether each point (world)
-    lies in `shape` (default: classified against its solids)."""
-    nodes, tris = mesh(shape)
+    lies in `shape` (default: classified against its solids). `whole` False when a face failed to mesh."""
+    nodes, tris, whole = meshed(shape)
     loc = axis.local(nodes)
     r, t = np.hypot(loc[:, 0], loc[:, 1]), loc[:, 2]
     b = _levels(t)
@@ -242,24 +264,40 @@ def envelope(shape, axis: SpinAxis, inside=None) -> Envelope:
             if h:
                 rmin[a:z] = 0.0
     keep = filled
-    return Envelope(b[:-1][keep] - GROW, b[1:][keep] + GROW, np.maximum(rmin[keep] - GROW, 0.0), rmax[keep] + GROW)
+    return Envelope(b[:-1][keep] - GROW, b[1:][keep] + GROW, np.maximum(rmin[keep] - GROW, 0.0), rmax[keep] + GROW,
+                    whole)
+
+
+def _in_or_on(solids, tol: float):
+    """`held(point: gp_Pnt)`: whether the point lies in or on one of `solids`, each classifier loaded once and guarded
+    by its solid's box (OCCT-045: a classifier skips its own box test for a solid it loads as a hole in space, and
+    calls every point off it IN), as `_Unit.holds`."""
+    loaded = []
+    for solid in solids:
+        classifier = BRepClass3d_SolidClassifier()
+        classifier.Load(solid)
+        box = Bnd_Box()
+        BRepBndLib.Add_s(solid, box, False)
+        box.Enlarge(max(tol, 1e-6))
+        loaded.append((classifier, box))
+
+    def held(q) -> bool:
+        for classifier, box in loaded:
+            if box.IsOut(q):
+                continue
+            classifier.Perform(q, tol)
+            if classifier.State() in (TopAbs_IN, TopAbs_ON):
+                return True
+        return False
+
+    return held
 
 
 def _inside_of(shape):
-    solids = solids_of(shape)
+    held = _in_or_on(solids_of(shape), 1e-7)
 
     def inside(points) -> list:
-        out = []
-        for p in points:
-            q = gp_Pnt(*p)
-            hit = False
-            for solid in solids:
-                c = BRepClass3d_SolidClassifier(solid, q, 1e-7)
-                if c.State() in (TopAbs_IN, TopAbs_ON):
-                    hit = True
-                    break
-            out.append(hit)
-        return out
+        return [held(gp_Pnt(*p)) for p in points]
 
     return inside
 
@@ -364,32 +402,93 @@ def _less(built, axis: SpinAxis, volumes):
 
 
 def _repeats(units: list, axis: SpinAxis, period: float) -> bool:
-    """Whether the rotor repeats every `period` deg: each vertex of its units, turned by it, lies in or on one."""
+    """Whether the rotor repeats every `period` deg (the module docstring): first each vertex of its units, turned by
+    it, in or on one (cheap, and enough to refuse most); then the rotor turned, cut by the rotor, and the rotor cut by
+    it turned, both near empty. A boolean that fails says no (the whole turn is swept)."""
     if abs(period - 360.0) < 1e-9:
         return True
     trsf = axis.turn(period)
     solids = [s for u in units for s in solids_of(u.shape)]
+    held = _in_or_on(solids, 1e-6)
     for u in units:
         for v in vertices_of(u.shape):
-            p = BRep_Tool.Pnt_s(v).Transformed(trsf)
-            if not any(BRepClass3d_SolidClassifier(s, p, 1e-6).State() in (TopAbs_IN, TopAbs_ON) for s in solids):
+            if not held(BRep_Tool.Pnt_s(v).Transformed(trsf)):
                 return False
+    builder, rotor = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(rotor)
+    for s in solids:
+        builder.Add(rotor, s)
+    turned = rotor.Moved(TopLoc_Location(trsf))
+    whole = abs(volume(rotor))
+    for a, b in ((turned, rotor), (rotor, turned)):
+        cut = nd_cut(a, b)
+        if not cut.IsDone() or abs(volume(cut.Shape())) > SAME * whole:
+            return False
     return True
 
 
 def _swept(ux: _Unit, uy: _Unit, axis: SpinAxis, period: float, reach: float, clear: float) -> tuple:
-    """`(angle, distance, where, failed)`: the pair over `period` deg, stepped by its distance (the module docstring):
-    the first sample at `clear` or closer (failed), else the closest."""
-    theta, best = 0.0, (0.0, math.inf, None, False)
-    while theta <= period + 1e-9:
+    """`(angle, distance, where, failed, within)`: the pair over `period` deg, stepped by its distance and bisected
+    near contact (the module docstring): the first sample at `clear` or closer (failed), else the closest; `within`
+    True when a step was left unproved at `FINE` (clear to within `FINE`/2)."""
+    reach = max(reach, 1e-9)
+    best = [0.0, math.inf, None, False]
+    within = False
+
+    def sample(theta: float) -> float:
         d, pairs = ux.distance(uy, mine=axis.turn(theta))
-        where = tuple((i + j) / 2 for i, j in zip(*pairs[0])) if pairs else None
-        if d <= clear:
-            return theta, d, where, True
-        if d < best[1]:
-            best = (theta, d, where, False)
-        theta += math.degrees(max(d - clear, RESOLUTION) / max(reach, 1e-9))
-    return best
+        if d <= clear or d < best[1]:
+            best[:] = [theta, d, tuple((i + j) / 2 for i, j in zip(*pairs[0])) if pairs else None, d <= clear]
+        return d
+
+    def proved(t0: float, d0: float, t1: float, d1: float) -> bool:
+        """Whether the step t0 to t1 (deg) is apart: by its ends' distances, bisected to `FINE` of rim travel."""
+        nonlocal within
+        stack = [(t0, d0, t1, d1)]
+        while stack:
+            a, da, b, db = stack.pop()
+            s = math.radians(b - a) * reach
+            if (da + db - s) / 2 > clear:
+                continue
+            if s <= FINE:
+                within = True
+                continue
+            m = (a + b) / 2
+            dm = sample(m)
+            if dm <= clear:
+                return False
+            stack += [(m, dm, b, db), (a, da, m, dm)]
+        return True
+
+    theta = 0.0
+    d = sample(theta)
+    if d <= clear:
+        return (*best, within)
+    while theta < period - 1e-9:
+        free = d - clear
+        if free >= RESOLUTION:  # this sample alone proves the pair apart to the next
+            nxt = min(theta + math.degrees(free / reach), period)
+            d, theta = sample(nxt), nxt
+            if d <= clear:
+                return (*best, within)
+            continue
+        nxt = min(theta + math.degrees(RESOLUTION / reach), period)
+        dn = sample(nxt)
+        if dn <= clear or not proved(theta, d, nxt, dn):
+            return (*best, within)
+        d, theta = dn, nxt
+    return (*best, within)
+
+
+def _box_reach(shape, axis: SpinAxis) -> float:
+    """The greatest distance from `axis` of any corner of `shape`'s bounding box: no point of it lies farther."""
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
+    corners = np.array([(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+    loc = axis.local(corners)
+    return float(np.hypot(loc[:, 0], loc[:, 1]).max())
 
 
 def run_revolved(node, decl, call):
@@ -410,9 +509,13 @@ def run_revolved(node, decl, call):
             profiles[id(x)] = envelope(ux.shape, axis)
         prof = profiles[id(x)]
         if id(y) not in meshes:
-            nodes, tris = mesh(_unit(units, y).shape)
-            meshes[id(y)] = (nodes, _without(nodes, tris, axis, turning.get(id(s), ())))
-        g = gap(prof, axis, *meshes[id(y)], clear)
+            nodes, tris, whole = meshed(_unit(units, y).shape)
+            meshes[id(y)] = (nodes, _without(nodes, tris, axis, turning.get(id(s), ())), whole)
+        nodes, tris, whole = meshes[id(y)]
+        if not (prof.whole and whole):  # a face left unmeshed: the envelope or the gap may miss it, so swept
+            swept.append((x, y, s))
+            continue
+        g = gap(prof, axis, nodes, tris, clear)
         inside = _unit(units, y).holds([BRep_Tool.Pnt_s(vertices_of(sol)[0]) for sol in _unit(units, x).solids])
         if g.bound > clear and not inside:
             proved.append((x, y, g))
@@ -431,17 +534,19 @@ def run_revolved(node, decl, call):
     period = decl.period
     note = ""
     if decl.symmetry > 1 and not _repeats(movers, axis, period):
-        note = (f" ({decl.rotor} does not repeat every {period:g}deg as symmetry={decl.symmetry} says: a vertex "
-                f"turned that far lies outside it, so the whole turn)")
+        note = (f" ({decl.rotor} does not repeat every {period:g}deg as symmetry={decl.symmetry} says: turned "
+                f"that far it is not itself, so the whole turn)")
         period = 360.0
     how = (f"swept over {'one period, ' if period < 360.0 else 'the whole turn, '}{period:g}deg{note}, stepped by "
-           f"each pair's distance to {RESOLUTION:g}mm of the rim's travel")
-    reach = max(p.reach for p in profiles.values())
-    closest = None
+           f"each pair's distance, bisected near contact to {FINE:g}mm of the rim's travel")
+    reach = max(p.reach if p.whole else _box_reach(_unit(units, x).shape, axis) for x, p in
+                ((u, profiles[id(u)]) for u, _, _ in pieces))
+    closest, fine = None, False
     for x, y, s in swept:
         ux = _unit(units, x)
         uy = _unit(units, y) if id(s) not in turning else _less(y, axis, turning[id(s)])
-        theta, d, where, failed = _swept(ux, uy, axis, period, reach, clear)
+        theta, d, where, failed, within = _swept(ux, uy, axis, period, reach, clear)
+        fine = fine or within
         if failed:
             inside = (f"{y.part.path} reaches inside the revolved envelope, so the turn was {how}")
             return _result(node, decl, FAIL, f"at {decl.rotor} at {theta:.3g}deg, {x.part.path} and {y.part.path} "
@@ -449,8 +554,11 @@ def run_revolved(node, decl, call):
         if closest is None or d < closest[3]:
             closest = (x, y, theta, d, where)
     x, y, theta, d, where = closest
+    unmeshed = sum(1 for a, b, _ in swept if not (profiles[id(a)].whole and meshes[id(b)][2]))
     lead = (f"clear at every angle: {len(proved)} of {len(pieces)} pairs by its revolved envelope (the solid "
-            f"{decl.rotor} sweeps about its axis), {len(swept)} reaching inside it {how}")
+            f"{decl.rotor} sweeps about its axis), {len(swept)} reaching inside it"
+            f"{f' or with a face that would not mesh ({unmeshed})' if unmeshed else ''} {how}"
+            f"{f'; a step near contact proved only to within {FINE / 2:g}mm' if fine else ''}")
     tail = ""
     if proved:
         px, py, g = min(proved, key=lambda p: p[2].bound)

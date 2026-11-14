@@ -490,3 +490,10 @@ def bad_check_args(message: str, source: str | None) -> ModelError:
 def bad_feature_args(message: str, source: str | None) -> ModelError:
     """A feature's arguments are wrong (`bad-feature-args`), at `source`."""
     return ModelError(message, code="bad-feature-args", source=source)
+
+
+def dict_nodes(node: dict):
+    """`node` and every node below it, depth first, of a tree of dicts (`{"children": [...]}`: a build's JSON tree)."""
+    yield node
+    for child in node.get("children", ()):
+        yield from dict_nodes(child)

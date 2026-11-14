@@ -8,7 +8,7 @@ words: the model with its numbers and sources, as a tip check's term prints it a
   only). Its radial rows push and pull (a couple, a block's own roll and pitch), so the radial row, roll and pitch take
   the mean of radial and reverse-radial, ½(1 + 0.5 to 1.0)·k (the research's k̄), except where a group's every block
   is pushed one way, which pulls them all off for one of the load's signs: `tip_ok` reads those radial rows at
-  reverse-radial's own 0.5 to 1.0·k (R2 fix B2; `holds` keeps the mean); one block's roll k̄·r² (r ≈ M0X/C0)
+  reverse-radial's own 0.5 to 1.0·k (`holds` keeps the mean); one block's roll k̄·r² (r ≈ M0X/C0)
   and pitch k̄·L²/12, yaw k_lat·L²/12, over its body to its block (derived, unverified).
 - A ball-screw drive along its slide (`drive`): THK's and Hiwin's series 1/K = 1/Ks + 1/Kn + 1/Kb + 1/Kc (+ the motor's
   holding stiffness, a parameter): the screw A·E/a at the nut's distance from the fixed support (fixed–fixed
@@ -75,9 +75,9 @@ PRELOAD_HOLDS = 2.8  # x P0 (THK_PRELOAD)
 CLEARANCE_SOFTER = 4.5  # THK_PRELOAD: zero clearance against -30µm
 LIGHT_PRELOAD = 0.02  # x C: Hiwin's light preload Z1 (0 to 0.02·C)
 # P0 as a share of C by series and class (HIWIN_PRELOAD); 0: no stated preload (MGN Z0), never exceeded
-# R2 fix B2 (fix-B-rereview m1): every range at its top, ZB at the floor it alone gives
+# every range at its top, ZB at the floor it alone gives
 PRELOAD_P0 = {"MGN": {"Z0": 0.0, "Z1": LIGHT_PRELOAD}, "HG": {"Z0": LIGHT_PRELOAD, "ZA": 0.07, "ZB": 0.10}}
-# R2 fix H1 (the final review's m4): clearance classes, no preload, so never `preload-exceeded`: Hiwin's MGN ZF, 4 to 10µm of
+# clearance classes, no preload, so never `preload-exceeded`: Hiwin's MGN ZF, 4 to 10µm of
 # clearance (Hiwin MG 2023 Table 3.75, `tip_data.HIWIN_PLAY`); no catalogue carriage takes one, a block of your own may
 CLEARANCE = ("ZF",)
 
@@ -353,7 +353,7 @@ def cutter(spec, stickout: float, e: float = 600000.0) -> Band:
     words = (f"carbide rod {stickout:.3g}mm out of its nut, stepped (flutes {fluted:.3g}mm at Ø{FLUTE_STIFF * d:.2f}"
              f"{f', shank {stickout - fluted:.3g}mm at Ø{shank:.2f}' if stickout > fluted else ''}) to whole at "
              f"Ø{soft_d:.2f} ({rule}; derived); test: a dial at the tip")
-    # R2 fix B2 (fix-B-rereview m2): under 4 flutes the soft end rests on FEW_FLUTES' assumed 0.6·D: as weak as it
+    # under 4 flutes the soft end rests on FEW_FLUTES' assumed 0.6·D: as weak as it
     kind = weakest("derived", FEW_FLUTES.kind) if few else "derived"
     return Band(stiff, centre, soft, kind, words, (MMC_STEPPED,) + ((FEW_FLUTES,) if few else ()))
 

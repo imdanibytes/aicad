@@ -120,7 +120,7 @@ class Hole:
     """One hole of a `Holes` drilled at several offsets on one face (not a
     pattern): `flange.bolts[0]`, the hole at `at[0]`, for `measure` (its
     walls and floor: `bbox(flange.bolts[0])`, `flange.bolts[0].center`;
-    M2d Task 8: friction 37)."""
+    friction 37)."""
 
     def __init__(self, feature: "Holes", number: int):
         self.feature, self.number = feature, number

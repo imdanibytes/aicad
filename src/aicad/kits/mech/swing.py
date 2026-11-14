@@ -81,7 +81,7 @@ class Swing(Exported):
 
 
 def _feature_port_fix(about) -> str | None:
-    """For a Datum feature passed where a port goes (the SCARA probe: `about=self.link1.elbow_axis`), `got the Datum
+    """For a Datum feature passed where a port goes (`about=self.link1.elbow_axis`), `got the Datum
     feature link1.elbow_axis: pass its port link1.elbow`, or how to declare one when it has none; else None."""
     from aicad.core.datums import Datum
 

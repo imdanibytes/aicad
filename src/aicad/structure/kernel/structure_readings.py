@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.core.units import Quantity, record_text
 from aicad.kernel.loads import (
     balanced, belt_forces, belt_name, carry, default_supports, drive_forces, holder_at, neighbour_supports, units_of,
     user_force, weight_forces,
@@ -14,6 +13,7 @@ from aicad.kernel.loads import (
 from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 from aicad.traits import has
+from aicad.core.units import mm_record as _mm
 from aicad.core.part import Port
 from aicad.kernel.loads import GroundHold, entry, held_at, stands
 from aicad.process import print_direction_of
@@ -98,14 +98,10 @@ class JointReading:
         return max(self.rating.use, tab)
 
 
-def _mm(x: float) -> str:
-    return record_text(Quantity(x, "length"))
-
-
 def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
     by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
-    kept in `lost` (R1 batch 9: `measure_holds` fails on them when no case is left)."""
+    kept in `lost` (R1: `measure_holds` fails on them when no case is left)."""
     from aicad.kits.mech.sizing import Drives
 
     on = set(path)
@@ -483,7 +479,7 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
         # along the tab's root lifts the tab's side, the prying of it about the patch's far edge (a tab running along
         # u turns about v; along v, about u). The moment about the tab's own direction never passes its root (FixAB:
         # the rigid bridge's 6.07 N·m), and a moment that presses the tab's side down bears on its own tip, which
-        # unloads its root: the research's plain cantilever on the uplift (E1 final fixes, R-I1: on the net pull alone
+        # unloads its root: the research's plain cantilever on the uplift (R-I1: on the net pull alone
         # a tower's tab under a sideways push read 0MPa)
         out.tab = _tab(model, j, points, (float(force[0]), float(moment[1]), float(moment[2])), path, case, profile)
     return out
@@ -689,7 +685,7 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
     on.sort(key=lambda nb: frozenset((part, nb)) not in model.read_jointed)  # its joint() read as a contact first
     off = [nb for nb in near if nb not in model.members]
     rides = _riding(model, bound, part, mode)
-    if rides:  # A1: free along its sliding joints, the axis' own motion (the Task 8 review's minor 2: not a screw)
+    if rides:  # A1: free along its sliding joints, the axis' own motion (not a screw)
         axis, slid = rides
         fix = (f"{part} slides along {axis} on its sliding joints ({', '.join(slid)}): that is its axis' motion, "
                f"which its drive holds, not the frame: size a push along it with mech.drives_ok and load {part} across "
@@ -750,5 +746,5 @@ READ = ("a load", "a support")  # the zones whose stresses holds reads (fuzz B2)
 
 def _more(a: float, b: float) -> bool:
     """`a` over `b` by more than float noise (1e-6 of it): a tie keeps the first reading (rigid before pinned), so a
-    turned twin of a frame reads as the frame does (the A1 Task 7 review's minor 4)."""
+    turned twin of a frame reads as the frame does."""
     return a > b * (1 + 1e-6) + 1e-12

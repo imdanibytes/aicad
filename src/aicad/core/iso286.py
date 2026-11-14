@@ -11,7 +11,7 @@
   PDF's WinAnsi has no minus sign); `⌀` is the diameter symbol, which writers draw as a path (`drawing.symbols`).
 - **The drawn size and its limits** (`bounds`): a toleranced dimension's nominal is the `nominal` it is given (a
   diameter's `Dim.diameter(nominal=8*mm)`, the intended size), else its measured value as printed, to 0.001mm,
-  with `tol=` and with a fit alike (M9 fix batch 7: a bore modelled at 6.35 drawn H7 reads `⌀6.35 H7`, never a
+  with `tol=` and with a fit alike (M9: a bore modelled at 6.35 drawn H7 reads `⌀6.35 H7`, never a
   rounded `⌀6.4`); its limits are the nominal plus each deviation. A measured value outside them (by over `SLACK`:
   8.05 with `nominal=8*mm` and H7) is spec §11's `drawing-tolerance` warning (`drawing.lint.out_of_tolerance`),
   never moved to fit.

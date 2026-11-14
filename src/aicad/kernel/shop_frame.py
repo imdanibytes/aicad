@@ -12,6 +12,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.gp import gp_Trsf
 
 from aicad.errors import AicadError, caller_source
+from aicad.kernel.common import short_path as _short
 
 AXIS = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
 TIE = 1e-6  # mm: sides this close are equal, so the part's own axis order breaks the tie
@@ -116,11 +117,6 @@ def shop_frame(node, profile) -> ShopFrame:
     shift = tuple(float(-v) + 0.0 for v in lo)
     size = tuple(float(np.abs(rot @ ext)[i]) for i in range(3))
     return ShopFrame(tuple(tuple(float(v) + 0.0 for v in row) for row in rot), shift, size, up, long)
-
-
-def _short(root, path: str) -> str:
-    r = root.part.path
-    return path[len(r) + 1:] if path.startswith(r + ".") else path
 
 
 def file_label(short: str) -> str:

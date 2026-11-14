@@ -63,7 +63,7 @@ class PillowBlock(Part):
         self.body = Box(_plain(s.length), W, _plain(s.height))
         half = _plain(s.hole_pitch) / 2
         self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
-                           ).through(self.body.top)  # batch 8 (M2): from the top, where the heads sit
+                           ).through(self.body.top)  # from the top, where the heads sit
         if s.style == "pillow":
             h = _plain(s.axis_h)
             self.bore = Holes(_plain(s.bore), at=[xyz(x=0 * mm, z=h)]).through(self.body.front)
@@ -76,7 +76,7 @@ class PillowBlock(Part):
         self.port("screws", self.holes, **_screw_hardware(s.screw))
 
     def grip_note(self) -> str | None:
-        """What `screw_fits` says beside a length it names (batch 9): a KP's screws run its envelope's whole height,
+        """What `screw_fits` says beside a length it names: a KP's screws run its envelope's whole height,
         its foot not drawn (no source gives the foot's thickness), so the length is longer than its foot takes."""
         if self.spec.style != "pillow":
             return None

@@ -14,7 +14,7 @@ current is found once, by walking its circuit from its source.
   circuit's volts `U`: `amps` when given; else `watts / U`; else, for a pass-through, `share ×` its feeds' currents
   or their watts `/ (efficiency × U)`, its feeds (its own `out` ports) walked first (a pass-through feeding itself is
   refused); a signal input `SIGNAL_AMPS` (Decision 13); a mains input "not checked: mains".
-- **A set current** (W3 fix batch 16): on a circuit from a `Power.out(..., set_by="motor")` port, a load whose own
+- **A set current**: on a circuit from a `Power.out(..., set_by="motor")` port, a load whose own
   figure is over the port's `amps` (a motor wound for 2A on a driver that sets at most 1.25A) draws `amps`: the
   driver holds it there, so every check reads the one figure (`Load.asked` keeps the load's own, for `wired`'s
   `driver-current` and `drives`).
@@ -43,7 +43,7 @@ SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"
 @dataclass(frozen=True)
 class CircuitLoad:
     """A port a circuit feeds: `amps` what it draws (None: not found, `rule` says why and what to give), `rule` how
-    that figure was found, `source` where it comes from. W3 fix batch 16: `basis` where the figure comes from (one of
+    that figure was found, `source` where it comes from. `basis` where the figure comes from (one of
     `aicad.core.power.BASES`, or "declared": a figure of your own; `rated` lists each not its maker's), `asked` the
     load's own figure where its source holds it lower (a motor's winding on a driver set under it), `peak` its
     short-term draw over `amps` (a servo's stall), reported and never counted."""
@@ -100,7 +100,7 @@ def _label(port) -> str:
 
 
 def _cable_label(cable) -> str:
-    """A cable's path below the model's root (`x.z_cable`), as `_label` names a port (fix batch 6, Task 5's M5)."""
+    """A cable's path below the model's root (`x.z_cable`), as `_label` names a port (Task 5's M5)."""
     return cable.path.split(".", 1)[-1]
 
 
@@ -111,7 +111,7 @@ def _power(ports) -> object:
 
 def _fix_source(power, port) -> Source:
     """A load's figure's `Source`: the port's `Power(source=)` text, else the port itself, its kind from the Power's
-    `basis` (W3 fix batch 16: a maker's or a standard's figure is labelled so, anything else typical, its basis in the
+    `basis` (W3: a maker's or a standard's figure is labelled so, anything else typical, its basis in the
     note), never "typical" for every figure."""
     text = getattr(power, "source", None) or f"{_label(port)}'s Power"
     basis = power.draw_basis
@@ -226,7 +226,7 @@ class Circuits:
                 continue
             if len(sources) > 1 and all(_power(nodes[k][1]).role == "signal_out" for k in sources):
                 # several signal outputs on one input (two NC switches in series, or each to one input): one
-                # signal circuit, walked from the first by name; `wired` (Task 7) holds the input to shared=True
+                # signal circuit, walked from the first by name; `wired` holds the input to shared=True
                 ordered = sorted(sources, key=lambda k: str(nodes[k][0]))
                 tree = self._tree(ordered[0], cables)
                 if tree is not None:
@@ -369,7 +369,7 @@ class Circuits:
 
     def _load(self, port, pw, volts, cables, source=None, source_port=None) -> CircuitLoad:
         """What the load `port` draws (Decision 3); `source` the circuit's `Power.out` (None on a signal circuit):
-        one that sets the current (`set_by="motor"`) holds a load over its `amps` there (W3 fix batch 16)."""
+        one that sets the current (`set_by="motor"`) holds a load over its `amps` there."""
         src = _fix_source(pw, port)
         name, basis = _label(port), pw.draw_basis
         if pw.role == "signal_in":
@@ -456,7 +456,7 @@ class Circuits:
             solved = self._solve(tree)
             refused = next((self._refused[id(c)] for c in solved.cables if id(c) in self._refused), None)
             unknown = [ld.rule for ld in solved.loads if ld.amps is None]
-            if refused is not None:  # fix batch 6 (Task 5's I2): a refused feed is no figure, never 0A
+            if refused is not None:  # (Task 5's I2): a refused feed is no figure, never 0A
                 missing.append(f"{_label(out)}'s circuit is refused")
             elif unknown:  # a load beyond it with no figure: the pass-through's draw is not known either
                 missing.append(f"{_label(out)} feeds a load with no figure ({'; '.join(unknown)})")
@@ -482,7 +482,7 @@ class Circuits:
                                 src, basis)
                 got = amps * pw.share * A
                 return CircuitLoad(port, got, f"{name} draws {pw.share:g} x {feeds} = {got}", src, basis)
-            # W3 fix batch 16: each feed at its own share (a chopper's 0.67, a linear regulator's 1.0)
+            # each feed at its own share (a chopper's 0.67, a linear regulator's 1.0)
             terms = [(pw.share_for(o.name), self.draw_of(c).amps, o) for o, c in draws]
             got = sum(k * a.value for k, a, _ in terms) * A
             said = " + ".join(f"{k:g} x {_label(o)} {a}" for k, a, o in terms)
@@ -536,7 +536,7 @@ class Circuits:
         if pw is None or pw.role != "out":
             return None
         circuit = self._by_source.get(id(origin))
-        # fix batch 6 (Task 5's M4): a refused circuit's source has no draw to state (None), never 0A
+        # (Task 5's M4): a refused circuit's source has no draw to state (None), never 0A
         if circuit is not None and any(id(c) in self._refused for c in circuit.cables):
             return None
         if circuit is None:

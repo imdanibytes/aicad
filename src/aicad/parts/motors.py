@@ -41,7 +41,7 @@ class Nema(Part):
     into=motor.screw_holes)`), `lead` (W1: where its cable leaves, the connector keep-out's face, n out of the motor:
     a `Cable`'s end). `lead=` names its stock lead (`Nema(17, 40*mm, lead="LEAD_17HS19")`; a NEMA 23 model's own).
     `lead_at=` the side its lead leaves, square to the shaft in its own axes ("+x", "-x", "+y" or "-y"; the drawing's
-    "-y" unless given; cable-probe b, stuck point 6): the motor turned on its shaft a quarter or half turn, as its
+    "-y" unless given): the motor turned on its shaft a quarter or half turn, as its
     square of screws lets you mount it, so its connector keep-out and `lead` port leave that side and the shaft's
     D-flat turns with them (it faces away from the lead); its face, screws and body read the same. It saves turning
     the motor's placement to bring the junction where the route wants it. W3: its `lead` carries
@@ -138,7 +138,7 @@ class Nema(Part):
 def _lead_power(s) -> Power | None:
     """W3: a motor's lead draws its winding current at the volts its driver sets (`Power.into(None, amps=)`); None
     for a motor whose spec gives no winding current (no figure, no power). Its source names the current's own
-    `Source` (the row's listing; fix 5, review M8), never its pull-out curve's."""
+    `Source` (the row's listing), never its pull-out curve's."""
     current = getattr(s.torque, "current", None)
     if current is None:
         return None

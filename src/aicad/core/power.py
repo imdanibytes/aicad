@@ -9,14 +9,14 @@ Three forms, made only through their constructors:
 - `Power.into((20*V, 45*V), feeds=("motor",), share=0.67)`: a load or a pass-through. `volts` is one value, a
   `(low, high)` window, or `None` for a load whose volts its source sets. What it draws: `amps`, else `watts / volts`;
   else, for a pass-through, `share` of its feeds' currents (Gecko's 0.67 for a chopper driver) or their watts over
-  `efficiency × volts` (one or the other, never both). W3 fix batch 16: `share` is one figure for every feed, or
+  `efficiency × volts` (one or the other, never both). `share` is one figure for every feed, or
   one per feed, `share={"motor1": 0.67, "motor2": 0.67, "servo": 1.0}` (a linear regulator passes its load's current
   whole); `peak=` a load's short-term draw over `amps` (a servo's stall), reported beside the supply verdict and never
   counted in it; `basis=` where the draw comes from, one of `BASES` (`"maker"` its maker's sheet, `"standard"`,
   `"typical"` a public or common figure, `"assumed"`), left out for a figure of your own ("declared"): `rated` lists
   every load whose draw is not its maker's (or a standard's). `ac=True` is a mains input: it has no cable and is
   recorded "not checked: mains".
-- `Power.signal("out", form="contact", rating=(5*A, 30*V))`: a signal output or input (W3 fix 5: `ratings=` a
+- `Power.signal("out", form="contact", rating=(5*A, 30*V))`: a signal output or input (`ratings=` a
   switch's every DC row, `((2*A, 12*V), (1*A, 24*V))`: `rating` is then the highest-volts row and `rating_for(volts)`
   the row for a circuit's volts), its `form` one of
   `contact` (a mechanical switch), `npn`, `pnp`, `two_wire` (a 2-wire sensor), `logic`, `pwm`, `analog`; `volts` an
@@ -44,7 +44,7 @@ from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
 ROLES = ("out", "into", "signal_in", "signal_out", "earth")
-BASES = ("maker", "standard", "typical", "assumed")  # W3 fix batch 16: where a load's draw (or a source's set
+BASES = ("maker", "standard", "typical", "assumed")  # where a load's draw (or a source's set
 # current) comes from; None: declared (a figure of your own)
 FORMS = ("contact", "npn", "pnp", "two_wire", "logic", "pwm", "analog")
 
@@ -121,7 +121,7 @@ class Power:
     watts: Quantity | None = None
     feeds: tuple[str, ...] = ()
     efficiency: float | None = None
-    share: object = None  # a float, or W3 fix batch 16 ((feed, share), ...) one per feed
+    share: object = None  # a float, or ((feed, share), ...) one per feed
     set_by: str | None = None
     form: str | None = None
     rating: tuple[Quantity, Quantity] | None = None
@@ -129,10 +129,10 @@ class Power:
     residual: Quantity | None = None
     shared: bool = False
     ac: bool = False
-    peak: Quantity | None = None  # a source's short-term current; a load's short-term draw (fix batch 16)
+    peak: Quantity | None = None  # a source's short-term current; a load's short-term draw
     source: str | None = None
-    ratings: tuple = ()  # W3 fix 5: a switch's every (current, voltage) contact rating, lowest volts first
-    basis: str | None = None  # W3 fix batch 16: one of BASES, None declared
+    ratings: tuple = ()  # a switch's every (current, voltage) contact rating, lowest volts first
+    basis: str | None = None  # one of BASES, None declared
     passes: str | None = None  # W4: an output whose volts are its own part's port `passes`'s circuit's
     coil: str | None = None  # W4: an output live only while its part's port `coil` is fed (a contactor's pole)
     margin: float | None = None  # W4: the least headroom a source keeps (a fuse's 0.25), over electrics_ok's
@@ -142,11 +142,11 @@ class Power:
 
     @property
     def draw_basis(self) -> str:
-        """Where this port's figure comes from (W3 fix batch 16): its `basis`, else "declared"."""
+        """Where this port's figure comes from: its `basis`, else "declared"."""
         return self.basis or "declared"
 
     def share_for(self, feed: str) -> float | None:
-        """A pass-through's share of `feed`'s current (W3 fix batch 16): its one `share`, or that feed's own."""
+        """A pass-through's share of `feed`'s current: its one `share`, or that feed's own."""
         if self.share is None or isinstance(self.share, float):
             return self.share
         return dict(self.share).get(feed)
@@ -177,7 +177,7 @@ class Power:
         return self.volts if isinstance(self.volts, tuple) else (self.volts, self.volts)
 
     def rating_for(self, volts: object) -> tuple[Quantity, Quantity] | None:
-        """W3 fix 5: the contact rating that covers a circuit of `volts` (a voltage): of the rows rated at `volts` or
+        """The contact rating that covers a circuit of `volts` (a voltage): of the rows rated at `volts` or
         more, the one with the most current (the lowest such row, as a maker's table runs); None where no row
         reaches `volts` (or the port has no rating)."""
         if not isinstance(volts, Quantity) or volts.dim != "voltage":
@@ -191,8 +191,7 @@ class Power:
             source: str | None = None, basis: str | None = None, ac: bool = False, passes: str | None = None,
             coil: str | None = None, margin: object = None) -> "Power":
         """A source: `volts` (a voltage, or `None` for a driver's motor output) at up to `amps`. `set_by="motor"`: the
-        load sets the current, within `amps`: the most the driver sets, so a motor wound for more runs at most at `amps` (W3
-        fix batch 16). `peak=` the maker's short-term current, over `amps`. `basis=` where `amps` comes from (see
+        load sets the current, within `amps`: the most the driver sets, so a motor wound for more runs at most at `amps`. `peak=` the maker's short-term current, over `amps`. `basis=` where `amps` comes from (see
         the module). W4: `ac=True` a mains output; `passes="line"` its volts its part's `line` port's circuit's
         (give volts=None); `coil="a1"` live only while port `a1` is fed; `margin` the least headroom it keeps."""
         if volts is not None:
@@ -400,7 +399,7 @@ def _rating(rating: object, field: str) -> tuple[Quantity, Quantity]:
 
 
 def basis_of(source: object) -> str | None:
-    """W3 fix batch 16: a `Power` basis from a card `Source`'s kind, as links read a rating's (`parts.links`): a maker's
+    """A `Power` basis from a card `Source`'s kind, as links read a rating's (`parts.links`): a maker's
     sheet "maker", a standard "standard", a public summary or common practice "typical"; None for no `Source`."""
     kind = getattr(source, "kind", None)
     return {"maker": "maker", "standard": "standard", "public": "typical", "typical": "typical"}.get(kind)

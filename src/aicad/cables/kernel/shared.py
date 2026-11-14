@@ -54,7 +54,7 @@ def _stop_motions(node: Built, stop) -> frozenset:
 
 def seats(node: Built, port) -> list:
     """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated), those with a body: the parts it sits
-    on (`parts.cable_checks.sits_on`, the rule turns leaves them out of the stop's own spans by too, W1 fix batch 6:
+    on (`parts.cable_checks.sits_on`, the rule turns leaves them out of the stop's own spans by too,:
     its own part and the parts jointed to it that the same motions move, a board on its tray; Decision 18 puts a
     board's terminals on its tray's ports)."""
     from aicad.kernel.units import _below
@@ -173,3 +173,11 @@ def span_meets(node: Built, cable, pieces, r: float, sat, rigid, skip, units: di
         if value <= _EPS:
             return (u, at), pairs
     return None, pairs
+
+
+def piece_box(piece, rho: float) -> tuple:
+    """`(lo, hi)`: a box holding `piece`'s pipe at radius `rho`: its start, middle and end, an arc's sag between them
+    (R(1 − cos(θ/4))) and `rho` around."""
+    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
+    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
+    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag

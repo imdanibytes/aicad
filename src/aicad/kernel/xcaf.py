@@ -62,6 +62,7 @@ from aicad.kernel.export import (
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.process import PROCESSES
 from aicad.timing import timed
+from aicad.kernel.common import short_path as _short
 
 # mm (Precision::Confusion): how far two sub-assemblies' component locations may differ and still be one product
 SHARE_TOLERANCE = 1e-7
@@ -116,13 +117,8 @@ def _hex(colour: Quantity_Color) -> str:
     return "#" + "".join(f"{min(255, max(0, round(v * 255))):02X}" for v in (r, g, b))
 
 
-def _short(root, path: str) -> str:
-    r = root.part.path
-    return path[len(r) + 1:] if path.startswith(r + ".") else path
-
-
 def _name(label, text: str) -> None:
-    """Name `label` `text`, read as UTF-8 (M6c review: without `True` each byte of a non-ASCII name became its own
+    """Name `label` `text`, read as UTF-8 (without `True` each byte of a non-ASCII name became its own
     character, and the file held `GerÃ¤t` for `Gerät`)."""
     TDataStd_Name.Set_s(label, TCollection_ExtendedString(text, True))
 

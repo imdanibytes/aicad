@@ -210,7 +210,7 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.processes.cnc
         "a tapped thread under M6 (Hubs recommends M6 or larger; M1 feasible)",
         "an M6 where the part allows it, or a thread insert",
     ),
-    # R2 Task 11: from the B-rep (`aicad.kernel.cnc_brep`), the setup directions the part's six local axes
+    # from the B-rep (`aicad.kernel.cnc_brep`), the setup directions the part's six local axes
     LintInfo(
         "cnc-inside-corner", "error", _CNC,
         "a concave edge along a setup axis between two faces parallel to it (sharp: an error, no cutter leaves r = 0 "

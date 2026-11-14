@@ -719,7 +719,7 @@ def load_profile(path: Path | None) -> Profile:
         if key not in _DRAWING_KEYS:
             raise _bad(filename, f"drawing.{key}", f"unknown key (keys: {', '.join(_DRAWING_KEYS)})")
         if key == "formats" and isinstance(raw, list):
-            raw = tuple(f.strip().lower() if isinstance(f, str) else f for f in raw)  # in any case (fix batch 7)
+            raw = tuple(f.strip().lower() if isinstance(f, str) else f for f in raw)  # in any case
         elif key in ("projection", "sheet") and isinstance(raw, str):
             raw = raw.strip().lower() if key == "projection" else raw.strip().upper()
         problem = {"projection": _bad_projection, "sheet": _bad_sheet, "formats": _bad_formats}[key](raw)

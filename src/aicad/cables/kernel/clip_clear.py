@@ -1,4 +1,4 @@
-"""A catalogue clip's body against what sits beside it (W2 fix E2; fix E's re-review Important 1): `cables_ok`'s `clear`
+"""A catalogue clip's body against what sits beside it (fix E's re-review Important 1): `cables_ok`'s `clear`
 clip rule reads a placed clip's body against every part but its host, every other clip and every cable it doesn't
 hold, and a span's proposal (`kernel.span_checks`) reads the clip it would offer the same way, and against the clips
 and spans offered before it in the same build. One reading, so a pasted proposal passes the rule.
@@ -171,7 +171,7 @@ def clear_move(shape, near: list, ways: list, fits=None) -> tuple | None:
     """`(mm, k)`: the least move along one of `ways` (directions in the node's frame, unit) that takes a body `shape`
     clear of everything in `near` (`clip_rules.MOVE_STEP` at a time up to `MOVE_REACH`, then halved to 0.1mm; `fits(k,
     mm)`: whether the clip still sits on its face there, its cables' spans still good), plus `clip_rules.MOVE_MARGIN`
-    where that still clears and fits (W2 fix E3: the least move lands on the boundary), or None: no place within reach
+    where that still clears and fits (the least move lands on the boundary), or None: no place within reach
     clears it."""
     from aicad.cables import clip_rules as clr
 

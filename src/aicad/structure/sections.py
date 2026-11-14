@@ -49,7 +49,7 @@ def walls(starts, ends) -> tuple[np.ndarray, np.ndarray]:
         a, b = (d0 * n).sum(axis=2), (es[None, :, :] * n).sum(axis=2)
         c, g = (d0 * d0).sum(axis=2), (d0 * es[None, :, :]).sum(axis=2)
         # the discriminant: c ≥ g² in exact arithmetic (Cauchy-Schwarz, e a unit vector), but rounding can take c − g²
-        # a hair under 0 (R2 fix H1, the final review's m13: a RuntimeWarning and a NaN, masked below), so clamped
+        # a hair under 0 (a RuntimeWarning and a NaN, masked below), so clamped
         root = np.sqrt(np.maximum((a - b * g) ** 2 + b * b * (c - g * g), 0.0))
         q = -(a + np.where(a < 0, -root, root))
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -187,8 +187,8 @@ class StationSection:
     boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
     the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
     asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
-    a round's, exact; "erosion" the face less each wall's strip, by booleans, where neither offset is taken (R2 fix
-    C3: never the equivalent rectangle's, as "rectangle" was)); `cite`, a catalog
+    a round's, exact; "erosion" the face less each wall's strip, by booleans, where neither offset is taken (never the
+    equivalent rectangle's, as "rectangle" was)); `cite`, a catalog
     section's sources as text (R1: the section's, its J's). R3 (spec §2): `j_source`, how its J was found in words (the
     kernel's warping solve with its mesh, an exact rule, or the class rule and why the solve failed; "" where no slice
     chose it); `cw` its warping constant (mm⁶) and `shear_centre` (a point, world, like `centre`), both the solve's,
@@ -267,7 +267,7 @@ def effective(S, area: float, core: list, phi: float, centre) -> tuple[float, np
     estimate): A − (1 − φ)·A_core, S − (1 − φ)·S_core. `core` is the core's loops as `(area, centre, S, sign)`, sign +1
     an outline and -1 a hole in one (each S about its own centre: moved to `centre` here); [] when the walls fill the
     section (no core). S_eff stays about the geometric `centre`, not the modulus-weighted one: measured on an L
-    20x20x6 (walls 0.8, φ 0) the effective centroid lies 0.47mm off and i2_eff is 1% high (the Task 2 review)."""
+    20x20x6 (walls 0.8, φ 0) the effective centroid lies 0.47mm off and i2_eff is 1% high."""
     if not core or phi >= 1.0:
         return area, np.asarray(S, float)
     core_area, core_S = 0.0, np.zeros((3, 3))

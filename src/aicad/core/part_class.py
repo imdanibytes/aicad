@@ -28,7 +28,7 @@ _KIND_NOUN = {"pattern": "a hole pattern", "face": "a face", "datum": "a datum",
 
 def build_name(part: "Part") -> str:
     """`Head.build()`: where `part`'s exports are added, the build() of the first class in its MRO that defines one
-    (A1 final fixes: a subclass that only sets what its base builds, examples/plotter's PenAxis, has none of its own:
+    (a subclass that only sets what its base builds, examples/plotter's PenAxis, has none of its own:
     BeltAxis.build())."""
     owner = next((c for c in type(part).__mro__ if "build" in vars(c)), type(part))
     return f"{owner.__name__}.build()"
@@ -254,7 +254,7 @@ def class_state(cls: type, render=repr) -> list[list]:
 
 @dataclass(frozen=True, eq=False)
 class Follows:
-    """One `follows(spec, **roles)` (M2e Task 2): the spec and what each of its roles is bound to (in the card's
+    """One `follows(spec, **roles)`: the spec and what each of its roles is bound to (in the card's
     order), and the line of the call."""
 
     spec: "Spec"
@@ -264,7 +264,7 @@ class Follows:
 
 @dataclass(frozen=True, eq=False)
 class ScopedAllow:
-    """One `allow(code, reason, on=on)` (M2d Task 3) and its line."""
+    """One `allow(code, reason, on=on)` and its line."""
 
     code: str
     reason: str
@@ -302,7 +302,7 @@ def _allow_text(on: object) -> str:
     return str(on)
 
 
-# `port(load=)`'s spellings beyond the six axis directions (M2d Task 3).
+# `port(load=)`'s spellings beyond the six axis directions.
 LOAD_WORDS = {"down": "-z", "up": "+z"}
 
 

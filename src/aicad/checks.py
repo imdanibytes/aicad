@@ -171,7 +171,7 @@ def name_prefix(name: str) -> str:
 @dataclass(frozen=True)
 class CheckFilter:
     """Which checks a build runs, by name (`aicad build --only cables_ok,turns --skip reach`): a check or card rule
-    runs when its name, or the function that declared it (R2 fix H1: `tip_ok(..., name="wood")` by `--only tip_ok`,
+    runs when its name, or the function that declared it (`tip_ok(..., name="wood")` by `--only tip_ok`,
     `Declaration.function`), starts with one of `only` (any, when `only` is empty) and neither starts with any of
     `skip`, as written, case and all. With `refuse_unknown`, a prefix that starts no name nor function of the model's
     checks refuses them all (`unknown-check`, `refusal`): `aicad test` turns it off for each part file and refuses a
@@ -274,7 +274,7 @@ class Partial:
     run: int
     of: int
     names: tuple[str, ...] = field(default=(), repr=False, compare=False)
-    functions: tuple = field(default=(), repr=False, compare=False)  # each name's check function, or None (R2 fix H1)
+    functions: tuple = field(default=(), repr=False, compare=False)  # each name's check function, or None
 
     def text(self) -> str:
         """`4 of 156 checks run (--only cables_ok)`, the counts line's."""
@@ -294,7 +294,7 @@ class MinWall(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_min_wall")
 
     t: Quantity | None = None  # None: the profile's min_wall
-    # a feature, pattern instance or face ref of the part: only walls both of whose faces are its (M2d Task 8)
+    # a feature, pattern instance or face ref of the part: only walls both of whose faces are its
     on: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
@@ -317,7 +317,7 @@ class MaxOverhang(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Refused(Declaration):
-    """R1 batch 9: a check refused at its line while checks() ran (`declares`): measured, it is that check's failure
+    """A check refused at its line while checks() ran (`declares`): measured, it is that check's failure
     (its `error`'s code, message and line), and the checks after it still run."""
 
     measured_by = Measured("aicad.kernel.measure:run_refused", guarded=False)
@@ -331,18 +331,18 @@ class Refused(Declaration):
 
 def declares(fn=None, *, many: bool = False):
     """A check function whose refusal at its line, while a part's checks() run, is that check's failure (a `Refused`)
-    rather than the end of checks() (R1 batch 9, probe b: `screw_fits(into=[...])` stopped the 157 checks after it).
+    rather than the end of checks() (`screw_fits(into=[...])` stopped the 157 checks after it).
     Called anywhere else, it raises as before. `many`: it returns a tuple of declarations (`yield from` takes it), so a
     refusal is a tuple of one. A declared check returns, never yields: a generator's refusal would be raised inside the
-    caller's `yield from`, past this wrapper (review: `belt_ok`); so a generator function declared `many` (a gear
-    spec's `.checks()`, batch 10) has its checks gathered into a tuple here, where its refusal is caught."""
+    caller's `yield from`, past this wrapper (`belt_ok`); so a generator function declared `many` (a gear
+    spec's `.checks()`) has its checks gathered into a tuple here, where its refusal is caught."""
     import functools
     import inspect
 
     if fn is None:
         return lambda f: declares(f, many=many)
 
-    def tagged(made):  # R2 fix H1: each declaration knows the function that declared it (the outermost wins)
+    def tagged(made):  # each declaration knows the function that declared it (the outermost wins)
         for d in (made if isinstance(made, tuple) else (made,)):
             if isinstance(d, Declaration) and not isinstance(d, Check):  # a check()'s name is all of it
                 object.__setattr__(d, "function", fn.__name__)
@@ -490,7 +490,7 @@ class RigidSweep(Declaration):
     clash, and no boolean is run: OCCT-039). The first clashing step fails
     with `code`.
 
-    `slack` (G1 carry, Task 3 review) forgives a pair that touches only
+    `slack` (G1 carry) forgives a pair that touches only
     within the solids' own error: one that a shift of `slack`, either way
     along the line through the two units' origins, moves more than `clear`
     apart. Gears built at zero backlash touch, their splines overlapping by
@@ -531,7 +531,7 @@ class RigidSweep(Declaration):
     the slide's part along its direction) and runs `resolve({part: sign})`,
     the stroke built with it, naming the direction in its message.
 
-    `named` (A1 final fixes): the parts the user named (a pair's two, a
+    `named`: the parts the user named (a pair's two, a
     planetary's sun, planets and ring, `also=`'s), which the kernel resolves
     as any check's named part (exported up to a direct child, else
     `encapsulation`) before the sweep; the units a sweep moves and keeps
@@ -552,28 +552,28 @@ class RigidSweep(Declaration):
     between: object = field(default=None, compare=False)
     ts: tuple = ()
     stroke: float = 0.0
-    belts: tuple = ()  # G2b: child mech.Belts re-solved at every step and probe (their bands deform)
+    belts: tuple = ()  # child mech.Belts re-solved at every step and probe (their bands deform)
     belt_links: tuple = ()  # G2b fix round 1: (belt, pulley, moving, along, part) per belt link, for `resolve`
     resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
     swing: tuple | None = None  # G2b: (about port, span deg, moving units): the kernel bounds the bisection by r·dθ
     followers: tuple = ()  # G2b: mech.Followers solved at every step against what they ride on
-    # a box of slides (`mech.checks._Grid`; G2b's rectangle, R1's N slides, batch 6): the kernel sweeps each pair along
+    # a box of slides (`mech.checks._Grid`; G2b's rectangle, R1's N slides): the kernel sweeps each pair along
     # each slide of its class in turn, on lines of the others it picks from the pair's boxes, slides along one line as
-    # one axis, their relative travel (batch 7); `steps` is then empty
+    # one axis, their relative travel; `steps` is then empty
     grid: object = field(default=None, compare=False)
-    named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
+    named: tuple = ()  # the parts the user named, resolved with the export rule before the sweep
     allow: tuple = ()  # R1: (cutter, part, depth mm) pairs: the cutter may enter the part so deep along its tip
-    # W1 fix batch 3: the belts and cables a slide of this sweep bends, named as re-solved in its pass (a cable it
+    # the belts and cables a slide of this sweep bends, named as re-solved in its pass (a cable it
     # carries whole, or one only in a pair with what it moves, is not); None: every one of `belts`
     bent: tuple | None = None
     # the parts whose clash `fix` is for (a train's members: its "place every member at train.poses"), empty for all;
-    # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix (probe FINDINGS 15)
+    # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix
     fix_for: tuple = ()
     # W3 (Decision 24): the pairs of a limit switch's actuator (`aicad.parts.SwitchActuator`) and a unit moving
     # relative to it, set apart from `pairs`: the kernel passes them as pressed by design when a `mech.trips_ok` in the
     # same checks() names the switch, else sweeps them as any pair (its case is never set apart)
     pressed: tuple = ()
-    # W3 fix batch 9: the one `mech.Slide` (or slides moved as one axis) the sweep moves along, None for a grid of
+    # the one `mech.Slide` (or slides moved as one axis) the sweep moves along, None for a grid of
     # several or a motion that is no slide's: a `trips` owns a pressed pair only on a sweep along its own slide
     slide: object = field(default=None, compare=False)
     # B1 (sweep speed): every unit's motion between two of `ts` is a translation affine in t (a slide's stroke, a
@@ -633,7 +633,7 @@ class Swept(Declaration):
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
-    named: tuple = ()  # A1 final fixes: the parts the user named (`also=`'s), as `RigidSweep.named`
+    named: tuple = ()  # the parts the user named (`also=`'s), as `RigidSweep.named`
     allow: tuple = ()  # R1: `RigidSweep.allow`, which each of its sweeps carries too (named once in its pass)
 
     def default_name(self) -> str:
@@ -721,7 +721,7 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     `None` uses the profile's `min_wall`. Heuristic: opposite flat faces, as
     the `thin-wall` lint.
 
-    `on` (M2d Task 8: friction 42) narrows it to the walls both of whose
+    `on` (friction 42) narrows it to the walls both of whose
     faces are one feature's, pattern instance's or face ref's of this part
     (each face read by the feature latest in the timeline among its tags):
     a standard's deliberately thin lip, `min_wall(0.7*mm, on=self.lip)`.

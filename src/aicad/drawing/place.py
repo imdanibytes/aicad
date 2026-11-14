@@ -1,4 +1,4 @@
-"""The placement rule (M9 spec §9; M9b Task 9): where a view's dimensions, ordinates, callouts and hole ids go, so
+"""The placement rule (M9 spec §9): where a view's dimensions, ordinates, callouts and hole ids go, so
 their texts never meet each other or the view's lines. Sheet mm, Helvetica's widths (`drawing.text`). Pure.
 
 `place_marks(box, marks, origin, s, lines=(), name="")` places one view's marks (`drawing.dimension.MARKS`; its
@@ -19,7 +19,7 @@ sheet) and returns a `MarkPlacement`. In order:
 3. **Hole ids** (`A1`), `LABEL` high, at the first of the circle's four diagonal spots where the text meets no other
    text, line or hole and reads as its own hole's (`_own`: nearer it than any other callout's hole, by circle or by
    centre, so `L1` never sits beside `K1`'s hole); in table mode more spots are tried. An id with no free spot is
-   dropped (`not placed`). Fix batch 8: a spot is clean when the id keeps `READ` mm from every other text, is
+   dropped (`not placed`). Fix: a spot is clean when the id keeps `READ` mm from every other text, is
    nearer its own hole than any other (of its letter too) and sits by a point of its circle within the view's drawn
    lines' box; an id with only a free spot is placed there but `crowded`, as is a pair of holes at least `APART` mm
    apart whose circles come within `READ` on the sheet, and any two texts that overlap (`MarkPlacement.crowded`, a
@@ -37,7 +37,7 @@ sheet) and returns a `MarkPlacement`. In order:
    each soft crossing (`_Space.crossings`: a hidden line, an ordinate's or a linear dimension's line, `ZONE` for an
    ordinate band, so the free sides come first). A leader crossing anything hard (another leader or shoulder, a
    hole circle not its own, a visible line inside the view, running on a line) is taken only when no clean spot is
-   within `REACH_MORE` mm, and counts in `MarkPlacement.crossed` (M9b fix batch 5), which `drawing.sheet` treats as a
+   within `REACH_MORE` mm, and counts in `MarkPlacement.crossed`, which `drawing.sheet` treats as a
    mark not placed when it picks the scale. A leader whose tip would lie on the circle outside the view's box (a
    saddle's half bore, whose arc there is not drawn) runs on through the centre to the far side (`_tip`). Callouts
    on one side stack along it; two shoulders keep `KNEE` apart,
@@ -85,7 +85,7 @@ SPREAD = 5.0  # an ordinate's value may jog this far past the view's ends
 SHOULDER = 5.0  # a callout's shoulder (spec §9)
 CALLOUT_ROOM = 1.5  # mm a callout's text keeps clear of everything, so it never reads as part of another
 RING = 6.0  # a callout's first ring from the view's box
-KNEE = 3.0  # mm two callouts' shoulders keep apart, so no two leaders read as one (M9b Task 10)
+KNEE = 3.0  # mm two callouts' shoulders keep apart, so no two leaders read as one
 STEP = 1.5  # mm between the spots tried round a ring
 RING_COST, OVER_COST = 20.0, 2.0  # a callout's spot costs its leader (mm), this a ring out, this a mm past the view
 REACH_MORE = 120.0  # mm a leader may run past the nearest spot's before one that crosses something is taken
@@ -99,7 +99,7 @@ MIN_ROWS = 12  # a table block holds at least this many rows
 CELL_MM = 8.0  # the obstacle grid's squares, at least
 CLEAR = 0.4  # mm kept between a text and anything else
 ARC_TOL = 0.5  # mm a hole's circle point may lie past the view's drawn lines' box and still be by the part
-READ = 1.5  # mm a hole id keeps from every other text, so two ids never read as one run (fix batch 8)
+READ = 1.5  # mm a hole id keeps from every other text, so two ids never read as one run
 APART = 2.0  # mm (model) two holes' circles are apart at least for their drawn circles to have to be `READ` apart
 ASCENT, DESCENT = 0.75, 0.21  # a Helvetica line's extent above and below its baseline, in em
 OBSTACLE_KINDS = ("visible", "outline", "hidden", "thread", "cut")  # a view's lines hole ids keep off
@@ -221,7 +221,7 @@ class _Space:
         """The entries near the segment `p`-`q`, each once, from `p`'s end on: only the cells it runs through, grown
         by `pad`, column by column (a segment whose padded box spans at most two cells each way, or upright, takes
         its box's), and only entries whose boxes meet the padded segment's box; a generator, so a test may stop at
-        the first that decides it (fix batch 7: the leaders' cost)."""
+        the first that decides it (the leaders' cost)."""
         k, e9 = self.cell, pad + 1e-9  # the pre-check a hair wide, so rounding never drops a touching entry
         bx0, by0 = min(p[0], q[0]) - e9, min(p[1], q[1]) - e9
         bx1, by1 = max(p[0], q[0]) + e9, max(p[1], q[1]) + e9
@@ -316,7 +316,7 @@ class _Space:
         return not any(e[0] == "r" and seg_hits(p, q, e[1], 0.2) for e in self._seg_entries(p, q, 0.2))
 
     def crossings(self, p, q, own=None, stop: bool = False) -> tuple[int, int] | None:
-        """`(hard, soft)`: what the leader `p`-`q` crosses (M9b fix batch 5), None when it runs through a text. Hard: another leader or shoulder, a hole
+        """`(hard, soft)`: what the leader `p`-`q` crosses, None when it runs through a text. Hard: another leader or shoulder, a hole
         circle other than its own (about `own`), a visible line of the view past the one it leaves the view by. Soft:
         a hidden line, an ordinate's line, a linear dimension's (`DIM_LINE` each) and a section's cut line, which a
         leader may cross where nothing else is free, and an ordinate band (`ZONE` of them). Running on a line is hard;
@@ -517,7 +517,7 @@ def _ordinates(marks, B, at, s, space, wide: bool) -> tuple[list, bool]:
 def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
     """`(prims, dropped, crowded)`: each hole id at its first clean spot (`READ` mm from every other text, and nearer
     its own hole than any other, of its letter or not), else at its first free spot (the module docstring, step 3),
-    which is `crowded`: the scale search treats it as a mark not placed (fix batch 8). `shape`: the box of the view's
+    which is `crowded`: the scale search treats it as a mark not placed. `shape`: the box of the view's
     visible lines (sheet mm); a clean spot is beside a point of the circle within it."""
     out, dropped, crowded = [], [], []
     cap, asc, desc = LABEL * CAP_HEIGHT, LABEL * ASCENT, LABEL * DESCENT
@@ -536,7 +536,7 @@ def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
                       (Text((C[0] - e, C[1] - cap / 2), m.text, LABEL, "end"), (-1.0, 0.0)),
                       (Text((C[0], C[1] + e + desc), m.text, LABEL, "middle"), (0.0, 1.0)),
                       (Text((C[0], C[1] - e - asc), m.text, LABEL, "middle"), (0.0, -1.0))]
-        # fix batch 8: a spot beside a part of the circle off the view's drawn lines (a saddle's half bore, whose
+        # a spot beside a part of the circle off the view's drawn lines (a saddle's half bore, whose
         # arc below the part is not there) would float in empty space: only the spots beside the part are clean
         drawn = [t for t, u in spots if shape is None or (
             shape[0] - ARC_TOL <= C[0] + R * u[0] <= shape[2] + ARC_TOL and
@@ -570,7 +570,7 @@ def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
 
 def _close_holes(labels, s) -> list:
     """The pairs of hole ids whose circles lie `APART` mm or more apart in the model but under `READ` mm apart on the
-    sheet at `s` (fix batch 8: their marks run together, so neither hole nor id reads as its own; a larger scale
+    sheet at `s` (their marks run together, so neither hole nor id reads as its own; a larger scale
     parts them). Holes whose circles meet or nearly do in the model are left alone: no scale parts them."""
     ms = sorted((m for m in labels if m.r > 0), key=lambda m: m.at[0])
     out = []
@@ -612,7 +612,7 @@ def _text_clashes(prims) -> list:
 def _own(box, C, R, others) -> bool:
     """Whether the id at `box` reads as its own hole's (about `C`, radius `R`): nearer it, by `OWN` mm, than any
     other callout's hole's circle (`others`: `[(centre, radius)]`) or than its centre (a large bore's circle may pass
-    near), so `L1` never sits beside `K1`'s hole (fix batch 5)."""
+    near), so `L1` never sits beside `K1`'s hole."""
     def gap(c, r):
         return math.hypot(max(box[0] - c[0], 0.0, c[0] - box[2]), max(box[1] - c[1], 0.0, c[1] - box[3])) - r
     mid = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
@@ -769,7 +769,7 @@ def _callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
     """`_placed_callouts` in each of three orders (by side, by the gap to the box's edge, the widest first), on a copy
     of `space` each: the one with the fewest leaders crossing something, then the fewest not placed, then the
     shortest leaders in all (a greedy placement's first callouts can box in the later ones); an order placing every
-    callout with none crossing is taken without trying the later ones (fix batch 7)."""
+    callout with none crossing is taken without trying the later ones."""
     def centre(m):
         return at(m.a if isinstance(m, DimMark) else m.at)
 

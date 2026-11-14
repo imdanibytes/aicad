@@ -48,7 +48,7 @@ def _kind(part) -> str:
     if has(part, "drive"):
         return "drive"
     if has(part, "section"):  # its catalogue section, a member however it is bought (a guide rod is a span its
-        # sliding joints load where the carriage stands: R2 fix D)
+        # sliding joints load where the carriage stands)
         return "member"
     if has(part, "tool-holder") or part.kind == "tool" or getattr(part, "process", None) == "none":
         return "block"
@@ -159,7 +159,7 @@ def loop_graph(node, g) -> tuple[dict, dict, list, list]:
 def _belted(node, loop: set, slides=(), moving=()) -> tuple | None:
     """`(belt, unit)`: an open belt clamped to a part one of the check's `slides` carries (it drives that slide), or,
     with no slides named, to a part on the loop that `moving` says moves along an undriven slide (`_undriven`); else
-    None. A belt clamped to the frame of a screw-driven loop drives none of its slides (fix-D-rereview m6: any belt
+    None. A belt clamped to the frame of a screw-driven loop drives none of its slides (any belt
     clamped to any part on the loop refused it)."""
     from aicad.kits.mech.kernel.covers_measured import _carried
     from aicad.kernel.loads import units_of
@@ -178,7 +178,7 @@ def _undriven(adj: dict, loop: set, guides: list, link) -> set:
     """The loop's parts that move against one another along a slide no drive spans (`_belted`'s `moving` when the
     check names no slide): every part of the loop when the loop, its sliding joints' and guides' edges taken out
     (`link(a, b).slides` with no screws; each carriage on its rail) and its drives' kept, falls apart; else none. R2
-    fix H1 (the final review's I1): taken by role, so a carriage pulled by a belt is found wherever the belt is clamped
+    taken by role, so a carriage pulled by a belt is found wherever the belt is clamped
     (the plotter's LM8UU pressed into a printed carriage: it was named carriages on rails, their plates and the
     bearing's side, so its carriage was not, and the check failed "a mechanism: carriage moves freely" with no word of
     the belt; a fixed belt clamped to the frame, its motor riding the carriage, alike); a screw-driven loop, its
@@ -296,7 +296,7 @@ def _moves(node, units: list, decl) -> tuple[dict, dict]:
             vectors.setdefault(id(s), _slide_vector(node, s))
     slides = list({id(s): s for s in [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]}.values())
     # each slide once: a slide in several `at=` poses was counted once a pose, so a part it carries moved that many
-    # times its shift (R2 fix D: a stage read at two poses put its nut 2x its travel from where it stood)
+    # times its shift (a stage read at two poses put its nut 2x its travel from where it stood)
     carried = {u: [s for s in slides if _carried(node.children[u].part, s, node.part)] for u in units}
     return carried, vectors
 
@@ -389,9 +389,9 @@ class LoopError(Exception):
 def _stubby(b) -> bool:
     """Whether a placed child is a block, neither a beam nor a plate: its longest extent under `STUBBY` times its mean
     slab, its volume over the area of its two largest extents, in its own axes (a boss, a nut's block). A plate with a
-    boss or a cradle is its plate on average, never its bounding box (R2 fix D, T6 I2: the spindle's mount, 93 x 150 x
+    boss or a cradle is its plate on average, never its bounding box (T6 I2: the spindle's mount, 93 x 150 x
     165mm round a 12mm plate, was taken rigid by its box; every plate-like member is banded, Decision 5); a turned
-    part reads as built. Its bores filled (`_bored`, fix-D-rereview m2): a bore reads as no thinness, so a nut's block
+    part reads as built. Its bores filled (`_bored`): a bore reads as no thinness, so a nut's block
     30 x 30 x 40 with a Ø20 bore (its slab 19.5mm hollow) or a pillow block stays a block, and a drilled plate's
     holes leave it its thickness. A pocket's flat walls are walls: a pocketed block is sliced (a give priced, not
     none)."""
@@ -457,7 +457,7 @@ def _torques(declared) -> dict:
 
 def _rider(node, t) -> tuple[str, str]:
     """`(held, placed)`: a sliding joint's side whose contact rides with it, held at its built point, and the side
-    re-placed at each pose (fix-D-rereview I1: by role, never by name: the side whose name sorted first was held, so a
+    re-placed at each pose (by role, never by name: the side whose name sorted first was held, so a
     carriage named after its rods loaded each rod at its built station). The held side is the linear bearing's, else
     the part that is not a `Rod`, else the one shorter along the joint's axis (the bore's, not the rod's)."""
     from aicad.kernel.faces import bounds
@@ -489,7 +489,7 @@ def _reads(node, decl, profile) -> tuple[tuple, tuple]:
 
 def build_loop(node, decl, profile, declared=()) -> Loop:
     """The tip check's model (the module's docstring): its geometry (`_shape`: the members sliced, the frame reduced,
-    the springs placed) once per run for the checks that read the same (R2 fix D2, m7: the router's wood and aluminium
+    the springs placed) once per run for the checks that read the same (m7: the router's wood and aluminium
     checks built one loop twice, about 7s), never across checking nodes or what they name (`_reads`); its springs'
     bands at the check's own load, peak and torques each time (`_bind`)."""
     from aicad.check_run import memo
@@ -584,7 +584,7 @@ def _nose_band(spindle, decl):
 
 def _holder(tip_u: str, adj: dict, loop, role: dict) -> str | None:
     """What holds the tool `tip_u` on the loop: of its neighbours there, a block (the spindle it is jointed to) before
-    a member, then by name (final review m11: `next` over a set followed string hashing, so a cutter linking two parts
+    a member, then by name (`next` over a set followed string hashing, so a cutter linking two parts
     could be held by either, run to run); None when nothing on the loop holds it."""
     found = [nb for nb in adj[tip_u] if nb in loop and role.get(nb) in ("block", "member")]
     return min(found, key=lambda nb: (role[nb] != "block", nb), default=None)
@@ -605,10 +605,10 @@ def _shape(node, decl, profile) -> Loop:
     work_u = _unit(node, decl.work)
     loop = blocks_between(adj, tip_u, work_u)
     slides = [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]
-    # with no slides named: the loop's parts that can slide, by role (`_undriven`, R2 fix H1, the final review's I1)
+    # with no slides named: the loop's parts that can slide, by role (`_undriven`)
     moving = set() if slides else _undriven(adj, loop, guides, g.link)
     belted = _belted(node, loop, slides, moving)
-    if belted is not None:  # spec §4 "Errors": refused for now, naming §10 (R2 fix D, T6 I5)
+    if belted is not None:  # spec §4 "Errors": refused for now, naming §10
         raise LoopError(f"tip_ok: {belted[1]} is driven by the belt {belted[0]}: a belt's stiffness along its slide "
                         f"is R3's (R2 spec §10: a belt-driven slide's spring from G2b's belt EA), so tip_ok can't "
                         f"read this loop yet: drive the slide with a ball screw (mech.BallScrewPair), or check its "
@@ -811,18 +811,18 @@ def _shape(node, decl, profile) -> Loop:
         pts = [(float((np.asarray(s.point) - j.point) @ u), float((np.asarray(s.point) - j.point) @ v))
                for s in j.screws]
         corner = _bracket_corner(node, j, groups, g, kinds)
-        if corner is not None and corner[1] == 0:  # R3 Task 9: a T-nut corner's other leg (its row is on the first)
+        if corner is not None and corner[1] == 0:  # a T-nut corner's other leg (its row is on the first)
             frame.ties.append(Tie(ia, ib, tag=("bracket", (j.a, j.b))))
             rigid.append(f"{j.a}–{j.b} (a bracket's leg in a T-nut: the corner's row is on its other leg)")
             continue
         if corner is not None:  # a T-slot bracket's leg screwed to the other part: the joint table's row (spec §2)
             bracket, count, peers = corner
-            series = getattr(bracket.spec, "series", None)  # R3 Task 9: a bracket that states its series
-            # R3 Task 8: each of the corner's brackets' `Bracket(stiffness=)` (N·m/rad), in place of its share of the row
+            series = getattr(bracket.spec, "series", None)  # a bracket that states its series
+            # each of the corner's brackets' `Bracket(stiffness=)` (N·m/rad), in place of its share of the row
             given = tuple(None if (k := getattr(node.children[p].part, "stiffness", None)) is None else k.value * 1000
                           for p in peers)
             band = js.bracket(bracket.spec.leg.value, count, in_torsion=True, series=series, given=given)
-            if count > 1:  # R3 Task 9: the row is the corner's, its brackets in parallel: each carries its share.
+            if count > 1:  # the row is the corner's, its brackets in parallel: each carries its share.
                 # `js.bracket` has a row for two (TWO_BRACKETS) and none past it: three or more read the two's row,
                 # each 1/count of it, so a third bracket adds nothing to the corner (no data credits it)
                 band = sp.Band(*(tuple(k / count for k in ks) for ks in (band.stiff, band.centre, band.soft)),
@@ -840,7 +840,7 @@ def _shape(node, decl, profile) -> Loop:
                                        f"({stated} given in plane, Bracket(stiffness=), the rest the {row}"
                                        if stated else f"({row}")
                                     + "; a single one a friction pivot in torsion)")
-            # R3 Task 8: each spring's given share in plane (its corner's given brackets' sum over its springs), which
+            # each spring's given share in plane (its corner's given brackets' sum over its springs), which
             # calibration keeps; its out of plane and torsion are placeholders (`js.OUT_OF_PLANE`), given or not
             fixed = (0.0,) * 4 + (sum(k for k in given if k is not None) / max(count, 1), 0.0)
             joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True,
@@ -890,7 +890,7 @@ def _shape(node, decl, profile) -> Loop:
                 t = link.touch
                 frame.ties.append(Tie(at(t.a, t.point), at(t.b, t.point), tag=("touch", t)))
                 rigid.append(f"{t.a}–{t.b} (a clamp or press fit: rigid, its grip not rated)")
-            if link.slides:  # re-placed at each pose (R2 fix D, T6 I4: tied once, at the built pose, every pose
+            if link.slides:  # re-placed at each pose (T6 I4: tied once, at the built pose, every pose
                 # loaded the rod at the built station)
                 rigid.append(f"{a}–{b} ({len(link.slides)} sliding joint{'s' if len(link.slides) > 1 else ''}: rigid "
                              f"across its rod, free along and about it, where it stands at each pose)")
@@ -1046,7 +1046,7 @@ def _box_reads_plate(b, n, t: float, axis) -> tuple:
 
 
 def _peaked(band, peak: tuple) -> tuple:
-    """`(band, words)`: the cutter's band read at its cut's peak (R2 fix B2), its spring divided by `peak` (along the
+    """`(band, words)`: the cutter's band read at its cut's peak, its spring divided by `peak` (along the
     tool, across it; rows: along, across, across, then its rotations, which a force at its tip leaves unloaded): its
     part of the tip's motion times the factors, exact for the series spring at the tip. Unchanged with no factors."""
     if not peak or all(f == 1.0 for f in peak):
@@ -1060,7 +1060,7 @@ def _peaked(band, peak: tuple) -> tuple:
 
 
 def _load_words(decl, is_tool: bool) -> str:
-    """The load line (R2 fix B2): what the cutter and the loop are each held at, the cutter's peak first (R2 fix H1);
+    """The load line: what the cutter and the loop are each held at, the cutter's peak first;
     with no cutter on the loop, the loop's alone."""
     if is_tool:
         return decl.peak_text
@@ -1078,7 +1078,7 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
     T-nut (the corner's other member): `count` the brackets joining the same two members there, `peers` their names,
     sorted; else None.
 
-    R3 Task 9: a bracket whose two legs are both screwed into T-nuts (two extrusions' slots: HTMCNC's every corner) is
+    a bracket whose two legs are both screwed into T-nuts (two extrusions' slots: HTMCNC's every corner) is
     a corner too, read through each T-nut's extrusion (`_nut_holder`, given the graph `g`): the joint table's row goes
     on one leg, the one whose extrusion's name sorts last (`count` and `peers` the brackets joining the same two
     extrusions so), and the other leg is `(bracket part, 0, None)`, tied rigid. Was None for each leg: both read as
@@ -1268,7 +1268,7 @@ def _member_band(m, b, joints=(), attach=()) -> tuple:
     torsion (R3: Misumi's solved It banded, `member_bands.torsion`), with R3's warping band on an open thin-walled
     member joined at both ends (`_warping`: `joints` its screw groups' `(point, pattern)`, `attach` its attach points'
     `(point, Source)`),
-    else None; `why` a sliced member with no band reads as a beam, by its median slice (fix-D-rereview m1: the
+    else None; `why` a sliced member with no band reads as a beam, by its median slice (the
     spindle's mount, its boss and cradle over half its length, read "derived" as if certain), and an open section's
     shear centre off its centroid (spec §2: named, not modelled), else ""."""
     catalog = getattr(type(b.part), "catalog_section", None)
@@ -1331,6 +1331,6 @@ def _rounding(sol, c: int) -> bool:
 
 def solved(sol, c: int) -> bool:
     """Whether `solve_pose`'s solution reads direction `c`: solved, its load driving no free motion (each direction
-    on its own: R2 fix D, one direction's mechanism blanked the others' terms and first mode) and not a
+    on its own: one direction's mechanism blanked the others' terms and first mode) and not a
     near-mechanism (`_rounding`, as `solve_loop` reads it)."""
     return sol is not None and not (sol.modes and sol.modes[c] is not None) and not _rounding(sol, c)

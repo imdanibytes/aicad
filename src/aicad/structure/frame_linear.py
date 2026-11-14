@@ -45,11 +45,11 @@ class Linear:
     pattern, so the band ends that share a zero pattern share it and a pose placed again finds its own; each band end
     is then solved on their complement by one Cholesky, the free motions held in the scaled metric (`_hold`) and taken
     out. A free motion a load drives (its work over `DRIVEN` of itself, per unit of the free motion at its own nodes:
-    R2 fix A4) is a mechanism (`Unsolved`, or with `keep=True` that load's `modes` entry, the others solved). Where the
+    A4) is a mechanism (`Unsolved`, or with `keep=True` that load's `modes` entry, the others solved). Where the
     band end's stiffness is too soft to read off the reference's free motions (`_read`) it is refused `IllConditioned`
     "too-soft", naming the members its loads bend, unless the band end's own null space is larger than the reference's
     (a member band zeroing a beam): then the relative cut on it decides each load not driven, as E1's did, so a load's
-    verdict is its own, never its batch's. Springs or none (R3 review), the same reference, as `solve`. A Cholesky that
+    verdict is its own, never its batch's. Springs or none, the same reference, as `solve`. A Cholesky that
     did not throw is never taken as proof (`_read`'s pivot test). Out of `tip_ok`'s range (springs near zero, 1e-12 of
     typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then reading rounding.
 
@@ -176,7 +176,7 @@ class Linear:
         spring's non-zero dofs at the kinematic scale."""
         kvec = self._kvec(ks)
         base = self.A_kin if A_kin is None else A_kin
-        if not self.springs:  # the members alone (R3 review: springs or none, every frame on the reference)
+        if not self.springs:  # the members alone (springs or none, every frame on the reference)
             return base
         ref = np.concatenate([reference(k, _spring_scale(self.ell)) for k in kvec.reshape(-1, 6)])
         return base + (self.H.T * ref) @ self.H
@@ -240,7 +240,7 @@ class Linear:
         if r:
             free = self._classified(ks)
             Q = free.Q
-            for c in range(len(loads)):  # R2 fix A4: each load's drive judged per free motion at its own nodes
+            for c in range(len(loads)):  # each load's drive judged per free motion at its own nodes
                 if free.verdict(Fr[:, c], sizes[c], self.Z[_loaded(F[:, c], n)]) == "driven":
                     self._mark(Q @ (Q.T @ Fr[:, c]), modes, c, keep)
             live = [c for c in range(len(loads)) if modes[c] is None]
@@ -277,7 +277,7 @@ class Linear:
     def _beams(self, kept) -> list:
         """The frame's beams beside `kept` (a band end's members, `(T, kl, idx)` each), for `_bent` to name: the
         frame's own where they are one for one, else each the frame's beam on the same two nodes, None where there is
-        none (R3 review: tagless stand-ins named a member "the member between frame nodes i and j")."""
+        none (tagless stand-ins named a member "the member between frame nodes i and j")."""
         if len(kept) == len(self.frame.beams):
             return self.frame.beams
         on = {}

@@ -114,7 +114,7 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     opposite flat faces) passes with nothing measured; with `on`, it fails
     (nothing was measured on it, final review B-M3). With `on`, only the
     walls both of whose faces are its (`_covered`); without, the walls a
-    sibling `min_wall(on=)` covers are left to it (M2d Task 8)."""
+    sibling `min_wall(on=)` covers are left to it."""
     limit = decl.t if decl.t is not None else profile.min_wall
     expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None

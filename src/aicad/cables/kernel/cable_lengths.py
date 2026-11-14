@@ -91,7 +91,7 @@ def _broken(node, decl, f: Facts, free, s) -> tuple:
     """`(where, have, need)` for a span with no length (Facts.unsolved): as built, or else the sampled pose at which
     it needs the most room, `have` its ends' distance there and `need` the room `cable_path.room` gives (None: no
     distance along that line gives a span: a port must turn; reported at the first such pose). Read at up to
-    `ROOM_POSES` of its broken poses (the sampler's, `Sampled.broken_at`: fix batch 2, the grid was solved again),
+    `ROOM_POSES` of its broken poses (the sampler's, `Sampled.broken_at`: the grid was solved again),
     spread over them, and kept on `f`."""
     if free.index in f.rooms:
         return f.rooms[free.index]
@@ -223,7 +223,7 @@ def cable_current(node: Built, cable) -> tuple:
     `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
     cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
     named below `node`; `(None, "")` when none is known, `(None, the walk's reason)` on a power circuit whose loads
-    have no figure (fix batch 6). A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
+    have no figure. A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
     sources, a loop) raises its refusal (`bad-cable`) here, never at record time."""
     root = cable
     while root.owner is not None:
@@ -247,7 +247,7 @@ def cable_current(node: Built, cable) -> tuple:
             return cable.current, f"{rel(node, cable)}'s current=; {from_}'s {figure}"
         if found.amps is not None:
             return found.amps.value, f"{from_}: {found.rule}"
-        if cable.current is None:  # fix batch 6 (Task 5's M1): the walk's reason, never W1's figure in its place
+        if cable.current is None:  # (Task 5's M1): the walk's reason, never W1's figure in its place
             return None, f"{from_}: {found.rule}"
     if cable.current is not None:
         return cable.current, f"{rel(node, cable)}'s current="
@@ -429,7 +429,7 @@ def _length(node, decl, f: Facts):
         + (f"; {_mm(t['taut'])} taut between supports" if t["taut"] else ""))
     from aicad.cables import path as cable_path
 
-    fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # fix batch 5: the step reached
+    fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # the step reached
     short = fine > FINE.value * (1 + 1e-9)
     refined = (f"refined where a span's word may change down to {fine:.3g}mm only, short of {FINE.value:g}mm: its "
                f"{cable_path.REFINE_MAX:,} refining solves ran out" if short else
@@ -586,7 +586,7 @@ def _grouping(node, cable) -> tuple:
     """`(grouped, riding, unknown)`: Kollmorgen's 0.8 where another cable that carries current (a known current over a
     signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone. `unknown` names each
     chain-mate whose current is not known (none found, or its circuit refused): not counted, and the record says so
-    (fix batch 7, M3: never silently taken as unloaded)."""
+    (M3: never silently taken as unloaded)."""
     from aicad.electrics.ampacity import GROUPED_TWO
     from aicad.electrics.circuits import SIGNAL_AMPS
 
@@ -625,7 +625,7 @@ def _current(node, decl, f: Facts):
     def label(p):
         return f"{rel(node, p.owner)}.{p.name}"
 
-    if amps is None:  # fix batch 7 (I1): the fits are read whatever the current (Decision 15); the ratings are not
+    if amps is None:  # (I1): the fits are read whatever the current (Decision 15); the ratings are not
         found = links(cable, circuit, amps=None, ambient=ambient, label=label, known=False)
         fails, _ = verdict(found)
         inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(), lk.provenance if lk.rating is not None else "derived",
@@ -640,7 +640,7 @@ def _current(node, decl, f: Facts):
     found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
                   label=label)
     fails, overs = verdict(found)
-    # fix batch 7 (M2): a rated link's provenance follows its source's kind (a maker's or a standard's: datasheet;
+    # (M2): a rated link's provenance follows its source's kind (a maker's or a standard's: datasheet;
     # a public table, an assumed gauge: typical), never "datasheet" for every rating
     inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(),
                     lk.provenance if lk.rating is not None else "derived", lk.source or lk.basis) for lk in found]
@@ -659,7 +659,7 @@ def _resistance(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     if spec.mm2 is None:
         return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
-    given = given_length(cable)  # the length it comes in: its resistance doesn't depend on its path (fix batch 2)
+    given = given_length(cable)  # the length it comes in: its resistance doesn't depend on its path
     if given is None and f.unsolved:  # never a chord
         return PASS, (f"not checked: no length where {_no_length(node, decl, f)} (the turn line's fix first)"), None, ()
     cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in

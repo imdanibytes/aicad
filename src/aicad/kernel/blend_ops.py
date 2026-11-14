@@ -722,7 +722,7 @@ def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) 
 
 def _one_surface(a, b) -> bool:
     """Two neighbouring pieces of one split face still lie on one surface
-    (M2b Task 6: compared as surfaces, since a draft can turn one piece
+    (compared as surfaces, since a draft can turn one piece
     away): both planar in one plane (1e-9 in normal, 1e-6mm in offset), or
     both curved with every sampled point of `b` on `a`'s untrimmed surface
     (1e-6mm)."""

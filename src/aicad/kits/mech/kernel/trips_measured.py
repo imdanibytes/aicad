@@ -2,7 +2,7 @@
 
 The actuator's contact line is its `actuator` port's frame, placed: through the contact point at its free position,
 along its stroke, out of the switch. At each pose of the slide, from the range's far side of the end to 30mm past
-it, every `STEP` (0.25mm, the plan's: W3 fix batch 9 measured it on a 300mm slide with a 40-hole plate striker at
+it, every `STEP` (0.25mm, the plan's: measured on a 300mm slide with a 40-hole plate striker at
 under 0.8s for the whole check, against the plan's 2s), the line is moved by the inverse of the striker's motion (no
 shape copied: Measured 2) and cut with each striker's placed solids (`BRepIntCurveSurface_Inter`): a lever's
 depression is how far behind the tip the striker's nearest face lies, a sensor's gap how far in front of its face the
@@ -10,25 +10,25 @@ target lies. Each threshold crossing is bisected to 0.001mm. The hard stop is th
 parts with any still part but the actuator (the case counts), found by the stroke sweep
 (`kernel.measure.sweep_samples`) from the end to the latest trip + d + `ROOM` (3mm; rules 2 and 3 read only up to the
 latest trip + d): a contact that begins in that stroke, not one the slide already carries at the end (`_hard_stop`,
-W3 fix batch 13: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it), unless the stroke
-drives that one deeper (fix batch 15: its overlap grows); a carried contact no `turns` of the slide sweeps fails
+W3: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it), unless the stroke
+drives that one deeper (its overlap grows); a carried contact no `turns` of the slide sweeps fails
 ("carried contact"), as nothing else judges it over the travel. The trip
 tolerance `t` is the row's op_tol plus the mount's: none when `adjusted` and the mount can be set (`_host`), ISO
 2768-m when the host its screw goes into (the connection graph, `kernel.connections`) is machined, else Omron's
 +/-0.4.
 
-W3 fix batch 14: `adjusted=True` is read, not taken (`_slotted_mount`). A lever's mount can be set when the screws
+`adjusted=True` is read, not taken (`_slotted_mount`). A lever's mount can be set when the screws
 joining the switch to its host, or (one level out) its host to the next part, pass slots whose long axis runs along
 the travel (within 5deg, `AXIS_COS`), each screw free at least the round hole's tolerance each way (the next part's
 added one level out), and the switch's locating post, where it has one, sits in a slot too (a post in a round hole
 pins the case). Else adjusted=True fails "set at assembly", naming the slot to cut (`slot=`, `along=`) or
-`adjusted=False`, and t takes the round tolerance. A sensor's mount is read the same way (W3 fix batch 15): one held
+`adjusted=False`, and t takes the round tolerance. A sensor's mount is read the same way: one held
 by its own nuts in a bracket (every catalogue sensor: none has screw holes) shows no screw into a host, so
 adjusted=True fails on it, naming `adjusted=False`. With `seek_only`, the
 record's "seek only" input says what the pass leans on (soft limits, the homing seek), for the fab pack's
 commissioning note.
 
-The mount's tolerance `t_m` is taken both ways (fix batch 9, the Task 8 review's I2): along the line (the depression
+The mount's tolerance `t_m` is taken both ways: along the line (the depression
 or the gap, +/-t_m) and across it, along the travel: a lever's hole error along its holes' line (its mounting face's
 x), a sensor's across its axis, each measured by moving the line +/-t_m that way (a dog's trip moves along the
 travel; head-on, nothing does).
@@ -41,7 +41,7 @@ may operate at, `limit` = fp - (op + op_tol) + 0.9 ot), each over the line as bu
    its release point (`dep - t_m >= op_hi - md`) from each latest trip to where the axis stops after it (a dog's
    flat long enough);
 4. pull-off: `pull_off > md`.
-And struck on its line (fix batch 9, I1): each striker swept against the actuator's envelope (`_envelope`), no
+And struck on its line: each striker swept against the actuator's envelope (`_envelope`), no
 deeper anywhere in it than its line accounts for. `turns` leaves a striker's pairs with the actuator to the `trips`
 that so measures them, on a sweep along its slide alone (`sweep_pressed`).
 A sensor (Decision 27) operates between where the target's gap falls within `sa x factor(material)` (assured, with
@@ -65,7 +65,7 @@ from aicad.core.units import Quantity
 
 tr = importlib.import_module("aicad.kits.mech.trips")  # the module (`aicad.kits.mech.trips` the function names it)
 
-STEP = 0.25  # mm of slide: the depression's samples (Decision 26; fix batch 9 measured the cost: the module)
+STEP = 0.25  # mm of slide: the depression's samples (Decision 26; the module says its cost)
 PAST = 30.0  # mm: how far past the travel's end the depression is read
 FINE = 0.001  # mm: each threshold crossing bisected to this
 TOUCH = 1e-6  # mm: a gap this small touches
@@ -243,10 +243,10 @@ AXIS_COS = math.cos(math.radians(5.0))  # a slot runs along the travel within 5d
 
 def _host(node, decl, profile, motion=None) -> tuple:
     """`(t_mount mm, why, a failure or None, the slots read or "")`: the mount's tolerance (Decision 25) by the host the switch's screw
-    goes into. `LimitSwitch(adjusted=True)` takes 0 only where the geometry lets it be set (W3 fix batch 14,
+    goes into. `LimitSwitch(adjusted=True)` takes 0 only where the geometry lets it be set (W3,
     `_slotted_mount`): a lever's or plunger's mount screws through slots along the travel (`motion`), free at least
     the round hole's tolerance each way; otherwise the round hole's tolerance and the failure naming the fix. A
-    sensor's the same way (W3 fix batch 15): its nuts and its bracket's hole are not modelled, so one held so shows
+    sensor's the same way: its nuts and its bracket's hole are not modelled, so one held so shows
     no screw and fails adjusted=True, naming the fix."""
     from aicad.kernel.connections import graph
     from aicad.kernel.units import rel, view
@@ -265,7 +265,7 @@ def _host(node, decl, profile, motion=None) -> tuple:
     if g is None:
         return t, why, (f"adjusted=True, but its mount could not be read, so nothing shows it can be set: {why}"), ""
     ok, said = _slotted_mount(node, decl, g, name, motion, t, profile)
-    if not ok and sw.spec.family not in ("lever", "plunger"):  # W3 fix batch 15 (review M4): read, as a lever's
+    if not ok and sw.spec.family not in ("lever", "plunger"):  # read, as a lever's
         said += ("; a sensor held by its own nuts in a bracket is not read (the nuts and the bracket's hole are not "
                  "modelled), so give adjusted=False (its mount's tolerance then counted)")
     if ok:
@@ -307,7 +307,7 @@ def _tol_at(built, point, name: str, profile) -> tuple:
 
 def _slot_of(node, sc, travel) -> tuple | None:
     """`(holes, cos to the travel, free each way from the screw (mm), along, its axis's name)` of screw `sc`'s
-    slotted hole (its through or into Holes; W3 fix batch 14), None when neither is slotted."""
+    slotted hole (its through or into Holes), None when neither is slotted."""
     from aicad.hole.kernel.hole_checks import _world, hole_axes, in_slot, screw_mouth, slot_world
     from aicad.kernel.units import _below
 
@@ -377,7 +377,7 @@ def _on_post(point, post) -> bool:
 
 def _post_free(node, decl, g, host: str, travel, need: float) -> str | None:
     """None where the switch's locating post (a D2HW's -C) can move `need` each way along `travel` in its host
-    `host` (its hole slotted, or no post); else why not (W3 fix batch 14)."""
+    `host` (its hole slotted, or no post); else why not."""
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.TopAbs import TopAbs_IN
 
@@ -397,7 +397,7 @@ def _post_free(node, decl, g, host: str, travel, need: float) -> str | None:
 
 
 def _slotted_mount(node, decl, g, name: str, motion, need: float, profile=None) -> tuple:
-    """`(ok, words)` (W3 fix batch 14): whether an adjusted lever's mount can be set along the travel: the screws
+    """`(ok, words)`: whether an adjusted lever's mount can be set along the travel: the screws
     joining its case to its host pass slots along the travel free at least `need` (the round hole's tolerance) each
     way, its locating post's hole slotted with them (`_post_free`); or its host is fixed by screws that all pass such
     slots into the next part (a bracket set on slots), free the round hole's tolerance and that part's holes' own
@@ -450,12 +450,12 @@ def _factor(spec, part, profile) -> tuple:
 def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), declared=()) -> tuple:
     """`(u, a, b, present, deeper, unjudged)`: the first contact of the slide's moving parts with a still part but the
     actuator, from the travel's end to `u_far` past it (`place(u)` the slide's position), its pair's paths, `(None, "",
-    "")` for none; `present` the pairs, `(a, b)`, already in contact at the end (W3 fix batch 13); `deeper` whether the
-    stop is one of those getting deeper (fix batch 15); `unjudged` the present pairs no `turns` in `declared` sweeps
+    "")` for none; `present` the pairs, `(a, b)`, already in contact at the end; `deeper` whether the
+    stop is one of those getting deeper; `unjudged` the present pairs no `turns` in `declared` sweeps
     along this slide (`_judged`).
 
     A stop is a contact the axis runs into: one that begins during the stroke, or one already there that the stroke
-    drives deeper. So (W3 fix batches 13 and 15):
+    drives deeper. So:
     - a pair a `turns` in the same checks() lets touch (its `allow=`: a cutter into its spoilboard) is swept as `turns`
       sweeps it, the part moved its allowed depth away (`kernel.measure._allowed`): a stop only where the cutter would
       go deeper than allowed, as a lip on the spoilboard or a clamp would make it;
@@ -519,7 +519,7 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), dec
                 if deeper is not None:
                     found.append((deeper, s.a, s.b, True))
                 continue
-            # W3 fix batch 15: the samples run in stroke order by step, but two pairs' touches refined between the same
+            # the samples run in stroke order by step, but two pairs' touches refined between the same
             # two steps come in pair order, so each pair's first is kept and the earliest wins (a bump 0.4mm before
             # the end block was read past)
             seen.add((s.a, s.b))
@@ -565,7 +565,7 @@ def _overlap(node, sweep, a: str, b: str, bands, units: dict):
 
 
 def _deepens(node, sweep, a: str, b: str, bands, units: dict, u_far: float) -> float | None:
-    """W3 fix batch 15 (the fix batch 13 review's I3): where a pair already in contact at the travel's end first goes
+    """: where a pair already in contact at the travel's end first goes
     deeper than it is there (`_overlap` past the end's by `DEEPER`), swept every `PRESENT_STEP` to `u_far` and bisected
     to `FINE` x 10; None where it stays as it is (a skid riding its base, a bushing on its rod)."""
     volume = _overlap(node, sweep, a, b, bands, units)
@@ -636,13 +636,13 @@ def _allowances(declared) -> tuple:
 
 def _hit(node, a: str, b: str, deeper: bool) -> str:
     """The hard stop's pair as its message names it; one already in contact at the end that the stroke drives deeper
-    says so (W3 fix batch 15)."""
+    says so."""
     said = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}"
     return f"{said}, driven deeper than it already touches at the travel's end" if deeper else said
 
 
 def _unjudged_fail(node, decl, unjudged) -> tuple | None:
-    """W3 fix batch 15 (the fix batch 13 review's I3): `("carried contact", why)` when a contact present at the
+    """: `("carried contact", why)` when a contact present at the
     travel's end, which `trips` leaves to `turns` while it stays as it is there, has no `turns` in the same checks()
     sweeping this slide against it, else None."""
     if not unjudged:
@@ -799,9 +799,9 @@ def measure_trips(node, decl, declared, profile=None):
               Input("speed", _q(speed, "speed"), "declared" if "trips" in said else "typical", said),
               Input("accel", _q(accel, "acceleration"), "declared" if "trips" in told else "typical", told),
               Input("d", _q(d), "derived", "v²/2a at that speed and accel")]
-    if slots:  # W3 fix batch 15 (review M6): the slots the setting is made on, for the build order's note
+    if slots:  # the slots the setting is made on, for the build order's note
         inputs.append(Input("slots", slots, "measured", "the slotted mount adjusted=True is read from"))
-    if decl.seek_only:  # W3 fix batch 14: what the pass leans on, read by the fab pack's commissioning note
+    if decl.seek_only:  # what the pass leans on, read by the fab pack's commissioning note
         inputs.append(Input("seek only", "soft limits on", "declared",
                             f"trips(seek_only=True): only the homing seek, at {speed * 60:.4g}mm/min, reaches it, so "
                             f"the design depends on the controller's soft limits keeping rapids off it (grbl: $20=1, "
@@ -963,7 +963,7 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
     bound = min(u_stop, (u_late if u_late is not None else PAST) + d)
     pressed = max(max([v for u, v in zip(us, g) if u <= bound + 1e-9] + [dep_of(bound, k)])
                   for k, g in enumerate(grids))
-    if u_late is not None:  # W3 fix batch 15 (review M6): the room past the latest trip and d, for the setting note
+    if u_late is not None:  # the room past the latest trip and d, for the setting note
         inputs.append(Input("room", _q(u_stop - u_late - d), "derived",
                             ("at least: no contact in the search past it" if room else
                              f"the hard stop at {_mm(place(u_stop))}") + f" less the latest trip at "
@@ -1035,7 +1035,7 @@ AXIS = 0.995  # a travel across the stroke within about 6deg of the envelope's l
 
 def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_of, motion):
     """The first contact of a striker with the actuator's envelope (`SwitchActuator`) that its contact line does not
-    account for (the Task 8 review's I1), at the line's poses from the range's far end to `bound` (where the axis
+    account for, at the line's poses from the range's far end to `bound` (where the axis
     stops), bisected to 0.01mm: `(u, striker, the depth the line accounts for there, its distance off the line)`, or
     None. The line accounts for a striker's depth in the envelope (along the stroke, from the free position) up to
     its own depression at that pose (+ `ACCOUNT`): a striker deeper there than the line reads (a bolt head beside the
@@ -1131,8 +1131,8 @@ def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_o
 
     def contact(u: float):
         """`(striker index, extrema, its transform)` of a contact at `u` deeper than accounted for, else None. Across
-        the travel, a contact is first rechecked against the line's exact reading where it falls (fix batch 10, the
-        re-review's I1): its point along the travel is added to the profile and the region rebuilt, until the contact
+        the travel, a contact is first rechecked against the line's exact reading where it falls (the
+        its point along the travel is added to the profile and the region rebuilt, until the contact
         goes (a feature on the line shorter than `PROFILE`, a crest between two samples: the line's own) or lands on
         a sample (then it is deeper than the line reads there: unaccounted). `REFINE_MAX` points at most."""
         trsfs = poses(u)
@@ -1278,7 +1278,7 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                Input("pull_off", _q(decl.pull_off), "declared", f"trips(pull_off=) (grbl's $27; "
                                                                  f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
                Input("crush limit", _q(0.0), "derived", "a sensor has no overtravel: its target never touches it")]
-    fails = [("set at assembly", mount_fail)] if mount_fail else []  # W3 fix batch 15: read as a lever's
+    fails = [("set at assembly", mount_fail)] if mount_fail else []  # read as a lever's
     lims = [lim for lim in sure if lim is not None]
     if not slot:
         nearest = min((x for g in readings for x in g if x is not None), default=None)
@@ -1354,7 +1354,7 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
     touched = [u for u, g in zip(us, readings) if u <= bound + 1e-9 and not slot
                and any(x is not None and x - t_m <= TOUCH for x in g)]
     own = not room and any(p.startswith(decl.switch.path + ".") for p in (a, b))
-    inputs.append(Input("room", _q(u_stop - u_late - d), "derived",  # W3 fix batch 15 (review M6)
+    inputs.append(Input("room", _q(u_stop - u_late - d), "derived",  #
                         ("at least: no contact in the search past it" if room else
                          f"the hard stop at {_mm(place(u_stop))}") + f" less the latest trip at {_mm(place(u_late))} "
                         f"and d {_mm(d)}"))
@@ -1408,7 +1408,7 @@ def _striker_ids(decl) -> set:
 
 
 def _owner(sweep, pair, owned: dict):
-    """The `Trips` that owns a pressed pair on `sweep` (W3 fix batch 9, the Task 8 review's I1), else None: one that
+    """The `Trips` that owns a pressed pair on `sweep`, else None: one that
     names the pair's switch, on a sweep along its own slide alone (`RigidSweep.slide`: a grid of several slides, or a
     motion that is no slide's, is swept), whose other unit is one of its strikers. `trips` sweeps each striker against
     the actuator's envelope (`_envelope`), so a pair it owns is one it measures; any other (a carriage when

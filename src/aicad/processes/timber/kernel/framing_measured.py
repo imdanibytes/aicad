@@ -72,6 +72,7 @@ from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.core.vec import unit as _unit3
 from aicad.core.part_fields import optional
+from aicad.kernel.common import short_path
 from .framing_spans import (  # noqa: F401  (moved; old paths kept)
     CUT, TOUCH, Unread, _axes, _moved, bearings_of, bending, continuous, end_cut_removes, load_gq, merged,
     notch_box, notch_depth, notch_facts, notches_of, overhang_loads, pattern_reactions, pieces, reactions,
@@ -531,7 +532,7 @@ def sheet_nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str) ->
 
 
 def _name(node, part) -> str:
-    return part.path[len(node.part.path) + 1:] if part.path.startswith(node.part.path + ".") else part.path
+    return short_path(node, part.path)
 
 
 def run_nail(node, decl, call) -> CheckResult:

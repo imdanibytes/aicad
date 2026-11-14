@@ -35,7 +35,7 @@ class Row:
     comes_with: str | None = None
     frame: dict | None = None
     colour: str = ""
-    group: str = ""  # W5 fix batch 4: "wiring", the landings' link wires and twin ferrules (`WIRING_GROUP`)
+    group: str = ""  # "wiring", the landings' link wires and twin ferrules (`WIRING_GROUP`)
 
 
 WIRING_GROUP = "wiring"
@@ -124,7 +124,7 @@ def bom_md(rows, head: dict) -> str:
         ("Stock by length", [r for r in free if r.kind == "stock"], stock),
         ("Bought, not drawn (buy)", [r for r in free if r.kind == "bought" and r.source == "declared"], plain),
     ]
-    if wired:  # W5 fix batch 4: wiring.md's bridges and twin ferrules, each naming its pins
+    if wired:  # wiring.md's bridges and twin ferrules, each naming its pins
         sections.append(("Wiring: link wires and twin ferrules (wiring.md)", wired, plain))
     say = [f"build {head.get('sha', 'unknown')}" if head.get("sha") else "",
            f"aicad {head['version']}" if head.get("version") else ""]

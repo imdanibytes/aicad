@@ -96,8 +96,8 @@ class Extrusion(Part):
         if not self.length.value > 0:  # audit m10: else the kernel's "Box dz" refuses it
             raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): length= is its cut length, above zero: "
                             f"Extrusion(\"{s.name}\", length=400*mm)", source=caller_source())
-        check_size(self.length, f"Extrusion(\"{s.name}\") length", caller_source())  # batch 10 (fuzz B21)
-        if not self.length.value > TAP_DEPTH.value:  # batch 10 (fuzz B20): its second end tap cut nothing
+        check_size(self.length, f"Extrusion(\"{s.name}\") length", caller_source())  # (fuzz B21)
+        if not self.length.value > TAP_DEPTH.value:  # (fuzz B20): its second end tap cut nothing
             raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): a cut length over {TAP_DEPTH}, its end "
                             f"taps' depth (each end is tapped {TAP_DEPTH} deep): a longer piece, or for a spacer a "
                             f"part of your own", source=caller_source())
@@ -105,7 +105,7 @@ class Extrusion(Part):
         w, h, L = _plain(s.w), _plain(s.h), self.length
         self.body = Box(w, h, L)
         slot, depth = _plain(s.slot), _plain(s.slot_depth)
-        names = {"+x": "x", "-x": "nx", "+y": "y", "-y": "ny"}  # batch 8 (M4): attribute names, no "-"
+        names = {"+x": "x", "-x": "nx", "+y": "y", "-y": "ny"}  # attribute names, no "-"
         counts: dict = {}
         for side, offset in s.slots():
             k = counts.get(side, 0)
@@ -157,7 +157,7 @@ class TNut(Part):
         super().__init__(**params)
 
     def thread_length(self) -> float:
-        """Its own thread (mm, batch 8): its height; its tapped hole runs on to the slot's floor under it, air that
+        """Its own thread (mm): its height; its tapped hole runs on to the slot's floor under it, air that
         `screw_fits` counts as room for the tip, not as engagement."""
         return self.spec.height.value
 
@@ -214,7 +214,7 @@ class Bracket(Part):
         L, W, t = _plain(s.leg), _plain(s.width), _plain(s.thickness)
         self.leg_a = Box(L, W, t).at(L / 2, 0 * mm, 0 * mm)
         self.leg_b = Box(t, W, L).at(t / 2, 0 * mm, 0 * mm)
-        # batch 9: each hole over its profile's slot centre, half the series from the corner's outside face (the
+        # each hole over its profile's slot centre, half the series from the corner's outside face (the
         # leg's middle, (t + L)/2, was 2mm off a 20-series slot)
         mid = _plain(s.hole_at)
         across = [0 * mm] if s.holes == 1 else [-W / 4, W / 4]
@@ -232,7 +232,7 @@ class Bracket(Part):
 
 
 END_GAP = 0.01 * mm  # a chain's ends stop this short of its ports: a bracket there does not touch it
-MIN_PITCH = 1 * mm  # batch 10 (fuzz B17): aicad's bound on a generic chain's link, not a maker's number
+MIN_PITCH = 1 * mm  # (fuzz B17): aicad's bound on a generic chain's link, not a maker's number
 
 
 def _clamps(name: str, clamps, source) -> tuple:
@@ -251,10 +251,10 @@ def _clamps(name: str, clamps, source) -> tuple:
 
 
 def _section_fits(spec: ChainSpec, source) -> None:
-    """Refuse a chain spec whose inside is not inside its outside (W1 review): the open channel's side plates are
+    """Refuse a chain spec whose inside is not inside its outside: the open channel's side plates are
     (outer − inner width)/2 thick and its web (outer − inner height)/2, and they drive its body and its density; and a
     separator under 0. `bad-part` at the DragChain's line, naming the field and a catalogue chain that builds, by name
-    and its sizes (fix batch 2: its sizes alone)."""
+    and its sizes (its sizes alone)."""
     good = IGUS_08_CHAINS["IGUS_08_20_R38"]
     igus = (f"a catalogue chain that builds: {good.name}, inner {good.inner_h.value:g} x {good.inner_w.value:g}mm, "
             f"outer {good.outer_h.value:g} x {good.outer_w.value:g}mm")
@@ -279,12 +279,12 @@ PA_DENSITY = MATERIALS["pa"]  # g/cm³: igus' PA, R1's envelope
 
 class DragChain(Part):
     """A cable drag chain, whole (`DragChain("IGUS_08_20_R38", stroke=300*mm, position=0*mm, tray=self.beam)`, R1
-    batch 7): its lower run from its fixed end along +x, resting on z = 0 (its tray), its bend, a half ring of its
+    its lower run from its fixed end along +x, resting on z = 0 (its tray), its bend, a half ring of its
     outer section round its radius `r` (to its pitch line) bulging +x, and its upper run back along -x to its moving
     end, `outer_w` wide across y, `2·r + outer_h` tall. Its `length` (igus: L = S/2 + K for a fixed end at mid-stroke,
     whole links) and `links` for the `stroke`; `pitch` for a generic chain (unpublished). `position` is where its
     moving end is as built, from mid-stroke (its fixed end's x): the bend sits at `bend(position)` from the fixed end
-    and the runs are `runs(position)` long. `reverse=True` (cable-probe b, stuck point 7) is a chain laid end for end
+    and the runs are `runs(position)` long. `reverse=True` is a chain laid end for end
     on its slide, placed turned (`.at(..., turn=180*deg)`: its runs along the slide's -x): its `position` (and
     `bend`'s and `runs`') is read along its own -x, so the slide's position goes in as is (`position=self.pos,
     reverse=True`, where a plain chain turned so needs `position=-self.pos`); `place` is the moving end along its own
@@ -303,10 +303,10 @@ class DragChain(Part):
     real chain's crossbars close its open side, and its cables fill it). Ports `fixed` (the fixed end, at its
     section's middle, n -x) and `moving` (the moving end's, as built, n -x): a riser or a bracket joints to them
     (`joint(self.chain.moving, self.riser.seat)`, the riser carried with the carriage): the chain's mount (W1 Task
-    9b, `mounts`; W1 fix batch 5: or a part touching the bracket's end as built that moves with it, within 1mm of
+    9b, `mounts`; or a part touching the bracket's end as built that moves with it, within 1mm of
     the chain's section at the port), standing beyond the port, which `turns` proves clear of the chain's whole
     sweep once and leaves out of the steps, as it does the tray (a mount that reaches under or over the chain, or
-    that the bracket does not carry, is swept as any part; W1 fix batch 7: a cable or belt is never a mount, though
+    that the bracket does not carry, is swept as any part; a cable or belt is never a mount, though
     it touch a bracket: it bends, re-solved at every step, so it is always swept); and
     a `Cable` rides the chain from one to the other by `via=[chain]` (W1: a bracket's port is no cable's end or clip;
     it rolls with the chain). `separator=` a separator's thickness (0: its spec's, None for series 08),
@@ -341,24 +341,24 @@ class DragChain(Part):
                             f"like tray=self.beam, got {value_text(tray)}", source=source)
         object.__setattr__(self, "_tray", tray)
         object.__setattr__(self, "_clamps", _clamps(self.spec.name, clamps, source))
-        for what in ("stroke", "pitch", "position", "separator"):  # batch 10 (fuzz B17, B18, B21): a sane size
+        for what in ("stroke", "pitch", "position", "separator"):  # (fuzz B17, B18, B21): a sane size
             check_size(getattr(self, what), f"DragChain(\"{self.spec.name}\") {what}", source)
-        if self.separator.value < 0:  # W1 review: a negative one read as unpublished
+        if self.separator.value < 0:  # a negative one read as unpublished
             raise PartError(f"DragChain(\"{self.spec.name}\") separator is a separator's thickness, 0mm or more (0: "
                             f"its spec's; separator=1.5*mm), got {self.separator}", source=source)
         _section_fits(self.spec, source)
-        if not self.stroke.value > 0:  # batch 7 (m10)
+        if not self.stroke.value > 0:  # (m10)
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
                             f"stroke=300*mm, got {self.stroke}", source=source)
         pitch = self.pitch.value
-        if pitch < 0 or 0 < pitch < MIN_PITCH.value:  # batch 10 (fuzz B17): 1e-308mm overflowed its link count
+        if pitch < 0 or 0 < pitch < MIN_PITCH.value:  # (fuzz B17): 1e-308mm overflowed its link count
             raise PartError(f"DragChain(\"{self.spec.name}\") pitch is a link's length, {MIN_PITCH} or more (0: the "
                             f"spec's; igus' are 10 to 80mm), got {self.pitch}", source=source)
         self._within(self.position.value, "position", source)
         self._runs_fit(source)
 
     def _runs_fit(self, source) -> None:
-        """Refuse a length that leaves a run `END_GAP` or under at a stroke's end, its shortest (review of batch 7: a
+        """Refuse a length that leaves a run `END_GAP` or under at a stroke's end, its shortest (review of: a
         ChainSpec k= under π·R; at either end both runs are (L - π·R - stroke/2)/2). A pitch unpublished is refused
         where its length is first asked for."""
         if self.pitch.value < 0 or (self.pitch.value == 0 and self.spec.pitch is None):
@@ -461,9 +461,9 @@ class DragChain(Part):
         return self.spec.separator
 
     def _within(self, p: float, what: str, source) -> None:
-        """Refuse a moving end's place outside ±stroke/2 from mid-stroke (batch 7, m15): igus' length covers that."""
+        """Refuse a moving end's place outside ±stroke/2 from mid-stroke: igus' length covers that."""
         half = self.stroke.value / 2
-        if not abs(p) <= half + 1e-9:  # batch 10 (fuzz B18): a NaN place is outside too
+        if not abs(p) <= half + 1e-9:  # (fuzz B18): a NaN place is outside too
             raise PartError(f"DragChain(\"{self.spec.name}\") {what} is its moving end's place from mid-stroke (its "
                             f"fixed end), within ±{Quantity(half, 'length')} for its stroke {self.stroke}, got "
                             f"{Quantity(p, 'length')}: a longer stroke=, or a place within it", source=source)
@@ -571,7 +571,7 @@ class DragChain(Part):
 
 
 class ChainEnvelope(DragChain):
-    """A drag chain's closed envelope (W1 review fix, soundness 3), R1's solid: its runs `outer_w` x `outer_h` boxes,
+    """A drag chain's closed envelope (soundness 3), R1's solid: its runs `outer_w` x `outer_h` boxes,
     its bend a half ring of that section. aicad measures and sweeps a `DragChain` as this against every other part
     (`kernel.chains.chain_at`, `envelope_of`): a series-08 chain's crossbars close the side its open channel leaves
     open, and its cables fill it. The chain is drawn, and weighs, as its open channel. Never a model's part."""

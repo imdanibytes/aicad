@@ -11,7 +11,7 @@ from aicad.parts.data import _maker_holes
 
 
 def _unit_holes() -> list[str]:
-    """The support units' holes, each unit's from its own spec (batch 7, T12-I1: the page said M6 for all four), the
+    """The support units' holes, each unit's from its own spec (T12-I1: the page said M6 for all four), the
     units with the same hole together: `BK10 and BF10 an M6 (hole.clearance(M6, ...))`, wrapped as the page is."""
     made: dict = {}
     for name in ("BK10", "BF10", "FK10", "FF10"):

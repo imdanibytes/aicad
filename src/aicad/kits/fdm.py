@@ -303,7 +303,7 @@ def _thinnest(screw) -> float:
 def _template(part, source) -> None:
     """Refuse what `fdm.split` cannot cut: not a printed part, a piece of another split (review T9-I3: its seams'
     holes and print direction are its split's), a part already assigned (it would stay, overlapping its pieces) or
-    already split (review T9 minor 2)."""
+    already split."""
     if not isinstance(part, Part) or isinstance(part, Assembly):
         raise _bad(f"fdm.split cuts a printed part (BasePlate()), got {value_text(part)}", source)
     if optional(type(part), "fdm_split") is not None:
@@ -406,7 +406,7 @@ def _holes_on(part: Part, keys: list, seams: tuple, source) -> dict:
 
 def _positions(lo: float, hi: float, screw, pitch: float, where: str, source) -> tuple:
     """The screws along a seam running from `lo` to `hi` (mm): at least two, 2·d in from its ends, about `pitch`
-    apart; refused when two heads would not fit apart (review T9 minor 3)."""
+    apart; refused when two heads would not fit apart."""
     d, head = screw.d.value, screw.head_d.value
     room = (hi - lo) - 4 * d
     if room < head - 1e-9:

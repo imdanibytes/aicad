@@ -45,7 +45,7 @@ class HoleCall:
     ("normal"; None: a mount's, which names no fit), the `item` it is for ("M5", an insert's name), a slot's
     `(width, free length, shop axis)` (its overall length is the two summed), the `feature` it is of (the
     `Holes` path, or `<clip path> mount`) and a bore's `nominal` size (its spec's, which a fit is drawn on: M9 fix
-    batch 7; None for others). `shared`: a split bore's words, "bored with cap bolted on" (`mech.split_bore`, plan
+   ; None for others). `shared`: a split bore's words, "bored with cap bolted on" (`mech.split_bore`, plan
     rev 2 item 10), which its callout carries; None for others."""
 
     purpose: str
@@ -116,7 +116,7 @@ def holes_md(sections, tolerance: str = TOLERANCE) -> str:
     return "\n".join(lines)
 
 
-# --- the cut list (F1 spec §4, Task 7) ---------------------------------------------------------------------------
+# --- the cut list (F1 spec §4) ---------------------------------------------------------------------------
 
 CUT_COLUMNS = ("id", "block", "designation", "length", "end a", "end b", "stock", "note")
 CUT_BLOCKS = (("bought", "Bought by length"), ("extrusions", "Extrusions"), ("cables", "Cables: crimp contacts"))

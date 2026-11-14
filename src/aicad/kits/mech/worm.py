@@ -73,7 +73,7 @@ class WormSpec:
     """The worm of a `WormPair` (axial module, starts, pitch diameter, lead angle, normal pressure angle, hand,
     backlash): its axial tooth's numbers and outline. The thread is an involute helicoid (a ZI worm, DIN 3975),
     the conjugate of the wheel's involute helical teeth at any lead angle: its axial flank is at the axial
-    pressure angle at the pitch radius, within a few µm of that straight line at small lead angles (G2a Task 7: a
+    pressure angle at the pitch radius, within a few µm of that straight line at small lead angles (a
     straight-sided trapezoid, a ZA worm, measured 3.5µm closer to the wheel than the flank gap at 6deg, 29µm at
     15deg, 60µm at 25deg)."""
 
@@ -371,7 +371,7 @@ class WormPair:
         return Datum.frame(at=(a * math.cos(theta) * mm, a * math.sin(theta) * mm, lift),
                            normal=(-math.sin(theta), math.cos(theta), 0.0))
 
-    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
+    @declares(many=True)  # a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """The wheel's own checks, then on FDM the module (at least 1mm) and the lead angle (a note under 3deg):
         passing checks with a warning note, as G1's. The pair's module check stands for the wheel's own (one

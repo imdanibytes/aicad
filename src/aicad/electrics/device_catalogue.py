@@ -5,7 +5,7 @@ mates). Every value is the maker's with its `Source`; where a maker rates the de
 socket's rating is None and the port's `Power` carries it (Decision 14).
 
 The limit switches (`SwitchSpec`), mains supplies (`SupplySpec`), stepper drivers (`DriverSpec`) and spindle speed
-controllers (`ControllerSpec`) follow (W3 Task 3). A row's values are plain numbers in mm, A, V, W, N and %; its
+controllers (`ControllerSpec`) follow. A row's values are plain numbers in mm, A, V, W, N and %; its
 `origin` is the `Source` of the row, and `field_sources` names a different `Source` for a field whose value comes
 from elsewhere (a reseller's body height, an IEC bound, a figure inferred from drawing callouts), so
 `row.source_of(field)` answers for every number. A value no source gives is None ("not published") or, where it is
@@ -28,10 +28,11 @@ from aicad.errors import caller_source
 from aicad.cables import catalogue as cd
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import pin_source  # W5 (drive_data never imports this module)
+from aicad.core.units import is_number as _num_ok
 from .device_sockets import (  # noqa: F401  (moved; old paths kept)
     BLOCKMASTER, DEGSON, DEVICE_SCREW, HQ_KF301, JST_PH_HEADER_SRC, JST_VH_HEADER_SRC, LEADSHINE_BLOCK,
     MINIFIT_HEADER_SRC, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, PHOENIX_PT25, PHOENIX_UT25, SOCKETS,
-    Socket, WAGO_221, WAGO_221_5, _socket, _terminal, socket,
+    Socket, WAGO_221, WAGO_221_5, _socket, socket,
 )
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -41,9 +42,6 @@ from .device_sockets import (  # noqa: F401  (moved; old paths kept)
 
 _DAY = "retrieved 2026-10-23"
 
-
-def _num_ok(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _check(owner: str, name: str, what: str, value, example: str, *, pair: bool = False, zero: bool = False,
@@ -494,7 +492,7 @@ class SwitchSpec(_ElecSpec):
         if self.family in ("lever", "plunger"):
             out.update(op=f"{self.op:g} +/-{self.op_tol:g}mm", ot=f"{self.ot:g}mm", md=f"{self.md:g}mm",
                        fp=f"{self.fp:g}mm")
-            out["case"] = self.case  # fix 5 (review M4): the case's height and its basis, in the reply
+            out["case"] = self.case  # the case's height and its basis, in the reply
             if self.post:
                 out["post"] = self.post
         elif self.family == "inductive":
@@ -596,7 +594,7 @@ SWITCHES = {s.name: s for s in (
 )}
 
 
-# --- a switch's case: its top over the holes' axis, by its row's family (W3 Task 4; fix 5: by the row's origin) -------
+# --- a switch's case: its top over the holes' axis, by its row's family (by the row's origin) -------
 
 def _least_travel(origin: Source) -> float:
     return min(s.op - s.ot for s in SWITCHES.values() if s.origin == origin and s.op is not None)
@@ -624,7 +622,7 @@ OWN_CASE = Source("your SwitchSpec", "no hole-to-top distance", "typical",
 CASE_TOPS = ((OMRON_D2HW, 3.0, 18.5, D2HW_CASE), (OMRON_D2F, 5.0, None, D2F_MOUNT),
              (OMRON_SS, _least_travel(OMRON_SS), None, SS_CASE), (OMRON_V, _least_travel(OMRON_V), None, V_CASE))
 # a family that locates by a moulded post in place of its second hole: (origin, the post's diameter, its length (mm),
-# the Source); the D2HW's -C: one M3 hole and a 3mm post 13 from it (Task 4 review I2)
+# the Source); the D2HW's -C: one M3 hole and a 3mm post 13 from it
 CASE_POSTS = ((OMRON_D2HW, 3.0, 1.5, D2HW_CASE),)
 
 
@@ -641,7 +639,7 @@ def case_post(spec: "SwitchSpec") -> tuple | None:
                 None)
 
 
-# W3 fix 5 (Task 4 review M4): the boxes' assumed values, named in their catalogue replies ("assumed")
+# the boxes' assumed values, named in their catalogue replies ("assumed")
 BOX_TERMINALS = Source("a device's terminal positions", "on its terminal face, at mid-height", "typical",
                        note="assumed: no drawing read places a terminal on its face; the strip's positions at its "
                             "drawn pitch, centred across the face")
@@ -797,7 +795,7 @@ class SupplySpec(_ElecSpec):
 
     @property
     def assumed(self) -> str:
-        """What its `PowerSupply` assumes, each with its basis (review M4): its terminals' places and its mass."""
+        """What its `PowerSupply` assumes, each with its basis: its terminals' places and its mass."""
         return _assumed(("its terminals' places", BOX_TERMINALS), ("its mass", BOX_MASS))
 
 
@@ -929,13 +927,13 @@ class DriverSpec(_ElecSpec):
 
     @property
     def assumed(self) -> str:
-        """What its `StepperDriver` assumes, each with its basis (review M4): its terminals' places, its ears, its
+        """What its `StepperDriver` assumes, each with its basis: its terminals' places, its ears, its
         mass where the row gives none."""
         return _assumed(("its terminals' places", BOX_TERMINALS), *((("its ears", DRIVER_EARS),) if self.ears else ()),
                         *((("its mass", BOX_MASS),) if not self.mass else ()))
 
 
-# W3 fix batch 17 (the re-review's I-a): Geckodrive's 67% is its own drivers' rule, taken for another maker's driver:
+# (the re-review's I-a): Geckodrive's 67% is its own drivers' rule, taken for another maker's driver:
 # a public rule of thumb applied, so "typical" on the driver rows (the EiBotBoard's `GECKO_SHARE` stays "assumed"
 # by its own Power). Leadshine's own rule is a range (50 to 70%), not a figure, so no Leadshine figure is used.
 DRIVER_SHARE = Source(GECKO_SHARE.title, GECKO_SHARE.where, "typical", url=GECKO_SHARE.url,
@@ -1040,7 +1038,7 @@ class ControllerSpec(_ElecSpec):
 
     @property
     def assumed(self) -> str:
-        """What its `SpeedController` assumes, each with its basis (review M4): its terminals' places, its mass where
+        """What its `SpeedController` assumes, each with its basis: its terminals' places, its mass where
         the row gives none."""
         return _assumed(("its terminals' places", BOX_TERMINALS), *((("its mass", BOX_MASS),) if not self.mass
                                                                     else ()))
@@ -1086,7 +1084,7 @@ DM556T_PINS = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§3
 DM556T_TIMING = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§2.1: 'Minimal pulse width 2.5 - - "
                        "μS'; 'Minimal direction setup 5.0 - - μS'", "maker", url=DM556T_PINS.url,
                        note=f"{_W5}; the same text at https://www.stepperonline.co.uk/download/DM556T.pdf")
-# W5 fix batch 4: a driver's step timing, its makers' (μs): the least pulse width and direction setup before a step
+# a driver's step timing, its makers' (μs): the least pulse width and direction setup before a step
 STEP_TIMING = {"DM556T": (2.5, 5.0, DM556T_TIMING)}
 LEADSHINE_LAYOUT = Source("the Leadshine DM-series P1/P2 layout", "P1: PUL+, PUL-, DIR+, DIR-, ENA+, ENA-; P2: +V, "
                           "GND, A+, A-, B+, B-", "typical", url=DM556T_PINS.url,

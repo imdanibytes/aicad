@@ -60,7 +60,7 @@ class Drives(Declaration):
     force: object = None
     counter: Quantity | None = None
     rule: str = ""
-    # W3 fix batch 15 (Decision 36): the phase current the motor's driver sets under its winding's (`_set_current`),
+    # (Decision 36): the phase current the motor's driver sets under its winding's (`_set_current`),
     # read when the declaration is made, and the words naming the port that sets it; None: the winding's own
     current: Quantity | None = None
     current_by: str = ""
@@ -228,7 +228,7 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
         raise _bad(f"drives load is a mech.Train (a belt or lead-screw link driving a Slide) or a mech.Slide with "
                    f"via=, got {value_text(load)}", source)
     accel = require(accel, "acceleration", "drives accel", source)
-    if not (math.isfinite(accel.value) and accel.value >= 0):  # R1 batch 10 B3: a sign slip passed a failing axis
+    if not (math.isfinite(accel.value) and accel.value >= 0):  # B3: a sign slip passed a failing axis
         raise _bad(f"drives accel is the slide's peak acceleration, a finite size of 0 or more (accel=2000*mm/s**2), "
                    f"got {accel}", source)
     speed = require(speed, "speed", "drives speed", source)
@@ -274,7 +274,7 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
 
 
 def _set_current(motor) -> tuple:
-    """`(amps or None, words)` (W3 fix batch 15, Decision 36; fix batch 16, the final review's I2): the phase current
+    """`(amps or None, words)` (Decision 36): the phase current
     the motor runs at where its driver sets it under the winding's, read from the circuit walk (`parts.circuits`),
     the figure every other check reads: the motor's `lead` a load on a circuit from a driver's or a board's
     `Power.out(..., set_by="motor")` whose top is under its winding current (the EiBotBoard's 1.25A against the

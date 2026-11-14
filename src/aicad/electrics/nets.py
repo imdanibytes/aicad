@@ -181,7 +181,7 @@ def nets(root, landings=None) -> Nets:
 def nets_for(root) -> Nets:
     """`root`'s `Nets`, joined once per check run from `landing.landings_for(root)` (the run's `nets` memo, kept
     beside the landings and joined again whenever they are new), fresh outside one. Pure: `wiring_ok` declares and
-    `aicad.electrics.kernel.wiring_measured` measures from one object a run (W5 fix batch 3)."""
+    `aicad.electrics.kernel.wiring_measured` measures from one object a run."""
     from aicad.check_run import memo
     from aicad.electrics.landing import landings_for
 

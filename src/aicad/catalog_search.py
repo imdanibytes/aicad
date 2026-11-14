@@ -91,7 +91,7 @@ def lookup(query: str) -> list[object]:
         if bought and re.search(rf"(?<![a-z0-9]){re.escape(q)}(?![a-z0-9])", kind_words):
             whole = True  # an alias or kind phrase, whole words ("lead screw")
         if bought and q in getattr(item, "phrases", ()):
-            whole = True  # R1 batch 8: a phrase matched only whole ("collet nut"; "nut" alone is a bolt's)
+            whole = True  # a phrase matched only whole ("collet nut"; "nut" alone is a bolt's)
         if bought and q in getattr(item, "not_alone", ()):
             continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
         needs = getattr(item, "needs", ())  # bought, or a thread-forming screw (hardware spec §5)

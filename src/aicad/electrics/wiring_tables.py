@@ -160,7 +160,7 @@ LINK = 30  # mm: a bridge's link wire, cut to join adjacent terminals (typical)
 
 
 def sundries(nets) -> list:
-    """The BOM's wiring rows (W5 fix batch 4), read from the landings: per bridge a link wire of its cable's core
+    """The BOM's wiring rows, read from the landings: per bridge a link wire of its cable's core
     section (`LINK` mm cut), per pin `wiring_ok`'s landed rule says holds two conductors in a twin ferrule one twin
     ferrule; `[(kind, designation, qty, used on, source, note)]`, kind "stock" (a link wire) or "bought" (a twin
     ferrule), each used-on naming its pins, in the landings' order."""

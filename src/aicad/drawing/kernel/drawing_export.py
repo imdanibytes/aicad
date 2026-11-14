@@ -133,7 +133,7 @@ def _where(result, source: str) -> str:
 
 def _drawn_leniently(result, node, profile, opts: dict):
     """`(Sheet, notes, gap)` for `keep_going` (the module docstring); the Sheet None when none could be drawn. Only a
-    refusal its declarations caused is retried (fix batch 6): its `drawing()` raising (drawn without any of them), a
+    refusal its declarations caused is retried: its `drawing()` raising (drawn without any of them), a
     `Dim`'s (without its `Dim`s), a `Section`'s or `Detail`'s (without its sections and details); the note names
     what was left out. Any other refusal (the part's views, its sheet) draws no sheet."""
     from aicad.drawing.kernel.drawing import CAUSE, part_drawing
@@ -264,7 +264,7 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
     return its row, shaped as `write_drawings`' (`"id"` is `ASM`), with `"sheets"` its count; the formats as there,
     less `dxf`. Given `formats` naming none of `ASSEMBLY_FORMATS` (`--format dxf`) are refused (`bad-drawing-args`);
     the profile's or the default's naming none (the fab pack under `formats = ["dxf"]`) fall back to all three, and
-    a note says so (M9 fix batch 7)."""
+    a note says so."""
     from aicad.drawing.pdf import write_pdf
     from aicad.drawing.png import write_png
     from aicad.drawing.svg import write_svg

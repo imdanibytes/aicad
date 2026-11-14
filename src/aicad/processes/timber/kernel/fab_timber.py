@@ -14,6 +14,7 @@ from pathlib import Path
 
 from aicad.processes.timber import framing_rules as rules
 from aicad.core.graph import walk as _walk
+from aicad.kernel.common import short_path
 
 INDEX = "timber.md"
 # the pack's README rows for what `pack` writes
@@ -40,8 +41,7 @@ def members(root, profile) -> list:
 
 
 def _short(root, p) -> str:
-    rp = root.part.path
-    return p.path[len(rp) + 1:] if p.path.startswith(rp + ".") else p.path
+    return short_path(root, p.path)
 
 
 def cuts_of(root) -> dict:

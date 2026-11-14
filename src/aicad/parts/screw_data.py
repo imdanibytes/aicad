@@ -22,6 +22,7 @@ from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse, check_size
 from aicad.parts.drive_data import Factor
 from aicad.parts.stock_data import SCREW_CUTS, CutStock
+from aicad.parts.data import _s
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -34,7 +35,7 @@ HIWIN_SHAFT = Source("Hiwin Ballscrews Technical Information (S99TE22-2009)", "p
                      "(12-4: 12.25, 9.792; 16-5 and 16-10: 16.6, 13.324; 20-5: 20.6, 17.324)", "maker", url=_HIWIN,
                      note="TBI publishes neither; TBI's 2.5mm ball on a 12x4 against Hiwin's 2.381 may put a clone's "
                           "root about 0.1mm under Hiwin's 9.792")
-# batch 7 (audit m2): the research's defaults table takes 9.7 for a 12x4 clone's root, typical (its last section)
+# (audit m2): the research's defaults table takes 9.7 for a 12x4 clone's root, typical (its last section)
 CLONE_ROOT = Source("an SFU1204 clone's root diameter", "9.7mm: Hiwin's 9.792 (p. 43, a 2.381mm ball) rounded down",
                     "typical", url=_HIWIN,
                     note="derived: TBI publishes no root and draws a 2.5mm ball on the 12x4, which may put a clone's "
@@ -60,7 +61,7 @@ TBI_DN = Source("TBI Motion ball screw catalogue", "C16: 'For general industry (
                 "maker", url=_TBI, note="THK and Hiwin allow 70,000 (THK A15-33, Hiwin M33): R1's default is TBI's")
 TBI_MU = Source("TBI Motion ball screw catalogue", "C02: friction coefficient 0.01 rolled, 0.005 ground", "maker",
                 url=_TBI, note="Hiwin: 0.003 to 0.01")
-# HIWIN_EFF: the drive check's record (Task 8) cites it for `efficiencies`, whose formulas it states
+# HIWIN_EFF: the drive check's record cites it for `efficiencies`, whose formulas it states
 HIWIN_EFF = Source("Hiwin Ballscrews Technical Information", "M3-M6: forward η1 = tanθ/tan(θ+β), reverse "
                    "η2 = tan(θ-β)/tanθ, θ = atan(l/πDm), β = atan μ; M19: T = F·l/(2π·η1); M20: back-driving "
                    "T = F·l·η2/(2π)", "maker", url=_HIWIN)
@@ -100,10 +101,6 @@ def _given(value) -> str:
     return f'"{value}"' if isinstance(value, str) else value_text(value)
 
 
-def _s(values, source: Source, unit: Quantity = mm) -> tuple:
-    return tuple(sourced(v * unit, source) for v in values)
-
-
 # --- the screws -----------------------------------------------------------------------------------------------------
 
 
@@ -140,14 +137,14 @@ class BallScrewSpec(_BoughtIn):
     floating: str | None = ""  # the floating end's (shape K); None: none (fixed-free, the far end a plain thread)
     journal: Quantity | None = None  # the fixed end's bearing journal, when not THK's (36mm on a TBI or Hiwin BK10)
     source: str = field(default="", compare=False)
-    # batch 8 (M3): a spec of your own's journals, from its drawing, when its units are not in FIXED_ENDS or
+    # a spec of your own's journals, from its drawing, when its units are not in FIXED_ENDS or
     # FLOATING_ENDS (`fixed`, `floating` then just name them); a FixedEnd as `floating_end` makes it fixed-fixed
     fixed_end: "FixedEnd | None" = None
     floating_end: "FloatingEnd | FixedEnd | None" = None
     cut: CutStock | None = field(default=None, compare=False)  # spec §6: its cut-to-length order (stock_data)
 
     def __post_init__(self):
-        """R2 fix H1 (the after-probe's stuck point #4): every value names where it comes from, as R2's checks read it
+        """(the after-probe's stuck point #4): every value names where it comes from, as R2's checks read it
         (the tip's play line, `drives`' accuracy line). A plain value is refused at your line naming `sourced(...)`
         when the spec has no `source` (a catalogue spec with one value replaced: `play=0*mm` failed in the kernel,
         "'Quantity' object has no attribute 'source'"); with `source=` (a spec of your own) it takes that source,
@@ -264,7 +261,7 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
         return spec
     fixed = spec.fixed if fixed is None else fixed
     floating = spec.floating if floating == "" else floating
-    if not isinstance(fixed, str) or fixed not in FIXED_ENDS:  # batch 7 (audit m9): a list was a TypeError
+    if not isinstance(fixed, str) or fixed not in FIXED_ENDS:  # (audit m9): a list was a TypeError
         _refuse("BallScrew fixed end", fixed, f"fixed ends for {', '.join(FIXED_ENDS)}",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if floating is not None and (not isinstance(floating, str) or floating not in FLOATING_ENDS):
@@ -282,7 +279,7 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if journal is not None:
         journal = require(journal, "length", "BallScrew journal", source)
-        check_size(journal, "BallScrew journal", source)  # batch 10 (fuzz B21)
+        check_size(journal, "BallScrew journal", source)  # (fuzz B21)
         end = FIXED_ENDS[fixed]
         if not journal.value > end.thread_l.value:
             raise PartError(f"BallScrew journal {value_text(journal)}: {fixed}'s bearing journal carries its "

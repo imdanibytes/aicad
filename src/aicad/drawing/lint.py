@@ -1,4 +1,4 @@
-"""The `undimensioned-feature` lint (M9 spec §10, M9b Task 10; per hole and per direction since fix batch 6): each
+"""The `undimensioned-feature` lint (M9 spec §10, M9b Task 10; per hole and per direction): each
 manufacturing feature of a made part located and sized on its drawing, by its automatic dimensions (`Sheet.auto`), its
 declared ones (`Sheet.dims`) or a callout that covers it. Info, a check of completeness, not of correctness; never a
 build lint, since only a drawing knows. Pure.
@@ -19,7 +19,7 @@ build lint, since only a drawing knows. Pure.
 - **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`, at
   the part's path and the feature's line, in feature order. A feature with no automatic dimensions that nothing
   covers is `<path>: not checked (<kind>): ...`, so a clean lint never claims coverage it did not check.
-- **`undimensioned-body`** (fix batch 8, an info; `undimensioned_body`): a body joined from several solids
+- **`undimensioned-body`** (an info; `undimensioned_body`): a body joined from several solids
   (`solids`: a floor and its ribs, a slab and its boss; a pattern's instances each count) has walls and steps, which
   the automatic step dimensions give (`kernel.drawing_auto._steps`: each solid's faces by ordinates, a cylinder's
   diameter and axis). One finding per part with a solid neither a declared `Dim` names nor its placed automatic

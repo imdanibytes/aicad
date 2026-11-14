@@ -51,7 +51,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
     `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
     `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1), or several parts' holes of one kind
-    (batch 9: a list of Holes, `into=[n.thread for n in self.nuts]`, or a part pattern, `into=self.nuts`, each part's
+    (a list of Holes, `into=[n.thread for n in self.nuts]`, or a part pattern, `into=self.nuts`, each part's
     one such Holes; a hole-pattern port, a T-nut's `screws`, is its Holes): each through hole is coaxial with its
     nearest into hole within 0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length
     less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
@@ -60,7 +60,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     at least 1mm wider than it (assumed, `aicad.parts.data.HEAD_MARGIN`), R1), a tapped
     `into` hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
     refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink; a head
-    no narrower than a counterbore rests on the face, batch 10): else `bad-check-args`. The holes may be a part
+    no narrower than a counterbore rests on the face): else `bad-check-args`. The holes may be a part
     pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
     the screw must reach one pitch past the nut's far face and, into a blind trap, not past its bore's end; the trap may
     be drilled either way round (the nut is pulled toward the head). `load` (E1, spec §4) the pull along the screws and
@@ -83,8 +83,8 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     if not length.value > 0:
         raise ModelError(f"screw_fits length must be positive, got {length}", code="bad-check-args", source=source)
     purposes_of = {"through": ("clearance",), "into": ("insert", "pilot", "tapped", "nut_trap", "clinch_thread")}
-    through = _port_holes(through)  # batch 9: a hole-pattern port (a bracket's screws_a) is its Holes
-    group = _into_group(into, purposes_of["into"], source)  # batch 9: several parts' holes, paired by position
+    through = _port_holes(through)  # a hole-pattern port (a bracket's screws_a) is its Holes
+    group = _into_group(into, purposes_of["into"], source)  # several parts' holes, paired by position
     into = group[0] if len(group) == 1 else group
     for what, holes, purposes in (("through", through, purposes_of["through"]),
                                   *(("into", h, purposes_of["into"]) for h in group)):
@@ -96,7 +96,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
         item = holes.spec.item
         bolt = item.bolt if holes.spec.purpose in ("insert", "clinch_thread") else item
         if holes.spec.fit == "stated":  # R1: a maker's hole of a stated diameter passes any screw thinner than it
-            # W3 fix 5: a hole whose maker names its screw (`named=True`) passes that screw's diameter at no clearance
+            # a hole whose maker names its screw (`named=True`) passes that screw's diameter at no clearance
             named = getattr(holes.spec, "named", False) and screw.d.value <= holes.spec.bore_d.value + 1e-9 \
                 and screw.d.value <= bolt.d.value + 1e-9
             if not (screw.d.value < holes.spec.bore_d.value or named):
@@ -104,14 +104,14 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
                                  f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
                                  code="bad-check-args", source=source)
-            if not screw.head_d.value >= holes.spec.bore_d.value + _head_margin() - 1e-9:  # audit I12, batch 8
+            if not screw.head_d.value >= holes.spec.bore_d.value + _head_margin() - 1e-9:
                 raise ModelError(_head_passes(screw, bolt, holes), code="bad-check-args", source=source)
         elif bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
                              code="bad-check-args", source=source)
         if what == "through" and holes.spec.seat is not None and bolt.head != screw.head:
             raise ModelError(_head_mismatch(screw, bolt, holes), code="bad-check-args", source=source)
-        if what == "through" and holes.spec.seat == "counterbore":  # batch 10 (fuzz B5): the head must enter it
+        if what == "through" and holes.spec.seat == "counterbore":  # (fuzz B5): the head must enter it
             seat = next(s.d for s in holes.spec.segments if s.role == "seat")
             if not screw.head_d.value < seat.value - 1e-9:
                 raise ModelError(_head_over_counterbore(screw, bolt, holes, seat), code="bad-check-args",
@@ -147,7 +147,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
 
 def _port_holes(value):
     """A hole-pattern port on its part's own Holes (a T-nut's `screws`, a bracket's `screws_a`) as those Holes (batch
-    9: the router after-probes passed the port and were refused); anything else as given (a port on Holes with no
+    the router after-probes passed the port and were refused); anything else as given (a port on Holes with no
     hole spec keeps its refusal, naming the port)."""
     from aicad.core.features import Holes
 
@@ -158,7 +158,7 @@ def _port_holes(value):
 
 
 def _into_group(value, purposes: tuple, source) -> tuple:
-    """`screw_fits(into=)` as a tuple of Holes (batch 9, router after-probes a, b and c): one Holes; a hole-pattern
+    """`screw_fits(into=)` as a tuple of Holes (router after-probes a, b and c): one Holes; a hole-pattern
     port (its Holes); a part pattern (each instance's one Holes a screw goes into: a TNut's `thread`); or a list or
     tuple of these, flattened. The kernel pairs each through hole with its nearest into hole, whichever part holds
     it. A part pattern whose parts have no such Holes, or several, is refused naming them."""
@@ -185,7 +185,7 @@ def _into_group(value, purposes: tuple, source) -> tuple:
 
 
 def _one_kind(group: tuple, forces: list, source) -> None:
-    """A screw_fits group's into holes (batch 9) are of one kind, one hole spec and depth (one engagement and one
+    """A screw_fits group's into holes are of one kind, one hole spec and depth (one engagement and one
     depth are read for every screw), and, rated under a load, of one material."""
     first = group[0]
 
@@ -224,7 +224,7 @@ def _holes_text(value) -> str:
 
 
 def _head_margin() -> float:
-    """How much wider than a maker's stated hole a screw's head must be to bear on it (mm; batch 8, carry-over 1:
+    """How much wider than a maker's stated hole a screw's head must be to bear on it (mm; carry-over 1:
     `aicad.parts.data.HEAD_MARGIN`, assumed)."""
     from aicad.parts.data import HEAD_MARGIN  # the parts import this module
 
@@ -233,7 +233,7 @@ def _head_margin() -> float:
 
 def _head_passes(screw, bolt, holes) -> str:
     """Why `screw`, thinner than a maker's stated hole, cannot clamp through it (audit I12): its head is no wider
-    than the hole and pulls through, or (batch 8, carry-over 1) less than `HEAD_MARGIN` wider, bearing on a sliver.
+    than the hole and pulls through, or (carry-over 1) less than `HEAD_MARGIN` wider, bearing on a sliver.
     The fix: the hole's own screw, or the catalog's screws of its head that pass the hole and whose heads are at
     least that much wider than it."""
     from aicad.catalog import ITEMS, Bolt
@@ -258,9 +258,9 @@ def _head_passes(screw, bolt, holes) -> str:
 
 
 def _head_over_counterbore(screw, bolt, holes, seat: Quantity) -> str:
-    """Why `screw` cannot seat in a counterbore no wider than its head (batch 10, fuzz B5: a 6-32's 7.09mm head in a
+    """Why `screw` cannot seat in a counterbore no wider than its head (fuzz B5: a 6-32's 7.09mm head in a
     Keystone 728's 6.7mm counterbore rested on the face, and its grip was read from the floor it never reaches), and
-    the fix: the hole's own screw, or the catalog's screws of its head that pass the hole (bearing on a maker's
+    the hole's own screw, or the catalog's screws of its head that pass the hole (bearing on a maker's
     stated hole) and whose heads enter the counterbore."""
     from aicad.catalog import ITEMS, Bolt
 

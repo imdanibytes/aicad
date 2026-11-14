@@ -14,6 +14,7 @@ from aicad.processes.board import board_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import volume
 from aicad.core.part_fields import optional
+from aicad.kernel.lint_common import call_source as _source
 
 CODES = ("board-stock", "board-size")  # the process registry's interface (`aicad.process.Process.lints_module`)
 
@@ -71,10 +72,6 @@ def describe(part, shape, profile, density: float | None = None) -> dict:
 def size_text(d: dict) -> str:
     """`2250 x 1130mm`: the cut size, its length along its grain first."""
     return f"{d['length']:.0f} x {d['width']:.0f}mm"
-
-
-def _source(part):
-    return part.__dict__.get("_call_source") or part._source
 
 
 def _density(part, profile):

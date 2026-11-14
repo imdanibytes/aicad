@@ -29,9 +29,6 @@ RED = {
     "test_foundation_imports_only_foundation": "P1-2: process and profile reach up to the process rules (phase 4)",
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
-    "test_no_copied_functions": "P2-3: helper functions copied between modules",
-    "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
-    "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
 }
 
 

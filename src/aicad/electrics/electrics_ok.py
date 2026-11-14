@@ -121,7 +121,7 @@ class ElectricsRule(Declaration):
 
     def warn_flags(self) -> frozenset:
         """What its warning flags: its subject port, so `allow("driver-current", on=self.board, ...)` (or on= that
-        port) in the assembly that holds the board covers that board's outputs only (W3 fix batch 15)."""
+        port) in the assembly that holds the board covers that board's outputs only."""
         return frozenset({self.subject}) if self.subject is not None and self.subject is not self.machine else \
             frozenset()
 

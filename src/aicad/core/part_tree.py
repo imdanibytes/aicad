@@ -174,7 +174,7 @@ class PartTree:
     def add(self, name: str, node):
         """Assign `node` (a feature, datum, part, part pattern or kit call) to
         `self.<name>` and return it: the loop idiom for features that differ
-        in size, one per key (M2d Task 8: friction 35):
+        in size, one per key (friction 35):
 
             for i, size in enumerate(self.SIZES):
                 self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(x, 0*mm), depth, cut=True))

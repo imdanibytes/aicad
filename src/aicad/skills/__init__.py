@@ -160,7 +160,7 @@ class Match:
     approach_tools: bool = False  # a tool with an approach (a plug that leaves its seat), not any tool
     wall_loads: bool = False  # a load across its face or its part's fixings (a part hung on a wall), not any load
     min_parts: int = 1  # the processes/materials rule needs this many matching parts (or all, when fewer)
-    follows: bool = False  # M2e Task 4: a part follows a spec card (`follows()`)
+    follows: bool = False  # a part follows a spec card (`follows()`)
 
 
 MATCH_KEYS = tuple(f.name for f in fields(Match))
@@ -403,7 +403,7 @@ def read_skill(folder: str | os.PathLike) -> Skill:
 
 
 def _check_match_values(folder: Path, match: Match) -> None:
-    """The strict check of `[match]`'s values (final review C8): a typo
+    """The strict check of `[match]`'s values: a typo
     never matches, so each `lints` value must be a registered lint
     (`aicad.lints.LINTS`) or a hint (`HINTS`) and each `hardware` value a
     hardware kind or item name of the catalog (`bolt`, `M3`)."""
@@ -718,7 +718,7 @@ def _facts(tree, codes) -> _Facts:
             name = call.get("call")
             if isinstance(name, str) and "." in name:
                 kits.append(name.split(".", 1)[0])
-        for feature in _list_of_dicts(node.get("features")):  # G1 Task 7: a kit's sketch (mech.gear_sketch)
+        for feature in _list_of_dicts(node.get("features")):  # a kit's sketch (mech.gear_sketch)
             if isinstance(feature.get("kit"), str):
                 kits.append(feature["kit"])
         node_ports = _list_of_dicts(node.get("ports"))

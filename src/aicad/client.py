@@ -327,7 +327,7 @@ class WorkerClient:
         request, it returns `cancelled`, even when the worker had just
         answered. A malformed request (or an `id` or `action` in `params`),
         or a bug in aicad, raises `WorkerError`. `timeout_scale` multiplies
-        the client's timeout for this one request (M2d Task 8: `compare`
+        the client's timeout for this one request (`compare`
         builds and renders each option in one request)."""
         for key in ("id", "action", "timeout"):
             if key in params:
@@ -510,7 +510,7 @@ def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | 
         code = KERNEL_TIMEOUT
         advice = ("Try different dimensions for this feature, or a longer timeout" if stage == "evaluate"
                   else "Look for a loop or a slow call there, or use a longer timeout")
-        # batch 10 (a batch 9 leftover): name how, as the CLI's names --timeout: the MCP server reads AICAD_TIMEOUT
+        # name how, as the CLI's names --timeout: the MCP server reads AICAD_TIMEOUT
         longer = f"{max(2 * timeout, DEFAULT_TIMEOUT):g}"
         message = (f"the build timed out after {timeout:g}s while {activity}; the worker was stopped and "
                    f"restarted. {advice}: {ENV}={longer} in the MCP server's environment, then restart it "

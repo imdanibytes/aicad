@@ -54,7 +54,7 @@ def _um(x: float) -> str:
 
 
 def along_words(label: str) -> str:
-    """A load's direction in words: "along x", or a vector load's own "along it" (fix-D-rereview m5: "along along
+    """A load's direction in words: "along x", or a vector load's own "along it" ("along along
     it")."""
     return label if label.startswith("along ") else f"along {label}"
 
@@ -121,7 +121,7 @@ def _k(spring: PoseSpring, end: str, own: bool = False) -> tuple:
 
 
 def _lifted(springs: list, sol, c: int, ends: list) -> list:
-    """R2 fix B2 (fix-B-rereview m3): the guide springs, by index, whose group carries its radial load one way on every
+    """The guide springs, by index, whose group carries its radial load one way on every
     block under load `c` (`ends[i]` each spring's band end). Its blocks pull off their rails together for one of the
     load's two signs, which a linear check does not tell apart, so their radial rows read reverse-radial's own band
     (`GUIDE_REVERSE`, 0.5 to 1.0·k), not the push-pull mean (`PUSH_PULL`) the blocks of a couple share. None at a
@@ -212,7 +212,7 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
             loads.append({loop.tip: np.r_[f * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-f * d, 0, 0, 0]})
         for end in (*ENDS, *BOUNDS):
             A, kept = member_ends[end]
-            # a load that drives a free motion marks its own direction free, the others solved (R2 fix batch A: one
+            # a load that drives a free motion marks its own direction free, the others solved (one
             # driven load marked all three)
             ks = [_k(s, end) for s in springs]
             run = _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: end))
@@ -361,7 +361,7 @@ def measure_tip_ok(node, decl, profile, declared=()):
 
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:
     """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose; None when any pose is
-    a mechanism there (`free_at` names it): a mechanism pose is never dropped from the band (R2 fix batch A: a loop
+    a mechanism there (`free_at` names it): a mechanism pose is never dropped from the band (a loop
     free at some poses was judged on the others, and its soft end could pass)."""
     got = [(r.delta, r.pose) for r in readings if r.direction == direction and r.end == end]
     if not got or free_at(readings, direction, end) is not None:

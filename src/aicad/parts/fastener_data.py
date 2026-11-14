@@ -18,6 +18,7 @@ from aicad.cards._core import Source, sourced
 from aicad.catalog import M3, M4, M5, M6, M8, M10, M12, Bolt
 from aicad.core.units import Quantity, mm
 from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.data import _key, _find
 
 _DAY = "read 2026-10-28 (hardware spec §2)"
 
@@ -521,18 +522,6 @@ SLEEVES = {f"TUBE {od:g}x{w:g}": SleeveSpec(f"TUBE {od:g}x{w:g}", _s(od, TUBE_RA
            for od, w, b in _TUBES}
 
 # --- lookups --------------------------------------------------------------------------------------------------------
-
-
-def _key(name) -> str | None:
-    return " ".join(name.strip().upper().replace("_", " ").split()) if isinstance(name, str) else None
-
-
-def _find(table: dict, what: str, name, own: str):
-    key = _key(name)
-    found = {_key(k): v for k, v in table.items()}
-    if key not in found:
-        _refuse(what, name, ", ".join(table), own)
-    return found[key]
 
 
 def hex_bolt(name: str = "ISO 4017 M8") -> HexBoltSpec:

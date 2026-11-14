@@ -41,7 +41,7 @@ def allow_covers(on: object, flag: object) -> bool:
     `allow(on=)` target) or inside it: an instance or a face tag of the
     feature `on`, a face tag of the instance `on`, a face tag the face ref
     `on` names, or the port a forwarding port `on` re-exposes; or, for a
-    child part `on`, anything of it or its descendants (M2d Task 8) and
+    child part `on`, anything of it or its descendants and
     the faces a cut made in them (L1); for `FlagSets`, every flag of
     either of its sets."""
     if isinstance(flag, FlagSets):
@@ -265,7 +265,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
             source=source,
         )
     if isinstance(anchor, Port):
-        # R1 batch 8 (M1): a part may refuse what joins one of its ports (a spindle's nut takes only a cutter in a
+        # (M1): a part may refuse what joins one of its ports (a spindle's nut takes only a cutter in a
         # collet its nut holds): `_joint_rule(port name, other port, source)` on the declaring part's class.
         ends = (port_origin(anchor), port_origin(moving))
         for mine, other in (ends, ends[::-1]):

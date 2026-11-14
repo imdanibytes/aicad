@@ -44,6 +44,7 @@ from dataclasses import dataclass
 
 from aicad.cards._core import Source
 from aicad.errors import AicadError
+from aicad.process import _declared
 
 INCH = 25.4  # mm
 
@@ -288,12 +289,6 @@ def board_feet(rough_inches: float, width: float, length: float) -> float:
 # --- a part's grain, sawing and glue-up (class attributes, read as `aicad.process` reads print_direction) ------------
 
 _AXES = "xyz"
-
-
-def _declared(part, name):
-    from aicad.process import _declared as declared
-
-    return declared(part, name)
 
 
 def _bad(part, where, name: str, message: str) -> AicadError:

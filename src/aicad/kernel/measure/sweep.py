@@ -52,7 +52,7 @@ class Sample:
     location: tuple
     slack: bool = False
     limit: float | None = None
-    # a touch's second reading, made only when the sweep would fail on it (`_second_reading`, G2a final fixes P3)
+    # a touch's second reading, made only when the sweep would fail on it (`_second_reading`)
     recheck: Callable | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -264,7 +264,7 @@ def _between(node: Built, decl: RigidSweep, bands: "_Bands | None", t: float) ->
 
 
 MOTION_SAFETY = 1.5  # a cable's measured motion (`_cable_moved`) is taken this many times over: its points between
-# the poses read, and inside a cell, may move a little past what the poses read show (W1 review fixes)
+# the poses read, and inside a cell, may move a little past what the poses read show
 POINT_SPACING = 2.0  # mm: a span's centre line is read at points this far apart at most (`_cable_points`)
 SPAN_POINTS = 33  # a span's points read for its motion between two poses (`_cable_points(..., "motion")`)
 
@@ -337,7 +337,7 @@ def _placed_points(bands: "_Bands", name: str, moves: dict, key, counts=None):
 def _cable_moved(a, b) -> list:
     """Each point's displacement between two readings of one cable (`_cable_points`, read at the same counts), per
     span. Its spans are the same at every pose (a span that can't turn is its chord, its points matched by their
-    fractions of it), so a change of a span's shape reads as its points' jump: large, never no bound (fix batch 2)."""
+    fractions of it), so a change of a span's shape reads as its points' jump: large, never no bound."""
     if a[0] != b[0] or a[1] != b[1]:
         raise ValueError(  # builtin-ok: never in a model: the kernel's own readings, matched
             f"two readings of a cable at different spans or counts: {a[:2]} and {b[:2]}")
@@ -345,17 +345,17 @@ def _cable_moved(a, b) -> list:
 
 
 def _span_moved(a, b, left=frozenset()) -> list:
-    """`_cable_moved` of the spans not in `left` (their indices: W1 fix batch 6, the spans a pair leaves out)."""
+    """`_cable_moved` of the spans not in `left` (their indices: the spans a pair leaves out)."""
     return [m for s, m in zip(a[0], _cable_moved(a, b)) if s not in left]
 
 
 def _cable_motion(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Built, units: dict):
-    """`motion(t0, t1)` for `_refine` when `x` or `y` is a re-solved cable (W1 review fixes: soundness 2, Task 3 review
+    """`motion(t0, t1)` for `_refine` when `x` or `y` is a re-solved cable (soundness 2, Task 3 review
     I1): the farthest any point of its centre line moves between t0 and t1 (`_cable_points`, "motion"), solved as the
     probe solves it, times `MOTION_SAFETY`; None for a pair with no cable. Measured, as a 3D span's half turn swings
     its arc's plane faster than any bound by its ends (a 178deg arc read 2.9 times its swing's (r + 2R)·Δφ), and a
     span that can't turn at one of them jumps to its chord (its points' jump, read: large, so the bisection goes on
-    while the pair is near). Only the spans the pair reads (W1 fix batch 6, `_pair_units`: not those clear reads
+    while the pair is near). Only the spans the pair reads (`_pair_units`: not those clear reads
     against the other), whose motion alone moves the distance measured."""
     names = [(k, o.part) for k, o in ((rel(node, x.part), y), (rel(node, y.part), x))
              if k in bands.belts and _is_cable(bands.belts[k])]
@@ -404,9 +404,9 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
     only: the 1-Lipschitz bound of a translation; `both`, each unit moving, doubles it) until proved apart or
     touching, down to `REFINE` of stroke. Before a step it touches at, bisect from the step before
     (`_first_touch`). A touch found is moved back to where the parts first meet. `motion(t0, t1)` (W1 review
-    fixes: a re-solved cable, `_cable_motion`): how far its points move, measured, which the bound takes in place of
+    a re-solved cable, `_cable_motion`): how far its points move, measured, which the bound takes in place of
     its share when larger (a span changing shape, an arc to its chord, reads as its points' jump: large, so bisected
-    while the pair is near). `apart(t0, t1)` (W1 fix batch 5, a drag chain's pair: `_chain_bound`): the least the
+    while the pair is near). `apart(t0, t1)` (a drag chain's pair: `_chain_bound`): the least the
     pair's distance can be over [t0, t1], or None: past `clear`, that interval is proved apart without bisecting it."""
     clear = decl.clear.value
     scale = decl.stroke * (2.0 if both else 1.0)
@@ -451,7 +451,7 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
 
 
 def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Built, units: dict):
-    """W1 fix batch 5 (item 4: cable-probe b's root turns rebuilt X's chain 10,305 times): for a drag chain's pair
+    """For a drag chain's pair
     with a part that is no band, `apart(t0, t1)` for `_refine`: where the part moves with one of the chain's brackets
     at both t0 and t1 (a fixed bracket's with the chain's rigid move, a moving one's with that and its slide's travel
     along the runs, as `_mounted` reads a mount; its motion and the bracket's are both affine in t, so alike at the
@@ -548,7 +548,7 @@ def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built
 
 def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
     """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
-    in radians. A cable re-solved at its steps (W1 fix, soundness review 2): the arc at an end the swing moves turns
+    in radians. A cable re-solved at its steps (soundness review 2): the arc at an end the swing moves turns
     with it, its centre at most R further out and its points 2R (its spans' largest radius), so each such end's
     distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs."""
     about, span, moving = decl.swing
@@ -673,7 +673,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     2·`SWEEP_MARGIN`); a pair refined that no step measured has its paths in
     `between` (when given), not `skipped`.
 
-    A drag chain's pair with its tray (R1 batch 7, `DragChain(tray=)`), moved alike but for the chain's roll (by no
+    A drag chain's pair with its tray (`DragChain(tray=)`), moved alike but for the chain's roll (by no
     other motion, or by one slide carrying both: `_same_rigid`), rests at `TRAY_LIFT` throughout, which no bisection
     can prove apart: it is measured once, against the chain's whole sweep (`_Bands.tray_envelope`), and when clear,
     left out of the steps, its `(chain, tray)` paths in `rested` (when given); one that touches the envelope, or that
@@ -686,7 +686,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                          source=decl.source)
     groups = [(_unit_of(node, a, decl), _unit_of(node, b, decl)) for a, b in decl.pairs]
     units: dict[int, _Unit] = {}
-    bands = _Bands(node, decl) if bands is None else bands  # G2b: belts re-solved at every step and probe
+    bands = _Bands(node, decl) if bands is None else bands  # belts re-solved at every step and probe
     axis = _node_axis(node)
     if decl.swing is not None:  # G2b: a swing's points move at most its reach x its turn
         decl = dataclasses.replace(decl, stroke=_swing_stroke(node, decl, units))
@@ -706,7 +706,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     touching: dict = {}  # (id(x), id(y)) -> each step: a touch the slack does not part (a clash)
     whole = set()  # pairs proved apart throughout by their boxes alone
     gaps = {}  # (id(x), id(y)) -> each step's distance between the pair's moved boxes (a pair with no bound)
-    resting = set()  # R1 batch 7: a chain and its tray (W1 Task 9b: or a mount), proved clear at once
+    resting = set()  # a chain and its tray (W1 Task 9b: or a mount), proved clear at once
     for a, b in groups:
         for x, y in _pairs(a, b):
             on = _rests(node, decl, bands, x, y, steps, units) or _mounted(node, decl, bands, x, y, steps, units)
@@ -743,8 +743,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                           bands.cleared(n, o, moves, ("step", k))) for n, o in names]
                         for k, (_, moves) in enumerate(steps)]
 
-                def bound(k: int) -> float:  # W1 review fixes: a cable's measured motion, when it outruns its share
-                    dt = decl.ts[k + 1] - decl.ts[k]  # W1 fix batch 6: the spans the pair reads
+                def bound(k: int) -> float:  # a cable's measured motion, when it outruns its share
+                    dt = decl.ts[k + 1] - decl.ts[k]  # the spans the pair reads
                     moved = [_span_moved(a, b, left) for (a, left), (b, _) in zip(read[k], read[k + 1])]
                     most = max((float(v.max()) for m in moved for v in m if len(v)), default=0.0)
                     return max(dt * scale, dt * decl.stroke + MOTION_SAFETY * most)
@@ -845,7 +845,7 @@ def _bearing(decl: RigidSweep, groups: list, steps: list, per_step: list, values
 
 def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,
            units: dict) -> tuple[str, str] | None:
-    """`(chain path, tray path)` when `x`, `y` are a drag chain and its tray (R1 batch 7), moved alike at every step
+    """`(chain path, tray path)` when `x`, `y` are a drag chain and its tray, moved alike at every step
     but for the chain's own slide's roll (`_same_rigid`: a slide carrying both, or none), and the tray clear of the
     chain's whole sweep lifted `TRAY_LIFT` off it (`_Bands.tray_envelope`); else None (swept step by step)."""
     from aicad.kernel.chains import is_chain
@@ -887,7 +887,7 @@ def _mount_of(chain, part) -> str | None:
 
 
 def _touched_end(chain: Built, part: Built) -> str | None:
-    """W1 fix batch 5 (cable-probe b: a riser placed by .at() under the moving bracket, 0.01mm from the chain's end,
+    """(a riser placed by .at() under the moving bracket, 0.01mm from the chain's end,
     cost its sweep 10,350 chain rebuilds): the bracket ("fixed" or "moving") whose box (`kernel.chains.bracket_box`,
     the chain's section at the port, grown `MOUNT_TOUCH`) the placed `part` touches as built, else None."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
@@ -919,7 +919,7 @@ def _touched_end(chain: Built, part: Built) -> str | None:
 def _mount_end(chain: Built, part: Built) -> tuple[str, str] | None:
     """`(end, how)` when `part` is a mount of the drag chain `chain` (placed units): jointed to its `end` bracket's
     port (`DragChain.mounts`, how "jointed"), else touching that bracket's box as built (`_touched_end`, how
-    "touching"); None for any other pair, and for a cable or belt, which bends and is no mount (W1 fix batch 7, the
+    "touching"); None for any other pair, and for a cable or belt, which bends and is no mount (the
     fix 5-6 re-review's I1: a cable touching the fixed bracket's box was proved once as built and never swept, so
     turns passed it 943mm3 into the chain; nothing sits on one either, `parts.cable_checks.jointed`). Either is
     proved once from its bracket only while it moves with it at every step (`_mounted`): a mount the bracket does not
@@ -948,19 +948,19 @@ def _built_at(node: Built, path: str) -> Built | None:
 def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,
              units: dict) -> tuple[str, str] | None:
     """`(chain path, mount path)` when `x`, `y` are a drag chain and one of its mounts (W1 Task 9b: a part jointed to
-    its bracket port; W1 fix batch 5, `_mount_end`: or touching its bracket's box as built), the mount moved as its
+    its bracket port; `_mount_end`: or touching its bracket's box as built), the mount moved as its
     bracket at every step (a fixed bracket's with the chain's rigid move, a moving one's with that and its slide's
     travel along the runs) and clear of the chain's whole sweep from that bracket (`_Bands.bracket_envelope`):
     proved once, left out of the steps, as a chain's tray is (`_rests`). A riser on its port is 0.01mm from the
-    chain's end at every step, which no bisection can prove apart (Decision 30's 223s router; cable-probe b's 10,305
-    chain rebuilds, its riser placed by .at()). Else None: swept step by step (a mount that reaches under or over its
-    run, or that another motion moves; W1 fix batch 7: a cable or belt, never a mount, and a band the sweep re-solves,
+    chain's end at every step, which no bisection can prove apart (a riser placed by .at() rebuilt a chain
+    10,305 times). Else None: swept step by step (a mount that reaches under or over its
+    run, or that another motion moves; a cable or belt, never a mount, and a band the sweep re-solves,
     which `_rigid_of` never moves as its bracket)."""
     from aicad.kernel.chains import runs_along
 
     for chain, mount in ((x, y), (y, x)):
         key = (id(chain.part), id(mount.part))
-        if key not in bands.mount_ends:  # W1 fix batch 5: jointed to a bracket's port, or touching its box
+        if key not in bands.mount_ends:  # jointed to a bracket's port, or touching its box
             bands.mount_ends[key] = _mount_end(chain, mount)
         if bands.mount_ends[key] is None:
             continue
@@ -1005,7 +1005,7 @@ def _mount_hint(node: Built, bad) -> str:
 
 
 def _rest_words(node: Built, chain: str, other: str) -> str:
-    """How a pass names a drag chain's pair proved clear at once (`rested`): its tray it rests on (R1 batch 7), or a
+    """How a pass names a drag chain's pair proved clear at once (`rested`): its tray it rests on, or a
     mount (W1 Task 9b) that holds its bracket."""
     c, o = _by_path(node, chain), _by_path(node, other)
     if _on_tray(node, chain, other) is None:
@@ -1024,13 +1024,13 @@ _RESOLVED = object()  # `_rigid_of`: a band the sweep re-solves, which moves rig
 def _rigid_of(bands: _Bands, moves: dict, key: str):
     """The rigid transform a step's `moves` give the unit at `key` (None: where it is built), for `_same_rigid`; but
     `_RESOLVED` for a band the sweep re-solves (a cable or belt in `bands.belts`), whose None in `moves` says it has
-    no transform, not that it stays where it is built (W1 fix batch 7, the fix 5-6 re-review's I1: a cable touching a
+    no transform, not that it stays where it is built (the fix 5-6 re-review's I1: a cable touching a
     still bracket's box was read as moving with it, proved once as built and never swept)."""
     return _RESOLVED if key in bands.belts else moves.get(key)
 
 
 def _same_rigid(a, b) -> bool:
-    """Whether two rigid transforms (None: as built) move alike, within 1e-9 (review of R1 batch 7: a chain and its
+    """Whether two rigid transforms (None: as built) move alike, within 1e-9 (review of: a chain and its
     tray carried by one slide, or held where built by a box's other slide's identity `Shift(0)`, keep their distance,
     so the chain's sweep measured against its tray as built holds). A re-solved band (`_rigid_of`'s `_RESOLVED`)
     moves alike with nothing, a still bracket included."""
@@ -1093,7 +1093,7 @@ def _leaf_keys_of(node: Built, part, decl: Declaration) -> list[str]:
     key = rel(node, part)
     if getattr(part, "kind", None) != "assembly":
         return [key]
-    # R1 batch 9 (W1 feasibility): its sub-assemblies too, so a port one of them owns moves with it
+    # (W1 feasibility): its sub-assemblies too, so a port one of them owns moves with it
     found = _unit_of(node, part, decl)
     nested = [rel(node, b.part) for b in _walk(found) if b is not found and b.part.kind == "assembly"]
     return [key, *nested, *(rel(node, b.part) for b in units(found).values())]
@@ -1102,9 +1102,9 @@ def _leaf_keys_of(node: Built, part, decl: Declaration) -> list[str]:
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     """One step's motions as world transforms, by path below `node` (A1) (`_motion_trsf`; a carried part's in its
     carrier's frame). A sub-assembly's move is its units' too (`_leaf_keys`), but for a unit with a motion of its
-    own, the deepest moved sub-assembly's above it (final review M8: `combine` folds each ancestor's motion into a
+    own, the deepest moved sub-assembly's above it (`combine` folds each ancestor's motion into a
     sub-assembly's own, so the deepest is complete; the first listed dropped a nested head's shift in one list order).
-    Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that is not
+    Every unit moved is resolved below `node`, a carried one as well as its carrier: one that is not
     is refused, never keyed by its full path and left where it is built."""
     moves, inherited, rolls, depth, shifts = {}, {}, {}, {}, {}
     for unit, motion in motions:
@@ -1134,7 +1134,7 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
 
 
 class _Moves(dict):
-    """A step's moves (`_step_moves`): each unit's world transform by path, and `rolls` (R1 batch 7): each drag
+    """A step's moves (`_step_moves`): each unit's world transform by path, and `rolls`: each drag
     chain's `(rigid transform or None, its moving end's travel, a world vector)`, which a sweep re-solves the chain
     at (`_Bands.placed`); its transform here moves it rigidly by its bend's (half) motion, for a reader that moves
     units rigidly."""
@@ -1148,7 +1148,7 @@ class _Moves(dict):
 
 
 def _rolled(node: Built, motion, frame) -> tuple | None:
-    """`(rigid, travel)` of a motion holding a `Roll` (R1 batch 7, a drag chain's): the transform of its other
+    """`(rigid, travel)` of a motion holding a `Roll` (a drag chain's): the transform of its other
     motions (None: none), and its moving end's travel, twice the Rolls' (world vector); None for any other motion."""
     parts = motion.motions if isinstance(motion, Composed) else (motion,)
     rolls = [m for m in parts if isinstance(m, Roll)]
@@ -1169,7 +1169,7 @@ RIDES_GAP = 1.0  # mm: a still part whose box is this close to a moving part's, 
 
 
 def rides_hint(still: Built, movers, label: str) -> str:
-    """After-probe P2 (D1 final fixes): `still`, a part that did not move at `label`, whose box as built lies within
+    """After-probe P2: `still`, a part that did not move at `label`, whose box as built lies within
     `RIDES_GAP` of one of `movers`' (the parts that did; the nearest): it may sit on that part, left out of a
     Slide's `carried=` (only those move), so `"; tube does not move at carriage at 0mm; if it rides on carriage,
     list it in carried="`; else `""` (a part apart where both are built is an obstacle, not a passenger)."""
@@ -1185,7 +1185,7 @@ def rides_hint(still: Built, movers, label: str) -> str:
 
 def _still_and_mover(node: Built, decl: RigidSweep, bad):
     """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None. A
-    belt or cable the stroke re-solves (`decl.belts`) is no still part (W1 fix batch 6: "cable does not move ...; if it
+    belt or cable the stroke re-solves (`decl.belts`) is no still part (W1: "cable does not move ...; if it
     rides on carriage, list it in carried=", of a cable the carriage drags)."""
     if decl.between is None:
         return None
@@ -1230,7 +1230,7 @@ def _as_built_hint(node: Built, decl: RigidSweep, bad) -> str:
 
 
 def _cable_hint(node: Built, bad, solved_at) -> str:
-    """W1 fix batch 4 (the after-probe's smaller frictions): a failing pair with a cable says what to do with the
+    """(the after-probe's smaller frictions): a failing pair with a cable says what to do with the
     cable (`kernel.cable_checks.contact_fix`: the span nearest the contact to route with a clip, the stop to move),
     the cable solved at the failing pose (`solved_at(cable)`, else as built: a still cable), else ""."""
     from aicad.cables.kernel.measured import contact_fix
@@ -1278,7 +1278,7 @@ def _on_tray(node: Built, a: str, b: str) -> tuple[str, str] | None:
 
 
 def _tray_hint(node: Built, decl: RigidSweep, bad) -> str:
-    """R1 batch 7: a stroke's failure between a drag chain with no tray and a still part, met at the chain's
+    """A stroke's failure between a drag chain with no tray and a still part, met at the chain's
     underside (within `TRAY_HINT` of it), says that a part its lower run rests on by design is its tray
     (`DragChain(tray=)`), never rides= (the carriage's); "" for any other failure."""
     from aicad.kernel.chains import is_chain
@@ -1300,7 +1300,7 @@ PLAIN_TOUCH = "move one clear of the other there, or reshape one, so they stay a
 
 
 def _rolled_chains(decl: RigidSweep) -> list:
-    """The drag chains a sweep's steps roll (R1 batch 7: a `Roll` among a unit's motions), once each, in order."""
+    """The drag chains a sweep's steps roll (R1: a `Roll` among a unit's motions), once each, in order."""
     out = []
     for _, motions in decl.steps:
         for unit, motion in motions:
@@ -1323,7 +1323,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     skipped: list = []
     between: list = []  # a stroke's pairs measured only between its steps (D1)
     travels: dict = {}  # G2b: each follower's position at each step
-    rested: list = []  # R1 batch 7: a drag chain and its tray, proved clear at once
+    rested: list = []  # a drag chain and its tray, proved clear at once
     across: list = []  # the folding chair: a linkage's pairs side by side along its plane's normal
     samples = sweep_samples(node, decl, skipped, prune=True, between=between, bands=bands, travels=travels,
                             rested=rested, across=across)
@@ -1375,7 +1375,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
-    # G2b: the bands deformed with the stroke; R1: the chains; W1 fix batch 3: the cables a slide here bends
+    # G2b: the bands deformed with the stroke; R1: the chains; the cables a slide here bends
     bent = getattr(decl, "bent", None)
     deformed = [*(decl.belts if bent is None else bent), *_rolled_chains(decl)]
     if deformed:
@@ -1388,7 +1388,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                  f"there bisected back to where it starts)")
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
     rests = "".join(_rest_words(node, c, t) for c, t in rested)
-    if across:  # the chair's review: these were counted as skipped by their moved boxes, the wrong reason
+    if across:  # these were counted as skipped by their moved boxes, the wrong reason
         rests += (f"; {len(across)} pairs side by side along the linkage's plane normal, proved apart at once (a "
                   f"planar motion keeps each point's place along it)")
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
@@ -1405,7 +1405,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     total = len({(s.a, s.b) for s in samples} - set(between)) + len(skipped) + len(between) + len(across)
     far = (f"; {len(skipped)} of {total} pairs skipped, their moved boxes more than {SWEEP_MARGIN:g}mm apart at "
            f"every step" if skipped else "") + (f"; {bisected}" if between else "")
-    # review of batch 7: a chain on its tray swept step by step reads TRAY_LIFT, the lift the check gives it, which
+    # review of: a chain on its tray swept step by step reads TRAY_LIFT, the lift the check gives it, which
     # is no clearance: it is named resting, and the closest reading is the next pair's
     trays = {pair: _on_tray(node, *pair) for pair in {(s.a, s.b) for s in samples}}
     lying = [s for s in samples if trays[(s.a, s.b)] is not None and id(s) not in disputed
@@ -1445,7 +1445,7 @@ def _all_pairs(n: int, across: list) -> str:
 def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:
     """A pass's closest reading, `"a and b, 2mm at <label>"`; an allowed pair's (R1 `allow=`, measured with the part
     moved `depth` away: its margin to the allowed depth) says how deep the cutter enters, or how far it stays off
-    (batch 7, T11 (a): "closest y.spoil and z.cutter, 1mm" read as clearance with the cutter 1mm into the board)."""
+    (T11 (a): "closest y.spoil and z.cutter, 1mm" read as clearance with the cutter 1mm into the board)."""
     entered = next(((c, p, depth) for c, p, depth in decl.allow if (_within(near.a, c) and _within(near.b, p))
                     or (_within(near.b, c) and _within(near.a, p))), None)
     if entered is None:

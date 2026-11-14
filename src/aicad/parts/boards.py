@@ -135,7 +135,7 @@ class Board(Part):
 
 
 def _port_hardware(name):
-    """A `BoardPort.socket`'s hardware: a catalogue `Socket`, or (W3 Task 12) a `Terminal`'s name where the board's
+    """A `BoardPort.socket`'s hardware: a catalogue `Socket`, or a `Terminal`'s name where the board's
     header takes that housing itself (the EiBotBoard's 2.54mm headers take the 17HS19 lead's `HARWIN_254`); None."""
     from aicad.cables.catalogue import TERMINALS
 
@@ -145,7 +145,7 @@ def _port_hardware(name):
         return TERMINALS[name]
     try:
         return socket(name)
-    except PartError as e:  # W3 fix batch 15 (M3): a misspelt Terminal's name is named as one too
+    except PartError as e:  # (M3): a misspelt Terminal's name is named as one too
         housings = ", ".join(sorted(k for k, t in TERMINALS.items() if t.form == "housing"))
         raise PartError(f"BoardPort socket {name!r} is neither a catalogue Socket (aicad catalog socket) nor a "
                         f"Terminal a header takes itself (a housing: {housings}; aicad catalog terminal): check "

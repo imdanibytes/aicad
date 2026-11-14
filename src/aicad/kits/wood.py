@@ -1,4 +1,4 @@
-"""The wood kit (spec §6, M2d Task 2): box and carcass joints between
+"""The wood kit (spec §6): box and carcass joints between
 boards, each recorded as core nodes only, a `meeting` and the `Cut`s it
 makes (and, for `butt_hinge`, the `ButtHinge` parts it places on the
 meeting's `edge_frame` and cuts with), plus a rule that refuses a joint a
@@ -82,6 +82,7 @@ from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
+from aicad.core.boolean import opposite_faces as _opposite
 
 __all__ = ["Button", "ButtHinge", "Movement", "Peg", "Wedge", "butt", "butt_hinge", "checks", "dado", "dado_depth",
            "dovetail", "finger_joint", "groove", "groove_depth", "mitre", "mortise_tenon", "movement_ok", "rebate",
@@ -117,9 +118,6 @@ def groove_depth(t: Quantity) -> Quantity:
 
 # --- the rules (each returns the refusal, or None) ----------------------------------------------------
 
-
-def _opposite(faces) -> bool:
-    return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)
 
 
 def _area(value: float) -> str:

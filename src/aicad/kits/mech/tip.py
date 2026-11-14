@@ -9,7 +9,7 @@ Measured by `aicad.kits.mech.kernel.tip_measured`.
 The loop is loaded at `load` (the design point, or the cut's mean where that is more): a frame whose modes sit under
 tooth passing responds to the mean force. The cutter, its own mode far above, deflects with the cut's peak: its term
 is read at the peak (its spring divided by peak/load, exact for the series spring at the tip; the R1 research's
-"Router drive parts and tool tip" report, R2 fix B2).
+"Router drive parts and tool tip" report).
 
 R3 (spec §5): `measured=` a dial test of the built machine, `mech.Dial(along="x", moved=0.06*mm, force=50*N,
 resolution=0.01*mm, at=None)` or a list, one a direction: the joint terms' stiffness is fitted by one factor so the
@@ -42,8 +42,8 @@ class TipOk(Declaration):
     term's factors (along the tool, across it), each at least 1: its spring divided by them, so it deflects with the
     cut's peak while the loop carries the load (() when no cut is given), and `peak_text` their words; `teeth_text`
     the cut's effective teeth with the runout that decided them and where it comes from ("assumed:" where the
-    research's 30µm is), and its provenance, for the record (fix-B2-rereview m7); `teeth` the cut's effective teeth
-    and `runout` its runout (mm), which the cutter's fix reads (R2 fix H1, the final review's I3: a higher feed or a
+    research's 30µm is), and its provenance, for the record; `teeth` the cut's effective teeth
+    and `runout` its runout (mm), which the cutter's fix reads (a higher feed or a
     lower-runout collet is offered only where it lowers the peak), None with no cut."""
 
     measured_by = Measured("aicad.kits.mech.kernel.tip_measured:run_tip_ok")
@@ -191,7 +191,7 @@ def _n(force: float) -> str:
 
 def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple, str]:
     """`(loads, words, peak factors (along the tool, across it), their words)`: the loop at the load, or at the cut's
-    mean where that is more; the cutter at the cut's peak (R2 fix B2: the frame responds to the mean, the cutter to
+    mean where that is more; the cutter at the cut's peak (the frame responds to the mean, the cutter to
     the peak). A `Cut` load carries its own peak; `cut=` gives it beside a force or a vector."""
     from aicad.parts.cutting import AXIAL, RADIAL, CutForces
 
@@ -209,7 +209,7 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     ft, peak = cut.ft.value, cut.peak.value
     teeth = ("one effective tooth" if cut.teeth == 1 and "one effective tooth" in cut.text else
              f"{cut.teeth} flute{'' if cut.teeth == 1 else 's'}" if cut.teeth else "its flutes")
-    rad = math.hypot(1.0, RADIAL.value)  # the tooth's resultant at its peak, with the radial share (fix-B2-rereview m1)
+    rad = math.hypot(1.0, RADIAL.value)  # the tooth's resultant at its peak, with the radial share
     share = (f"{_n(rad * peak)} with its radial share ({rad:.3g}x the tangential {_n(peak)}: Krc/Ktc "
              f"{RADIAL.value:g}, {RADIAL.source.title}" + ("" if cut.hm is not None else ", 6061's ratio applied to "
                                                            "this cut: in wood the radial force can turn negative for "
@@ -218,7 +218,7 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
         # in-plane mean (r, the feed and across means' resultant), along it at its axial peak over the axial mean
         r = loads[0][2]
         across, along = rad * peak / r, peak / ft
-        return loads, text, (max(1.0, along), max(1.0, across)), (  # the cutter's peak first (R2 fix H1, stuck point #2)
+        return loads, text, (max(1.0, along), max(1.0, across)), (  # the cutter's peak first (stuck point #2)
             f"the cutter at its peak ({teeth}): across the tool {share}, x{across:.3g} the loop's {_n(r)}; along it "
             f"its {_n(AXIAL.value * peak)} axial peak, x{along:.3g} its mean; "
             f"the loop at the cut's mean forces (a frame whose modes sit under tooth passing responds to the mean)")
@@ -240,7 +240,7 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     axial = f"{_n(AXIAL.value * peak)} axial peak ({AXIAL.value:g} x, {AXIAL.source.title})"
     cutter += (f", along it at its {axial}, x{along:.3g}" if along > 1 else
                f", along it at the load (its {axial} is under it)")
-    # the cutter's peak first: the after-probe's stuck point #2 found it hidden at the end of a long line (R2 fix H1)
+    # the cutter's peak first: the after-probe's stuck point #2 found it hidden at the end of a long line
     return loads, text, (max(1.0, along), max(1.0, across)), f"{cutter}; {held}"
 
 

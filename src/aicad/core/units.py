@@ -3,14 +3,14 @@ degrees, areas in mm², volumes in mm³ and masses in grams; a material density 
 profile's `density`, which `measure`'s `mass()` uses). Bare numbers are
 never silently treated as lengths: `40` is an error where a length is
 expected, `40*mm` is not. A stress is in MPa (N/mm²) and a force in newtons
-(M2e Task 9: a spec card's design values, `timber`'s bending stress and
+(a spec card's design values, `timber`'s bending stress and
 `wood_screws`' withdrawal load).
 
 Lengths multiply into areas (`mm2`) and volumes (`mm3`), divide back, and take whole powers up to a volume;
 `sqrt` and `hypot` give lengths (L1).
 
 G2b (spec §3): a dimension is an exponent vector over length, mass and time (base units mm, g and s), with angle
-kept apart: `g` and `kg`, `s`, `N` (kg·m/s²), `N*m` (a torque), `mm/s` and `mm/s**2`, `rpm`; W1 fix batch 5: and
+kept apart: `g` and `kg`, `s`, `N` (kg·m/s²), `N*m` (a torque), `mm/s` and `mm/s**2`, `rpm`; and
 current, in amps (`A`, a cable's: `Cable(current=2.8*A)`), a fifth exponent; W3: and voltage, in volts (`V`, a port's:
 `Power.out(48*V, 7.3*A)`), so `48*V * (7.3*A)` is a power and `350*W / (48*V)` a current. Each named dimension
 keeps its value in its own unit (a force in N, a torque in N·m, a density in g/cm³), so `str()`, `to_plain()` and
@@ -23,6 +23,7 @@ Arithmetic errors are aicad errors or Python's own: dividing by zero (a
 number or a zero Quantity) raises `UnitError` with code `bad-arithmetic`;
 an operand that is not a number or Quantity makes the operator return
 `NotImplemented`, so Python raises its own `TypeError` in the caller's frame."""
+import math
 import re
 from dataclasses import dataclass
 from numbers import Real
@@ -61,7 +62,7 @@ _DIMS = {
     "power": ((2, 1, -3, 0), 1e9, "W", "W"),                 # R1: 1 W = 1 N·m/s = 1e9 g·mm²/s³ (a spindle's)
 }
 _DIMS = {name: ((*exps, 0), *rest) for name, (exps, *rest) in _DIMS.items()}
-_DIMS["current"] = ((0, 0, 0, 0, 1), 1.0, "A", "A")  # W1 fix batch 5: a cable's current (`Cable(current=2.8*A)`)
+_DIMS["current"] = ((0, 0, 0, 0, 1), 1.0, "A", "A")  # a cable's current (`Cable(current=2.8*A)`)
 _DIMS["voltage"] = ((2, 1, -3, 0, -1), 1e9, "V", "V")  # W3: a supply's or a load's volts; 1 V = 1 W/A = 1e9 g·mm²/(s³·A)
 _NAMED = {exps: name for name, (exps, *_) in _DIMS.items()}
 # each named dimension's symbol and ASCII unit (kept for `kernel.cards` and `replies`, which read them)
@@ -373,7 +374,7 @@ psi = Quantity(0.00689475729, "stress")
 rpm = Quantity(1.0, "angular speed")
 Hz = Quantity(1.0, "frequency")
 W = Quantity(1.0, "power")  # R1
-A = Quantity(1.0, "current")  # W1 fix batch 5: a cable's current, Cable(current=2.8*A)
+A = Quantity(1.0, "current")  # a cable's current, Cable(current=2.8*A)
 V = Quantity(1.0, "voltage")  # W3: volts, Power.out(48*V, 7.3*A); 48*V * 7.3*A is a power
 
 
@@ -476,3 +477,28 @@ def hypot(*xs: object) -> "Quantity | float":
         return math.hypot(*xs)
     raise UnitError(f"hypot takes lengths (all of them) or plain numbers, got {value_text(tuple(xs))}",
                     source=caller_source())
+
+
+def as_mm(x) -> float:
+    """A length as mm: a `Quantity`'s value or a plain number (no check of its kind)."""
+    return float(getattr(x, "value", x))
+
+
+def is_number(v) -> bool:
+    """A finite int or float, not a bool."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def newtons_record(newtons: float) -> str:
+    """A force (N) as a record shows it (`record_text`)."""
+    return record_text(Quantity(newtons, "force"))
+
+
+def newtons_text(newtons: float) -> str:
+    """A force (N) in a message: three figures, kN from 1000N (`force_text`)."""
+    return force_text(Quantity(newtons, "force"))
+
+
+def mm_record(v: float) -> str:
+    """A length (mm) as a record shows it (`record_text`)."""
+    return record_text(Quantity(v, "length"))

@@ -1,4 +1,4 @@
-"""What joins an assembly's children (E1 spec §2, Task 4): screws (the holes of the children and their descendants
+"""What joins an assembly's children (E1 spec §2): screws (the holes of the children and their descendants
 on one axis, within 0.2mm and parallel, read along it: a screw from a `hole.clearance` that starts a run of bores
 (each within 0.5mm of the next), through any clearance plies, into the first screw-taking hole (an insert, a pilot, a
 nut trap, a tapped hole) a stock screw reaches, or, through a run of clearance holes alone, a bolt with a nut
@@ -95,7 +95,7 @@ class Touch:
 @dataclass(frozen=True)
 class Jointed:
     """Children `a` and `b` joined by a `joint()` with no screw, contact or touch: the anchor's `point` (world). R1
-    batch 8: or a T-nut in an extrusion's slot however placed (`how`, what `holds` says carries the load; `unknown`,
+    or a T-nut in an extrusion's slot however placed (`how`, what `holds` says carries the load; `unknown`,
     why its capacity is not rated)."""
 
     a: str
@@ -110,7 +110,7 @@ SLOT_HOLD = ("a T-nut in its slot", "Misumi rates a bracket with its screws and 
 
 
 def _in_slot(x: Built, y: Built) -> tuple | None:
-    """R1 batch 8 (carry-over 11): where a T-nut sits in an extrusion's slot (the nut's box centre, world) when one of
+    """(carry-over 11): where a T-nut sits in an extrusion's slot (the nut's box centre, world) when one of
     `x`, `y` is an `aicad.parts.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
     0.2mm clear of the channel, so no contact finds it: its wings under the lip hold it, clamped by its screw."""
     if has(x.part, "slotted") and has(y.part, "slot-nut"):
@@ -148,7 +148,7 @@ class _Bore:
     d: np.ndarray
     lo: float
     hi: float
-    slot: tuple | None = None  # W3 fix batch 14: a slotted clearance hole's (unit direction, half length), world
+    slot: tuple | None = None  # a slotted clearance hole's (unit direction, half length), world
 
     @property
     def purpose(self) -> str:
@@ -258,7 +258,7 @@ def _bores(kids: dict) -> list[_Bore]:
 
 def _apart(w: np.ndarray, *bores: _Bore) -> float:
     """How far two bores' axes lie apart, `w` their offset across them, a slotted bore's free length along its slot
-    taken as on the axis (W3 fix batch 14: its screw sits anywhere along it)."""
+    taken as on the axis (W3: its screw sits anywhere along it)."""
     for b in bores:
         if b.slot is not None:
             v, half = b.slot
@@ -362,7 +362,7 @@ def _chained(bores: list[_Bore]) -> list[ScrewConnection]:
                     face = outer = head[0] if way > 0 else -head[1]
                     hb = head[3][-1] if way > 0 else head[3][0]
                     if float(hb.d @ e) * way > 0:  # its head bears on its seat's floor, not the ply's face (E1 final
-                        # fixes: an M3x50 counterbored down a 47mm bridge was no screw, though screw_fits passed it)
+                        # an M3x50 counterbored down a 47mm bridge was no screw, though screw_fits passed it)
                         outer += max(bearing_depth(hb.holes.spec), 0.0)
                     entry = ply[0] if way > 0 else -ply[1]
                     walk = order[order.index(head):i + 1]
@@ -678,7 +678,7 @@ class Graph:
                 if found.touch is not None and _rides(x, y):  # a linear bearing on its rod slides along it
                     found.touch, found.slides = None, [_slid(x, y, found.touch)]
                 slot = _in_slot(x, y)
-            if not found and slot is not None:  # R1 batch 8: a T-nut in its slot, by joint() or .at()
+            if not found and slot is not None:  # a T-nut in its slot, by joint() or .at()
                 found.jointed = Jointed(key[0], key[1], self._joints.get(key, slot), *SLOT_HOLD)
             elif not found and key in self._joints:
                 found.jointed = Jointed(key[0], key[1], self._joints[key])

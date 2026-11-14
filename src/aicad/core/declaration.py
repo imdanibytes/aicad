@@ -40,7 +40,7 @@ class Declaration:
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)
-    # R2 fix H1 (the after-probe's stuck point #12): the check function that declared it (`@declares`: "tip_ok"), which
+    # (the after-probe's stuck point #12): the check function that declared it (`@declares`: "tip_ok"), which
     # `--only`/`--skip` match beside its name; None for a generic `check()` and a declaration made without one
     function: str | None = field(default=None, kw_only=True, compare=False, repr=False)
 

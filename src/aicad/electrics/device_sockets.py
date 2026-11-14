@@ -214,7 +214,7 @@ class Socket(_BoughtIn):
         bare core) on a core of `mm2`; else a sentence naming the socket, the terminal, the section and the
         catalogue socket that does take it (never a device's own block: those are not chosen)."""
         if isinstance(terminal, str):
-            terminal = _terminal(terminal)
+            terminal = cd.terminal(terminal)
         elif terminal is not None and not isinstance(terminal, cd.Terminal):
             raise PartError(f"holds: a terminal is a Terminal like TERMINALS[\"FERRULE_15\"], its catalogue name, or "
                             f"None for a bare core, got {value_text(terminal)}")
@@ -283,11 +283,6 @@ class Socket(_BoughtIn):
             out["poles"] = self.poles
         return out
 
-
-def _terminal(name: str):
-    from aicad.cables.catalogue import terminal
-
-    return terminal(name)
 
 
 def _socket(name, rating, volts, wire, takes, src, *, mate=None, pitch=None, poles=None, at=None, ferrule_max=None,

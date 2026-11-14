@@ -112,7 +112,7 @@ class Resolved:
     fit_class: str | None
     lines: tuple[str, ...]
     thread: object = None
-    # W3 fix batch 14: a slotted clearance hole's `(free length mm, along)` (`hole.clearance(..., slot=, along=)`)
+    # a slotted clearance hole's `(free length mm, along)` (`hole.clearance(..., slot=, along=)`)
     slot: tuple | None = None
 
 
@@ -120,7 +120,7 @@ class Resolved:
 class HoleSpec(HoleSpecBase):
     """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`, `hole.insert`,
     `hole.bore`, `hole.panel`, `hole.nut_trap` (D1) or `hole.belt_clamp` (G2b: `teeth`, `clamp_length`, `along`,
-    `teeth_on`); `Holes(spec, at=...).through(face)` cuts it. W3 fix batch 14: a slotted clearance hole's
+    `teeth_on`); `Holes(spec, at=...).through(face)` cuts it. a slotted clearance hole's
     `slot_length` and `slot_along` (`hole.clearance(M4, slot=4*mm, along="x")`). `purpose` names the
     constructor; `item` the screw, insert, shaft, bearing, diameter or panel part; `fit` the fit's canonical name;
     `segments` from the surface down, nominal; `thread` a tapped hole's designation (a cosmetic thread); `checks` the
@@ -154,9 +154,9 @@ class HoleSpec(HoleSpecBase):
     teeth_on: str | None = None
     # R2: a tapped hole's thread length from its mouth (`hole.tapped(..., thread_length=)`), None: the hole's whole depth
     thread_length: Quantity | None = None
-    # W3 fix 5: a maker's stated hole whose drawing names its screw (`hole.clearance(M2, d=2*mm, named=True)`)
+    # a maker's stated hole whose drawing names its screw (`hole.clearance(M2, d=2*mm, named=True)`)
     named: bool = False
-    # W3 fix batch 14: a slotted clearance hole (`hole.clearance(M4, slot=4*mm, along="x")`): the free length its
+    # a slotted clearance hole (`hole.clearance(M4, slot=4*mm, along="x")`): the free length its
     # screw's centre may sit anywhere along (each segment drawn as a slot of its own diameter's width, this much
     # longer than wide), and the direction in the drilled face it runs along ("+u", "+v" of the face or "+x", "+y",
     # "+z" of the part, as it lies in the face)

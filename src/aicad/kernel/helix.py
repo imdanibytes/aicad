@@ -1,5 +1,5 @@
 """The helical machinery (G2a spec §1): true helices (a 2D line on a cylindrical surface, OCCT's own recipe and
-build123d's `Edge.make_helix`), the straight spine of a twisted extrude, and (Task 2) the helical sweep with its
+build123d's `Edge.make_helix`), the straight spine of a twisted extrude, and the helical sweep with its
 OCCT-043 clipping, volume guard and per-turn retry."""
 import math
 
@@ -162,7 +162,7 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
     axial half-plane), or with `per_turn` one per turn of each start (bd_warehouse's method, measured robust
     where one long sweep is not: G2a planning). Each sweep's two caps are `ends`, every other face `flank`: the
     role names given (a `Thread`'s caps are `flank` too, a tapped hole's every face `wall`), with `index` (a hole
-    pattern's instance, G2a Task 4). A last piece shorter than `FOLD` of a turn is folded into the one before it.
+    pattern's instance). A last piece shorter than `FOLD` of a turn is folded into the one before it.
 
     Each spine is the helix through the profile's centroid, lifted by its height along the axis (`_centroid`;
     OCCT-044: `MakePipeShell` sweeps a lone profile from the spine point nearest it, so a profile drawn a turn or

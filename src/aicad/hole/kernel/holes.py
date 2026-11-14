@@ -134,7 +134,7 @@ def cut_radius(feature, owner, profile) -> float:
     resolved = feature.spec.resolve(process_of(owner, profile).value, profile)
     if feature.spec.purpose == "belt_clamp":  # G2b: the slot's half diagonal
         return math.hypot(feature.spec.clamp_length.value / 2, resolved.segments[0].d / 2)
-    if resolved.slot is not None:  # W3 fix batch 14: a slot's half length past its widest radius
+    if resolved.slot is not None:  # a slot's half length past its widest radius
         return resolved.slot[0] / 2 + max(s.d for s in resolved.segments) / 2
     # a nut trap's hex: across its corners (D1)
     return max(s.d / (math.cos(math.pi / 6) if s.shape == "hex" else 1.0) for s in resolved.segments) / 2
@@ -193,7 +193,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
             axes.append((f, i, centre, feature.depth if blind else length, blind))
             if feature.spec.purpose == "belt_clamp":  # G2b: blind, its spec's depth
                 tool = belt_clamp_tool(feature, f, centre, segments, i)
-            elif resolved.slot is not None:  # W3 fix batch 14: a slotted clearance hole
+            elif resolved.slot is not None:  # a slotted clearance hole
                 tool = slotted_tool(feature, f, centre, segments, blind, i, outline)
             elif feature.spec.purpose == "nut_trap":
                 tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
@@ -316,7 +316,7 @@ def datum_start(target: TaggedShape, frame: Frame, feature, profile) -> Frame:
 
 def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float,
                     feature, rays: "AxialRays | None" = None) -> tuple[float, tuple[str, str] | None]:
-    """How long a spec hole with no depth is (M6a final fix P1, G2a final fixes P1): through the material it
+    """How long a spec hole with no depth is: through the material it
     starts in, and no further. A cylinder of the bore's radius `everything` long down the axis, in common with the
     body, falls into pieces; the material the hole starts in lies in the one touching the drilled face. Within it,
     the hole comes out where the deepest of its axial `rays` (the centre and a ring at half the radius) leaves the
@@ -464,7 +464,7 @@ class HoleOutline:
     toward: tuple | None = None
     overhang: float | None = None
     flat: float | None = None
-    slot: tuple | None = None  # W3 fix batch 14: a slot's `(su, sv, half length)`: its direction on the face, unit
+    slot: tuple | None = None  # a slot's `(su, sv, half length)`: its direction on the face, unit
 
     def _at(self, a: float, b: float) -> tuple[float, float]:
         """(u, v) of `a` across `toward` and `b` along it."""
@@ -473,7 +473,7 @@ class HoleOutline:
 
     def extent(self, angle: float) -> float:
         """How far the hole's side lies from the axis at `angle` (rad from u). The section is convex: the nearer of
-        its circle (or, before the tangent points, its side) and its flat. A slot (W3 fix batch 14): its stadium's
+        its circle (or, before the tangent points, its side) and its flat. A slot: its stadium's
         side, `r` from the segment `half` each way along `(su, sv)`."""
         if self.slot is not None:
             su, sv, half = self.slot
@@ -556,10 +556,10 @@ def flat_toward(f, name: str, source: str | None = None) -> tuple[float, float]:
 
 
 def slot_toward(f, along: str, source: str | None = None) -> tuple[float, float]:
-    """A slotted clearance hole's direction (W3 fix batch 14, `hole.clearance(..., slot=, along=)`) as a unit (u, v)
+    """A slotted clearance hole's direction (`hole.clearance(..., slot=, along=)`) as a unit (u, v)
     on the drilled face `f`: "+u", "+v" of the face, or the part's "+x" to "+z" as it lies in the face's plane. An
     axis along the hole's own has no direction in the face: a `HoleError` naming one that does, at `source` (the
-    hole's line: W3 fix batch 15, the review's M7)."""
+    hole's line: the review's M7)."""
     try:
         return flat_toward(f, along)
     except HoleError:
@@ -580,7 +580,7 @@ def slot_vector(f, spec) -> tuple | None:
 
 
 def slotted_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, outline: HoleOutline) -> TaggedShape:
-    """A slotted clearance hole's tool (W3 fix batch 14): each segment (a counterbore, the bore) a prism of its
+    """A slotted clearance hole's tool: each segment (a counterbore, the bore) a prism of its
     stadium, its own diameter wide, its centres `outline.slot`'s half length each way along the slot, stacked from
     the surface down. Faces: the first's top `start`; a counterbore's walls and floor `seat`; the bore's walls
     `wall`; a blind one's floor `bottom`."""
@@ -624,11 +624,11 @@ def hole_outline(f, resolved, teardrop: bool, direction, source: str | None = No
     (a seat's segments are revolved round it): a circle; a D, its flat facing +v; on FDM, with `teardrop` (the
     feature's), across an axis within `TEARDROP_WITHIN` of horizontal, a plain round bore is a teardrop clipped at
     `TEARDROP_CLIP`·r and a D is turned with its flat toward the print direction and cut as the teardrop clipped at
-    its flat (M6a final fix P2: no `allow()` for a panel D in an upright wall). `direction` is the part's print
+    its flat (no `allow()` for a panel D in an upright wall). `direction` is the part's print
     direction (L1: `print_direction_of`, never the profile's on its own)."""
     s = resolved.segments[-1]
     r = s.d / 2
-    if resolved.slot is not None:  # W3 fix batch 14: a slot, never a teardrop
+    if resolved.slot is not None:  # a slot, never a teardrop
         su, sv = slot_toward(f, resolved.slot[1], source)
         return HoleOutline(r, slot=(su, sv, resolved.slot[0] / 2))
     if len(resolved.segments) != 1:

@@ -21,12 +21,12 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   the laid-out box stays the most sheet-shaped (`FREE_ASPECT`), upper right first; the iso level with the top (spec
   §2: the upper-right free space) unless elsewhere packs much tighter (`ISO_SLACK`). The iso, a pictorial never
   measured from, is drawn at the sheet's scale or the next of ISO 5455's list down that keeps it within `ISO_MAX`
-  mm, labelled with its scale when that differs (M9b Task 9: a full-size iso decided the sheet of every plate).
+  mm, labelled with its scale when that differs (a full-size iso decided the sheet of every plate).
 - **The marks' placement** (spec §9, `drawing.place`): an item's dimensions, ordinates, callouts and hole ids are
   placed at each scale tried (`_placement`, cached), and their extents, texts as set, are the item's (`_rect`).
   `compose` first asks for a sheet and scale at which every mark is placed and no callout's leader crosses
   anything and nothing is crowded (`choose(unplaced=)`: a crowded view gets a larger scale or sheet rather than gaps,
-  never a smaller scale over a dropped mark; fix batch 8: `MarkPlacement.crowded`, ids running together, counts too), then the same with a view whose hole leaders cross located by a hole table
+  never a smaller scale over a dropped mark; `MarkPlacement.crowded`, ids running together, counts too), then the same with a view whose hole leaders cross located by a hole table
   (`Placements(table_on_cross=True)`), and else takes the fewest left out and lists what is not placed in the
   notes; each record of `Sheet.auto` and `Sheet.dims` gets `placed`.
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
@@ -178,13 +178,13 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
 def _strict(size_at, names, largest, unplaced) -> tuple | None:
     """The ladder's first step where every mark is placed (`unplaced` 0) on one of its sheets (`names`: the given
     sheet alone). Where a step's sheet holds the views but a mark is dropped there, the scale is never lowered over
-    it (M9b fix batch 5, M9 fix batch 7): the same scale on a larger sheet and then each larger scale of ISO 5455's
+    it: the same scale on a larger sheet and then each larger scale of ISO 5455's
     list up to 5:1 (`ENLARGE`: an enlargement for a part of any size that fits; a crowded plate of 50mm takes 2:1)
     are tried, smallest first, each on the smallest sheet up to A2 that holds it; the first placing every mark is
     taken (Hosted, whose 1:2 drops one, takes 1:1 on A2). None doing so, the first later step placing every mark is
     taken (a smaller scale, but no mark dropped); and none anywhere, the fewest dropped from the step's scale up, the
     larger scale on a tie: a smaller scale dropping marks is never taken over a larger one that does too. `unplaced`
-    may reply `(dropped, crowded)` (fix batch 8): the fewest dropped first, then the fewest crowded. None when no
+    may reply `(dropped, crowded)`: the fewest dropped first, then the fewest crowded. None when no
     step's sheet holds the views."""
     steps = ladder(largest)
     every = names or ORDER
@@ -220,7 +220,7 @@ def _strict(size_at, names, largest, unplaced) -> tuple | None:
 
 
 def _rank(n) -> tuple:
-    """`unplaced`'s reply as `(dropped, crowded)`: a count alone is all dropped (fix batch 8 review: a scale dropping
+    """`unplaced`'s reply as `(dropped, crowded)`: a count alone is all dropped (a scale dropping
     a mark never beats one drawing every mark, some crowded)."""
     return tuple(n) if isinstance(n, tuple) else (n, 0)
 
@@ -559,7 +559,7 @@ def tables(items, origins, s, cache=None) -> list:
 def unplaced(items, s, cache=None, crossed: bool = False) -> int:
     """How many of the items' dimensions, callouts and hole ids `drawing.place` could not place at scale `s`; with
     `crossed`, also the callouts whose leaders could only cross something (`MarkPlacement.crossed`) and the hole ids and
-    texts placed only crowded (`MarkPlacement.crowded`, fix batch 8: an id running into another text)."""
+    texts placed only crowded (`MarkPlacement.crowded`,: an id running into another text)."""
     return sum(p.unplaced + (p.crossed + p.crowded if crossed else 0)
                for p in (_placement(it, s, cache) for it in items) if p is not None)
 

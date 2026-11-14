@@ -26,7 +26,7 @@ def _turned(was, now) -> float:
 
 class _BandBroken(Exception):
     """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2), or a drag
-    chain whose moving end a step takes past its stroke (R1 batch 7): the stroke fails at `label` with `message`
+    chain whose moving end a step takes past its stroke: the stroke fails at `label` with `message`
     (and `code`, `bad-belt` for a path that cannot be solved; `expected`, what was expected)."""
 
     def __init__(self, label: str, message: str, code: str | None = None, expected: str | None = None):
@@ -57,10 +57,10 @@ class _Bands:
     over all of them, as one stroke's."""
 
     def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
-        # `hold` False (G2b Task 10, `reach(at=)`): a pose, not a stroke, so the open length is not held
+        # `hold` False (`reach(at=)`): a pose, not a stroke, so the open length is not held
         self.node, self.decl, self.belts, self.hold = node, decl, {rel(node, b): b for b in decl.belts}, hold
         store = {} if shared is None else shared
-        if "chains" not in store:  # R1 batch 7: every drag chain unit below the node, by path: re-solved too
+        if "chains" not in store:  # every drag chain unit below the node, by path: re-solved too
 
             store["chains"] = {k: b for k, b in units(node).items() if is_chain(b.part)}
         self.chains = store["chains"]
@@ -71,13 +71,13 @@ class _Bands:
         self._plans: dict = {}  # W1: each cable's plan, read once as built
         self._holders: dict = {}  # id(cable) -> (cable, what moves its body: `kernel.crossings.holders`)
         self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
-        self.trayed: dict = {}  # R1 batch 7 (`_trayed`): the same, for a drag chain and its tray
-        self.mount_ends: dict = {}  # W1 fix batch 5 (`_mounted`): (id(chain), id(part)) -> `_mount_end`'s
+        self.trayed: dict = {}  # (`_trayed`): the same, for a drag chain and its tray
+        self.mount_ends: dict = {}  # (`_mounted`): (id(chain), id(part)) -> `_mount_end`'s
         self._pipes = store.setdefault("pipes", {})  # W3 speed pass: (piece, radius) -> its pipe (`cable_shape`)
         self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its _Unit)
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
-        self._seats = store.setdefault("seats", {})  # W1 fix batch 6 (`cleared`): (cable path, id(part)) -> its
+        self._seats = store.setdefault("seats", {})  # (`cleared`): (cable path, id(part)) -> its
         # spans clear reads against that part; cable path -> each span's stops' parts and its ends' motions
         self._built = store.setdefault("built", {})  # belt path -> its open length as built
         self._range = store.setdefault("range", {})  # belt path -> [shortest, longest] open length so far, as built
@@ -88,7 +88,7 @@ class _Bands:
     def chain_place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
         """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its
         slide's travel along its runs, `kernel.chains.travel_of`) and its rigid transform (another slide carrying
-        it); a place past its stroke raises `_BandBroken` at `key`'s label (R1 batch 7), naming reverse=True where
+        it); a place past its stroke raises `_BandBroken` at `key`'s label, naming reverse=True where
         the place's other sign fits."""
 
         built = self.chains[name]
@@ -105,7 +105,7 @@ class _Bands:
         return q, rigid
 
     def tray_envelope(self, name: str, q0: float, q1: float) -> _Unit:
-        """The drag chain `name`'s whole sweep with its moving end from `q0` to `q1` (R1 batch 7), as one unit that
+        """The drag chain `name`'s whole sweep with its moving end from `q0` to `q1`, as one unit that
         holds it: the chain at each end (its lower run longest at one, its upper run's far end at the other) and a box
         from its bend's nearest place to its farthest place's outside, its full height and width (each place's bend
         lies in it, its ring's hole filled: conservative, for its tray alone, under it)."""
@@ -230,7 +230,7 @@ class _Bands:
 
     def _held_ahead(self, belt, built, solved, key) -> None:
         """Fail the stroke (`_BandBroken`) once a clamp has run past the point where its span met its wrap as built
-        (R1 batch 10 B12): the path solver refuses a clamp onto the tangent point ('too close'), but one a millimetre
+       : the path solver refuses a clamp onto the tangent point ('too close'), but one a millimetre
         or two past it solves, bent round the clamp's mouth, within the length limit, so a longer stroke passed
         where a shorter one failed. The wraps do not move here, so the built tangent point stays where it was."""
         for i, end in enumerate(solved.ends):
@@ -263,7 +263,7 @@ class _Bands:
 
     def first_broken(self, steps: list) -> tuple[int, "_BandBroken"] | None:
         """The first step (`(index, _BandBroken)`) at which a belt cannot be, or a drag chain's moving end is past
-        its stroke (R1 batch 7), in stroke order, else None."""
+        its stroke, in stroke order, else None."""
         for k, (_, moves) in enumerate(steps):
             try:
                 for name in self.belts:
@@ -290,7 +290,7 @@ class _Bands:
         else:
             holders = (*belt.wrap_parts, *belt.clamp_owners)
         rolls = getattr(moves, "rolls", {})
-        for part in holders:  # R1 batch 9: what holds each clamp, as it moves
+        for part in holders:  # what holds each clamp, as it moves
             key = rel(self.node, part)
             rolled = rolls.get(key)
             trsf = rolled[0] if rolled is not None else moves.get(key)
@@ -307,7 +307,7 @@ class _Bands:
         return tuple(round(c - b, 9) for t in found for c, b in zip(t, base)), base
 
     def shift(self, name: str, moves: dict) -> tuple:
-        """How far `moves` puts the belt or cable `name` from the solve `solved` gives it there (W1 review fixes): one
+        """How far `moves` puts the belt or cable `name` from the solve `solved` gives it there: one
         solved before at the same moves up to a common translation is that solve, unmoved (`placed` moves its unit
         by this); (0, 0, 0) for its own."""
         sig = self._signature(self.belts[name], moves)
@@ -319,7 +319,7 @@ class _Bands:
         stops sits on (`parts.cable_checks.sits_on`): each span one of whose own two stops sits on it (read less d/2
         at that stop), and each span whose two ends the same motions move as move it (they never move apart: read as
         built, as clear reads a still span against the frame). A sweep leaves those out of the cable's pair with
-        `part` (`_pair_units`) and reads the rest (W1 fix batch 6, fix batch 5's concern 1: leaving every stop's parts
+        `part` (`_pair_units`) and reads the rest (leaving every stop's parts
         out of the whole cable, a carriage holding the cable's junction ran its skirt through the same cable's span
         along the base, and neither turns nor clear read it). So each span and stop's part is read by one check: the
         router's spindle cable lies along the left upright, its clip's part, from the clip on the base on, and clear
@@ -359,7 +359,7 @@ class _Bands:
     def placed(self, name: str, moves: dict, key) -> tuple[_Unit, gp_Trsf | None]:
         """The belt `name`'s band at `moves` as `(unit, transform)`: a band solved before at the same moves up to a
         common translation is that unit, moved by it (None: not moved); else its own, in the world. A drag chain
-        (R1 batch 7): built whole where its slide puts its moving end, moved by any other slide carrying it."""
+       : built whole where its slide puts its moving end, moved by any other slide carrying it."""
         if name in self.chains and name not in self.belts:
             if (name, key) not in self._memo:
                 q, rigid = self.chain_place(name, moves, key)
@@ -409,7 +409,7 @@ class _Bands:
 def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, key, whole: bool = False):
     """`(ux, uy, tx, ty)` for a pair at a step: a re-solved belt's band at those moves (`_Bands.placed`: its own,
     or one solved before, moved), any other unit as measured, moved by its own transform. A re-solved cable less its
-    spans cables_ok's clear reads against the other (`_Bands.cleared`, W1 fix batch 6: a stop's part, against the
+    spans cables_ok's clear reads against the other (`_Bands.cleared`,: a stop's part, against the
     spans it is a stop of and those that never move apart from it), unless `whole` (`_cable_box`, which reads it span
     by span)."""
     out = []
@@ -432,7 +432,7 @@ TRAY_LIFT = 0.01  # mm: a drag chain is swept against its tray lifted this far o
 
 
 def _trayed(bands: "_Bands", x: Built, y: Built, tx, ty):
-    """R1 batch 7 (`DragChain(tray=)`): a drag chain's pair with its tray (or one of its parts: a pattern, a
+    """(`DragChain(tray=)`): a drag chain's pair with its tray (or one of its parts: a pattern, a
     sub-assembly) is measured with the chain lifted `TRAY_LIFT` off it along its own +z (as built), so its lower run
     resting on it is no collision, and anything deeper (a run sunk into it, its bend or upper run meeting it) is.
     Memoised per pair on `bands`."""
@@ -461,7 +461,7 @@ def _trayed(bands: "_Bands", x: Built, y: Built, tx, ty):
 
 def _within(path: str, part) -> bool:
     """Whether the sweep unit at `path` is `part` or one of its parts: a part pattern's instance (`board[0]`), a
-    sub-assembly's part (`bed.left`) (R1 batch 4: `turns(..., allow=)` may name a spoilboard as either)."""
+    sub-assembly's part (`bed.left`) (R1: `turns(..., allow=)` may name a spoilboard as either)."""
     return path == part.path or path.startswith((part.path + ".", part.path + "["))
 
 

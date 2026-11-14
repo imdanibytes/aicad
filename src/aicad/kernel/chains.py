@@ -1,4 +1,4 @@
-"""A drag chain re-solved where its slide puts it (R1 batch 7): an `aicad.parts.DragChain` is drawn whole, its lower
+"""A drag chain re-solved where its slide puts it: an `aicad.parts.DragChain` is drawn whole, its lower
 run from its fixed end to its bend, the bend, and its upper run back to its moving end, at the moving end's place
 `position` from mid-stroke (its fixed end). A sweep moves the moving end with the carriage (`aicad.checks.Roll`: twice
 the bend's motion, along the chain's runs) and builds the chain there, as `kernel.belts` re-solves a band: the same
@@ -65,7 +65,7 @@ def travel_of(built: Built, travel, decl) -> float:
 def outside(chain, q: float, flips: bool = False) -> str | None:
     """Why a moving end at `q` (mm from mid-stroke along its runs) is past the chain's stroke, else None. `flips`
     (its slide's travel put it there, from its `place` as built): where the place's other sign puts it within the
-    stroke, the sign is the fault (cable-probe b, stuck point 7: a chain laid end for end, its position along its
+    stroke, the sign is the fault (a chain laid end for end, its position along its
     own +x, which the turn points against the slide), so the fix leads: reverse=True, or dropping it."""
     half = chain.stroke.value / 2
     if abs(q) <= half + RANGE_TOL:
@@ -138,7 +138,7 @@ MOUNT_TOUCH = 1.0  # mm: a part this close to a bracket's box (`bracket_box`) as
 
 
 def bracket_box(chain, end: str) -> tuple[tuple, tuple]:
-    """W1 fix batch 5: the box `(low corner, high corner)`, in the chain's own frame as built, where its `end`
+    """The box `(low corner, high corner)`, in the chain's own frame as built, where its `end`
     bracket ("fixed" or "moving") holds it: the chain's section from its bracket's port to its end `END_GAP` past
     it, grown `MOUNT_TOUCH` all round. A part touching it that moves with the bracket is the chain's mount, as one
     jointed to the port is (`DragChain.mounts`)."""

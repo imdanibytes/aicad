@@ -45,7 +45,7 @@ DRIVEN = 1e-6
 # tip check's "rigid" as a spring (`tip.RIGID`), and the reference stiffness of a spring between nodes no member reaches
 REF_FORCE = 1e6  # N/mm (1000 N/µm)
 REF_MOMENT = 1e12  # N·mm/rad
-# R2 fix A2 (the controller's decision on fix-A-rereview I3): a frame with springs has its free motions classified once,
+# (the controller's decision on fix-A-rereview I3): a frame with springs has its free motions classified once,
 # on a reference; a mode is free when its Jacobi-scaled eigenvalue is under FREE_CUT of the largest AND a clear gap of
 # FREE_GAP separates it from the next mode up; modes under the cut with no such gap are refused `ill-conditioned`
 # rather than guessed (ROUNDED, double precision's epsilon, floors an eigenvalue for the gap). R3 (spec §6, the
@@ -60,7 +60,7 @@ REF_MOMENT = 1e12  # N·mm/rad
 FREE_CUT = 1e-13
 FREE_GAP = 1e3
 ROUNDED = float(np.finfo(float).eps)
-# R2 fix A3: rounding fixes a free motion only to about ε/(each soft mode's scaled eigenvalue) of that mode, so a load's
+# rounding fixes a free motion only to about ε/(each soft mode's scaled eigenvalue) of that mode, so a load's
 # work on a computed free motion carries about ε·Σ|v_jᵀF_s|/λ_j of rounding over the reference's modes above the free
 # run: the load's reach (`_Free.bound`). R3: on the kinematic reference the reach is at most 1.4e-9 of the load on
 # every case measured (R2's reference: up to 1.25e-3), under DRIVEN by 700x, so R2's grey band (a load within
@@ -79,7 +79,7 @@ SOFT_KEEP = 1e-4
 # from `bound` already); at the router's 1164 reduced dofs it is 2.6e-12 of the load, 4e5x under DRIVEN, so it never
 # hides a drive
 ENTRY = 10.0
-# R2 fix A4 (fix-A3-rereview m3): a drive is judged per free motion, its work over the free motion's own size at the
+# a drive is judged per free motion, its work over the free motion's own size at the
 # loaded nodes (`_Free.share`: a unit slide of m nodes moves each by 1/√m, so a load on one of them registered 1/√m of
 # its share, and the router's stage passed 1e-5 of its load along free rails at 1.66µm); floored at the load's reach
 # over DRIVEN (`_Free.scale`), under which rounding alone could put the work there, so the floor never calls a load
@@ -359,7 +359,7 @@ class Unsolved(Exception):
 class IllConditioned(AicadError):
     """A frame aicad can't read, refused rather than guessed (`ill-conditioned`, naming members and a fix), in one of
     two forms (`reason`):
-    - "no-gap" (R2 fix A2): its reference has modes under `FREE_CUT` with no clear gap (`FREE_GAP`) between them, so a
+    - "no-gap": its reference has modes under `FREE_CUT` with no clear gap (`FREE_GAP`) between them, so a
       free motion can't be told from a soft one; on the kinematic reference (R3) only geometry can make one, so it says
       a modelling error. `members` the members those modes bend, softest first; `low` the softest mode's scaled
       eigenvalue over the largest.
@@ -657,8 +657,8 @@ def _equilibrium(K, F, Z, Kref, base=None):
     largest generalised force. `Kref`: the kinematic reference (R3, `kinematic`, with any springs), whose free motions
     are the true stiffness's and are classified once; K is solved on their complement by Cholesky, with no relative
     cut, so a soft member or spring is never read as a mechanism, and where K is too soft to read there (`_read`) the
-    frame is refused (`_TooSoft`, its response on the frame's dofs, for `solve` to name). R2 fix A4: the drive judged
-    per free motion at the loaded nodes (`_Free.scale`). (R3 review: a frame with no springs too, where E1's relative
+    frame is refused (`_TooSoft`, its response on the frame's dofs, for `solve` to name). the drive judged
+    per free motion at the loaded nodes (`_Free.scale`). (a frame with no springs too, where E1's relative
     cut on K called a welded 1000 x 1.2mm wire's loads across it mechanisms.) With `base` (B, the frame's dofs by
     columns), `K` and `Kref` are already on it (BᵀKB, reduced once for every state `solve`'s active set visits) and
     `Z` is a space within its columns; `F`, the answers and the refusals' motions stay on the frame's dofs."""
@@ -689,8 +689,8 @@ def _relative(Kr, Fr, size):
 
 
 def _jacobi(K) -> np.ndarray:
-    """The Jacobi scale `d` = sqrt|diag K| that `_relative_eigen`, `_free_motions` and `_hold` share (R2 fix H1, the
-    final review's I4: three copies disagreed): a zero diagonal, a dof nothing holds, at the largest's (1 when nothing
+    """The Jacobi scale `d` = sqrt|diag K| that `_relative_eigen`, `_free_motions` and `_hold` share (the
+    three copies disagreed): a zero diagonal, a dof nothing holds, at the largest's (1 when nothing
     is held at all), never floored at 1e-300, whose 1/1e-150 blew a zero row degenerate with other free motions up
     (|Kx - F|/|F| to 2.3e123) or read a false mechanism."""
     d2 = np.abs(np.diag(K)).astype(float)
@@ -729,7 +729,7 @@ def _relative_one(eigen, Fr, size):
 @dataclass
 class _Free:
     """A reference's free motions: `Q` orthonormal columns (r, f) in displacement; for each load's reach of rounding
-    on them (`bound`, R2 fix A3; on the kinematic reference only the floor of `scale`), the reference's Jacobi scale
+    on them (`bound`,; on the kinematic reference only the floor of `scale`), the reference's Jacobi scale
     `d` (r,), its soft modes above the free run (`soft`, scaled eigenvectors (r, m), under `SOFT_KEEP` of the largest)
     and their eigenvalues over the largest (`rel`), the softest of the rest over the largest (`tail`), and `spread`,
     the largest stretch of the scaled metric's free motions into displacement (1/σ_min of their QR factor)."""
@@ -755,7 +755,7 @@ class _Free:
         node, 1.5r·ε and 2.3r·ε, over the soft modes' 4ε, and read a false mechanism). The size is the load's own,
         |F| (`size`), where given, never only the reduced |Fr|: a load locked to the ground by ties reduces to rounding
         of itself (ZᵀF at ε·|F|), and against |Fr| that rounding's work on a free motion beside it read as a drive (R3
-        review: E1's locked-load repro, `test_r2_springs`, once springless frames took the kinematic reference)."""
+        E1's locked-load repro, `test_r2_springs`, once springless frames took the kinematic reference)."""
         if not self.Q.shape[1]:
             return 0.0
         Fr = np.asarray(Fr, float)
@@ -767,14 +767,14 @@ class _Free:
         return ROUNDED * (self.spread * float(np.sqrt(y2)) + ENTRY * len(self.d) * load)
 
     def share(self, at) -> float:
-        """R2 fix A4 (fix-A3-rereview m3): the most a unit free motion moves the loaded nodes, σ_max of the free
+        """The most a unit free motion moves the loaded nodes, σ_max of the free
         motions on their dofs (`at`: the reduced space's rows there, (6k, r)); 1 without `at` (the whole motion)."""
         if at is None or not self.Q.shape[1] or not len(at):
             return 1.0
         return float(np.linalg.norm(np.asarray(at, float) @ self.Q, 2))
 
     def scale(self, Fr, size, at=None) -> float:
-        """R2 fix A4: what a load's work is taken over, besides its size: the free motions' share at the loaded nodes
+        """What a load's work is taken over, besides its size: the free motions' share at the loaded nodes
         (`share`), floored at the load's reach over `DRIVEN` (under which rounding alone could put the work there), at
         most 1 (the whole motion: never a looser test than `DRIVEN` of the load itself)."""
         if not self.Q.shape[1]:
@@ -783,20 +783,20 @@ class _Free:
 
     def verdict(self, Fr, size, at=None) -> str:
         """A load's (`Fr`, of size |F| `size`, on the nodes whose rows are `at`): "driven" when its work on the free
-        motions is over `DRIVEN` of its size per unit of the free motion there (R2 fix A4: `scale`), else "undriven".
+        motions is over `DRIVEN` of its size per unit of the free motion there (`scale`), else "undriven".
         R3: on the kinematic reference no load's reach comes near `DRIVEN`, so R2's third verdict, "undecided" (a work
         within rounding's reach of the limit), is retired."""
         return "driven" if self.work(Fr) > DRIVEN * size * self.scale(Fr, size, at) else "undriven"
 
 
 def _free_motions(K) -> _Free:
-    """R2 fix A2: the free motions of a reference (a reduced stiffness with every spring stiff) by a spectral gap: of
+    """The free motions of a reference (a reduced stiffness with every spring stiff) by a spectral gap: of
     its Jacobi-scaled eigenvalues over the largest, the free ones are the lowest run under `FREE_CUT` that a clear gap
     (`FREE_GAP`, each floored at `ROUNDED`) separates from the next mode up; with modes under the cut and no such gap,
     `_Ambiguous`. They are refined by two steps of inverse iteration shifted to the free run's top, so both solvers
     land on the same motions (an eigenvector of the run carries rounding/(each soft mode) of the soft modes, which no
-    refinement takes below that: each load's reach, `_Free.bound`, R2 fix A3)."""
-    d = _jacobi(K)  # a dof nothing holds at the largest (R2 fix D2: at 1e-150 its free motion's `spread` read 1e-150,
+    refinement takes below that: each load's reach, `_Free.bound`)."""
+    d = _jacobi(K)  # a dof nothing holds at the largest (at 1e-150 its free motion's `spread` read 1e-150,
     # or 1e300 mixed with another, and an undriven load was refused)
     Ks = K / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
@@ -860,7 +860,7 @@ def _held(Kr, Q, Fr):
 
 
 def _loaded(F, n: int) -> np.ndarray:
-    """R2 fix A4: the dofs of the nodes a load (6n,) or loads (6n, m) bear on, every dof of each."""
+    """The dofs of the nodes a load (6n,) or loads (6n, m) bear on, every dof of each."""
     on = np.abs(np.asarray(F, float).reshape(n, 6, -1)).max(axis=(1, 2)) > 0
     return (6 * np.flatnonzero(on)[:, None] + np.arange(6)).ravel()
 
@@ -939,7 +939,7 @@ def _condition(L, Ks, G, Y) -> float:
     """An estimate of the scaled stiffness `Ks`'s condition (λ_max/λ_min) from its factor `L` and the solves `Y` of
     `G` (the loads, scaled, and a fixed probe last), never over the true one (each term a lower bound, so aicad never
     refuses a frame whose condition is under its own): the ratio of the largest to the smallest pivot squared (each
-    pivot squared lies between Ks's least and largest eigenvalue), and a lower bound on λ_max (1, its diagonal, or the
+    pivot squared lies between Ks's least and largest eigenvalue), and a lower bound on λ_max (its diagonal, or the
     probe's Rayleigh quotient) times the most any column is stretched (a lower bound on 1/λ_min). Where these come
     within `REFINE` of `TOO_SOFT`, `REFINE_STEPS` steps of inverse iteration on the probe sharpen the stretch."""
     pivots = np.diag(L) ** 2
@@ -1001,7 +1001,7 @@ def _add_springs(K, springs, ks=None) -> np.ndarray:
 
 
 def reference(k, scale) -> np.ndarray:
-    """A spring's stiffness on the reference: each non-zero dof at `scale` (6,), whatever its own (R2 fix A2: the
+    """A spring's stiffness on the reference: each non-zero dof at `scale` (6,), whatever its own (the
     reference's free motions are the same for any positive stiffness, and one commensurate with the members keeps its
     scaled spectrum compact). R3: `scale` is the kinematic one (`_spring_scale`), so a spring enters as s·D·P·D, P
     onto the rows it holds."""
@@ -1198,7 +1198,7 @@ def solve(frame: BeamFrame, fixed: dict, loads: dict, *, passes: int | None = No
         too soft to read, refused, naming what it bends."""
         try:
             return _equilibrium(K0, F, Z, Kref0, Z0)
-        except _Ambiguous as err:  # R2 fix A2: no clear gap on the reference
+        except _Ambiguous as err:  # no clear gap on the reference
             raise _ill(err, frame.beams, kept, supers) from None
         except _TooSoft as err:  # R3: the true stiffness too soft to read under the load
             raise _too_soft(err, frame.beams, kept, supers) from None

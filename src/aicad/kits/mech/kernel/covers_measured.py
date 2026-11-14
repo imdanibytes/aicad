@@ -4,16 +4,13 @@ import math
 
 from aicad.checks import FAIL, PASS, Input, Shift
 from aicad.core.part import Port, port_origin
-from aicad.core.units import Quantity, record_text
+from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import extent_along
 from aicad.core.vec import dot as _dot
+from aicad.core.units import mm_record as _mm
 
 AXES = (("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)), ("z", (0.0, 0.0, 1.0)))
-
-
-def _mm(v: float) -> str:
-    return record_text(Quantity(v, "length"))
 
 
 def _plane_axes(node: Built, n) -> tuple:
@@ -24,7 +21,7 @@ def _plane_axes(node: Built, n) -> tuple:
 
 def _in_plane(axes, n) -> tuple:
     """`axes` (named world directions) nearest the plane of normal `n` first, each projected into it and made square
-    to those picked before it (Gram-Schmidt: batch 5, T9 minor; a plane tilted about two axes kept only one, and
+    to those picked before it (Gram-Schmidt: T9 minor; a plane tilted about two axes kept only one, and
     covers checked one direction), until two."""
     picked = []
     for name, a in sorted(axes, key=lambda item: abs(_dot(item[1], n))):
@@ -82,7 +79,7 @@ def measure_covers(node: Built, decl):
     # the tip's reach relative to the area, along each axis
     base = tuple(t - p for t, p in zip(tip.origin, o))
     reach = [[_dot(base, u)] * 2 for _, u in plane]
-    height = [_dot(base, n)] * 2  # batch 5 (T9 minor): the tip over the area's plane, along its normal
+    height = [_dot(base, n)] * 2  # (T9 minor): the tip over the area's plane, along its normal
     tip_part = port_origin(decl.tip).owner
     _once(node, decl, tip_part, owner)
     lines, unused, normal = [], [], []
@@ -194,7 +191,7 @@ def _square(node: Built, decl, slide, plane, cs) -> None:
 
 def _once(node: Built, decl, tip_part, owner) -> None:
     """Refuse two parallel slides of `by=` that move the same part (the tip's, or the area's) with neither carrying
-    the other (batch 7, I9: a dual-drive gantry's two screws, each slide's range added to the reach, so a shortfall
+    the other (I9: a dual-drive gantry's two screws, each slide's range added to the reach, so a shortfall
     passed); a slide that carries the other's part (a fine stage on a coarse one's carriage) adds its range."""
     from aicad.checks import short_name
     from aicad.core.graph import ModelError
@@ -222,7 +219,7 @@ def _once(node: Built, decl, tip_part, owner) -> None:
 
 def _carried(part, slide, top) -> bool:
     """Whether `slide` moves `part`: it, or an assembly holding it below `top`, is one of the slide's moving parts;
-    a sub-assembly (`covers on=`, batch 5) when it moves all of its parts (the bed's table and board moved by its own
+    a sub-assembly (`covers on=`) when it moves all of its parts (the bed's table and board moved by its own
     slide, the bed itself not), refused when it moves some of them."""
     from aicad.kits.mech.checks import _leaves
 

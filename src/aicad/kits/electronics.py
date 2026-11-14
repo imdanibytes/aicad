@@ -1,4 +1,4 @@
-"""The electronics kit (M2d Task 3): `Plug`, the clearance envelope of a
+"""The electronics kit: `Plug`, the clearance envelope of a
 cable plug, as a `Tool` an assembly cuts its case with.
 
     self.plug = Plug(connector=USB_C)

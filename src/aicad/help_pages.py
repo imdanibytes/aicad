@@ -188,7 +188,7 @@ def _area_notes() -> dict[str, tuple[str, ...]]:
                    "    records or deferred, not checks that fail a plain build (aicad help fab)")}
 
 
-# Names exported twice, meaning different things (D1 Task 8: the tool for reach() versus the part's data).
+# Names exported twice, meaning different things (the tool for reach() versus the part's data).
 _SAME_NAMES = (
     "Same name, different things:",
     "  aicad.hex_key(size=None, room=None) is a key tool for reach(): reach(self.lid.screws, tool=hex_key(3)) sweeps",

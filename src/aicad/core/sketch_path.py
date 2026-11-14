@@ -1,5 +1,5 @@
 """`Sketch.path` (spec §3.4, M2b Task 2b): an outline of lines, arcs,
-tangent arcs, splines (G1 Task 1) and fillets, built one segment at a time
+tangent arcs, splines and fillets, built one segment at a time
 from a start point.
 
     Sketch.path(start=(0*mm, 0*mm))
@@ -23,7 +23,7 @@ and `mirror()` return the `Sketch` (kind `"path"`).
   from the current point to `c`, counterclockwise unless `ccw=False`,
   through any sweep short of a full turn; `p` is projected onto that
   circle (along the ray from `c`), and may be off it by at most 0.01mm; further
-  is `invalid-sketch` naming the point meant (M2 decision, 2026-10-01, M2c Task 1).
+  is `invalid-sketch` naming the point meant (M2 decision, 2026-10-01).
   With `center=` the default is counterclockwise (u towards v, seen from n),
   so the arc is the long one when the way you mean is clockwise: from
   (10, 0) to (0, 10) about the origin it is the quarter turn, but from
@@ -154,7 +154,7 @@ class _Seg:
     radius: float = 0.0
     ccw: bool = True
     sweep: float = 0.0
-    # a spline (G1 Task 1): the points it passes through, `a` first and `b` last, and its end tangents (None: free)
+    # a spline: the points it passes through, `a` first and `b` last, and its end tangents (None: free)
     points: tuple[Point, ...] | None = None
     t0: Point | None = None
     t1: Point | None = None

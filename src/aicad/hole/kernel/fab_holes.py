@@ -210,7 +210,7 @@ def _call_of(holes, resolved, spec) -> HoleCall:
 
 
 def _slot_call(call: HoleCall, resolved, spec, axis: str) -> HoleCall:
-    """`call` as a slotted clearance hole (W3 fix batch 14): its slot's `(width, free length, axis)` along the shop
+    """`call` as a slotted clearance hole: its slot's `(width, free length, axis)` along the shop
     frame's `axis`, its kind `slot` (and its seat's)."""
     kind = f"slot, {spec.seat}" if spec.seat else "slot"
     return replace(call, kind=kind, fit=None, slot=(resolved.segments[-1].d, resolved.slot[0], axis))
@@ -302,8 +302,8 @@ def _mount_row(node, frame, assembly, clip, screw_ids):
     if mount is None:
         return None
     plan = plan_of_mount(assembly, clip)
-    # a hole whose cylinder reaches the wall's back runs through it (M9b fix batch 5): THRU, by the test
-    # `mount_solid` cuts it by (the plan's cylinder's bottom at or past -wall, fix batch 7)
+    # a hole whose cylinder reaches the wall's back runs through it: THRU, by the test
+    # `mount_solid` cuts it by (the plan's cylinder's bottom at or past -wall)
     cyl = next((s for s in plan.shapes if hasattr(s, "d")), None)
     through = cyl is not None and cyl.bottom <= -seat_of(assembly, clip).wall + 1e-9
     depth = None if through else mount.depth
@@ -359,7 +359,7 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
             for a in hole_axes(node, holes):
                 axes.append((a.point, a.direction))
                 slot = slot_vector(a, holes.spec) if holes.spec is not None else None
-                if slot is not None:  # W3 fix batch 14: a slot's round ends are its own
+                if slot is not None:  # a slot's round ends are its own
                     axes += [(tuple(p + k * slot[1] * v for p, v in zip(a.point, slot[0])), a.direction)
                              for k in (-1.0, 1.0)]
     if assembly is not None:

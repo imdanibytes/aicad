@@ -43,7 +43,7 @@ PART_PROPERTIES = ("volume", "mass", "bbox", "bbox_center")
 # what a bare part path reports (.bbox_center, as a face set's, is asked for by name: its bbox's location says it)
 BARE_PART_PROPERTIES = PART_PROPERTIES[:3]
 PROPERTIES = REF_PROPERTIES + tuple(p for p in PART_PROPERTIES if p not in REF_PROPERTIES)
-# Names of other aicad calls an expression may try (M2d Task 8: friction 82, 89, 98): what to measure instead.
+# Names of other aicad calls an expression may try (friction 82, 89, 98): what to measure instead.
 NOT_FUNCTIONS = {
     "gap": "gap() is a check (in checks()); measure the same value with distance(a, b), the nearest distance "
            "between two parts or face sets (a child's face by its path, no port needed)",
@@ -95,7 +95,7 @@ class Call:
 Expr = PathExpr | Prop | Call
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# R1 batch 9: a name may hold a "-" between its characters (a port of your own, port("mount-a", ...), which port()
+# a name may hold a "-" between its characters (a port of your own, port("mount-a", ...), which port()
 # takes) at the top level and directly inside a function's parentheses (distance(a.mount-a, b.top)); inside an index's
 # "[...]" or a selector's "(...)", where a sign comes (side[-u], face(-z)), a name is plain
 _DASHED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*")

@@ -2,9 +2,9 @@
 moved by a pose's moves: what holds each port), its `solve` there, and its shape's primitives made solids. The
 kernel draws a member once its owner's parts are placed (`member_step`, from `kernel.belts.band_step`'s solved
 children) and a sweep re-solves it at every step and probe (`measure.sweep_bands._Bands`)."""
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
 
 from aicad.core.part import port_origin
 from aicad.kernel.common import compound, moved_point
@@ -43,16 +43,20 @@ def _rod(rod: Rod):
 
 
 def _ring(ring: Ring):
+    """The ring as a revolved rectangle (no boolean: a sweep makes one at every probe)."""
     if ring.thickness < LEAST or ring.outer - ring.inner < LEAST:
         return None
     n = gp_Dir(*ring.normal)
-    base = gp_Pnt(*(c - ring.thickness / 2 * k for c, k in zip(ring.centre, ring.normal)))
-    outer = BRepPrimAPI_MakeCylinder(gp_Ax2(base, n), ring.outer, ring.thickness).Shape()
-    if ring.inner < LEAST:
-        return outer
-    inner = BRepPrimAPI_MakeCylinder(gp_Ax2(base, n), ring.inner, ring.thickness).Shape()
-    cut = BRepAlgoAPI_Cut(outer, inner)  # fresh primitives, no part's body (OCCT-082 is about shared ones)
-    return cut.Shape() if cut.IsDone() else outer
+    x = gp_Ax2(gp_Pnt(*ring.centre), n).XDirection()
+    c, h = gp_Pnt(*ring.centre), ring.thickness / 2
+
+    def at(r: float, z: float) -> gp_Pnt:
+        return c.Translated(gp_Vec(x).Multiplied(r).Added(gp_Vec(n).Multiplied(z)))
+
+    corners = [at(ring.inner, -h), at(ring.outer, -h), at(ring.outer, h), at(ring.inner, h)]
+    wire = BRepBuilderAPI_MakePolygon(*corners, True).Wire()
+    face = BRepBuilderAPI_MakeFace(wire, True).Face()
+    return BRepPrimAPI_MakeRevol(face, gp_Ax1(c, n)).Shape()
 
 
 def member_shape(state: MemberState):

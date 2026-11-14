@@ -27,7 +27,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import frame_of, fresh, memoised, rel
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import volume
-from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of
+from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, _units
 from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
@@ -397,7 +397,8 @@ def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample |
 
 
 def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: bool,
-            both: bool = False, motion=None, apart=None, swept=None) -> tuple[int, Sample] | None:
+            both: bool = False, motion=None, apart=None, swept=None,
+            scale: float | None = None) -> tuple[int, Sample] | None:
     """A continuous sweep's pair between its steps (D1): its first touch along the stroke, found after step k,
     as `(k, sample)`, else None. Between two steps it is apart at, where their distances (or their boxes' gaps,
     lower bounds) sum to no more than the stroke moved between them, it may meet there: bisect (`translates`
@@ -409,7 +410,7 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
     while the pair is near). `apart(t0, t1)` (a drag chain's pair: `_chain_bound`): the least the
     pair's distance can be over [t0, t1], or None: past `clear`, that interval is proved apart without bisecting it."""
     clear = decl.clear.value
-    scale = decl.stroke * (2.0 if both else 1.0)
+    scale = decl.stroke * (2.0 if both else 1.0) if scale is None else scale  # `scale`: the pair's (`_pair_scale`)
 
     def walk(t0: float, d0: float, t1: float, d1: float):
         if (t1 - t0) * decl.stroke <= REFINE:
@@ -498,7 +499,7 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
 
 def _planar_frame(node: Built, decl: RigidSweep) -> tuple:
     """`(origin, normal)` of a linkage sweep's plane axis in the world (`RigidSweep.planar`)."""
-    origin, normal, frame, _ = decl.planar
+    origin, normal, frame = decl.planar[:3]
     place = frame_of(node, Planar(frame=frame)).placement
     o, n = gp_Pnt(*origin), gp_Dir(*normal)
     if place is not None:
@@ -511,10 +512,11 @@ def _corners(box) -> list:
     return [(x, y, z) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y()) for z in (lo.Z(), hi.Z())]
 
 
-def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
+def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:
     """A linkage sweep's bisection bound (the folding chair): for each link, its fastest turn w (rad per unit t)
     times the farthest corner of its units' boxes from the plane's axis, plus s, the fastest its frame moves
-    (`mech.Linkage.rates`, which counts the turn's sweep of the frame's own origin); the largest of them."""
+    (`mech.Linkage.rates`, which counts the turn's sweep of the frame's own origin); the largest of them, and each
+    unit's own (`_unit_rates`: w times its own box's reach, plus s; a held unit's entry, w = s = 0, is 0)."""
     o, n = _planar_frame(node, decl)
 
     def out(c) -> float:
@@ -522,14 +524,44 @@ def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
         along = sum(a * b for a, b in zip(rel_, n))
         return math.sqrt(max(sum(a * a for a in rel_) - along * along, 0.0))
 
-    stroke = 0.0
-    for parts, w, s in decl.planar[3]:
-        reach = 0.0
-        for part in parts:
-            box = _unit(units, _unit_of(node, part, decl)).box_at(None)
-            reach = max([reach] + [out(c) for c in _corners(box)])
-        stroke = max(stroke, w * reach + s)
-    return stroke
+    stroke, rates = 0.0, {}
+    for parts, w, s, *before in decl.planar[3]:
+        for part, moved in zip(parts, before[0] if before else (None,) * len(parts)):
+            if w == 0.0 and s == 0.0:
+                _unit_rates(node, decl, part, 0.0, rates)
+                continue
+            box = _unit(units, _unit_of(node, part, decl)).box_at(_before(node, moved))
+            rate = w * max(out(c) for c in _corners(box)) + s
+            stroke = max(stroke, rate)
+            _unit_rates(node, decl, part, rate, rates)
+    return stroke, rates
+
+
+def _unit_rates(node: Built, decl: RigidSweep, part, rate: float, rates: dict) -> None:
+    """Record `rate` (mm per unit t, the most any point of `part` moves) for each unit `_pairs` makes of it, by path
+    as `moving` keys them; a unit given twice keeps its larger."""
+    for key in (rel(node, u.part) for u in _units(_unit_of(node, part, decl))):
+        rates[key] = max(rates.get(key, 0.0), rate)
+
+
+def _pair_scale(decl: RigidSweep, rates: dict | None, kx, ky, moving: set, bands) -> float:
+    """The bisection's bound for a pair, per unit t (E1 speed (a)): each unit's own rate summed (`_unit_rates`: a
+    unit held still along this line, as a mixed sweep's line holds the other coordinates' bodies, rates 0), a unit
+    that moves at some step but has no rate taking the sweep's largest, one that moves at none 0 (as `_both_move`
+    reads it); neither known, the sweep's largest. With no rates, or a re-solved band in the pair: the sweep's
+    largest, doubled when both move (`_both_move`), as before."""
+    if rates is None or kx in bands or ky in bands:
+        return decl.stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
+
+    rx, ry = (rates[k] if k in rates else (decl.stroke if k in moving else None) for k in (kx, ky))
+    return decl.stroke if rx is None and ry is None else (rx or 0.0) + (ry or 0.0)
+
+
+def _before(node: Built, motion) -> gp_Trsf | None:
+    """A nested sweep's unit's fixed motion inside the one swept (`RigidSweep.planar`'s and `swing`'s `before`: a
+    lamp's upper arm at its pose while the lower one moves), as a transform, or None: its points' speed is the swept
+    motion's rate at where that puts them."""
+    return None if motion is None else _motion_trsf(node, motion)
 
 
 def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built) -> bool:
@@ -546,30 +578,33 @@ def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built
     return max(b0 - a1, a0 - b1) > decl.clear.value
 
 
-def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
+def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:
     """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
     in radians. A cable re-solved at its steps (soundness review 2): the arc at an end the swing moves turns
     with it, its centre at most R further out and its points 2R (its spans' largest radius), so each such end's
-    distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs."""
-    about, span, moving = decl.swing
+    distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs. With it, each unit's own
+    rate (`_unit_rates`: its own box's reach times the turn; a mixed line's held units, the tuple's fifth, 0)."""
+    about, span, moving, *extra = decl.swing
+    before = (extra or [None])[0]
     frame = port_frame(node, about)
     o, n = frame.origin, frame.n
 
     def out(c) -> float:
-        rel = tuple(a - b for a, b in zip(c, o))
-        along = sum(a * b for a, b in zip(rel, n))
-        return math.sqrt(max(sum(a * a for a in rel) - along * along, 0.0))
+        rel_ = tuple(a - b for a, b in zip(c, o))
+        along = sum(a * b for a, b in zip(rel_, n))
+        return math.sqrt(max(sum(a * a for a in rel_) - along * along, 0.0))
 
-    reach = 0.0
-    for part in moving:
-        box = _unit(units, _unit_of(node, part, decl)).box_at(None)
-        lo, hi = box.CornerMin(), box.CornerMax()
-        x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
-        for c in ((x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)):
-            reach = max(reach, out(c))
+    reach, rates = 0.0, {}
+    for part, moved in zip(moving, before if before else (None,) * len(moving)):
+        box = _unit(units, _unit_of(node, part, decl)).box_at(_before(node, moved))
+        mine = max(out(c) for c in _corners(box))
+        reach = max(reach, mine)
+        _unit_rates(node, decl, part, mine * math.radians(span), rates)
+    for part in (extra[1] if len(extra) > 1 else ()):  # a mixed sweep's line: units held still along it
+        _unit_rates(node, decl, part, 0.0, rates)
     for cable in (b for b in decl.belts if _is_cable(b)):
         reach = max(reach, _cable_reach(node, decl, cable, out))
-    return reach * math.radians(span)
+    return reach * math.radians(span), rates
 
 
 def _cable_reach(node: Built, decl: RigidSweep, cable, out) -> float:
@@ -688,10 +723,13 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     units: dict[int, _Unit] = {}
     bands = _Bands(node, decl) if bands is None else bands  # belts re-solved at every step and probe
     axis = _node_axis(node)
+    rates = None  # E1 speed (a): each unit's own rate, by path (`_pair_scale`)
     if decl.swing is not None:  # G2b: a swing's points move at most its reach x its turn
-        decl = dataclasses.replace(decl, stroke=_swing_stroke(node, decl, units))
+        stroke, rates = _swing_stroke(node, decl, units)
+        decl = dataclasses.replace(decl, stroke=stroke)
     if decl.planar is not None:  # the folding chair: each link's points move at most w x reach + s
-        decl = dataclasses.replace(decl, stroke=_planar_stroke(node, decl, units))
+        stroke, rates = _planar_stroke(node, decl, units)
+        decl = dataclasses.replace(decl, stroke=stroke)
     stepped = None if fresh() else getattr(bands, "stepped", None)
     steps = list(stepped[1]) if stepped is not None and stepped[0] is decl.steps else \
         [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
@@ -714,7 +752,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 resting.add((id(x), id(y)))
                 if rested is not None:
                     rested.append(on)
-    if decl.planar is not None:  # the folding chair: a pair side by side along the normal never meets
+    if decl.planar is not None and decl.planar[4:] != (False,):  # the folding chair: a pair side by side along
+        # the normal never meets (unless a nested sweep moves a unit off its layer: `planar`'s fifth, False)
         for a, b in groups:
             for x, y in _pairs(a, b):
                 if (id(x), id(y)) not in resting and _apart_across(node, decl, units, x, y):
@@ -736,7 +775,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
             if min(gap) <= SWEEP_MARGIN:
                 continue
             if continuous and _refines(node, x, y, turning):
-                scale = decl.stroke * (2.0 if _both_move(node, x, y, moving, bands) else 1.0)
+                scale = _pair_scale(decl, rates, rel(node, x.part), rel(node, y.part), moving, bands)
                 names = [(n, o.part) for n, o in ((rel(node, x.part), y), (rel(node, y.part), x))
                          if n in bands.belts and _is_cable(bands.belts[n])]
                 read = [[(_placed_points(bands, n, moves, ("step", k), "motion"),
@@ -798,7 +837,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 both = _both_move(node, x, y, moving, bands)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
                                 _refines(node, x, y, turning), both, _cable_motion(node, decl, bands, x, y, units),
-                                _chain_bound(node, decl, bands, x, y, units), getattr(probe, "swept", None))
+                                _chain_bound(node, decl, bands, x, y, units), getattr(probe, "swept", None),
+                                _pair_scale(decl, rates, rel(node, x.part), rel(node, y.part), moving, bands))
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]

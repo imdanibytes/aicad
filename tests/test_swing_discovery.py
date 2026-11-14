@@ -88,10 +88,6 @@ def test_cables_ok_takes_a_swing_in_by_not_at():
      "drives load is a mech.Train"),
     (lambda r, sw: mech.Belt([(r.pulley, "ccw"), (r.idler, "ccw")], closed=True, tensioner=sw),
      "tensioner is the mech.Slide"),
-    (lambda r, sw: mech.turns_ok(r, [sw, mech.Swing(r.collar, about=r.servo.shaft, range=(0 * deg, 10 * deg))]),
-     "turns takes a list of Slides"),
-    (lambda r, sw: mech.turns_ok(r, [sw, mech.Slide(r.collar, along="+z", range=(0 * mm, 5 * mm))]),
-     "turns takes a list of Slides"),
     (lambda r, sw: mech.turns_ok(r, sw, over=10 * deg), "turns of a swing takes no over"),
     (lambda r, sw: sw.to(40 * deg), "lies outside its range"),
 ])
@@ -100,6 +96,18 @@ def test_what_takes_no_swing_refuses_one(rig, call, words):
     with pytest.raises(AicadError) as exc:
         call(r, swing)
     assert words in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("other", [
+    lambda r: mech.Swing(r.collar, about=r.servo.shaft, range=(0 * deg, 10 * deg)),
+    lambda r: mech.Slide(r.collar, along="+z", range=(0 * mm, 5 * mm)),
+])
+def test_a_swing_listed_with_another_motion_is_one_mixed_check(rig, other):
+    """E1 (e): a list mixing a swing with another swing or a slide is one check of lines (it was refused before)."""
+    from aicad.checks import Swept
+
+    r, swing, _ = rig
+    assert isinstance(mech.turns_ok(r, [swing, other(r)]), Swept)
 
 
 def test_planar_motion_is_documented():

@@ -30,6 +30,11 @@ must move with one degree of freedom: 3 unknowns per link but the ground, 2 equa
 so 3(links - 1) = 2 pins + 1 (else `bad-linkage`, saying how many it has); a pose where the loops will not close, or
 lock (two pins lined up: a toggle), is refused at the angle it happens.
 
+**Nested.** A linkage grounded on a link another linkage moves (a desk lamp's upper arm on the elbow block its lower
+arm carries): place the outer one first; the inner one's `place()` leaves its ground where it stands and places its
+other links on it, its plane moved with it, and `mech.turns_ok(self, [lower, upper])` sweeps the two together, the
+outer carrying the inner. Nothing else is needed: the inner's parts ride the outer's link through its ground.
+
 **Pins.** `Pin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: link `a`'s point `pa` turns on link `b`'s
 point `pb`. `bolt` the pin's own part, or a list (a direct child each: a shoulder bolt a side), moving with `a`; `turns` never sweeps it
 against `b` (their motion is a turn about the bolt's own axis), only against the other links. `d` the pin's
@@ -37,10 +42,11 @@ diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from functools import cached_property
 
 from aicad.checks import Moved, Planar, short_name
-from aicad.core.part import Part, PartPattern, _holder
-from aicad.core.placement import axis_frame
+from aicad.core.part import Part, PartPattern, _holder, moved_child
+from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.slide import Exported, expand
@@ -228,22 +234,24 @@ class Linkage(Exported):
             raise _bad(f"Linkage origin is (x, y, z), the plane's origin in the assembly's axes, got "
                        f"{value_text(origin)}", source)
         self.origin = tuple(_mm(c, "Linkage origin", source) for c in origin)
-        self.guess = {}
+        guessed = []  # (link, (u, v, turn)): kept by the link itself, `guess` keys them by id (see `carried`)
         for link, g in (guess or {}).items():
             if not any(link is k for k in links) or not isinstance(g, (tuple, list)) or len(g) != 3:
                 raise _bad(f"Linkage guess maps a link to (u, v, turn) of its frame at drive 0, got "
                            f"{value_text(g)}", source)
-            self.guess[id(link)] = (_mm(g[0], "guess u", source), _mm(g[1], "guess v", source),
-                                    math.radians(_deg(g[2], "guess turn", source)))
-        self.carried = {}
+            guessed.append((link, (_mm(g[0], "guess u", source), _mm(g[1], "guess v", source),
+                                   math.radians(_deg(g[2], "guess turn", source)))))
+        self._guessed = tuple(guessed)
+        carrying = []  # (link, parts), in order: `carried` keys them by id
         for link, parts in (carried or {}).items():
             if not any(link is k for k in links):
                 raise _bad(f"Linkage carried maps a link to the parts that move with it; {value_text(link)} is no "
                            f"link of it", source)
-            self.carried[id(link)] = expand(parts, "Linkage carried", source)
+            carrying.append((link, expand(parts, "Linkage carried", source)))
         for pin in pins:
             if pin.bolts:
-                self.carried[id(pin.a)] = self.carried.get(id(pin.a), ()) + pin.bolts
+                carrying.append((pin.a, pin.bolts))
+        self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
         self.catches = tuple(catches)
         for c in self.catches:
@@ -263,7 +271,6 @@ class Linkage(Exported):
                     if not self._on(part, link):
                         raise _bad(f"Catch {c.name}: {value_text(part)} does not move with {short_name(link)} (parts "
                                    f"are (x on a, y on b))", c.source)
-        self._cache: dict = {}
         self._size = max([1.0] + [math.hypot(*pt) for q in pins for pt in (q.pa, q.pb)])
         zero = self._close_at_zero(source)
         self._cache[0.0] = zero
@@ -427,19 +434,93 @@ class Linkage(Exported):
 
     # --- placing -------------------------------------------------------------------------------------------------
 
+    @cached_property
+    def _cache(self) -> dict:
+        """`{drive deg: solved state}`, filled as poses are solved (0 at construction). Derived state, so a
+        `cached_property`: a check's key leaves it out, and solving a pose never changes the key (a check worker that
+        measured one line of a mixed sweep keyed the next one differently, and quit)."""
+        return {}
+
+    @cached_property
+    def carried(self) -> dict:
+        """`{id(link): parts}` that move with each link (`carried=`, then each pin's bolts with its link `a`). Derived
+        from `_carrying`, which holds the links themselves: a check's key reads the links, never their ids, which
+        differ from one process to the next (a check worker's key then matched the parent's no more)."""
+        out: dict = {}
+        for link, parts in self._carrying:
+            out[id(link)] = out.get(id(link), ()) + tuple(parts)
+        return out
+
+    @cached_property
+    def guess(self) -> dict:
+        """`{id(link): (u, v, turn rad)}` of `guess=`, from `_guessed` (as `carried`)."""
+        return {id(link): g for link, g in self._guessed}
+
     def place(self) -> None:
         """Place every link at its pose for `at` (in the assembly's build()): `.at(origin + u·U + v·V, turn=,
-        axis=normal)`, its own z along the normal."""
+        axis=normal)`, its own z along the normal.
+
+        **Nested.** A ground already placed (a link another linkage has placed, as a lamp's upper arm is grounded on
+        the elbow block its lower arm moves; or a part placed by `.at()`) stays where it is, and the other links are
+        placed relative to it as built: the plane (`origin` and its axes: `world()`, `planar()`) is moved with the
+        ground from where the plane puts it to where it stands. Place the outer linkage first."""
         poses = self.solve(self.at)
+        ground = self.ground.__dict__.get("_placement")
+        owner = self.ground._owner
+        jointed = None if ground is not None or owner is None else next(
+            (j for j in owner._joints if moved_child(owner, j.moving) is self.ground), None)
+        if jointed is not None:
+            raise _bad(f"Linkage {self.name}: its ground {short_name(self.ground)} is placed by {jointed._how} (at "
+                       f"{jointed._source}), which place() cannot read: a nested linkage reads where its ground stands "
+                       f"from its .at(). Place the ground with .at() (or by another linkage's place()), or leave "
+                       f"place() out and place the links yourself", self.source)
+        if ground is not None:
+            self._nest(ground, poses[id(self.ground)])
         named = isinstance(self.normal_value, str) and self.normal_value == "+z"
         for link in self.links:
+            if ground is not None and link is self.ground:
+                continue
             u, v, f = poses[id(link)]
             x, y, z = self.world(u, v)
             for part in _link_parts(link):
-                if named:
+                if ground is not None:
+                    part.at(x * mm, y * mm, z * mm, turn=(math.degrees(f) + self._turned) * deg, axis=self._axis)
+                elif named:
                     part.at(x * mm, y * mm, z * mm, turn=math.degrees(f) * deg)
                 else:
                     part.at(x * mm, y * mm, z * mm, turn=math.degrees(f) * deg, axis=self.normal_value)
+
+    def _nest(self, placement, pose) -> None:
+        """Move the plane with the ground (`place()`, nested): from where the plane puts the ground's frame
+        (`pose`: (u, v, turn rad) in it) to where `placement` (its `.at()`) stands it, in the assembly's axes. Sets
+        `_axis` and `_turned`: the `.at()` axis and the turn (deg) a link's own turn adds to lie on the moved plane."""
+        if (placement.ref is not None or placement.poses is not None or placement.targets is not None
+                or placement.point is not None or isinstance(self.ground, PartPattern)):
+            raise _bad(f"Linkage {self.name}: its ground {short_name(self.ground)} is placed already, but not by "
+                       f".at(): a nested linkage reads where its ground stands from its .at() (another linkage's "
+                       f"place() places a link so)", self.source)
+        ax, ay, az = placement.axes or ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        c, s = math.cos(math.radians(placement.turn)), math.sin(math.radians(placement.turn))
+        stands = (tuple(c * a + s * b for a, b in zip(ax, ay)), tuple(c * b - s * a for a, b in zip(ax, ay)), az)
+        gu, gv, gf = pose
+        c, s = math.cos(gf), math.sin(gf)
+        put = (tuple(c * a + s * b for a, b in zip(self.u, self.v)), tuple(c * b - s * a for a, b in zip(self.u, self.v)),
+               self.n)
+        at = (placement.offset[0], placement.offset[1], placement.lift)
+        was = self.world(gu, gv)
+
+        def turned(d) -> tuple:  # a direction moved as the ground's frame is: put's components onto stands
+            k = [sum(x * y for x, y in zip(d, e)) for e in put]
+            return tuple(sum(k[i] * stands[i][j] for i in range(3)) for j in range(3))
+
+        self.origin = tuple(a + b for a, b in zip(at, turned(tuple(o - w for o, w in zip(self.origin, was)))))
+        self.u, self.v, self.n = (turned(d) for d in (self.u, self.v, self.n))
+        named = AXES.get(self.normal_value) if isinstance(self.normal_value, str) else None
+        self._axis = (self.normal_value if named is not None and math.dist(named, self.n) < 1e-9
+                      else tuple(round(c, 15) + 0.0 for c in self.n))
+        a0, b0, _ = axis_frame(self._axis, self.source)
+        self._turned = math.degrees(math.atan2(sum(x * y for x, y in zip(self.u, b0)),
+                                               sum(x * y for x, y in zip(self.u, a0))))
 
     # --- motion ------------------------------------------------------------------------------------------------
 
@@ -523,6 +604,14 @@ class Linkage(Exported):
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
         return Moved(self.label(a), self.moves(a), (self,))
+
+    def kinematics(self):
+        """The linkage as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.LinkageKind`): its coordinates, bodies and
+        poses, and its `turns` sweep."""
+        # lazily: kinds imports mech.checks, which imports this module
+        from aicad.kits.mech.kinds import LinkageKind
+
+        return LinkageKind(self)
 
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin

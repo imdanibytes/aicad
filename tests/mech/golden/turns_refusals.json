@@ -1,0 +1,3270 @@
+{
+ "fol -": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol crank+also": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol crank+over": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol crank+sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Follower(collar on horn)"
+ ],
+ "fol mesh": [
+  "ModelError",
+  "turns b: expected a child Part like self.lid (or a part pattern like self.posts), got Follower(collar on horn)"
+ ],
+ "fol mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol mesh+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol mesh+crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol mesh+over": [
+  "ModelError",
+  "turns b: expected a child Part like self.lid (or a part pattern like self.posts), got Follower(collar on horn)"
+ ],
+ "fol mesh+sun": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "fol name": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol over": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol over+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol overmm": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol planets": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Follower(collar on horn)"
+ ],
+ "fol ring": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Follower(collar on horn)"
+ ],
+ "fol steps": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol steps0": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "fol sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Follower(collar on horn)"
+ ],
+ "fol sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol sun+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "fol sun+over": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Follower(collar on horn)"
+ ],
+ "fol_list -": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn)]"
+ ],
+ "fol_list allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_list allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_list also": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn)]"
+ ],
+ "fol_list crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_list crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_list mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list name": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn)]"
+ ],
+ "fol_list over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_list over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list steps": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn)]"
+ ],
+ "fol_list steps0": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn)]"
+ ],
+ "fol_list sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_list sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_list sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing -": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn), Swing(horn, 0 to 30deg)]"
+ ],
+ "fol_swing allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_swing allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_swing also": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn), Swing(horn, 0 to 30deg)]"
+ ],
+ "fol_swing crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_swing crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_swing mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing name": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn), Swing(horn, 0 to 30deg)]"
+ ],
+ "fol_swing over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_swing over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing steps": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn), Swing(horn, 0 to 30deg)]"
+ ],
+ "fol_swing steps0": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Follower(collar on horn), Swing(horn, 0 to 30deg)]"
+ ],
+ "fol_swing sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "fol_swing sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "fol_swing sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "int -": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "int allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "int also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "int crank+also": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int crank+over": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int crank+sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got 3"
+ ],
+ "int mesh": [
+  "ModelError",
+  "turns b: expected a child Part like self.lid (or a part pattern like self.posts), got 3"
+ ],
+ "int mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "int mesh+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int mesh+crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int mesh+over": [
+  "ModelError",
+  "turns b: expected a child Part like self.lid (or a part pattern like self.posts), got 3"
+ ],
+ "int mesh+sun": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "int name": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int over": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "int over+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int overmm": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int planets": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got 3"
+ ],
+ "int ring": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got 3"
+ ],
+ "int steps": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int steps0": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "int sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got 3"
+ ],
+ "int sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "int sun+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "int sun+over": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got 3"
+ ],
+ "lk -": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk also": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk crank": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk crank+also": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk crank+over": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk crank+sun": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk mesh": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk mesh+also": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk mesh+crank": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk mesh+over": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk mesh+sun": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk name": [
+  "RigidSweep",
+  "n",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk over": [
+  "ModelError",
+  "turns of a linkage takes no over: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk over+also": [
+  "ModelError",
+  "turns of a linkage takes no over: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk overmm": [
+  "ModelError",
+  "turns of a linkage takes no over: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk planets": [
+  "ModelError",
+  "turns of a linkage takes no planets: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk ring": [
+  "ModelError",
+  "turns of a linkage takes no ring: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk steps": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  4,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at 0deg",
+   "crank at 20deg"
+  ],
+  false
+ ],
+ "lk steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "lk sun": [
+  "ModelError",
+  "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk sun+also": [
+  "ModelError",
+  "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk sun+over": [
+  "ModelError",
+  "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk2 -": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk2 allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk2 allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk2 also": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk2 crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk2 crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk2 mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 name": [
+  "RigidSweep",
+  "n",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk2 over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk2 over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 steps": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  4,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at 0deg",
+   "crank at 20deg"
+  ],
+  false
+ ],
+ "lk2 steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "lk2 sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk2 sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk2 sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list -": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk_list allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_list allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_list also": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk_list crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_list crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_list mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list name": [
+  "RigidSweep",
+  "n",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk_list over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_list over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list steps": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  4,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at 0deg",
+   "crank at 20deg"
+  ],
+  false
+ ],
+ "lk_list steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "lk_list sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_list sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_list sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "lk_port -": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk_port allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_port allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_port also": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk_port crank": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_port crank+also": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port crank+over": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port crank+sun": [
+  "ModelError",
+  "turns of a linkage takes no crank: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port mesh": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_port mesh+also": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port mesh+crank": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port mesh+over": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port mesh+sun": [
+  "ModelError",
+  "turns of a linkage takes no mesh: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port name": [
+  "RigidSweep",
+  "n",
+  "",
+  13,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at -15deg",
+   "crank at -10deg"
+  ],
+  false
+ ],
+ "lk_port over": [
+  "ModelError",
+  "turns of a linkage takes no over: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_port over+also": [
+  "ModelError",
+  "turns of a linkage takes no over: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port overmm": [
+  "ModelError",
+  "turns of a linkage takes no over: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port planets": [
+  "ModelError",
+  "turns of a linkage takes no planets: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port ring": [
+  "ModelError",
+  "turns of a linkage takes no ring: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port steps": [
+  "RigidSweep",
+  "turns(crank)",
+  "",
+  4,
+  1.0,
+  6,
+  [
+   "crank at -20deg",
+   "crank at 0deg",
+   "crank at 20deg"
+  ],
+  false
+ ],
+ "lk_port steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "lk_port sun": [
+  "ModelError",
+  "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "lk_port sun+also": [
+  "ModelError",
+  "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "lk_port sun+over": [
+  "ModelError",
+  "turns of a linkage takes no sun: it sweeps the whole range (Linkage range=), mech.turns_ok(self, linkage)"
+ ],
+ "none -": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "none allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "none also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "none crank+also": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none crank+over": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none crank+sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got None"
+ ],
+ "none mesh": [
+  "ModelError",
+  "turns b: expected a child Part like self.lid (or a part pattern like self.posts), got None"
+ ],
+ "none mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "none mesh+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none mesh+crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none mesh+over": [
+  "ModelError",
+  "turns b: expected a child Part like self.lid (or a part pattern like self.posts), got None"
+ ],
+ "none mesh+sun": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "none name": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none over": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "none over+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none overmm": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none planets": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got None"
+ ],
+ "none ring": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got None"
+ ],
+ "none steps": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none steps0": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "none sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got None"
+ ],
+ "none sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "none sun+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "none sun+over": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got None"
+ ],
+ "pair_part -": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "pair_part allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "pair_part also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "pair_part crank+also": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part crank+over": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part crank+sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+ ],
+ "pair_part mesh": [
+  "RigidSweep",
+  "turns(sun, planets[0])",
+  "gear-interference",
+  5,
+  0.0,
+  1,
+  [
+   "sun +0deg",
+   "sun +6deg",
+   "sun +12deg"
+  ],
+  false
+ ],
+ "pair_part mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "pair_part mesh+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part mesh+crank": [
+  "ModelError",
+  "turns of a pair takes no crank: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part mesh+over": [
+  "RigidSweep",
+  "turns(sun, planets[0])",
+  "gear-interference",
+  6,
+  0.0,
+  1,
+  [
+   "sun +0deg",
+   "sun +1deg",
+   "sun +2deg"
+  ],
+  false
+ ],
+ "pair_part mesh+sun": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "pair_part name": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part over": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "pair_part over+also": [
+  "ModelError",
+  "turns of a pair takes no also: it sweeps a from the pair as placed, over= for how far, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part overmm": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part planets": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+ ],
+ "pair_part ring": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+ ],
+ "pair_part steps": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part steps0": [
+  "ModelError",
+  "turns of a pair: give the pair's Mesh or WormPair, mech.turns_ok(self.a, self.b, mesh)"
+ ],
+ "pair_part sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+ ],
+ "pair_part sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "pair_part sun+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "pair_part sun+over": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+ ],
+ "planetary -": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "planetary allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "planetary also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary crank": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "planetary crank+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary crank+over": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary crank+sun": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary mesh": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "planetary mesh+also": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary mesh+crank": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary mesh+over": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary mesh+sun": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary name": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary over": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "planetary over+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary overmm": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary planets": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary ring": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary steps": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary steps0": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary sun": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "planetary sun+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "planetary sun+over": [
+  "ModelError",
+  "turns of a planetary: give sun=, planets= and ring=, as mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "slide -": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide allow": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide allow+also": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide also": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide crank": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide crank+allow": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide crank+also": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide crank+over": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide crank+sun": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide mesh": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide mesh+allow": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide mesh+also": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide mesh+crank": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide mesh+over": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide mesh+sun": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide over": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide over+allow": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide over+also": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide overmm": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  10.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 1mm",
+   "carriage at 2mm"
+  ],
+  false
+ ],
+ "slide planets": [
+  "ModelError",
+  "turns of a slide takes no planets: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide ring": [
+  "ModelError",
+  "turns of a slide takes no ring: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide steps": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  4,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 20mm",
+   "carriage at 40mm"
+  ],
+  false
+ ],
+ "slide steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "slide sun": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide sun+allow": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide sun+also": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide sun+over": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 -": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_list1 allow": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_list1 allow+also": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_list1 also": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_list1 crank": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 crank+allow": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 crank+also": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 crank+over": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 crank+sun": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 mesh": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 mesh+allow": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 mesh+also": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 mesh+crank": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 mesh+over": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 mesh+sun": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_list1 over": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide_list1 over+allow": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide_list1 over+also": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide_list1 overmm": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  10.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 1mm",
+   "carriage at 2mm"
+  ],
+  false
+ ],
+ "slide_list1 planets": [
+  "ModelError",
+  "turns of a slide takes no planets: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 ring": [
+  "ModelError",
+  "turns of a slide takes no ring: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 steps": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  4,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 20mm",
+   "carriage at 40mm"
+  ],
+  false
+ ],
+ "slide_list1 steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "slide_list1 sun": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 sun+allow": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 sun+also": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_list1 sun+over": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_part -": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+ ],
+ "slide_part allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_part allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_part also": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+ ],
+ "slide_part crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_part crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_part mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part name": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+ ],
+ "slide_part over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_part over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part steps": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+ ],
+ "slide_part steps0": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+ ],
+ "slide_part sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_part sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_part sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing -": [
+  "Swept",
+  "turns(collar, horn)"
+ ],
+ "slide_swing allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_swing allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_swing also": [
+  "Swept",
+  "turns(collar, horn)"
+ ],
+ "slide_swing crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_swing crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_swing mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing name": [
+  "Swept",
+  "n"
+ ],
+ "slide_swing over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_swing over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing steps": [
+  "Swept",
+  "turns(collar, horn)"
+ ],
+ "slide_swing steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "slide_swing sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "slide_swing sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_swing sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slide_tuple1 -": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_tuple1 allow": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_tuple1 allow+also": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_tuple1 also": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_tuple1 crank": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 crank+allow": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 crank+also": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 crank+over": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 crank+sun": [
+  "ModelError",
+  "turns of a slide takes no crank: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 mesh": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 mesh+allow": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 mesh+also": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 mesh+crank": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 mesh+over": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 mesh+sun": [
+  "ModelError",
+  "turns of a slide takes no mesh: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 6mm",
+   "carriage at 12mm"
+  ],
+  false
+ ],
+ "slide_tuple1 over": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide_tuple1 over+allow": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide_tuple1 over+also": [
+  "UnitError",
+  "turns over: expected a length like 40*mm, got 5deg"
+ ],
+ "slide_tuple1 overmm": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  11,
+  10.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 1mm",
+   "carriage at 2mm"
+  ],
+  false
+ ],
+ "slide_tuple1 planets": [
+  "ModelError",
+  "turns of a slide takes no planets: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 ring": [
+  "ModelError",
+  "turns of a slide takes no ring: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 steps": [
+  "RigidSweep",
+  "turns(carriage)",
+  "",
+  4,
+  60.0,
+  8,
+  [
+   "carriage at 0mm",
+   "carriage at 20mm",
+   "carriage at 40mm"
+  ],
+  false
+ ],
+ "slide_tuple1 steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "slide_tuple1 sun": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 sun+allow": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 sun+also": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slide_tuple1 sun+over": [
+  "ModelError",
+  "turns of a slide takes no sun: mech.turns_ok(self, slide), over= for a stroke from where it is built"
+ ],
+ "slides2 -": [
+  "Swept",
+  "turns(carriage, carriage)"
+ ],
+ "slides2 allow": [
+  "Swept",
+  "turns(carriage, carriage)"
+ ],
+ "slides2 allow+also": [
+  "Swept",
+  "turns(carriage, carriage)"
+ ],
+ "slides2 also": [
+  "Swept",
+  "turns(carriage, carriage)"
+ ],
+ "slides2 crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 crank+allow": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 mesh+allow": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 name": [
+  "Swept",
+  "n"
+ ],
+ "slides2 over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 over+allow": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 steps": [
+  "Swept",
+  "turns(carriage, carriage)"
+ ],
+ "slides2 steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "slides2 sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 sun+allow": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides2 sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty -": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty allow": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty allow+also": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty also": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty crank+allow": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty mesh+allow": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty name": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty over+allow": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty steps": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty steps0": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got []"
+ ],
+ "slides_empty sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty sun+allow": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "slides_empty sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing -": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing also": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing crank": [
+  "ModelError",
+  "turns of a swing takes no crank: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing crank+also": [
+  "ModelError",
+  "turns of a swing takes no crank: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing crank+over": [
+  "ModelError",
+  "turns of a swing takes no crank: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing crank+sun": [
+  "ModelError",
+  "turns of a swing takes no crank: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing mesh": [
+  "ModelError",
+  "turns of a swing takes no mesh: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing mesh+also": [
+  "ModelError",
+  "turns of a swing takes no mesh: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing mesh+crank": [
+  "ModelError",
+  "turns of a swing takes no mesh: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing mesh+over": [
+  "ModelError",
+  "turns of a swing takes no mesh: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing mesh+sun": [
+  "ModelError",
+  "turns of a swing takes no mesh: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing over": [
+  "ModelError",
+  "turns of a swing takes no over: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing over+also": [
+  "ModelError",
+  "turns of a swing takes no over: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing overmm": [
+  "ModelError",
+  "turns of a swing takes no over: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing planets": [
+  "ModelError",
+  "turns of a swing takes no planets: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing ring": [
+  "ModelError",
+  "turns of a swing takes no ring: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing steps": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  4,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 10deg",
+   "horn at 20deg"
+  ],
+  false
+ ],
+ "swing steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "swing sun": [
+  "ModelError",
+  "turns of a swing takes no sun: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing sun+also": [
+  "ModelError",
+  "turns of a swing takes no sun: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing sun+over": [
+  "ModelError",
+  "turns of a swing takes no sun: it sweeps the swing's whole range (Swing range=), mech.turns_ok(self, swing) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 -": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing2 allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing2 allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing2 also": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing2 crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing2 crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing2 mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing2 over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing2 over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 steps": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  4,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 10deg",
+   "horn at 20deg"
+  ],
+  false
+ ],
+ "swing2 steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "swing2 sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing2 sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing2 sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol -": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing_fol allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_fol allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_fol also": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing_fol crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_fol crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_fol mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing_fol over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_fol over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol steps": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  4,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 10deg",
+   "horn at 20deg"
+  ],
+  false
+ ],
+ "swing_fol steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "swing_fol sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_fol sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_fol sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list -": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing_list allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_list allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_list also": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing_list crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_list crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_list mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list name": [
+  "RigidSweep",
+  "n",
+  "",
+  11,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 3deg",
+   "horn at 6deg"
+  ],
+  false
+ ],
+ "swing_list over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_list over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list steps": [
+  "RigidSweep",
+  "turns(horn)",
+  "",
+  4,
+  0.0,
+  1,
+  [
+   "horn at 0deg",
+   "horn at 10deg",
+   "horn at 20deg"
+  ],
+  false
+ ],
+ "swing_list steps0": [
+  "ModelError",
+  "turns steps: expected a whole number of steps, at least 1, got 0"
+ ],
+ "swing_list sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "swing_list sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "swing_list sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train -": [
+  "ModelError",
+  "turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn"
+ ],
+ "train allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train also": [
+  "ModelError",
+  "turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn"
+ ],
+ "train crank": [
+  "ModelError",
+  "turns of a train takes no crank: it sweeps from the members as placed; give over= for how far (train.input_for(member, change))"
+ ],
+ "train crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train crank+also": [
+  "ModelError",
+  "turns of a train takes no crank: it sweeps from the members as placed; give over= for how far (train.input_for(member, change))"
+ ],
+ "train crank+over": [
+  "ModelError",
+  "turns of a train takes no crank: it sweeps from the members as placed; give over= for how far (train.input_for(member, change))"
+ ],
+ "train crank+sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Train(screw, nut)"
+ ],
+ "train mesh": [
+  "ModelError",
+  "turns of a train takes no mesh: each link names its pair, mech.turns_ok(self, train)"
+ ],
+ "train mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train mesh+also": [
+  "ModelError",
+  "turns of a train takes no mesh: each link names its pair, mech.turns_ok(self, train)"
+ ],
+ "train mesh+crank": [
+  "ModelError",
+  "turns of a train takes no mesh: each link names its pair, mech.turns_ok(self, train)"
+ ],
+ "train mesh+over": [
+  "ModelError",
+  "turns of a train takes no mesh: each link names its pair, mech.turns_ok(self, train)"
+ ],
+ "train mesh+sun": [
+  "ModelError",
+  "turns of a planetary takes no mesh: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "train name": [
+  "ModelError",
+  "turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn"
+ ],
+ "train over": [
+  "RigidSweep",
+  "turns(screw, nut)",
+  "",
+  11,
+  0.027777777777777776,
+  8,
+  [
+   "screw +0deg (nut +0mm)",
+   "screw +0.5deg (nut -0.002778mm)",
+   "screw +1deg (nut -0.005556mm)"
+  ],
+  false
+ ],
+ "train over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train over+also": [
+  "RigidSweep",
+  "turns(screw, nut)",
+  "",
+  11,
+  0.027777777777777776,
+  8,
+  [
+   "screw +0deg (nut +0mm)",
+   "screw +0.5deg (nut -0.002778mm)",
+   "screw +1deg (nut -0.005556mm)"
+  ],
+  false
+ ],
+ "train overmm": [
+  "RigidSweep",
+  "turns(screw, nut)",
+  "",
+  11,
+  10.0,
+  8,
+  [
+   "screw +0deg (nut +0mm)",
+   "screw -180deg (nut +1mm)",
+   "screw -360deg (nut +2mm)"
+  ],
+  false
+ ],
+ "train planets": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Train(screw, nut)"
+ ],
+ "train ring": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Train(screw, nut)"
+ ],
+ "train steps": [
+  "ModelError",
+  "turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn"
+ ],
+ "train steps0": [
+  "ModelError",
+  "turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn"
+ ],
+ "train sun": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Train(screw, nut)"
+ ],
+ "train sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train sun+also": [
+  "ModelError",
+  "turns of a planetary takes no also: mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring)"
+ ],
+ "train sun+over": [
+  "GearError",
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got Train(screw, nut)"
+ ],
+ "train_list -": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Train(screw, nut)]"
+ ],
+ "train_list allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train_list allow+also": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train_list also": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Train(screw, nut)]"
+ ],
+ "train_list crank": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list crank+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train_list crank+also": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list crank+over": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list crank+sun": [
+  "ModelError",
+  "turns of a list takes no crank: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list mesh": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list mesh+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train_list mesh+also": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list mesh+crank": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list mesh+over": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list mesh+sun": [
+  "ModelError",
+  "turns of a list takes no mesh: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list name": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Train(screw, nut)]"
+ ],
+ "train_list over": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list over+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train_list over+also": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list overmm": [
+  "ModelError",
+  "turns of a list takes no over: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list planets": [
+  "ModelError",
+  "turns of a list takes no planets: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list ring": [
+  "ModelError",
+  "turns of a list takes no ring: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list steps": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Train(screw, nut)]"
+ ],
+ "train_list steps0": [
+  "ModelError",
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Train(screw, nut)]"
+ ],
+ "train_list sun": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list sun+allow": [
+  "ModelError",
+  "turns allow= is for slides (a cutter entering a spoilboard as the axes move): mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])"
+ ],
+ "train_list sun+also": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ],
+ "train_list sun+over": [
+  "ModelError",
+  "turns of a list takes no sun: mech.turns_ok(self, [slide_x, slide_y]) or mech.turns_ok(self, [swing, follower])"
+ ]
+}

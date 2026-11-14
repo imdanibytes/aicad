@@ -36,9 +36,10 @@ from dataclasses import dataclass
 from aicad.checks import Declaration, Measured, RigidSweep, declares, short_name
 from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.checks import LINKAGE_FIX, _children, _leaves, linkage_sweep, own_axis
+from aicad.kits.mech.checks import LINKAGE_FIX, _children, _leaves, own_axis
 from aicad.kits.mech.linkage import Linkage, LinkageError, _deg, _mm, _rot
 from aicad.kits.mech.spec import check_of
+from aicad.kits.mech.sweep_build import linkage_sweep
 
 STEPS = 90  # samples of the range `transmission` reads
 NUDGE = 0.25  # deg: how far into the range a stop is turned to see it open

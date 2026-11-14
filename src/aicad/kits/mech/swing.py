@@ -13,7 +13,7 @@ from aicad.checks import Moved, Rotate, short_name
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.slide import AXES, Exported, expand
+from aicad.kits.mech.slide import AXES, Exported, carrying, expand
 from aicad.kits.mech.spec import GearError
 
 
@@ -55,9 +55,15 @@ class Swing(Exported):
 
     @property
     def moving(self) -> tuple:
-        from aicad.kits.mech.slide import carrying
-
         return carrying(self.part, self.carried)
+
+    def kinematics(self):
+        """The swing as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.SwingKind`): its coordinates, bodies and
+        poses, and its `turns` sweep."""
+        # lazily: kinds imports mech.checks, which imports this module
+        from aicad.kits.mech.kinds import SwingKind
+
+        return SwingKind(self)
 
     @property
     def span(self) -> Quantity:
@@ -135,11 +141,17 @@ class Follower(Exported):
         self.carried = expand(carried, "Follower carried", source)
         self.stop = 0.0 if stop is None else require(stop, "length", "Follower stop", source).value
 
+    def kinematics(self):
+        """The follower as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.FollowerKind`): its coordinates, bodies and
+        poses, and its `turns` sweep."""
+        # lazily: kinds imports mech.checks, which imports this module
+        from aicad.kits.mech.kinds import FollowerKind
+
+        return FollowerKind(self)
+
     def __repr__(self) -> str:
         return f"Follower({short_name(self.part)} on {short_name(self.rides_on)})"
 
     @property
     def moving(self) -> tuple:
-        from aicad.kits.mech.slide import carrying
-
         return carrying(self.part, self.carried)

@@ -970,4 +970,4 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
         passes.append(f"{words}: {result.message}")
     if split is not None and split.only is not None:
         raise PieceMeasured  # no sweep k: the whole check measures it
-    return _result(node, decl, PASS, " | ".join(passes))
+    return _result(node, decl, PASS, decl.lead + " | ".join(passes))

@@ -204,7 +204,10 @@ parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(
 closed loops with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed
 from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
 (`lk.place()`), and is one more motion: `mech.turns_ok(self, lk)` sweeps every pair of links over the range,
-`self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. `mech.stands_ok(lk, loads=[mech.Push
+`self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. A linkage grounded on a link of
+another (a lamp's upper arm on its elbow block) is placed on it as built (place the outer first) and rides it, and
+`mech.turns_ok(self, [lower, upper])` sweeps the two together, as one check (any mix of slides, swings and
+linkages, a failure naming every coordinate's value). `mech.stands_ok(lk, loads=[mech.Push
 (...)], feet=[...], stops=[mech.Stop(...)])` is its statics at one pose, with each link's own weight and each load
 split between the two side frames by its lever: held, each stop pushing, on its feet, the feet's grip, each link's
 tubes in bending and buckling, its cross rails, a canvas's pull (`mech.Sling`) and each pin in shear, in bearing and

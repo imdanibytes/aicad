@@ -335,6 +335,14 @@ class Train(Exported):
     def __repr__(self) -> str:
         return f"Train({', '.join(short_name(m) for m in self.members)})"
 
+    def kinematics(self):
+        """The train as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.TrainKind`): its coordinates, bodies and
+        poses, and its `turns` sweep."""
+        # lazily: kinds imports mech.checks, which imports this module
+        from aicad.kits.mech.kinds import TrainKind
+
+        return TrainKind(self)
+
     def _factor(self, member, source):
         if member not in self._factors:
             raise GearError(f"{short_name(member) if isinstance(member, Part) else value_text(member)} is not a "

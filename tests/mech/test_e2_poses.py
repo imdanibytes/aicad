@@ -149,6 +149,46 @@ class Listed(WiredCarried):
     listed = True
 
 
+class Car(Part):
+    """A 20 x 20 x 10mm block, a frame port `j` on its top (normal +z)."""
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+        self.j_frame = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
+        self.port("j", self.j_frame)
+
+
+class SlideOnSwing(Assembly):
+    """The E2 review's rig (finding 1): an arm swinging 0 to 90deg, a car sliding 0 to 60mm along the arm's +x riding
+    on it; the cable from the car to a still anchor. The slide's shift is along the arm as it is turned, not world
+    +x: its waypoint is moved by poses, the slide's within the swing's."""
+
+    def build(self):
+        self.arm = Bar().at(0 * mm, 0 * mm, 0 * mm)
+        self.car = Car().at(20 * mm, 0 * mm, 10 * mm)
+        self.anchor = Anchor().at(-100 * mm, -150 * mm, 0 * mm)
+        self.swing = mech.Swing(self.arm, about=self.arm.pivot, range=(0 * deg, 90 * deg))
+        self.slide = mech.Slide(self.car, along="+x", range=(0 * mm, 60 * mm), rides=[self.arm])
+        self.cable = Cable(SPEC, ends=(self.car.j, self.anchor.t))
+
+    def checks(self):
+        yield from cables_ok(self, by=self.motions())
+
+    def motions(self):
+        return [self.swing, self.slide]
+
+
+class SlidArm(WiredArm):
+    """The E2 review's rig (finding 2): `WiredArm` with its ground slid 0 to 80mm along +y, carrying both linkages
+    (the upper on the lower's elbow block). `order`: as WiredArm's."""
+
+    order = ("slide", "lower", "upper")
+
+    def build(self):
+        super().build()
+        self.slide = mech.Slide(self.ground, along="+y", range=(0 * mm, 80 * mm))
+
+
 def _hand(node, mech_, free, q) -> float:
     """`free` (a solved free span) at coordinates `q`, its stops' parts moved there by hand: `Mech.moves`, each
     unit's motion as the kernel places it, the span solved again."""
@@ -192,7 +232,7 @@ def _full(mech_, s, q) -> tuple:
 
 
 @pytest.mark.parametrize("rig", [WiredFourBar, WiredArm, type("Reversed", (WiredArm,), {"order": ("upper", "lower")}),
-                                 WiredCarried, Listed], ids=lambda r: r.__name__)
+                                 WiredCarried, Listed, SlideOnSwing, SlidArm], ids=lambda r: r.__name__)
 def test_a_span_sampled_over_the_mechanism_is_its_length_moved_by_hand(rig):
     node, m, f = _sampled(rig())
     moving = [(fr, s) for fr, s in zip(f.solved.free, f.sampled) if s is not None and s.motions]
@@ -230,6 +270,112 @@ def test_cables_ok_runs_over_the_motions(rig):
     assert "cables_ok" not in checks, checks.get("cables_ok")  # no refusal
     length = checks["cables_ok(cable): length"]
     assert "sampled at" in length.message and "deg" in length.message, length.message
+
+
+def test_a_slide_riding_a_swing_shifts_along_the_turned_arm():
+    """The review's slide-on-swing rig: the car's stop is moved by poses (the slide nested in the swing), never a
+    world shift after a turn, and a cable cut to the hand-moved worst's less is short."""
+    from aicad.cables.kernel.measured import stop_moves
+
+    node, m, f = _sampled(SlideOnSwing())
+    rig = node.part
+    moves = stop_moves(node, ("port", rig.cable.ends[0]), (rig.swing, rig.slide))
+    assert {v[0] for v in moves.values()} == {"pose"} and moves[1][2] < moves[0][2]
+    [s] = [s for s in f.sampled if s is not None and s.motions]
+    [fr] = [fr for fr, s in zip(f.solved.free, f.sampled) if s is not None and s.motions]
+    most = max(_hand(node, m, fr, (a, b)) for a in range(0, 91, 5) for b in range(0, 61, 5))
+    assert most > 300.0 and s.worst >= most  # the review: sampled 286.3, the arm turned with the car out 304.8
+
+
+@pytest.mark.parametrize("order", [("lower", "upper"), ("upper", "lower"), ("slide", "upper")])
+def test_a_carrier_of_a_carrier_left_out_of_by_is_refused(order):
+    """The review's finding 2: the slide carries the lower linkage's ground, which carries the upper's: by= without
+    any of them is refused, naming the one left out, however deep."""
+    from tests.mech.test_w1_chain_rules import _refused
+
+    message = _refused(type("Partial", (SlidArm,), {"order": order})())
+    assert "which by= does not list" in message, message
+    assert "which rides on" in message and ("ground's motion (Slide(" in message or "Linkage(shoulder" in message), \
+        message
+
+
+class Boxed(Assembly):
+    """The review's finding 4: `WiredArm` inside a sub-assembly, its linkages exported, slid by a Slide the root
+    declares on its ground; `listed` whether by= lists that slide."""
+
+    listed = True
+
+    def build(self):
+        self.inner = Exported()
+        self.slide = mech.Slide(self.inner.ground, along="+y", range=(0 * mm, 80 * mm))
+
+    def checks(self):
+        by = [self.inner.lower_travel, self.inner.upper_travel]
+        yield from cables_ok(self, by=[self.slide, *by] if self.listed else by)
+
+
+class Exported(WiredArm):
+    def build(self):
+        super().build()
+        self.port("lower_travel", self.lower)
+        self.port("upper_travel", self.upper)
+
+    def checks(self):
+        return []
+
+
+def test_a_carrier_declared_above_the_cables_assembly_is_found():
+    """Left out of by=, the root's slide is named as declared above the cable's assembly (it was missed: only the
+    assemblies from the ground's up to the cable's were searched); listed, by= refuses it as before (it moves a
+    part inside a sub-assembly that does not export it)."""
+    from tests.mech.test_w1_chain_rules import _refused
+
+    message = _refused(type("Unlisted", (Boxed,), {"listed": False})())
+    assert "which rides on inner.ground's motion (Slide(" in message and "declared above inner in Boxed.build()" \
+        in message and "declare it in Exported.build(), exported, and list it" in message, message
+    assert "cables_ok by: inner.ground's motion is inside a sub-assembly" in _refused(Boxed())
+
+
+def test_a_pose_tables_rate_holds_near_a_toggle():
+    """The review's finding 3: a non-Grashof four-bar driven to 0.03deg short of its limit moves its coupler's tip
+    fastest there; the table's rate is at least the tip's speed read densely, so the sampler's step holds."""
+    import numpy as np
+
+    from aicad.cables.kernel.measured import stop_moves
+    from aicad.kernel.evaluate import port_frame
+
+    class Toggle(WiredFourBar):
+        def build(self):
+            self.ground, self.input = link(A, B, 0), link(A, C, 6)
+            self.coupler, self.output = tip(C, D, 12), link(B, D, 6)
+            self.anchor = Anchor().at(-80 * mm, -60 * mm, 0 * mm)
+            self.lk = mech.Linkage(self.ground, [
+                mech.LinkPin("a", self.ground, A, self.input, A), mech.LinkPin("c", self.input, C, self.coupler, C),
+                mech.LinkPin("d", self.coupler, D, self.output, D), mech.LinkPin("b", self.output, B, self.ground, B)],
+                drive="a", range=(-20 * deg, 63.27 * deg), name="crank")
+            self.lk.place()
+            self.cable = Cable(SPEC, ends=(self.coupler.j, self.anchor.t))
+
+    node = build(Toggle(), checks=False).built
+    rig = node.part
+    [(kind, table, _)] = stop_moves(node, ("port", rig.cable.ends[0]), (rig.lk,)).values()
+    point = np.array([tuple(port_frame(node, rig.coupler.j).origin)])
+    speed, _ = table.speed(point, point)
+    vs = np.unique(np.concatenate([np.linspace(-20.0, 63.27, 300), 63.27 - np.linspace(0.0, 1.0, 1500)]))
+    R, t = table(vs)
+    moved = np.einsum("kij,nj->kni", R, point) + t[:, None, :]
+    dense = float(np.max(np.linalg.norm(np.diff(moved, axis=0), axis=-1)[:, 0] / np.diff(vs)))
+    assert speed >= dense, (speed, dense)
+
+
+def test_a_spin_is_refused_as_a_spin():
+    """The review's finding 5: a listed Spin gets its own fix, not a Train's; the refusal names what is sampled."""
+    from aicad.cables.ok import _unsampled
+    from tests.mech.test_e3_spin import Fan
+
+    fan = Fan().record()
+    text = _unsampled("by= lists", mech.Spin(fan.wheel, about=fan.cup.axis))
+    assert "a Spin (" in text and "mech.Linkage's drive" in text and "Train" not in text and "spins" in text, text
 
 
 def test_a_follower_and_a_train_are_still_refused():

@@ -7,7 +7,7 @@ lengths are sampled over. Pure Python.
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, declares, short_name
-from aicad.core.graph import ModelError
+from aicad.core.graph import ModelError, is_below
 from aicad.core.part import Assembly, build_name, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
@@ -419,30 +419,53 @@ def motions_above(cable) -> list:
     return found
 
 
-def _carrier(cable, motion):
-    """A motion sampled itself (`sampled`), declared on the line from the cable's assembly down, that moves
-    `motion`'s ground (`MotionKind.base`: a linkage's ground link, a swing's rides): the lamp's lower arm under the
-    upper's elbow block; None when none does. Slides on slides are not (their shifts sum, as `combine`'s)."""
+def _carrier(motion, listed: set, top):
+    """The first motion sampled itself (`sampled`) that carries `motion`, however deep, and that by= does not list
+    (`listed`, the ids it does) or that is declared above `top` (the cable's assembly: a motion there can't be sampled
+    with its spans, as `motions_above`'s): `(carried, carrier, holder)`, `carried` the one whose ground it moves
+    (`MotionKind.base`: a linkage's ground link, a swing's rides), `motion` itself or a listed carrier of it, `holder`
+    the assembly declaring the carrier; None when every carrier is listed. The lamp's lower arm under the upper's
+    elbow block, a Slide under the lower's ground. Carriers are looked for in every assembly from the ground's up to
+    the model's root. Slides on slides are not carriers (their shifts sum, as `combine`'s)."""
+    above = set()
+    node = top.owner
+    while node is not None:
+        above.add(id(node))
+        node = node.owner
+    todo, seen = [motion], {id(motion)}
+    while todo:
+        m = todo.pop(0)
+        for o, holder in _carriers(m):
+            if id(o) not in listed or id(holder) in above:
+                return m, o, holder
+            if id(o) not in seen:
+                seen.add(id(o))
+                todo.append(o)
+    return None
+
+
+def _carriers(motion) -> list:
+    """`[(carrier, holder), ...]`: the motions sampled itself (`sampled`) that move `motion`'s ground
+    (`MotionKind.base`), each with the assembly declaring it, any holding the ground up to the root: one level of
+    `_carrier`."""
     from aicad.cables.cable import declared_motions
 
     kind = motion.kinematics()
     base = kind.base()
-    if not base:
-        return None
-    holders, node = [], cable.owner
+    holders = []
     for unit in base:
-        node = unit
-        while node is not None and node is not cable.owner:
+        node = unit.owner
+        while node is not None:
+            holders.append(node)
             node = node.owner
-            if node is not None:
-                holders.append(node)
+    out = []
     for holder in dict.fromkeys(holders):
         for o in declared_motions(holder):
             if o is motion or not sampled(o) or o.kinematics().word == kind.word == "slide":
                 continue
-            if any(_moved(o, u) for u in base):
-                return o
-    return None
+            if any(_moved(o, u) for u in base) and all(o is not x for x, _ in out):
+                out.append((o, holder))
+    return out
 
 
 def _moved(motion, part) -> bool:
@@ -499,17 +522,22 @@ def _slid(motion, part) -> bool:
 
 
 def _unsampled(lead: str, motion, part=None) -> str:
-    """The one refusal for a motion cables_ok can't sample (a `Follower`, a `Train`): `lead` says where it was met."""
-    kind = type(motion).__name__
-    if motion.kinematics().word == "follower":
-        fix = (f"end the cable on a part a Slide or a Swing moves ({short_name(motion.rides_on)}, which the Follower "
-               f"rides on) or on a still part, and list that motion")
+    """The one refusal for a motion cables_ok can't sample (a `Follower`, a `Train`, a `Spin`): `lead` says where it
+    was met."""
+    kind, word = type(motion).__name__, motion.kinematics().word
+    if word == "follower":
+        fix = (f"end the cable on a part a Slide, a Swing or a Linkage moves ({short_name(motion.rides_on)}, which the "
+               f"Follower rides on) or on a still part, and list that motion")
+    elif word == "spin":
+        fix = (f"a cable can't follow a part that spins without end: end it on a part that doesn't spin (the one "
+               f"{short_name(motion.part)} turns in) and leave the {kind} out of by=, or give the turn a range "
+               f"(mech.Swing(..., range=...))")
     else:
         moved = short_name(part) if part is not None else "its moving member"
         fix = (f"keep the mech.Slide that carries {moved} in build() (self.travel = mech.Slide(...)) and list it in "
                f"by=: a Train's member is sampled through the Slide that carries it")
     return (f"cables_ok: {lead} a {kind} ({value_text(motion)}), which cables_ok can't sample (it samples a "
-            f"mech.Slide's travel and a mech.Swing's turn): {fix}")
+            f"mech.Slide's travel, a mech.Swing's turn and a mech.Linkage's drive, each over its range): {fix}")
 
 
 def override_of(motion) -> str | None:
@@ -628,13 +656,22 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
                                  f"{short_name(m.part)}'s motion, which by= does not list: add its travel (exported: "
                                  f"self.<child>.travel) to cables_ok(self, by=[...])", code="bad-check-args",
                                  source=source)
-            o = _carrier(cable, m)  # E2: a listed motion riding another's body: that one listed too
-            if o is not None and id(o) not in listed:
+            hit = _carrier(m, listed, cable.owner)  # E2: a listed motion riding another's, however deep: listed too
+            if hit is not None:
+                via = "," if hit[0] is m else (f", carried by {short_name(hit[0].part)}'s motion "
+                                              f"({value_text(hit[0])}),")
+                if not is_below(hit[2], cable.owner):  # declared above: listed or not, never sampled here
+                    raise ModelError(f"cables_ok: {short_name(cable)}'s {name} moves with {short_name(part)}'s "
+                                     f"motion{via} which rides on {short_name(hit[1].part)}'s motion "
+                                     f"({value_text(hit[1])}), declared above {short_name(cable.owner)} in "
+                                     f"{build_name(hit[2])}: it can't be sampled here (the motions a cable's spans "
+                                     f"are laid from are its assembly's): declare it in {build_name(cable.owner)}, "
+                                     f"exported, and list it", code="encapsulation", source=source)
                 raise ModelError(f"cables_ok: {short_name(cable)}'s {name} moves with "
-                                 f"{short_name(part)}'s motion, which rides on {short_name(o.part)}'s motion "
-                                 f"({value_text(o)}), which by= does not list: add it (exported: self.<child>.travel) "
-                                 f"to cables_ok(self, by=[...]), the motions carried and carrying together",
-                                 code="bad-check-args", source=source)
+                                 f"{short_name(part)}'s motion{via} which rides on {short_name(hit[1].part)}'s motion "
+                                 f"({value_text(hit[1])}), which by= does not list: add it (exported: "
+                                 f"self.<child>.travel) to cables_ok(self, by=[...]), the motions carried and carrying "
+                                 f"together", code="bad-check-args", source=source)
     circuit = {id(c): circuit_cables(c) for c in cables}
     out = [CableRule(machine, c, rule, motions, down_v, alongside(c), ambient,
                      circuit[id(c)] if rule in ("current", "resistance") else (),

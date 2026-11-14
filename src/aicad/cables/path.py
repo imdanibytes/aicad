@@ -584,22 +584,35 @@ class PoseTable:
 
     def speed(self, points, dirs) -> tuple:
         """`(mm, rad)` per unit of its coordinate: the fastest any of `points` moves and the fastest the body turns,
-        read at `RATE_SAMPLES` steps over its range, `RATE_MARGIN` on top (as `mech.Linkage.rates`)."""
-        vs = np.linspace(self.lo, self.hi, RATE_SAMPLES + 1)
-        h = (self.hi - self.lo) / RATE_SAMPLES
-        if h <= 0:
+        read at `RATE_SAMPLES` steps over its range, the steps within `RATE_HOT` of the fastest halved again until the
+        fastest grows by less than `RATE_SETTLED` (or `RATE_ROUNDS`: near a four-bar's toggle a link races, faster
+        than any fixed step reads), `RATE_MARGIN` on top (as `mech.Linkage.rates`)."""
+        if self.hi - self.lo <= 0:
             return 0.0, 0.0
-        R, t = self(vs)
-        moved = np.einsum("kij,nj->kni", R, points) + t[:, None, :]
-        speed = float(np.max(np.linalg.norm(np.diff(moved, axis=0), axis=-1))) / h
-        rel = np.einsum("kji,kjl->kil", R[:-1], R[1:])  # each step's turn, R_k^T R_k+1
-        cos = np.clip((np.trace(rel, axis1=1, axis2=2) - 1) / 2, -1.0, 1.0)
-        turn = float(np.max(np.arccos(cos))) / h
-        return speed * RATE_MARGIN, turn * RATE_MARGIN
+        vs = np.linspace(self.lo, self.hi, RATE_SAMPLES + 1)
+        best = None
+        for _ in range(RATE_ROUNDS + 1):
+            R, t = self(vs)
+            moved = np.einsum("kij,nj->kni", R, points) + t[:, None, :]
+            h = np.diff(vs)
+            speeds = np.max(np.linalg.norm(np.diff(moved, axis=0), axis=-1), axis=1) / h
+            rel = np.einsum("kji,kjl->kil", R[:-1], R[1:])  # each step's turn, R_k^T R_k+1
+            turns = np.arccos(np.clip((np.trace(rel, axis1=1, axis2=2) - 1) / 2, -1.0, 1.0)) / h
+            now = (float(speeds.max()), float(turns.max()))
+            if best is not None and now[0] <= best[0] * (1 + RATE_SETTLED) and now[1] <= best[1] * (1 + RATE_SETTLED):
+                best = (max(best[0], now[0]), max(best[1], now[1]))
+                break
+            best = now if best is None else (max(best[0], now[0]), max(best[1], now[1]))
+            hot = (speeds >= RATE_HOT * now[0]) | (turns >= RATE_HOT * now[1])
+            vs = np.sort(np.concatenate([vs, (vs[:-1][hot] + vs[1:][hot]) / 2]))
+        return best[0] * RATE_MARGIN, best[1] * RATE_MARGIN
 
 
 RATE_SAMPLES = 64  # a pose table's steps for its rate (as `mech.Linkage.rates`)
 RATE_MARGIN = 1.25  # its margin: between samples a body may move faster than the chord says
+RATE_HOT = 0.5  # the steps halved again: within this fraction of the fastest
+RATE_SETTLED = 0.01  # done when a round grows the fastest by less than this
+RATE_ROUNDS = 12  # at most this many rounds (a step 1/4096 of the first)
 
 
 def _posed(moves: dict, keys) -> list:

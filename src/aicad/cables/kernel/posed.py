@@ -4,8 +4,9 @@ it (`Mech.body_of`), that body's own motion at a coordinate value its pose (`Mec
 
 A body that turns about one fixed axis a degree a degree (a swing's) is a `("turn", origin, axis)`, and one that
 shifts a millimetre a millimetre with no turn (a slide's) a `("shift", world vector)`: the sampler's closed forms
-(`cables.path`), as W1 laid them. Any other (a linkage's links, turning and shifting in their plane; anything a
-linkage carries) is a `("pose", PoseTable, rank)`: its world transform tabulated over its coordinate (`PoseTable`),
+(`cables.path`), as W1 laid them, taken only when no kind moving the waypoint is nested (`Mech.depth`: a slide riding
+a swinging arm shifts along the arm as it is turned, not along its built world vector). Any other (a linkage's links,
+turning and shifting in their plane; anything another kind carries) is a `("pose", PoseTable, rank)`: its world transform tabulated over its coordinate (`PoseTable`),
 `rank` its order (the innermost kind first, `Mech.carriers`: the lamp's upper arm turns its head within the elbow
 block before the lower arm carries the block). A waypoint moved by any such pose has every one of its moves as poses,
 so they compose in that order.
@@ -54,6 +55,8 @@ def _table(node: Built, mech, k: int, b: int) -> PoseTable:
 def moves(node: Built, mech, bodies: dict) -> dict:
     """`{k: move}` for a waypoint that motion `k` moves as its body `bodies[k]` (`stop_moves`): a turn or a shift where
     each is one (see the module), else every one of them a pose, ranked."""
+    if any(mech.depth(k) > 0 for k in bodies):  # a nested one: its turn or shift is within its carrier's pose
+        return _poses(node, mech, bodies)
     fast, cache = {}, _store(node).setdefault("fast moves", {})
     for k, b in bodies.items():
         key = (id(mech.kinds[k].motion), b)
@@ -74,4 +77,9 @@ def moves(node: Built, mech, bodies: dict) -> dict:
         cache[key] = (mech.kinds[k].motion, fast[k] if len(fast) > before else None)
     if len(fast) == len(bodies):
         return fast
+    return _poses(node, mech, bodies)
+
+
+def _poses(node: Built, mech, bodies: dict) -> dict:
+    """Every move of a waypoint a pose, ranked the innermost first."""
     return {k: ("pose", _table(node, mech, k, b), (-mech.depth(k), k)) for k, b in bodies.items()}

@@ -31,7 +31,7 @@ from aicad.mechanism import Mech, together
 
 FUZZ = settings.default.max_examples >= 1000
 FUZZ_EXAMPLES = int(os.environ.get("AICAD_FUZZ_E2", "300"))
-RIGS = ("WiredFourBar", "WiredArm", "WiredCarried", "Listed")
+RIGS = ("WiredFourBar", "WiredArm", "WiredCarried", "Listed", "SlideOnSwing", "SlidArm")
 
 
 def examples(ci: int) -> settings:
@@ -123,6 +123,27 @@ def test_a_span_at_a_pose_is_the_span_between_its_stops_moved_by_hand(name, data
         assert (got is None) == (want is None)
         if got is not None:
             assert got.length == pytest.approx(want.length, abs=1e-6)
+
+
+@pytest.mark.parametrize("name", RIGS)
+@examples(25)
+@given(data=st.data())
+def test_no_chord_of_a_pose_table_outruns_its_rate(name, data):
+    """A waypoint's chord between any two values of a pose move's coordinate is no faster than the table's rate (the
+    review's finding 3: the sampler's step is sound only so)."""
+    node, m, solved, moves = rig(name)
+    for f, (ma, mb) in zip(solved.free, moves):
+        for way, mv in ((f.way_a, ma), (f.way_b, mb)):
+            for k, move in mv.items():
+                if move[0] != "pose":
+                    continue
+                table, c = move[1], m.coordinates[k]
+                a = data.draw(st.floats(c.lo, c.hi, allow_nan=False))
+                b = data.draw(st.floats(c.lo, c.hi, allow_nan=False).filter(lambda v: abs(v - a) > 1e-6))
+                point = np.asarray([way.point])
+                R, t = table(np.asarray([a, b]))
+                moved = np.einsum("kij,nj->kni", R, point) + t[:, None, :]
+                assert np.linalg.norm(moved[1, 0] - moved[0, 0]) / abs(b - a) <= table.speed(point, point)[0] + 1e-9
 
 
 @examples(25)

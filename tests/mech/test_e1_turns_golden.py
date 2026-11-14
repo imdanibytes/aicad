@@ -7,7 +7,7 @@ the way `kernel.measure.run._declare` does (under `_CHECKING`, so `short_name` r
 `RigidSweep`/`Swept` it yields is fingerprinted into plain JSON: every dataclass field; parts and ports by path;
 motions with floats rounded to 1e-9; `between(t)` at each of `ts` and at 0.37; `resolve({part: +1})` and
 `resolve({part: -1})` fingerprinted again; a grid's slides and each line's samples. A callable the fingerprint does not
-evaluate is recorded by its qualname. The checks themselves never run.
+evaluate is recorded by its qualname (`between`: by its own name, `at`). The checks themselves never run.
 
 The test compares the fingerprints with `tests/mech/golden/turns_decls.json.gz` and, on a mismatch, names the target,
 the declaration (its index, check name and source line) and the first differing fields by their JSON path.
@@ -168,7 +168,10 @@ class _Printer:
         if between is None:
             return None
         ts = sorted({*(float(t) for t in decl.ts), T_EXTRA})
-        return {"callable": _qualname(between), "at": [[_num(t), self.fp(between(t), depth + 1)] for t in ts]}
+        # the step function by its own name only ("at"): where it is defined (a builder's locals) is no part of the
+        # declaration, and E1 (c) moves the builders' steps into one builder
+        return {"callable": _qualname(between).rsplit(".", 1)[-1],
+                "at": [[_num(t), self.fp(between(t), depth + 1)] for t in ts]}
 
     def _resolve(self, decl, resolve, depth):
         from aicad.errors import AicadError

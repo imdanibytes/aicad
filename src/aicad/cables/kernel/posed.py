@@ -54,8 +54,14 @@ def _table(node: Built, mech, k: int, b: int) -> PoseTable:
 def moves(node: Built, mech, bodies: dict) -> dict:
     """`{k: move}` for a waypoint that motion `k` moves as its body `bodies[k]` (`stop_moves`): a turn or a shift where
     each is one (see the module), else every one of them a pose, ranked."""
-    fast = {}
+    fast, cache = {}, _store(node).setdefault("fast moves", {})
     for k, b in bodies.items():
+        key = (id(mech.kinds[k].motion), b)
+        if key in cache:
+            if cache[key][0] is mech.kinds[k].motion and cache[key][1] is not None:
+                fast[k] = cache[key][1]
+            continue
+        before = len(fast)
         rate = mech.kinds[k].rates()[b]
         if rate is not None and rate.plane is None and rate.about is not None and rate.turn == 1.0 \
                 and rate.shift == 0.0:
@@ -65,6 +71,7 @@ def moves(node: Built, mech, bodies: dict) -> dict:
                 and rate.shift == 1.0:
             v = _motion_trsf(node, mech.motion_at(k, b, (mech.coordinates[k].at + 1.0,))).TranslationPart()
             fast[k] = ("shift", (v.X(), v.Y(), v.Z()))
+        cache[key] = (mech.kinds[k].motion, fast[k] if len(fast) > before else None)
     if len(fast) == len(bodies):
         return fast
     return {k: ("pose", _table(node, mech, k, b), (-mech.depth(k), k)) for k, b in bodies.items()}

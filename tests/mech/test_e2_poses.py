@@ -327,3 +327,12 @@ def test_animate_still_refuses_what_has_no_pose():
     pen = PenLift().record()
     with pytest.raises(AicadError, match="animate takes a Slide, a Swing or a Linkage"):
         _span(pen.follow)
+
+
+def test_a_nested_linkage_listed_without_what_carries_it_is_refused():
+    """The upper arm listed alone would be sampled as if its elbow block stood still: refused, naming the lower."""
+    from tests.mech.test_w1_chain_rules import _refused
+
+    message = _refused(type("UpperOnly", (WiredArm,), {"order": ("upper",)})())
+    assert "which rides on ground's motion (Linkage(shoulder" in message and "which by= does not list" in message, \
+        message

@@ -419,6 +419,41 @@ def motions_above(cable) -> list:
     return found
 
 
+def _carrier(cable, motion):
+    """A motion sampled itself (`sampled`), declared on the line from the cable's assembly down, that moves
+    `motion`'s ground (`MotionKind.base`: a linkage's ground link, a swing's rides): the lamp's lower arm under the
+    upper's elbow block; None when none does. Slides on slides are not (their shifts sum, as `combine`'s)."""
+    from aicad.cables.cable import declared_motions
+
+    kind = motion.kinematics()
+    base = kind.base()
+    if not base:
+        return None
+    holders, node = [], cable.owner
+    for unit in base:
+        node = unit
+        while node is not None and node is not cable.owner:
+            node = node.owner
+            if node is not None:
+                holders.append(node)
+    for holder in dict.fromkeys(holders):
+        for o in declared_motions(holder):
+            if o is motion or not sampled(o) or o.kinematics().word == kind.word == "slide":
+                continue
+            if any(_moved(o, u) for u in base):
+                return o
+    return None
+
+
+def _moved(motion, part) -> bool:
+    """Whether `part`, or an assembly holding it, is among `motion`'s moving parts."""
+    while part is not None:
+        if any(part is x for x in motion.moving):
+            return True
+        part = part.owner
+    return False
+
+
 def _kept(machine) -> set:
     """The ids of every motion a build() in `machine`'s model keeps (`parts.cables.declared_motions`): the motions a
     cable's spans are laid from (Decision 6)."""
@@ -593,6 +628,13 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
                                  f"{short_name(m.part)}'s motion, which by= does not list: add its travel (exported: "
                                  f"self.<child>.travel) to cables_ok(self, by=[...])", code="bad-check-args",
                                  source=source)
+            o = _carrier(cable, m)  # E2: a listed motion riding another's body: that one listed too
+            if o is not None and id(o) not in listed:
+                raise ModelError(f"cables_ok: {short_name(cable)}'s {name} moves with "
+                                 f"{short_name(part)}'s motion, which rides on {short_name(o.part)}'s motion "
+                                 f"({value_text(o)}), which by= does not list: add it (exported: self.<child>.travel) "
+                                 f"to cables_ok(self, by=[...]), the motions carried and carrying together",
+                                 code="bad-check-args", source=source)
     circuit = {id(c): circuit_cables(c) for c in cables}
     out = [CableRule(machine, c, rule, motions, down_v, alongside(c), ambient,
                      circuit[id(c)] if rule in ("current", "resistance") else (),

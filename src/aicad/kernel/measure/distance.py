@@ -424,7 +424,9 @@ class _Pieces(_Unit):
             return math.inf, []
         around = other.box_at(theirs)
         a, b = _shift(mine), _shift(theirs)
-        memo = None if a is None or b is None else other.__dict__.setdefault("_piece_memo", {})
+        memo = other.__dict__.setdefault("_piece_memo", {})
+        if a is None or b is None:  # either turns (a linkage's sweep): read in the other's own frame instead
+            return self._turned(other, mine, theirs, held, around, memo)
         best = None
         for gap, i, u in sorted(((u.box_at(mine).Distance(around), i, u) for i, u in enumerate(self.parts)),
                                 key=lambda g: g[:2]):
@@ -450,6 +452,48 @@ class _Pieces(_Unit):
             if best is None or found[0] < best[0]:
                 best = found
         return best
+
+    def _turned(self, other, mine, theirs, held, around, memo):
+        """`distance` when either is turned (lamp after-probe speed): a piece measured before against the same unit
+        where the two lay alike (its points in the other's own frame, `theirs`⁻¹·`mine`, the same) is not measured
+        again: a rigid move of both changes no distance, and its closest points move with the other (the lamp's
+        upper arm and its cable carried alike along the lower arm's sweep)."""
+        back = gp_Trsf() if theirs is None else theirs.Inverted()
+        rel = back if mine is None else back.Multiplied(mine)
+        best = None
+        for gap, i, u in sorted(((u.box_at(mine).Distance(around), i, u) for i, u in enumerate(self.parts)),
+                                key=lambda g: g[:2]):
+            if best is not None and gap > best[0]:
+                break
+            points = tuple(_xyz_round(gp_Pnt(*p).Transformed(rel)) for p in self.keys[i][:-1])
+            key = ("turned", self.keys[i][-1], points)
+            hit = memo.get(key)
+            if hit is not None:
+                value, pairs, was_held = hit
+                found = (value, [tuple(_moved_point(c, theirs) for c in pair) for pair in pairs])
+                if was_held and held is not None:
+                    held.append(True)
+            else:
+                mark = [] if held is not None else None
+                found = u.distance(other, mine, theirs, None, mark)
+                if held is not None and mark:
+                    held.append(True)
+                memo[key] = (found[0], [tuple(_moved_point(c, back) for c in pair) for pair in found[1]], bool(mark))
+            if best is None or found[0] < best[0]:
+                best = found
+        return best
+
+
+def _xyz_round(p) -> tuple:
+    return (round(p.X(), 6) + 0.0, round(p.Y(), 6) + 0.0, round(p.Z(), 6) + 0.0)
+
+
+def _moved_point(c, trsf) -> tuple:
+    """The point `c` (x, y, z) moved by `trsf` (None: not moved)."""
+    if trsf is None:
+        return tuple(c)
+    q = gp_Pnt(*c).Transformed(trsf)
+    return (q.X(), q.Y(), q.Z())
 
 
 def _shift(trsf) -> tuple | None:

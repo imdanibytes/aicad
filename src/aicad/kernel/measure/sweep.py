@@ -31,6 +31,9 @@ from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, 
 from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
+from .sweep_bounds import (  # noqa: F401  (B1's helpers moved; old paths kept)
+    SWEPT_MARGIN, _box_gaps, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale)
+from .sweep_bounds import band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from .sweep_bands import (  # noqa: F401  (moved; old paths kept)
     STROKE_BELT_FIX, TRAY_LIFT, _BandBroken, band_scale, _Bands, _allowed, _pair_units, _trayed, _turned, _within)
 
@@ -133,7 +136,7 @@ def _turns(motion) -> bool:
 
 
 def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x: Built, y: Built, axis,
-           bands: _Bands | None = None, units: dict | None = None):
+           bands: _Bands | None = None, units: dict | None = None, scale: float | None = None):
     """A continuous sweep's pair at any t in [0, 1] (D1): `t -> (distance, Sample or None)`, the sample when they
     touch (a touch the sweep's `slack` parts is none: the solids' own error). Both units are moved by their own
     world transforms at t (`_step_moves`), as a step's are, so a unit's motion is never compared in another's
@@ -159,9 +162,16 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
         if bands is not None and (kx in bands or ky in bands):
             if (far := bands.far(units, x, y, moves, ("t", t))) > clear:  # E4: a member's capsule, no solid made
                 return far, None
+            spine = decl.planar is not None and not fresh()  # a linkage's turning cable (a slide's: as before)
+            if spine and (far := cable_gap(bands, units, x, y, moves, ("t", t))) is not None and far > clear:
+                return far, None  # its pieces' centre lines past clear, no pipe drawn (`sweep_bounds.cable_gap`)
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
+            if spine and (far := _spine_gap(vx, vy, tx, ty)) is not None and far > clear:
+                return far, None  # its pieces' centre lines past clear: apart, no pipe measured (`spine_gap`)
         else:
             vx, vy, (tx, ty) = ux, uy, rigid(moves)
+            if (far := at.boxed(tx, ty) if hasattr(at, "boxed") else None) is not None and far > clear:
+                return far, None  # its faces' boxes past clear, neither inside the other (`sweep_bounds.boxed_gap`)
         held: list = []
         value, pairs = vx.distance(vy, tx, ty, axis, held)
         value = 0.0 if value <= _EPS else value
@@ -176,24 +186,13 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
             and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces)):
         at.swept = lambda t0, t1, d0, d1: _swept_gap(ux, uy, *rigid(_between(node, decl, bands, t0)[1]),
                                                      *rigid(_between(node, decl, bands, t1)[1]), d0, d1)
+    elif (decl.planar is not None and decl.planar[4:] != (False,) and scale is not None and not lifted and not fresh()
+          and ux is not None and uy is not None and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces)):
+        # a layered linkage's rigid pair: its faces' boxes keep their place along the normal (`sweep_bounds.planar_gap`)
+        at.swept = planar_gap(ux, uy, lambda t: rigid(_between(node, decl, bands, t)[1]),
+                              _planar_frame(node, decl)[1], scale)
+        at.boxed = functools.partial(boxed_gap, ux, uy)
     return at
-
-
-SWEPT_MARGIN = 1e-3  # mm: a swept bound (`_swept_gap`) proves an interval apart only this far past `clear`
-
-
-def _face_boxes(unit: _Unit) -> tuple | None:
-    """`(lo, hi)`, (n, 3) arrays of the corners of a unit's faces' boxes as placed (each holds its face), made once;
-    None when it has no faces, or a face with a void box (no box holds it)."""
-    if not hasattr(unit, "_face_boxes"):
-        boxes = [b for _, b in unit.faces]
-        if not boxes or any(b.IsVoid() for b in boxes):  # a void box has no corners (OCCT raises)
-            unit._face_boxes = None
-        else:
-            corners = [(b.CornerMin(), b.CornerMax()) for b in boxes]
-            unit._face_boxes = (np.array([[p.X(), p.Y(), p.Z()] for p, _ in corners]),
-                                np.array([[q.X(), q.Y(), q.Z()] for _, q in corners]))
-    return unit._face_boxes
 
 
 def _swept_gap(ux: _Unit, uy: _Unit, tx0, ty0, tx1, ty1, d0: float, d1: float) -> float | None:
@@ -228,25 +227,8 @@ def _swept_gap(ux: _Unit, uy: _Unit, tx0, ty0, tx1, ty1, d0: float, d1: float) -
     (lx, hx), (ly, hy) = fx, fy
     lx, hx = lx + np.minimum(a0, a1), hx + np.maximum(a0, a1)
     ly, hy = ly + np.minimum(b0, b1), hy + np.maximum(b0, b1)
-    # the faces of each near the other's whole swept box first (most of a long rail's are far from a carriage): a face
-    # left out is farther than `reach` from every face of the other, so the bound is at most `reach`
-    near_x = _box_gaps(lx, hx, ly.min(axis=0), hy.max(axis=0))
-    near_y = _box_gaps(ly, hy, lx.min(axis=0), hx.max(axis=0))
-    reach = max(near_x.min(), near_y.min()) + 1.0
-    kx, ky = near_x <= reach, near_y <= reach
-    lx, hx, ly, hy = lx[kx], hx[kx], ly[ky], hy[ky]
-    best = reach
-    for i in range(0, len(lx), 256):  # in blocks: a spoilboard's thousands of faces against a cutter's
-        gap = np.maximum(np.maximum(ly[None, :, :] - hx[i:i + 256, None, :], lx[i:i + 256, None, :] - hy[None, :, :]),
-                         0.0)
-        best = min(best, float(np.sqrt((gap * gap).sum(axis=2)).min()))
+    best = least_box_gap(lx, hx, ly, hy)  # the faces of each near the other's whole swept box first
     return max(least, best - SWEPT_MARGIN)  # past `clear` (and `_EPS`, which a reading under rounds to 0) by the margin
-
-
-def _box_gaps(lo, hi, low, high):
-    """Each box's (`lo`, `hi`: (n, 3)) distance to the box `low`..`high`."""
-    gap = np.maximum(np.maximum(low - hi, lo - high), 0.0)
-    return np.sqrt((gap * gap).sum(axis=1))
 
 
 def _between(node: Built, decl: RigidSweep, bands: "_Bands | None", t: float) -> tuple:
@@ -496,16 +478,6 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
 
         return apart
     return None
-
-
-def _planar_frame(node: Built, decl: RigidSweep) -> tuple:
-    """`(origin, normal)` of a linkage sweep's plane axis in the world (`RigidSweep.planar`)."""
-    origin, normal, frame = decl.planar[:3]
-    place = frame_of(node, Planar(frame=frame)).placement
-    o, n = gp_Pnt(*origin), gp_Dir(*normal)
-    if place is not None:
-        o, n = o.Transformed(place), n.Transformed(place)
-    return (o.X(), o.Y(), o.Z()), (n.X(), n.Y(), n.Z())
 
 
 def _corners(box) -> list:
@@ -833,13 +805,16 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 key = (id(x), id(y))
                 if key in whole or key not in values:
                     continue
+                scale = refine_scale(node, decl, bands, x, y, steps, lambda: _pair_scale(
+                    decl, rates, rel(node, x.part), rel(node, y.part), moving, bands))
                 probe = _probe(node, decl, None if rel(node, x.part) in bands else _unit(units, x),
-                               None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units)
-                both = _both_move(node, x, y, moving, bands)
+                               None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units,
+                               scale if rates is not None and decl.planar is not None else None)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
-                                _refines(node, x, y, turning), both, _cable_motion(node, decl, bands, x, y, units),
-                                _chain_bound(node, decl, bands, x, y, units), getattr(probe, "swept", None),
-                                _pair_scale(decl, rates, rel(node, x.part), rel(node, y.part), moving, bands))
+                                _refines(node, x, y, turning), _both_move(node, x, y, moving, bands),
+                                _cable_motion(node, decl, bands, x, y, units), _chain_bound(node, decl, bands, x, y,
+                                                                                             units),
+                                getattr(probe, "swept", None), scale)
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]

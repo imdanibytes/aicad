@@ -32,7 +32,7 @@ KINDS = ("sections", "plates")
 _KEY = re.compile(r"[0-9a-f]{64}")
 SUFFIX = ".npz"
 _stores = store_gc.Tracker()  # this process's writes since the last after_build()
-_touched = npz_store._touched  # when this process last knew each entry's mtime fresh (shared with the facet store)
+_touched: dict[Path, float] = {}  # when this process last knew each entry's mtime fresh
 
 
 class StoreArgs(AicadError, ValueError):
@@ -71,14 +71,14 @@ def _path(kind: str, key: str) -> Path:
 def get(kind: str, key: str) -> dict | None:
     """The value stored under `kind` and `key`, else None: a missing, corrupt or unreadable entry is a miss. A 0-d
     array comes back as its Python number or string, any other as the array (`aicad.npz_store.load`)."""
-    return npz_store.load(_path(kind, key))
+    return npz_store.load(_path(kind, key), _touched)
 
 
 def put(kind: str, key: str, value: dict) -> None:
     """Store `value` (a dict of numbers, strings and arrays: TypeError for anything else) under `kind` and `key`,
     atomically; a store that cannot be written (read-only, full, a file in its place) is skipped
     (`aicad.npz_store.save`)."""
-    npz_store.save(_path(kind, key), value, _stores, "a solve store value")
+    npz_store.save(_path(kind, key), value, _stores, "a solve store value", _touched)
 
 
 def _dirs() -> list[Path]:

@@ -49,7 +49,7 @@ BUILTIN = ("aicad.",)  # the modules whose plugins are stored (a test adds its o
 COUNTS = {"solves": Counter(), "replays": Counter()}
 
 
-class Unkeyable(Exception):
+class FacetUnkeyable(Exception):
     """A value the store cannot key or keep (an object that is not plain data): the plugin is solved, not stored."""
 
 
@@ -83,7 +83,7 @@ def reset_counts() -> None:
 
 def canon(value) -> object:
     """`value` as JSON-able plain data, by value and type: numbers (a float by its repr), strings, None, tuples,
-    lists, sets, dicts, entity keys and frozen dataclasses by their fields; `Unkeyable` for anything else."""
+    lists, sets, dicts, entity keys and frozen dataclasses by their fields; `FacetUnkeyable` for anything else."""
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, int):
@@ -104,7 +104,7 @@ def canon(value) -> object:
                 [[f.name, canon(getattr(value, f.name))] for f in dataclasses.fields(value)]]
     if isinstance(value, BaseException):
         return ["e", type(value).__name__, str(value), str(value.code if isinstance(value, AicadError) else "")]
-    raise Unkeyable(f"{type(value).__name__} is not plain data")
+    raise FacetUnkeyable(f"{type(value).__name__} is not plain data")
 
 
 def _sort_key(item) -> str:
@@ -126,7 +126,7 @@ def setup_of(plugin) -> list:
     """A plugin's setup by value: its type and its dataclass fields but `source` (the line that asked for it)."""
     kind = type(plugin)
     if not dataclasses.is_dataclass(plugin):
-        raise Unkeyable(f"plugin {plugin.name} is not a dataclass: its setup cannot be read by value")
+        raise FacetUnkeyable(f"plugin {plugin.name} is not a dataclass: its setup cannot be read by value")
     return [f"{kind.__module__}.{kind.__qualname__}",
             [[f.name, canon(getattr(plugin, f.name))] for f in dataclasses.fields(plugin) if f.name != "source"]]
 
@@ -191,20 +191,20 @@ def _keys(prefix: str, keys) -> dict:
 def _texts(texts) -> np.ndarray:
     texts = list(texts)
     if not all(isinstance(t, str) for t in texts):
-        raise Unkeyable("an origin or a why that is not text")
+        raise FacetUnkeyable("an origin or a why that is not text")
     return _strs(texts)
 
 
 def _input_value(value) -> tuple:
     if isinstance(value, bool):
-        raise Unkeyable("an assumed input's value that is a bool")
+        raise FacetUnkeyable("an assumed input's value that is a bool")
     if isinstance(value, str):
         return "s", value
     if isinstance(value, int):
         return "i", str(value)
     if isinstance(value, float):
         return "f", repr(value)
-    raise Unkeyable(f"an assumed input's value that is a {type(value).__name__}")
+    raise FacetUnkeyable(f"an assumed input's value that is a {type(value).__name__}")
 
 
 def pack(prefix: str, fv: FacetValue, shape: str = "scalar") -> dict:
@@ -228,7 +228,7 @@ def pack(prefix: str, fv: FacetValue, shape: str = "scalar") -> dict:
     names, kinds, values, provs, sources = [], [], [], [], []
     for a in fv.assumed:
         if not isinstance(a, Input) or not isinstance(a.source, str):
-            raise Unkeyable("an assumption that is not an Input with a text source")
+            raise FacetUnkeyable("an assumption that is not an Input with a text source")
         kind, value = _input_value(a.value)
         names.append(a.name), kinds.append(kind), values.append(value), provs.append(a.provenance)
         sources.append(a.source)
@@ -324,7 +324,7 @@ class FacetStore:
             return None
         try:
             return plugin_key(self.base, plugin, inputs, backbone)
-        except Unkeyable:
+        except FacetUnkeyable:
             return None
 
     def get(self, key: str, plugin, inputs: Mapping) -> dict | None:
@@ -351,7 +351,7 @@ class FacetStore:
         slots = [*slots, (dict(written), coupled)][-SLOTS:]
         try:
             npz_store.save(self._path(key), encode(slots), self._tracker, "a facet store entry")
-        except (Unkeyable, npz_store.StoreValueType):
+        except (FacetUnkeyable, npz_store.StoreValueType):
             pass
 
     def after_run(self) -> None:
@@ -377,5 +377,5 @@ def clear(directory: Path) -> "store_gc.Collected":
     return done
 
 
-__all__ = ["COUNTS", "FacetStore", "LOG_ENV", "Unkeyable", "canon", "decode", "encode", "pack", "plugin_key",
+__all__ = ["COUNTS", "FacetStore", "LOG_ENV", "FacetUnkeyable", "canon", "decode", "encode", "pack", "plugin_key",
            "reset_counts", "solve_count", "storable", "unpack", "value_digest", "within"]

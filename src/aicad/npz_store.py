@@ -24,18 +24,20 @@ class StoreValueType(AicadError, TypeError):
     """A value the store can't keep (it keeps numbers, strings and arrays): a caller's bug (a `TypeError` too)."""
 
 
-def load(path: Path) -> dict | None:
+def load(path: Path, touched: dict | None = None) -> dict | None:
     """The value stored at `path`, else None: a missing, corrupt or unreadable entry is a miss. A 0-d array comes back
-    as its Python number or string, any other as the array."""
+    as its Python number or string, any other as the array. `touched`: when each entry's mtime was last known fresh
+    (the store's own, else this module's)."""
+    touched = _touched if touched is None else touched
     try:
         with np.load(path, allow_pickle=False) as data:
             value = {k: (data[k].item() if data[k].ndim == 0 else data[k]) for k in data.files}
     except Exception:  # noqa: BLE001: whatever a damaged file raises (OSError, ValueError, zipfile's BadZipFile, ...)
         return None
     now = time.time()
-    if now - _touched.get(path, -float("inf")) > store_gc.TOUCH_AFTER:
+    if now - touched.get(path, -float("inf")) > store_gc.TOUCH_AFTER:
         store_gc.touch(path, now=now)
-        _touched[path] = now
+        touched[path] = now
     return value
 
 
@@ -50,7 +52,8 @@ def arrays(value: dict, what: str = "a store value") -> dict:
     return out
 
 
-def save(path: Path, value: dict, tracker: "store_gc.Tracker", what: str = "a store value") -> None:
+def save(path: Path, value: dict, tracker: "store_gc.Tracker", what: str = "a store value",
+         touched: dict | None = None) -> None:
     """Store `value` (a dict of numbers, strings and arrays: `StoreValueType` for anything else) at `path`,
     atomically, adding its size to `tracker`; a store that cannot be written (read-only, full, a file in its place)
     is skipped."""
@@ -64,7 +67,7 @@ def save(path: Path, value: dict, tracker: "store_gc.Tracker", what: str = "a st
             size = f.tell()
         os.replace(tmp, path)
         tmp = None
-        _touched[path] = time.time()
+        (_touched if touched is None else touched)[path] = time.time()
         tracker.stored(path, size)
     except OSError:
         pass
@@ -74,8 +77,3 @@ def save(path: Path, value: dict, tracker: "store_gc.Tracker", what: str = "a st
                 os.unlink(tmp)
             except OSError:
                 pass
-
-
-def forget() -> None:
-    """Forget when entries were last touched (after a store is cleared)."""
-    _touched.clear()

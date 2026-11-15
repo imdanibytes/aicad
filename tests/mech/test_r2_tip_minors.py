@@ -10,6 +10,7 @@ import pytest
 
 from aicad import build_file
 from aicad.kernel import tip, tip_report
+from aicad.kits.mech.kernel import tip_tool  # E6: the tool's holder is the tool end's
 from aicad.kits.mech.belt import Belt
 from aicad.structure.frame import IllConditioned
 from tests.mech.test_r2_tip_shared import IGNORE, ROUTER, SHARED
@@ -134,6 +135,6 @@ def test_the_tools_holder_is_chosen_the_same_every_run():
     loop = {"cutter", "spindle", "arm", "cap"}
     for order in (["arm", "spindle", "cap", "off"], ["off", "cap", "arm", "spindle"], ["spindle", "off", "arm", "cap"]):
         adj = {"cutter": dict.fromkeys(order)}  # an ordered stand-in for the set
-        assert tip._holder("cutter", adj, loop, role) == "cap"
-    assert tip._holder("cutter", {"cutter": {"arm", "off"}}, loop, role) == "arm"
-    assert tip._holder("cutter", {"cutter": {"off"}}, loop, role) is None
+        assert tip_tool._holder("cutter", adj, loop, role) == "cap"
+    assert tip_tool._holder("cutter", {"cutter": {"arm", "off"}}, loop, role) == "arm"
+    assert tip_tool._holder("cutter", {"cutter": {"off"}}, loop, role) is None

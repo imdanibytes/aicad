@@ -37,8 +37,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.kits.mech.kernel.tip_measured import _k as spring_k
-from aicad.kits.mech.kernel.tip_measured import _um, along_words, solve_pose, solved
+from aicad.structure.kernel.stiffness_measured import _k as spring_k
+from aicad.structure.kernel.stiffness_measured import _um, along_words, solve_pose, solved
 from aicad.structure import springs as sp
 from aicad.structure.tip_data import (
     CALIBRATION as RANGE,  # spec §5: outside it, "the model misses a term"
@@ -301,7 +301,7 @@ def fit(node, loop, decl, dial) -> Fit:
                                        f"mechanism with its terms at their centres, so no factor reads the dial: make it "
                                        f"hold (the check without measured= says what moves)", "bad-check-args")
             if d is None:
-                from aicad.kits.mech.kernel.tip_report import _dir
+                from aicad.structure.kernel.stiffness_report import _dir
 
                 d = _dir(node, decl, c)
             u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
@@ -371,7 +371,7 @@ def fit(node, loop, decl, dial) -> Fit:
 def _omits(node, loop, decl, c: int, gap: float) -> list:
     """What the loop omits along direction `c`, each with the stiffness that alone would add `gap` (mm/N) to the tip
     there (where `gap` is over 0), as `tip_report._breakeven` reads them."""
-    from aicad.kits.mech.kernel.tip_report import _dir, _k
+    from aicad.structure.kernel.stiffness_report import _dir, _k
 
     out = []
     d = _dir(node, decl, c)
@@ -403,7 +403,7 @@ def _softer(node, loop, decl, dial, c: int, edge: float, where: str, gap: float,
     """The dial softer than the model at `edge` (mm/N, `where` the model's state there): what it omits, each with the
     stiffness that alone would make up `gap` (mm/N, `whence` where it is counted from), and what a dial reads that the
     model doesn't (`_out_of_range`'s words, shared with the small-swing refusal)."""
-    from aicad.kits.mech.kernel.tip_report import _play
+    from aicad.structure.kernel.stiffness_report import _play
 
     force = dial.force.value
     _, play_words = _play(loop, node, decl, c)
@@ -420,7 +420,7 @@ def _stiffer(node, loop, decl, dial, c: int, k: int, edge: float, where: str, so
     """The dial stiffer than the model at `edge` (mm/N, `where` the model's state there): the model reads a term too
     soft (its largest non-joint terms at the centre, `sol1`), or the dial reads another loop (`_out_of_range`'s words,
     shared with the small-swing refusal)."""
-    from aicad.kits.mech.kernel.tip_report import _contributions, _play
+    from aicad.structure.kernel.stiffness_report import _contributions, _play
 
     force = dial.force.value
     _, play_words = _play(loop, node, decl, c)
@@ -464,7 +464,7 @@ def _blind(node, loop, decl, dial, c: int, k: int, head: str, c1: float, sol1, f
         sol = solve_pose(node, loop, decl, k, lambda key: e, own=True)
         if not solved(sol, c):
             return math.inf, sol
-        from aicad.kits.mech.kernel.tip_report import _dir
+        from aicad.structure.kernel.stiffness_report import _dir
 
         u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
         return float(u @ _dir(node, decl, c)) / f, sol

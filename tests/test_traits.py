@@ -139,9 +139,9 @@ SUBSETS = st.frozensets(st.sampled_from(sorted(TRAITS)), max_size=4)
 
 @given(SUBSETS)
 def test_fuzz_tip_kind(t):
-    from aicad.kernel.tip import _kind
+    from aicad.kits.mech.kernel.tip_tool import tool_kind  # E6: a tip's loop kinds (the generic ones and "tool")
 
-    assert _kind(_part(t)) == _tip_reference(t)
+    assert tool_kind(_part(t)) == _tip_reference(t)
 
 
 @given(SUBSETS, SUBSETS)

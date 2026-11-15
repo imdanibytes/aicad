@@ -23,6 +23,7 @@ What a user says about a mechanism, and what it points to.
 | "the chain is turned round", "it fails only at the far end of the stroke" | DragChain(..., reverse=True): a chain laid end for end (turn=180*deg) takes the slide's position as is |
 | "the motor's wire comes out the wrong side" | Nema(..., lead_at="+x"): its lead leaves that side, as turning the motor on its square of screws does |
 | "I measured it with a dial", "my machine deflects 0.1mm at 50N" | tip_ok(..., measured=[mech.Dial(along=, moved=, force=, resolution=, at=)]); calibration-out-of-range: the model misses a term (aicad help stiffness) |
+| "how far does the arm's end move under 20N?", "the body's deflection under the clamp", "is this bracket stiff enough?" | structure.stiffness_ok(self.arm.end, self.base, load=20*N, within=0.05*mm): any point against a ground part, the same loop, bands and fixes as tip_ok, in a structure's words (aicad help stiffness) |
 | "how stiff is this bracket?", "I tested a corner" | the bracket coupon, then Bracket("HBLFSN5", stiffness=...*N*m) (aicad help stiffness) |
 | "it says not a superelement" | the plate gate refused it (an angle, a rib, a printed part): its term says why; a flat plate with parallel faces is solved |
 | "will it resonate?", "what's its natural frequency?" | tip_ok's first mode line: the lumped model's, between Dunkerley and Rayleigh on the same model; low-first-mode under 30Hz |

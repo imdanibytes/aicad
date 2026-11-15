@@ -74,7 +74,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | "can I get a key on that screw?" | reach() on every screw, at the carriage's position |
 | "a plotter", "a pen plotter", "a CNC axis" | one belt axis class placed twice, turns(self, [self.x.travel, self.y.travel]) |
 | "a CNC router", "a mill" | one ball-screw stage placed three times, turns(..., allow=), covers, drives with a stated cut |
-| "is it stiff enough", "how much will it deflect", "will it chatter" | mech.tip_ok with a stated tolerance and force: the band, its top terms and their fixes (aicad help stiffness) |
+| "is it stiff enough", "how much will it deflect", "will it chatter" | structure.stiffness_ok(point, ground, load=, within=) at any point, mech.tip_ok at a cutter's tip: the band, its top terms and their fixes (aicad help stiffness) |
 | "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 | "wiring", "a cable chain", "cut list for the harness", "which wire goes where", "pinout" | Cable, cables_ok, aicad export --format cables (aicad help cables); each core on its pin: pins=, wiring_ok (aicad help wiring) |
 | "limit switch", "homing", "endstop", "power supply", "stepper driver" | LimitSwitch and mech.trips_ok, PowerSupply, StepperDriver and electrics_ok (aicad help electrics) |
@@ -116,7 +116,7 @@ More in `resources/sounds-like.md`.
 - `aicad help belts`: the belt's declaration, its rules and their sources, drives, sag and lifts.
 - `aicad help screws`: a ball-screw drive's parts and drives' speed, thrust and holding; `aicad help cutting`: the
   tip, the cut, turns(allow=), covers, drag chains, feet_ok.
-- `aicad help stiffness`: the tool tip's stiffness: tip_ok, its loop, springs and joints, plates as superelements
+- `aicad help stiffness`: stiffness_ok at any point, tip_ok at the tool tip: the loop, springs and joints, plates as superelements
   and their fallback, the section solve, the bands, break-evens and play, reading its report (the router's, quoted)
   and acting on a straddle, the first mode's line, the bracket coupon, calibrating with a dial (measured=) and what
   its refusal means, the validation machine (examples/htmcnc), and a weak router made stiff.

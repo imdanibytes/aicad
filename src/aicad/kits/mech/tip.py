@@ -1,6 +1,9 @@
 """`tip_ok(tip, work, load=, within= or k=, by=[slides])` (R2 spec §4): the tool tip's stiffness against the work, over
-the machine's poses, as a band with its terms ranked, a three-way verdict and the target it was judged against.
-Measured by `aicad.kits.mech.kernel.tip_measured`.
+the machine's poses, as a band with its terms ranked, a three-way verdict and the target it was judged against. It is
+`structure.stiffness_ok` (engine spec §2.6, E6) with a tool at its point: the same loop, measured by
+`aicad.structure.kernel.stiffness_measured`, its tool end (the cutter, the spindle's nose, the cut's peak, a dial's
+calibration) by `aicad.kits.mech.kernel.tip_tool`, its words (`Voice`) the machine tool's, its reference figures the
+routers'.
 
     cut = cutting_force("hardwood", self.x.cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm)
     yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30*N, cut=cut, within=0.1*mm,
@@ -20,43 +23,43 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, Measured, check_part, declares, short_name
-from aicad.core.part import Port, export_target
+from aicad.checks import declares
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_check_args as _bad
+from aicad.structure import tip_data as td
+from aicad.structure.stiffness import StiffnessOk, Voice, arguments, loads_of, poses_of, targets
 
 # the research's derived targets, k = F/δ (spec §4 "Inputs"): what a missing target is pointed at
 TARGETS = ("wood ±0.1mm at 25N is 0.25 N/µm (within=0.1*mm with load=25*N)",
            "aluminium ±0.025mm at 15N is 0.6 N/µm (within=0.025*mm with load=15*N)")
 
+# `tip_ok`'s words: the machine tool's (`structure.stiffness.Voice`)
+VOICE = Voice(check="tip_ok", point_arg="tip", point="the tip", ground_arg="work", ground="the work",
+              port_words="a tool's tip port, a child's frame port (self.x.cutter.tip)",
+              ground_words="the part the work is held on: self.y.spoil", load_hint=", the cut you design to",
+              load_kinds="a Cut from cutting_force, or ",
+              targets=f": the research's derived cases: {TARGETS[0]}; {TARGETS[1]}", whole="the machine",
+              dial="a dial at the tip", accuracy=td.ACCURACY, reference=td.CLASSES, mode_omits=td.MODE_OMITS,
+              play_fix=("take it out (a preloaded or double nut; firmware backlash compensation acts only on commanded "
+                        "reversals, never where the cut's force reverses on the nut) or allow more"),
+              fixes=td.FIXES)
+
 
 @dataclass(frozen=True, eq=False)
-class TipOk(Declaration):
-    """`tip_ok(...)`'s declaration: `tip` a frame port (a cutter's tip), `work` the part the work is held on,
-    `loads` ((label, direction (x, y, z) in the checking assembly's axes, force N), ...) applied in turn at the tip
-    and, equal and opposite, at the tip's point carried into the work, the target `within` (a length) or `k` (a
-    stiffness), the `slides` that move the tip and the work (the poses: each at its two ends and its middle, a
-    vertical one at its lowest only), or `poses` ((label, ((slide, position mm), ...)), ...) given by `at=`, and
-    `torque` the tightening torque of every face-to-face joint no `screw_fits(torque=)` names; `peak` the cutter's
-    term's factors (along the tool, across it), each at least 1: its spring divided by them, so it deflects with the
-    cut's peak while the loop carries the load (() when no cut is given), and `peak_text` their words; `teeth_text`
-    the cut's effective teeth with the runout that decided them and where it comes from ("assumed:" where the
-    research's 30µm is), and its provenance, for the record; `teeth` the cut's effective teeth
-    and `runout` its runout (mm), which the cutter's fix reads (a higher feed or a
-    lower-runout collet is offered only where it lowers the peak), None with no cut."""
+class TipOk(StiffnessOk):
+    """`tip_ok(...)`'s declaration: a `StiffnessOk` (`point` a frame port, a cutter's tip, as `tip`; `ground` the part
+    the work is held on, as `work`; its loads, target, slides or poses and torque) with the tool's terms: `peak` the
+    cutter's term's factors (along the tool, across it), each at least 1: its spring divided by them, so it deflects
+    with the cut's peak while the loop carries the load (() when no cut is given), and `peak_text` their words;
+    `teeth_text` the cut's effective teeth with the runout that decided them and where it comes from ("assumed:"
+    where the research's 30µm is), and its provenance, for the record; `teeth` the cut's effective teeth and `runout`
+    its runout (mm), which the cutter's fix reads (a higher feed or a lower-runout collet is offered only where it
+    lowers the peak), None with no cut; `measured` the dial tests (R3)."""
 
-    measured_by = Measured("aicad.kits.mech.kernel.tip_measured:run_tip_ok")
+    voice = VOICE
+    end = "aicad.kits.mech.kernel.tip_tool:ToolEnd"
 
-    tip: object = None
-    work: object = None
-    loads: tuple = ()
-    within: Quantity | None = None
-    k: Quantity | None = None
-    slides: tuple = ()
-    poses: tuple = ()
-    torque: Quantity | None = None
-    load_text: str = ""
     peak: tuple = ()
     peak_text: str = ""
     teeth_text: tuple = ()  # (words, provenance): the cut's effective teeth and the runout that decided them
@@ -64,24 +67,15 @@ class TipOk(Declaration):
     runout: float | None = None  # mm: the runout that decided them
     measured: tuple = ()  # R3: the dial tests (`Dial`s, each `at` read as `_dial_pose`), one a direction
 
-    def default_name(self) -> str:
-        return f"tip_ok({short_name(self.tip.owner)}.{self.tip.name}, {short_name(self.work)})"
-
-    def depends_on(self, declared: list) -> list:
-        """The `screw_fits(torque=)` of the same checks(): the joints' preloads (`kernel.tip._torques`)."""
-        from aicad.checks import ScrewFits
-
-        return [d for d in declared if isinstance(d, ScrewFits) and d.torque is not None]
+    @property
+    def tip(self):
+        """Its point: the tool's tip port."""
+        return self.point
 
     @property
-    def force(self) -> float:
-        """The largest of its loads (N)."""
-        return max(f for _, _, f in self.loads)
-
-    @property
-    def target(self) -> float:
-        """Its target stiffness (N/mm): k, or the largest load over `within`."""
-        return self.k.value if self.k is not None else self.force / self.within.value
+    def work(self):
+        """Its ground: the part the work is held on."""
+        return self.ground
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -149,22 +143,15 @@ def _dial_pose(at, source):
     if isinstance(at, list):
         raise _bad("tip_ok measured= Dial at= is one pose: a slide's to() (self.x.travel.to(150*mm)), a tuple of "
                    "them, or the pose's label as the report prints it", source)
-    return _poses(at, source)[0]
+    return poses_of(at, source, VOICE)[0]
 
 
 def _loads(load, source) -> tuple[tuple, str]:
-    """`load` as `((label, direction, force), ...)` and its words: a force along x, y and z in turn; a `Cut`
-    (`cutting_force`) its in-plane resultant along x and along y and its axial force along z; a `Load` or a vector
-    (x, y, z) that direction only."""
+    """`load` as `((label, direction, force), ...)` and its words: a `Cut` (`cutting_force`) its in-plane resultant
+    along x and along y and its axial force along z; anything else as `structure.stiffness_ok` reads it (a force
+    along x, y and z in turn; a `Load` or a vector (x, y, z) that direction only)."""
     from aicad.parts.cutting import CutForces
-    from aicad.structure.holds import Load
 
-    if isinstance(load, Quantity) and load.dim == "force":
-        f = load.value
-        if not f > 0:
-            raise _bad(f"tip_ok load is a force over 0, the cut you design to, got {load}", source)
-        return tuple((axis, d, f) for axis, d in (("x", (1.0, 0, 0)), ("y", (0, 1.0, 0)), ("z", (0, 0, 1.0)))), \
-            f"{load} along x, y and z in turn"
     if isinstance(load, CutForces):
         r = (load.feed.value ** 2 + load.across.value ** 2) ** 0.5
         if not r > 0:
@@ -174,15 +161,7 @@ def _loads(load, source) -> tuple[tuple, str]:
             out.append(("z", (0, 0, 1.0), load.axial.value))
         return tuple(out), (f"the cut's {Quantity(r, 'force')} across the tool along x and y, its "
                             f"{load.axial} along z")
-    vector = load.force if isinstance(load, Load) else load
-    if isinstance(vector, (tuple, list)) and len(vector) == 3:
-        comps = [require(c, "force", "tip_ok load's components", source).value for c in vector]
-        f = sum(c * c for c in comps) ** 0.5
-        if not f > 0:
-            raise _bad("tip_ok load: a vector of no force", source)
-        return (("along it", tuple(c / f for c in comps), f),), f"{_n(f)} along ({', '.join(f'{c / f:.3g}' for c in comps)})"
-    raise _bad(f"tip_ok load is a force (load=30*N, along x, y and z in turn), a Cut from cutting_force, or a Load "
-               f"or (x, y, z) force vector (that direction only), got {value_text(load)}", source)
+    return loads_of(load, source, VOICE)
 
 
 def _n(force: float) -> str:
@@ -261,25 +240,6 @@ def _teeth(cut) -> tuple:
     return (f"{words}; {RUNOUT.title}: {RUNOUT.url}" if "runout" in words else words), provenance
 
 
-def _poses(at, source) -> tuple:
-    """`at=` as `((label, ((slide, position mm), ...)), ...)`: a list of poses, each a slide's `to()` or a tuple of
-    them (a combination: `(self.x.travel.to(150*mm), self.y.travel.to(-150*mm))`)."""
-    from aicad.checks import Moved
-
-    out = []
-    for pose in (at if isinstance(at, list) else [at]):
-        parts = pose if isinstance(pose, tuple) else (pose,)
-        positions = []
-        for item in parts:
-            if not isinstance(item, Moved) or len(item.motions) != 1 or not item.moves:
-                raise _bad(f"tip_ok at= is a list of poses, each a slide's to() (self.x.travel.to(150*mm)) or a tuple "
-                           f"of them, got {value_text(item)}", source)
-            slide, shift = item.motions[0], item.moves[0][1]
-            positions.append((slide, round(slide.at + sum(a * b for a, b in zip(shift.vector, slide.vector)), 9)))
-        out.append((" and ".join(m.label for m in parts), tuple(positions)))
-    return tuple(out)
-
-
 @declares
 def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,
            name: str | None = None) -> TipOk:
@@ -297,40 +257,15 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
     `mech.Dial` or a list, one a direction: the joints' stiffness fitted to the dial (`Dial`, `aicad help
     stiffness`)."""
     source = caller_source()
-    if not (isinstance(tip, Port) and tip.kind in ("frame", "datum")):
-        raise _bad(f"tip_ok tip is a tool's tip port, a child's frame port (self.x.cutter.tip), got "
-                   f"{value_text(tip)}", source)
-    work = check_part(export_target(work), "tip_ok work (the part the work is held on: self.y.spoil)", source)
+    tip, work = arguments(VOICE, tip, work, source)
     loads, text = _loads(load, source)
     loads, text, peak, peak_text = _peak(loads, text, load, cut, source)
     from aicad.parts.cutting import CutForces
 
     teeth = _teeth(load if isinstance(load, CutForces) else cut) if peak else ()
-    if (within is None) == (k is None):
-        raise _bad(f"tip_ok needs one target, within= (the deflection allowed at the load) or k= (a stiffness), not "
-                   f"{'both' if within is not None else 'neither'}: the research's derived cases: {TARGETS[0]}; "
-                   f"{TARGETS[1]}", source)
-    if within is not None:
-        within = require(within, "length", "tip_ok within (the deflection allowed: within=0.1*mm)", source)
-        if not within.value > 0:
-            raise _bad(f"tip_ok within is a deflection over 0, got {within}", source)
-    if k is not None:
-        k = require(k, "stiffness", "tip_ok k (a stiffness: k=0.3*N/um)", source)
-        if not k.value > 0:
-            raise _bad(f"tip_ok k is a stiffness over 0, got {k}", source)
-    from aicad.kits.mech.checks import motion_of
-    from aicad.kits.mech.slide import Slide
-
-    slides = tuple(motion_of(s, "tip_ok by", source) for s in (by if isinstance(by, (list, tuple)) else [by]))
-    if not all(isinstance(s, Slide) for s in slides):
-        raise _bad(f"tip_ok by is the slides that move the tip and the work, [self.x.travel, self.y.travel], got "
-                   f"{value_text(by)}", source)
-    poses = _poses(at, source) if at is not None else ()
-    if torque is not None:
-        torque = require(torque, "torque", "tip_ok torque (every face-to-face joint's: torque=0.5*N*m)", source)
-        if not torque.value > 0:
-            raise _bad(f"tip_ok torque is the torque the screws are tightened to, over 0, got {torque}", source)
+    within, k, slides, poses, torque = targets(VOICE, within, k, by, at, torque, source)
     the_cut = (load if isinstance(load, CutForces) else cut) if peak else None
     dials = _measured(measured, loads, source)
-    return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, teeth,
-                 getattr(the_cut, "teeth", None), getattr(the_cut, "runout", None), dials, name=name, source=source)
+    return TipOk(point=tip, ground=work, loads=loads, within=within, k=k, slides=slides, poses=poses, torque=torque,
+                 load_text=text, peak=peak, peak_text=peak_text, teeth_text=teeth, teeth=getattr(the_cut, "teeth", None),
+                 runout=getattr(the_cut, "runout", None), measured=dials, name=name, source=source)

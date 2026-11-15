@@ -1,4 +1,5 @@
-"""`aicad help stiffness` (R2 spec §9; MCP aicad://reference/stiffness): `tip_ok`, the tool tip's stiffness. The loop
+"""`aicad help stiffness` (R2 spec §9; MCP aicad://reference/stiffness): `structure.stiffness_ok`, the deflection at any
+point of a structure (E6), first; then `tip_ok`, the tool tip's stiffness, its machine-tool case. The loop
 and its two ends, the springs (guides, drives, the cutter, the spindle's nose, the motor), the joint table with each
 row's evidence, the members' bands, the kinds, how to read a report (quoted from the router's own build) and act on a
 straddle (which line to follow, the allow, every fix), the refusals, the accuracy evidence, the play, the first mode,
@@ -10,6 +11,7 @@ the validation machine (examples/htmcnc), told without its figures (tests/test_r
 constants are read from the tables they describe; the kernel's (the gate, the mesh, the shear centre's 10%) are
 held to theirs by tests/test_r3_help.py. Pure Python."""
 
+GENERIC_EXAMPLE = "yield structure.stiffness_ok(self.arm.end, self.base, load=20 * N, within=0.05 * mm)"
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
 # The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them; the router's
@@ -91,12 +93,31 @@ def stiffness_text() -> str:
     fixes = [f"    {cls}: {fix}; test: {test}" for cls, (fix, test) in FIXES.items()]
     sample = [f"    {line}" for line in SAMPLE]
     return "\n".join(_wrapped([
-        "aicad stiffness: how far a machine's tool tip deflects under its cut, against the tolerance you state",
-        "(mech.tip_ok, aicad.kits.mech)",
+        "aicad stiffness: how far a point of a structure deflects under a stated load, against the tolerance you",
+        "state (structure.stiffness_ok, aicad.structure); a machine's tool tip under its cut is its case (mech.tip_ok)",
         "",
-        "mech.tip_ok holds the cutter's tip against the work under a stated cut, as a loop of springs and beams solved",
-        "at each pose, not FEA. Each term's stiffness is a band (a stiff end, a centre, a soft end), never one number,",
-        "each with its kind and its source. Reading its report and acting on a straddle: below, from a real build.",
+        "structure.stiffness_ok holds any point against a ground part under a stated load, as a loop of springs and",
+        "beams solved at each pose, not FEA: a bracket's end, a caliper's jaw under its clamp, an arm's tip. Each",
+        "term's stiffness is a band (a stiff end, a centre, a soft end), never one number, each with its kind and its",
+        "source; the verdict is three-way (fails even stiff, passes even soft, straddles naming what decides it).",
+        "",
+        "structure.stiffness_ok(point, ground, *, load, within=None, k=None, by=(), at=None, torque=None, name=None)",
+        "  point: a child's frame port (self.arm.end); ground: the part it is measured against (self.base). The load",
+        "  acts at the point and, equal and opposite, at its place carried into the ground: the loop between them is",
+        "  what is checked, wherever the whole stands.",
+        "  load: a force (20*N: along x, y and z in turn), or a Load or (x, y, z) force vector (that direction only).",
+        "  within= the deflection allowed at that load, or k= the stiffness wanted; one, never both.",
+        "  by, at, torque: as tip_ok's below (the slides that move the point or the ground, poses of your own, the",
+        "  screws' torque).",
+        "    " + GENERIC_EXAMPLE,
+        "  Its report reads as tip_ok's below, in a structure's words: the ground omitted (rigid, not priced), the",
+        "  accuracy line, no reference figures. A bar bonded to a block reads beam theory, F·L³/(3·E·I) across it",
+        "  (tests/structure/test_e6_stiffness.py).",
+        "",
+        "mech.tip_ok is stiffness_ok at a machine's tool tip: it holds the cutter's tip against the work under a",
+        "stated cut, and adds the tool at its point: the cutter read at its cut's peak, the spindle's nose, a dial's",
+        "calibration (measured=) and the routers' reference figures. Everything from the loop on is the same for",
+        "both. Reading its report and acting on a straddle: below, from a real build.",
         "",
         "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,",
         "            name=None)",

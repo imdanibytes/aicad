@@ -487,7 +487,7 @@ TOPICS = (
     ("structure", "aicad.structure:structure_text",
      "holds_ok(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
     ("stiffness", "aicad.structure.stiffness_help:stiffness_text",
-     "tip_ok: the tip's loop, springs, joints, plates and sections, bands, the first mode, a dial, validation"),
+     "stiffness_ok at any point; tip_ok at a tool tip: the loop, springs, joints, plates, bands, the first mode"),
     ("sim", "aicad.sim:sim_text",
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart"),
     ("project", "aicad.help_pages:project_text",

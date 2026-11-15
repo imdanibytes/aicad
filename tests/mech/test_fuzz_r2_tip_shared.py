@@ -22,7 +22,8 @@ def test_two_checks_share_a_key_exactly_when_they_read_the_same(a, b, fa, fb, to
     def reads(picks, force, torque_, peak_):
         node, profile, port, work, slide, at = picks
         return tip._reads(_OBJECTS[node], SimpleNamespace(
-            tip=_OBJECTS[2 + port], work=_OBJECTS[4 + work], slides=(_OBJECTS[6 + slide],),
+            point=_OBJECTS[2 + port], ground=_OBJECTS[4 + work], slides=(_OBJECTS[6 + slide],),
+            end="aicad.kits.mech.kernel.tip_tool:ToolEnd",
             poses=(("p", ((_OBJECTS[8], 10.0 * (1 + at)),)),), loads=(("x", (1, 0, 0), force),), peak=peak_,
             torque=torque_), _OBJECTS[10 + profile])[0]
 

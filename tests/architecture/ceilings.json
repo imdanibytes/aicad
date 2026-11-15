@@ -1,10 +1,10 @@
 {
   "context_var_modules": 1,
   "copied_functions": 0,
-  "getattr_default_calls": 830,
-  "getattr_default_names": 313,
+  "getattr_default_calls": 824,
+  "getattr_default_names": 310,
   "kernel_line_share_pct": 21,
-  "lazy_internal_imports": 1273,
+  "lazy_internal_imports": 1272,
   "milestone_tags": 0,
   "modules_over_1500_lines": 0,
   "package_cycles": 45,

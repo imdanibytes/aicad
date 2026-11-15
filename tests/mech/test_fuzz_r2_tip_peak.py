@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 
 from aicad import N, mm
 from aicad.kernel import tip
+from aicad.kits.mech.kernel import tip_tool  # E6: the cutter at its peak is the tool end's
 from aicad.parts import END_MILLS, EndMill
 from aicad.parts.cutting import AXIAL, RADIAL, cutting_force
 from aicad.structure import springs as sp
@@ -58,13 +59,13 @@ def test_the_loop_carries_the_larger_of_the_load_and_the_mean_and_the_cutter_the
 def test_the_cutter_at_its_peak_is_its_own_spring_divided_by_the_factors(name, share, along, across):
     spec = END_MILLS[name]
     own = sp.cutter(spec, share * spec.oal.value)
-    peaked, words = tip._peaked(own, (along, across))
+    peaked, words = tip_tool._peaked(own, (along, across))
     for end in ("stiff", "centre", "soft"):
         k, p = own.at(end), peaked.at(end)
         assert p[0] == pytest.approx(k[0] / along) and p[1] == pytest.approx(k[1] / across)
         assert p[2] == pytest.approx(k[2] / across) and p[3:] == k[3:]
     assert peaked.kind == own.kind and f"x{across:.3g} across the tool" in words
-    assert tip._peaked(own, ()) == (own, "") and tip._peaked(own, (1.0, 1.0)) == (own, "")
+    assert tip_tool._peaked(own, ()) == (own, "") and tip_tool._peaked(own, (1.0, 1.0)) == (own, "")
 
 
 @given(st.lists(st.lists(st.floats(-1e3, 1e3), min_size=1, max_size=4), min_size=1, max_size=3),

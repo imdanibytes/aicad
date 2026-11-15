@@ -229,9 +229,10 @@ hole.tapped, threads_mate.
 For a printed part larger than the bed, or one that bends across its layers, aicad://reference/fdm: fdm.split, its
 seams, the across-layer rule.
 For a frame that must hold its loads (a belt loop's towers and base, a bracket, a tab), aicad://reference/structure:
-holds_ok(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how stiff a
-machine's tool tip is (a router or a mill under its cut), aicad://reference/stiffness: mech.tip_ok with a stated
-tolerance and force, its band, the terms that decide it and their fixes.
+holds_ok(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how far a point
+deflects under a load (a bracket's end, a jaw under its clamp), aicad://reference/stiffness: structure.stiffness_ok
+with a stated tolerance and force, its band, the terms that decide it and their fixes; a machine's tool tip under its
+cut is mech.tip_ok, its machine-tool case.
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
@@ -1255,7 +1256,8 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                                 "printed allowables, joints and seams (the text of aicad help structure)"
                     )(structure_text)
     server.resource(STIFFNESS_URI, name="stiffness", mime_type="text/plain",
-                    description="the tool tip's stiffness: mech.tip_ok, its loop, springs, the joint table, bands, "
+                    description="a point's stiffness: structure.stiffness_ok, and mech.tip_ok at a tool tip: the loop, "
+                                "springs, the joint table, bands, "
                                 "break-evens, play and the accuracy evidence (the text of aicad help stiffness)"
                     )(stiffness_text)
     server.resource(FLEX_URI, name="flex", mime_type="text/plain",

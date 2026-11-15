@@ -2,6 +2,7 @@
 printed beside every band (not multiplied into it), the reference stiffness classes, the first mode's flag, the
 guides' play, and each kind of term's fix and test (what a straddle's deciding term suggests). Pure."""
 from aicad.cards._core import Source
+from aicad.structure.stiffness import FIXES as STRUCTURE_FIXES
 
 REPORT = "docs/superpowers/research/reports/Router stiffness and machining rules.md"
 ROSJORDET = Source("Røsjordet & Hovland, MIC 40(1) (2019) 11-25", "an untuned lumped model 11% off with its load "
@@ -37,8 +38,9 @@ MODE_OMITS = ("the compliances the report omits, its feet's own give (it is held
               "each part's give between its nodes (its mass carried rigidly from them)")
 GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's largest clearance (HIWIN_PLAY)
 
-# (test) by what a term is
-FIXES = {
+# (fix, test) by what a term is: a structure's (`structure.stiffness.FIXES`), and a tool tip's own: its cutter, its
+# spindle's nose, and a section's twist read by a dial at the tool
+TOOL_FIXES = {
     # the general words (`aicad help stiffness`); a check's own line reads the cutter fitted and its cut (`cutter_fix`,
     # this line offered the router the cutter it carries, and a feed and a collet
     # that raise or leave a one-flute cutter's peak)
@@ -49,20 +51,9 @@ FIXES = {
                "and the runout leaves it",
                "a dial at the tip"),
     "nose": ("a stiffer spindle", "a dial at the nut under a known side load"),
-    "bounded": ("stiffen it: a gusset, a brace, or a face-to-face joint the model reads", "a dial across the joint"),
-    "joint": ("state its torque, screw_fits(..., torque=): closed below decompression it is rigid",
-              "a dial across the joint"),
-    # R3 (spec §1, plan Task 4): a plate superelement's band is how its patches grip, so its fixes are its own
-    # thickness, more screws (a group of three or more off one line grips it at its screws), or its patches nearer
-    # the load (the span between them is what bends); a part that falls back to R2's band takes the same
-    "plate": ("a thicker plate, held at more screws (three or more off one line grip it at their screws), or screwed "
-              "nearer the load", "a dial on the plate under a known load"),
-    "torsion": ("twin beams, or a closed section", "a dial at the tool under a known side load"),
-    "guide": ("a stiffer preload class, a second rail, or blocks farther apart", "a dial at the carriage"),
-    "drive": ("fixed–fixed supports, or a stiffer coupler", "a dial at the plate along the screw"),
-    "bracket": ("a second bracket, a joining plate, or a brace", "a dial at the corner"),
-    "member": ("a deeper section", "a dial on the part"),
 }
+FIXES = {**TOOL_FIXES, **STRUCTURE_FIXES,
+         "torsion": (STRUCTURE_FIXES["torsion"][0], "a dial at the tool under a known side load")}
 
 
 def cutter_fix(name: str, d: float, out: float, flutes: int, shorter: list, teeth: int | None,

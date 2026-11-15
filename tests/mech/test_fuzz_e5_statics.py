@@ -1,6 +1,7 @@
 """Property-based fuzz of the virtual-work statics (engine spec §4's E5 fuzz, `aicad.mechanism.statics`):
 
-- a statically balanced mechanism (a bar and a zero-free-length spring, k a b = m g r) has no residual at any pose;
+- a statically balanced mechanism (a bar and a zero-free-length spring, k a b = m g r) has no residual at any pose
+  where the spring is taut, and is read slack (no force, not taut) where it is shorter than its free length;
 - the generalised force from finite differences matches the analytic one: a swinging bar's m g (x cos + z sin), a block
   on a vertical slide's weight, a stated load's F b cos;
 - it is the same whatever order the motions are listed in;
@@ -52,6 +53,11 @@ def test_a_statically_balanced_bar_has_no_residual(b, q):
     a = balancing_a(probe, ZERO)
     result = build(type("B", (Pendulum,), {"spring": ZERO, "b": b, "a": a})(), checks=False)
     got = statics(result, [result.built.part.swing]).at((q,))
+    [(_, force, _, length, taut)] = got.springs[0]
+    if length < ZERO.free.value:  # shorter than its loops' free length: slack, F = k L does not hold (no balance)
+        assert not taut and force == 0.0 and got.members[0] == 0.0, got
+        return
+    assert taut, got
     assert abs(got.total[0]) <= 1e-7 * abs(got.members[0]) + 1e-12, got
 
 

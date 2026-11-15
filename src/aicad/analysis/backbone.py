@@ -1,0 +1,54 @@
+"""The backbone (analysis layer spec §2.1): one model of the assembly per run, which every plugin reads and no plugin
+writes. Its entities by kind (each with a stable `EntityKey`) and its declared attributes (a part's `service_temp`,
+its material's modulus), each read lazily on first use, and the facets solved on it, kept by what was asked so
+twenty readers share one solve (`memo("backbone")`, as `circuits_for` keeps a root's circuits).
+
+The kernel side (`aicad.analysis.kernel`) builds it from an evaluated tree; here it is pure data.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from collections.abc import Callable, Mapping
+
+from aicad.analysis.entity_keys import EntityKey
+from aicad.analysis.scheduler import run, schedule
+
+
+class Backbone:
+    """`entities`: kind -> its keys; `attributes`: name -> a function giving `(values, errors)`, `values` key ->
+    `(value, origin)` and `errors` key -> the refusal its value raised (re-raised for that key alone, so one bad
+    part never fails another's check)."""
+
+    def __init__(self, entities: Mapping, attributes: Mapping[str, Callable] | None = None):
+        self._entities = {kind: tuple(sorted(set(keys))) for kind, keys in entities.items()}
+        self._known = {k for keys in self._entities.values() for k in keys}
+        self._providers = dict(attributes or {})
+        self._attributes: dict = {}
+        self._solved: dict = {}
+
+    def entities(self, kind: str) -> tuple:
+        return self._entities.get(kind, ())
+
+    def has(self, key: EntityKey) -> bool:
+        return key in self._known
+
+    def _read(self, name: str) -> tuple:
+        if name not in self._attributes:
+            values, errors = self._providers[name]()
+            self._attributes[name] = (dict(values), dict(errors))
+        return self._attributes[name]
+
+    def attribute(self, name: str) -> Mapping:
+        """`name`'s declared values: key -> (value, origin)."""
+        return self._read(name)[0]
+
+    def attribute_error(self, name: str, key: EntityKey):
+        """The refusal `name`'s value for `key` raised, else None."""
+        return self._read(name)[1].get(key)
+
+    def solve(self, wanted, plugins=(), fallbacks: Mapping | None = None) -> dict:
+        """The facets `wanted` (names) as `schedule` and `run` give them, solved once per run for each ask (the
+        plugins and fallbacks compared by value: their setups)."""
+        fallbacks = dict(fallbacks or {})
+        ask = (tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
+        if ask not in self._solved:
+            self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self)
+        return self._solved[ask]

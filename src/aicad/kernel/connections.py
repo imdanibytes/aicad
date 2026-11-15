@@ -738,16 +738,17 @@ def service_temp(g: Graph, name: str, part, profile) -> tuple[float, str]:
     """E1's service temperature of `part`, the child `name` of `g`'s node: `(°C, why)`, why "declared" (its own
     `service_temp`, or an ancestor's), "stepper" (it touches a stepper's case: 50°C, the middle of the research's
     40-60°C, assumed) or "room" (the profile's 25°C). One rule for `holds`' members and W2's clip hosts (Decision 20);
-    each caller words its why."""
-    from aicad.process import service_temp_of
+    each caller words its why. Read as the `temperature` facet (analysis layer spec §2.6): by default the part's
+    `service_temp`; a solved temperature counts as declared."""
+    from aicad.analysis.kernel.backbone_reader import part_temperature
     from aicad.structure import data as d
 
-    got = service_temp_of(part, profile)
-    if got.origin != "project":
-        return got.value, "declared"
+    value, origin = part_temperature(part, profile)
+    if origin != "project":
+        return value, "declared"
     if name in g.kids and any(has(g.kids[nb].part, "motor") for nb in g.neighbours(name)):
         return d.STEPPER_TEMP, "stepper"
-    return got.value, "room"
+    return value, "room"
 
 
 def _joined(node: Built) -> dict:

@@ -7,7 +7,8 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
   (`kernel.connections`: one connection graph per assembly), `plans` (`kernel.cables`: each cable's plan), `facts`
   (`kernel.cable_common`: each cable solved and sampled), `circuits` (`kernel.measure.circuits_for`: each root's
   circuit walk), `landings` (`kernel.measure.landings_for`: each root's cables' cores on their pins, W5), `nets`
-  (`kernel.measure.nets_for`: each root's nets, W5), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
+  (`kernel.measure.nets_for`: each root's nets, W5), `backbone` (`analysis.kernel.backbone_reader`: each root's
+  analysis backbone and the facets solved on it), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
   each part's checks() yielded, by the part's id).
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
 - What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
@@ -34,6 +35,7 @@ class CheckRun:
     circuits: dict = field(default_factory=dict)
     landings: dict = field(default_factory=dict)
     nets: dict = field(default_factory=dict)
+    backbone: dict = field(default_factory=dict)
     loops: dict = field(default_factory=dict)
     records: dict = field(default_factory=dict)
     mass: object = None

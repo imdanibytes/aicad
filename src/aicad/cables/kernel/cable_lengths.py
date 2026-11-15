@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from aicad.analysis.kernel.backbone_reader import cable_temperature
 from aicad.cards._core import Source
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.directions import direction_name
@@ -618,7 +619,7 @@ def _current(node, decl, f: Facts):
     from aicad.electrics.links import links, verdict
 
     cable = decl.cable
-    ambient = getattr(decl, "ambient", 40)
+    ambient = cable_temperature(cable, decl.ambient)  # temperature[cable]: by default cables_ok(ambient=)
     amps, origin = cable_current(node, cable)
     root = cable
     while root.owner is not None:

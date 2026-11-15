@@ -62,7 +62,8 @@ A facet is a named, unit-carrying value per entity, following R§5.2.
 @dataclass(frozen=True)
 class Facet:            # the registry entry, one module: aicad/analysis/facets.py
     name: str           # "temperature"
-    per: str            # "part" | "port" | "cable" | "member" | "antenna" | "structure"
+    per: tuple          # some of "part", "port", "cable", "member", "coordinate", "antenna", "structure" (P1: a tuple,
+                        # since temperature is given per part and per cable)
     unit: str           # the one canonical unit: "°C", "W", "Ω", "mm", "Hz", "1" (strain)
     shape: str = "scalar"   # "scalar" | "vec3" (a port's shift, in the checking part's axes)
     mapping: str = "consistent"  # "consistent" (temperature, shift) | "conservative" (heat, force): R§1 preCICE, R§2
@@ -97,6 +98,10 @@ class Plugin(Protocol):
     writes: tuple[str, ...]
     def solve(self, view: View, setup: "Analysis") -> dict[str, FacetValue]: ...   # pure: no state, no I/O
 ```
+
+*As built in P1:* the view is `FacetView` (a public `View` already exists in `cables.kernel.span_measured`, and
+public class names are unique), a plugin also carries `source` (the line refusals name), and `solve(view)` takes no
+`setup`: a plugin is a frozen dataclass whose fields are its setup, held and compared by value.
 
 - `View` exposes the backbone's entities and the facets the plugin reads, and nothing else. Reading an undeclared facet raises `undeclared-read`, so the cache can trust a plugin's `reads`.
 - `setup` is the user's `Analysis` declaration, held by value.
@@ -161,7 +166,9 @@ This follows R§4 and R§5.5.
 ### 2.6 Existing checks become facet readers, with identical results
 
 - `cables_ok`'s `current` rule now reads `temperature[cable]`. Its fallback writer gives the `ambient=` argument, so the number and the words are the same. With a `thermal.network` requested, the cable's own solved temperature is used instead, and the reply says so.
-- `service_temp_of` callers (printed-material allowables and creep) read `temperature[part]`. The fallback is `service_temp`, else 25°C, with the provenance words `service_temp_of` already returns.
+- `service_temp_of` callers (printed-material allowables: `holds_ok`, `belt_ok`'s frame rule; and the clip and span
+  rules' hosts, through `kernel.connections.service_temp`, the one place that called it) read `temperature[part]`.
+  (As built in P1: creep does not read a temperature; it is a week's clamp loss per material.) The fallback is `service_temp`, else 25°C, with the provenance words `service_temp_of` already returns.
 - `stiffness_ok` reads `modulus[part]`. The fallback is `structure.data`'s table value. The first mode is unchanged until P8.
 - Clearance checks (`gap`, `no_interference`, `turns_ok`) keep measuring cold B-rep geometry. Hot clearance is a **new** check (`thermal.gap_hot_ok`), which reads the cold gap and adds the shifts of `shift[port]` along the gap's normal. No B-rep is rebuilt hot.
 - Material data gains `conductivity`, `expansion` (α) and `emissivity`, each `Sourced`. Metals use textbook values labelled typical, and printed materials use maker data sheets where research finds them. A material with no α refuses `thermal.growth` with `missing-input`, naming the material and the `[materials.<name>]` key that would give it.

@@ -10,10 +10,13 @@ building-a-cnc-machine:
 - axes: one Z, its slide carrying the saddle, the spindle and the cutter.
 - travel: mech.turns_ok(self, z, allow=[(self.cutter, self.spoil, 2 * mm)]): the cutter may cut 2mm into the
   spoilboard at the bottom of the stroke, nothing else meets.
-- cut: cutting_force("hardwood", self.cutter, ...) states the cut; its force drives no axis here (no motor).
+- cut: not applicable: no axis is driven here; the machine states its cut (cutting_force) and drives each
+  axis against it.
 - tool: the spindle's nose= is measured (45mm, the maker publishes none); the cutter is an aicad.parts EndMill in its
   collet, jointed to the nut, its tip from the stickout.
-- drives, tip, pen-lift, feet, switches, controller: not applicable: one axis, no motor, no frame, no board."""
+- drives, tip, pen-lift, feet, switches, controller: not applicable: one axis, no motor, no frame, no board.
+machining-parts: the saddle is cut from 15mm plate in one setup, its faces as the plate gives them; the example
+shows the machine, not the part's drawing."""
 from aicad import Assembly, Box, Datum, Part, joint, mm, xyz
 from aicad.kits import mech
 from aicad.parts import EndMill, Spindle

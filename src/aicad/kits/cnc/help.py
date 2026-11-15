@@ -5,6 +5,9 @@ router made stiff). `aicad help controller` is `aicad.kits.cnc.controller.contro
 build on are the core's: `aicad help stiffness` (`aicad.structure.stiffness_help`), `aicad help machines`
 (`aicad.parts.help`). tests/test_r2_weak_router.py holds the worked numbers and the quoted report to the built ones;
 tests/test_r3_htmcnc.py the validation's. Pure Python."""
+from aicad.kits.cnc import tip as _tip
+from aicad.kits.cnc import tip_data as _td
+from aicad.kits.cnc import tool_springs as _ts
 from aicad.structure.stiffness_help import WIDTH, _wrapped  # noqa: F401  (the page's width, its wrapping)
 
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
@@ -101,9 +104,9 @@ def cutting_text() -> str:
 
 def tip_text() -> str:
     """`aicad help tip`: tip_ok, the tool's part of the stiffness check."""
-    from aicad.kits.cnc.tip import TARGETS
-    from aicad.kits.cnc.tip_data import ACCURACY, CALIBRATION, CLASSES, FIXES
-    from aicad.kits.cnc.tool_springs import FEW_SOFT, FLUTE_STIFF, MMC_FLUTES, WHOLE_SOFT
+    TARGETS = _tip.TARGETS  # read at call time: a test may patch the tables
+    ACCURACY, CALIBRATION, CLASSES, FIXES = _td.ACCURACY, _td.CALIBRATION, _td.CLASSES, _td.FIXES
+    FEW_SOFT, FLUTE_STIFF, MMC_FLUTES, WHOLE_SOFT = _ts.FEW_SOFT, _ts.FLUTE_STIFF, _ts.MMC_FLUTES, _ts.WHOLE_SOFT
 
     fixes = [f"    {cls}: {fix}; test: {test}" for cls, (fix, test) in FIXES.items()]
     sample = [f"    {line}" for line in SAMPLE]

@@ -186,9 +186,11 @@ def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_o
         striker = expand(items, "trips striker", source)
     speed = _quantity(speed, "speed", "speed", "100*mm/s", source)
     accel = _quantity(accel, "acceleration", "accel", "1000*mm/s**2", source)
-    homing = default_homing() if homing is None else homing
-    if not all(hasattr(homing, k) for k in ("seek", "pull_off", "seek_words", "pull_off_fix")):
-        raise _bad(f"trips homing: the controller's homing, a Homing (aicad.kits.cnc.homing.GRBL), got "
+    default = default_homing()
+    homing = default if homing is None else homing
+    if not isinstance(homing, type(default)):  # the kit's Homing, read through DEFAULT_HOMING (no import of the kit)
+        raise _bad(f"trips homing: the controller's homing, a Homing (cnc.Homing(\"Marlin\", seek=25*mm/s, "
+                   f"pull_off=2*mm), or aicad.kits.cnc.homing.GRBL), got "
                    f"{value_text(homing)}", source)
     if pull_off is None:
         pull_off = homing.pull_off * mm

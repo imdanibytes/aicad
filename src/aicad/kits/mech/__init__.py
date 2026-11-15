@@ -301,4 +301,5 @@ from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
 
 # tip_ok and its Dial moved to the CNC kit (engine spec §2.7, E7: `aicad.kits.cnc.tip`), read here under their old
 # names; then the names renamed in the audit's phase 5 (`aicad.core.deprecated`)
-__getattr__ = _moved_names(__name__, dict.fromkeys(("Dial", "tip_ok"), "aicad.kits.cnc.tip"), then=_deprecated(__name__))
+__getattr__ = _moved_names(__name__, dict.fromkeys(("Dial", "tip_ok"), "aicad.kits.cnc.tip"), then=_deprecated(__name__),
+                           modules=("tip",))

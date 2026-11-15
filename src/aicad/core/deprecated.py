@@ -57,16 +57,25 @@ def module_getattr(namespace: str):
     return __getattr__
 
 
-def moved_names(namespace: str, names: dict[str, str], then=None):
+def moved_names(namespace: str, names: dict[str, str], then=None, modules=()):
     """A module `__getattr__` for `namespace` that reads `names` (name -> the module it moved to, engine spec §2.7:
     the CNC layer moved into `aicad.kits.cnc`), imported on first use, so `from <namespace> import <name>` keeps
-    working and the namespace never imports the module it moved to; any other name is `then`'s (another module
-    `__getattr__`, `module_getattr`'s renamed names), else missing."""
+    working and the namespace never imports the module it moved to; `modules` its old submodules, each now an alias
+    of the module it moved to (`aicad.parts.tools` is `aicad.kits.cnc.tools`), so `<namespace>.<module>` reads as it
+    did once the package is imported; any other name is `then`'s (another module `__getattr__`, `module_getattr`'s
+    renamed names), else missing.
+
+    A moved name is read from its new module, never stored on the old one: patching it on the old module
+    (`monkeypatch.setattr(springs, "cutter", ...)`, `trips.SEEK_SPEED`, `circuits.GRBL_PULL_UP`) sets a new attribute
+    there that the running code, which reads the new module, never sees. Patch the name where it lives now
+    (`aicad.kits.cnc.tool_springs.cutter`, `aicad.kits.cnc.homing.GRBL`, `aicad.electrics.circuits.PULL_UP`)."""
     from importlib import import_module
 
     def __getattr__(name: str):
         if name in names:
             return getattr(import_module(names[name]), name)
+        if name in modules:
+            return import_module(f"{namespace}.{name}")  # the alias file, which is the moved module
         if then is not None:
             return then(name)
         raise AttributeError(f"module '{namespace}' has no attribute '{name}'")  # builtin-ok: the attribute protocol

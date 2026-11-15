@@ -2,6 +2,7 @@
 homing is its controller's (`mech.trips_ok(..., homing=)`, grbl's by default); an input may state its own pull-up
 (`Power.signal("in", amps=)`); a part of your own takes a cable exit or a DC motor's polarity by its traits."""
 import importlib
+from pathlib import Path
 
 import pytest
 from hypothesis import given
@@ -11,6 +12,8 @@ from aicad import Datum, Part, build, mm, s
 from aicad.kits import cnc, mech
 from aicad.kits.cnc.homing import GRBL, Homing
 from tests.w3_trips_bed import bed
+
+REPO = Path(__file__).resolve().parents[1]
 
 # (old module path, the kit's module it is)
 MOVED = [
@@ -74,7 +77,8 @@ def test_the_core_does_not_load_the_kit():
 # --- a controller's homing -------------------------------------------------------------------------------------------
 
 SEEK = dict(seek_only=True, accel=1000 * mm / s**2)
-MARLIN = Homing("Marlin", 25.0, 2.0, GRBL.defaults, GRBL.settings, "M211", "HOMING_BUMP_MM", "M211 S1 soft endstops")
+MARLIN = Homing("Marlin", seek=25 * mm / s, pull_off=2 * mm, defaults=GRBL.defaults, settings=GRBL.settings,
+                seek_setting="M211", pull_off_setting="HOMING_BUMP_MM", soft_limits="M211 S1 soft endstops")
 
 
 def _trips(result):
@@ -109,8 +113,44 @@ def test_fuzz_the_pull_off_fix_names_both_firmwares(at):
 
 @given(st.floats(1.0, 100.0), st.floats(0.1, 5.0))
 def test_fuzz_a_homing_says_its_own_seek_and_pull_off(seek, pull):
-    h = Homing("fw", seek, pull, GRBL.defaults, GRBL.settings, "$S", "$P", "soft")
+    h = Homing("fw", seek=seek * mm / s, pull_off=pull * mm, seek_setting="$S", pull_off_setting="$P",
+               soft_limits="soft")
     assert f"{seek * 60:g}mm/min" in h.seek_words() and f"{pull:.1f}mm" in h.pull_off_words()
+    assert h.seek == pytest.approx(seek) and h.pull_off == pytest.approx(pull)
+
+
+@pytest.mark.parametrize("seek, pull_off, words", [
+    (25.0, 2 * mm, "Homing seek: expected a speed"),  # a bare number
+    (1000 * mm, 2 * mm, "Homing seek: expected a speed"),  # a length for a speed (was "60000mmmm/min")
+    (25 * mm / s, 2 * mm * mm, "Homing pull_off: expected a length"),  # an area (was mm² read as mm)
+    (25 * mm / s, 0 * mm, "over 0"),
+])
+def test_a_homing_takes_a_speed_and_a_length(seek, pull_off, words):
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError, match=words):
+        Homing("fw", seek=seek, pull_off=pull_off)
+
+
+def test_a_homing_of_your_own_needs_only_its_figures():
+    """`cnc.Homing(seek=, pull_off=)`: its sources default to settings you give, and a look-alike is refused."""
+    h = Homing("Marlin", seek=25 * mm / s, pull_off=2 * mm)
+    assert h.seek_words() == "Marlin's homing seek, 1500mm/min (your controller's homing settings)"
+    assert h.pull_off_fix(2.5) == "set pull-off to 2.5 or more (Marlin)"
+    got, check = _trips(build(bed(homing=h, **SEEK)))
+    assert got["pull_off"].value.value == pytest.approx(2.0) and "Marlin's pull-off" in got["pull_off"].source
+
+    class LookAlike:
+        seek, pull_off = 8.3, 1.0
+
+        def seek_words(self):
+            return ""
+
+        def pull_off_fix(self, at):
+            return ""
+
+    [check] = [c for c in build(bed(homing=LookAlike(), **SEEK)).checks if "trips" in c.name]
+    assert check.status == "fail" and check.code == "bad-check-args", check.message
 
 
 # --- an input's own pull-up ------------------------------------------------------------------------------------------
@@ -158,3 +198,86 @@ def test_a_part_of_your_own_takes_a_cable_exit_and_a_dc_motors_polarity():
     plain.record()
     assert is_exit(mine.lead) and not is_exit(plain.lead)
     assert _is_motor(mine.lead) and not _is_motor(plain.lead)
+
+
+# --- the CNC skill is listed where it applies ------------------------------------------------------------------------
+
+def _listed(project: str, target: str) -> dict:
+    from aicad import skills
+    from aicad.project import load_part_class
+    from aicad.tree import part_tree
+
+    part = load_part_class(target, root=REPO / project)()
+    part.record()
+    return {m.skill.name: m for m in skills.matching(part_tree(part), [])}
+
+
+@pytest.mark.parametrize("project, target, why", [
+    ("examples/plotter", "parts/plotter.py", "hardware eibotboard on plotter.board"),  # a board's spec, no port's
+    ("examples/router", "parts/router.py", "hardware mks_dlc32 on router.board"),
+])
+def test_a_plotter_and_a_router_list_the_cnc_skill(project, target, why):
+    found = _listed(project, target)
+    assert "building-a-cnc-machine" in found and "building-mechanisms" in found, sorted(found)
+    assert why in found["building-a-cnc-machine"].why
+
+
+def test_a_servo_axis_keeps_its_pen_lift_item():
+    """plotter_axis: a servo pen lift on one belt axis, no board: building-mechanisms lists it, its pen-lift item
+    with it (a servo lift is a mechanism, not a CNC machine's alone)."""
+    found = _listed("examples/plotter_axis", "parts/axis.py")
+    assert "building-a-cnc-machine" not in found
+    assert "pen-lift" in [c.id for c in found["building-mechanisms"].skill.checks]
+
+
+def test_the_old_submodules_read_as_package_attributes():
+    """`aicad.parts.tools` and the rest, read off the imported package (never imported by path first), are the kit's
+    modules, as they were the old ones on master (a fresh process: nothing else imported them)."""
+    import subprocess
+    import sys
+
+    probe = ("import aicad.parts, aicad.kits.mech, aicad.structure, aicad.electrics; "
+             "print(aicad.parts.tools.__name__, aicad.parts.cutting.__name__, aicad.kits.mech.tip.__name__, "
+             "aicad.structure.tip_data.__name__, aicad.electrics.controller_ok.__name__)")
+    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["aicad.kits.cnc.tools", "aicad.kits.cnc.cutting", "aicad.kits.cnc.tip",
+                                  "aicad.kits.cnc.tip_data", "aicad.kits.cnc.controller"]
+    with pytest.raises(AttributeError):
+        aicad_parts = importlib.import_module("aicad.parts")
+        aicad_parts.no_such_module  # noqa: B018
+
+
+def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
+    """cable_lengths' signal circuit (W3 Decision 13): the stock input reads grbl's 5mA pull-up; an input that states
+    its own (`Power.signal("in", amps=)`) is named with its figure, never the stock words."""
+    from types import SimpleNamespace
+
+    from aicad import A, Assembly, Power
+    from aicad.electrics.circuits import SIGNAL_RULE
+    from aicad.kernel.cable_checks import cable_current
+    from aicad.parts import Cable, LimitSwitch
+
+    class Input(Part):
+        amps = None
+
+        def build(self):
+            self.end = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+            self.port("x_limit", self.end, power=Power.signal("in", amps=self.amps))
+
+    class Stated(Input):
+        amps = 0.002 * A
+
+    def wired(board):
+        class Wired(Assembly):
+            def build(self):
+                self.board = board
+                self.s = LimitSwitch("D2HW_LONG_HINGE").at(0 * mm, 200 * mm, 0 * mm)
+                self.w = Cable("CF9_3X014", ends=(self.s.contacts, self.board.x_limit))
+
+        a = Wired()
+        a.record()
+        return cable_current(SimpleNamespace(part=a), a.w)
+
+    assert wired(Input()) == (pytest.approx(0.005), SIGNAL_RULE)
+    amps, rule = wired(Stated())
+    assert amps == pytest.approx(0.002) and "its own pull-up" in rule and "x_limit" in rule and "grbl" not in rule

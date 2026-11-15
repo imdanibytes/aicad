@@ -75,14 +75,31 @@ def _type_checking(node: ast.If) -> bool:
         isinstance(t, ast.Attribute) and t.attr == "TYPE_CHECKING")
 
 
+def is_alias(tree: ast.Module) -> bool:
+    """Whether a module is only an alias shim: an old path kept as the module that moved (its docstring, `import
+    sys`, `from <pkg> import <mod> as _moved`, `sys.modules[__name__] = _moved`, nothing else). A module with code of
+    its own beside such a line is a module, read like any other (E7 review: a core module could opt out by it)."""
+    body = list(tree.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and \
+            isinstance(body[0].value.value, str):
+        body = body[1:]
+    if len(body) != 3:
+        return False
+    imp, frm, assign = body
+    return (isinstance(imp, ast.Import) and [a.name for a in imp.names] == ["sys"]
+            and isinstance(frm, ast.ImportFrom) and len(frm.names) == 1 and frm.names[0].asname == "_moved"
+            and isinstance(assign, ast.Assign) and ast.unparse(assign) == "sys.modules[__name__] = _moved")
+
+
 @cache
 def modules() -> dict[str, Module]:
     out = {}
     for path in sorted(SRC.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
-        if "sys.modules[__name__] = _moved" in text:
+        tree = ast.parse(text)
+        if is_alias(tree):
             continue  # an old path kept as an alias of the module that moved: not a module of its own
-        m = Module(_name_of(path), path, text, ast.parse(text))
+        m = Module(_name_of(path), path, text, tree)
         _imports(m)
         out[m.name] = m
     return out

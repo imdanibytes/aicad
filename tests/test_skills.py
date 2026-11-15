@@ -44,8 +44,7 @@ CHECK_IDS = {
     # D1 Task 9
     "building-mechanisms": ["bought-in", "guide-rods", "lead-screw", "motor-mount", "stroke",
                             "reach", "nut-traps", "load-path",
-                            "belt", "drive-sizing",  # G2b Task 11: the tensioner in belt (at most 12)
-                            "stiffness",  # E7: pen-lift to building-a-cnc-machine, stiffness_ok its own
+                            "belt", "drive-sizing", "pen-lift",  # G2b Task 11: the tensioner in belt (at most 12)
                             "cables"],  # W1 Task 11: bearing-retention in guide-rods, the cables their own
     # E7 (engine spec §2.7): a machine that moves a tool
     "building-a-cnc-machine": ["axes", "travel", "tool", "cut", "drives", "tip", "pen-lift", "feet", "switches",

@@ -20,9 +20,9 @@ mech.tip_ok, controller_ok).
 - [ ] cut: The cut is stated, never assumed: cutting_force(material, cutter, fz=, ap=, ae=, spindle=) for the hardest material it is meant for (aicad help cutting), its force the one each axis is driven against (drives_ok(..., force=)) and the tip is loaded with.
 - [ ] drives: Each axis passes mech.drives_ok with the cut's force and its driver's supply (supply=48 for a NEMA 23), a ball screw as a mech.BallScrewPair with its supports and coupler, no stall-thrust or backdrives warning, a vertical axis held by a brake or counter= (aicad help screws).
 - [ ] tip: A machine that cuts checks its tip with the cut's force and a stated tolerance: mech.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z]) passes, or straddles with its decides: line acted on (a fix, or its test) or allowed saying what decides each axis and the test that settles it (self.allow("stiffness-straddles", reason=...)); its top term is read before buying stiffer rails, and no stiffness is typed but a measured one (Spindle(..., stiffness=), a coupon's Bracket(..., stiffness=), a dial's measured=[mech.Dial(...)]; aicad help tip); no tip_ok on a machine that does not cut.
-- [ ] pen-lift: A plotter's servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts_ok passing with no servo-preload warning; the pen and holder at most 45g.
+- [ ] pen-lift: A plotter's pen lift is building-mechanisms' pen-lift (mech.Swing + mech.Follower, mech.lifts_ok), carried on the head's carriage so the machine's sweep moves it with the pen: mech.turns_ok(self, [self.x.travel, self.y.travel]) with the pen up clears the bed and the board everywhere.
 - [ ] feet: The machine stands on rated feet (Foot, feet_ok(self)), its weight read from the model, never typed.
-- [ ] switches: Each homed axis has its LimitSwitch tripped by the slide: mech.trips_ok(switch, slide, "high", speed=, accel=) against the controller's homing (grbl's by default; homing=cnc.Homing(...) for another firmware; aicad help electrics).
+- [ ] switches: Each homed axis has its LimitSwitch tripped by the slide: mech.trips_ok(switch, slide, "high", speed=, accel=) against the controller's homing (grbl's by default; another firmware's from its settings: homing=cnc.Homing("Marlin", seek=25*mm/s, pull_off=2*mm); aicad help electrics).
 - [ ] controller: The controller's settings come from the model: yield controller_ok(self) (grbl $ settings or FluidNC axes: steps per mm, travel, homing, speeds), and aicad export --format fab writes them to controller/ (aicad help controller).
 
 ## Steps
@@ -47,7 +47,7 @@ mech.tip_ok, controller_ok).
 | the cut | `cutting_force("hardwood", cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm, spindle=self.spindle)` (aicad help cutting) |
 | how far the tip gives | `mech.tip_ok(cutter.tip, spoil, load=30*N, within=0.1*mm, by=[x, y, z])` (aicad help tip) |
 | a structure that is not a machine tool | `structure.stiffness_ok(point, ground, load=, within=)` (aicad help stiffness) |
-| a firmware other than grbl | `mech.trips_ok(..., homing=cnc.Homing(...))`, `controller_ok(self, firmware=)` |
+| a firmware other than grbl | `mech.trips_ok(..., homing=cnc.Homing("Marlin", seek=25*mm/s, pull_off=2*mm))` (`from aicad.kits import cnc`), `controller_ok(self, firmware=)` |
 
 ## Sounds like
 

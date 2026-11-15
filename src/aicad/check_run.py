@@ -11,6 +11,9 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
   analysis backbone and the facets solved on it), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
   each part's checks() yielded, by the part's id).
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
+- `facets` (P4): the run's facet store, which the analysis backbones solve through (`aicad.analysis.store`), None
+  without a disk cache; `networks`: the `thermal.network`s the run's selected checks solve, `(node, declaration, solve)`
+  each, solved before the checks spread (`kernel.measure.run`), whose temperatures `cables_ok` reads.
 - What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
   `"<part>: <label>"`) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
   which `parts-overlap` then leaves to them) and `flat` (the boards its `wood.movement_ok` checks name, which
@@ -39,6 +42,8 @@ class CheckRun:
     loops: dict = field(default_factory=dict)
     records: dict = field(default_factory=dict)
     mass: object = None
+    facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
+    networks: list = field(default_factory=list)  # P4: the thermal networks this run solves, `(node, decl, solve)` each
     skipped: list | None = None
     pairs: list | None = None
     flat: list | None = None

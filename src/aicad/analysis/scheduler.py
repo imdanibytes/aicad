@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
+from aicad.analysis import store as facet_store
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, finite, read_name
 
 
@@ -221,33 +222,53 @@ def _digest(plugin, inputs: dict) -> str:
     return h.hexdigest()
 
 
-def run(plan: Schedule, backbone) -> dict:
+def run(plan: Schedule, backbone, store=None) -> dict:
     """Each plugin of `plan` solved in order on `backbone`: facet -> `FacetValue`. A plugin that writes other than
-    its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`."""
+    its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`.
+
+    P4: with `store` (an `aicad.analysis.store.FacetStore`), a stored plugin whose key the store holds is replayed,
+    not solved, and one solved is stored. Its key is made from its inputs' value digests, so one whose upstream
+    re-solved to equal values still replays (early cutoff)."""
     out: dict = {}
     for p in plan.order:
-        got = p.solve(FacetView(backbone, out, p))
-        if not isinstance(got, dict) or set(got) != set(p.writes):
-            raise AnalysisError(f"plugin {p.name} wrote {sorted(got) if isinstance(got, dict) else got!r}, not its "
-                                f"writes {sorted(p.writes)}", source=p.source, code="bad-analysis")
         inputs = {read_name(r): out[read_name(r)] for r in p.reads}
+        key = None if store is None else store.key(p, inputs, backbone)
+        got = None if key is None else store.get(key, p, inputs)
+        if got is not None:
+            facet_store.counted("replays", p)
+            store.replayed.append(p.name)
+        else:
+            got = p.solve(FacetView(backbone, out, p))
+            facet_store.counted("solves", p)
+            if store is not None:
+                store.solved.append(p.name)
+            _check_written(p, got, backbone)
+            if key is not None:
+                store.put(key, p, got, inputs)
         digest = _digest(p, inputs)
         for f in sorted(got):
-            value = got[f]
-            if not isinstance(value, FacetValue):
-                raise AnalysisError(f"plugin {p.name}: {f} is a FacetValue, got {type(value).__name__}",
-                                    source=p.source, code="bad-analysis")
-            spec = facet_named(f)
-            if not isinstance(value.values, Mapping):
-                raise AnalysisError(f"plugin {p.name}: {f}'s values are a mapping of entity keys to values, got "
-                                    f"{type(value.values).__name__}", source=p.source, code="bad-analysis")
-            for k, v in value.values.items():
-                if not isinstance(k, EntityKey) or k.kind not in spec.per or not backbone.has(k):
-                    raise AnalysisError(f"plugin {p.name}: {f}[{k}] is no {'/'.join(spec.per)} of the model",
-                                        source=p.source, code="bad-analysis")
-                if not finite(v, spec.shape):
-                    raise AnalysisError(f"plugin {p.name}: {f}[{k}] = {v!r} is not a finite {spec.shape} in "
-                                        f"{spec.unit}", source=p.source, code="bad-analysis")
             if plan.writers.get(f, p) is p:
-                out[f] = replace(value, writer=p.name, inputs_digest=digest)
+                out[f] = replace(got[f], writer=p.name, inputs_digest=digest)
     return out
+
+
+def _check_written(p, got, backbone) -> None:
+    if not isinstance(got, dict) or set(got) != set(p.writes):
+        raise AnalysisError(f"plugin {p.name} wrote {sorted(got) if isinstance(got, dict) else got!r}, not its "
+                            f"writes {sorted(p.writes)}", source=p.source, code="bad-analysis")
+    for f in sorted(got):
+        value = got[f]
+        if not isinstance(value, FacetValue):
+            raise AnalysisError(f"plugin {p.name}: {f} is a FacetValue, got {type(value).__name__}",
+                                source=p.source, code="bad-analysis")
+        spec = facet_named(f)
+        if not isinstance(value.values, Mapping):
+            raise AnalysisError(f"plugin {p.name}: {f}'s values are a mapping of entity keys to values, got "
+                                f"{type(value.values).__name__}", source=p.source, code="bad-analysis")
+        for k, v in value.values.items():
+            if not isinstance(k, EntityKey) or k.kind not in spec.per or not backbone.has(k):
+                raise AnalysisError(f"plugin {p.name}: {f}[{k}] is no {'/'.join(spec.per)} of the model",
+                                    source=p.source, code="bad-analysis")
+            if not finite(v, spec.shape):
+                raise AnalysisError(f"plugin {p.name}: {f}[{k}] = {v!r} is not a finite {spec.shape} in "
+                                    f"{spec.unit}", source=p.source, code="bad-analysis")

@@ -21,28 +21,22 @@ import hashlib
 import os
 import re
 import sys
-import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
-
-from aicad import store_gc
+from aicad import npz_store, store_gc
 from aicad.errors import AicadError
+from aicad.npz_store import StoreValueType  # noqa: F401 - its name here too
 
 KINDS = ("sections", "plates")
 _KEY = re.compile(r"[0-9a-f]{64}")
 SUFFIX = ".npz"
 _stores = store_gc.Tracker()  # this process's writes since the last after_build()
-_touched: dict[Path, float] = {}  # when this process last knew each entry's mtime fresh
+_touched = npz_store._touched  # when this process last knew each entry's mtime fresh (shared with the facet store)
 
 
 class StoreArgs(AicadError, ValueError):
     """A kind or key the store doesn't take: a caller's bug (a `ValueError` too)."""
-
-
-class StoreValueType(AicadError, TypeError):
-    """A value the store can't keep (it keeps numbers, strings and arrays): a caller's bug (a `TypeError` too)."""
 
 
 def store_dir() -> Path:
@@ -76,49 +70,15 @@ def _path(kind: str, key: str) -> Path:
 
 def get(kind: str, key: str) -> dict | None:
     """The value stored under `kind` and `key`, else None: a missing, corrupt or unreadable entry is a miss. A 0-d
-    array comes back as its Python number or string, any other as the array."""
-    path = _path(kind, key)
-    try:
-        with np.load(path, allow_pickle=False) as data:
-            value = {k: (data[k].item() if data[k].ndim == 0 else data[k]) for k in data.files}
-    except Exception:  # noqa: BLE001: whatever a damaged file raises (OSError, ValueError, zipfile's BadZipFile, ...)
-        return None
-    now = time.time()
-    if now - _touched.get(path, -float("inf")) > store_gc.TOUCH_AFTER:
-        store_gc.touch(path, now=now)
-        _touched[path] = now
-    return value
+    array comes back as its Python number or string, any other as the array (`aicad.npz_store.load`)."""
+    return npz_store.load(_path(kind, key))
 
 
 def put(kind: str, key: str, value: dict) -> None:
     """Store `value` (a dict of numbers, strings and arrays: TypeError for anything else) under `kind` and `key`,
-    atomically; a store that cannot be written (read-only, full, a file in its place) is skipped."""
-    path = _path(kind, key)
-    arrays = {}
-    for k, v in value.items():
-        a = np.asarray(v)
-        if a.dtype.kind not in "biufcU":
-            raise StoreValueType(f"a solve store value is numbers, strings and arrays; {k} is a {type(v).__name__}")
-        arrays[k] = a
-    tmp = None
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=f".{key[:16]}.", suffix=".tmp", dir=path.parent)
-        with os.fdopen(fd, "wb") as f:
-            np.savez(f, **arrays)
-            size = f.tell()
-        os.replace(tmp, path)
-        tmp = None
-        _touched[path] = time.time()
-        _stores.stored(path, size)
-    except OSError:
-        pass
-    finally:
-        if tmp is not None:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+    atomically; a store that cannot be written (read-only, full, a file in its place) is skipped
+    (`aicad.npz_store.save`)."""
+    npz_store.save(_path(kind, key), value, _stores, "a solve store value")
 
 
 def _dirs() -> list[Path]:

@@ -63,6 +63,11 @@ class Declaration:
         subsequence of `declared`, none by default. The check cache keys the check on them."""
         return []
 
+    def temperature_reads(self) -> tuple:
+        """The parts whose `temperature` facet this check reads where a thermal.network may solve it (analysis layer
+        P4: the check cache leaves it unkept in a run that solves one over them), none by default."""
+        return ()
+
 
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with

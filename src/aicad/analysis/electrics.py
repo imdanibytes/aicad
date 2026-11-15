@@ -44,6 +44,7 @@ class CircuitCurrent:
     reads: ClassVar[tuple] = ()
     writes: ClassVar[tuple] = ("current",)
     source: ClassVar[str | None] = None
+    views: ClassVar[tuple] = ("cable_current",)
 
     def solve(self, view) -> dict:
         values, origins, missing = _known(view, "cable_current")
@@ -59,6 +60,7 @@ class CableResistance:
     reads: ClassVar[tuple] = ()
     writes: ClassVar[tuple] = ("resistance",)
     source: ClassVar[str | None] = None
+    views: ClassVar[tuple] = ("cable_resistance",)
 
     def solve(self, view) -> dict:
         values, origins, missing = _known(view, "cable_resistance")
@@ -83,6 +85,7 @@ class ElectricLosses:
     reads: ClassVar[tuple] = ("current", "resistance")
     writes: ClassVar[tuple] = ("heat",)
     source: ClassVar[str | None] = None
+    views: ClassVar[tuple] = ("leaf", "losses", "stated_heat")
 
     def solve(self, view) -> dict:
         current, resistance = view.read("current"), view.read("resistance")

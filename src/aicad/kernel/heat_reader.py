@@ -15,10 +15,13 @@ entities, and what the electrics and thermal plugins read, each a lazy attribute
 - `thermal_nodes:<path>` and `thermal_links:<path>`: the thermal network's nodes and contacts for the scope at that
   path (`thermal_reader`), added when a network asks.
 
-Kept for the run by the subtree's node (`memo("backbone")`), fresh outside one."""
+Kept for the run by the subtree's node (`memo("backbone")`), fresh outside one. P4: it solves through the run's
+facet store (`aicad.analysis.kernel.stored`), `cable_resistance` and a scope's thermal nodes and links keyed by the
+subtree's identity, the rest by their values."""
 from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, PartKey
 from aicad.analysis.kernel.backbone_reader import _root as _root_part
+from aicad.analysis.kernel.stored import identity, run_store
 from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
@@ -234,7 +237,8 @@ def analysis_backbone(node, profile) -> Backbone:
         "stated_heat": lambda: ({k: (w, ", ".join(lines)) for k, (w, lines) in stated().items()}, {}),
         "stated_twice": lambda: ({k: (lines, "") for k, (_, lines) in stated().items() if len(lines) > 1}, {}),
     }
-    backbone = Backbone(entities, providers)
+    # P4: a cable's resistance reads its drawn length (OCCT's): keyed by the subtree's identity, never solved to key
+    backbone = Backbone(entities, providers, digests={"cable_resistance": lambda: identity(node)}, store=run_store())
     if store is not None:
         store[key] = (node, backbone)
     return backbone

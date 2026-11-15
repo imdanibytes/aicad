@@ -7,10 +7,13 @@ the same backbone, so each is solved once. The electrics facets need no asking: 
 have the circuits as their fallback writers, so `--facet heat` reads any model with cables.
 
 Orchestration: it imports the kernel lazily (the CLI's `cmd_analyse` calls `analyse`)."""
+import functools
 import time
 from dataclasses import dataclass, field
 
 from aicad._build import _apply_allows, _check_warnings
+from aicad.analysis.kernel.stored import facet_store_for
+from aicad.check_cache import CheckStore, _Identities
 from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
 from aicad.kernel.heat_reader import built_nodes
@@ -41,6 +44,8 @@ class Analysed:
     errors: list = field(default_factory=list)
     seconds: float = 0.0
     schedule: list = field(default_factory=list)
+    replayed: list = field(default_factory=list)  # P4: the plugins replayed from the facet store, once per solve asked
+    solved: list = field(default_factory=list)  # and those solved (and stored)
 
 
 def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = False) -> Analysed:
@@ -52,7 +57,9 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
     started = time.perf_counter()
     built, profile = result.built, result.profile
     out.root = built.part.path
-    with using(profile), running(CheckRun(mass=MassReader(built, profile))):
+    facets = None if cache is None else facet_store_for(
+        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))  # as a build's  # P4: each plugin replayed from `.aicad/facets` where it holds its key
+    with using(profile), running(CheckRun(mass=MassReader(built, profile), facets=facets)):
         for node in built_nodes(built):
             if node.part.kind == "tool":
                 continue
@@ -72,9 +79,48 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
         out.facets = heat_of(built, profile)
         out.schedule = ["electrics.current", "electrics.resistance", "electrics.losses"] + (
             ["thermal.network"] if out.networks else [])
+    if facets is not None:
+        out.replayed, out.solved = list(facets.replayed), list(facets.solved)
+        facets.after_run()
     out.warnings = _apply_allows(built.part, _check_warnings(out.results), report_unused=False)
     out.seconds = time.perf_counter() - started
     return out
+
+
+def network_tables(result, cache, *, every: bool = False) -> list:
+    """The tables `aicad analyse --facet heat,temperature` prints, for a build (`result`, a `BuildResult` whose
+    `--only` ran a `thermal.network`: `aicad build --only thermal`): each network that ran, its temperature table,
+    then the heat table; each solve replayed from the facet store the build's run filled (P4). Empty when no network
+    ran."""
+    built, profile = result.built, result.profile
+    ran = {(c.path, c.name) for c in result.checks}
+    if built is None or not any(name == "thermal.network" or name.startswith("thermal.network") for _, name in ran):
+        return []
+    facets = None if cache is None else facet_store_for(
+        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
+    lines = []
+    with using(profile), running(CheckRun(mass=MassReader(built, profile), facets=facets)):
+        for node in built_nodes(built):
+            if node.part.kind == "tool":
+                continue
+            (declared, _), labels = _declared(node, aicad_errors_only)
+            for d, label in zip(declared, labels):
+                if not isinstance(d, NetworkAnalysis) or (node.part.path, label) not in ran:
+                    continue
+                token = _CHECKING.set(node.part)
+                try:
+                    temps = network_of(node, d, profile)["temperature"]
+                except Exception:  # builtin-ok: its line in the build says why
+                    continue
+                finally:
+                    _CHECKING.reset(token)
+                lines.append(f"thermal.network on {node.part.path}:")
+                lines += table_lines("temperature", temps, built.part.path, every=every, kind="part")
+        try:
+            lines += table_lines("heat", heat_of(built, profile)["heat"], built.part.path, every=every)
+        except Exception:  # builtin-ok: a heat that refuses is the network's line's to report
+            pass
+    return lines
 
 
 def resolved(target: str, root) -> tuple:
@@ -151,6 +197,18 @@ def why_lines(out: Analysed, path: str) -> list:
     return lines
 
 
+def _replay_text(out: Analysed) -> str:
+    """What the facet store replayed: every plugin, none, or which (P4)."""
+    replayed, solved = sorted(set(out.replayed)), sorted(set(out.solved))
+    if not replayed and not solved:
+        return "no facet store: not a project with a build cache"
+    if not solved:
+        return "every plugin replayed from the facet store"
+    if not replayed:
+        return "each plugin solved and stored in the facet store"
+    return f"replayed from the facet store: {', '.join(replayed)}; solved: {', '.join(solved)}"
+
+
 def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None = None) -> list:
     lines = []
     for e in out.errors:
@@ -159,7 +217,7 @@ def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None
         return lines
     asked = list(facets) or ["heat"]
     lines.append(f"analysed {out.root} in {out.seconds:.1f}s: {' -> '.join(out.schedule)} (in dependency order; "
-                 f"no coupling groups; nothing replayed: the facet store is P4's)")
+                 f"no coupling groups; {_replay_text(out)})")
     for name in asked:
         if name == "temperature":
             if not out.networks:
@@ -193,6 +251,7 @@ def to_dict(out: Analysed) -> dict:
                              "source": str(a.source)} for a in fv.assumed]}
 
     return {"schema": 1, "root": out.root, "seconds": round(out.seconds, 3), "schedule": out.schedule,
+            "replayed": sorted(set(out.replayed)), "solved": sorted(set(out.solved)),
             "facets": {n: facet(fv) for n, fv in out.facets.items()},
             "networks": [{"scope": s, "temperature": facet(t)} for s, t in out.networks],
             "checks": [r.to_dict() for r in out.results],

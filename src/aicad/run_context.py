@@ -80,6 +80,9 @@ check_parallel: ContextVar = ContextVar("aicad_check_parallel", default=None)
 check_work: ContextVar = ContextVar("aicad_check_work", default=None)
 check_split: ContextVar = ContextVar("aicad_check_split", default=None)
 check_order: ContextVar = ContextVar("aicad_check_order", default=None)
+# P4 (analysis layer spec §2.5): while a check measures, the assumptions of the solved facets it read
+# (`analysis.kernel.backbone_reader` appends; `kernel.measure.run._run_declared` adds them to its record's inputs).
+facet_inputs: ContextVar[list | None] = ContextVar("aicad_facet_inputs", default=None)
 
 # --- lints and drawings ---------------------------------------------------------------------------------------------
 

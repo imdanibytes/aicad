@@ -225,6 +225,11 @@ class ThermalNetwork:
     reads: ClassVar[tuple] = ("heat",)
     writes: ClassVar[tuple] = ("temperature",)
 
+    @property
+    def views(self) -> tuple:
+        """The backbone attributes it reads (P4: the facet store keys it on their digests)."""
+        return (f"thermal_nodes:{self.scope}", f"thermal_links:{self.scope}")
+
     def solve(self, view) -> dict:
         nodes = {k: v for k, (v, _) in view.attribute(f"thermal_nodes:{self.scope}").items()}
         links = {k: v for k, (v, _) in view.attribute(f"thermal_links:{self.scope}").items()}

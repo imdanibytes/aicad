@@ -12,10 +12,12 @@ from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.fallbacks import DeclaredModulus, DeclaredTemperature
-from aicad.check_run import memo
+from aicad.check_run import current, memo
+from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.process import mechanical_of, service_temp_of
 from aicad.profile import active_profile
+from aicad.run_context import facet_inputs
 from aicad.traits import has
 
 
@@ -93,9 +95,19 @@ def _fresh(err: AicadError) -> AicadError:
     return err.with_traceback(None)
 
 
+def note_assumed(inputs) -> None:
+    """Add `inputs` (a solved facet's assumptions, `checks.Input`s) to the record of the check measuring now (P4,
+    spec §2.5's provenance: `kernel.measure.run._run_declared` appends them to its `CheckResult.inputs`)."""
+    read = facet_inputs.get()
+    if read is not None:
+        read.extend(inputs)
+
+
 def _value(backbone, facet: str, key, fallbacks: dict, attribute: str | None) -> tuple:
     fv = backbone.solve((facet,), fallbacks=fallbacks)[facet]
     if key in fv.values:
+        if fv.writer != fallbacks[facet].name:  # a fallback's value is the reader's own argument, in its own words
+            note_assumed(fv.assumed)
         return fv.values[key], fv.origins.get(key, fv.writer)
     err = backbone.attribute_error(attribute, key) if attribute is not None and backbone.has(key) else None
     if err is not None:
@@ -113,9 +125,51 @@ def part_temperature(part, profile) -> tuple:
 def cable_temperature(cable, ambient: float, profile=None) -> float:
     """`temperature[cable]`, °C: `ambient` (`cables_ok(ambient=)`) unless an analysis solved it. `profile`: the
     run's (`active_profile()`) unless given."""
-    backbone = backbone_for(cable, profile if profile is not None else active_profile())
+    return cable_reading(cable, ambient, profile)[0]
+
+
+def _covering(path: str):
+    """The nearest `(node, NetworkAnalysis, solve)` of this run's requested networks (`CheckRun.networks`) whose scope holds
+    `path`, else None."""
+    run = current()
+    found = None
+    for net in () if run is None else run.networks:
+        scope = net[0].part.path
+        if path.startswith(scope + ".") and (found is None or len(scope) > len(found[0].part.path)):
+            found = net
+    return found
+
+
+def solved_scope(part) -> str | None:
+    """The path of the requested `thermal.network` whose scope holds `part` in this run (P4), else None: a check
+    that reads its temperature then reads the solved one (and is not kept by the check cache, whose key sees only
+    its own subtree)."""
+    found = _covering(part.path)
+    return None if found is None else found[0].part.path
+
+
+def cable_reading(cable, ambient: float, profile=None) -> tuple:
+    """`(°C, solved)`: `temperature[cable]` and the words saying which network solved it, or None for the fallback
+    (`ambient`, `cables_ok(ambient=)`). A `thermal.network` requested in this run (`CheckRun.networks`) whose scope
+    holds the cable gives its solved temperature (spec §2.6, P4), and its assumptions go to the check's record; one
+    that refuses refuses the reader too (never a half-solved value)."""
+    profile = profile if profile is not None else active_profile()
+    found = _covering(cable.path)
+    if found is not None:
+        node, decl, solve = found
+        temps = solve()["temperature"]
+        key = CableKey(cable.path)
+        if key in temps.values:
+            t = float(temps.values[key])
+            lo, hi = temps.bands.get(key, (t, t))
+            said = f"thermal.network on {node.part.path}"
+            note_assumed((Input("temperature", f"{t:.1f}°C ({lo:.1f} to {hi:.1f})", "derived",
+                                f"{said}: the cable's solved temperature, in place of cables_ok(ambient="
+                                f"{ambient:g})"), *temps.assumed))
+            return t, said
+    backbone = backbone_for(cable, profile)
     return _value(backbone, "temperature", CableKey(cable.path), {"temperature": DeclaredTemperature(ambient)},
-                  None)[0]
+                  None)[0], None
 
 
 def part_modulus(part, profile) -> tuple | None:

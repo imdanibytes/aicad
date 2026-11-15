@@ -21,6 +21,15 @@ class Coupled:
     why: str
 
 
+def declared_views(plugin) -> tuple | None:
+    """The backbone attributes `plugin` declares it reads (its `views`, P4), or None where it declares none."""
+    try:
+        views = plugin.views
+    except AttributeError:
+        return None
+    return views if isinstance(views, tuple) else None
+
+
 def read_name(read) -> str:
     """A `reads` entry's facet name: the string, or a `Coupled`'s facet."""
     return read.facet if isinstance(read, Coupled) else read
@@ -77,6 +86,8 @@ class FacetView:
         self._facets = facets
         self._plugin = plugin
         self._reads = frozenset(read_name(r) for r in plugin.reads)
+        views = declared_views(plugin)
+        self._views = None if views is None else frozenset(views)
 
     def entities(self, kind: str) -> tuple:
         """The backbone's keys of `kind` ("part", "cable", ...), sorted."""
@@ -87,7 +98,12 @@ class FacetView:
         return self._backbone.has(key)
 
     def attribute(self, name: str) -> Mapping:
-        """A declared attribute the backbone reader collected (`service_temp`, `modulus`): key -> (value, origin)."""
+        """A declared attribute the backbone reader collected (`service_temp`, `modulus`): key -> (value, origin).
+        A plugin that declares its `views` reads only those (`undeclared-read`)."""
+        if self._views is not None and name not in self._views:
+            raise AnalysisError(f"{self._plugin.name} read the backbone's {name!r}, which it does not declare (views: "
+                                f"{', '.join(sorted(self._views)) or 'none'}): add it to its views",
+                                source=self._plugin.source, code="undeclared-read")
         return self._backbone.attribute(name)
 
     def read(self, facet: str) -> FacetValue:

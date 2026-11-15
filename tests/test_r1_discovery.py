@@ -49,11 +49,17 @@ def test_help_screws_shows_the_mech_import():
     assert any(line.strip().startswith("from aicad.kits import mech") for line in lines[:first]), lines[:first + 1]
 
 
+def _cutting() -> str:
+    """`aicad help cutting` (the CNC kit's head and cut) and `aicad help machines` (the travel, the stance and the
+    frame, generic since E7, engine spec §2.7), read together as R1's one page."""
+    return " ".join(line.strip() for t in ("cutting", "machines") for line in topic_text(t).splitlines())
+
+
 def test_help_cutting_holds_the_codes_numbers():
-    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    text = _cutting()
     assert f"{td.stickout(td.C3D_201, td.ER11).value:g}mm for a #201 in an ER11" in text  # 45.5mm
     assert "10N finishing, 25 to 30N wood roughing with 1/4in tools, 50N aggressive" in text
-    for word in ("cutting_force(", "allow=[(self.cutter, self.spoilboard, 2*mm)]", "mech.covers_ok(", "chains=",
+    for word in ("cutting_force(", "allow=[(self.tool, self.bed, 2*mm)]", "mech.covers_ok(", "chains=",
                  "feet_ok(self)", "nose=45*mm", "measure yours", "out/machine/"):
         assert word in text, word
 
@@ -79,7 +85,7 @@ def test_help_screws_numbers_are_the_checks():
 
 
 def test_help_cutting_numbers_are_the_cuts():
-    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    text = _cutting()
     cut = cutting_force("hardwood", aicad.parts.EndMill("C3D_201"), fz=0.04 * mm, ap=3 * mm, ae=6.35 * mm)
     assert f"cut.ft ({cut.ft.value:.0f}N here)" in text
     ratios = ("0.5·(π/4)·F̄t", "(π/4)·F̄t", "0.3·F̄t")
@@ -123,7 +129,7 @@ def test_help_says_what_batch_7_changed():
     ERM11, kc1.1, the design points' source, the T-slot's Holes and slots, covers with Z, the stud, holding with no
     friction, the power cap below top speed, turns' two slides."""
     screws = " ".join(line.strip() for line in topic_text("screws").splitlines())
-    cutting_ = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    cutting_ = _cutting()
     for words in ("drives needs a model, or torque= and inertia= from your datasheet", "only a brake is named",
                   "a larger screw and its unit"):
         assert words in screws, words
@@ -139,10 +145,10 @@ _CALLS = re.compile(r"\b(?:BallScrew|BallNut|EndSupport|Coupler|Nema|Spindle|End
                     r"\((?:\"[^\"]*\"|[^()\"])*\)")
 
 
-@pytest.mark.parametrize("topic", ["screws", "cutting"])
+@pytest.mark.parametrize("topic", ["screws", "cutting+machines"])
 def test_each_part_the_pages_place_builds(topic):
     """Every constructor call the page writes in full (no ..., no self) is a part that builds."""
-    text = topic_text(topic)
+    text = "\n".join(topic_text(t) for t in topic.split("+"))
     calls = [c for c in _CALLS.findall(text) if "..." not in c and "self" not in c]
     assert len(calls) >= 4, calls
     names = {**vars(aicad), **vars(aicad.parts)}
@@ -281,7 +287,7 @@ def test_the_belts_pages_drives_paragraph_points_to_r1():
 def test_help_cutting_says_the_areas_corners_are_read_where_the_parts_are_built():
     """R1 final review, M13: examples/router's area, two fixed corners on the moving table, fell off it when the table
     was built elsewhere (-o y_pos=-150mm); the page says where the corners are read and how to keep them on it."""
-    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    text = _cutting()
     assert "its corners are read where the parts are built" in text
     assert "xyz(x=-150*mm, y=self.y_pos - 150*mm, z=...)" in text
 

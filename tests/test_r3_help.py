@@ -14,13 +14,20 @@ import pytest
 
 from aicad.help_pages import topic_text
 from aicad.skills import resource_text, skill_text
-from aicad.structure.stiffness_help import PLATE_SAMPLE, SAMPLE, stiffness_text
+from aicad.kits.cnc.help import PLATE_SAMPLE, SAMPLE, tip_text
+from aicad.structure.stiffness_help import FORM_PLATE, stiffness_text
 
 ROOT = Path(__file__).parents[1]
 
 
 def _flat(text: str) -> str:
     return " ".join(text.split())
+
+
+def _pages() -> str:
+    """The stiffness page and the CNC kit's tip page (engine spec §2.7, E7: a machine tool's tip, its springs and its
+    worked router moved to `aicad help tip`), read together: what R2 put on one page, now on two."""
+    return stiffness_text() + "\n" + tip_text()
 
 
 def _section(text: str, head: str) -> str:
@@ -39,10 +46,9 @@ def _section(text: str, head: str) -> str:
     "held rigid at its screw centres at the stiff end and by their mean (RBE3) at the soft",
     "a clamped washer and its contact may be stiffer", "A held rotation, a rigid ring or a rigid disc is never used",
     # its term, read
-    "Reading its term (the report's \"3. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw "
-    "centres to mean)\")", "a log singularity", "a one-sided pocket's offset is not modelled",
+    f"Reading its term (the report's \"{FORM_PLATE}\")", "a log singularity", "a one-sided pocket's offset is not modelled",
     # the fallback
-    "The fallback: a part the gate refuses", "the router's foot brackets", "keeps R2's plate band",
+    "The fallback: a part the gate refuses", "(an angle, a rib", "keeps R2's plate band",
     "a plate banded x0.284 to x… (not a superelement)", "\"not a superelement (<why>)\", the gate's own reason",
     # the section solve and its store
     "the warping-function solve's (sectionproperties", "A/200", "but a plain rectangle (Roark's, exact enough)",
@@ -68,13 +74,13 @@ def _section(text: str, head: str) -> str:
     "tests/test_r3_htmcnc.py", "examples/htmcnc/SENSITIVITY.md",
 ])
 def test_the_stiffness_page_covers_r3(words):
-    assert words in _flat(stiffness_text()), words
+    assert words in _flat(_pages()), words
 
 
 def test_the_stale_readings_are_gone():
     """R2's hold of a drawn T-slot to its open wall (stale since the section solve, Task 5), "R3's measured= the
     rest" (R3 has it) and "aicad does not take it yet" (the coupon: Bracket(stiffness=))."""
-    text = _flat(stiffness_text())
+    text = _flat(_pages())
     for stale in ("held to its open wall's J", "R3's measured= the rest", "does not take it yet",
                   "Rayleigh, an upper bound"):
         assert stale not in text, stale
@@ -83,7 +89,7 @@ def test_the_stale_readings_are_gone():
 def test_the_validation_quotes_no_htmcnc_figure():
     """HTMCNC's figures live in tests/test_r3_htmcnc.py and its ASSUMPTIONS.md (its bench is being refined): the page
     tells its result in words, its only figure the research's 2x criterion."""
-    section = _section(stiffness_text(), "Validation: a measured machine (examples/htmcnc)")
+    section = _section(tip_text(), "Validation: a measured machine (examples/htmcnc)")
     figures = re.findall(r"\d+(?:\.\d+)?\s*(?:µm|mm|N/µm|N|Hz|%)", section)
     assert figures == [], figures
     assert set(re.findall(r"\d+(?:\.\d+)?x", section)) == {"2x"}, section
@@ -106,7 +112,7 @@ def test_the_pages_kernel_figures_are_the_kernels():
     from aicad.structure import plates as sp
     from aicad.structure.tip_data import CALIBRATION
 
-    text = _flat(stiffness_text())
+    text = _flat(_pages())
     assert f"cover at least {kp.COVER:.0%} of its flat area" in text
     assert f"its thickness is at most {kp.RATIO:g})" in text
     assert f"a degree-{sp.DEGREE} Legendre basis" in text and f"a boss capped at {sp.CAP:g}·t" in text
@@ -120,7 +126,7 @@ def test_every_tip_ok_code_has_its_entry():
     """Every code tip_ok raises or warns, R3's calibration-out-of-range among them, is on the page."""
     from aicad import diagnostics
 
-    text = stiffness_text()
+    text = _pages()
     r3 = {"calibration-out-of-range"}
     assert r3 <= diagnostics.STOPPING
     for code in r3 | {"ill-conditioned", "bad-check-args", "bad-load", "stiffness-straddles", "play-exceeds",
@@ -146,7 +152,7 @@ def test_help_parts_gives_the_solved_j_and_the_brackets_stiffness():
     from aicad import N, m
     from aicad.parts import Bracket
 
-    text = _flat(topic_text("cutting"))  # its "The frame"
+    text = _flat(topic_text("machines"))  # its "The frame"
     assert "(J labelled typical)" not in text
     assert "J the warping solve on its traced outline, labelled" in text
     assert "Bracket(\"HBLFSN5\", stiffness=...), its stiffness in its plane from a coupon" in text

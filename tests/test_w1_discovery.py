@@ -1,6 +1,6 @@
 """W1's discovery (spec §8, §10.4): `aicad help cables` and its MCP resource, its numbers the code's and its worked
 axis built clean; the catalogue finds cables, terminals and connectors by an agent's words; the skill, the README's
-guides and the cutting page point to it."""
+guides and the machines page point to it."""
 import contextlib
 import io
 from pathlib import Path
@@ -214,4 +214,4 @@ def test_the_guides_point_to_it():
     assert cables.startswith("# Cable runs\n") and "`uv run aicad help cables`" in cables
     assert "](../../examples/router/)" in cables and "--format cables" in cables
     assert "[Cable runs](cables.md)" in (GUIDE / "router.md").read_text(encoding="utf-8")
-    assert "aicad help cables" in _flat(topic_text("cutting"))
+    assert "aicad help cables" in _flat(topic_text("machines"))  # E7: the frame's pointer, on the generic page

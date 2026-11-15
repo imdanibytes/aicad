@@ -10,11 +10,18 @@ from aicad.cli import main
 from aicad.help_find import find
 from aicad.help_pages import STATES_EXAMPLE, TOPICS, addressing_text, topic_text
 from aicad.skills import resource_text, skill_text
-from aicad.structure.stiffness_help import TIP_EXAMPLE, coupon_tip, stiffness_text
+from aicad.kits.cnc.help import TIP_EXAMPLE, tip_text
+from aicad.structure.stiffness_help import coupon_tip, stiffness_text
 
 
 def _flat(text: str) -> str:
     return " ".join(text.split())
+
+
+def _pages() -> str:
+    """The stiffness page and the CNC kit's tip page (engine spec §2.7, E7: a machine tool's tip, its springs and its
+    worked router moved to `aicad help tip`), read together: what R2 put on one page, now on two."""
+    return stiffness_text() + "\n" + tip_text()
 
 
 def test_stiffness_is_a_topic_on_the_cli_and_the_mcp(capsys):
@@ -56,20 +63,21 @@ def test_stiffness_is_a_topic_on_the_cli_and_the_mcp(capsys):
     "two 2020 pieces, one bracket", "a dial indicator", "weak_router.py", "TwoZRails", "axial paths",
 ])
 def test_the_stiffness_page_covers_its_parts(words):
-    assert words in _flat(stiffness_text()), words
+    assert words in _flat(_pages()), words
 
 
 @pytest.mark.parametrize("words", [
     # R2 fix G2 (T12 I2): a newcomer acts on a straddle from the page alone
     "A straddle: follow decides:, not the top term", "self.allow(\"stiffness-straddles\", reason=",
     "the build keeps the warning until it is allowed", "(also play-exceeds: allow('stiffness-straddles', ...) covers it "
-    "with this check)", "the one allow covers them all", "No allow covers a fail", "cross: the tip's motion square to",
+    "with this check)", "the one allow covers them all", "No allow covers a fail", "cross: the point's motion square to",
     "stays closed: an untorqued face-to-face joint's closure break-even, a preload a screw, not a torque",
     "\"a mechanism at <pose> (pinned)\": with the joints pinned the loop moves freely there",
     "on a pass \"passes only if it is over\"", "no set of up to three settles it",
     # T12 I3: the remedy for play the cut reverses
+    # E7: the generic page's words (the load, a cut's force its example)
     "A preloaded (double) nut takes the nut's out; firmware backlash compensation acts only where the commanded "
-    "direction reverses, never where the cut's force reverses on the nut",
+    "direction reverses, never where the load reverses on the nut (a cut's force",
     # fix-A2/A3/A4: ill-conditioned; R3 (spec §6): its two forms (the per-load and capped cases retired)
     "ill-conditioned: aicad refuses rather than guess; one code, two forms", "can't tell a free motion from a soft one",
     "too soft to read", "an estimated condition over aicad's 1e13", "decides: says it can't tell",
@@ -86,14 +94,14 @@ def test_the_stiffness_page_covers_its_parts(words):
     "whole designs swapped, not each fix applied in turn",
 ])
 def test_the_page_says_how_to_act_on_its_report(words):
-    assert words in _flat(stiffness_text()), words
+    assert words in _flat(_pages()), words
 
 
 def test_the_page_prints_every_fix_and_test():
     """T12 I2: the whole fix list, read from the table the report prints from."""
     from aicad.structure.tip_data import FIXES
 
-    text = _flat(stiffness_text())
+    text = _flat(_pages())
     for cls, (fix, test) in FIXES.items():
         assert _flat(f"{cls}: {fix}; test: {test}") in text, cls
 
@@ -105,7 +113,7 @@ def test_the_brace_row_is_the_codes_formula_and_names_its_k_b():
     from aicad.structure.stiffness_help import BRACE_A, BRACE_K
 
     assert brace(15e3, 100.0) == pytest.approx(15e3 * 100.0 ** 2 / 2)  # 75 kN·m/rad, N·mm/rad
-    text = _flat(stiffness_text())
+    text = _flat(_pages())
     assert "a diagonal brace k_b·a²/2" in text and "k_b·a² (" not in text
     assert f"about {BRACE_K / 1e3:g}kN/mm: {brace(BRACE_K, BRACE_A) / 1e6:g} kN·m/rad at a = 100mm" in text
     assert f"about {brace(BRACE_K, BRACE_A) / BRACKET_ROWS[45][0]:.0f}x a 45-series bracket's 8" in text
@@ -114,10 +122,10 @@ def test_the_brace_row_is_the_codes_formula_and_names_its_k_b():
 @pytest.mark.parametrize("module, name, value, words", [
     ("aicad.structure.springs", "GUIDE_LATERAL", (0.4, 0.6, 0.9), "lateral 0.6x"),
     ("aicad.structure.joint_springs", "TWO_BRACKETS", (1.8, 1.4, 2.2), "1.8x one (1.4 to 2.2x)"),
-    ("aicad.structure.springs", "FLUTE_STIFF", 0.85, "flutes at 0.85·D"),
-    ("aicad.structure.springs", "FEW_SOFT", 0.55, "takes 0.55·D"),
+    ("aicad.kits.cnc.tool_springs", "FLUTE_STIFF", 0.85, "flutes at 0.85·D"),
+    ("aicad.kits.cnc.tool_springs", "FEW_SOFT", 0.55, "takes 0.55·D"),
     ("aicad.structure.joint_springs", "T_NUT_SLIP", (21e3, 11e3, 36e3), "21kN/mm, 11 to 36"),
-    ("aicad.structure.tip_data", "GUIDE_PLAY", {"Z0": 0.004, "ZF": 0.012, "unbranded": 0.012}, "Z0 4µm, ZF"),
+    ("aicad.structure.stiffness_data", "GUIDE_PLAY", {"Z0": 0.004, "ZF": 0.012, "unbranded": 0.012}, "Z0 4µm, ZF"),
     ("aicad.structure.springs", "PRELOAD_HOLDS", 3.0, "THK's 3 x its preload P0"),
 ])
 def test_the_pages_figures_follow_their_tables(monkeypatch, module, name, value, words):
@@ -125,18 +133,18 @@ def test_the_pages_figures_follow_their_tables(monkeypatch, module, name, value,
     import importlib
 
     monkeypatch.setattr(importlib.import_module(module), name, value)
-    assert words in _flat(stiffness_text()), words
+    assert words in _flat(_pages()), words
 
 
 def test_the_page_states_its_signature_and_the_research_targets():
-    text = _flat(stiffness_text())
+    text = _flat(_pages())
     # R2 fix B2: tip_ok's cut= (the cutter at the cut's peak, the loop at the load)
     # R3 Task 8: measured= (a dial test, mech.Dial)
     assert "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, " \
         "measured=None, name=None)" in text
-    assert TIP_EXAMPLE in stiffness_text()
+    assert TIP_EXAMPLE in tip_text()
     assert "wood ±0.1mm at 25N is 0.25 N/µm" in text and "aluminium ±0.025mm at 15N is 0.6 N/µm" in text
-    assert max(len(line) for line in stiffness_text().splitlines()) <= 116
+    assert max(len(line) for line in _pages().splitlines()) <= 116
 
 
 def test_the_coupon_moves_its_arm_about_0_6mm():
@@ -253,7 +261,7 @@ def test_find_reaches_the_page(words):
 
 def test_the_page_says_a_soft_end_mechanism_straddles_at_best():
     """Final review m1: the check passes a soft end that is a mechanism as a straddle (warned), never "never passes"."""
-    text = _flat(stiffness_text())
+    text = _flat(_pages())
     assert text.count("never passes at its soft end: a straddle at best") == 2, text
     assert "and the check never passes. " not in text and "and never passes. " not in text
 

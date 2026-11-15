@@ -210,11 +210,11 @@ def test_the_machining_skill_says_its_rules_are_lints():
     assert "thread_length=8*mm" in text and "Not linted: edge breaks, fits and tolerances" in text
 
 
-def test_the_mechanisms_skill_says_to_state_a_tolerance_and_read_the_top_term():
-    text = _flat(skill_text("building-mechanisms"))
+def test_the_cnc_skill_says_to_state_a_tolerance_and_read_the_top_term():
+    text = _flat(skill_text("building-a-cnc-machine"))  # E7: the router's tip, out of building-mechanisms
     assert "mech.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z])" in text
     assert "its top term is read before buying stiffer rails" in text and "aicad help stiffness" in text
-    recipe = _flat(resource_text("building-mechanisms", "decisions.md"))
+    recipe = _flat(resource_text("building-a-cnc-machine", "decisions.md"))
     assert "yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])" in recipe
 
 
@@ -229,7 +229,7 @@ def test_the_tip_recipes_calls_take_the_arguments_they_show():
     from aicad.kits import mech
     from aicad.parts import cutting_force
 
-    text = resource_text("building-mechanisms", "decisions.md")
+    text = resource_text("building-a-cnc-machine", "decisions.md")
     section = text[text.index("## A router's tool tip"):]
     section = section[:section.index("\n## ", 1)] if "\n## " in section[1:] else section
     lines = [line.strip() for line in section.splitlines() if re.match(r"\s{4,}\S", line)]

@@ -23,6 +23,7 @@ building-mechanisms:
   screws it drives in place).
 - nut-traps: not applicable: the nut's screws form their own thread in pilots.
 - load-path: the T8 nut's flange is under the carriage, its body up through it: the carriage bears on the flange.
+- stiffness: not applicable: the light carriage holds no place under a working load.
 - cables: not applicable: the motor is left out.
 Printing: each plate and the carriage flat on the bed, their holes upright, so none needs a pointed top; the
 carriage's pockets open upward, their lips on the bed."""

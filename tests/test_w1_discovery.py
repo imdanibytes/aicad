@@ -202,7 +202,7 @@ def test_the_catalogue_finds_them(query, words):
 def test_the_skill_has_a_cables_item():
     """Decision 31: building-mechanisms keeps 12 items: bearing-retention folds into guide-rods, cables joins."""
     text = _cli("skill", "building-mechanisms")
-    assert "[ ] cables: Each motor's and the spindle's cable is a Cable (aicad help cables)" in text
+    assert "[ ] cables: Each motor's cable is a Cable (aicad help cables)" in text  # E7: a spindle is the CNC kit's
     assert "a junction on the carriage before the chain" in text and "yield from cables_ok(self, by=[...])" in text
     assert "[ ] bearing-retention" not in text and "Each LM8UU is held in a press pocket with a shoulder" in text
 

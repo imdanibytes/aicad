@@ -234,3 +234,20 @@ def test_the_blowers_impeller_is_driven_by_a_bldc(tmp_path):
     [check] = result.checks
     assert check.passed, check.message
     assert "42BLF01" in check.message and "drag" in check.message, check.message
+
+
+@pytest.mark.parametrize("make, words", [
+    (lambda: __import__("aicad.parts", fromlist=["Nema"]).Nema(17, 40 * mm), "pull-out"),
+    (lambda: __import__("aicad.parts", fromlist=["Servo"]).Servo("SG90"), "SG90: stall"),
+])
+def test_a_stepper_or_a_servo_on_a_swing_reads_its_own_torque_line(make, words):
+    class Other(Driven):
+        def build(self):
+            Pendulum.build(self)
+            self.motor = make().at(0 * mm, -150 * mm, 0 * mm)
+
+        def checks(self):
+            yield mech.drives_ok(self.motor, self.swing, speed=10 * rpm, accel=1 * s, ratio=5)
+
+    [check] = build(Other()).checks
+    assert words in check.message and "statics" in check.message, check.message

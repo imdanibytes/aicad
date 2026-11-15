@@ -4,7 +4,7 @@
   "getattr_default_calls": 824,
   "getattr_default_names": 310,
   "kernel_line_share_pct": 21,
-  "lazy_internal_imports": 1269,
+  "lazy_internal_imports": 1265,
   "milestone_tags": 0,
   "modules_over_1500_lines": 0,
   "package_cycles": 45,

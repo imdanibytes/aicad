@@ -8,7 +8,6 @@ read at once. Then, for each `<letter>_step` output of the board on a signal cir
 the `Nema` on that driver's motor circuit (through any junctions), the motor's `drives` (its slide, its link, its
 speed and accel), the driver's `microsteps`, the slide's world direction against the letter's axis, the step rate
 against the firmware's ceiling, and the `trips` on the slide (its switch wired to the board's `<letter>_limit`)."""
-import importlib
 import math
 
 from aicad.checks import FAIL, PASS, Input
@@ -84,7 +83,6 @@ def measure_controller(node, decl, declared):
     from aicad.kernel.evaluate import placed_direction
     from aicad.kernel.measure import _result, circuits_for
     from aicad.kernel.units import frame_of
-    tr = importlib.import_module("aicad.kits.mech.trips")  # the module (`aicad.kits.mech.trips` the function names it)
     from aicad.electrics.devices import LimitSwitch, StepperDriver
 
     machine, board = decl.machine, decl.board
@@ -191,7 +189,7 @@ def measure_controller(node, decl, declared):
         if not tool:
             sign = -sign  # ISO 841: this slide moves the work, so the tool moves the other way
         negative = ct.homes_negative(trip.end, sign)
-        seek = tr.SEEK_SPEED if trip.seek_only else (trip.speed.value if trip.speed is not None else speed)
+        seek = trip.homing.seek if trip.seek_only else (trip.speed.value if trip.speed is not None else speed)
         axes.append((letter, spm, speed, accel, rate, switch, negative, seek, trip))
         stroke = slide.hi - slide.lo
         inputs += [
@@ -218,7 +216,7 @@ def measure_controller(node, decl, declared):
                                                                      f"the slide's + the machine's "
                                                                      f"{'+' if sign > 0 else '-'}"),
             Input(f"{L} seek", Quantity(seek, "speed"), "declared" if not trip.seek_only else "typical",
-                  f"{trip.label}: " + (f"seek_only, grbl's homing seek ({tr.GRBL_DEFAULTS.title})"
+                  f"{trip.label}: " + (trip.homing.seek_short()
                                        if trip.seek_only else "the speed its stopping distance was checked at")),
             Input(f"{L} pull-off", Quantity(trip.pull_off, "length"), "declared", f"{trip.label}'s pull_off"),
         ]

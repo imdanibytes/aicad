@@ -14,21 +14,25 @@
   routers' reference figures; `aicad help tip`);
 - `controller_ok`: the motion controller's settings from the model, and the fab pack's `controller/` (grbl `$`
   settings, FluidNC's axes, commissioning; `aicad help controller`);
+- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`; grbl's by default).
 
 Today's names stay: `aicad.parts.Spindle`, `aicad.parts.EndMill`, `aicad.parts.cutting_force`, `aicad.controller_ok`,
 `mech.tip_ok`, `mech.Dial` and every old module path are these. Pure Python: never imports OCP or `aicad.kernel`."""
 # the catalogue first: `aicad.parts` re-exports this kit's parts under their old names (Spindle, EndMill,
 # cutting_force), so a first import of the kit loads it before the kit's own modules ask it for their bases
-import aicad.parts  # noqa: F401
-from aicad.kits.cnc import tool_data
-from aicad.kits.cnc.controller import FIRMWARES, ControllerOk, Firmware, controller_ok
-from aicad.kits.cnc.cutting import CUT_MATERIALS, CutForces, CutMaterial, cutting_force
-from aicad.kits.cnc.tip import Dial, TipOk, tip_ok
-from aicad.kits.cnc.tool_data import (COLLETS, END_MILLS, SPINDLES, ColletSpec, EndMillSpec, SpindleShaft, ToolSpec,
-                                      collet, end_mill, spindle)
-from aicad.kits.cnc.tools import EndMill, Spindle
+import aicad.parts  # noqa: F401, E402
+from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
 
-__all__ = ["COLLETS", "CUT_MATERIALS", "END_MILLS", "FIRMWARES", "SPINDLES", "ColletSpec", "ControllerOk",
-           "CutForces", "CutMaterial", "Dial", "EndMill", "EndMillSpec", "Firmware", "Spindle",
-           "SpindleShaft", "TipOk", "ToolSpec", "collet", "controller_ok", "cutting_force", "end_mill", "spindle",
-           "tip_ok", "tool_data"]
+# name -> the kit's module it is read from, on first use (PEP 562): `aicad.parts` loads the cutting head, never
+# tip_ok or the controller's measure
+_NAMES = {
+    **dict.fromkeys(("FIRMWARES", "ControllerOk", "Firmware", "controller_ok"), "aicad.kits.cnc.controller"),
+    **dict.fromkeys(("CUT_MATERIALS", "CutForces", "CutMaterial", "cutting_force"), "aicad.kits.cnc.cutting"),
+    **dict.fromkeys(("GRBL", "Homing"), "aicad.kits.cnc.homing"),
+    **dict.fromkeys(("Dial", "TipOk", "tip_ok"), "aicad.kits.cnc.tip"),
+    **dict.fromkeys(("COLLETS", "END_MILLS", "SPINDLES", "ColletSpec", "EndMillSpec", "SpindleShaft", "ToolSpec",
+                     "collet", "end_mill", "spindle"), "aicad.kits.cnc.tool_data"),
+    **dict.fromkeys(("EndMill", "Spindle"), "aicad.kits.cnc.tools"),
+}
+__getattr__ = _moved_names(__name__, _NAMES)
+__all__ = sorted(_NAMES)

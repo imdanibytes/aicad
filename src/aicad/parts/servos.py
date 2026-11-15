@@ -34,6 +34,8 @@ class Servo(Part):
     body weighs the datasheet's mass: `servo` (the SG90's 9g) or `servo_mg90s` (its 13.4g), by `spec.name`; another
     spec reads `servo` (give your own `material` for its mass)."""
 
+    traits = frozenset({"lead"})  # `aicad.traits`: its lead is its own cable exit
+
     process = "none"
     spec: ServoSpec = SG90
 

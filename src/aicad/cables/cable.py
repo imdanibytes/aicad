@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from aicad.core.part import Part, Port, export_target, port_origin
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.traits import has
 from aicad.cables.rules import free_radius
 
 FRAME_KINDS = ("frame",)
@@ -732,14 +733,11 @@ def end_sense(cable) -> int:
 
 
 def is_exit(port) -> bool:
-    """Whether `port` is a part's own cable exit (the `lead` of a `Nema`, `Spindle` or `Servo`): the lead starts there,
-    so it takes no allowance, and a span that can't turn moves its other end (Decisions 10, 17)."""
-    from aicad.parts.motors import Nema
-    from aicad.parts.servos import Servo
-    from aicad.kits.cnc.tools import Spindle
-
+    """Whether `port` is a part's own cable exit (the `lead` of a part with the trait "lead": a `Nema`, `Servo` or
+    `Spindle`): the lead starts there, so it takes no allowance, and a span that can't turn moves its other end
+    (Decisions 10, 17)."""
     origin = port_origin(port)
-    return origin.name == "lead" and isinstance(origin.owner, (Nema, Servo, Spindle))
+    return origin.name == "lead" and has(origin.owner, "lead")
 
 
 # --- what moves a waypoint -----------------------------------------------------------------------------------------

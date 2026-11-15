@@ -32,7 +32,7 @@ class Spindle(Part):
     `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
 
-    traits = frozenset({"tool-holder"})  # `aicad.traits`
+    traits = frozenset({"tool-holder", "lead", "dc-motor"})  # `aicad.traits`
 
     process = "none"
     seats_inside = ("nut",)  # a cutter jointed at its nut: its shank sits in the nose (no parts-overlap)

@@ -63,6 +63,7 @@ from aicad.core.part import Assembly
 from aicad.core.pins import _kind
 from aicad.core.units import value_text
 from aicad.errors import caller_source
+from aicad.traits import has
 from aicad.electrics.landing import NEUTRAL_RULE, RAILS
 from aicad.electrics.nets import node_label, port_label
 from aicad.core.graph import is_below as _below
@@ -522,11 +523,9 @@ def _is_source(port) -> bool:
 
 
 def _is_motor(port) -> bool:
-    """Whether `port` is a DC motor's terminals (a spindle's lead, a motor lead's +/- pair): reversed, it turns
-    backwards."""
-    from aicad.kits.cnc.tools import Spindle
-
-    return isinstance(getattr(port, "owner", None), Spindle) or _coil_kind(port) == "lead"
+    """Whether `port` is a DC motor's terminals (a part with the trait "dc-motor", a spindle's lead; a motor lead's +/-
+    pair): reversed, it turns backwards."""
+    return has(getattr(port, "owner", None), "dc-motor") or _coil_kind(port) == "lead"
 
 
 def _rails_crossed(net, plus, minus) -> str:

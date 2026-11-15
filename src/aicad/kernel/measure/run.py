@@ -10,9 +10,11 @@ from dataclasses import dataclass
 
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
+from aicad.analysis.kernel.stored import facet_store_for
 from aicad.check_run import CheckRun, current, memo, running
-from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall, NoInterference,
-                          PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate, short_name)
+from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
+                          NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
+                          short_name)
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
@@ -23,6 +25,8 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
 from aicad.kernel.mass import MassReader, nodes as _walk
 from aicad.profile import Profile, active_profile
+from aicad.run_context import facet_inputs
+from aicad.thermal import NetworkAnalysis, TempsOk
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance
@@ -68,10 +72,11 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
     added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
     `aicad.processes.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
-    from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
-
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
-    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs, flat=flat)
+    # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
+    facets = None if store is None else facet_store_for(store.cache, store._base,
+                                                        functools.partial(type(store.ids), profile=profile))
+    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs, flat=flat, facets=facets)
     run = (deferred, named, skipped)
     defaults = deferred or (named is not None and named("build_order"))
     from aicad.kernel import check_pool
@@ -84,6 +89,8 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     finally:
         check_pool.WORK.reset(tokens[0])
         check_pool.PARALLEL.reset(tokens[1])
+        if facets is not None:
+            facets.after_run()
 
 
 def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store, check_run: CheckRun, run,
@@ -101,6 +108,11 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
             wants = None if select is None else select([label for _, _, labels in declared for label in labels],
                                                        [d.function for _, (found, _), _ in declared for d in found])
+            # P4: the thermal networks the selected checks read, solved here (and stored) before the checks spread,
+            # so a check worker replays them; a worker registers them alone (its readers hit the facet store)
+            check_run.networks = _requested_networks(declared, wants, run, profile)
+            if work is None:
+                _solve_first(check_run.networks)
             if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
                 _work(declared, profile, on_error, store, *work)
             if parallel is not None:
@@ -109,6 +121,42 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store, run=run)
     return results
+
+
+def _requested_networks(declared: list, wants, run, profile: Profile) -> list:
+    """`(node, NetworkAnalysis, solve)` of each `thermal.network` a selected check of `declared` (`run_checks`' rows)
+    solves: the network itself, or the one a `thermal.temps_ok` reads (P4), each once, in tree order; `solve()` gives
+    its facets (`thermal_reader.network_of`, kept for the run)."""
+    from aicad.kernel.thermal_reader import network_of
+
+    out, seen = [], set()
+    for node, (found, _), names in declared:
+        for i, decl in enumerate(found):
+            if not isinstance(decl, (NetworkAnalysis, TempsOk)):
+                continue
+            if wants is not None and not wants(names[i], decl.function):
+                continue
+            if not _runs_deferred(decl, names[i], run):
+                continue
+            for net in [decl] if isinstance(decl, NetworkAnalysis) else decl.depends_on(found):
+                if id(net) not in seen:
+                    seen.add(id(net))
+                    out.append((node, net, functools.partial(network_of, node, net, profile)))
+    return out
+
+
+def _solve_first(networks: list) -> None:
+    """Each of `networks` solved in this process before the checks spread (spec §2.5): stored in the facet store, kept
+    for the run; a network that refuses is left to its own line (and its readers') to report."""
+    for node, _, solve in networks:
+        token = _CHECKING.set(node.part)
+        try:
+            with span("check.facets"):
+                solve()
+        except (Exception, SystemExit):  # builtin-ok: its line, measured next, reports it
+            pass
+        finally:
+            _CHECKING.reset(token)
 
 
 def _runs_deferred(decl, label: str, run) -> bool:
@@ -140,7 +188,6 @@ def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool
     nowhere."""
     from aicad import verdicts
     from aicad.check_cache import _WATCH
-    from aicad.checks import _CHECKING
 
     reads: list = []
     token, checking = verdicts._reads.set(reads), _CHECKING.set(node.part)
@@ -156,7 +203,6 @@ def _label(node: Built, decl: Declaration, own: bool = False) -> str:
     """`label_of(node, decl)` (`own`: `decl.label`) read under `_CHECKING` as the serial run reads it (A1: a default
     label names a part below a direct child by its path from `node`)."""
     from aicad.check_cache import label_of
-    from aicad.checks import _CHECKING
 
     token = _CHECKING.set(node.part)
     try:
@@ -305,8 +351,6 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             if outer is not None:
                 outer.extend(reads)
         else:
-            from aicad.checks import _CHECKING
-
             token = _CHECKING.set(node.part)
             try:
                 result = store.measure(keys.get((n, i)), label, lambda: _run_declared(
@@ -453,8 +497,6 @@ def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, want
     """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
     keeps (all without it), through the check cache's `store` (when given); and its `checks()`' failure. `run`:
     `run_checks`' `(deferred, named, skipped)`."""
-    from aicad.checks import _CHECKING
-
     token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
     try:
         declared, error = found if found is not None else _declare(node, on_error)
@@ -467,8 +509,6 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
     """`(_declare's (declared, error), their labels)`, under `_CHECKING` as the checks run (A1: a label names a part
     below a direct child by its path from here, `short_name`, as the result's row does), after the `checks` stage (a
     crash in `checks()` is worded by it; `run_checks` reports the stage again as the kept checks are measured)."""
-    from aicad.checks import _CHECKING
-
     _stage("checks", node.part)
     token = _CHECKING.set(node.part)
     try:
@@ -482,7 +522,6 @@ def records_of(node: Built) -> list:
     """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
     not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
     that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
-    from aicad.checks import _CHECKING
     from aicad.fab.declare import Record
 
     seen = (memo("records") or {}).get(id(node.part))
@@ -618,12 +657,22 @@ def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnEr
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
                   narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
     started = time.perf_counter()  # its `seconds`: a slow build names its slowest check groups (`slowest_of`)
+    read: list = []  # P4: the assumptions of the solved facets it reads (`backbone_reader`), added to its inputs
+    token = facet_inputs.set(read)
     try:
         with span(f"check.{type(decl).__name__}"):
             result = _run_one(node, decl, profile, narrow or [], mates, declared or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         result = CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
+    finally:
+        facet_inputs.reset(token)
+    if read:
+        have = list(result.inputs or ())
+        for i in read:
+            if i not in have:
+                have.append(i)
+        result = dataclasses.replace(result, inputs=tuple(have))
     return dataclasses.replace(result, seconds=time.perf_counter() - started)
 
 

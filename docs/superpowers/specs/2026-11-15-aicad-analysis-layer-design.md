@@ -273,6 +273,81 @@ Each step follows the same loop: goldens first (red), the change, an independent
   sentence): the network is deferred and `cables_ok` is not, so it needs P4's solve-before-spread; the
   `aicad measure temperature(x)` spelling (§2.7); `aicad build --only thermal` runs the checks but prints no tables.
 
+### 4.0b As built in P4
+
+- **The store.** `aicad.analysis.store.FacetStore`, one per run (`CheckRun.facets`), at `<project>/.aicad/facets/`
+  beside the build cache, in the solve store's format (`aicad.npz_store`, which `kernel.solve_store` now shares:
+  atomic `.npz`, `allow_pickle=False`, a damaged entry a miss), under the project cache's one cap (`[cache]
+  max_size`): the build cache and the facet store share one sentinel and one LRU collection over both directories
+  (`BuildCache.gc_scope`; `after_build`, `--gc` and the store's `after_run` alike, stale `*.tmp` files too). Listed and
+  cleared by `aicad cache` (`--clear` empties it with the build cache; the solve store is kept). No disk cache, no
+  store: the run solves as before. `aicad analyse` and `aicad build --only thermal` share entries (one base).
+- **The store never fails a run.** A key that cannot be made, a lookup or a write that raises, an entry whose
+  columns do not fit together (keys, values, bands, vec3 widths, texts of other lengths) is a miss, never a partial
+  replay. A plugin's bands are checked as its values are (`bad-analysis`: a (low, high) pair of finite numbers, low
+  first, for an entity of the model), and its `views` must be a sequence of names.
+- **The key** is a sha256 over: the check cache's base (aicad's versions and source digest, its package path, the
+  profile's checked fields: `CheckStore._base`), the entry format, the plugin's name and version, its setup by value
+  (its dataclass fields, `source` left out: a line moved is no new setup; `store.canon`, a pure stand-in for
+  `check_cache._canon` that refuses anything but plain data), each read and written facet's version, the backbone's
+  entities, each read facet's **value digest** (values and bands with every number as a float, so an int solved and
+  the float replayed key alike; missing entries; origins and assumptions are words,
+  which a plugin's values may not depend on, so a re-worded heat still replays the network) and each backbone view's
+  digest. A plugin now declares its **views** (`views`, the attributes it reads: `undeclared-read` otherwise, as for
+  facets); one that declares none is never stored.
+- **Views keyed by what they are made from.** Reading a scope's thermal nodes and links (OCCT areas, the contact
+  graph: about 2.7s on the router) or its cables' drawn lengths (1.4s) to key them would cost what the solve saves.
+  So those three are keyed by the scope's **subtree identity**, the check cache's Merkle digest (classes, state,
+  materials, placements, mates) with each body named by its **build-cache key**, not its stored bytes
+  (`stored.ByKey`: the build cache trusts its keys to replay a body; the router's base, cut by its assembly, has no
+  stored cut body, which made the byte identity fail). Where there is no identity (a part naming one above its
+  subtree) the view is keyed by its value. Every other view (circuits' currents, losses, stated heats, leaves) is
+  keyed by its value: they are cheap, and `stated_heat` and `losses` read the whole model, which a subtree identity
+  would not see. So **"unrelated"** is: an edit outside the network's assembly that changes no heat inside it.
+- **Early cutoff.** Inputs are keyed by value digest, never by the upstream key: a re-solve to equal values replays
+  the downstream plugin (tested with a toy `margin` plugin reading `temperature`, after an edit to a class attribute
+  in the bay that nothing thermal reads).
+- **Tolerance.** A `Coupled` read is left out of the exact hash; an entry keeps up to 32 solves (`SLOTS`), each with
+  the coupled inputs' values and bands, and a lookup takes the **nearest** slot whose every value and band end is
+  within its facet's `tol` (inclusive) and whose missing entries are the same, texts and all (nearest by its largest
+  difference over `tol`; the newest of equals). One-way plugins keep one slot. Fuzzed with a toy coupled pair; P7 brings the real groups.
+- **Built-in only.** `storable`: a plugin of aicad's own modules (`store.BUILTIN`) that declares its views, and not a
+  declared fallback (`declared.temperature`, `declared.modulus`: their solve is the read their key would make, so a
+  plain build never touches the store). A user's plugin is solved every run.
+- **Counted.** `store.COUNTS` (`solves`, `replays` by plugin), `solve_count()`, and `$AICAD_FACET_SOLVE_LOG`, where
+  each solve appends `<pid> <plugin>` (how a test reads a check worker's).
+- **Solve before spread.** `run_checks` lists the `thermal.network`s its selected checks solve (a network, or the one
+  a `temps_ok` reads) in `CheckRun.networks` and the parent solves them before `_spread` (or the serial loop),
+  storing each; a worker registers them alone and its readers replay (tested: under three processes, every solve is
+  the parent's).
+- **`cables_ok` reads a solved temperature.** In a run whose requested networks cover a cable (the nearest enclosing
+  scope) and solve a temperature for it, the current rule rates the cable at the **higher** of the solved band's high
+  end and `ambient=`, and says which decided: "rated at 40°C: cables_ok(ambient=40), over the 32.2°C (31.1 to 35.7)
+  thermal.network on rig solved for it", or "rated at 35.7°C: its band's high end as thermal.network on rig solved
+  it (...), over cables_ok(ambient=20)" (the rating's temperature to one decimal, rounded up). So a solved run never
+  passes a cable a plain build with the same `ambient=` fails (the review's case: a network in 30°C air read 30.7°C
+  and rated the cable 9.92A where `ambient=40` gives 8.7A). This is conservative: the solved temperature already
+  holds the cable's own I²R heating, and the rating tables' ambient is the air around a cable that then warms by its
+  own current, so reading the cable's temperature as that ambient counts its own heat twice. The temperature used and
+  the network's assumptions go to its inputs; a network that refuses refuses the rule. Such a rule is not kept by
+  the check cache in that run (its key sees its own subtree, the network reads more); one whose covering network
+  holds no temperature for the cable reads its fallback and is cached as ever (`check_run.solved_scope`, which the
+  check cache imports from the pure run module, not the analysis kernel). A plain build has no network running, so
+  it is unchanged.
+- **Provenance.** `run_context.facet_inputs` collects the assumptions of the solved facets a check reads
+  (`backbone_reader.note_assumed`); `_run_declared` appends the new ones to `CheckResult.inputs`. A fallback's value
+  is the reader's own argument (`ambient=`, `service_temp`), already in its words, so it adds nothing: every
+  existing result is unchanged. `part_temperature`'s readers (holds_ok, clips) still read the fallback in every run.
+- **The thermal declarations stay `keyed = False`** on the check cache: their key would have to see thermal.source
+  records and circuits anywhere in the model, which is what the facet store's key reads; the line re-measures each
+  run and its solve replays (the router's network line: 5.1s solved, 0.2s replayed).
+- **`aicad build --only thermal`** prints `aicad analyse`'s temperature and heat tables after the results (not with
+  `--brief` or `--json`), replayed from the store the build filled, in a check run of its own: the build hands back
+  its results, not its run's memos, and the replay is a store read per plugin. `aicad measure temperature(x)` is not
+  done.
+- **Not done here:** `part_temperature` readers reading a solved network; `aicad measure temperature(x)`; the store
+  keeps no `Field` (none exists yet).
+
 ### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
 
 P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:

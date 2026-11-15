@@ -27,6 +27,7 @@ class DeclaredTemperature:
     reads: ClassVar[tuple] = ()
     writes: ClassVar[tuple] = ("temperature",)
     source: ClassVar[str | None] = None
+    views: ClassVar[tuple] = ("service_temp",)
 
     def solve(self, view) -> dict:
         values, origins = _declared(view, "service_temp")
@@ -48,6 +49,7 @@ class DeclaredModulus:
     reads: ClassVar[tuple] = ()
     writes: ClassVar[tuple] = ("modulus",)
     source: ClassVar[str | None] = None
+    views: ClassVar[tuple] = ("modulus",)
 
     def solve(self, view) -> dict:
         values, origins = _declared(view, "modulus")

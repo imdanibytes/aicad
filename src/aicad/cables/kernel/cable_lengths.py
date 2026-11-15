@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.analysis.kernel.backbone_reader import cable_temperature
+from aicad.analysis.kernel.backbone_reader import cable_reading
 from aicad.cards._core import Source
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.directions import direction_name
@@ -619,7 +619,13 @@ def _current(node, decl, f: Facts):
     from aicad.electrics.links import links, verdict
 
     cable = decl.cable
-    ambient = cable_temperature(cable, getattr(decl, "ambient", 40))  # temperature[cable]: cables_ok(ambient=)
+    # temperature[cable]: cables_ok(ambient=), or a thermal.network's solved one where this run requests it (P4)
+    room = getattr(decl, "ambient", 40)
+    ambient, solved = cable_reading(cable, room)
+    at = ""
+    if solved is not None:  # the rating's text gives it to one decimal, rounded up (never cooler than solved)
+        ambient = math.ceil(ambient * 10 - 1e-9) / 10
+        at = f"; rated at {ambient:g}°C: {solved}"
     amps, origin = cable_current(node, cable)
     root = cable
     while root.owner is not None:
@@ -636,7 +642,7 @@ def _current(node, decl, f: Facts):
         inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(), lk.provenance if lk.rating is not None else "derived",
                         lk.source or lk.basis) for lk in found if lk.kind != "conductor"]
         head = (f"no current known ({origin or 'no motor at its ends or through a junction'}): its ratings not "
-                f"checked; give Cable(..., current=)")
+                f"checked; give Cable(..., current=){at}")
         if fails:
             return FAIL, f"{head}; " + "; ".join(fails), "cable-fit", inputs
         rest = [lk.text() for lk in found if lk.kind != "conductor"]
@@ -649,7 +655,7 @@ def _current(node, decl, f: Facts):
     # a public table, an assumed gauge: typical), never "datasheet" for every rating
     inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(),
                     lk.provenance if lk.rating is not None else "derived", lk.source or lk.basis) for lk in found]
-    head = f"{amps:g}A ({origin})" if not signal else f"{origin}: fit only, not rated"
+    head = (f"{amps:g}A ({origin})" if not signal else f"{origin}: fit only, not rated") + at
     rest = [lk.text() for lk in found if not lk.failed and lk.over is None]
     if fails:
         return FAIL, f"{head}: " + "; ".join(fails + [lk.over for lk in found if lk.over] + rest), "cable-fit", \

@@ -16,6 +16,7 @@ from OCP.GProp import GProp_GProps
 from aicad.analysis.electrics import electrics_fallbacks
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
+from aicad.analysis.kernel.stored import identity
 from aicad.analysis.thermal_data import ThermalFigure, contact_conductance, joint_family, thermal_material
 from aicad.analysis.thermal_network import BAND_COVERS, ThermalLink, ThermalNetwork, ThermalNode
 from aicad.checks import FAIL, PASS, Input
@@ -105,8 +106,9 @@ def scope_attributes(backbone, node, profile) -> str:
             kept["v"] = make()
         return kept["v"]
 
-    backbone.provide(f"thermal_nodes:{scope}", lambda: (both()[0], {}))
-    backbone.provide(f"thermal_links:{scope}", lambda: (both()[1], {}))
+    # P4: keyed by the scope's identity (its bodies, placements, materials and the profile), never read to key
+    backbone.provide(f"thermal_nodes:{scope}", lambda: (both()[0], {}), lambda: identity(node))
+    backbone.provide(f"thermal_links:{scope}", lambda: (both()[1], {}), lambda: identity(node))
     return scope
 
 

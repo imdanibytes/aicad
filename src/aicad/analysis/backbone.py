@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.scheduler import run, schedule
+from aicad.analysis.store import _hash, canon
 
 
 class Backbone:
@@ -18,17 +19,38 @@ class Backbone:
     `(value, origin)` and `errors` key -> the refusal its value raised (re-raised for that key alone, so one bad
     part never fails another's check)."""
 
-    def __init__(self, entities: Mapping, attributes: Mapping[str, Callable] | None = None):
+    def __init__(self, entities: Mapping, attributes: Mapping[str, Callable] | None = None, *,
+                 digests: Mapping[str, Callable] | None = None, store=None):
         self._entities = {kind: tuple(sorted(set(keys))) for kind, keys in entities.items()}
         self._known = {k for keys in self._entities.values() for k in keys}
         self._providers = dict(attributes or {})
+        self._digesters = dict(digests or {})
+        self._digests: dict = {}
         self._attributes: dict = {}
         self._solved: dict = {}
+        self.store = store  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None
 
-    def provide(self, name: str, provider: Callable) -> None:
+    def provide(self, name: str, provider: Callable, digest: Callable | None = None) -> None:
         """Add the attribute `name`, read lazily by `provider` (`(values, errors)`), unless it is there already (a
-        thermal network's nodes for its scope, P3)."""
-        self._providers.setdefault(name, provider)
+        thermal network's nodes for its scope, P3). `digest` (P4): a function giving a digest that stands for its
+        value without reading it (what it is made from: a subtree's identity), or None where it cannot."""
+        if name not in self._providers:
+            self._providers[name] = provider
+            if digest is not None:
+                self._digesters[name] = digest
+
+    def digest(self, name: str) -> str:
+        """The digest of attribute `name` the facet store keys a plugin that reads it on (P4): its digester's, where
+        one is given and gives one, else its value's (`(values, errors)`, read)."""
+        if name not in self._digests:
+            made = self._digesters[name]() if name in self._digesters else None
+            if made is None:
+                values, errors = self._read(name)
+                made = _hash(["value", canon(values), canon(errors)])
+            else:
+                made = _hash(["made", made])
+            self._digests[name] = made
+        return self._digests[name]
 
     def entities(self, kind: str) -> tuple:
         return self._entities.get(kind, ())
@@ -62,5 +84,5 @@ class Backbone:
             raise AnalysisError("a plugin's setup is compared by value: make it a frozen dataclass "
                                 "(@dataclass(frozen=True)) of hashable fields", code="bad-analysis") from None
         if ask not in self._solved:
-            self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self)
+            self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self, store=self.store)
         return self._solved[ask]

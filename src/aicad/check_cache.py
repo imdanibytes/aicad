@@ -141,6 +141,7 @@ from pathlib import PurePath
 from aicad import verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _versions, check_dump
+from aicad.check_run import solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
 from aicad.core.graph import Node, Ref
@@ -780,7 +781,16 @@ class CheckStore:
         """The key of `decl`'s result, declared in `node.part.checks()` beside `declared`; None (measured, not
         stored) when it cannot be keyed. Never raises: like the build cache, a fault of its own is a miss."""
         if isinstance(decl, (Check, Refused)) or not decl.keyed:
-            return None  # the analysis layer's thermal declarations read records of any part below (P4 keys them)
+            # the analysis layer's thermal declarations read records and circuits of the whole model, which this key
+            # does not see; their solve replays from the facet store (`aicad.analysis.store`), so they re-measure fast
+            return None
+        reads = decl.temperature_reads()
+        if reads:
+            scope = next((s for s in map(solved_scope, reads) if s is not None), None)
+            if scope is not None:  # P4: a temperature a network over parts outside this subtree solves in this run
+                self.uncached.append((label_of(node, decl), f"it reads a temperature thermal.network on {scope} "
+                                                            f"solves in this run"))
+                return None
         try:
             return self._key(node, decl, declared)
         except Exception as err:  # builtin-ok: the check is measured, as without a cache

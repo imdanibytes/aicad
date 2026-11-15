@@ -523,7 +523,7 @@ def help_index_text() -> str:
         "  (the MCP tool find).",
         "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",
         "  cards: VESA, NEMA, ...), aicad catalog QUERY (hardware sizes and holes: aicad catalog M3), aicad cache",
-        "  (the build cache and the solve store: size and cap; --gc collects, --clear empties; aicad help project).",
+        "  (the build, facet and solve stores: size and cap; --gc collects, --clear empties; aicad help project).",
         "A large model: a part tree over 9 KB pages (alike pattern instances as one range, then depth-limited, its",
         "  last line naming the calls): aicad inspect FILE PATH, --depth N, --kinds part,feature,port,param reach any",
         "  node. aicad export --format step of an assembly is structured: a product per part class, an instance per",

@@ -12,8 +12,9 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
 from aicad.analysis.kernel.stored import facet_store_for
 from aicad.check_run import CheckRun, current, memo, running
-from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall, NoInterference,
-                          PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate, short_name)
+from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
+                          NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
+                          short_name)
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
@@ -71,7 +72,6 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
     added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
     `aicad.processes.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
-
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
     facets = None if store is None else facet_store_for(store.cache, store._base,
@@ -351,7 +351,6 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             if outer is not None:
                 outer.extend(reads)
         else:
-
             token = _CHECKING.set(node.part)
             try:
                 result = store.measure(keys.get((n, i)), label, lambda: _run_declared(
@@ -498,7 +497,6 @@ def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, want
     """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
     keeps (all without it), through the check cache's `store` (when given); and its `checks()`' failure. `run`:
     `run_checks`' `(deferred, named, skipped)`."""
-
     token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
     try:
         declared, error = found if found is not None else _declare(node, on_error)
@@ -511,7 +509,6 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
     """`(_declare's (declared, error), their labels)`, under `_CHECKING` as the checks run (A1: a label names a part
     below a direct child by its path from here, `short_name`, as the result's row does), after the `checks` stage (a
     crash in `checks()` is worded by it; `run_checks` reports the stage again as the kept checks are measured)."""
-
     _stage("checks", node.part)
     token = _CHECKING.set(node.part)
     try:

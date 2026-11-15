@@ -11,7 +11,9 @@
 - `network(ambient=, convection=FREE_AIR)`: the steady-state lumped network of the checking assembly's leaf parts
   (`aicad.analysis.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
   over each assumed figure's range. Deferred, as `build_order` is: a plain build declares it, `aicad analyse` and
-  `aicad build --only thermal` run it. Its line is the report: nodes, the hottest, what it assumed.
+  `aicad build --only thermal` run it (and print its tables), solved once and kept in `.aicad/facets` (P4). Its line
+  is the report: nodes, the hottest, what it assumed. A run that solves it gives `cables_ok`'s current rule each
+  cable's solved temperature in place of `ambient=` (`aicad build --only thermal,cables_ok`).
 - `temps_ok(part, below=)`: every part of `part` under `below` °C at its band's top (pass); any at or over it at its
   band's bottom (fail, `too-hot`); else a pass that warns `temperature-band` (the assumptions decide it: `allow()`
   takes it). Reads the network of the same checks() (`network=` names one where there are several).
@@ -89,8 +91,11 @@ def _ambient(value, what: str, line) -> float:
 @dataclass(frozen=True, eq=False)
 class NetworkAnalysis(Declaration):
     """`thermal.network(...)`'s declaration: the analysis on the checking assembly's leaf parts, `ambient` °C,
-    `convection` its coefficient. Deferred (run by `aicad analyse` or `--only thermal`); never kept by the check cache
-    (its stated heats are records of any part below: P4's facet store keys them)."""
+    `convection` its coefficient. Deferred (run by `aicad analyse` or `--only thermal`). Its solve is kept by the facet
+    store (P4, `aicad.analysis.store`); its line is never kept by the check cache (`keyed = False`), whose key sees the
+    checking node's subtree and its own checks() alone, while the network reads `thermal.source` records of any
+    checks() in the model and the circuits of the whole model (a supply's output, a load's draw): a key that saw them
+    would read them, which the facet store's key does. So its line re-measures each run, cheaply: the solve replays."""
 
     measured_by = Measured("aicad.kernel.thermal_reader:measure_network")
 
@@ -121,7 +126,8 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, name: str | None =
 @dataclass(frozen=True, eq=False)
 class TempsOk(Declaration):
     """`thermal.temps_ok(part, below=, network=)`: every part of `part` under `below` °C over its band. An analysis
-    (run by `aicad analyse` or `--only thermal`), unkept."""
+    (run by `aicad analyse` or `--only thermal`), unkept by the check cache as `NetworkAnalysis` is (its network's
+    solve replays from the facet store)."""
 
     measured_by = Measured("aicad.kernel.thermal_reader:measure_temps")
 

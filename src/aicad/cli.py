@@ -65,8 +65,9 @@
                                               resources (resources/decisions.md) or its example
     aicad guide   [NAME]                      deprecated (removed in M3): the design guides
     aicad cache   [--gc | --clear] [--root DIR]
-                                              the build cache and the solve store: entries, size and
-                                              cap; --gc collects them now, --clear empties the project's
+                                              the build cache, the facet store and the solve store:
+                                              entries, size and cap; --gc collects them now, --clear
+                                              empties the project's two
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `evals/README.md`.

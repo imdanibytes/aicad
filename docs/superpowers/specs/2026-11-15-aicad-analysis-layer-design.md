@@ -273,6 +273,62 @@ Each step follows the same loop: goldens first (red), the change, an independent
   sentence): the network is deferred and `cables_ok` is not, so it needs P4's solve-before-spread; the
   `aicad measure temperature(x)` spelling (§2.7); `aicad build --only thermal` runs the checks but prints no tables.
 
+### 4.0b As built in P4
+
+- **The store.** `aicad.analysis.store.FacetStore`, one per run (`CheckRun.facets`), at `<project>/.aicad/facets/`
+  beside the build cache, in the solve store's format (`aicad.npz_store`, which `kernel.solve_store` now shares:
+  atomic `.npz`, `allow_pickle=False`, a damaged entry a miss), under the project cache's cap and LRU, listed and
+  cleared by `aicad cache` (`--clear` empties it with the build cache; the solve store is kept). No disk cache, no
+  store: the run solves as before. `aicad analyse` and `aicad build --only thermal` share entries (one base).
+- **The key** is a sha256 over: the check cache's base (aicad's versions and source digest, its package path, the
+  profile's checked fields: `CheckStore._base`), the entry format, the plugin's name and version, its setup by value
+  (its dataclass fields, `source` left out: a line moved is no new setup; `store.canon`, a pure stand-in for
+  `check_cache._canon` that refuses anything but plain data), each read and written facet's version, the backbone's
+  entities, each read facet's **value digest** (values, bands, missing entries: origins and assumptions are words,
+  which a plugin's values may not depend on, so a re-worded heat still replays the network) and each backbone view's
+  digest. A plugin now declares its **views** (`views`, the attributes it reads: `undeclared-read` otherwise, as for
+  facets); one that declares none is never stored.
+- **Views keyed by what they are made from.** Reading a scope's thermal nodes and links (OCCT areas, the contact
+  graph: about 2.7s on the router) or its cables' drawn lengths (1.4s) to key them would cost what the solve saves.
+  So those three are keyed by the scope's **subtree identity**, the check cache's Merkle digest (classes, state,
+  materials, placements, mates) with each body named by its **build-cache key**, not its stored bytes
+  (`stored.ByKey`: the build cache trusts its keys to replay a body; the router's base, cut by its assembly, has no
+  stored cut body, which made the byte identity fail). Where there is no identity (a part naming one above its
+  subtree) the view is keyed by its value. Every other view (circuits' currents, losses, stated heats, leaves) is
+  keyed by its value: they are cheap, and `stated_heat` and `losses` read the whole model, which a subtree identity
+  would not see. So **"unrelated"** is: an edit outside the network's assembly that changes no heat inside it.
+- **Early cutoff.** Inputs are keyed by value digest, never by the upstream key: a re-solve to equal values replays
+  the downstream plugin (tested with a toy `margin` plugin reading `temperature`, after an edit to a class attribute
+  in the bay that nothing thermal reads).
+- **Tolerance.** A `Coupled` read is left out of the exact hash; an entry keeps up to 32 solves (`SLOTS`), each with
+  the coupled inputs' values and bands, and a lookup takes the newest whose every value is within its facet's `tol`
+  (inclusive). One-way plugins keep one slot. Fuzzed with a toy coupled pair; P7 brings the real groups.
+- **Built-in only.** `storable`: a plugin of aicad's own modules (`store.BUILTIN`) that declares its views, and not a
+  declared fallback (`declared.temperature`, `declared.modulus`: their solve is the read their key would make, so a
+  plain build never touches the store). A user's plugin is solved every run.
+- **Counted.** `store.COUNTS` (`solves`, `replays` by plugin), `solve_count()`, and `$AICAD_FACET_SOLVE_LOG`, where
+  each solve appends `<pid> <plugin>` (how a test reads a check worker's).
+- **Solve before spread.** `run_checks` lists the `thermal.network`s its selected checks solve (a network, or the one
+  a `temps_ok` reads) in `CheckRun.networks` and the parent solves them before `_spread` (or the serial loop),
+  storing each; a worker registers them alone and its readers replay (tested: under three processes, every solve is
+  the parent's).
+- **`cables_ok` reads a solved temperature.** In a run whose requested networks cover a cable (the nearest enclosing
+  scope), the current rule reads `temperature[cable]` from it in place of `ambient=`, says "read at its 32.2°C as
+  thermal.network on rig solved it, not ambient=40°C", and adds the temperature and the network's assumptions to
+  its inputs; a network that refuses refuses the rule. Such a rule is not kept by the check cache in that run (its
+  key sees its own subtree, the network reads more). A plain build has no network running, so it is unchanged.
+- **Provenance.** `run_context.facet_inputs` collects the assumptions of the solved facets a check reads
+  (`backbone_reader.note_assumed`); `_run_declared` appends the new ones to `CheckResult.inputs`. A fallback's value
+  is the reader's own argument (`ambient=`, `service_temp`), already in its words, so it adds nothing: every
+  existing result is unchanged. `part_temperature`'s readers (holds_ok, clips) still read the fallback in every run.
+- **The thermal declarations stay `keyed = False`** on the check cache: their key would have to see thermal.source
+  records and circuits anywhere in the model, which is what the facet store's key reads; the line re-measures each
+  run and its solve replays (the router's network line: 5.1s solved, 0.2s replayed).
+- **`aicad build --only thermal`** prints `aicad analyse`'s temperature and heat tables after the results (not with
+  `--brief` or `--json`), replayed from the store the build filled. `aicad measure temperature(x)` is not done.
+- **Not done here:** `part_temperature` readers reading a solved network; `aicad measure temperature(x)`; the store
+  keeps no `Field` (none exists yet).
+
 ### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
 
 P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:

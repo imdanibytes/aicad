@@ -1,5 +1,6 @@
 """The backbone read from a recorded part tree (analysis layer spec §2.1), once per check run (`memo("backbone")`, by
-the root's id, as `circuits_for`), fresh outside one; and the facet readers the existing checks call, each through
+the root and the profile, as `circuits_for`; read again when a part asked for is not the node it holds at that
+path), fresh outside one; and the facet readers the existing checks call, each through
 the scheduler, so a requested analysis replaces the fallback without the check changing (spec §2.6):
 
 - `part_temperature(part, profile)`: `temperature[part]`, `(°C, origin)`; by default the part's `service_temp_of`.
@@ -48,8 +49,7 @@ def _attribute(nodes, read) -> tuple:
     return values, errors
 
 
-def _backbone(root, profile) -> Backbone:
-    nodes = _nodes(root)
+def _backbone(nodes, profile) -> Backbone:
 
     def temps():
         def one(p):
@@ -67,16 +67,30 @@ def _backbone(root, profile) -> Backbone:
     return Backbone(entities, {"service_temp": temps, "modulus": moduli})
 
 
-def backbone_for(part, profile) -> Backbone:
-    """The backbone of `part`'s tree: kept for the run, fresh outside one."""
+def _kept(part, profile) -> tuple:
+    """`(backbone, nodes by path)` of `part`'s tree for `profile`: kept for the run by root and profile, and read
+    afresh when `part` is not the node the kept one holds at its path (recorded since, or re-recorded); fresh outside
+    a run."""
     root = _root(part)
     store = memo("backbone")
-    if store is None:
-        return _backbone(root, profile)
-    found = store.get(id(root))
-    if found is None or found[0] is not root:
-        found = store[id(root)] = (root, _backbone(root, profile))
-    return found[1]
+    found = None if store is None else store.get((id(root), id(profile)))
+    if found is not None and found[0] is root and found[1] is profile and found[2].get(part.path) is part:
+        return found[3], found[2]
+    nodes = _nodes(root)
+    made = (root, profile, {p.path: p for p in nodes}, _backbone(nodes, profile))
+    if store is not None:
+        store[(id(root), id(profile))] = made
+    return made[3], made[2]
+
+
+def backbone_for(part, profile) -> Backbone:
+    """The backbone of `part`'s tree for `profile`: kept for the run, fresh outside one."""
+    return _kept(part, profile)[0]
+
+
+def _fresh(err: AicadError) -> AicadError:
+    """A kept refusal, raised again with its traceback starting at this reader."""
+    return err.with_traceback(None)
 
 
 def _value(backbone, facet: str, key, fallbacks: dict, attribute: str | None) -> tuple:
@@ -85,7 +99,7 @@ def _value(backbone, facet: str, key, fallbacks: dict, attribute: str | None) ->
         return fv.values[key], fv.origins.get(key, fv.writer)
     err = backbone.attribute_error(attribute, key) if attribute is not None and backbone.has(key) else None
     if err is not None:
-        raise err
+        raise _fresh(err)
     raise AnalysisError(f"{facet}[{key}]: {fv.writer} wrote no value for it", path=key.path, code="missing-input")
 
 
@@ -96,9 +110,10 @@ def part_temperature(part, profile) -> tuple:
                   {"temperature": DeclaredTemperature()}, "service_temp")
 
 
-def cable_temperature(cable, ambient: float) -> float:
-    """`temperature[cable]`, °C: `ambient` (`cables_ok(ambient=)`) unless an analysis solved it."""
-    backbone = backbone_for(cable, active_profile())
+def cable_temperature(cable, ambient: float, profile=None) -> float:
+    """`temperature[cable]`, °C: `ambient` (`cables_ok(ambient=)`) unless an analysis solved it. `profile`: the
+    run's (`active_profile()`) unless given."""
+    backbone = backbone_for(cable, profile if profile is not None else active_profile())
     return _value(backbone, "temperature", CableKey(cable.path), {"temperature": DeclaredTemperature(ambient)},
                   None)[0]
 
@@ -112,5 +127,5 @@ def part_modulus(part, profile) -> tuple | None:
         return fv.values[key], fv.origins.get(key, fv.writer)
     err = backbone.attribute_error("modulus", key)
     if err is not None:
-        raise err
+        raise _fresh(err)
     return None

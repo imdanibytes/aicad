@@ -9,6 +9,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from collections.abc import Callable, Mapping
 
 from aicad.analysis.entity_keys import EntityKey
+from aicad.analysis.facets import AnalysisError
 from aicad.analysis.scheduler import run, schedule
 
 
@@ -48,7 +49,13 @@ class Backbone:
         """The facets `wanted` (names) as `schedule` and `run` give them, solved once per run for each ask (the
         plugins and fallbacks compared by value: their setups)."""
         fallbacks = dict(fallbacks or {})
+        wanted = (wanted,) if isinstance(wanted, str) else wanted
         ask = (tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
+        try:
+            hash(ask)
+        except TypeError:
+            raise AnalysisError("a plugin's setup is compared by value: make it a frozen dataclass "
+                                "(@dataclass(frozen=True)) of hashable fields", code="bad-analysis") from None
         if ask not in self._solved:
             self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self)
         return self._solved[ask]

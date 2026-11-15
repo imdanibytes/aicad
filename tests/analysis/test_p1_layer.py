@@ -9,6 +9,7 @@ import pytest
 from aicad import Assembly, Box, Part, mm
 from aicad.analysis import (FACETS, Backbone, CableKey, CoordKey, Coupled, DeclaredModulus, DeclaredTemperature,
                             AnalysisError, FacetValue, MemberKey, PartKey, Plugin, PortKey, facet_named, run, schedule)
+from aicad.errors import AicadError
 from aicad.profile import Profile
 
 
@@ -191,5 +192,120 @@ def test_one_backbone_per_run():
     holder = _Holder()
     holder.record()
     assert backbone_for(holder.plain, Profile()) is not backbone_for(holder.plain, Profile())  # outside a run
+    profile = Profile()
     with running(CheckRun()):
-        assert backbone_for(holder.plain, Profile()) is backbone_for(holder.warm, Profile())
+        assert backbone_for(holder.plain, profile) is backbone_for(holder.warm, profile)
+
+
+# --- the P1 review's latent defects ----------------------------------------------------------------------------
+
+
+class _Inner(Assembly):
+    service_temp = 45
+
+    def build(self):
+        self.a = _Plain()
+
+
+class _Outer(Assembly):
+    def build(self):
+        self.inner = _Inner()
+        self.warm = _Warm()
+
+
+def test_a_part_recorded_after_the_backbone_was_kept_is_read():
+    from aicad.analysis.kernel.backbone_reader import part_temperature
+    from aicad.check_run import CheckRun, running
+    from aicad.process import service_temp_of
+
+    outer = _Outer()
+    outer.record()
+    profile = Profile()
+    with running(CheckRun()):
+        assert part_temperature(outer.warm, profile) == (60.0, service_temp_of(outer.warm, profile).origin)
+        want = service_temp_of(outer.inner.a, profile)  # records inner after the backbone was kept
+        assert part_temperature(outer.inner.a, profile) == (want.value, want.origin) and want.value == 45.0
+
+
+def test_the_backbone_is_kept_per_profile():
+    from aicad.analysis.kernel.backbone_reader import backbone_for
+    from aicad.check_run import CheckRun, running
+
+    holder = _Holder()
+    holder.record()
+    a, b = Profile(), Profile()
+    with running(CheckRun()):
+        assert backbone_for(holder.plain, a) is backbone_for(holder.plain, a)
+        assert backbone_for(holder.plain, a) is not backbone_for(holder.plain, b)
+
+
+def test_a_plugin_named_like_a_fallback_is_refused():
+    with pytest.raises(AnalysisError, match="declared.temperature") as err:
+        schedule([Stub("declared.temperature", reads=("temperature",), writes=("modulus",))], wanted=["modulus"],
+                 fallbacks={"temperature": DeclaredTemperature(40)})
+    assert err.value.code == "bad-analysis"
+
+
+def test_an_unhashable_plugin_is_refused():
+    @dataclass
+    class Loose:
+        name: str = "loose"
+        reads: tuple = ()
+        writes: tuple = ("modulus",)
+        source: str | None = None
+        version: ClassVar[int] = 1
+
+        def solve(self, view):
+            return {"modulus": FacetValue({}, self.name)}
+
+    with pytest.raises(AnalysisError, match="frozen") as err:
+        BONE.solve(["modulus"], plugins=(Loose(),))
+    assert err.value.code == "bad-analysis"
+
+
+def test_wanted_may_be_one_name():
+    assert schedule(wanted="modulus", fallbacks={"modulus": DeclaredModulus()}).names == ("declared.modulus",)
+
+
+def test_values_that_are_no_mapping_are_refused():
+    @dataclass(frozen=True)
+    class Listy(Stub):
+        def solve(self, view):
+            return {"modulus": FacetValue([1.0], self.name)}
+
+    with pytest.raises(AnalysisError, match="values") as err:
+        run(schedule([Listy("listy", writes=("modulus",))], wanted=["modulus"]), BONE)
+    assert err.value.code == "bad-analysis"
+
+
+def test_one_plugin_asked_for_twice_is_said_so_before_two_writers():
+    with pytest.raises(AnalysisError, match="asked for twice") as err:
+        schedule([Stub("p", writes=("modulus",), source="c.py:1"), Stub("p", writes=("modulus",), source="c.py:2")],
+                 wanted=["modulus"])
+    assert err.value.code == "bad-analysis"
+
+
+def test_a_kept_refusal_starts_its_traceback_at_each_reader():
+    from aicad.analysis.kernel.backbone_reader import part_temperature
+    from aicad.check_run import CheckRun, running
+
+    class _Odd(_Plain):
+        service_temp = 999
+
+    class _Holds(Assembly):
+        def build(self):
+            self.odd = _Odd()
+
+    h = _Holds()
+    h.record()
+    with running(CheckRun()):
+        depths = []
+        for _ in range(3):
+            with pytest.raises(AicadError) as err:
+                part_temperature(h.odd, Profile())
+            assert err.value.code == "bad-profile"
+            tb, n = err.value.__traceback__, 0
+            while tb is not None:
+                tb, n = tb.tb_next, n + 1
+            depths.append(n)
+    assert depths[0] == depths[1] == depths[2]

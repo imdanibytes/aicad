@@ -137,9 +137,9 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Sche
     per facet) whether or not it is needed; the order holds only what the wanted facets need."""
     plugins = tuple(plugins)
     fallbacks = dict(fallbacks or {})
+    wanted = (wanted,) if isinstance(wanted, str) else tuple(wanted)
     for p in (*plugins, *fallbacks.values()):
         _check_plugin(p)
-    writers = _writers(plugins)
     names: dict = {}
     for p in sorted(plugins, key=lambda p: (p.name, _where(p))):
         if p.name in names:
@@ -147,10 +147,15 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Sche
             raise AnalysisError(f"plugin {p.name}: asked for twice ({_where(first)} and {_where(p)}): ask once",
                                 source=p.source, code="bad-analysis")
         names[p.name] = p
-    for f, p in fallbacks.items():
+    for f, p in sorted(fallbacks.items(), key=lambda kv: kv[0]):
         if f not in p.writes or facet_named(f).fallback != p.name:
             raise AnalysisError(f"{p.name} is not {f}'s fallback ({facet_named(f).fallback or 'none'})",
                                 code="bad-analysis")
+        if p.name in names and names[p.name] is not p:
+            raise AnalysisError(f"plugin {p.name} ({_where(names[p.name])}) has the name of {f}'s fallback: name it "
+                                f"otherwise", source=names[p.name].source, code="bad-analysis")
+        names[p.name] = p
+    writers = _writers(plugins)
     chosen: dict = {}
     todo = [(f, None) for f in sorted(set(wanted))]
     while todo:
@@ -233,6 +238,9 @@ def run(plan: Schedule, backbone) -> dict:
                 raise AnalysisError(f"plugin {p.name}: {f} is a FacetValue, got {type(value).__name__}",
                                     source=p.source, code="bad-analysis")
             spec = facet_named(f)
+            if not isinstance(value.values, Mapping):
+                raise AnalysisError(f"plugin {p.name}: {f}'s values are a mapping of entity keys to values, got "
+                                    f"{type(value.values).__name__}", source=p.source, code="bad-analysis")
             for k, v in value.values.items():
                 if not isinstance(k, EntityKey) or k.kind not in spec.per or not backbone.has(k):
                     raise AnalysisError(f"plugin {p.name}: {f}[{k}] is no {'/'.join(spec.per)} of the model",

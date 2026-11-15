@@ -111,7 +111,7 @@ _CUTTING = (
     "    twice the runout (runout=, else the spindle's own, else the R1 research's 30µm, assumed: Rubeo and",
     "    Schmitz); the cutter deflects with it, a frame with the mean: mech.tip_ok(..., load=30*N, cut=cut).",
     "  Design points: 10N finishing, 25 to 30N wood roughing with 1/4in tools, 50N aggressive (Sienci's stiffness",
-    "    rating commentary, typical: aicad.parts.cutting.DESIGN_POINTS).",
+    "    rating commentary, typical: aicad.kits.cnc.cutting.DESIGN_POINTS).",
     "  State it where it acts: drives(..., force=30*N) on each axis, or Load(self.cutter.tip, (0*N, 30*N, 0*N)).",
     "  How far the tip gives under it: mech.tip_ok(self.cutter.tip, self.spoil, load=cut, within=0.1*mm, by=[x, y,",
     "    z]), the cutter banded from a stepped rod to its whole stickout; Spindle(..., stiffness=) when measured (no",

@@ -736,7 +736,7 @@ def is_exit(port) -> bool:
     so it takes no allowance, and a span that can't turn moves its other end (Decisions 10, 17)."""
     from aicad.parts.motors import Nema
     from aicad.parts.servos import Servo
-    from aicad.parts.tools import Spindle
+    from aicad.kits.cnc.tools import Spindle
 
     origin = port_origin(port)
     return origin.name == "lead" and isinstance(origin.owner, (Nema, Servo, Spindle))

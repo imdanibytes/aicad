@@ -39,7 +39,6 @@ from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
 from aicad.cables.kernel.harness import _power, wiring_text
 from aicad.electrics.wiring_tables import FILE as WIRING_FILE
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
-from aicad.electrics.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
 from aicad.electrics.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 from aicad.core.graph import walk as _walk
 from aicad.traits import has
@@ -153,15 +152,25 @@ def _screw_ids(bom) -> dict:
     return out
 
 
-def _notes(result, settings=None) -> dict:
+# the kits' own folders in the pack (engine spec §2.7): each module's `pack_of(result)` is None or a pack with
+# `settled` (the switches whose settings it writes), `note(note)`, `write(folder, write)`, `gaps()` and `row`
+KIT_PACKS = ("aicad.kits.cnc.kernel.fab_controller",)  # the CNC kit's controller/ (a passing controller_ok)
+
+
+def kit_packs(result) -> list:
+    """The kits' packs `result` has (`KIT_PACKS`), in order."""
+    from importlib import import_module
+
+    return [p for p in (import_module(m).pack_of(result) for m in KIT_PACKS) if p is not None]
+
+
+def _notes(result, packs=()) -> dict:
     """`{a part's path: its build-order notes}`: each switch's setting at assembly, then its commissioning (W3 fix
-    a seek_only switch's controller settings; with `settings`, the pack's `controller/` that holds them)."""
+    a seek_only switch's controller settings; with `packs`, a kit's folder that holds them, as its note says)."""
     out: dict = {}
     seek = seek_only_notes(result)
-    if settings is not None:
-        set_by = {a.switch for a in settings.axes}
-        seek = {path: (f"{note}; controller/grbl-settings.txt holds these settings: send it before the first move "
-                       f"(controller/README.md)" if path in set_by else note) for path, note in seek.items()}
+    for pack in packs:
+        seek = {path: (pack.note(note) if path in pack.settled else note) for path, note in seek.items()}
     for notes in (adjusted_notes(result), seek):
         for path, note in notes.items():
             out.setdefault(path, []).append(note)
@@ -492,7 +501,7 @@ def process_fab_modules() -> list:
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
             drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
-            process_rows=(), has_controller: bool = False, has_wiring: bool = False) -> str:
+            process_rows=(), kit_rows=(), has_wiring: bool = False) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -522,10 +531,7 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "left open; then per part each pin with what lands there and where it comes from")]
                if has_wiring else []),
              *process_rows,  # each process's own folder (`Process.fab_module`'s `README`), where it wrote one
-             *([("controller/", "the controller's settings from controller_ok: grbl's `$` settings "
-                                "(`grbl-settings.txt`), FluidNC's `axes:` block with the board's pins as the "
-                                "cables land on them (`fluidnc-axes.yaml`) and the commissioning steps: continuity "
-                                "and polarity before power, the drivers' switches, the first power (`README.md`)")] if has_controller else []),
+             *kit_rows,  # each kit's own folder (`KIT_PACKS`: the CNC kit's controller/)
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
@@ -642,10 +648,9 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             if listed:
                 process_rows += module.README
             process_gaps += got
-        settings = settings_of(result)  # the controller's settings, from a passing controller_ok (else none)
-        pins = None
+        packs = kit_packs(result)  # the kits' own folders (the controller's settings, from a passing controller_ok)
         _write(tmp / "build-order.md",
-               build_order_md(plans, bom, root_path, _notes(result, settings), root,
+               build_order_md(plans, bom, root_path, _notes(result, packs), root,
                               exact=clip_notes(bom.clip_reach, root_path)).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
@@ -653,16 +658,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         wiring = wiring_text(result)  # W5: each core on its pins, each part's terminals (with no cables_ok: unread)
         if wiring:
             _write(tmp / WIRING_FILE, wiring.encode())
-        if settings is not None:
-            from aicad.electrics import controller_tables as fc
-            from aicad.electrics.controller_ok import FIRMWARES
-
-            _write(tmp / fc.DIR / fc.GRBL_FILE, fc.grbl_text(settings).encode())
-            pins = fluidnc_pins(result, settings)  # W5: the board's pins as the cables land on them
-            _write(tmp / fc.DIR / fc.FLUIDNC_FILE, fc.fluidnc_text(settings, pins).encode())
-            _write(tmp / fc.DIR / fc.README_FILE,
-                   fc.readme_text(settings, FIRMWARES[settings.firmware].what, pins,
-                                  commissioning(result, settings)).encode())
+        for pack in packs:
+            pack.write(tmp, _write)
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
         # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
@@ -696,11 +693,11 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        # a seek_only switch's settings are a gap until the pack writes them (controller/)
+        # a seek_only switch's settings are a gap until a kit's folder writes them (controller/)
+        settled = {path for pack in packs for path in pack.settled}
         gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result),
-                *(g for g in seek_only_gaps(result) if settings is None or g.where not in
-                  {a.switch for a in settings.axes}), *controller_gaps(settings, pins), *drawing_gaps,
-                *process_gaps]
+                *(g for g in seek_only_gaps(result) if g.where not in settled),
+                *(g for pack in packs for g in pack.gaps()), *drawing_gaps, *process_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -724,7 +721,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files, process_rows, settings is not None,
+                                          assembly_files, process_rows, [p.row for p in packs],
                                           bool(wiring)).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place

@@ -458,7 +458,7 @@ TOPICS = (
      "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips_ok"),
     ("wiring", "aicad.electrics.wiring_help:wiring_text",
      "wiring to the pin: pins= on ports, cores landed by role or wiring=, wiring_ok, wiring.md, the diagram"),
-    ("controller", "aicad.electrics.controller_ok:controller_text",
+    ("controller", "aicad.kits.cnc.controller:controller_text",
      "the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, grbl and FluidNC files"),
     ("fab", "aicad.fab_help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("render", "aicad.render_help:render_text",

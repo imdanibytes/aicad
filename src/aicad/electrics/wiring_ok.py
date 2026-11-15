@@ -524,7 +524,7 @@ def _is_source(port) -> bool:
 def _is_motor(port) -> bool:
     """Whether `port` is a DC motor's terminals (a spindle's lead, a motor lead's +/- pair): reversed, it turns
     backwards."""
-    from aicad.parts.tools import Spindle
+    from aicad.kits.cnc.tools import Spindle
 
     return isinstance(getattr(port, "owner", None), Spindle) or _coil_kind(port) == "lead"
 

@@ -1,6 +1,6 @@
 """A stiffness check's loop model (`structure.stiffness_ok`, `mech.tip_ok`): the drives and holders between a point
 and the ground, each block's spring term and the shapes (plates, brackets, members) they are read from; what a kind of
-check adds at its point is its end's (`PointEnd`; `tip_ok`'s tool, `aicad.kits.mech.kernel.tip_tool.ToolEnd`). Split
+check adds at its point is its end's (`PointEnd`; `tip_ok`'s tool, `aicad.kits.cnc.kernel.tip_tool.ToolEnd`). Split
 out of `stiffness_measured`, which re-exports these names and solves the loop."""
 import dataclasses
 import math
@@ -389,7 +389,7 @@ class LoopError(Exception):
 class PointEnd:
     """A stiffness check's point (`structure.stiffness_ok`): a node on its own part, loaded there. The generic loop
     asks its declaration's end (`StiffnessOk.end`, `end_of`) for whatever a kind of check adds at its point; `tip_ok`'s
-    (`aicad.kits.mech.kernel.tip_tool.ToolEnd`) adds the tool: the cutter, the spindle's nose, the cut's peak. Each
+    (`aicad.kits.cnc.kernel.tip_tool.ToolEnd`) adds the tool: the cutter, the spindle's nose, the cut's peak. Each
     answer here is the plain structure's: no part of its own at the point, no spring, no peak, no calibration."""
 
     def __init__(self, decl):
@@ -441,7 +441,7 @@ class PointEnd:
 
 # the ends a stiffness declaration may name (`StiffnessOk.end`): the library's own, so a measure never imports a
 # module a user's class names
-ENDS = ("aicad.structure.kernel.stiffness_loops:PointEnd", "aicad.kits.mech.kernel.tip_tool:ToolEnd")
+ENDS = ("aicad.structure.kernel.stiffness_loops:PointEnd", "aicad.kits.cnc.kernel.tip_tool:ToolEnd")
 
 
 def end_of(decl) -> PointEnd:

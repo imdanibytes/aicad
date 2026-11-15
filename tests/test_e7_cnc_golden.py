@@ -15,6 +15,7 @@ Re-record (only on purpose):
 import gzip
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -62,8 +63,9 @@ def _write(key: str, value) -> None:
 
 
 def _rel(obj, root: Path):
-    if isinstance(obj, str):
-        return obj.replace(str(root) + os.sep, "").replace(str(REPO) + os.sep, "")
+    if isinstance(obj, str):  # the build_file call's own line (a plotter check's source) is this file's, not the model's
+        return re.sub(r"tests/test_e7_cnc_golden\.py:\d+", "<the build_file call>",
+                      obj.replace(str(root) + os.sep, "").replace(str(REPO) + os.sep, ""))
     if isinstance(obj, (list, tuple)):
         return [_rel(x, root) for x in obj]
     if isinstance(obj, dict):
@@ -77,7 +79,7 @@ def _controller(result) -> dict:
     from aicad.electrics.controller_ok import FIRMWARES
     from aicad.electrics.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
     from aicad.electrics.kernel.fab_electrics import seek_only_gaps
-    from aicad.kernel.fab_export import _notes
+    from aicad.kernel.fab_export import _notes, kit_packs
 
     settings = settings_of(result)
     assert settings is not None, "the router's controller_ok did not pass"
@@ -88,7 +90,7 @@ def _controller(result) -> dict:
         "readme": fc.readme_text(settings, FIRMWARES[settings.firmware].what, pins, commissioning(result, settings)),
         "gaps": [[g.where, g.what, g.fill] for g in controller_gaps(settings, pins)],
         "seek_only_gaps": [[g.where, g.what, g.fill] for g in seek_only_gaps(result)],
-        "notes": {str(k): v for k, v in _notes(result, settings).items()},
+        "notes": {str(k): v for k, v in _notes(result, kit_packs(result)).items()},
     }
 
 

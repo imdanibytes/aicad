@@ -81,9 +81,9 @@ def stiffness_text() -> str:
     from aicad.structure.plates import DEGREE as PLATE_DEGREE
     from aicad.structure.springs import (CLEARANCE_SOFTER, FEW_SOFT, FLUTE_STIFF, GUIDE_LATERAL, GUIDE_REVERSE,
                                          KINDS, MMC_FLUTES, PRELOAD_HOLDS, PRELOAD_P0, PUSH_PULL, WHOLE_SOFT)
-    from aicad.structure.tip_data import (ACCURACY, CALIBRATION, CLASSES, FIRST_MODE_FLAG, FIXES, GUIDE_PLAY,
+    from aicad.kits.cnc.tip_data import (ACCURACY, CALIBRATION, CLASSES, FIRST_MODE_FLAG, FIXES, GUIDE_PLAY,
                                           MODE_OMITS)
-    from aicad.kits.mech.tip import TARGETS
+    from aicad.kits.cnc.tip import TARGETS
 
     rows = ", ".join(f"{s}-series {c / 1e6:g} kN·m/rad ({lo / 1e6:g} to {hi / 1e6:g}, {kind})"
                      for s, (c, lo, hi, kind) in BRACKET_ROWS.items())

@@ -24,7 +24,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.structure.kernel.stiffness_measured import _um, along_words, band_of, end_of, free_at, solve_pose, solved
 from aicad.structure.stiffness import GENERIC
 from aicad.structure import springs as sp
-from aicad.structure import tip_data as td
+from aicad.structure import stiffness_data as td
 from aicad.structure.frame import IllConditioned
 from aicad.structure.joint_springs import SLIP_MU
 from aicad.core.part_fields import optional

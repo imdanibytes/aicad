@@ -57,6 +57,23 @@ def module_getattr(namespace: str):
     return __getattr__
 
 
+def moved_names(namespace: str, names: dict[str, str], then=None):
+    """A module `__getattr__` for `namespace` that reads `names` (name -> the module it moved to, engine spec §2.7:
+    the CNC layer moved into `aicad.kits.cnc`), imported on first use, so `from <namespace> import <name>` keeps
+    working and the namespace never imports the module it moved to; any other name is `then`'s (another module
+    `__getattr__`, `module_getattr`'s renamed names), else missing."""
+    from importlib import import_module
+
+    def __getattr__(name: str):
+        if name in names:
+            return getattr(import_module(names[name]), name)
+        if then is not None:
+            return then(name)
+        raise AttributeError(f"module '{namespace}' has no attribute '{name}'")  # builtin-ok: the attribute protocol
+
+    return __getattr__
+
+
 def old_function(namespace: str, old: str, new):
     """`new` under its old name where a module of that name sits in the package (`aicad.kits.mech.stands`, the
     module, was shadowed by `mech.stands`, the check): calling it warns, then runs `new`."""

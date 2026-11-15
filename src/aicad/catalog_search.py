@@ -19,12 +19,12 @@ from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circ
 from aicad.parts.pin_data import ITEMS as PINS
 from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
 from aicad.parts.screw_data import ITEMS as SCREWS
-from aicad.parts.tool_data import ITEMS as TOOLS
+from aicad.kits.cnc.tool_data import ITEMS as TOOLS
 
 
 def all_items() -> list[object]:
     """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
-    G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1;
+    G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.kits.cnc.tool_data.ITEMS`, R1;
     `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.electrics.device_catalogue.ITEMS`, W3; `aicad.electrics.mains_catalogue.ITEMS`, W4)."""
     return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
             *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX, *DC_MOTORS]

@@ -553,7 +553,9 @@ class _Bands:
                     shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else self._pipes)
                     r = belt.spec.od.value / 2
                     pieces = drawn(solved, free_only=True)  # one per pipe, in its order
-                    keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r) for _, p in pieces]
+                    rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}  # a bundle's span
+                    keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), rho.get(tag, r))
+                            for tag, p in pieces]  # each pipe's own radius, as `cable_shape` draws it
                     # W3 speed pass: a pipe drawn again (`cable_shape`'s memo) is measured as the unit made of it
                     made = []
                     for p in pipes:

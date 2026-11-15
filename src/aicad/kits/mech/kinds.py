@@ -39,7 +39,7 @@ from aicad.kits.mech.checks import (
     train_step,
 )
 from aicad.kits.mech.mesh import planar_motion
-from aicad.kits.mech.sweep_build import build, mixed
+from aicad.kits.mech.sweep_build import build, carried, mixed
 from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
 
@@ -271,7 +271,8 @@ class SwingKind(_Kind):
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
         if any(o.word != "follower" for o in others):  # slides, swings and linkages together
             return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
-        return build(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
+        alone = None if others else carried(assembly, self, steps=steps, also=also, name=name, source=source)
+        return alone or build(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
 
 
 class FollowerKind(_Kind):
@@ -384,7 +385,8 @@ class LinkageKind(_Kind):
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
         if others:  # slides, swings and linkages together
             return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
-        return build(assembly, (self,), steps=steps, also=also, name=name, source=source)
+        alone = carried(assembly, self, steps=steps, also=also, name=name, source=source)
+        return alone or build(assembly, (self,), steps=steps, also=also, name=name, source=source)
 
 
 class TrainKind(_Kind):

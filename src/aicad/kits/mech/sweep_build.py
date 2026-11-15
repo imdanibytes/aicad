@@ -218,6 +218,90 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
     return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=named, name=label).with_lead(lead)
 
 
+def _riders(assembly, kind) -> tuple:
+    """The other slides, swings and linkages `assembly` keeps (in its attributes, and lists of them) that ride on
+    `kind`'s bodies, however deep (`Mech.parents`: the lamp's upper arm grounded on the lower's elbow block, the head's
+    tilt on the upper's bracket), but those whose units it or an outer rider moves already (`carried=`: the head's
+    tilt, which the upper arm carries)."""
+    found = {}
+    for value in vars(assembly).values():
+        for m in value if isinstance(value, (list, tuple)) else (value,):
+            k = m.kinematics() if hasattr(m, "kinematics") and callable(m.kinematics) else None
+            if k is not None and k.word in ("slide", "swing", "linkage") and m is not kind.motion:
+                found.setdefault(id(m), k)
+    if not found:
+        return ()
+    mech = Mech(assembly, (kind, *found.values()))
+
+    def moved(k) -> set:
+        return {id(u) for b in k.bodies() if b.coordinate is not None for u in b.units}
+
+    own, out = moved(kind), []
+    for i in sorted(range(1, len(mech.kinds)), key=lambda i: (mech.depth(i), i)):  # the outer riders first
+        up = mech.parents[i]
+        while up is not None and up[0] != 0:
+            up = mech.parents[up[0]]
+        if up is not None and not moved(mech.kinds[i]) <= own:  # a rider another carries already adds nothing
+            out.append(mech.kinds[i])
+            own |= moved(mech.kinds[i])
+    return tuple(out)
+
+
+def carried(assembly, kind, *, steps=None, also=None, name=None, source=None) -> RigidSweep | None:
+    """`turns_ok(self, linkage)` (or a swing) alone when other motions ride on its bodies (`_riders`; FINDINGS item
+    2 of the lamp after-probe: swept alone, the lower arm left the upper arm and its spring where built, a false
+    clash): one line along its coordinate, every rider carried with its carrier at its own built coordinate
+    (`Mech.moves`), each pair the swept motion moves apart, as `mixed` sweeps it along that coordinate: its links'
+    pairs (`build`'s `groups()`, each link a body of it) and its moving and still ones among them. Its whole range,
+    as `build`'s (a swing's or a linkage's `check_args` refuses `over=`); an `also=` pair it never moves apart
+    refused, as `mixed` refuses it. None when nothing rides on it (its own `build` sweep)."""
+    riders = _riders(assembly, kind)
+    if not riders:
+        return None
+    kinds = (kind, *riders)
+    for k in kinds:
+        k.check_parts(assembly, (), source)
+    mech = Mech(assembly, kinds, source=source)
+    none = (None,) * len(kinds)
+
+    def on(u) -> tuple:
+        return mech.where[id(u)][1] if id(u) in mech.where else none
+
+    def moved_apart(a, b) -> bool:  # kind 0 puts them in different bodies (or moves one only)
+        return on(a)[0] != on(b)[0]
+
+    declared = tuple(p for k in kinds for p in k.declared())
+    belts = _moving_belts(assembly, declared)
+    touching = {p for a, b in kind.touching() for p in ((id(a), id(b)), (id(b), id(a)))}
+    pairs = []
+    units = tuple(u for u in _units(assembly) if u not in belts)
+    for j, a in enumerate(units):
+        for b in units[j + 1:]:
+            if moved_apart(a, b) and (id(a), id(b)) not in touching:
+                first = a if on(a) != none else b
+                pairs.append((first, b if first is a else a))
+    moving = [u for u, got in mech.where.values() if got != none]
+    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving})
+    for a, b in extra:
+        if not moved_apart(a, b):
+            raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
+                       f"sweep would never move them apart", source)
+        pairs.append((a, b))
+    for belt, c in _belt_pairs(assembly, belts, tuple(u for k in kinds for u in k.rides())):
+        if on(c)[0] is not None or any(on(h)[0] is not None for h in _leaves(_held_by(belt))):
+            pairs.append((belt, c))
+    if not pairs:
+        raise _bad(kind.empty, source)
+    pairs, pressed = _set_apart(tuple(pairs))
+    here = tuple(b for b in belts if any(b in p for p in (*pairs, *pressed)))
+    c = mech.coordinates[0]
+    n = c.default_steps if steps is None else _steps(steps, source)
+    named = tuple(dict.fromkeys(p for k in kinds for p in own_axis(assembly, k.motion))) + _named(extra)
+    label = name if name is not None else f"turns({c.name})"
+    bearing = {(id(a), id(b)) for a, b in kind.bearing()}
+    return _line(mech, 0, mech.lines(0)[0], n, pairs, pressed, here, bearing, named, label, source)
+
+
 def _line(mech, i, fixed, n, pairs, pressed, belts, bearing, named, label, source) -> RigidSweep:
     """One line of a mixed sweep: coordinate `i` over its range, the others at `fixed` (its own entry None), each step
     `mech.moves` there, bound by kind `i`'s rates where the kinds inside it put each unit (`Mech.before`). `bearing`:

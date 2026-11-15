@@ -251,8 +251,10 @@ def carried(assembly, kind, *, steps=None, also=None, name=None, source=None) ->
     """`turns_ok(self, linkage)` (or a swing) alone when other motions ride on its bodies (`_riders`; FINDINGS item
     2 of the lamp after-probe: swept alone, the lower arm left the upper arm and its spring where built, a false
     clash): one line along its coordinate, every rider carried with its carrier at its own built coordinate
-    (`Mech.moves`), each pair the swept motion moves apart, as `mixed` sweeps it along that coordinate. None when
-    nothing rides on it (its own `build` sweep)."""
+    (`Mech.moves`), each pair the swept motion moves apart, as `mixed` sweeps it along that coordinate: its links'
+    pairs (`build`'s `groups()`, each link a body of it) and its moving and still ones among them. Its whole range,
+    as `build`'s (a swing's or a linkage's `check_args` refuses `over=`); an `also=` pair it never moves apart
+    refused, as `mixed` refuses it. None when nothing rides on it (its own `build` sweep)."""
     riders = _riders(assembly, kind)
     if not riders:
         return None
@@ -280,7 +282,11 @@ def carried(assembly, kind, *, steps=None, also=None, name=None, source=None) ->
                 pairs.append((first, b if first is a else a))
     moving = [u for u, got in mech.where.values() if got != none]
     extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving})
-    pairs += [(a, b) for a, b in extra if moved_apart(a, b)]
+    for a, b in extra:
+        if not moved_apart(a, b):
+            raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
+                       f"sweep would never move them apart", source)
+        pairs.append((a, b))
     for belt, c in _belt_pairs(assembly, belts, tuple(u for k in kinds for u in k.rides())):
         if on(c)[0] is not None or any(on(h)[0] is not None for h in _leaves(_held_by(belt))):
             pairs.append((belt, c))

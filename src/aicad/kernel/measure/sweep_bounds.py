@@ -38,6 +38,7 @@ from aicad.kernel.faces import faces_of
 from aicad.kernel.measure.base import _is_cable, _unit_of, _units
 from aicad.kernel.measure.distance import _Pieces, _unit
 from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _trayed
+from aicad.kernel.member_body import end_of
 from aicad.kernel.units import frame_of, fresh, rel
 from aicad.mechanism.member import Hoop, bound
 
@@ -172,6 +173,17 @@ def bodies(decl, keys_of) -> dict:
     return {k: e for k, e in out.items() if e is not None}
 
 
+def _befores(decl, keys_of) -> dict:
+    """`{unit path: its body's before motion}` of a linkage sweep's rate entries (`RigidSweep.planar`'s fourth's
+    `before`: a nested unit's fixed motion inside the one swept, None: as placed)."""
+    out: dict = {}
+    for parts, _w, _s, *before in decl.planar[3]:
+        for part, moved in zip(parts, before[0] if before else (None,) * len(parts)):
+            for key in keys_of(part):
+                out[key] = moved
+    return out
+
+
 def together(entries: dict, kx: str, ky: str, ends_of) -> bool:
     """Whether a pair keeps its place relative to itself along a linkage sweep's line: both units in one body (or both
     held), a re-solved member counted by its two ends' owners (`ends_of(path)`: their unit paths, or None for no
@@ -188,35 +200,55 @@ def together(entries: dict, kx: str, ky: str, ends_of) -> bool:
 
 
 def _spine(piece, key):
-    """A piece's centre line as an edge, as placed, and its pipe's radius: the line from its key (`_Pieces.keys`: its
-    start, its end, an arc's middle), the radius its pipe's own (the largest of its side's cylinder or torus: a span
-    a bundle shares is drawn wider than the cable); None when the key is no such line (a member's ring) or its pipe has
-    any other side. Made once per piece."""
+    """`(edge, r, line)`: a piece's centre line as an edge, as placed, a radius it lies within, and the line's two
+    points when it is straight (None: an arc). From its key (`_Pieces.keys`): a cable's piece or a coil's rod (its
+    start, its end, an arc's middle, then its radius) by its pipe's own radius (the largest of its side's cylinder or
+    torus: a span a bundle shares is drawn wider than the cable); a member's loop (`Hoop`: its centre, centre +
+    normal, then `(inner, outer, thickness)`) by the solid cylinder that holds it, radius `outer`, its axis across the
+    thickness, centre -/+ thickness/2 along the normal. None when the key is no such line, or the pipe has any other
+    side. Made once per piece."""
     if "_spine" not in piece.__dict__:
-        found, radii = None, []
-        for face in faces_of(piece.shape):
-            surface = BRepAdaptor_Surface(face)
-            kind = surface.GetType()
-            if kind == GeomAbs_Cylinder:
-                radii.append(surface.Cylinder().Radius())
-            elif kind == GeomAbs_Torus:
-                radii.append(surface.Torus().MinorRadius())
-            elif kind != GeomAbs_Plane:
-                radii = None
-                break
-        points = key[:-1]
-        if radii and len(points) in (2, 3) and all(len(p) == 3 for p in points):
-            a, b = gp_Pnt(*points[0]), gp_Pnt(*points[1])
-            try:
-                if len(points) == 2 and a.Distance(b) > 1e-7:
-                    found = (BRepBuilderAPI_MakeEdge(a, b).Edge(), max(radii))
-                elif len(points) == 3:
-                    arc = GC_MakeArcOfCircle(a, gp_Pnt(*points[2]), b)
-                    found = (BRepBuilderAPI_MakeEdge(arc.Value()).Edge(), max(radii)) if arc.IsDone() else None
-            except Exception:  # noqa: BLE001  builtin-ok: OCCT's own refusal of a degenerate line: measured exactly
-                found = None
-        piece._spine = found
+        piece._spine = _hoop_spine(key) if isinstance(key[-1], tuple) else _pipe_spine(piece, key)
     return piece._spine
+
+
+def _hoop_spine(key):
+    """`_spine` of a member's loop: the axis segment of the cylinder of radius `outer` and length `thickness` that
+    holds the ring (`member_body._ring`), or None (degenerate)."""
+    (_inner, outer, thickness), c = key[-1], np.asarray(key[0], dtype=float)
+    n = np.asarray(key[1], dtype=float) - c
+    if not (len(n) == 3 and np.linalg.norm(n) > 1e-9 and thickness > 1e-9 and outer > 0.0):
+        return None
+    n = n / np.linalg.norm(n)
+    a, b = (tuple(float(v) for v in c + n * h) for h in (-thickness / 2, thickness / 2))
+    return BRepBuilderAPI_MakeEdge(gp_Pnt(*a), gp_Pnt(*b)).Edge(), float(outer), (a, b)
+
+
+def _pipe_spine(piece, key):
+    """`_spine` of a cable's piece or a coil's rod: its key's centre line, its pipe's own radius."""
+    found, radii = None, []
+    for face in faces_of(piece.shape):
+        surface = BRepAdaptor_Surface(face)
+        kind = surface.GetType()
+        if kind == GeomAbs_Cylinder:
+            radii.append(surface.Cylinder().Radius())
+        elif kind == GeomAbs_Torus:
+            radii.append(surface.Torus().MinorRadius())
+        elif kind != GeomAbs_Plane:
+            radii = None
+            break
+    points = key[:-1]
+    if radii and len(points) in (2, 3) and all(len(p) == 3 for p in points):
+        a, b = gp_Pnt(*points[0]), gp_Pnt(*points[1])
+        try:
+            if len(points) == 2 and a.Distance(b) > 1e-7:
+                found = (BRepBuilderAPI_MakeEdge(a, b).Edge(), max(radii), tuple(points))
+            elif len(points) == 3:
+                arc = GC_MakeArcOfCircle(a, gp_Pnt(*points[2]), b)
+                found = (BRepBuilderAPI_MakeEdge(arc.Value()).Edge(), max(radii), None) if arc.IsDone() else None
+        except Exception:  # noqa: BLE001  builtin-ok: OCCT's own refusal of a degenerate line: measured exactly
+            found = None
+    return found
 
 
 def spine_gap(pieces, other, mine, theirs) -> float | None:
@@ -239,7 +271,7 @@ def spine_gap(pieces, other, mine, theirs) -> float | None:
         if spine is None:
             best = min(best, gap)
             continue
-        edge, r = spine
+        edge, r, line = spine
         edge = edge if loc is None else edge.Moved(loc)
         box = u.box_at(mine)
         for low, shape, r_other in targets:
@@ -253,8 +285,8 @@ def spine_gap(pieces, other, mine, theirs) -> float | None:
             if not dist.IsDone() or dist.NbSolution() < 1:
                 return None
             got = max(dist.Value() - r - r_other, near)
-            if got < best and r_other == 0.0 and len(pieces.keys[i]) == 3:  # a straight pipe against a rigid unit
-                got = max(got, _end_on_gap(pieces.keys[i][:2], r, mine, other, theirs))
+            if got < best and r_other == 0.0 and line is not None:  # a straight pipe against a rigid unit
+                got = max(got, _end_on_gap(line, r, mine, other, theirs))
             best = min(best, got)
     if other.holds(_moved(pieces.points, mine), theirs) or pieces.holds(_moved(other.points, theirs), mine):
         return None
@@ -301,33 +333,47 @@ def _moved(points, trsf) -> list:
 
 
 def member_scale(entries: dict, rated: tuple, axis, ends: list, frames: list, ts, states, safety: float,
-                 owners: tuple, other: str) -> float | None:
+                 owners: tuple, other: str, built: tuple, other_built) -> float | None:
     """A layered linkage line's bisection bound per unit t (`_refine`'s scale) for a re-solved member and a rigid unit
     `other` (lamp after-probe speed), read in `other`'s own frame: each end moves relative to it no faster than
-    (w_end + w_other) x its reach from the plane's axis + s_end + s_other (each body's entry in `rated`,
-    `RigidSweep.planar`'s `(units, w, s, ...)`: a turn of w and a frame shift of s per unit t; nothing when the end's
-    owner is in `other`'s body), its reach the farthest it lies from the axis at a step plus the shift between steps,
-    and no slower than measured between steps (`safety` times over, as `_Bands.member_rate` reads it); the member's
+    its own body's rate, w_end x its reach from the plane's axis where built + s_end (`mech.Linkage.rates`, which
+    bound a point's speed by its built place: each body's entry in `rated`, `RigidSweep.planar`'s `(units, w, s,
+    ...)`: a turn of w and a frame shift of s per unit t), plus `other`'s body's at the point of it the end lies on,
+    w_other x that point's reach where built + s_other (nothing when the end's owner is in `other`'s body). That
+    point's built place is read at each step (the end taken back by `other`'s move and on by its built one) and
+    between steps lies within the relative speed V times half a step of one read, so V <= (w_end r_end + s_end +
+    w_other m + s_other) / (1 - w_other dt / 2), m the farthest read; and no slower than measured between steps (`safety` times over, as `_Bands.member_rate` reads it); the member's
     points then move at most `mechanism.member.bound` times its faster end, and its loops turn with their pins' axes.
     A spring hooked on the bar it is swept against moves slowly against it near the hook, where the world bound
     (each end's owner's rate plus the bar's) bisected it a thousand times. None when an end's owner or `other` has no
     entry (or several), or the ends were not read at every step.
 
     `ends`: per step, the member's two `MemberEnd`s (world); `frames`: per step, `other`'s transform (a `gp_Trsf`, or
-    None: as placed); `owners`: its ends' owners' unit paths; `states`: its solves so far."""
+    None: as placed); `owners`: its ends' owners' unit paths; `states`: its solves so far; `built`: its two ends' points
+    where built (as placed, each moved by its body's `before`, as `sweep._planar_stroke` reads a unit's box);
+    `other_built`: `other`'s `before` transform (None: as placed)."""
     if other not in entries or any(o not in entries for o in owners) or any(e is None for e in ends):
         return None
     o, n = (np.asarray(v, dtype=float) for v in axis)
     w_o, s_o = rated[entries[other]][1:3]
     steps = max((b - a for a, b in pairwise(ts)), default=0.0)
+
+    def reach(points) -> float:
+        rel = np.asarray(points, dtype=float).reshape(-1, 3) - o
+        return float(np.sqrt(np.maximum((rel * rel).sum(axis=1) - (rel @ n) ** 2, 0.0)).max())
+
+    if abs(w_o) * steps / 2 >= 1.0:
+        return None
     floor = 0.0
     for i, owner in enumerate(owners):
         if entries[owner] == entries[other]:
             continue
         w, s = rated[entries[owner]][1:3]
-        rel = np.array([e[i].point for e in ends], dtype=float) - o
-        reach = float(np.sqrt(np.maximum((rel * rel).sum(axis=1) - (rel @ n) ** 2, 0.0)).max()) + s * steps / 2
-        floor = max(floor, (w + w_o) * reach + s + s_o)
+        m = 0.0
+        if w_o:
+            m = reach([_in(_in(e[i].point, None if f is None else f.Inverted()), other_built)
+                       for e, f in zip(ends, frames)])
+        floor = max(floor, (abs(w) * reach(built[i]) + s + abs(w_o) * m + s_o) / (1.0 - abs(w_o) * steps / 2))
     speed, turn = 0.0, 0.0
     back = [None if f is None else f.Inverted() for f in frames]
     for k in range(len(ends) - 1):
@@ -369,18 +415,21 @@ def band_spine_gap(vx, vy, tx, ty) -> float | None:
     return spine_gap(vy, vx, ty, tx) if isinstance(vy, _Pieces) else None
 
 
-def refine_scale(node, decl, bands, x, y, steps: list, otherwise) -> float:
+def refine_scale(node, decl, bands, x, y, steps: list, otherwise, before) -> float:
     """A continuous sweep's pair's bisection bound per unit t for `_refine`: on a linkage line (`RigidSweep.planar`;
     never with followers, nor without the run's caches: the test hook), 0 for a pair carried alike (`together`), a
     member and a rigid unit's in the rigid unit's frame (`member_scale`) where it is less than `otherwise()` (the
-    sweep's own, `sweep._pair_scale`); else `otherwise()`."""
+    sweep's own, `sweep._pair_scale`); else `otherwise()`. `before(motion)`: a body's `before` motion as a transform
+    (`sweep._before`)."""
     if decl.planar is None or decl.followers or fresh():
         return otherwise()
     memo = bands.__dict__.setdefault("_bodies", {})
     if id(decl) not in memo:
-        memo[id(decl)] = (decl, bodies(decl, lambda p: [rel(node, u.part) for u in _units(_unit_of(node, p, decl))]),
-                          planar_frame(node, decl))
-    _, entries, axis = memo[id(decl)]
+        def keys_of(p):
+            return [rel(node, u.part) for u in _units(_unit_of(node, p, decl))]
+
+        memo[id(decl)] = (decl, bodies(decl, keys_of), planar_frame(node, decl), _befores(decl, keys_of), {})
+    _, entries, axis, befores, built = memo[id(decl)]
     ends = {k: tuple(rel(node, port_origin(p).owner) for p in m.ends) for k, m in bands.members.items()}
     kx, ky = rel(node, x.part), rel(node, y.part)
     if not all(k not in bands or k in ends for k in (kx, ky)):
@@ -390,11 +439,14 @@ def refine_scale(node, decl, bands, x, y, steps: list, otherwise) -> float:
     base = otherwise()
     for k, other in ((kx, ky), (ky, kx)):
         if k in ends and other not in bands:
+            if k not in built:  # its ends where built: each on its owner moved by that body's `before`
+                built[k] = tuple(end_of(node, p, {o: before(befores.get(o))}).point
+                                 for p, o in zip(bands.members[k].ends, ends[k]))
             got = member_scale(entries, decl.planar[3], axis, [bands._ends.get((k, ("step", j))) for j in
                                                                 range(len(steps))],
                                [moves.get(other) for _, moves in steps], decl.ts,
                                [st for (name, _), st in bands._solved.items() if name == k], MEMBER_SAFETY, ends[k],
-                               other)
+                               other, built[k], before(befores.get(other)))
             return base if got is None else min(base, got)
     return base
 

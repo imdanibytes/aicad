@@ -173,3 +173,61 @@ def test_the_spine_bound_never_passes_a_cable_closer_than_it(box, pieces, r, oth
     bound = spine_gap(cable, other, None, None)
     exact = cable.distance(other)[0]
     assert bound is None or bound <= exact + SLACK, (bound, exact)
+
+
+def _member(items):
+    """`_Pieces` of a member's `Bar`s and `Hoop`s, keyed as a sweep keys them (`_Bands._member_unit`); None when
+    none is made."""
+    from aicad.kernel.measure.distance import _Pieces, _Unit
+    from aicad.kernel.member_body import solid_of
+    from aicad.mechanism.member import Hoop
+
+    keys, units = [], []
+    for item in items:
+        solid = solid_of(item)
+        if solid is None:
+            continue
+        keys.append((item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
+            item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)), (item.inner, item.outer,
+                                                                                   item.thickness)))
+        units.append(_Unit(_built(solid), divide=False))
+    if not keys:
+        return None
+    from aicad.kernel.common import compound
+
+    return _Pieces(_built(compound([u.shape for u in units])), None, keys, list(range(len(keys))), units=units)
+
+
+def _item(kind, a, b, r, inner, thick):
+    from aicad.mechanism.member import Bar, Hoop
+
+    if kind == "bar":
+        return Bar(a, b, r)
+    n = np.subtract(b, a)
+    if np.linalg.norm(n) < 1e-3:
+        n = np.array([0.0, 0.0, 1.0])
+    return Hoop(a, tuple(float(v) for v in n / np.linalg.norm(n)), inner, inner + r, thick)
+
+
+item_ = st.tuples(st.sampled_from(("bar", "hoop")), point, point, st.floats(0.5, 6.0), st.floats(0.5, 6.0),
+                  st.floats(0.3, 6.0))
+
+
+@examples(ci=25)
+@given(box=st.tuples(st.tuples(near, near, near), st.tuples(size, size, size)),
+       items=st.lists(item_, min_size=1, max_size=3), others=st.one_of(st.none(), pieces_), r_other=st.floats(0.5, 4.0))
+def test_the_spine_bound_never_passes_a_member_closer_than_it(box, items, others, r_other):
+    """A member's pieces (a coil's `Bar`s, a hook's `Hoop` loops, each a solid as `member_body.solid_of` makes it,
+    keyed as a sweep keys it) against a box or a cable: `spine_gap` (a loop by the cylinder that holds it) is never
+    more than the exact distance."""
+    from aicad.kernel.measure.distance import _Unit
+    from aicad.kernel.measure.sweep_bounds import spine_gap
+
+    member = _member([_item(*i) for i in items])
+    other = _Unit(_built(_solid("box", *box)), divide=True) if others is None else _cable(others, r_other)
+    if member is None or other is None:
+        return
+    for x, y in ((member, other), (other, member)) if others is not None else ((member, other),):
+        bound = spine_gap(x, y, None, None)
+        exact = x.distance(y)[0]
+        assert bound is None or bound <= exact + SLACK, (bound, exact)

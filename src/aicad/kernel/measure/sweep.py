@@ -806,7 +806,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 if key in whole or key not in values:
                     continue
                 scale = refine_scale(node, decl, bands, x, y, steps, lambda: _pair_scale(
-                    decl, rates, rel(node, x.part), rel(node, y.part), moving, bands))
+                    decl, rates, rel(node, x.part), rel(node, y.part), moving, bands), lambda m: _before(node, m))
                 probe = _probe(node, decl, None if rel(node, x.part) in bands else _unit(units, x),
                                None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units,
                                scale if rates is not None and decl.planar is not None else None)

@@ -3,7 +3,10 @@
 - energy balance: Σ sources = Σ flow to the ambient, within 1e-9 relative;
 - monotone: raising any one source lowers no temperature (the conductance matrix is an M-matrix);
 - every temperature at or above the ambient when every source is at or above 0;
-- the plugin's band holds its nominal, and the network's values are the same whatever order its links are listed in.
+- the plugin's band holds every temperature solved with h, every emissivity and each joint family's conductance drawn
+  anywhere in their bands (a family's joints together): what the band says it covers (`BAND_COVERS`); its nominal
+  among them, and the same whatever order the links are listed in;
+- a group of nodes with no way to the ambient is held at it when it gives no heat, and refused when it gives some.
 
     uv run pytest tests/analysis/test_fuzz_p3_network.py --hypothesis-profile=fuzz
 """
@@ -14,7 +17,9 @@ from hypothesis import strategies as st
 
 from aicad.analysis import Backbone, PartKey
 from aicad.analysis.plugin import FacetValue
-from aicad.analysis.thermal_network import ThermalLink, ThermalNetwork, ThermalNode, flows, solve_network
+from aicad.analysis.thermal_network import ThermalLink, ThermalNetwork, ThermalNode, flows, node_heat, solve_network
+
+FAMILIES = {"metal": (4560.0, 1894.0, 11000.0), "polymer": (300.0, 100.0, 1000.0), "unknown": (1000.0, 100.0, 11000.0)}
 
 
 @st.composite
@@ -31,8 +36,8 @@ def networks(draw):
     for i in range(n):
         for j in range(i + 1, n):
             if draw(st.booleans()):
-                hc = draw(st.floats(50.0, 20000.0))
-                links[(keys[i], keys[j])] = ThermalLink(draw(st.floats(1e-6, 0.01)), (hc, hc / 3, hc * 3))
+                family = draw(st.sampled_from(sorted(FAMILIES)))
+                links[(keys[i], keys[j])] = ThermalLink(draw(st.floats(1e-6, 0.01)), FAMILIES[family], family)
     # every node sheds somewhere: the first exposed, the rest exposed or linked
     if all(nd.exposed == 0 for nd in nodes.values()):
         k0 = keys[0]
@@ -85,11 +90,12 @@ def test_monotone_and_above_ambient(case, data):
 
 
 @settings(deadline=None, max_examples=30)
-@given(networks(), st.randoms())
-def test_the_plugin_bands_hold_nominal_and_listing_order_does_not_matter(case, rnd):
+@given(networks(), st.randoms(), st.data())
+def test_the_band_holds_every_family_shared_draw_and_listing_order_does_not_matter(case, rnd, data):
     nodes, links, heat, ambient, h = case
     if not _sheds(nodes, links):
         return
+    band_h = (h, h / 2, h * 2)
 
     def solved(order):
         listed = dict(order)
@@ -103,7 +109,7 @@ def test_the_plugin_bands_hold_nominal_and_listing_order_does_not_matter(case, r
             def solve(self, view):
                 return {"heat": FacetValue(dict(heat), self.name)}
 
-        net = ThermalNetwork("m", ambient, (h, h / 2, h * 2))
+        net = ThermalNetwork("m", ambient, band_h)
         return bb.solve(("temperature",), plugins=(net, Heat()))["temperature"]
 
     items = list(links.items())
@@ -111,6 +117,41 @@ def test_the_plugin_bands_hold_nominal_and_listing_order_does_not_matter(case, r
     rnd.shuffle(items)
     b = solved(items)
     for k, t in a.values.items():
-        lo, hi = a.bands[k]
-        assert lo - 1e-9 <= t <= hi + 1e-9
         assert math.isclose(t, b.values[k], rel_tol=1e-12, abs_tol=1e-9)
+    # h, every emissivity, and each family's conductance (its joints together) drawn inside their bands
+    for _ in range(5):
+        hh = data.draw(st.floats(band_h[1], band_h[2]))
+        e = {k: data.draw(st.floats(nd.emissivity[1], nd.emissivity[2])) for k, nd in nodes.items()}
+        fam = {f: data.draw(st.floats(lo, hi)) for f, (_, lo, hi) in FAMILIES.items()}
+        drawn_nodes = {k: ThermalNode(nd.area, nd.exposed, (e[k],) * 3, None, nd.length) for k, nd in nodes.items()}
+        temps = solve_network(drawn_nodes, links, heat, ambient, hh, "nominal", fam)
+        for k, t in temps.items():
+            lo, hi = a.bands[k]
+            slack = 1e-9 * max(1.0, abs(t)) + 1e-6 * (hi - lo)
+            assert lo - slack <= t <= hi + slack, (k, lo, t, hi)
+
+
+def test_an_island_with_no_heat_sits_at_the_ambient_and_one_with_heat_is_refused():
+    import pytest
+
+    from aicad.analysis import AnalysisError
+
+    a, b, c = (PartKey(f"m.{x}") for x in "abc")
+    nodes = {a: ThermalNode(0.01, 0.0, (0.9, 0.85, 0.95), None, 0.005),
+             b: ThermalNode(0.01, 0.0, (0.9, 0.85, 0.95), None, 0.005),
+             c: ThermalNode(0.01, 0.01, (0.9, 0.85, 0.95), None, 0.005)}
+    links = {(a, b): ThermalLink(1e-4, FAMILIES["metal"], "metal")}  # a and b touch each other only
+    temps = solve_network(nodes, links, {c: 1.0}, 20.0, 5.0)
+    assert temps[a] == temps[b] == 20.0 and temps[c] > 20.0
+    with pytest.raises(AnalysisError) as err:
+        solve_network(nodes, links, {a: 1.0}, 20.0, 5.0)
+    assert err.value.code == "missing-input" and "m.a, m.b give 1W" in str(err.value), str(err.value)
+
+
+def test_a_group_nodes_heat_is_its_parts_and_unknown_where_one_is():
+    group, inside, other = PartKey("m.bay"), PartKey("m.bay.drv"), PartKey("m.bay.fan")
+    node = ThermalNode(0.01, 0.01, (0.9, 0.85, 0.95), None, 0.005)
+    q, missing = node_heat({group: node}, FacetValue({inside: 2.0, other: 0.5}, "test"))
+    assert q == {group: 2.5} and not missing
+    q, missing = node_heat({group: node}, FacetValue({inside: 2.0}, "test", missing={other: "fan: say its heat"}))
+    assert not q and missing == {group: "fan: say its heat"}

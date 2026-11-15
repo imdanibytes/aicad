@@ -16,8 +16,8 @@ from OCP.GProp import GProp_GProps
 from aicad.analysis.electrics import electrics_fallbacks
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.thermal_data import ThermalFigure, contact_conductance, thermal_material
-from aicad.analysis.thermal_network import ThermalLink, ThermalNetwork, ThermalNode
+from aicad.analysis.thermal_data import ThermalFigure, contact_conductance, joint_family, thermal_material
+from aicad.analysis.thermal_network import BAND_COVERS, ThermalLink, ThermalNetwork, ThermalNode
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.sources import Source
 from aicad.errors import AicadError
@@ -85,7 +85,7 @@ def scope_attributes(backbone, node, profile) -> str:
                 contact[b] += area
                 hc = contact_conductance(mats[a], mats[b])
                 ka, kb = PartKey(raw[a][0].part.path), PartKey(raw[b][0].part.path)
-                links[(ka, kb)] = (ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high)),
+                links[(ka, kb)] = (ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high), joint_family(hc)),
                                    f"{area:.0f}mm² ({hc.source.title})")
         nodes = {}
         for name, (b, area, volume) in raw.items():
@@ -145,34 +145,73 @@ def measure_network(node, decl, call):
     biot = next((i for i in temps.assumed if i.name == "not isothermal"), None)
     caveat = f"; not isothermal (Biot over 0.1): {biot.value}" if biot is not None else ""
     msg = (f"{len(parts)} parts as nodes at {decl.ambient:g}°C ambient, {total:.3g}W in all; hottest: {shown}; the "
-           f"bands are the assumed convection, emissivities and contact conductances at their ends{caveat}")
+           f"bands cover {BAND_COVERS}{caveat}")
+    twice = analysis_backbone(node, call.profile).attribute("stated_twice")
+    if twice:
+        said = "; ".join(f"{_rel(node, k)} by {', '.join(lines)}" for k, (lines, _) in sorted(twice.items()))
+        return _result(node, decl, PASS, f"{msg}; heat stated twice, the lines added up: {said}: keep one "
+                       f"thermal.source per part, or allow('heat-stated-twice', reason=...)",
+                       warns="heat-stated-twice", inputs=tuple(temps.assumed))
     return _result(node, decl, PASS, msg, inputs=tuple(temps.assumed))
 
 
-def measure_temps(node, decl, call):
+def _network(node, decl, call):
+    """The `thermal.network` of the same checks() that `decl` (a `thermal.temps_ok`) reads: the one named by its
+    `network=`, else the only one; refused when there is none or several and no name says which."""
     nets = [d for d in call.declared if isinstance(d, NetworkAnalysis)]
-    target = decl.part
+    owner = type(node.part).__name__
+    if decl.network is not None:
+        named = [d for d in nets if d.label == decl.network]
+        if not named:
+            said = ", ".join(d.label for d in nets) or "none"
+            raise AnalysisError(f"{decl.label} reads the thermal.network named {decl.network!r}; {owner}.checks() "
+                                f"declares {said}", path=decl.part.path, source=decl.source, code="missing-input")
+        return named[0]
     if not nets:
-        raise AnalysisError(f"{decl.label} reads temperature[{target.path}]; nothing solves it here: add yield "
-                            f"thermal.network(ambient=...) in {type(node.part).__name__}.checks()",
-                            path=target.path, source=decl.source, code="missing-input")
-    temps = network_of(node, nets[0], call.profile)["temperature"]
+        raise AnalysisError(f"{decl.label} reads temperature[{decl.part.path}]; nothing solves it here: add yield "
+                            f"thermal.network(ambient=...) in {owner}.checks()",
+                            path=decl.part.path, source=decl.source, code="missing-input")
+    if len(nets) > 1:
+        raise AnalysisError(f"{decl.label}: {owner}.checks() declares {len(nets)} thermal networks "
+                            f"({', '.join(d.label for d in nets)}); say which it reads: thermal.temps_ok(..., "
+                            f"network=\"{nets[0].label}\") (each named with name=)",
+                            path=decl.part.path, source=decl.source, code="bad-check-args")
+    return nets[0]
+
+
+def measure_temps(node, decl, call):
+    """Every node of `decl.part` (itself, or each part below it) against `below`: too hot when any node's band is all
+    at or over it (named: the one whose band's bottom is highest); under it when every node's band is all under it
+    (named: the highest top); else a pass that warns `temperature-band` (named: the straddling node with the highest
+    top), which `allow('temperature-band', reason=...)` takes."""
+    target = decl.part
+    temps = network_of(node, _network(node, decl, call), call.profile)["temperature"]
     keys = [k for k in temps.values if k.kind == "part" and (k.path == target.path
                                                              or k.path.startswith(target.path + "."))]
     if not keys:
         raise AnalysisError(f"{decl.label}: {target.path} is no node of the network on {node.part.path} (a part with "
                             f"a body below it)", path=target.path, source=decl.source, code="missing-input")
-    worst = max(keys, key=lambda k: temps.bands[k][1])
-    t, (lo, hi) = temps.values[worst], temps.bands[worst]
-    where = f"{_rel(node, worst)} {t:.1f}°C ({lo:.1f} to {hi:.1f})"
     inputs = (Input("limit", f"{decl.below:g}°C", "declared", "thermal.temps_ok(below=)"), *temps.assumed)
-    if hi < decl.below:
-        return _result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where}", t, decl.below,
-                       inputs=inputs)
-    if lo >= decl.below:
-        return _result(node, decl, FAIL, f"over {decl.below:g}°C across its band: {where}: shed more heat (a "
-                       f"larger or anodised surface, a better joint to the frame) or give off less", t, decl.below,
-                       code="too-hot", inputs=inputs)
-    return _result(node, decl, FAIL, f"its band straddles {decl.below:g}°C: {where}: the assumed figures decide it; "
-                   f"narrow them (thermal.convection(h, low, high) measured, emissivity = on the part's class) or "
-                   f"allow('temperature-band', reason=...)", t, decl.below, code="temperature-band", inputs=inputs)
+
+    def where(k) -> str:
+        lo, hi = temps.bands[k]
+        return f"{_rel(node, k)} {temps.values[k]:.1f}°C ({lo:.1f} to {hi:.1f})"
+
+    over = [k for k in keys if temps.bands[k][0] >= decl.below]
+    if over:
+        worst = max(over, key=lambda k: temps.bands[k][0])
+        others = f" (and {len(over) - 1} more of its parts)" if len(over) > 1 else ""
+        return _result(node, decl, FAIL, f"over {decl.below:g}°C across its band: {where(worst)}{others}: shed more "
+                       f"heat (a larger or anodised surface, a better joint to the frame) or give off less",
+                       temps.values[worst], decl.below, code="too-hot", inputs=inputs)
+    straddle = [k for k in keys if temps.bands[k][1] >= decl.below]
+    if not straddle:
+        worst = max(keys, key=lambda k: temps.bands[k][1])
+        return _result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where(worst)}",
+                       temps.values[worst], decl.below, inputs=inputs)
+    worst = max(straddle, key=lambda k: temps.bands[k][1])
+    others = f" (and {len(straddle) - 1} more of its parts)" if len(straddle) > 1 else ""
+    return _result(node, decl, PASS, f"its band straddles {decl.below:g}°C: {where(worst)}{others}: the assumed "
+                   f"figures decide it; narrow them (thermal.convection(h, low, high) measured, emissivity = on the "
+                   f"part's class) or allow('temperature-band', reason=...)", temps.values[worst], decl.below,
+                   warns="temperature-band", inputs=inputs)

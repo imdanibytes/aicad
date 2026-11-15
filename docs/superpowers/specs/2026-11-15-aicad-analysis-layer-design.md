@@ -232,20 +232,43 @@ Each step follows the same loop: goldens first (red), the change, an independent
   adds slack and ends); a section between IEC 60228's rows (AWG 22's 0.326mm²) takes the nearest row scaled by
   section (derived). A pass-through's loss is (1 − η)/η × its output where an efficiency exists: `Power.into(
   efficiency=)`, or a supply's catalogue efficiency (the LRS rows). A load with no loss figure (a motor, a driver set by
-  `share=`, a spindle, a contactor's coil) is `missing-input`, naming the `thermal.source(self.<part>, <W>)` line. A
-  protective earth carries 0A.
+  `share=`, a spindle, a contactor's coil) is `missing-input`, naming the `thermal.source(self.<part>, <W>)` line. So
+  is a pass-through with a load on its output that has no figure: the circuit's draw counts only the loads with one,
+  so the loss would be under-counted (the router's LRS-50-24, whose board states no draw). A protective earth carries
+  0A. `thermal.source` is read from every checks() of the model, filtered to the network's subtree: an enclosing
+  assembly may state a sub-assembly's part's heat. Two lines for one part add up and warn `heat-stated-twice`.
 - **`FacetValue` gains `missing`** (key -> why, the line that supplies it) and **`bands`** (key -> (low, high)).
 - **The network's scope** is the checking assembly's leaf units (`kernel.units`), cables included (convection only);
   the backbone of an evaluated subtree is `kernel.heat_reader.analysis_backbone`, kept beside P1's per root.
   Contacts are the connection graph's planar patches over the flat view; rod-in-bore touches and screws add none.
-- **The band** is the 8 corners of three assumed parameters (convection h, every emissivity, every contact
-  conductance), each at its low and high end.
+- **The band** is each temperature's least and most over: convection h and every emissivity at their low and high
+  ends (each temperature is monotone in them: the conductance matrix is an M-matrix, and a larger conductance to the
+  ambient lowers every temperature), and each joint family present (metal, polymer, unknown) at 5 points across its
+  band, log-spaced, its nominal among them, every combination (4 × 6^families solves: 864 at most). One value per
+  family, its joints together. A contact conductance is not monotone (a better joint cools the hot side and warms
+  the cold one), so its ends alone are not an envelope: a printed bracket on a hot part reached 46.1°C over a band of
+  25.7 to 43.3 with the polymer joint at its high end and the metal joint at its low. **What it covers:** h, every
+  emissivity and each family's conductance anywhere in their bands (fuzzed: `test_fuzz_p3_network`). **What it does
+  not:** one joint's conductance straying from the others' of its family; drawn per joint, a temperature can leave the
+  band (by up to its rise again in random networks). The network's line says so.
+- **Islands.** A group of parts joined to each other and not to any exposed surface sits at the ambient when it gives
+  no heat, and is `missing-input` when it gives some (nothing says where its heat goes).
+- **`thermal.temps_ok` on an assembly** judges every part below it: too hot (`too-hot`, a failure) when any part's
+  band is all at or over the limit, naming the one whose bottom is highest; a pass when every part's band is all under
+  it; else a pass that warns `temperature-band` (`allow()` takes it), naming the straddling part with the highest
+  top. `network=` names the network it reads where a checks() declares several (refused otherwise).
+- **A unit that is a group of parts** (`kernel.units`: a rigid sub-assembly as one node) takes the sum of its parts'
+  heat, unknown where any is.
 - **Defaults sourced** (`docs/superpowers/research/2026-11-15-thermal-defaults.md`): `thermal.FREE_AIR` is 5 W/m²K
   (2.5 to 10), from Churchill-Chu and McAdams over a desktop machine's sizes, replacing §5 item 9's assumed 10; metal
   joints 1894 to 11000 W/m²K (Holman, Cengel); polymer joints and most emissivities' ends are assumed, labelled so.
-- **Deferred and unkept.** `thermal.network` and `thermal.temps_ok` are deferred (run by `aicad analyse` or `--only
-  thermal`) and never kept by the check cache (`keyed = False`): their heats are records of any part below, which the
-  check key does not see. P4's facet store keys them.
+- **Analyses, deferred and unkept.** `thermal.network` and `thermal.temps_ok` are analyses (`Declaration.analysis`):
+  run by `aicad analyse` or `--only thermal` (matched on the function that declared them, so a renamed one still
+  runs), never by the fab pack's or an exploded render's run, and not owed to the pack (`BuildResult.deferred` lists
+  them with `[analysis: thermal]`, which the pack skips and the build's deferred line names apart). An allow of
+  their codes is never `unused-allow` in a build; `aicad analyse` applies allows to their warnings. Never kept by the
+  check cache (`keyed = False`): their heats are records of any part, which the check key does not see. P4's facet
+  store keys them.
 - **Not done here:** `cables_ok` reading a solved cable temperature when a network is in scope (§2.6's second
   sentence): the network is deferred and `cables_ok` is not, so it needs P4's solve-before-spread; the
   `aicad measure temperature(x)` spelling (§2.7); `aicad build --only thermal` runs the checks but prints no tables.

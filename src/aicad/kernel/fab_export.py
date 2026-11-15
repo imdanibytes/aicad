@@ -31,7 +31,7 @@ import time
 from importlib import metadata
 from pathlib import Path
 
-from aicad.diagnostics import INFO, WARNING
+from aicad.diagnostics import INFO, WARNING, owed_to_pack
 from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import FabGap, gaps_md
@@ -72,8 +72,9 @@ def _refuse(result, part, each) -> None:
         n = len(failed)
         raise FabBlocked(f"export refused: the build has {n} failing check{'s' if n != 1 else ''} to fix first; the "
                          f"first, {first.path}.{first.name}: {first.message}")
-    if getattr(result, "deferred", None):
-        raise AicadError(NO_DEFERRED.format(skipped=", ".join(result.deferred)), code=BAD_ARGS_CODE)
+    owed = owed_to_pack(getattr(result, "deferred", None) or ())
+    if owed:
+        raise AicadError(NO_DEFERRED.format(skipped=", ".join(owed)), code=BAD_ARGS_CODE)
 
 
 def _owed(root) -> list:

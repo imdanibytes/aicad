@@ -76,11 +76,98 @@ def test_the_network_line_and_the_verdicts():
     net = lines["thermal.network"]
     assert net.passed and "2 parts as nodes at 20°C ambient, 5W in all" in net.message, net.message
     ok = lines["thermal.temps_ok(top)"]
-    assert not ok.passed and ok.code == "temperature-band", ok.message  # 36 to 87°C straddles 60
+    # 36 to 87°C straddles 60: a pass that warns, so allow() takes it
+    assert ok.passed and ok.warns == "temperature-band", ok.message
     assert "straddles 60°C" in ok.message
-    assert _built(100.0).checks[-1].passed
+    assert any(d.code == "temperature-band" and d.level == "warning" for d in result.diagnostics)
+    assert _built(100.0).checks[-1].passed and _built(100.0).checks[-1].warns is None
     hot = [c for c in _built(30.0).checks if c.name.startswith("thermal.temps_ok")][0]
     assert not hot.passed and hot.code == "too-hot", hot.message
+
+
+def test_allow_takes_the_band_and_a_plain_build_leaves_it_unjudged():
+    class Allowed(Pair):
+        def build(self):
+            super().build()
+            self.allow("temperature-band", reason="measured on the bench")
+
+    ran = build(Allowed(), only=["thermal"])
+    [band] = [d for d in ran.diagnostics if d.code == "temperature-band"]
+    assert band.suppressed_reason == "measured on the bench"
+    plain = build(Allowed())
+    assert not [d for d in plain.diagnostics if d.code == "unused-allow"], plain.diagnostics
+
+
+class Apart(Assembly):
+    """Two blocks apart, no contact: `cool` 10W with a painted case (ε 0.9: a narrow band), `bare` 5W bare
+    aluminium (ε 0.03 to 0.2: a wide one, its top the higher)."""
+
+    def build(self):
+        self.cool = Painted()
+        self.bare = Block().at(300 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield thermal.source(self.cool, 10 * W)
+        yield thermal.source(self.bare, 5 * W)
+        yield thermal.network(ambient=20)
+        yield thermal.temps_ok(self, below=45)
+
+
+class Painted(Block):
+    emissivity = 0.9
+
+
+def test_an_assemblys_temps_ok_fails_on_any_part_all_over_naming_it():
+    result = build(Apart(), only=["thermal"])
+    ok = next(c for c in result.checks if c.name.startswith("thermal.temps_ok"))
+    # cool: 47.6 to 74.6 (all over 45); bare: 38.7 to 98 (the higher top, straddling): too hot, naming cool
+    assert not ok.passed and ok.code == "too-hot", ok.message
+    assert ok.message.split(": ", 1)[1].startswith("cool "), ok.message
+
+
+def test_two_networks_need_a_name_and_network_picks_one():
+    class Two(Pair):
+        def checks(self):
+            yield thermal.source(self.top, 5 * W)
+            yield thermal.network(ambient=20, name="room")
+            yield thermal.network(ambient=40, name="hot")
+            yield thermal.temps_ok(self.top, below=200)
+            yield thermal.temps_ok(self.top, below=200, network="hot", name="hot_ok")
+
+    lines = {c.name: c for c in build(Two(), only=["thermal"]).checks}
+    assert lines["thermal.temps_ok(top)"].code == "bad-check-args", lines["thermal.temps_ok(top)"].message
+    # at 40°C, not the room's 52.4
+    assert lines["hot_ok"].passed and "top 71.8°C" in lines["hot_ok"].message, lines["hot_ok"].message
+
+
+def test_only_thermal_selects_by_kind_and_a_plain_build_owes_the_pack_nothing():
+    from aicad.diagnostics import deferred_text, owed_to_pack
+
+    class Named(Pair):
+        def checks(self):
+            yield thermal.source(self.top, 5 * W)
+            yield thermal.network(ambient=20, name="bay")
+            yield thermal.temps_ok(self.top, below=100, name="cpu")
+
+    ran = build(Named(), only=["thermal"])
+    assert {c.name for c in ran.checks} == {"bay", "cpu"}
+    plain = build(Named())
+    assert len(plain.deferred) == 2 and not owed_to_pack(plain.deferred), plain.deferred
+    assert deferred_text(plain.deferred) == "bay, cpu on 1 assembly: run by `aicad analyse FILE` or " \
+                                            "`aicad build --only thermal`"
+    pack = build(Named(), deferred=True)  # the fab pack's run: no analysis runs, none owed
+    assert not [c for c in pack.checks if c.name in ("bay", "cpu")] and not pack.deferred
+
+
+def test_a_part_stated_twice_warns():
+    class Twice(Pair):
+        def checks(self):
+            yield thermal.source(self.top, 3 * W)
+            yield thermal.source(self.top, 2 * W)
+            yield thermal.network(ambient=20)
+
+    [net] = build(Twice(), only=["thermal"]).checks
+    assert net.passed and net.warns == "heat-stated-twice" and "5W in all" in net.message, net.message
 
 
 def test_a_plain_build_declares_and_runs_none():

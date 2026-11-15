@@ -12,9 +12,9 @@
   (`aicad.analysis.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
   over each assumed figure's range. Deferred, as `build_order` is: a plain build declares it, `aicad analyse` and
   `aicad build --only thermal` run it. Its line is the report: nodes, the hottest, what it assumed.
-- `temps_ok(part, below=)`: every leaf of `part` under `below` °C at the band's top (pass), over it at the band's
-  bottom (fail), else straddling it (fail, `temperature-band`: the assumptions decide it). Reads the network of the
-  same checks().
+- `temps_ok(part, below=)`: every part of `part` under `below` °C at its band's top (pass); any at or over it at its
+  band's bottom (fail, `too-hot`); else a pass that warns `temperature-band` (the assumptions decide it: `allow()`
+  takes it). Reads the network of the same checks() (`network=` names one where there are several).
 
 Temperatures are plain °C floats (spec §5 item 3); a rise is in K. Pure Python."""
 from dataclasses import dataclass, field
@@ -97,6 +97,7 @@ class NetworkAnalysis(Declaration):
     ambient: float = 25.0
     convection: Convection = field(default=FREE_AIR)
     deferred = True
+    analysis = True
     keyed = False
 
     def default_name(self) -> str:
@@ -119,30 +120,39 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, name: str | None =
 
 @dataclass(frozen=True, eq=False)
 class TempsOk(Declaration):
-    """`thermal.temps_ok(part, below=)`: every leaf of `part` under `below` °C over its band. Deferred, unkept."""
+    """`thermal.temps_ok(part, below=, network=)`: every part of `part` under `below` °C over its band. An analysis
+    (run by `aicad analyse` or `--only thermal`), unkept."""
 
     measured_by = Measured("aicad.kernel.thermal_reader:measure_temps")
 
     part: object = None
     below: float = 0.0
+    network: str | None = None
     deferred = True
+    analysis = True
     keyed = False
 
     def default_name(self) -> str:
         return f"thermal.temps_ok({short_name(self.part)})"
 
     def depends_on(self, declared: list) -> list:
-        return [d for d in declared if isinstance(d, NetworkAnalysis)]
+        return [d for d in declared if isinstance(d, NetworkAnalysis)
+                and (self.network is None or d.label == self.network)]
 
 
-def temps_ok(part, *, below, name: str | None = None) -> TempsOk:
-    """`part` (a leaf, or an assembly: each of its leaves) stays under `below` °C, read from this checks()'
-    `thermal.network`: pass when the band's top is under it, fail when its bottom is over it, else fail as straddling
-    (`temperature-band`: the assumed figures decide it; narrow them, e.g. a measured convection)."""
+def temps_ok(part, *, below, network: str | None = None, name: str | None = None) -> TempsOk:
+    """`part` (a leaf, or an assembly: each of its parts) stays under `below` °C, read from this checks()'
+    `thermal.network` (`network=`: the one of that name, where it declares several): pass when every part's band is
+    all under it, fail (`too-hot`) when any part's band is all at or over it, else pass warning `temperature-band`
+    (the assumed figures decide it: narrow them, e.g. a measured convection, or `allow('temperature-band', ...)`)."""
     line = caller_source()
     target = check_part(part, "thermal.temps_ok", line)
-    return TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), name=name, source=line,
-                   function="thermal.temps_ok")
+    if network is not None and not (isinstance(network, str) and network):
+        raise ModelError(f"thermal.temps_ok(network=) takes the name of a thermal.network of the same checks() "
+                         f"(thermal.network(ambient=30, name=\"bay\")), got {value_text(network)}",
+                         code="bad-check-args", source=line)
+    return TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), network=network, name=name,
+                   source=line, function="thermal.temps_ok")
 
 
 __all__ = ["Convection", "FREE_AIR", "HeatSource", "NetworkAnalysis", "TempsOk", "convection", "network", "source",

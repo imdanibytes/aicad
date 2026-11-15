@@ -9,7 +9,9 @@ entities, and what the electrics and thermal plugins read, each a lazy attribute
 - `losses`: each part on a power circuit as a load, `((η, output W) or None, origin or why)`: a pass-through with
   an efficiency (its `Power.into(efficiency=)`, or a supply's catalogue `efficiency`) by its feeds' draw; a load with
   no loss figure None, its why naming the `thermal.source` line that states it.
-- `stated_heat`: each part's `thermal.source` records summed, `(W, their lines)`.
+- `stated_heat`: each part's `thermal.source` records summed, `(W, their lines)`: read from every part's checks() in
+  the model, so an enclosing assembly may state a sub-assembly's part's heat. `stated_twice`: each part stated by more
+  than one line, `(their lines, "")` (the network warns: two lines add up, which is seldom meant).
 - `thermal_nodes:<path>` and `thermal_links:<path>`: the thermal network's nodes and contacts for the scope at that
   path (`thermal_reader`), added when a network asks.
 
@@ -20,7 +22,7 @@ from aicad.analysis.kernel.backbone_reader import _root as _root_part
 from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
-from aicad.check_run import memo
+from aicad.check_run import current, memo
 from aicad.core.part import PartPattern, port_origin
 from aicad.electrics.devices import PowerSupply
 from aicad.errors import AicadError
@@ -63,7 +65,8 @@ def _currents(node, cables) -> tuple:
         if amps is None:
             why = origin or "no load beyond it and no motor at its ends"
             values[CableKey(c.path)] = (None, f"{_below_root(c)}: its current is not known ({why}): give Cable(..., "
-                                              f"current=), or state its heat: yield thermal.source(self.{_below_root(c)}, <W>)")
+                                              f"current=), or state its heat in {type(_root_part(c)).__name__}"
+                                              f".checks(): yield thermal.source(self.{_below_root(c)}, <W>)")
         else:
             values[CableKey(c.path)] = (float(amps), origin)
     return values, {}
@@ -81,7 +84,7 @@ def _resistances(by_path: dict, cables) -> tuple:
         key, spec = CableKey(c.path), c.spec
         if spec.mm2 is None:
             values[key] = (None, f"{_below_root(c)}: {spec.name}'s core section is unpublished, so its resistance is "
-                                 f"not known: give its current's heat with thermal.source(self.{_below_root(c)}, W)")
+                                 f"not known: give its current's heat with thermal.source(self.{_below_root(c)}, <W>)")
             continue
         given = given_length(c)
         if given is not None:
@@ -104,16 +107,24 @@ def _resistances(by_path: dict, cables) -> tuple:
     return values, {}
 
 
-def _watts_out(walk, owner, feeds) -> float | None:
-    """The watts `owner`'s feed ports give (their circuits' draw), or None where any is not known."""
+def _watts_out(walk, owner, feeds) -> tuple:
+    """`(watts, None)`: what `owner`'s feed ports give (their circuits' draw, every load's), or `(None, why)` where
+    any is not known: a feed with no draw or no volts, or a load on it with no figure (the draw counts only the loads
+    with one, so the loss would be under-counted)."""
     total = 0.0
     for f in feeds:
         port = owner.ports.get(f)
         draw = None if port is None else walk.draw(port)
         if draw is None or draw.watts is None:
-            return None
+            return None, f"its {f} has no draw in watts (no circuit from it, or no volts)"
+        unknown = [ld for ld in draw.loads if ld.amps is None]
+        if unknown:
+            ld = unknown[0]
+            more = f" (and {len(unknown) - 1} more)" if len(unknown) > 1 else ""
+            return None, (f"{_below_root(port_origin(ld.port).owner)}.{port_origin(ld.port).name} on its {f} draws no "
+                          f"figure{more}: {ld.rule}")
         total += float(draw.watts.value)
-    return total
+    return total, None
 
 
 def _losses(root_part, leaves: set) -> tuple:
@@ -137,11 +148,12 @@ def _losses(root_part, leaves: set) -> tuple:
             elif spec is not None and spec.efficiency is not None and pw is not None and pw.feeds:
                 eta, said = float(spec.efficiency), f"{spec.name}'s efficiency {spec.efficiency:g} (its catalogue row)"
             if eta is not None:
-                out = _watts_out(walk, owner, pw.feeds)
+                out, why = _watts_out(walk, owner, pw.feeds)
                 if out is None:
-                    unknown[key] = (f"{_below_root(owner)}: its output's watts are not known (a feed with no volts or "
-                                    f"no load figure), so its loss is not either: state it with "
-                                    f"thermal.source(self.{_below_root(owner)}, W)")
+                    unknown[key] = (f"{_below_root(owner)}: its output's watts are not known ({why}), so its loss is "
+                                    f"not either: give that load's draw, or state the loss in "
+                                    f"{type(root_part).__name__}.checks(): yield "
+                                    f"thermal.source(self.{_below_root(owner)}, <W>)")
                     continue
                 found.setdefault(key, []).append((eta, out, said))
                 continue
@@ -164,9 +176,13 @@ def _losses(root_part, leaves: set) -> tuple:
     return values, {}
 
 
-def _stated(nodes) -> tuple:
+def _stated(root, node) -> tuple:
+    """Each part's `thermal.source` records summed, `(W, their lines)`: every record of the whole model (`root`, the
+    root's evaluated tree: an enclosing assembly may state the heat of a part of a sub-assembly) whose part is `node`
+    or below it."""
+    inside = node.part.path
     sums: dict = {}
-    for b in nodes:
+    for b in built_nodes(root):
         if b.part.kind == "tool":
             continue
         for r in records_of(b):
@@ -174,9 +190,20 @@ def _stated(nodes) -> tuple:
                 continue
             targets = r.part.instances if isinstance(r.part, PartPattern) else (r.part,)
             for t in targets:
+                if t.path != inside and not t.path.startswith(inside + "."):
+                    continue
                 watts, lines = sums.get(PartKey(t.path), (0.0, []))
                 sums[PartKey(t.path)] = (watts + r.watts, [*lines, r.source or "thermal.source"])
-    return {k: (w, ", ".join(lines)) for k, (w, lines) in sums.items()}, {}
+    return sums
+
+
+def _root_built(node):
+    """The evaluated root of `node`'s model in this check run (the run's mass reader indexes every node), else
+    `node` itself."""
+    run = current()
+    if run is None or run.mass is None:
+        return node
+    return run.mass.index.get(id(_root_part(node.part)), node)
 
 
 def analysis_backbone(node, profile) -> Backbone:
@@ -192,12 +219,20 @@ def analysis_backbone(node, profile) -> Backbone:
     cables = [b.part for b in nodes if has(b.part, "cable")]
     root_part = _root_part(node.part)
     entities = {"part": [PartKey(b.part.path) for b in nodes], "cable": [CableKey(c.path) for c in cables]}
+    kept: dict = {}
+
+    def stated() -> dict:
+        if "v" not in kept:
+            kept["v"] = _stated(_root_built(node), node)
+        return kept["v"]
+
     providers = {
         "leaf": lambda: ({k: (True, "") for k in leaves}, {}),
         "cable_current": lambda: _currents(node, cables),
         "cable_resistance": lambda: _resistances(by_path, cables),
         "losses": lambda: _losses(root_part, leaves),
-        "stated_heat": lambda: _stated(nodes),
+        "stated_heat": lambda: ({k: (w, ", ".join(lines)) for k, (w, lines) in stated().items()}, {}),
+        "stated_twice": lambda: ({k: (lines, "") for k, (_, lines) in stated().items() if len(lines) > 1}, {}),
     }
     backbone = Backbone(entities, providers)
     if store is not None:

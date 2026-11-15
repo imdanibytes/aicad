@@ -123,11 +123,14 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "fab-stock-length", "fab-contact-wire")
 # the analysis layer, P3 (aicad.thermal.temps_ok): a part over its limit across its band, and a band that straddles
 # the limit (the assumed figures decide it)
-ALLOWABLE += ("too-hot", "temperature-band")
+ALLOWABLE += ("too-hot", "temperature-band", "heat-stated-twice")
 ALLOWABLE = tuple(dict.fromkeys(ALLOWABLE))  # once each: the process lints repeat the core ones
 # F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
 # build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)
 PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fab-stock-length", "fab-contact-wire"})
+# P3: the codes only an analysis raises (`thermal.temps_ok`), run by `aicad analyse` or `--only thermal`: a build
+# leaves an allow of one unjudged (never `unused-allow`)
+ANALYSIS_CODES = frozenset({"too-hot", "temperature-band", "heat-stated-twice"})
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port. The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -641,14 +644,41 @@ def partial_text(partial: dict) -> str:
     return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({filter_text(partial['only'], partial['skip'])})"
 
 
+ANALYSIS_MARK = " [analysis: "  # P3: a skipped analysis's entry in `BuildResult.deferred`: `... [analysis: thermal]`
+
+
+def analysis_entry(path: str, label: str, function: str | None) -> str:
+    """P3: a skipped analysis's entry in `BuildResult.deferred`, its kind (`thermal`, what `--only` takes) after it."""
+    kind = (function or label).split(".")[0]
+    return f"{path}: {label}{ANALYSIS_MARK}{kind}]"
+
+
+def owed_to_pack(deferred) -> list:
+    """The entries of `BuildResult.deferred` the fab pack runs (`build_order`), the analyses left out."""
+    return [label for label in deferred if ANALYSIS_MARK not in label]
+
+
 def deferred_text(deferred) -> str:
     """F1: the line a build that declared deferred checks prints after its counts, `build_order on 4 assemblies: run
-    by `aicad export --format fab` or `aicad build --only build_order``."""
-    paths = list(dict.fromkeys(label.split(": ", 1)[0] for label in deferred))
-    names = list(dict.fromkeys(label.split(": ", 1)[-1].split("(")[0] for label in deferred))
-    where = "1 assembly" if len(paths) == 1 else f"{len(paths)} assemblies"
-    return (f"{', '.join(names)} on {where}: run by `aicad export --format fab` or "
-            f"`aicad build --only {','.join(names)}`")
+    by `aicad export --format fab` or `aicad build --only build_order``; P3: the analyses (`thermal.network`) on a
+    line of their own, `run by `aicad analyse FILE` or `aicad build --only thermal``."""
+    def said(labels) -> tuple:
+        paths = list(dict.fromkeys(label.split(": ", 1)[0] for label in labels))
+        names = list(dict.fromkeys(label.split(": ", 1)[-1].split("(")[0] for label in labels))
+        return ", ".join(names), "1 assembly" if len(paths) == 1 else f"{len(paths)} assemblies", names
+
+    lines = []
+    pack = owed_to_pack(deferred)
+    if pack:
+        names, where, listed = said(pack)
+        lines.append(f"{names} on {where}: run by `aicad export --format fab` or "
+                     f"`aicad build --only {','.join(listed)}`")
+    analyses = [label for label in deferred if ANALYSIS_MARK in label]
+    if analyses:
+        kinds = list(dict.fromkeys(label.rsplit(ANALYSIS_MARK, 1)[1].rstrip("]") for label in analyses))
+        names, where, _ = said([label.rsplit(ANALYSIS_MARK, 1)[0] for label in analyses])
+        lines.append(f"{names} on {where}: run by `aicad analyse FILE` or `aicad build --only {','.join(kinds)}`")
+    return "\n".join(lines)
 
 
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:

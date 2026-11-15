@@ -11,7 +11,8 @@ give, stated here (each assumed, none from a datasheet this session could open):
 - each NEMA 23 motor: both phases at the driver's 2.8A through its 0.9Ω windings, 2 x I²R (its catalogue resistance:
   derived; iron losses left out);
 - the spindle: 15W in its body (assumed: its own fan carries the rest of its losses out), the governor 2% of it, the contactor's coil 2W,
-  the controller board 1W, the PWM converter 0.5W, the bay fan its 2.4W.
+  the controller board 1W, the PWM converter 0.5W, the bay fan its 2.4W;
+- the 24V supply's loss, 1.6W: the circuits give none, as the board on its output states no draw.
 
 Its own checks are the thermal ones alone (the router's are `parts/router.py`'s); it lives outside parts/, as the weak
 router does."""
@@ -37,6 +38,9 @@ class ThermalRouter(Router):
         yield thermal.source(self.governor, 10 * W)
         yield thermal.source(self.mains.k, 2 * W)
         yield thermal.source(self.board, 1 * W)
+        # the LRS-50-24's loss: its output's watts are not known (the board states no draw), so (1 - 0.88)/0.88 x
+        # about 12W out (the board's 7W, the converter's and the fan's 2.4W; assumed)
+        yield thermal.source(self.psu24, 1.6 * W)
         yield thermal.source(self.converter, 0.5 * W)
         yield thermal.source(self.fan, 2.4 * W)
         yield thermal.source(self.mains.start, 0 * W)  # a pushbutton's contacts: none worth counting

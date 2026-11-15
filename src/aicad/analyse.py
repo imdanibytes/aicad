@@ -10,6 +10,7 @@ Orchestration: it imports the kernel lazily (the CLI's `cmd_analyse` calls `anal
 import time
 from dataclasses import dataclass, field
 
+from aicad._build import _apply_allows, _check_warnings
 from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
 from aicad.kernel.heat_reader import built_nodes
@@ -29,10 +30,12 @@ SHOWN = 20  # a table's rows before it pages (--all lists them all)
 class Analysed:
     """What `analyse` found: `results` (the analyses' and readers' `CheckResult`s), `facets` (name -> FacetValue on
     the root), `networks` (each network's path and its temperature FacetValue), `errors` (the build's error
-    diagnostics), `root` the root part's path, `seconds` the analysis's wall time (the build's left out)."""
+    diagnostics), `warnings` the warnings of the passing checks that warn (`temperature-band`), each with its
+    `allow()` applied, `root` the root part's path, `seconds` the analysis's wall time (the build's left out)."""
 
     root: str = ""
     results: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
     facets: dict = field(default_factory=dict)
     networks: list = field(default_factory=list)
     errors: list = field(default_factory=list)
@@ -69,6 +72,7 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
         out.facets = heat_of(built, profile)
         out.schedule = ["electrics.current", "electrics.resistance", "electrics.losses"] + (
             ["thermal.network"] if out.networks else [])
+    out.warnings = _apply_allows(built.part, _check_warnings(out.results), report_unused=False)
     out.seconds = time.perf_counter() - started
     return out
 
@@ -166,8 +170,13 @@ def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None
                 lines += table_lines("temperature", temps, out.root, every=every, kind="part")
         elif name in out.facets:
             lines += table_lines(name, out.facets[name], out.root, every=every)
+    warned = {(w.path, w.message): w for w in out.warnings}
     for r in out.results:
-        lines.append(f"{r.status.upper()}  {r.name} ({r.path}): {r.message}" + (f" [{r.code}]" if r.code else ""))
+        w = warned.get((r.path, f"{r.name}: {r.message}"))
+        said = "" if w is None else f" [warns {w.code}" + (
+            f", allowed: {w.suppressed_reason}]" if w.suppressed_reason is not None else "]")
+        lines.append(f"{r.status.upper()}  {r.name} ({r.path}): {r.message}" + (f" [{r.code}]" if r.code else "")
+                     + said)
     if why:
         lines += why_lines(out, why)
     return lines
@@ -187,4 +196,5 @@ def to_dict(out: Analysed) -> dict:
             "facets": {n: facet(fv) for n, fv in out.facets.items()},
             "networks": [{"scope": s, "temperature": facet(t)} for s, t in out.networks],
             "checks": [r.to_dict() for r in out.results],
+            "warnings": [w.to_dict() for w in out.warnings],
             "errors": [{"code": e.code, "message": e.message} for e in out.errors]}

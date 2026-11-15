@@ -526,8 +526,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            # hardware spec §6: a cut over its maker's longest piece, a cable core no
                                            # crimp contact takes, raised by the pack
                                            "fab-stock-length", "fab-contact-wire",
-                                           # analysis layer P3: thermal.temps_ok's verdicts on a solved band
-                                           "too-hot", "temperature-band"}
+                                           # analysis layer P3: thermal.temps_ok's verdicts on a solved band,
+                                           # thermal.network's warning of a part's heat stated twice
+                                           "too-hot", "temperature-band", "heat-stated-twice"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

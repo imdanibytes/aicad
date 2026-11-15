@@ -180,5 +180,11 @@ def contact_conductance(a: ThermalMaterial, b: ThermalMaterial) -> ThermalFigure
     return UNKNOWN_H_C
 
 
+def joint_family(figure: ThermalFigure) -> str:
+    """The family a joint's contact conductance belongs to (`contact_conductance`'s figure): "metal", "polymer" or
+    "unknown". The network's band takes one value per family present, each at its ends (`thermal_network`)."""
+    return "metal" if figure is METAL_H_C else "polymer" if figure is PLASTIC_H_C else "unknown"
+
+
 __all__ = ["ANODISED_E", "BARE_ALUMINIUM_E", "FREE_AIR_H", "METAL_H_C", "PLASTIC_H_C", "ThermalFigure",
-           "ThermalMaterial", "UNKNOWN_E", "UNKNOWN_H_C", "contact_conductance", "thermal_material"]
+           "ThermalMaterial", "UNKNOWN_E", "UNKNOWN_H_C", "contact_conductance", "joint_family", "thermal_material"]

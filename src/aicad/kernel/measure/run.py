@@ -17,6 +17,7 @@ from aicad.core.graph import EncapsulationError, ModelError
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, mm
+from aicad.diagnostics import analysis_entry
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
@@ -108,6 +109,29 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store, run=run)
     return results
+
+
+def _runs_deferred(decl, label: str, run) -> bool:
+    """Whether a deferred `decl` (labelled `label`) runs in this run (`run_checks`' `(deferred, named, skipped)`): a
+    `build_order` in the fab pack's run (`deferred`) or when `--only` names it; an analysis (`thermal.network`) only
+    when `--only` names it or the function that declared it (`--only thermal`), never in the pack's run."""
+    deferred, named, _ = run
+    if named is not None and (named(label) or (decl.function is not None and named(decl.function))):
+        return True
+    return deferred and not decl.analysis
+
+
+def _skip(part, decl, label: str, run) -> None:
+    """List a deferred `decl` not run in `skipped` (`BuildResult.deferred`): a `build_order` as `"<part>: <label>"`,
+    an analysis with its kind after it (`diagnostics.analysis_entry`) and only outside the pack's run (the pack owes
+    it nothing)."""
+    deferred, _, skipped = run
+    if skipped is None:
+        return
+    if not decl.analysis:
+        skipped.append(f"{part.path}: {label}")
+    elif not deferred:
+        skipped.append(analysis_entry(part.path, label, decl.function))
 
 
 def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool]:
@@ -223,7 +247,6 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     from aicad import verdicts
     from aicad.kernel import check_pool
 
-    deferred, named, skipped = run
     slots: list[list] = []  # per node: (index, replayed result or None), in order
     errors: list = []
     todo: list[tuple[int, int, str]] = []  # (node, index, label) to measure
@@ -240,9 +263,8 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             name = names[i]  # as `_declared` read it, under `_CHECKING` as the serial run reads it (A1)
             if wants is not None and not wants(name, decl.function):
                 continue
-            if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(name))):
-                if skipped is not None:
-                    skipped.append(f"{part.path}: {name}")
+            if getattr(decl, "deferred", False) and not _runs_deferred(decl, name, run):
+                _skip(part, decl, name, run)
                 continue
             label, hit = _label(node, decl), None
             if store is not None:
@@ -541,14 +563,12 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
     part = node.part
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
-    deferred, named, skipped = run
 
     def kept(decl) -> bool:
         if wants is not None and not wants(decl.label, decl.function):
             return False
-        if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(decl.label))):
-            if skipped is not None:  # F1: declared, run only by the pack or --only (`BuildResult.deferred`)
-                skipped.append(f"{part.path}: {decl.label}")
+        if getattr(decl, "deferred", False) and not _runs_deferred(decl, decl.label, run):
+            _skip(part, decl, decl.label, run)  # F1: declared, run only by the pack or --only (`BuildResult.deferred`)
             return False
         return True
 

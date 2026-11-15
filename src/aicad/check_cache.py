@@ -779,7 +779,7 @@ class CheckStore:
     def key(self, node, decl: Declaration, declared: list) -> str | None:
         """The key of `decl`'s result, declared in `node.part.checks()` beside `declared`; None (measured, not
         stored) when it cannot be keyed. Never raises: like the build cache, a fault of its own is a miss."""
-        if isinstance(decl, (Check, Refused)) or any(vars(c).get("keyed") is False for c in type(decl).__mro__):
+        if isinstance(decl, (Check, Refused)) or not decl.keyed:
             return None  # the analysis layer's thermal declarations read records of any part below (P4 keys them)
         try:
             return self._key(node, decl, declared)

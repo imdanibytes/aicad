@@ -16,7 +16,7 @@ from aicad import N, build, mm
 from aicad.core.graph import ModelError
 from aicad.process import mechanical_of
 from aicad.profile import Profile
-from tests.structure.e6_rigs import GAP, cantilever, corner
+from tests.structure.e6_rigs import GAP, bonded_block, cantilever, corner
 
 L, B, H, F = 200.0, 10.0, 20.0, 10.0
 
@@ -118,3 +118,68 @@ def test_its_refusals_name_it_and_its_arguments():
     assert "stiffness_ok load is a force" in exc.value.message and "cutting_force" not in exc.value.message
     with pytest.raises(ModelError, match="stiffness_ok load is a force over 0, got"):
         structure.stiffness_ok(block.rail, block, load=-1 * N, within=0.1 * mm)
+
+
+# --- the review's fixes (E6 review 1-4) ------------------------------------------------------------------------------
+
+
+def test_a_load_at_the_point_reads_as_its_vector(bar):
+    """A `Load` of three forces on the point's own port is that vector."""
+    from aicad import structure
+
+    got = _check(build(cantilever(check=lambda s: structure.stiffness_ok(
+        s.bar.end, s.base, load=structure.Load(s.bar.end, (0 * N, F * N, 0 * N)), within=1 * mm))()))
+    assert got.status == "pass", got.message
+    assert _centre(got, "it") == pytest.approx(_centre(_check(bar), "y"), rel=1e-9), got.message
+
+
+@pytest.mark.parametrize("make, words", [
+    # a Load on another port was applied at the point, silently
+    (lambda s, L: L(s.bar.mid, (0 * N, 10 * N, 0 * N)), "acts at bar.mid, not at the point bar.end"),
+    # its moment was dropped, silently
+    (lambda s, L: L(s.bar.end, (0 * N, 10 * N, 0 * N), moment=(0 * N * mm, 0 * N * mm, 5000 * N * mm)),
+     "a moment"),
+    # a Load of one force (along its port) was refused as if it were no Load
+    (lambda s, L: L(s.bar.end, 10 * N), "three forces"),
+])
+def test_a_load_it_cannot_apply_is_refused_saying_what_it_takes(make, words):
+    from aicad import structure
+
+    got = _check(build(cantilever(check=lambda s: structure.stiffness_ok(
+        s.bar.end, s.base, load=make(s, structure.Load), within=1 * mm))()))
+    assert got.status == "fail" and got.code == "bad-check-args", got.message
+    assert got.message.startswith("stiffness_ok load") and words in got.message, got.message
+
+
+def test_a_point_on_the_ground_is_refused_naming_it():
+    from aicad import structure
+
+    got = _check(build(cantilever(check=lambda s: structure.stiffness_ok(s.base.side, s.base, load=F * N,
+                                                                         within=1 * mm))()))
+    assert got.status == "fail" and got.code == "bad-check-args", got.message
+    assert "the point is on the ground (base)" in got.message, got.message
+
+
+def test_a_loop_with_nothing_that_gives_says_it_reads_rigid():
+    """A steel cube (a block: rigid, not priced) bonded to its base: no term has a give; never a crash dividing by
+    its zero deflection."""
+    got = _check(build(bonded_block()()))
+    assert got.status == "fail" and got.code == "bad-load", got.message
+    assert "nothing on the loop between the point and the ground gives: it reads rigid" in got.message, got.message
+    assert "cube (a block, its give not priced)" in got.message, got.message
+
+
+def test_a_structures_words_name_no_firmware_and_its_end_is_the_librarys():
+    from aicad.structure.kernel.stiffness_loops import LoopError, end_of
+    from aicad.structure.stiffness import GENERIC, StiffnessOk
+
+    assert "firmware" not in GENERIC.play_fix and "cut" not in GENERIC.play_fix
+    from aicad.kits.mech.tip import VOICE
+
+    assert "firmware backlash compensation" in VOICE.play_fix  # tip_ok's words unchanged
+
+    class Mine(StiffnessOk):
+        end = "os.path:join"  # any importable name: never imported by a measure
+
+    with pytest.raises(LoopError, match="no stiffness end aicad knows"):
+        end_of(Mine())

@@ -146,7 +146,7 @@ def _dial_pose(at, source):
     return poses_of(at, source, VOICE)[0]
 
 
-def _loads(load, source) -> tuple[tuple, str]:
+def _loads(load, source, tip=None) -> tuple[tuple, str]:
     """`load` as `((label, direction, force), ...)` and its words: a `Cut` (`cutting_force`) its in-plane resultant
     along x and along y and its axial force along z; anything else as `structure.stiffness_ok` reads it (a force
     along x, y and z in turn; a `Load` or a vector (x, y, z) that direction only)."""
@@ -161,7 +161,7 @@ def _loads(load, source) -> tuple[tuple, str]:
             out.append(("z", (0, 0, 1.0), load.axial.value))
         return tuple(out), (f"the cut's {Quantity(r, 'force')} across the tool along x and y, its "
                             f"{load.axial} along z")
-    return loads_of(load, source, VOICE)
+    return loads_of(load, source, VOICE, tip)
 
 
 def _n(force: float) -> str:
@@ -258,7 +258,7 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
     stiffness`)."""
     source = caller_source()
     tip, work = arguments(VOICE, tip, work, source)
-    loads, text = _loads(load, source)
+    loads, text = _loads(load, source, tip)
     loads, text, peak, peak_text = _peak(loads, text, load, cut, source)
     from aicad.parts.cutting import CutForces
 

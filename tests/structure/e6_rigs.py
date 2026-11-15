@@ -19,9 +19,10 @@ from aicad import structure
 GAP = 0.04  # mm: the bar's root off the block's face (the module's docstring)
 
 
-def cantilever(length=200.0, b=10.0, h=20.0, material="aluminium_6061", load=10 * N, within=1 * mm):
-    """An assembly class: a `b` (y) x `h` (z) bar `length` long along +x of `material`, its root bonded to a steel
-    block, `stiffness_ok(bar.end, base, load=load, within=within)`."""
+def cantilever(length=200.0, b=10.0, h=20.0, material="aluminium_6061", load=10 * N, within=1 * mm, check=None):
+    """An assembly class: a `b` (y) x `h` (z) bar `length` long along +x of `material` (ports `end` and `mid`), its
+    root bonded to a steel block (its port `side`, on the block itself), `stiffness_ok(bar.end, base, load=load,
+    within=within)`, or `check(self)`'s declaration."""
 
     class Bar(Part):
         process = "cnc"
@@ -30,6 +31,8 @@ def cantilever(length=200.0, b=10.0, h=20.0, material="aluminium_6061", load=10 
             self.body = Box(length * mm, b * mm, h * mm).at(length / 2 * mm, 0 * mm, -h / 2 * mm)
             self.end_at = Datum.frame(at=(length * mm, 0 * mm, 0 * mm), normal="+x")
             self.port("end", self.end_at)
+            self.mid_at = Datum.frame(at=(length / 2 * mm, 0 * mm, 0 * mm), normal="+x")
+            self.port("mid", self.mid_at)
             self.root_at = Datum.frame(at=(-GAP * mm, 0 * mm, 0 * mm), normal="-x")
             self.port("root", self.root_at)
 
@@ -43,6 +46,8 @@ def cantilever(length=200.0, b=10.0, h=20.0, material="aluminium_6061", load=10 
             self.body = Box(60 * mm, 60 * mm, 60 * mm).at(-30 * mm, 0 * mm, -30 * mm)
             self.face_at = Datum.frame(normal="+x")
             self.port("face", self.face_at)
+            self.side_at = Datum.frame(at=(-30 * mm, 0 * mm, 30 * mm), normal="+z")
+            self.port("side", self.side_at)
 
     class Cantilever(Assembly):
         def build(self):
@@ -51,9 +56,48 @@ def cantilever(length=200.0, b=10.0, h=20.0, material="aluminium_6061", load=10 
             joint(self.base.face, self.bar.root)
 
         def checks(self):
+            if check is not None:
+                yield check(self)
+                return
             yield structure.stiffness_ok(self.bar.end, self.base, load=load, within=within)
 
     return Cantilever
+
+
+def bonded_block():
+    """An assembly class: a 20mm steel cube (a block: rigid, not priced) bonded to a steel base as the cantilever's bar
+    is, `stiffness_ok(cube.top, base)`: nothing between them gives."""
+
+    class Cube(Part):
+        process = "cnc"
+        material = "steel"
+
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 20 * mm).at(10 * mm, 0 * mm, -10 * mm)
+            self.top_at = Datum.frame(at=(20 * mm, 0 * mm, 0 * mm), normal="+x")
+            self.port("top", self.top_at)
+            self.root_at = Datum.frame(at=(-GAP * mm, 0 * mm, 0 * mm), normal="-x")
+            self.port("root", self.root_at)
+
+    class Base(Part):
+        process = "cnc"
+        material = "steel"
+
+        def build(self):
+            self.body = Box(60 * mm, 60 * mm, 60 * mm).at(-30 * mm, 0 * mm, -30 * mm)
+            self.face_at = Datum.frame(normal="+x")
+            self.port("face", self.face_at)
+
+    class Bonded(Assembly):
+        def build(self):
+            self.base = Base()
+            self.cube = Cube()
+            joint(self.base.face, self.cube.root)
+
+        def checks(self):
+            yield structure.stiffness_ok(self.cube.top, self.base, load=10 * N, within=1 * mm)
+
+    return Bonded
 
 
 class _Beam(Extrusion):

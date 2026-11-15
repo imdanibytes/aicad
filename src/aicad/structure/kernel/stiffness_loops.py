@@ -439,10 +439,18 @@ class PointEnd:
         return {}, None
 
 
+# the ends a stiffness declaration may name (`StiffnessOk.end`): the library's own, so a measure never imports a
+# module a user's class names
+ENDS = ("aicad.structure.kernel.stiffness_loops:PointEnd", "aicad.kits.mech.kernel.tip_tool:ToolEnd")
+
+
 def end_of(decl) -> PointEnd:
-    """The end a stiffness declaration names (`StiffnessOk.end`, "module:class"), for it."""
+    """The end a stiffness declaration names (`StiffnessOk.end`, "module:class", one of `ENDS`), for it."""
     import importlib
 
+    if decl.end not in ENDS:
+        raise LoopError(f"{decl.voice.check}: {decl.end!r} is no stiffness end aicad knows ({', '.join(ENDS)})",
+                        "bad-check-args")
     module, name = decl.end.split(":")
     return getattr(importlib.import_module(module), name)(decl)
 
@@ -628,6 +636,10 @@ def _shape(node, decl, profile) -> Loop:
     adj, kinds, drives, guides = loop_graph(node, g, end.kind)
     tip_u = _unit(node, port_origin(decl.point).owner, check)
     work_u = _unit(node, decl.ground, check)
+    if tip_u == work_u:  # nothing between them: a loop of no parts reads no give (the review's 2)
+        raise LoopError(f"{check}: {voice.point} is on the ground ({work_u}): nothing lies between them to give; "
+                        f"give {voice.point_arg}= a port on another part, or {voice.ground_arg}= the part it is "
+                        f"measured against", "bad-check-args")
     loop = blocks_between(adj, tip_u, work_u)
     slides = [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]
     # with no slides named: the loop's parts that can slide, by role (`_undriven`)

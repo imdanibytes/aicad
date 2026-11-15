@@ -407,6 +407,12 @@ def report(node, decl, loop, readings, profile, calibrated=None):
             free = free_at(readings, c, "stiff")
             return _result(node, decl, FAIL, f"{voice.check} {way} at {loop.poses[free.pose][0]}: {free.free}",
                            code="bad-load", inputs=inputs)
+        if not stiff[0] > 0:  # no term gives: a band from zero has no stiffness to read (the review's 2)
+            return _result(node, decl, FAIL, f"{voice.check} {way}: nothing on the loop between {voice.point} and "
+                           f"{voice.ground} gives: it reads rigid ({'; '.join(loop.rigid) or 'every link a tie'}), "
+                           f"which no part is: check a point whose loop has a part that bends (a member aicad slices, "
+                           f"a plate, a joint with its band), or price the block's give elsewhere",
+                           code="bad-load", inputs=inputs)
         k = (soft or centre or stiff)[1]
         pose = loop.poses[k][0]
         springs = loop.springs[k]

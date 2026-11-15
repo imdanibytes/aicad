@@ -67,8 +67,7 @@ class Voice:
     accuracy: str = ACCURACY
     reference: str = ""
     mode_omits: str = MODE_OMITS
-    play_fix: str = ("take it out (a preloaded or double nut; firmware backlash compensation acts only on commanded "
-                     "reversals, never where the load reverses on the nut) or allow more")
+    play_fix: str = "take it out (a preloaded or double nut, a preloaded guide) or allow more"
     fixes: dict = field(default_factory=lambda: dict(FIXES))
 
 
@@ -120,10 +119,13 @@ class StiffnessOk(Declaration):
         return self.k.value if self.k is not None else self.force / self.within.value
 
 
-def loads_of(load, source, voice: Voice = GENERIC) -> tuple[tuple, str]:
+def loads_of(load, source, voice: Voice = GENERIC, point=None) -> tuple[tuple, str]:
     """`load` as `((label, direction, force), ...)` and its words: a force along x, y and z in turn; a `Load` or a
-    vector (x, y, z) that direction only."""
+    vector (x, y, z) that direction only. A `Load` is taken on `point`'s own port, three forces and no moment (`_at`):
+    the loop is loaded at its point, so one elsewhere or a moment is refused, never moved there or dropped."""
     check = voice.check
+    if isinstance(load, Load):
+        _at(load, point, source, voice)
     if isinstance(load, Quantity) and load.dim == "force":
         f = load.value
         if not f > 0:
@@ -140,6 +142,23 @@ def loads_of(load, source, voice: Voice = GENERIC) -> tuple[tuple, str]:
             f"{force_text(Quantity(f, 'force'))} along ({', '.join(f'{c / f:.3g}' for c in comps)})"
     raise _bad(f"{check} load is a force (load=30*N, along x, y and z in turn), {voice.load_kinds}a Load or (x, y, z) "
                f"force vector (that direction only), got {value_text(load)}", source)
+
+
+def _at(load: Load, point, source, voice: Voice) -> None:
+    """A `Load` the check can apply as it stands: on the point's port, of three forces, with no moment."""
+    check, where = voice.check, f"{short_name(load.port.owner)}.{load.port.name}"
+    if point is not None and not (load.port.owner is point.owner and load.port.name == point.name):
+        raise _bad(f"{check} load is a Load on {voice.point} itself: this one acts at {where}, not at {voice.point} "
+                   f"{short_name(point.owner)}.{point.name}; give it on the {voice.point_arg} "
+                   f"(Load({voice.point_arg}, (0*N, 10*N, 0*N))), or check {where} as the {voice.point_arg}", source)
+    if load.moment is not None:
+        raise _bad(f"{check} load is a force at {voice.point}: this Load carries a moment, which {check} does not "
+                   f"read (its loop is loaded by a force); give the force alone (Load({where}, (0*N, 10*N, 0*N)))",
+                   source)
+    if not isinstance(load.force, tuple):
+        raise _bad(f"{check} load takes a Load of three forces (x, y, z in the assembly's axes: Load({where}, "
+                   f"(0*N, 10*N, 0*N))), got one force along its port: give its three components, or the "
+                   f"force alone (load={load.force}: along x, y and z in turn)", source)
 
 
 def poses_of(at, source, voice: Voice = GENERIC) -> tuple:
@@ -214,7 +233,7 @@ def stiffness_ok(point, ground, *, load, within=None, k=None, by=(), at=None, to
     source = caller_source()
     voice = StiffnessOk.voice
     point, ground = arguments(voice, point, ground, source)
-    loads, text = loads_of(load, source, voice)
+    loads, text = loads_of(load, source, voice, point)
     within, k, slides, poses, torque = targets(voice, within, k, by, at, torque, source)
     return StiffnessOk(point=point, ground=ground, loads=loads, within=within, k=k, slides=slides, poses=poses,
                        torque=torque, load_text=text, name=name, source=source)

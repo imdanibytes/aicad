@@ -211,6 +211,26 @@ This follows R§4 and R§5.5.
 
 Each step follows the same loop: goldens first (red), the change, an independent review, the affected tests green, and a merge to master. Every step commits Hypothesis fuzz tests with `ci` and `fuzz` profiles.
 
+### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
+
+P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:
+
+- `rf.pattern`: an element pattern (a rectangular patch's cavity-model pattern, or a uniform aperture) times an
+  **array factor** for N x M elements at spacing d with per-element amplitude and phase. Writes `pattern[antenna]`
+  (gain over a (θ, φ) grid), `beamwidth`, `gain`, `sidelobe` and `pointing`.
+- Two designs as the test case: a **tracking** antenna (a large array, narrow pencil beam, long range) and a
+  **detection** antenna (few elements, a wide fan beam). `rf.beam_ok(antenna, beamwidth=, gain=, sidelobes=)`.
+- Validation goldens: a uniform linear array's half-power beamwidth ≈ 0.886·λ/(N·d) at broadside and its first
+  sidelobe −13.26 dB; directivity of a uniform aperture 4πA/λ²; a Taylor or Chebyshev taper's sidelobe level as
+  designed; steering by progressive phase moves the main lobe to sin θ₀ = −β/(k·d), with scan broadening ≈ 1/cos θ₀
+  and no grating lobe while d/λ < 1/(1 + |sin θ₀|).
+- **Phased arrays fit here at the array-factor level** (steering, scan loss, grating lobes, tapers): cheap and
+  checkable. **Out of scope:** mutual coupling between elements, scan blindness and full-wave fields: they need an EM
+  solver (an external adapter writing a Field, §2.2), deferred until a probe needs it.
+- The composition test: `thermal.growth` writes element shifts; `rf.pattern` reads them as phase errors
+  (2π·δ/λ per element), so a warmed, bowed array shows its beam pointing shift and gain loss (Ruze: G/G₀ ≈
+  exp(−(4πε/λ)²) for rms surface error ε), with rf importing nothing of thermal.
+
 ## 5. Risks and open questions
 
 1. **Lumped models that look precise** (R§3, pitfall 3). The values of h, contact conductance and εr dominate the error. The mitigation is bands and assumptions in every reply. Whether to add a measured-calibration dial (`measured=`), as `tip_ok` has, is open.

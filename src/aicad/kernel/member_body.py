@@ -44,7 +44,7 @@ def _rod(rod: Bar):
 
 def _ring(ring: Hoop):
     """The ring as a revolved rectangle (no boolean: a sweep makes one at every probe)."""
-    if ring.thickness < LEAST or ring.outer - ring.inner < LEAST:
+    if ring.thickness < LEAST or ring.inner < LEAST or ring.outer - ring.inner < LEAST:
         return None
     n = gp_Dir(*ring.normal)
     x = gp_Ax2(gp_Pnt(*ring.centre), n).XDirection()
@@ -59,17 +59,35 @@ def _ring(ring: Hoop):
     return BRepPrimAPI_MakeRevol(face, gp_Ax1(c, n)).Shape()
 
 
-def member_shape(state: MemberState):
-    """The solids of `state.shape` as one compound."""
-    made = []
-    for item in state.shape:
-        try:
-            got = _rod(item) if isinstance(item, Bar) else _ring(item)
-        except OCCT_ERRORS:
-            got = None
-        if got is not None:
-            made.append(got)
-    return compound(made)
+def solid_of(item):
+    """One primitive of a member's shape as a solid (None: solved to nothing there)."""
+    try:
+        return _rod(item) if isinstance(item, Bar) else _ring(item)
+    except OCCT_ERRORS:
+        return None
+
+
+def member_shape(state: MemberState, without=()):
+    """The solids of `state.shape` as one compound, less the items at the indices `without`. Its primitives are
+    apart (a member's `solve` makes them so): a boolean common against a compound of overlapping solids can read 0."""
+    return compound([s for i, item in enumerate(state.shape) if i not in without
+                     for s in (solid_of(item),) if s is not None])
+
+
+def seated(member, state: MemberState, part) -> frozenset:
+    """The indices of `state.shape`'s items that sit on `part` by design: those of each end whose port is declared on
+    it (`MemberState.seats`: a loop round its pin, a compression spring on its seat)."""
+    return frozenset(i for port, seats in zip(member.ends, state.seats) if port_origin(port).owner is part
+                     for i in seats)
+
+
+def seated_shape(node: Built, member, part):
+    """`member`'s solids as placed in `node` less what sits on `part` by design (the overlap lint's reading of a
+    member against a part one of its ports is on: its coil is read, its loop round the pin not); None when nothing of
+    it sits on `part` (its body as built is read)."""
+    state = state_at(node, member)
+    drop = seated(member, state, part)
+    return member_shape(state, drop) if drop else None
 
 
 def member_built(member, state: MemberState, key=None) -> Built:

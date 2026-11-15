@@ -365,8 +365,9 @@ def _sits_on(part, top) -> tuple:
         found = {id(p): p for p in seated_by_every_span(part, top)}
         found.update((id(c), c) for c in part.chains)
         return tuple(p for p in found.values() if getattr(p, "kind", None) != "assembly")
-    if has(part, "member"):  # E4: hooked on the parts its ports are on, by design
-        return tuple(p for p in _member_owners(part) if p.kind != "assembly")
+    if has(part, "member"):  # E4: a compression spring on its seats; an extension spring's loops alone are its
+        # pins' (`_Bands.cleared` leaves them out of its pairs with their parts: its coil is swept against them)
+        return tuple(p for p in part.seated_on if p.kind != "assembly")
     return (*part.wrap_parts, *_clamp_parts(part))
 
 

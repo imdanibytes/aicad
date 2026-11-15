@@ -4,7 +4,7 @@
 - an extension spring's force at its solved length is rate (L - L0) + F0 past its free length (and 0 under it); a
   compression spring's push is rate (L0 - L);
 - a member's shape spans its two ports: its rod along the line between them, a loop round each, every point within
-  its `reach` of that line; and at random poses of a swing (the kernel's ends, moved by the pose) its solid holds both
+  its `reach` of that line, its primitives apart (a boolean common reads a compound of overlapping solids as 0); and at random poses of a swing (the kernel's ends, moved by the pose) its solid holds both
   ports' points.
 
 `ci` runs a few examples; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_E4` overrides it):
@@ -87,7 +87,7 @@ def test_a_compression_spring_pushes_equal_and_opposite(d, w, n, over, a, u, len
 def test_the_shape_spans_its_ports_within_its_reach(spec, a, b, na, nb, share):
     if math.dist(a, b) < 1e-3:
         return
-    pin = share * spec.inside_d.value  # a pin through its loops (`SpringBetween` refuses a wider one)
+    pin = share * spec.loop_bore.value  # a pin through its loops (`SpringBetween` refuses a wider one)
     tol = 1e-9 * (1 + max(map(abs, (*a, *b))))
     s = spec.state(MemberEnd(a, na), MemberEnd(b, nb), pin)
     u = [(q - p) / math.dist(a, b) for p, q in zip(a, b)]
@@ -97,9 +97,14 @@ def test_the_shape_spans_its_ports_within_its_reach(spec, a, b, na, nb, share):
     for p in (rods[0].start, rods[0].end):
         assert _dist_to_line(p, a, u) < tol * 100
     for ring, port in zip(rings, (a, b)):
-        # the pin through the port lies inside the loop, touching its inside: centre to port <= inner - pin/2
-        assert math.dist(ring.centre, port) <= ring.inner - pin / 2 + tol * 100
+        # the pin through the port lies inside the loop, touching its inside: centre to port <= inner - pin/2 (unless
+        # so slack its loops are drawn short)
+        assert s.length < 2 * spec.loop.value or math.dist(ring.centre, port) <= ring.inner - pin / 2 + tol * 100
         assert abs(sum(x * y for x, y in zip(ring.normal, u))) < 1e-6  # a loop's plane holds the spring's line
+    spans = sorted([tuple(sorted(sum(p * c for p, c in zip(q, u)) for q in (rods[0].start, rods[0].end)))]
+                   + [(sum(p * c for p, c in zip(r.centre, u)) - r.outer, sum(p * c for p, c in zip(r.centre, u))
+                       + r.outer) for r in rings])  # along the line (a loop's plane holds it): apart
+    assert all(x[1] < y[0] for x, y in zip(spans, spans[1:])), spans
     for item in s.shape:  # every point within reach of the segment between the ports
         if isinstance(item, Bar):
             far, ends = item.radius, (item.start, item.end)
@@ -139,3 +144,22 @@ def test_at_random_poses_the_solid_holds_both_ports(angle):
     tail = end_of(node, lever.tail.hook, moves).point
     t = math.radians(angle)
     assert math.dist(tail[:2], (80 * math.cos(t), 80 * math.sin(t))) < 1e-6  # the arm's end moved by the pose
+
+
+@examples(80)
+@given(point, point, point, st.tuples(st.floats(0, 80), st.floats(0, 80), st.floats(0, 80)))
+def test_the_capsule_bound_never_exceeds_the_distance(a, b, lo, size):
+    """`_Bands.far`'s segment-to-box distance (a sweep proves a member's pair apart by it, making no solid) is a lower
+    bound: never more than the distance from any point of the segment to the box, and close under the least."""
+    from aicad.kernel.measure.sweep_bands import GOLDEN, _segment_box
+
+    hi = tuple(p + s for p, s in zip(lo, size))
+    got = _segment_box(a, b, lo, hi)
+
+    def at(s: float) -> float:
+        p = [p0 + s * (p1 - p0) for p0, p1 in zip(a, b)]
+        return math.sqrt(sum(max(l0 - c, 0.0, c - h0) ** 2 for c, l0, h0 in zip(p, lo, hi)))
+
+    least = min(at(i / 2000) for i in range(2001))
+    assert got <= least + 1e-9
+    assert got >= least - 1e-6 - math.dist(a, b) * (2 * 0.618 ** GOLDEN + 1 / 2000)

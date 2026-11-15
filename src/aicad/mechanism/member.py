@@ -71,7 +71,9 @@ class MemberState:
     """A member solved between two ends: its `shape` (primitives), the forces on its ends (N vectors), its `length`
     (mm, between the points it acts at), the `limits` it reads there, `reach` (mm: the farthest any point of its shape
     lies from the line between its ends, past them along it included) and `notes`. `force` is its pull (+) or push (-)
-    along the line, N."""
+    along the line, N. `seats` per end (a, b): the indices of `shape`'s items that sit on that end's part by design (a
+    loop round its pin, a compression spring on its seat): a sweep and the overlap lint read only the rest against that
+    part (a coil run through it is a finding)."""
 
     shape: tuple
     force_on_a: Vec
@@ -81,6 +83,7 @@ class MemberState:
     reach: float = 0.0
     force: float = 0.0
     notes: tuple = ()
+    seats: tuple = ((), ())
 
     @property
     def ok(self) -> bool:
@@ -127,13 +130,13 @@ def to_segment(p: Vec, a: Vec, b: Vec) -> float:
 def reach_of(shape, a: Vec, b: Vec) -> float:
     """The farthest any point of `shape` lies from the segment `a` to `b` (mm): a rod's within its radius of its
     axis, whose ends bound its distance (a segment's distance is convex along it), a ring's within its outer radius
-    of its centre."""
+    of its centre and half its thickness off its plane."""
     out = 0.0
     for item in shape:
         if isinstance(item, Bar):
             out = max(out, max(to_segment(p, a, b) for p in (item.start, item.end)) + item.radius)
         else:
-            out = max(out, to_segment(item.centre, a, b) + item.outer)
+            out = max(out, to_segment(item.centre, a, b) + math.hypot(item.outer, item.thickness / 2))
     return out
 
 

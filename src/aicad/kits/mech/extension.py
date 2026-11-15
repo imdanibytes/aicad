@@ -12,11 +12,11 @@ An extension spring (EN 13906-2; Shigley's §10-11 where the standard was not re
 - the body: close wound, L_K = (n + 1) d; L0 = L_K + 2 L_H, L_H a loop's inside length from the body (a full
   machine loop, "German": D_i; a half loop 0.65 D_i).
 - the body's corrected shear stress tau_k = k 8 F D / (pi d^3), Bergstrasser's k = (w + 0.5)/(w - 0.75), against
-  0.45 Rm (static).
+  0.45 Rm (static; music wire, Shigley's Table 10-7: austenitic stainless 0.35 Rm).
 - a loop's bending where it leaves the body's line (Wahl's curved beam at the loop's radius, D/2): sigma = F (K1 16 D
-  / (pi d^3) + 4 / (pi d^2)), K1 = (4 C1^2 - C1 - 1) / (4 C1 (C1 - 1)), C1 = D / d, against 0.75 Rm; its torsion at
-  the bend into the loop, tau = K2 8 F D / (pi d^3), K2 = (4 C2 - 1) / (4 C2 - 4), C2 = 2 r2 / d at a bend radius r2
-  = 2 d, against 0.40 Rm.
+  / (pi d^3) + 4 / (pi d^2)), K1 = (4 C1^2 - C1 - 1) / (4 C1 (C1 - 1)), C1 = D / d, against 0.75 Rm (stainless 0.55);
+  its torsion at the bend into the loop, tau = K2 8 F D / (pi d^3), K2 = (4 C2 - 1) / (4 C2 - 4), C2 = 2 r2 / d at a
+  bend radius r2 = 2 d, against 0.40 Rm (stainless 0.30).
 - the initial tension's uncorrected stress tau_0 = 8 F0 D / (pi d^3) within what a coiler puts in: Shigley's
   preferred band 231 / exp(0.105 w) +- 6.9 (4 - (w - 3) / 6.5) MPa.
 - its longest length L_n: where the first stress limit is reached (or `longest=`, a maker's or a stop's, if shorter)."""
@@ -27,23 +27,25 @@ from typing import ClassVar
 from aicad.cards._core import Source
 from aicad.core.declaration import Declaration, Measured
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, Port
+from aicad.core.part import Part, Port, port_origin
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.kits.mech.checks import _units
 from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.spring import EN_10270, WIRES, CompressionSpring, SpringError
+from aicad.kits.mech.swing import Follower
 from aicad.mechanism import Mech, MechanismError
 from aicad.mechanism.member import MemberEnd, Limit, MemberState, Hoop, Bar, line, pulls, reach_of
 from aicad.run_context import checking_part as _CHECKING
 from aicad.traits import has
 
-BODY = 0.45  # an extension spring's body: the allowed corrected shear stress, of Rm (static)
-HOOK_BEND = 0.75  # a loop's bending, of Rm
-HOOK_TWIST = 0.40  # a loop's torsion at its bend, of Rm
+# per wire: the allowed static stresses, of Rm, in the body's corrected shear, a loop's bending and its torsion at its
+# bend (Shigley's Table 10-7: cold-drawn and music wire 45%, 75%, 40%; austenitic stainless 35%, 55%, 30%)
+ALLOWED = {"music_wire": (0.45, 0.75, 0.40), "stainless_302": (0.35, 0.55, 0.30)}
 PUSH = 0.5  # a compression spring at its shortest: of Rm (`spring.STATIC`)
 LOOPS = {"full": 1.0, "half": 0.65}  # a loop's inside length L_H, of the coil's inside diameter D_i
+GAP = 1e-3  # mm: a drawn loop ends this short of the coil, so its solids never overlap (a boolean reads them apart)
 BEND_RADIUS = 2.0  # r2 / d: the bend from the body into a loop
 INDEX = (4.0, 20.0)  # EN 13906-2's spring index w = D/d
 EN_13906_2 = Source("EN 13906-2:2013, cylindrical helical extension springs", "rate G d^4 / (8 D^3 n); F = F0 + R (L - "
@@ -55,8 +57,8 @@ EN_13906_2 = Source("EN 13906-2:2013, cylindrical helical extension springs", "r
 SHIGLEY_HOOKS = Source("Shigley's Mechanical Engineering Design, 10th ed., §10-11 (extension springs)", "a loop's "
                        "bending sigma_A = F (K_A 16 D / (pi d^3) + 4 / (pi d^2)), K_A = (4 C1^2 - C1 - 1)/(4 C1 (C1 - 1)), "
                        "C1 = 2 r1 / d; its torsion tau_B = K_B 8 F D / (pi d^3), K_B = (4 C2 - 1)/(4 C2 - 4), C2 = 2 r2 "
-                       "/ d; static limits (Table 10-7, not set out) 45% Sut in the body's torsion, 40% at the end, "
-                       "75% in bending; initial tension's preferred band 231/exp(0.105 C) +- 6.9 (4 - (C - 3)/6.5) MPa",
+                       "/ d; static limits (Table 10-7) 45% Sut in the body's torsion, 40% at the end, 75% in "
+                       "bending (cold-drawn and music wire; austenitic stainless 35%, 30%, 55%); initial tension's preferred band 231/exp(0.105 C) +- 6.9 (4 - (C - 3)/6.5) MPa",
                        "typical", note="taken for EN 13906-2's loop formulas, which were not read; r1 the coil's "
                                        "radius (a machine loop), r2 = 2d (Shigley's least, C2 = 4)")
 
@@ -151,6 +153,17 @@ class ExtensionSpec:
         return (self.free - self.body) / 2
 
     @property
+    def loop_bore(self) -> Quantity:
+        """A loop's inside diameter as drawn, L_H - d: its ring ends where the coil starts (a pin goes through it)."""
+        return self.loop - self.d
+
+    @property
+    def allowed(self) -> tuple:
+        """The allowed static stresses (MPa): the body's corrected shear, a loop's bending, its torsion (`ALLOWED`
+        of its wire's Rm)."""
+        return tuple(f * self.Rm for f in ALLOWED[self.material])
+
+    @property
     def G(self) -> float:
         return WIRES[self.material][0]
 
@@ -221,8 +234,7 @@ class ExtensionSpec:
     @property
     def strongest(self) -> float:
         """The pull (N) at which its first stress limit is reached."""
-        rm = self.Rm
-        return min(f * rm / per for f, per in zip((BODY, HOOK_BEND, HOOK_TWIST), self._per_newton()))
+        return min(top / per for top, per in zip(self.allowed, self._per_newton()))
 
     @property
     def longest(self) -> Quantity:
@@ -246,17 +258,18 @@ class ExtensionSpec:
         L, L0, rm = float(length), self.free.value, self.Rm
         F = self._f(L)
         body, bend, twist = (per * F for per in self._per_newton())
+        (a_body, a_bend, a_twist), (f_body, f_bend, f_twist) = self.allowed, ALLOWED[self.material]
         wire = f"{self.material} at Ø{self.d.value:g}, Rm {rm:.0f}MPa"
         return (
             Limit("stretched", L >= L0 - 1e-9, f"{L:.2f}mm", f">= {L0:.2f}mm (L0: never slack)",
                   fix="anchor its ends further apart, or a shorter spring", note=EN_13906_2.title),
-            Limit("body stress", body <= BODY * rm + 1e-9, f"{body:.0f}MPa at {F:.1f}N",
-                  f"<= {BODY * rm:.0f}MPa (0.45 Rm, {wire})", fix="a thicker wire, more coils or a shorter stretch",
+            Limit("body stress", body <= a_body + 1e-9, f"{body:.0f}MPa at {F:.1f}N",
+                  f"<= {a_body:.0f}MPa ({f_body:.2f} Rm, {wire})", fix="a thicker wire, more coils or a shorter stretch",
                   note=EN_13906_2.title),
-            Limit("loop bending", bend <= HOOK_BEND * rm + 1e-9, f"{bend:.0f}MPa", f"<= {HOOK_BEND * rm:.0f}MPa "
-                  f"(0.75 Rm)", fix="a thicker wire or a smaller index", note=SHIGLEY_HOOKS.title),
-            Limit("loop torsion", twist <= HOOK_TWIST * rm + 1e-9, f"{twist:.0f}MPa", f"<= {HOOK_TWIST * rm:.0f}MPa "
-                  f"(0.40 Rm)", fix="a thicker wire or a smaller index", note=SHIGLEY_HOOKS.title),
+            Limit("loop bending", bend <= a_bend + 1e-9, f"{bend:.0f}MPa", f"<= {a_bend:.0f}MPa ({f_bend:.2f} Rm)",
+                  fix="a thicker wire or a smaller index", note=SHIGLEY_HOOKS.title),
+            Limit("loop torsion", twist <= a_twist + 1e-9, f"{twist:.0f}MPa", f"<= {a_twist:.0f}MPa ({f_twist:.2f} Rm)",
+                  fix="a thicker wire or a smaller index", note=SHIGLEY_HOOKS.title),
             Limit("longest", L <= self.longest.value + 1e-9, f"{L:.2f}mm", f"<= {self.longest.value:.2f}mm (L_n)",
                   fix="anchor its ends closer together, or a longer spring"),
         )
@@ -275,23 +288,26 @@ class ExtensionSpec:
 
     def state(self, a: MemberEnd, b: MemberEnd, pin: float = 0.0) -> MemberState:
         """Hooked on pins of diameter `pin` (mm; 0: `a` and `b` are where its loops bear) at `a` and `b`: its
-        shape (its body a rod of its outside diameter, each loop a ring round its pin), pull and limits."""
+        shape (its body a rod of its outside diameter, each loop a ring round its pin, its inside from where it bears
+        on the pin to `GAP` short of the body: L_H - d across, the solids apart), pull and limits. Its loops sit on
+        their ends' parts by design (`MemberState.seats`); its body does not."""
         gap, u = line(a, b)
         L = gap + pin
         F = self._f(L)
         d, D = self.d.value, self.D.value
-        r, inner = (D + d) / 2, (D - d) / 2
-        hook = self.loop.value
+        r = (D + d) / 2
+        hook = min(self.loop.value, max(L / 2 - GAP, 0.0))  # very slack, its loops drawn short to stay apart
+        inner = (hook - d) / 2
         pa = tuple(p - pin / 2 * c for p, c in zip(a.point, u))  # where each loop bears on its pin
         pb = tuple(p + pin / 2 * c for p, c in zip(b.point, u))
         mid = tuple((p + q) / 2 for p, q in zip(pa, pb))
-        half = max(L - 2 * hook, 0.0) / 2  # slack, its body as long as the room between its loops (a bow)
+        half = max(L - 2 * (hook + GAP), 0.0) / 2  # slack, its body as long as the room between its loops (a bow)
         shape = [Bar(tuple(m - half * c for m, c in zip(mid, u)), tuple(m + half * c for m, c in zip(mid, u)), r)]
         for end, at, s in ((a, pa, 1.0), (b, pb, -1.0)):
             shape.append(Hoop(tuple(p + s * inner * c for p, c in zip(at, u)), _across(end.n, u), inner, inner + d, d))
         on_a, on_b = pulls(F, u)
         return MemberState(tuple(shape), on_a, on_b, L, self.limits(L), reach=reach_of(shape, a.point, b.point),
-                           force=F)
+                           force=F, seats=((1,), (2,)))
 
 
 def _across(n, u) -> tuple:
@@ -326,29 +342,32 @@ def compression_limits(spec: CompressionSpring, length: float) -> tuple:
 
 def compression_state(spec: CompressionSpring, a: MemberEnd, b: MemberEnd, pin: float = 0.0) -> MemberState:
     """A `mech.CompressionSpring` seated between `a` and `b`: a rod of its outside diameter between them, pushing
-    them apart with rate x (L0 - L) (never pulling: 0 past L0)."""
+    them apart with rate x (L0 - L) (never pulling: 0 past L0). Its body sits on both ends' parts by design (in a
+    bore, on a seat: `MemberState.seats`)."""
     L, u = line(a, b)
     push = max(spec.rate.value * (spec.free.value - L), 0.0)
     on_a, on_b = pulls(-push, u)
     r = spec.outside_d.value / 2
     return MemberState((Bar(tuple(a.point), tuple(b.point), r),), on_a, on_b, L, compression_limits(spec, L),
-                       reach=r, force=-push)
+                       reach=r, force=-push, seats=((0,), (0,)))
 
 
 class SpringBetween(Part):
-    """`mech.SpringBetween(spec, a, b, *, pin=0*mm)`: a spring between frame ports `a` and `b` of parts that move
-    apart (a member: `aicad.mechanism.member`), `spec` a `mech.CompressionSpring` (seated between them, pushing) or a
-    `mech.ExtensionSpec` (hooked on them, pulling: `mech.ExtensionSpring`). `pin` the diameter of the pins its loops
-    hang on, its ports at their centres (0: the ports are where its loops bear). Bought; drawn by the kernel between
-    its ports as placed, re-solved at every pose `mech.turns_ok` moves either end to; `mech.springs_ok` reads its
-    force and limits at every pose. Errors are `bad-spring`, at its line."""
+    """`mech.SpringBetween(spec, a, b, *, pin=0*mm, axis_guided=False)`: a spring between frame ports `a` and `b` of
+    parts that move apart (a member: `aicad.mechanism.member`), `spec` a `mech.CompressionSpring` (seated between them,
+    pushing; `axis_guided` on a rod or in a bore, so it never buckles) or a `mech.ExtensionSpec` (hooked on them,
+    pulling: `mech.ExtensionSpring`). `pin` the diameter of the pins its loops hang on, its ports at their centres (0:
+    the ports are where its loops bear; an extension spring's only). Bought; drawn by the kernel between its ports as
+    placed, re-solved at every pose `mech.turns_ok` moves either end to; `mech.springs_ok` reads its force and limits
+    at every pose, and its spec's own checks over the lengths it works between. Errors are `bad-spring`, at its
+    line."""
 
     traits = frozenset({"member"})
     process = "none"
     solved_by_owner = True  # the kernel draws it between its ports once its owner's parts are placed
     SPECS: ClassVar[tuple] = (CompressionSpring, ExtensionSpec)
 
-    def __init__(self, spec, a, b, *, pin=0 * mm):
+    def __init__(self, spec, a, b, *, pin=0 * mm, axis_guided: bool = False):
         source = caller_source()
         super().__init__()
         if not isinstance(spec, self.SPECS):
@@ -365,10 +384,18 @@ class SpringBetween(Part):
         if not (math.isfinite(pin.value) and pin.value >= 0):
             raise SpringError(f"pin is the diameter of the pins its loops hang on, 0mm or more, got {pin}",
                               source=source)
-        if isinstance(spec, ExtensionSpec) and pin.value >= spec.inside_d.value:
-            raise SpringError(f"a {pin} pin does not go through its loops, {spec.inside_d.value:.3g}mm inside: a thinner "
-                              f"pin, or a spring of a larger coil", source=source)
-        for k, v in (("_spec", spec), ("_ends", (a, b)), ("_pin", pin), ("_member_source", source)):
+        hooked = isinstance(spec, ExtensionSpec)
+        if hooked and pin.value >= spec.loop_bore.value:
+            raise SpringError(f"a {pin} pin does not go through its loops, {spec.loop_bore.value:.3g}mm inside (L_H - "
+                              f"d): a thinner pin, or a spring of a larger coil", source=source)
+        if not hooked and pin.value > 0:
+            raise SpringError(f"pin is where an extension spring's loops hang: a compression spring sits on its ports "
+                              f"(their frames on its seats), got pin={pin}", source=source)
+        if not isinstance(axis_guided, bool) or (hooked and axis_guided):
+            raise SpringError(f"axis_guided (True or False) is a compression spring's: on a rod or in a bore it never "
+                              f"buckles (an extension spring never does), got {value_text(axis_guided)}", source=source)
+        for k, v in (("_spec", spec), ("_ends", (a, b)), ("_pin", pin), ("_member_source", source),
+                     ("_guided", axis_guided)):
             object.__setattr__(self, k, v)
 
     def build(self):
@@ -394,6 +421,27 @@ class SpringBetween(Part):
     def source(self) -> str | None:
         return self._member_source
 
+    @property
+    def axis_guided(self) -> bool:
+        return self._guided
+
+    @property
+    def seated_on(self) -> tuple:
+        """The parts the whole spring sits on by design: a compression spring's seats (its body is what bears on
+        them); none for an extension spring, whose loops alone are its pins' (`MemberState.seats`)."""
+        return () if isinstance(self._spec, ExtensionSpec) else tuple(port_origin(p).owner for p in self._ends)
+
+    def own_checks(self, shortest: float, longest: float, *, name: str | None = None):
+        """Its spec's own checks that no one pose reads, working between `shortest` and `longest` (mm): an extension
+        spring's index and initial tension; a compression spring's index, stress at solid and buckling (unless
+        `axis_guided`; its shortest length, stress and preload are its limits at each pose)."""
+        if isinstance(self._spec, ExtensionSpec):
+            yield from self._spec.checks(name=name)
+            return
+        for c in self._spec.checks(shortest * mm, longest * mm, axis_guided=self._guided, name=name):
+            if c.name.split(": ")[-1] in ("index", "stress at solid", "buckling"):
+                yield c
+
     def solve(self, a: MemberEnd, b: MemberEnd) -> MemberState:
         """Its state between ends `a` and `b` (`aicad.mechanism.member`)."""
         if isinstance(self._spec, ExtensionSpec):
@@ -417,12 +465,14 @@ LINES = 4  # several motions: each one's line on a grid of the others at 4 inter
 class SpringsOk(Declaration):
     """`springs_ok(self, motions)`'s declaration: `members` (every spring among the checking assembly's units, or
     those named) read at each of `poses` (`(label, motions)`, the first as built: `aicad.kits.mech.kernel.
-    springs_measured`)."""
+    springs_measured`), each of `followers` (`mech.Follower`s among the motions) solved at each on what it rides on,
+    as `turns_ok`' sweep solves it."""
 
     measured_by = Measured("aicad.kits.mech.kernel.springs_measured:run_springs_ok")
 
     members: tuple = ()
     poses: tuple = ()
+    followers: tuple = ()
 
     def default_name(self) -> str:
         return "springs_ok"
@@ -451,13 +501,14 @@ def springs_ok(self, motions=None, *, springs=None, steps=None, name: str | None
     if not found:
         raise ModelError("springs_ok: no spring member below this assembly (mech.ExtensionSpring(spec, a, b), "
                          "mech.SpringBetween(spec, a, b))", code="bad-check-args", source=source)
-    poses = [("as built", ())]
+    poses, followers = [("as built", ())], ()
     if motions is not None:
         listed = tuple(motions) if isinstance(motions, (list, tuple)) else (motions,)
+        followers = tuple(m for m in listed if isinstance(m, Follower))
         try:
             mechanism = Mech(self, listed, source=source)
             for pose in mechanism.poses(steps=steps, lines=LINES if len(listed) > 1 else None):
                 poses.append((pose.label, pose.moved.moves))
         except MechanismError as err:
             raise ModelError(f"springs_ok: {err}", code="bad-check-args", source=source) from None
-    return SpringsOk(members=found, poses=tuple(poses), name=name, source=source)
+    return SpringsOk(members=found, poses=tuple(poses), followers=followers, name=name, source=source)

@@ -326,10 +326,11 @@ def _still(assembly, moving, rides) -> tuple:
 
 
 def _deformable(part) -> bool:
-    """A belt or a cable (W1): a unit the kernel re-solves at every step its holders move apart."""
+    """A belt, a cable (W1) or a member (E4: a spring between two ports): a unit the kernel re-solves at every step
+    its holders move apart."""
     from aicad.kits.mech.belt import Belt
 
-    return isinstance(part, Belt) or has(part, "cable")
+    return isinstance(part, Belt) or has(part, "cable", "member")
 
 
 def _held_by(part) -> tuple:
@@ -339,7 +340,14 @@ def _held_by(part) -> tuple:
         from aicad.cables.ok import over_holders
 
         return over_holders(part)
+    if has(part, "member"):  # E4: the parts its ports are declared on
+        return _member_owners(part)
     return (*part.wrap_parts, *part.clamp_owners)
+
+
+def _member_owners(member) -> tuple:
+    """The parts a member's ports are declared on (a forwarded port followed down to its own)."""
+    return tuple(port_origin(p).owner for p in member.ends)
 
 
 def _sits_on(part, top) -> tuple:
@@ -357,6 +365,9 @@ def _sits_on(part, top) -> tuple:
         found = {id(p): p for p in seated_by_every_span(part, top)}
         found.update((id(c), c) for c in part.chains)
         return tuple(p for p in found.values() if getattr(p, "kind", None) != "assembly")
+    if has(part, "member"):  # E4: a compression spring on its seats; an extension spring's loops alone are its
+        # pins' (`_Bands.cleared` leaves them out of its pairs with their parts: its coil is swept against them)
+        return tuple(p for p in part.seated_on if p.kind != "assembly")
     return (*part.wrap_parts, *_clamp_parts(part))
 
 

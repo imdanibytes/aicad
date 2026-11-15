@@ -12,6 +12,9 @@ Left out, as their own checks read them:
 - a `Tool` (it only cuts; `no_interference` checks its envelope where an author asks);
 - a cable: drawn on its idealised path, its clearance from every part is `cables_ok`'s (`clear`), at its contact;
 - a belt against its own wraps and its clamps' parts (`mech.belt_ok`; its teeth sit in a pulley's grooves);
+- a member (E4: a spring between two ports) against a part a port of it is on: only what sits on that part by design
+  is left out (a loop round its pin, a compression spring on its seat: `kernel.member_body.seated_shape`), its coil
+  is read;
 - two toothed parts (gears, worms, racks): their mesh is `mech.meshes_ok`' and `mech.turns_ok`' (at zero backlash their
   flanks touch by design, an overlap of microns, which those forgive);
 - a seal (trait "seal", `fluid.ORing`) against anything: it is squeezed into its groove and onto the cylinder it seals
@@ -36,6 +39,7 @@ from OCP.BRepBndLib import BRepBndLib
 
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.core.graph import walk as _nodes
+from aicad.kernel.member_body import seated_shape
 from aicad.traits import has
 
 CODE = "parts-overlap"
@@ -64,10 +68,11 @@ def lint(built) -> list[Diagnostic]:
         (a, sa), (b, sb) = units[i], units[j]
         if _exempt(built, a.part, b.part, held):
             continue
-        key = clear.key(sa.shape, sb.shape)
+        shape_a, shape_b = (_read(built, x.part, y.part, s.shape) for x, y, s in ((a, b, sa), (b, a, sb)))
+        key = clear.key(shape_a, shape_b)
         if key is not None and key in clear.values:
             continue
-        volume, point, where, _ = _overlap(built, a, b, sa.shape, sb.shape)
+        volume, point, where, _ = _overlap(built, a, b, shape_a, shape_b)
         if volume <= MIN_VOLUME:
             if key is not None:
                 clear.values[key] = volume
@@ -101,6 +106,15 @@ def measured_by_checks(diagnostics: list, pairs: list) -> list:
         return any((under(x, a) and under(y, b)) or (under(x, b) and under(y, a)) for a, b in pairs)
 
     return [d for d in diagnostics if not checked(d)]
+
+
+def _read(built, part, other, shape):
+    """What of `part` is read against `other`: a member less what sits on `other` by design (`seated_shape`), any
+    other part its body."""
+    if not has(part, "member"):
+        return shape
+    less = seated_shape(built, part, other)
+    return shape if less is None else less
 
 
 def _left_out(part) -> bool:
@@ -144,7 +158,7 @@ def _exempt(built, a, b, held) -> bool:
     if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a) or _declared(a, b) or _declared(b, a):
         return True
     for band, other in ((a, b), (b, a)):
-        if has(band, "belt") and any(p is other for p in _sits_on(band, built.part)):
+        if has(band, "belt", "member") and any(p is other for p in _sits_on(band, built.part)):
             return True
     return False
 

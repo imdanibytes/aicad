@@ -2,18 +2,29 @@
 refused when a band breaks. Split out of `measure.sweep`, which re-exports these names."""
 import math
 
+import numpy as np
+
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.checks import RigidSweep, short_name
+from aicad.core.part import port_origin
 from aicad.core.units import mm
+from aicad.kernel.common import bnd_box
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.measure.base import _is_cable
 from aicad.kernel.measure.distance import _compound, _Pieces, _Unit, _unit
+from aicad.kernel.member_body import end_of, seated, solid_of
 from aicad.kernel.belts import band_built, band_shape, open_length, solve_belt, wrap_frame
 from aicad.kernel.chains import bracket_boxes, chain_at, is_chain, outside, travel_of, up_from_tray
 from aicad.kernel.tagged import TagTable, TaggedShape
+from aicad.mechanism.member import Hoop, bound
+from aicad.traits import has
 from aicad.kernel.units import fresh, rel, units
+
+
+MEMBER_SAFETY = 1.5  # a member's ends' measured moves between steps are taken this many times over (as a cable's,
+# `sweep.MOTION_SAFETY`): a step's chord falls short of its arc
 
 
 def _turned(was, now) -> float:
@@ -35,6 +46,67 @@ class _BandBroken(Exception):
 
 
 STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pulley"
+
+
+def band_scale(bands, decl, kx, ky, moving: set, rates: dict | None = None) -> float:
+    """The bisection's bound per unit t for a pair with a band (`sweep._pair_scale`): the sweep's largest,
+    doubled when both move or one is a band, as before. A member (E4) its own share instead (`_Bands.member_rate`),
+    the other its own: a band's doubled (as before), a moving unit's its rate (E1 `rates`) or the sweep's largest."""
+    stroke = decl.stroke
+    members = bands.members if isinstance(bands, _Bands) else {}
+    if kx not in members and ky not in members:
+        return stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
+    share = 0.0
+    for k in (kx, ky):
+        if k in members:
+            share += bands.member_rate(k, decl, rates, moving)
+        elif k in bands:
+            share += 2.0 * stroke
+        elif rates is not None and k in rates:
+            share += rates[k]
+        elif k in moving:
+            share += stroke
+    return share
+
+
+def _xyz(p) -> tuple:
+    return p.X(), p.Y(), p.Z()
+
+
+def _corners_of(box) -> tuple:
+    return _xyz(box.CornerMin()), _xyz(box.CornerMax())
+
+
+GOLDEN = 18  # golden-section steps of `_segment_boxes`: the interval left 0.618^18 = 1.7e-4 of the segment (a 150mm
+# spring's bound 0.03mm under its least, taken off)
+
+
+def _segment_box(a, b, lo, hi) -> float:
+    """A lower bound on the distance (mm) from the segment `a` to `b` to the box `lo`..`hi` (`_segment_boxes`)."""
+    return float(_segment_boxes(a, b, np.array([lo], dtype=float), np.array([hi], dtype=float))[0])
+
+
+def _segment_boxes(a, b, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """A lower bound on the distance (mm) from the segment `a` to `b` to each box `lo[i]`..`hi[i]` ((n, 3) arrays): a
+    point's distance from a box is convex along the segment, so a golden-section search finds its least to within the
+    segment's length times the interval left, which is taken off. All the boxes at once."""
+    a, d = np.asarray(a, dtype=float), np.asarray(b, dtype=float) - np.asarray(a, dtype=float)
+
+    def at(s: np.ndarray) -> np.ndarray:
+        p = a + s[:, None] * d
+        return np.sqrt((np.maximum(np.maximum(lo - p, p - hi), 0.0) ** 2).sum(axis=1))
+
+    g, n = (math.sqrt(5) - 1) / 2, len(lo)
+    s0, s1 = np.zeros(n), np.ones(n)
+    m0, m1 = s1 - g * (s1 - s0), s0 + g * (s1 - s0)
+    f0, f1 = at(m0), at(m1)
+    for _ in range(GOLDEN):
+        left = f0 <= f1  # the least lies in [s0, m1]: m1 the new s1, m0 the new m1
+        s1, s0 = np.where(left, m1, s1), np.where(left, s0, m0)
+        m0, m1 = np.where(left, s1 - g * (s1 - s0), m1), np.where(left, m0, s0 + g * (s1 - s0))
+        f0, f1 = np.where(left, at(m0), f1), np.where(left, f0, at(m1))
+    ends = np.minimum(at(np.zeros(n)), at(np.ones(n)))
+    return np.minimum(np.minimum(f0, f1), ends) - math.sqrt(float(d @ d)) * (s1 - s0)
 
 
 class _Bands:
@@ -59,6 +131,7 @@ class _Bands:
     def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
         # `hold` False (`reach(at=)`): a pose, not a stroke, so the open length is not held
         self.node, self.decl, self.belts, self.hold = node, decl, {rel(node, b): b for b in decl.belts}, hold
+        self.members = {k: b for k, b in self.belts.items() if has(b, "member")}  # E4: re-solved members
         store = {} if shared is None else shared
         if "chains" not in store:  # every drag chain unit below the node, by path: re-solved too
 
@@ -67,6 +140,10 @@ class _Bands:
         self._chain_shapes = store.setdefault("chain_shapes", {})  # (chain id, place) -> the chain built there
         self._chain_units = store.setdefault("chain_units", {})  # (path, place) -> its _Unit
         self._memo: dict = {}
+        self._member_units = store.setdefault("member_units", {})  # E4: (name, item, its primitive) -> its _Unit
+        self._member_pieces = store.setdefault("member_pieces", {})  # E4: (name, its primitives) -> its _Pieces
+        self._ends: dict = {}  # E4: (name, key) -> a member's two `MemberEnd`s there
+        self._solid_boxes: dict = {}  # E4 (`far`): id(_Unit) -> (it, its solids' boxes' corners)
         self._solved: dict = {}
         self._plans: dict = {}  # W1: each cable's plan, read once as built
         self._holders: dict = {}  # id(cable) -> (cable, what moves its body: `kernel.crossings.holders`)
@@ -84,6 +161,13 @@ class _Bands:
 
     def __contains__(self, name) -> bool:
         return name in self.belts or name in self.chains
+
+    def lifted(self, follows: set) -> set:
+        """The members (E4) a port of which is on a unit of `follows` (a follower's moving parts, by path): a sweep's
+        probe solves the followers at its t for their pairs, as for the followers' own."""
+        return {k for k, m in self.members.items() if any(rel(self.node, port_origin(p).owner) in follows
+                                                          for p in m.ends)}
+
 
     def chain_place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
         """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its
@@ -158,7 +242,15 @@ class _Bands:
     def solved(self, name: str, moves: dict, key):
         """The belt `name` solved at `moves` (`key` names the step or probe), checked. A cable (W1) solved under its
         plan, read once as built (`kernel.cables.cable_plan`): a span that can't turn is drawn as its chord, for
-        cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure."""
+        cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure. A member (E4):
+        its `MemberState` between its ends as `moves` puts them (`kernel.member_body`)."""
+        if name in self.members:
+            if (name, key) not in self._solved:
+                member = self.members[name]
+                ends = tuple(end_of(self.node, p, moves) for p in member.ends)
+                self._ends[(name, key)] = ends
+                self._solved[(name, key)] = member.solve(*ends)
+            return self._solved[(name, key)]
         if (name, key) not in self._solved and _is_cable(self.belts[name]):
             from aicad.cables.kernel.solve import cable_plan, solve_cable
 
@@ -330,6 +422,8 @@ class _Bands:
         in the node's part or below: a stop's part lies below the cable's owner, which a motion declared above moves
         whole, so they move it alike whichever assembly runs the check."""
         belt = self.belts.get(name)
+        if name in self.members:  # E4: what sits on `part` by design (a loop round its pin), its coil swept
+            return seated(belt, self.solved(name, moves, key), part)
         if belt is None or not _is_cable(belt):
             return frozenset()
         k = (name, id(part))
@@ -356,10 +450,95 @@ class _Bands:
                 i for i, ids in enumerate(sat) if id(part) in ids or rigid[i] == how)
         return self._seats[k]
 
+    def _member_unit(self, name: str, state) -> _Pieces:
+        """The member `name` at `state` as a `_Pieces` (`placed`)."""
+        member, keys, made, spans = self.members[name], [], [], []
+        for i, item in enumerate(state.shape):
+            # its points, then its sizes (`_Pieces.keys`: a piece moved alike with its other is measured once)
+            k = (item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
+                item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)),
+                (item.inner, item.outer, item.thickness))
+            memo = (name, i, tuple(round(c, 9) for v in k for c in (v if isinstance(v, tuple) else (v,))))
+            if memo not in self._member_units:
+                solid = solid_of(item)
+                self._member_units[memo] = None if solid is None else _Unit(
+                    Built(member, TaggedShape(solid, TagTable({}))), divide=False)
+            if self._member_units[memo] is not None:
+                keys.append(k)
+                made.append(self._member_units[memo])
+                spans.append(i)
+        sig = (name, tuple(id(u) for u in made))
+        if sig not in self._member_pieces:
+            whole = Built(member, TaggedShape(_compound([u.shape for u in made]), TagTable({})))
+            self._member_pieces[sig] = _Pieces(whole, None, keys, spans, units=made)
+        return self._member_pieces[sig]
+
+    def far(self, units: dict, x: Built, y: Built, moves: dict, key) -> float:
+        """A lower bound on the distance of a pair of a member and a rigid unit at `moves` (`key` names the pose),
+        made of no solid (the lamp's sweep made its springs' solids at every probe): the member's points lie within
+        its `reach` of the segment between its ends (`MemberState.reach`), so the segment's distance from the other
+        unit's solids' boxes (which hold them, inside too: a coil sunk in a block reads 0; the segment taken back to
+        where the unit is placed, as `_pair_units` moves it, so no box is turned and grown) less `reach`; 0 for any
+        other pair."""
+        kx, ky = rel(self.node, x.part), rel(self.node, y.part)
+        for k, ko, other in ((kx, ky, y), (ky, kx, x)):
+            if k in self.members and ko not in self:
+                state = self.solved(k, moves, key)
+                tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
+                tx, ty = _trayed(self, x, y, *_allowed(self, x, y, tx, ty))
+                t = ty if other is y else tx
+                back = None if t is None else t.Inverted()
+                a, b = (e.point if back is None else _xyz(gp_Pnt(*e.point).Transformed(back))
+                        for e in self._ends[(k, key)])
+                unit = _unit(units, other)
+                if id(unit) not in self._solid_boxes:
+                    boxes = [_corners_of(box) for box in map(bnd_box, unit.solids) if not box.IsVoid()]
+                    self._solid_boxes[id(unit)] = (unit, np.array([lo for lo, _ in boxes], dtype=float).reshape(-1, 3),
+                                                  np.array([hi for _, hi in boxes], dtype=float).reshape(-1, 3))
+                _, lo, hi = self._solid_boxes[id(unit)]
+                if not len(lo):
+                    return 0.0
+                return max(float(_segment_boxes(a, b, lo, hi).min()) - state.reach, 0.0)
+        return 0.0
+
+    def member_rate(self, name: str, decl, rates: dict | None = None, moving: set = frozenset()) -> float:
+        """The most any point of the member `name` moves per unit t, read over the steps solved (the pair's boxes
+        read them first): each end's speed (its largest move between two steps over their t, `MEMBER_SAFETY` times
+        over, as its port may lie off its owner's box and a step's chord falls short of its arc; never under its ends'
+        owners' own rates, E1 `rates`, an owner that moves with none the sweep's largest, or with no rates at all the
+        sweep's largest) times `member.bound` (the line between its ends turning), plus each end's axis turning (its
+        largest turn between steps over t, as much over) times its loop's largest radius (a loop's plane holds its
+        pin's axis, turning about its centre, which the line alone places)."""
+        steps = [(k, self._ends.get((name, ("step", k)))) for k in range(len(decl.steps))]
+        known = [(decl.ts[k], e) for k, e in steps if e is not None] if len(decl.ts) == len(decl.steps) else []
+        speed, turn = 0.0, 0.0
+        for (t0, e0), (t1, e1) in zip(known, known[1:]):
+            dt = max(t1 - t0, 1e-12)
+            for a, b in zip(e0, e1):
+                speed = max(speed, math.dist(a.point, b.point) / dt)
+                cos = max(-1.0, min(1.0, sum(x * y for x, y in zip(a.n, b.n))))
+                turn = max(turn, math.acos(cos) / dt)
+        states = [s for (n, _), s in self._solved.items() if n == name]
+        most = max((bound(s) for s in states), default=4.0)
+        loop = max((math.hypot(x.outer, x.thickness / 2) for s in states for x in s.shape if isinstance(x, Hoop)),
+                   default=0.0)
+        floor = decl.stroke
+        if rates is not None:
+            owners = [rel(self.node, port_origin(p).owner) for p in self.members[name].ends]
+            floor = max((rates[k] if k in rates else (decl.stroke if k in moving else 0.0) for k in owners), default=0.0)
+        return max(floor, MEMBER_SAFETY * speed) * most + MEMBER_SAFETY * turn * loop
+
     def placed(self, name: str, moves: dict, key) -> tuple[_Unit, gp_Trsf | None]:
         """The belt `name`'s band at `moves` as `(unit, transform)`: a band solved before at the same moves up to a
         common translation is that unit, moved by it (None: not moved); else its own, in the world. A drag chain
-       : built whole where its slide puts its moving end, moved by any other slide carrying it."""
+       : built whole where its slide puts its moving end, moved by any other slide carrying it. A member (E4): its
+        solids between its ends there, in the world, one piece per primitive (`_Pieces`, its spans the primitives'
+        indices: `cleared` leaves out what sits on a part by design); a primitive where another pose put it is that
+        pose's piece."""
+        if name in self.members:
+            if (name, key) not in self._memo:
+                self._memo[(name, key)] = (self._member_unit(name, self.solved(name, moves, key)), None)
+            return self._memo[(name, key)]
         if name in self.chains and name not in self.belts:
             if (name, key) not in self._memo:
                 q, rigid = self.chain_place(name, moves, key)

@@ -127,6 +127,23 @@ _LINES = (
     "  yield from SPRING.fatigue_checks(shortest, longest, cycles=1e7, peened=False)   the corrected stroke "
     "tau_k2 - tau_k1 against the wire's Goodman line (EN 13906-1 by VDFI L-001: 10^7, 10^6 x 1.1 to 1.17; "
     "stainless_302, music_wire); under 10^4 cycles a spring is loaded statically",
+   
+    "",
+    "Springs between moving parts (members, E4; EN 13906-2 extension springs)",
+    "  LIFT = mech.ExtensionSpec(1.4*mm, 12*mm, 34, initial_stress=110)   wire d, mean D, active coils, its initial "
+    "tension (initial=6*N, or its stress in MPa); loops=\"full\" (L_H = D_i) or \"half\", free= L0 inside its loops "
+    "(default (n + 1) d + 2 L_H), material=\"music_wire\", longest= a maker's L_n; LIFT.rate, LIFT.force(L), "
+    "LIFT.stress(L), LIFT.hook_bending(L), LIFT.hook_torsion(L), LIFT.longest",
+    "  self.spring = mech.ExtensionSpring(LIFT, self.base.hook, self.arm.hook, pin=4*mm)   hooked between two frame "
+    "ports (n: the pin's axis; pin= the pins' diameter, under L_H - d, the ports at their centres); "
+    "mech.SpringBetween(SPRING, a, b, axis_guided=True) a CompressionSpring seated between two (no pin=). The kernel "
+    "draws it between its ports and turns_ok re-solves it at every pose (it stretches, never rides one arm rigidly), "
+    "its coil swept against everything, its loops against all but their pins' parts (the overlap lint alike)",
+    "  yield mech.springs_ok(self, [self.lower, self.upper], steps=8)   every spring at every pose (each motion's "
+    "samples, several on a grid; a mech.Follower solved at each) and as built: its length and force, the body's "
+    "corrected stress against 0.45 Rm, a loop's bending 0.75 Rm and torsion 0.40 Rm (stainless_302: 0.35, 0.55, "
+    "0.30), never slack (L >= L0), within L_n; its spec's own (index, initial tension; a compression spring's stress "
+    "at solid and buckling)",
     "",
     "Worm and wheel (G2a)",
     "  DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)   module is the worm's axial "

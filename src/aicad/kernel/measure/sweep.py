@@ -32,8 +32,7 @@ from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _nod
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
 from .sweep_bands import (  # noqa: F401  (moved; old paths kept)
-    STROKE_BELT_FIX, TRAY_LIFT, _BandBroken, _Bands, _allowed, _pair_units, _trayed, _turned, _within,
-)
+    STROKE_BELT_FIX, TRAY_LIFT, _BandBroken, band_scale, _Bands, _allowed, _pair_units, _trayed, _turned, _within)
 
 
 @dataclass(frozen=True)
@@ -143,8 +142,8 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     bisected back to where they first meet."""
     clear = decl.clear.value
     kx, ky = rel(node, x.part), rel(node, y.part)
-    follows = {rel(node, p) for f in decl.followers for p in f.moving}
-    lifted = units is not None and (kx in follows or ky in follows)
+    follows = {rel(node, p) for f in decl.followers for p in f.moving}  # E4: and a member hooked on a follower
+    lifted = units is not None and bool({kx, ky} & (follows | (bands.lifted(follows) if bands is not None else set())))
 
     def rigid(moves) -> tuple:
         # each unit's world transform at a t's moves, both rigid units (no band)
@@ -158,6 +157,8 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
         if lifted:
             moves = _followed(node, decl, moves, units, None, 0)
         if bands is not None and (kx in bands or ky in bands):
+            if (far := bands.far(units, x, y, moves, ("t", t))) > clear:  # E4: a member's capsule, no solid made
+                return far, None
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
         else:
             vx, vy, (tx, ty) = ux, uy, rigid(moves)
@@ -550,8 +551,8 @@ def _pair_scale(decl: RigidSweep, rates: dict | None, kx, ky, moving: set, bands
     that moves at some step but has no rate taking the sweep's largest, one that moves at none 0 (as `_both_move`
     reads it); neither known, the sweep's largest. With no rates, or a re-solved band in the pair: the sweep's
     largest, doubled when both move (`_both_move`), as before."""
-    if rates is None or kx in bands or ky in bands:
-        return decl.stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
+    if rates is None or kx in bands or ky in bands:  # E4: a member's own share (`_Bands.scale`)
+        return band_scale(bands, decl, kx, ky, moving, rates)
 
     rx, ry = (rates[k] if k in rates else (decl.stroke if k in moving else None) for k in (kx, ky))
     return decl.stroke if rx is None and ry is None else (rx or 0.0) + (ry or 0.0)
@@ -567,7 +568,7 @@ def _before(node: Built, motion) -> gp_Trsf | None:
 def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built) -> bool:
     """Whether a linkage sweep's pair lie side by side along its plane's normal, their boxes' extents along it more
     than the sweep's clearance apart: a planar motion never changes a point's place along the normal, so they never
-    meet (the folding chair's links in their layers, each pin's links beside each other)."""
+    meet (the folding chair's links in their layers; never a member, E4: stretched across layers, it tilts)."""
     _, n = _planar_frame(node, decl)
 
     def span(b: Built) -> tuple:
@@ -575,7 +576,7 @@ def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built
         return min(values), max(values)
 
     (a0, a1), (b0, b1) = span(x), span(y)
-    return max(b0 - a1, a0 - b1) > decl.clear.value
+    return max(b0 - a1, a0 - b1) > decl.clear.value and not (has(x.part, "member") or has(y.part, "member"))
 
 
 def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:

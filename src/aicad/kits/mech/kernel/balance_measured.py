@@ -20,9 +20,7 @@ from aicad.kits.mech.extension import ExtensionSpec
 from aicad.kits.mech.kernel.sizing_measured import _pullout
 from aicad.kits.mech.kernel.virtual_work import Statics
 from aicad.mechanism.statics import balance_fix
-from aicad.parts.dc_motors import DcMotor
 from aicad.parts.drive_data import SERVO_FRACTION
-from aicad.parts.motors import Nema
 
 TWO_PI = 2 * math.pi
 
@@ -102,7 +100,7 @@ def _available(decl, motor_rpm: float) -> tuple:
     """`(continuous N·m, peak N·m, words, inputs)` of the motor at `motor_rpm`, or None for either past its speed."""
     m = decl.motor
     s = m.spec
-    if isinstance(m, DcMotor):
+    if decl.kind == "dc":
         words = (f"{s.name} {s.commutation}: {s.rated_torque.value:g}N·m to {s.rated_speed.value:g}rpm, then on its "
                  f"line to {s.no_load:.0f}rpm (V/kt); peak {s.peak_torque.value:g}N·m")
         if motor_rpm >= s.no_load:
@@ -110,7 +108,7 @@ def _available(decl, motor_rpm: float) -> tuple:
         return s.continuous(motor_rpm), s.peak(motor_rpm), words, (
             Input("rated torque", s.rated_torque, "typical", s.source),
             Input("peak torque", s.peak_torque, "typical", s.source))
-    if isinstance(m, Nema):
+    if decl.kind == "stepper":
         t = s.torque
         fraction, inp, words = _pullout(t, motor_rpm, decl.supply)
         if fraction is None:
@@ -128,9 +126,9 @@ def _available(decl, motor_rpm: float) -> tuple:
 def _rotor(decl) -> float:
     """The motor's rotor inertia, kg·m²."""
     m = decl.motor
-    if isinstance(m, DcMotor):
+    if decl.kind == "dc":
         return m.spec.inertia.value * 1e-7
-    if isinstance(m, Nema) and m.spec.torque is not None:
+    if decl.kind == "stepper":
         return m.spec.torque.rotor.value * 1e-7
     return 0.0
 
@@ -157,7 +155,7 @@ def run_drives_any(node, decl, call):
     rotor = _rotor(decl)
     run = (held + drag) * k
     accel = inertia * k * alpha + rotor * alpha / k
-    safety = decl.safety if decl.safety is not None else (2.0 if isinstance(decl.motor, Nema) else 1.5)
+    safety = decl.safety if decl.safety is not None else (2.0 if decl.kind == "stepper" else 1.5)
     cont, peak, words, inputs = _available(decl, motor_rpm)
     unit = "N·m" if rotary else "N"
     reading = (f"at {motor_rpm:.0f}rpm: statics {held:.3g}{unit} at {worst.label}"

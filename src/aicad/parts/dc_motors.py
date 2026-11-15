@@ -29,8 +29,6 @@ class DcMotor(Part):
     `lead` (at the rear, -y). It weighs its catalogue mass (`own_density`), and a `mech.Spin` about its shaft turns
     the shaft with what is on it (`turns_with`)."""
 
-    traits = frozenset({"drive"})
-
     process = "none"
     spec: DcMotorSpec = BLF42_01
 

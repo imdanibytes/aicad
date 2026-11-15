@@ -139,6 +139,7 @@ class DrivesAny(Declaration):
     loads: tuple = ()
     supply: float | None = None
     followers: tuple = ()
+    kind: str = "dc"  # the motor's torque line: "stepper" (a Nema's pull-out), "dc" (a DcMotor's) or "servo"
 
     def default_name(self) -> str:
         return f"drives({short_name(self.motor)})"
@@ -207,7 +208,9 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
     poses = tuple(((v, *built[1:]), mechanism.label((v, *built[1:]))) for v in c.samples(steps))
     return DrivesAny(motor, listed, poses, c.unit, speed, accel, float(ratio), lead,
                      None if safety is None else float(safety), drag, _loads(loads, "drives", source), supply,
-                     tuple(m for m in listed if isinstance(m, Follower)), name=name, source=source)
+                     tuple(m for m in listed if isinstance(m, Follower)),
+                     "stepper" if isinstance(motor, Nema) else "dc" if isinstance(motor, DcMotor) else "servo",
+                     name=name, source=source)
 
 
 def needs_any(motor, load, via, lead) -> bool:

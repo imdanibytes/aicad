@@ -85,7 +85,7 @@ def test_cables_ok_takes_a_swing_in_by_not_at():
 @pytest.mark.parametrize("call, words", [
     (lambda r, sw: mech.covers_ok(r.servo.shaft, r.servo.base, by=[sw]), "covers by is the slides"),
     (lambda r, sw: mech.drives_ok(r.motor, sw, accel=1000 * mm / s ** 2, speed=100 * mm / s),
-     "drives load is a mech.Train"),
+     "drives speed (a rotary coordinate: 4000*rpm)"),  # E5: drives_ok takes a swing, in rpm
     (lambda r, sw: mech.Belt([(r.pulley, "ccw"), (r.idler, "ccw")], closed=True, tensioner=sw),
      "tensioner is the mech.Slide"),
     (lambda r, sw: mech.turns_ok(r, sw, over=10 * deg), "turns of a swing takes no over"),

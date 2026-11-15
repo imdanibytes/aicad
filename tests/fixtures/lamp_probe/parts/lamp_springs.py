@@ -55,6 +55,7 @@ from aicad import (
     kg,
     mass,
     mm,
+    N,
     no_interference,
     xyz,
 )
@@ -413,6 +414,7 @@ class Lamp(Assembly):
     tilt: Angle = 0 * deg
     DRAW_SPRINGS = False  # the probe's drawn springs: here members instead (`spring_lower`, `spring_upper`)
     CABLE = True  # its cable from the head to the foot (`SpringsOnly`: without it)
+    UPPER_SPRING = SPECS["upper"]  # E5: `Rebalanced` changes it
 
     def build(self):
         self.base = Base()
@@ -483,7 +485,7 @@ class Lamp(Assembly):
                 ax * mm, y * mm, az * mm, axis=(dx / L, 0, dz / L)))
         # the springs as members, hooked on their dowels: re-solved between them at every pose
         self.spring_lower = mech.ExtensionSpring(SPECS["lower"], self.base.hook, self.l1a.hook, pin=4 * mm)
-        self.spring_upper = mech.ExtensionSpring(SPECS["upper"], self.elbow_end.hook, self.l2a.hook, pin=4 * mm)
+        self.spring_upper = mech.ExtensionSpring(self.UPPER_SPRING, self.elbow_end.hook, self.l2a.hook, pin=4 * mm)
         if not self.CABLE:
             self.port("shoulder_motion", self.lower)
             self.port("elbow_motion", self.upper)
@@ -620,3 +622,18 @@ class SpringsOnly(Lamp):
 
 
 __main_part__ = Lamp
+
+
+class Balanced(SpringsOnly):
+    """E5: the lamp's balance read inside aicad (`mech.balance_ok`): the residual over both arms' ranges from the
+    model's own masses, its springs' forces and its springs' wire, by virtual work."""
+
+    def checks(self):
+        yield mech.balance_ok(self, [self.lower, self.upper])
+
+
+class Rebalanced(Balanced):
+    """The upper spring changed as `balance_ok` names (initial tension 7.46 to 6.50N, 51 to 52.3 active coils for a
+    rate of 0.4039N/mm, its free length kept)."""
+
+    UPPER_SPRING = mech.ExtensionSpec(1.2 * mm, 10 * mm, 52.3, initial=6.50 * N, free=SPECS["upper"].free)

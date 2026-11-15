@@ -26,3 +26,5 @@ What a user says about a mechanism, and what it points to.
 | "how stiff is this bracket?", "I tested a corner" | the bracket coupon, then Bracket("HBLFSN5", stiffness=...*N*m) (aicad help stiffness) |
 | "it says not a superelement" | the plate gate refused it (an angle, a rib, a printed part): its term says why; a flat plate with parallel faces is solved |
 | "will it resonate?", "what's its natural frequency?" | tip_ok's first mode line: the lumped model's, between Dunkerley and Rayleigh on the same model; low-first-mode under 30Hz |
+| "it should stay where I leave it", "a spring-balanced lamp", "is it balanced?" | mech.balance_ok(self, [lower, upper]): the residual of weight against springs by virtual work at every pose, the worst pose and the spring change (initial tension, coils) that balances it |
+| "what motor for the fan?", "a BLDC", "a brushless motor", "size the motor on this arm" | mech.drives_ok(DcMotor("42BLF01"), spin, speed=4000*rpm, accel=1*s, drag=mech.FanLaw(...)) on any coordinate (aicad catalog bldc); a Nema or a Servo on a swing or linkage the same way (ratio=, lead= on a slide) |

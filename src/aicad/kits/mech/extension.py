@@ -47,6 +47,8 @@ PUSH = 0.5  # a compression spring at its shortest: of Rm (`spring.STATIC`)
 LOOPS = {"full": 1.0, "half": 0.65}  # a loop's inside length L_H, of the coil's inside diameter D_i
 GAP = 1e-3  # mm: a drawn loop ends this short of the coil, so its solids never overlap (a boolean reads them apart)
 BEND_RADIUS = 2.0  # r2 / d: the bend from the body into a loop
+# g/cm3 per wire: carbon spring steel's 7.85 (EN 10270-1) and austenitic stainless 1.4310's 7.9 (EN 10088-1)
+WIRE_DENSITY = {"music_wire": 7.85, "stainless_302": 7.9}
 INDEX = (4.0, 20.0)  # EN 13906-2's spring index w = D/d
 EN_13906_2 = Source("EN 13906-2:2013, cylindrical helical extension springs", "rate G d^4 / (8 D^3 n); F = F0 + R (L - "
                     "L0); close wound body L_K = (n + 1) d; a German (full) loop's inside length 0.8 to 1.1 D_i, a half "
@@ -441,6 +443,19 @@ class SpringBetween(Part):
         for c in self._spec.checks(shortest * mm, longest * mm, axis_guided=self._guided, name=name):
             if c.name.split(": ")[-1] in ("index", "stress at solid", "buckling"):
                 yield c
+
+    def own_grams(self) -> float:
+        """Its wire's mass (g), statics' (E5): pi d^2/4 times the wire's length, its coils' (an extension spring's
+        active + 1 close-wound and each loop about one coil, a full loop's, 0.65 of one a half loop's; a compression
+        spring's total, its dead coils with them) round the mean diameter, times the wire's density. Its drawn body is
+        the coil's envelope, which weighs several times that."""
+        s = self._spec
+        if isinstance(s, ExtensionSpec):
+            coils = s.active + 1 + 2 * LOOPS[s.loops]
+        else:
+            coils = s.total
+        wire = coils * math.hypot(math.pi * s.D.value, s.d.value)  # mm: each turn's helix
+        return math.pi * s.d.value ** 2 / 4 * wire * WIRE_DENSITY[s.material] / 1000
 
     def solve(self, a: MemberEnd, b: MemberEnd) -> MemberState:
         """Its state between ends `a` and `b` (`aicad.mechanism.member`)."""

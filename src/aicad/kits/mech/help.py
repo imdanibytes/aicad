@@ -289,10 +289,11 @@ _LINES = (
     "    cables_ok(self, by=[slide, swing])   in by=, not at=: the motions that move the cables' ends, clips and "
     "chains, each kept by build(); it samples the swing's turn (aicad help cables)",
     "    self.port(\"lift\", swing)   a sub-assembly exports it, as it does a Slide (aicad help addressing)",
+    "    mech.drives_ok(motor, swing, speed=30*rpm, accel=0.5*s, ratio=50)   a Nema, DcMotor or Servo on its turn: the "
+    "statics (weight, springs, loads=[Load(...)] at the tip) and the inertia by virtual work (E5)",
+    "    mech.balance_ok(self, [swing, ...])   its springs against its weight over the range (E5)",
     "  takes no Swing yet (each refuses one, naming what it takes):",
     "    mech.covers_ok(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
-    "    mech.drives_ok(motor, load, ...)   a Train or a Slide that a belt or a lead screw moves: no joint torque from a "
-    "force at the tip; write a check() of it",
     "    mech.Belt(..., tensioner=)   the Slide that moves one of the belt's idlers",
     "    turns over two joints   a second Swing, or a Swing with a Slide, in one turns is refused: sweep each swing "
     "alone, the other placed by an Angle param (-o shoulder=30deg) and built at=it",

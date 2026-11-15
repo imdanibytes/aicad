@@ -11,6 +11,7 @@ from aicad.electrics.device_catalogue import ITEMS as ELECTRICS
 from aicad.electrics.mains_catalogue import ITEMS as MAINS
 from aicad.parts.clinch_data import ITEMS as CLINCH
 from aicad.parts.data import ITEMS as BOUGHT_IN
+from aicad.parts.dc_motor_data import ITEMS as DC_MOTORS  # E5
 from aicad.parts.drive_data import ITEMS as DRIVES
 from aicad.parts.fastener_data import ITEMS as FASTENERS
 from aicad.parts.frame_data import ITEMS as FRAMES
@@ -26,7 +27,7 @@ def all_items() -> list[object]:
     G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1;
     `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.electrics.device_catalogue.ITEMS`, W3; `aicad.electrics.mains_catalogue.ITEMS`, W4)."""
     return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
-            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX]
+            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX, *DC_MOTORS]
 
 
 def lookup(query: str) -> list[object]:

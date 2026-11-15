@@ -92,12 +92,16 @@ class MemberState:
 
 @runtime_checkable
 class MemberKind(Protocol):
-    """What a member gives: `ends` (its two frame ports, a then b) and `solve(a, b)`, its state between two `End`s."""
+    """What a member gives: `ends` (its two frame ports, a then b), `solve(a, b)`, its state between two `End`s, and
+    `own_grams()`, its own mass (statics, E5: a spring's wire, not the coil's envelope it is drawn as), carried
+    half by each end (its centre midway between them)."""
 
     @property
     def ends(self) -> tuple: ...
 
     def solve(self, a: MemberEnd, b: MemberEnd) -> MemberState: ...
+
+    def own_grams(self) -> float: ...  # its own mass (g), which statics weighs: never its drawn envelope's (E5)
 
 
 def is_member(part) -> bool:

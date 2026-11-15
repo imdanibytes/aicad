@@ -15,7 +15,7 @@ from aicad.kernel.units import rel, units
 from aicad.mechanism import Mech
 from aicad.mechanism.member import is_member
 from aicad.core.vec import dot
-from aicad.mechanism.statics import (G, Generalised, inertia_unit, per_unit, rate, rotated_inertia, stencil,
+from aicad.mechanism.statics import (FOLLOWED_STEP, FOLLOWED_TOL, STEP, G, Generalised, inertia_unit, per_unit, rate, rotated_inertia, stencil,
                                      turn_rate)
 
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
@@ -61,7 +61,9 @@ class Statics:
 
     def moves(self, q) -> dict:
         moves = _step_moves(self.node, self.stub, self.mech.moves(q).moves)
-        return _followed(self.node, self.stub, moves, self._units, None, 0) if self.stub.followers else moves
+        if not self.stub.followers:
+            return moves
+        return _followed(self.node, self.stub, moves, self._units, None, 0, tol=FOLLOWED_TOL)
 
     def _trsf(self, moves, part):
         """The transform at `moves` of the unit holding `part` (it, or the nearest owner a move is keyed by)."""
@@ -92,7 +94,7 @@ class Statics:
         states = [state_at(self.node, m, here) for m in self.members]
         gravity, members, loads, inertia, springs = [], [], [], [], []
         for i, c in enumerate(self.coordinates):
-            h, points = stencil(c, q[i])
+            h, points = stencil(c, q[i], FOLLOWED_STEP if self.stub.followers else STEP)
             weights = [w for _, w in points]
             at = [self.moves((*q[:i], v, *q[i + 1:])) for v, _ in points]
             g = m = x = mass = 0.0
@@ -115,7 +117,8 @@ class Statics:
                 # its generalised force per newton of pull: -dL/dq (a pull draws its ends together)
                 lengths = [(sum((b - a) ** 2 for a, b in zip(pa, pb)) ** 0.5,) * 3 for pa, pb in zip(*ends)]
                 length_rate = rate(lengths, weights, h)[0]
-                arms.append((rel(self.node, member), state.force, -length_rate * per_unit(c.unit), state.length))
+                taut = abs(state.force) > 1e-9 and all(x.ok for x in state.limits if x.name in ("stretched", "shortest"))
+                arms.append((rel(self.node, member), state.force, -length_rate * per_unit(c.unit), state.length, taut))
             for load in self.loads:
                 port = load.port
                 frames = [end_of(self.node, port, mv) for mv in at]
@@ -125,7 +128,7 @@ class Statics:
                     owner = port_origin(port).owner
                     w = turn_rate([_rotation(self._trsf(mv, owner)) for mv in at], weights, h,
                                   _rotation(self._trsf(here, owner)))
-                    x += dot(self._axes(tuple(t.value * 1000 for t in load.moment)), w)  # N·mm per rad
+                    x += dot(self._axes(tuple(t.value * 1000 for t in load.moment)), w)  # N·mm per unit of q (w: rad per unit)
             k = per_unit(c.unit)
             gravity.append(g * k)
             members.append(m * k)

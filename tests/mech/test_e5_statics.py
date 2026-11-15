@@ -175,7 +175,7 @@ def test_a_dc_motor_on_a_swing_holds_and_turns_it():
 
 def test_a_dc_motor_too_slow_for_its_ratio_fails():
     [check] = build(type("Fast", (Driven,), {"speed": 200.0})()).checks  # 10000rpm at the motor
-    assert not check.passed and "past what it turns at" in check.message, check.message
+    assert not check.passed and "past its 6548rpm no-load speed at 24V" in check.message, check.message
 
 
 def test_a_dc_motor_weighs_its_catalogue_mass():

@@ -23,13 +23,18 @@ from aicad.core.vec import dot
 
 G = 9.80665  # m/s^2, standard gravity
 STEP = {"deg": 0.01, "mm": 0.01}  # the finite difference's step in each unit (a linkage's solve is exact)
+# with a follower (solved by bisection to `FOLLOWED_TOL` mm): a step its quantisation is lost in, tol / step
+# 2e-6 mm per deg (1.1e-4 mm/rad); the central difference's own error is h^2/6 of the third derivative, small on a
+# cam or horn turning a degree
+FOLLOWED_STEP = {"deg": 0.5, "mm": 0.5}
+FOLLOWED_TOL = 1e-6  # mm
 
 
-def stencil(c, v: float) -> tuple:
+def stencil(c, v: float, steps: dict = STEP) -> tuple:
     """`(h, ((value, weight), ...))`: where to read the points for d/dq of coordinate `c` at `v`, and their weights
     (the derivative is sum weight · f(value) / h): central inside `c`'s range (or on a sampled turn, which has no
     ends), else one-sided at second order so no value leaves the range."""
-    h = STEP[c.unit]
+    h = steps[c.unit]
     lo, hi = min(c.lo, c.hi), max(c.lo, c.hi)
     if c.sampled or (v - h >= lo - 1e-9 and v + h <= hi + 1e-9) or hi - lo < 2 * h:
         return h, ((v - h, -0.5), (v + h, 0.5))
@@ -72,8 +77,8 @@ def inertia_unit(unit: str) -> float:
 class Generalised:
     """The generalised forces at one pose `q` (`label`): per coordinate, from `gravity`, the `members` and the stated
     `loads` (N or N·m, `per_unit`), and its generalised `inertia` (kg or kg·m²). `springs` per coordinate: per member,
-    `(name, force N, its generalised force per newton of its pull, its length mm)`: what a change of its force does
-    there (`balance_fix`)."""
+    `(name, force N, its generalised force per newton of its pull, its length mm, taut)`: what a change of its force
+    does there (`balance_fix`)."""
 
     q: tuple
     label: str
@@ -88,28 +93,53 @@ class Generalised:
         return tuple(g + m + x for g, m, x in zip(self.gravity, self.members, self.loads))
 
 
-def balance_fix(rows: list, i: int, scale: float) -> list:
-    """Per spring acting on coordinate `i`: `(name, dF0, dk)`, the change to its initial pull (N) and rate (N/mm)
-    that best cancels the residual over `rows` (`Generalised`s; least squares, each pose weighted alike), with the
-    worst residual left after it, as a fraction of `scale` (the coordinate's largest gravity moment):
-    `(fixes, left)`. Its force F = F0 + k (L - L0) changes by dF0 + dk (L - L0'), L0' its length at the pose the
-    first row is (its own L0 cancels with dF0). No spring on it: `([], None)`."""
-    names = sorted({s[0] for r in rows for s in r.springs[i] if abs(s[2]) > 1e-12})
+def taut(spring: tuple) -> bool:
+    """Whether a `Generalised.springs` entry is on its line F = F0 + k (L - L0) there: pulling (or pushing) and
+    neither slack nor at its shortest (its 5th item; an entry without one is taken as taut)."""
+    return len(spring) < 5 or bool(spring[4])
+
+
+def balance_fix(rows: list, scales) -> tuple:
+    """Per spring: `(name, dF0, dk)`, the one change to its initial pull (N) and rate (N/mm) that best cancels the
+    residual on every coordinate at once over `rows` (`Generalised`s; least squares, each coordinate's rows divided by
+    its `scales` entry, the moment it is read against, so each weighs alike; a coordinate whose scale is 0 is left
+    out), and per coordinate the worst residual left after it as a fraction of its scale: `(fixes, lefts)`. A pose
+    where any spring is slack or at its shortest (`taut`) is off the line the change assumes: it is left out of the
+    fit, and its residual after is read with only its taut springs changed. Its force F = F0 + k (L - L0) changes by
+    dF0 + dk (L - L0'), L0' its length at the first pose it is read at (its own L0 cancels with dF0). No spring:
+    `([], (None, ...))`."""
+    scales = tuple(scales)
+    names = sorted({s[0] for r in rows for per in r.springs for s in per if abs(s[2]) > 1e-12})
     if not names:
-        return [], None
-    ref = {n: next(s[3] for s in rows[0].springs[i] if s[0] == n) for n in names}
-    a, b = [], []
+        return [], tuple(None for _ in scales)
+    ref = {}
     for r in rows:
+        for per in r.springs:
+            for s in per:
+                ref.setdefault(s[0], s[3])
+
+    def coefficients(r, i, only_taut):
         by = {s[0]: s for s in r.springs[i]}
         row = []
         for n in names:
-            arm, length = (by[n][2], by[n][3]) if n in by else (0.0, ref[n])
+            s = by.get(n)
+            arm, length = (s[2], s[3]) if s is not None and (taut(s) or not only_taut) else (0.0, ref[n])
             row += [arm, arm * (length - ref[n])]
-        a.append(row)
-        b.append(-r.total[i])
-    x = _least_squares(a, b)
-    left = max(abs(bi - sum(aij * xj for aij, xj in zip(ai, x))) for ai, bi in zip(a, b)) / scale
-    return [(n, x[2 * k], x[2 * k + 1]) for k, n in enumerate(names)], left
+        return row
+
+    a, b = [], []
+    for r in rows:
+        if not all(taut(s) for per in r.springs for s in per):
+            continue
+        for i, scale in enumerate(scales):
+            if scale > 1e-12:
+                a.append([c / scale for c in coefficients(r, i, False)])
+                b.append(-r.total[i] / scale)
+    x = _least_squares(a, b) if a else [0.0] * (2 * len(names))
+    lefts = tuple(None if scale <= 1e-12 else
+                  max(abs(r.total[i] + sum(c * xj for c, xj in zip(coefficients(r, i, True), x))) for r in rows) / scale
+                  for i, scale in enumerate(scales))
+    return [(n, x[2 * k], x[2 * k + 1]) for k, n in enumerate(names)], lefts
 
 
 def _least_squares(a: list, b: list) -> list:

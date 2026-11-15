@@ -642,12 +642,12 @@ def follower_up(node: Built, f) -> tuple[tuple, float]:
     return tuple(sign * c for c in f.vector), sign * f.stop
 
 
-def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: dict | None, k: int) -> dict:
+def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: dict | None, k: int,
+              tol: float = FOLLOW_TOL) -> dict:
     """`moves` with each follower (G2b) at its lowest position at or above its stop at which it clears what it rides
-    on (moved by `moves`), found by bisection to `FOLLOW_TOL`; its carried parts with it. Lowest is against gravity,
-    the built root's -z (fix round 1): it rises along whichever of ±`along` points up there, and a line square to
-    gravity is refused (`bad-gear`: it would never fall back). `travels[name][k]` gets the position, up from where it
-    is built."""
+    on (moved by `moves`), found by bisection to `tol` (statics asks finer); its carried parts with it. Lowest is
+    against gravity, the built root's -z (fix round 1): it rises along whichever of ±`along` points up there, and a
+    line square to gravity is refused (`bad-gear`). `travels[name][k]` gets the position, up from where it is built."""
     out = moves.copied() if isinstance(moves, _Moves) else dict(moves)
     for f in decl.followers:
         unit = _unit(units, _unit_of(node, f.part, decl))
@@ -670,7 +670,7 @@ def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: 
                     raise ModelError(f"{f.part.path} does not clear {f.rides_on.path} within 1m along its direction: "
                                      f"check Follower(along=)", path=node.part.path, code="bad-check-args",
                                      source=decl.source)
-            while hi - lo > FOLLOW_TOL:
+            while hi - lo > tol:
                 mid = (lo + hi) / 2
                 lo, hi = (lo, mid) if clear(mid) else (mid, hi)
             position = hi

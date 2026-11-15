@@ -200,7 +200,15 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
     motor, load, via = export_target(motor), export_target(load), export_target(via)  # A1: through exports
     if needs_any(motor, load, via, lead):  # E5: any coordinate, any motor with a torque line
         return drives_any(motor, load, accel=accel, speed=speed, safety=safety, ratio=ratio, lead=lead, drag=drag,
-                          loads=loads, others=others, supply=supply, steps=steps, name=name, source=source)
+                          loads=loads, others=others, supply=_supply_volts(supply, source), steps=steps,
+                          via=via, friction=friction, force=force, counter=counter, closed_loop=closed_loop,
+                          name=name, source=source)
+    given = [k for k, v in (("ratio", ratio), ("lead", lead), ("drag", drag), ("steps", steps)) if v is not None]
+    given += [k for k, v in (("loads", loads), ("others", others)) if v]
+    if given:
+        raise _bad(f"drives {', '.join(f'{k}=' for k in given)}: on a coordinate (a Spin, Swing or Linkage, or a Slide "
+                   f"with lead= and no via=, or any motion with a DcMotor or a Servo); a stepper driving a Slide via= "
+                   f"its belt or lead screw, or a Train, reads its own link", source)
     if not isinstance(motor, Nema):
         raise _bad(f"drives motor is a Nema child part (self.y_motor), got {value_text(motor)}", source)
     check_part(motor, "drives motor", source)

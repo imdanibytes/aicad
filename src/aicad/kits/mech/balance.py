@@ -140,13 +140,16 @@ class DrivesAny(Declaration):
     supply: float | None = None
     followers: tuple = ()
     kind: str = "dc"  # the motor's torque line: "stepper" (a Nema's pull-out), "dc" (a DcMotor's) or "servo"
+    friction: float = 0.0  # N: a linear coordinate's guides' drag
+    push: float = 0.0  # N: a force along a linear coordinate, against the motion
 
     def default_name(self) -> str:
         return f"drives({short_name(self.motor)})"
 
 
 def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None, drag=None, loads=(), others=(),
-               supply=None, steps=None, name=None, source=None) -> DrivesAny:
+               supply=None, steps=None, via=None, friction=None, force=None, counter=None, closed_loop=False,
+               name=None, source=None) -> DrivesAny:
     """`mech.drives_ok` on any coordinate (`sizing.drives_ok` hands over here): the first coordinate of `load` (a
     `Spin`, `Swing`, `Linkage`, or a `Slide` with `lead=`), `others` (motions of the same mechanism, held where they
     are built). Rotary: `speed` an angular speed (4000*rpm), `accel` the time to reach it from rest (1*s), `ratio`
@@ -154,8 +157,21 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
     `lead` the travel per motor turn. The load: the statics' generalised force at every pose (gravity, springs,
     `loads`) plus `drag` (a `FanLaw`, rotary) at speed, and the bodies' inertia (and the rotor's) times the
     acceleration; x `safety` (2 a stepper's, Oriental's open loop; 1.5 a DC motor's or a servo's) against the motor's
-    torque at its speed: continuous for the running load, peak for the acceleration."""
+    torque at its speed: continuous for the running load, peak for the acceleration. `supply` (volts) picks a
+    stepper's pull-out curve and sets a DC motor's no-load speed (its catalogue one scaled by supply / rated volts).
+    Linear: `friction` (the guides' drag) and `force` (a force along the coordinate, all of it against the motion) add
+    to the running load; a `structure.Load` as `force` is one more of `loads`. `via`, `counter` and `closed_loop` are
+    a stepper slide's (`sizing.drives_ok`) and refused here, as `friction` and a plain `force` on a rotary one."""
     self = _CHECKING.get()
+    for word, given, why in (
+            ("via", via is not None, "names a stepper's belt or lead screw on a Slide: on a coordinate drive give "
+                                     "lead= (mm per motor turn) or ratio="),
+            ("counter", counter is not None, "is a stepper slide's counterbalance: here a spring is a member the "
+                                             "statics reads (mech.ExtensionSpring), a weight a part"),
+            ("closed_loop", bool(closed_loop), "reads a stepper's inertia ratio against Oriental's limits: a "
+                                               "coordinate drive reads the motor's continuous and peak torque")):
+        if given:
+            raise _bad(f"drives {word}= {why}", source)
     if not isinstance(motor, (Nema, DcMotor, Servo)):
         raise _bad(f"drives motor is a Nema child part (self.y_motor), a DcMotor or a Servo, got {value_text(motor)}",
                    source)
@@ -190,6 +206,25 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
             raise _bad(f"drives lead is a travel per motor turn over 0, got {lead}", source)
         if drag is not None:
             raise _bad("drives drag= (a FanLaw) loads a rotary coordinate", source)
+    drag_force, push = 0.0, 0.0
+    if friction is not None:
+        if rotary:
+            raise _bad("drives friction= is a linear coordinate's guides' drag (a force); on a rotary one give a "
+                       "drag= (mech.FanLaw) or loads=", source)
+        friction = require(friction, "force", "drives friction", source)
+        if not (math.isfinite(friction.value) and friction.value >= 0):
+            raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more, got {friction}", source)
+        drag_force = friction.value
+    if isinstance(force, Load):
+        loads = (*_listed(loads), force) if loads else (force,)
+    elif force is not None:
+        if rotary:
+            raise _bad("drives force= on a rotary coordinate: give it where it acts, loads=[Load(port, (fx, fy, fz))]",
+                       source)
+        force = require(force, "force", "drives force", source)
+        if not math.isfinite(force.value):
+            raise _bad(f"drives force is a finite force along the slide, got {force}", source)
+        push = abs(force.value)
     if not (math.isfinite(speed.value) and speed.value > 0 and math.isfinite(accel.value) and accel.value > 0):
         raise _bad(f"drives speed and accel are finite and over 0, got {speed} and {accel}", source)
     if ratio is None:
@@ -210,7 +245,7 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
                      None if safety is None else float(safety), drag, _loads(loads, "drives", source), supply,
                      tuple(m for m in listed if isinstance(m, Follower)),
                      "stepper" if isinstance(motor, Nema) else "dc" if isinstance(motor, DcMotor) else "servo",
-                     name=name, source=source)
+                     drag_force, push, name=name, source=source)
 
 
 def needs_any(motor, load, via, lead) -> bool:

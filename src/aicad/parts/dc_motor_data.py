@@ -64,24 +64,29 @@ class DcMotorSpec(_BoughtIn):
 
     @property
     def no_load(self) -> float:
-        """Its no-load speed at its supply, rpm: V / kt rad/s."""
-        return self.volts.value / self.kt * 60 / (2 * math.pi)
+        """Its no-load speed at its rated supply, rpm: V / kt rad/s."""
+        return self.no_load_at()
 
-    def _fall(self, speed_rpm: float) -> float:
-        """The fraction of its flat torque left at `speed_rpm`: 1 to its rated speed, then falling on a line to 0 at
-        its no-load speed."""
-        top, n0 = self.rated_speed.value, self.no_load
+    def no_load_at(self, volts: float | None = None) -> float:
+        """Its no-load speed at a supply of `volts` (None: its rated), rpm: V / kt rad/s."""
+        return (self.volts.value if volts is None else volts) / self.kt * 60 / (2 * math.pi)
+
+    def _fall(self, speed_rpm: float, volts: float | None = None) -> float:
+        """The fraction of its flat torque left at `speed_rpm` on a supply of `volts`: 1 to its rated speed (scaled
+        by the supply over its rated volts), then falling on a line to 0 at its no-load speed there."""
+        scale = 1.0 if volts is None else volts / self.volts.value
+        top, n0 = self.rated_speed.value * scale, self.no_load_at(volts)
         if speed_rpm <= top:
             return 1.0
         return max(0.0, (n0 - speed_rpm) / (n0 - top)) if n0 > top else 0.0
 
-    def continuous(self, speed_rpm: float) -> float:
-        """N·m it gives without end at `speed_rpm`."""
-        return self.rated_torque.value * self._fall(speed_rpm)
+    def continuous(self, speed_rpm: float, volts: float | None = None) -> float:
+        """N·m it gives without end at `speed_rpm` (on a supply of `volts`, None its rated)."""
+        return self.rated_torque.value * self._fall(speed_rpm, volts)
 
-    def peak(self, speed_rpm: float) -> float:
-        """N·m it gives for a few seconds (accelerating) at `speed_rpm`."""
-        return self.peak_torque.value * self._fall(speed_rpm)
+    def peak(self, speed_rpm: float, volts: float | None = None) -> float:
+        """N·m it gives for a few seconds (accelerating) at `speed_rpm` (on a supply of `volts`)."""
+        return self.peak_torque.value * self._fall(speed_rpm, volts)
 
     def extra(self) -> dict:
         return {"no_load": f"{self.no_load:.0f}rpm at {self.volts.value:g}V (V / kt)"}

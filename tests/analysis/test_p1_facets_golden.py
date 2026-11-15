@@ -7,12 +7,17 @@ those checks: `cables_ok` (its `current` rule reads the room's `ambient=`; its c
 `service_temp`), `holds` and `belt_ok` (the printed members' allowables read their `service_temp`, a stepper's 50°C
 beside one). Each check result and diagnostic as its JSON reply gives it, sources relative to the example.
 
+Numbers compare within 1e-5 relative (1e-7 absolute): the frame solves' last digits move with the BLAS thread count
+(pytest -n sets one thread a worker: the plotter's frames move up to 1.8e-6 relative, a near-zero residual 4e-9
+absolute), not with the code. Every string, each message's printed figures included, compares exactly.
+
 Re-record (only on purpose):
 
     AICAD_RECORD_GOLDEN=1 uv run pytest tests/analysis/test_p1_facets_golden.py
 """
 import gzip
 import json
+import math
 import os
 import shutil
 from pathlib import Path
@@ -57,6 +62,17 @@ def _rel(obj, root: Path):
     return obj
 
 
+def _same(a, b) -> bool:
+    if isinstance(a, float) or isinstance(b, float):
+        return (isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool)
+                and math.isclose(a, b, rel_tol=1e-5, abs_tol=1e-7))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return a == b
+
+
 @pytest.mark.parametrize("key,project,target,only", TARGETS, ids=[t[0] for t in TARGETS])
 def test_temperature_readers_unchanged(key, project, target, only, tmp_path):
     from aicad import build_file
@@ -72,5 +88,5 @@ def test_temperature_readers_unchanged(key, project, target, only, tmp_path):
     assert want is not None, f"no golden for {key}: record it (AICAD_RECORD_GOLDEN=1)"
     for part in ("checks", "diagnostics"):
         for i, (a, b) in enumerate(zip(got[part], want[part])):
-            assert a == b, f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:4000]}\n want {json.dumps(b)[:4000]}"
+            assert _same(a, b), f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:4000]}\n want {json.dumps(b)[:4000]}"
         assert len(got[part]) == len(want[part]), f"{key} {part}: {len(got[part])} entries, golden {len(want[part])}"

@@ -1,8 +1,8 @@
 {
   "context_var_modules": 1,
   "copied_functions": 0,
-  "getattr_default_calls": 823,
-  "getattr_default_names": 309,
+  "getattr_default_calls": 824,
+  "getattr_default_names": 310,
   "kernel_line_share_pct": 21,
   "lazy_internal_imports": 1265,
   "milestone_tags": 0,

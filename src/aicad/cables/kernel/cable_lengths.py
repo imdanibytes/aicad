@@ -619,7 +619,7 @@ def _current(node, decl, f: Facts):
     from aicad.electrics.links import links, verdict
 
     cable = decl.cable
-    ambient = cable_temperature(cable, decl.ambient)  # temperature[cable]: by default cables_ok(ambient=)
+    ambient = cable_temperature(cable, getattr(decl, "ambient", 40))  # temperature[cable]: cables_ok(ambient=)
     amps, origin = cable_current(node, cable)
     root = cable
     while root.owner is not None:

@@ -31,13 +31,16 @@ from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
 from aicad.core.part import port_origin
-from aicad.core.units import A, Quantity
+from aicad.core.units import A, Quantity, value_text
 
-GRBL_PULL_UP = Source("grbl wiki, Wiring Limit Switches", "a 1 to 4.7kΩ pull-up on each input: 5V over the least, "
-                      "1kΩ, is 5mA", "typical", url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
-                      note="derived: 5V / 1kΩ (docs/superpowers/research/reports/Limit switches and homing.md)")
+# a signal input's pull-up current where its port states none (`Power.signal("in", amps=)`, E7): the least pull-up a
+# controller's input carries in the research's survey, 1kΩ at 5V (grbl's wiki gives 1 to 4.7kΩ)
+PULL_UP = Source("grbl wiki, Wiring Limit Switches", "a 1 to 4.7kΩ pull-up on each input: 5V over the least, "
+                 "1kΩ, is 5mA", "typical", url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
+                 note="derived: 5V / 1kΩ (docs/superpowers/research/reports/Limit switches and homing.md)")
+GRBL_PULL_UP = PULL_UP  # its old name
 SIGNAL_AMPS = 0.005 * A  # a signal input's pull-up current (Decision 13): fit-checked, not rated
-SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"
+SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"  # what a cable to an input that states none is held to
 
 
 @dataclass(frozen=True)
@@ -373,7 +376,10 @@ class Circuits:
         src = _fix_source(pw, port)
         name, basis = _label(port), pw.draw_basis
         if pw.role == "signal_in":
-            return CircuitLoad(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", GRBL_PULL_UP, "typical")
+            if pw.amps is not None:  # its own pull-up (E7), as its board states it
+                return CircuitLoad(port, pw.amps, f"{name}: signal: {value_text(pw.amps)} (its own pull-up)", src,
+                                   basis)
+            return CircuitLoad(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", PULL_UP, "typical")
         if pw.ac and pw.ac_amps:  # W4: its maker's input current at rated load, at the circuit's volts
             if volts is None:
                 return CircuitLoad(port, None, f"{name}: its circuit's volts are not found (a pass-through's passes= reaches "

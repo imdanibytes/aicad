@@ -33,8 +33,13 @@ TRAITS = {t.name: t for t in (
           "spec.style", "EndSupport"),
     Trait("drive", "a drive train's part: on the stiffness loop as the drive (tip_ok)", "", "BallScrew, BallNut, "
           "EndSupport, Coupler, Nema"),
-    Trait("motor", "a stepper motor: its holding stiffness (tip_ok), its torque against a cable's drag, its case "
-          "temperature beside it (holds)", "spec.torque, holding", "Nema"),
+    Trait("motor", "a motor whose case runs warm: its case temperature beside it (holds: a part it touches is read at "
+          "a warm motor's case, 50°C, unless it declares its own service_temp); its holding stiffness where it holds "
+          "(stiffness_ok, tip_ok), its torque against a cable's drag", "spec.torque, holding", "Nema"),
+    Trait("lead", "its `lead` port is its own cable's exit: the cable starts there with no allowance, and a span that "
+          "can't turn moves its other end (cables_ok)", "a lead port", "Nema, Servo, Spindle"),
+    Trait("dc-motor", "its power lead turns a DC motor: a + and - reversed on it turns it backwards (wiring_ok's "
+          "polarity)", "a lead port with power", "Spindle"),
     Trait("section", "a member read by its catalogue section, never sliced (tip_ok)", "spec (a section)",
           "Extrusion, Rod"),
     Trait("slotted", "a T-slot a slot nut clamps in (holds' connections); its slot width under a clip; cut to "

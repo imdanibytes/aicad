@@ -191,19 +191,19 @@ def test_each_design_move_lowers_the_band(weak, two_z, after):
 
 
 def test_the_help_pages_worked_example_is_these_builds(weak, two_z, after):
-    """`aicad help stiffness` works this example through (R2 Task 12): its figures are these, within 5%."""
-    from aicad.structure.stiffness_help import WORKED
+    """`aicad help tip` works this example through (R2 Task 12): its figures are these, within 5%."""
+    from aicad.kits.cnc.help import WORKED
 
     for key, built in (("weak", weak), ("two_z", two_z), ("router", after)):
         assert _stiff(built, "y") == pytest.approx(WORKED[key], rel=0.05), (key, _stiff(built, "y"))
 
 
 def test_the_help_pages_report_is_the_routers(after):
-    """R2 fix G2 (T12 I2): `aicad help stiffness` quotes the router's wood report: its lines along X (`SAMPLE`), in
+    """R2 fix G2 (T12 I2): `aicad help tip` quotes the router's wood report: its lines along X (`SAMPLE`), in
     order, each a whole line of the report (final review m6: three were cut, though the page said whole) or, ending
     in "…", the start of one; its cross line along Y (`CROSS`), and the pass's soft end along Y
     (`WORKED["router_soft"]`)."""
-    from aicad.structure.stiffness_help import CROSS, SAMPLE, WORKED
+    from aicad.kits.cnc.help import CROSS, SAMPLE, WORKED
 
     flat = " ".join(after.message.split())
     x, y = flat[:flat.index("along y at ")], flat[flat.index("along y at "):flat.index("along z at ")]
@@ -222,13 +222,13 @@ def test_the_help_pages_report_is_the_routers(after):
 
 
 def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
-    """R2 fix G2: `aicad help stiffness`'s worked example: Z on two rails still fails on the brackets, and the weak
+    """R2 fix G2: `aicad help tip`'s worked example: Z on two rails still fails on the brackets, and the weak
     router's first modes are about 6 to 7Hz, lumped (it warns low-first-mode), as the page says (R3 Task 7: was "at
     most 7 to 12Hz", Rayleigh's). R3 Task 4: its cross line
     (`CROSS`) is the weak router's along Y (the router's are each under 10%)."""
     import re
 
-    from aicad.structure.stiffness_help import CROSS
+    from aicad.kits.cnc.help import CROSS
 
     flat = " ".join(weak.message.split())
     assert CROSS in flat[flat.index("along y at "):flat.index("along z at ")], flat

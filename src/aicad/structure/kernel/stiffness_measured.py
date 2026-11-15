@@ -2,7 +2,7 @@
 between a point and the ground, found in the connection graph; its pieces (sliced members, bought blocks as rigid
 bodies, the catalogue's springs, joints with their bands); its poses; its solves, one reduction for the whole check and
 a Cholesky per pose and band end. `mech.tip_ok` is the same loop with a tool at its point (its end,
-`aicad.kits.mech.kernel.tip_tool`: the cutter, the spindle's nose, the cut's peak, a dial's calibration).
+`aicad.kits.cnc.kernel.tip_tool`: the cutter, the spindle's nose, the cut's peak, a dial's calibration).
 
 **The loop.** The parts on some connection path between the point's part and the ground's: the blocks of the
 connection graph (biconnected components) on the block-cut tree's path between them. A link is a screw group, a press

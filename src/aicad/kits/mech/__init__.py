@@ -253,7 +253,6 @@ from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes_ok, turns_ok
 from aicad.kits.mech.covers import covers_ok
 from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
-from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, LinkPin
 from aicad.kits.mech.holding import Folds, folds_ok, catches_ok, transmission_ok
@@ -298,4 +297,9 @@ stands = _old_function(__name__, "stands", stands_ok)  # the module `stands` sha
 trips = _old_function(__name__, "trips", trips_ok)  # the module `trips` shares the old name
 covers = _old_function(__name__, "covers", covers_ok)  # the module `covers` shares the old name
 
-__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)
+from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
+
+# tip_ok and its Dial moved to the CNC kit (engine spec §2.7, E7: `aicad.kits.cnc.tip`), read here under their old
+# names; then the names renamed in the audit's phase 5 (`aicad.core.deprecated`)
+__getattr__ = _moved_names(__name__, dict.fromkeys(("Dial", "tip_ok"), "aicad.kits.cnc.tip"), then=_deprecated(__name__),
+                           modules=("tip",))

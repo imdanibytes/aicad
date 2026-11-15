@@ -1,0 +1,4 @@
+# A router's Z: a spindle on a machined saddle, lowered over a spoilboard.
+[project]
+process = "cnc"
+material = "aluminium_6061"

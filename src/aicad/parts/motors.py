@@ -59,7 +59,7 @@ class Nema(Part):
     Its material is `stepper_motor`, an effective density: the solid body weighs what a motor does (280g for a
     NEMA 17-40, Leison/Hanpose 17HS4401)."""
 
-    traits = frozenset({"motor", "drive"})  # `aicad.traits`
+    traits = frozenset({"motor", "drive", "lead"})  # `aicad.traits`
 
     process = "none"
     material = "stepper_motor"

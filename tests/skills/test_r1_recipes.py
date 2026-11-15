@@ -1,5 +1,6 @@
-"""The R1 recipe (spec §5): a router's ball-screw axis is in building-mechanisms' resources, builds clean (its drive's
-four results and its stroke pass) and each of its code lines is in tests/skills/recipes.py."""
+"""The R1 recipe (spec §5): a router's ball-screw axis is in building-a-cnc-machine's resources (E7:
+building-mechanisms' before), builds clean (its drive's four results and its stroke pass) and each of its code lines
+is in tests/skills/recipes.py."""
 import inspect
 import re
 
@@ -11,7 +12,7 @@ HEADING = "## A router's ball-screw axis"
 
 
 def test_the_recipe_is_in_the_skill():
-    text = skills.resource_text("building-mechanisms", "decisions.md")
+    text = skills.resource_text("building-a-cnc-machine", "decisions.md")
     assert HEADING in text and "pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), " \
                                 "coupler=self.coupler)" in text
 
@@ -27,7 +28,7 @@ def test_it_builds_clean():
 
 
 def test_each_code_line_is_a_recipe_line():
-    text = skills.resource_text("building-mechanisms", "decisions.md")
+    text = skills.resource_text("building-a-cnc-machine", "decisions.md")
     text = text[text.index(HEADING):]
     text = text[:text.index("\n## ", 1)] if "\n## " in text[1:] else text
     lines = [line.strip() for line in text.splitlines()
@@ -44,7 +45,7 @@ def test_the_motor_is_jointed_to_the_coupler():
 
     from aicad.kernel.evaluate import evaluate, port_frame
 
-    text = skills.resource_text("building-mechanisms", "decisions.md")
+    text = skills.resource_text("building-a-cnc-machine", "decisions.md")
     assert "joint(self.coupler.seat_a, self.motor.shaft_tip)" in text and "Nema(23, model=\"23HS22-2804S\").at(" \
         not in text
     built = evaluate(recipes.BallScrewAxis())

@@ -81,62 +81,26 @@ _SCREWS = (
     "  A lead screw (mech.LeadScrewPair(..., supports=, coupler=)) gives the same four; its supports are optional.",
 )
 
-_CUTTING = (
-    "aicad cutting: the tool tip, the cut, the travel and the stance of a router (aicad.parts, aicad.kits.mech)",
-    "",
-    "The head and the tip",
-    "  Spindle(\"DC52_500W\", nose=45*mm): a 52mm DC spindle (VFD65_1500W, VFD80_2200W; the routers MAKITA_RT0701C,",
-    "    DEWALT_DWP611, KRESS_800), its clamp band at z = 0, its body up, its nose down to the collet nut's face. No",
-    "    maker but Kress publishes the nose: it is a parameter, measure yours (a Spindle without it is refused, naming",
-    "    it). Ports clamp, nut, top.",
-    "  EndMill(\"C3D_201\", collet=\"ERM11\"): a cutter in its collet: its tip stands its stickout out of the nut's face",
-    "    (overall length less what the collet holds: 45.5mm for a #201 in an ER11 or the DC52's ERM11). The head's nut",
-    "    decides the collet: ERM11 on a DC52, ER11 on a VFD65, ER20 on a VFD80, a router's own (ROUTER_1_4,",
-    "    ROUTER_8MM: Bosch's 20mm least insertion unless insert= says how deep). An 8mm shank in an ER11 is refused,",
-    "    naming the collets and cutters that fit. joint(self.spindle.nut, self.cutter.nut) refuses a collet the head",
-    "    does not take (an ER20 on a DC52), naming those it does; the cutter's tip port is where the cutting force",
-    "    acts. In holds a cutter is a rod of 0.8 x its diameter (Mitsubishi Materials).",
-    "",
-    "The cut: aicad estimates it, you state the force you design to (no default)",
-    "  from aicad.parts import EndMill, cutting_force",
-    "  cut = cutting_force(\"hardwood\", EndMill(\"C3D_201\"), fz=0.04*mm, ap=3*mm, ae=6.35*mm)",
-    "  F̄t = kc·ap·ae·fz·z/(π·D) (Sandvik): kc by Kienzle for aluminium_6061 (kc1.1 350N/mm², at a 1mm chip, x",
-    "    hm^-0.25 at the cut's mean chip hm: a thinner chip, a larger kc, which print(cut) shows; ±35%), by unit power",
-    "    for hardwood, plywood, oak, pmma and polycarbonate (273N/mm², ±40%; the plastics assumed), softwood, pine and",
-    "    mdf (91), hdpe (150, assumed); kc=300*N/mm**2 is your own. cut.ft (31N here), cut.feed (0.5·(π/4)·F̄t),",
-    "    cut.across ((π/4)·F̄t), cut.axial (0.3·F̄t); print(cut) for the working, the source and the spread; spindle=",
-    "    and rpm= add its power cap, F̄t ≤ P/vc (P at its top speed; below it its torque is held, P·n/n_max: derived).",
-    "    A bad rpm, a depth over the flutes, a width over the cutter's or a kc under 0 is refused, naming the fix.",
-    "    cut.peak: the largest instant force (one flute in a slot π x F̄t), on one effective tooth when fz is under",
-    "    twice the runout (runout=, else the spindle's own, else the R1 research's 30µm, assumed: Rubeo and",
-    "    Schmitz); the cutter deflects with it, a frame with the mean: mech.tip_ok(..., load=30*N, cut=cut).",
-    "  Design points: 10N finishing, 25 to 30N wood roughing with 1/4in tools, 50N aggressive (Sienci's stiffness",
-    "    rating commentary, typical: aicad.parts.cutting.DESIGN_POINTS).",
-    "  State it where it acts: drives(..., force=30*N) on each axis, or Load(self.cutter.tip, (0*N, 30*N, 0*N)).",
-    "  How far the tip gives under it: mech.tip_ok(self.cutter.tip, self.spoil, load=cut, within=0.1*mm, by=[x, y,",
-    "    z]), the cutter banded from a stepped rod to its whole stickout; Spindle(..., stiffness=) when measured (no",
-    "    maker publishes it: left out, its break-even is printed): aicad help stiffness.",
-    "    The cutter and its feed set the cutter's term: examples/router chose the Onsrud 63-620 (ONSRUD_63_620, one",
-    "    flute, 32.8mm out of an ERM11) at fz=0.04*mm from tip_ok's own output. In its 2.5mm maple slot on the DC52's",
-    "    listed 0.05mm of runout the #201 at that feed cuts on one effective tooth (26.1N mean, 81.9N peak), the",
-    "    Onsrud at 8.69N and 27.3N; under 20µm of runout the #201's three flutes all cut (27.3N peak), level with",
-    "    the Onsrud at the same feed rate, so the choice rests on the runout (the router's docstring, \"The cutter\").",
+_MACHINES = (
+    "aicad machines: a machine's travel and reach, its drag chains, its stance and its frame (aicad.kits.mech,",
+    "aicad.parts). A machine tool's head, cutter and cut are the CNC kit's: aicad help cutting.",
     "",
     "The travel and the area",
-    "  mech.turns_ok(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)]): every pair along the motion it has",
+    "  mech.turns_ok(self, [x, y, z], allow=[(self.tool, self.bed, 2*mm)]): every pair along the motion it has",
     "    relative to the other. Each slide that moves a pair is swept in turn over its whole range, for two slides",
     "    as for three (not G2b's rectangle of lines). A box's slides are square to each other; two carriages on one",
-    "    rail (slides along one axis) are swept along their motion relative to each other. The cutter may enter the",
-    "    sacrificial board (a part, a pattern or a sub-assembly) up to 2mm along its tip; any other contact is a",
+    "    rail (slides along one axis) are swept along their motion relative to each other. allow= is a contact by",
+    "    design: the tool (a part with a tip port: a cutter, a probe, a nozzle) may enter the part it works on (a part,",
+    "    a pattern or a sub-assembly: a spoilboard, a pad, a bed) up to 2mm along its tip; any other contact is a",
     "    collision (named).",
-    "  mech.covers_ok(self.cutter.tip, self.spoilboard.top, by=[x, y, z]): the tip reaches the whole face over the",
+    "  mech.covers_ok(self.tool.tip, self.bed.top, by=[x, y, z]): the tip reaches the whole face over the",
     "    slides' ranges, or names the shortfall on each side and the slide to lengthen. by= takes every slide that",
-    "    moves the tip toward the face: a router's Z brings it down to the board, and a tip that never gets to the",
+    "    moves the tip toward the face: a vertical slide brings it down to the face, and a tip that never gets to the",
     "    face's plane fails, naming the Z range that does, or the slide to add to by= (with by=[x, y] alone, the Z).",
     "    A rectangle of two corners (xyz(...), xyz(...)) does for a sheet, on=self.table when it moves; its corners",
     "    are read where the parts are built, so on a table built at a parameter's position give them from it,",
     "    xyz(x=-150*mm, y=self.y_pos - 150*mm, z=...), or the area leaves the table when it is built elsewhere",
-    "    (examples/router).",
+    "    (examples/router, a CNC router, does).",
     "  Slide(..., chains=[self.chain]): a DragChain(\"IGUS_08_20_R38\", stroke=300*mm, position=..., tray=self.beam)",
     "    (L = S/2 + K, whole links) is drawn whole: its lower run from its fixed end (its origin, the run's underside,",
     "    the runs along its +x) to its bend at chain.bend(position), the bend, and its upper run back to its moving",
@@ -161,14 +125,14 @@ _CUTTING = (
     "",
     "The frame",
     "  Extrusion(\"HFS5-2040\", length=400*mm): Misumi's T-slot, its catalog section in holds (J the warping solve",
-    "    on its traced outline, labelled: Misumi publishes none; tip_ok bands it, aicad help stiffness);",
+    "    on its traced outline, labelled: Misumi publishes none; stiffness_ok bands it, aicad help stiffness);",
     "    ports slot_x0, slot_x1, slot_y0, slot_nx0, slot_nx1, slot_ny0 (a slot's mouth, numbered along its side; nx",
     "    and ny the -x and -y sides), bottom, top. Holes end_a and end_b: each module's bore tapped 15mm at each end",
     "    (a 2040's two, a 4040's four: screw_fits(M5, 20*mm, through=self.plate.holes, into=self.beam.end_a), the",
     "    plate's holes on the same centres).",
     "    TNut(\"HNTT5-5\") in a slot (joint(self.beam.slot_y0, self.nut.slot)), tapped to the slot's floor (6mm: a",
     "    longer screw bottoms out); Bracket(\"HBLFSN5\") (Misumi's 1176N allowable) in a corner; no maker gives a",
-    "    bracket's stiffness, so tip_ok reads the joint table's row unless you measured it: Bracket(\"HBLFSN5\",",
+    "    bracket's stiffness, so stiffness_ok reads the joint table's row unless you measured it: Bracket(\"HBLFSN5\",",
     "    stiffness=...), its stiffness in its plane from a coupon in N·m a radian (stiffness=700*N*m, the table's",
     "    20-series centre; aicad help stiffness, the cheapest missing measurement).",
     "  A machined plate (process cnc) is exported for the shop: aicad export FILE --format step --each writes",
@@ -414,9 +378,10 @@ def screws_text() -> str:
     return "\n".join(_SCREWS)
 
 
-def cutting_text() -> str:
-    """`aicad help cutting` (no trailing newline)."""
-    return "\n".join(_CUTTING)
+def machines_text() -> str:
+    """`aicad help machines` (no trailing newline): any machine's travel, chains, stance and frame (E7: once `aicad
+    help cutting`'s, whose head and cut are the CNC kit's, `aicad.kits.cnc.help.cutting_text`)."""
+    return "\n".join(_MACHINES)
 
 
 def cables_text() -> str:
@@ -786,3 +751,9 @@ def _clips() -> tuple:
 def clips_text() -> str:
     """`aicad help clips` (W2; no trailing newline)."""
     return "\n".join(_clips())
+
+
+from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
+
+# a machine tool's head and cut (engine spec §2.7, E7): the CNC kit's page, read here under its old name
+__getattr__ = _moved_names(__name__, {"cutting_text": "aicad.kits.cnc.help"})

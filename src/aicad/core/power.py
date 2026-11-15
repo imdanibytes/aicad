@@ -342,13 +342,14 @@ class Power:
     @classmethod
     def signal(cls, direction: object, *, volts: object = None, rating: object = None, form: str = "contact",
                supply: object = None, residual: object = None, shared: bool = False,
-               source: str | None = None, ratings: object = None) -> "Power":
+               source: str | None = None, ratings: object = None, amps: object = None) -> "Power":
         """A signal port: `direction` `"in"` or `"out"`, its `form` (see the module), `volts` the pull-up or output
         level, `rating` a switch's `(current, voltage)` contact rating, `supply` a powered sensor's window or a
         header's feed, `residual` a 2-wire sensor's on-state volts, `shared` an input that takes two signals. W3 fix
         5: `ratings` a switch's every DC row instead of `rating`, `((2*A, 12*V), (1*A, 24*V), (0.5*A, 42*V))`: kept
         lowest volts first, `rating` the highest-volts row (it covers every circuit up to its volts), `rating_for`
-        the row for a circuit's."""
+        the row for a circuit's. E7: `amps` an input's own pull-up current, where its board states one (else
+        electrics_ok charges each input `aicad.electrics.circuits.SIGNAL_AMPS`, a 1kΩ pull-up at 5V)."""
         if direction not in ("in", "out"):
             raise _bad(f"Power.signal direction is \"in\" or \"out\", got {value_text(direction)}: "
                        f"Power.signal(\"out\", form=\"contact\", rating=(5*A, 30*V))")
@@ -380,8 +381,13 @@ class Power:
             ratings = ()
         if not isinstance(shared, bool):
             raise _bad(f"Power.signal shared is True for an input that may take two signals, got {value_text(shared)}")
-        return cls("signal_" + direction, volts, form=form, rating=rating, supply=supply, residual=residual,
-                   shared=shared, source=source, ratings=ratings)
+        if amps is not None:
+            if direction != "in":
+                raise _bad(f"Power.signal amps is an input's own pull-up current (Power.signal(\"in\", "
+                           f"amps=0.002*A)); an output draws what its inputs pull, got amps= on \"{direction}\"")
+            amps = _positive(amps, "current", "amps", "Power.signal(\"in\", amps=0.002*A)", form="Power.signal")
+        return cls("signal_" + direction, volts, amps=amps, form=form, rating=rating, supply=supply,
+                   residual=residual, shared=shared, source=source, ratings=ratings)
 
 
 def _rating(rating: object, field: str) -> tuple[Quantity, Quantity]:

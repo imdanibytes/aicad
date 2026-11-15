@@ -6,8 +6,8 @@ from aicad.parts import drive_data  # after data: data loads drive_data itself f
 from aicad.parts.drive_data import *  # noqa: F403 (G2b: the drive's data, sourced)
 from aicad.parts import screw_data  # R1: the ball-screw drive's data
 from aicad.parts.screw_data import *  # noqa: F403
-from aicad.parts import tool_data  # R1: spindles, collets and cutters
-from aicad.parts.tool_data import *  # noqa: F403
+from aicad.kits.cnc import tool_data  # R1: spindles, collets and cutters
+from aicad.kits.cnc.tool_data import *  # noqa: F403
 from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
 from aicad.parts.frame_data import *  # noqa: F403
 from aicad.cables import catalogue as cable_data  # W1: cables (and Task 2: terminals)
@@ -42,10 +42,10 @@ from aicad.parts.dc_motor_data import BLF42_01, BLF42_02, BLF42_03, DC_MOTORS, D
 from aicad.parts.rotary import BallBearing, PillowBlock
 from aicad.parts.screws import FlangeNut, LeadScrew
 from aicad.parts.servos import Servo, ServoHorn
-from aicad.parts.tools import EndMill, Spindle
+from aicad.kits.cnc.tools import EndMill, Spindle
 from aicad.electrics.devices import (LimitSwitch, PowerSupply, SpeedController, StepperDriver, SwitchActuator,
                               SwitchCase)
-from aicad.parts.cutting import cutting_force
+from aicad.kits.cnc.cutting import cutting_force
 from aicad.cables.cable import Cable, CableError, WiringError
 from aicad.cables.clips import Clip, ClipError, MountCut
 from aicad.cables.sheaths import Sheath
@@ -103,4 +103,8 @@ __all__ = [
 
 from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
 
-__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)
+from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
+
+# the names renamed in the audit's phase 5 (`aicad.core.deprecated`); the submodules moved to the CNC kit (engine spec
+# §2.7, E7), each read as the kit's module
+__getattr__ = _moved_names(__name__, {}, modules=("tools", "cutting"), then=_deprecated(__name__))

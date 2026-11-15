@@ -7,7 +7,7 @@ three-way verdict and the target it was judged against. Measured by `aicad.struc
 The loop is every part on some connection path between the point's part and the ground (the blocks of the connection
 graph between them): members sliced into beams (a flat plate a Ritz superelement), bought blocks rigid, screw groups,
 guides, drives, play and the first mode as `aicad help stiffness` gives them. `mech.tip_ok` is its machine-tool case:
-the same loop with the cutter, the spindle's nose and the cut's peak added at the tip (`aicad.kits.mech.tip`).
+the same loop with the cutter, the spindle's nose and the cut's peak added at the tip (`aicad.kits.cnc.tip`).
 
 A check's words are its `Voice`: the check's name, what its point and ground are called, the accuracy line and the
 reference figures it prints, the fixes it offers by kind of term. Pure Python: never imports OCP or `aicad.kernel`."""

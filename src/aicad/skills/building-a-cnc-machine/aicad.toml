@@ -1,0 +1,4 @@
+# Listed when a part places the CNC kit's parts (aicad.kits.cnc: a spindle, an
+# end mill or its collet) or a plotter's or router's controller board.
+[match]
+hardware = ["spindle", "end_mill", "collet", "eibotboard", "mks_dlc32"]

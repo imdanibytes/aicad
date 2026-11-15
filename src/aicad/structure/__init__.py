@@ -21,4 +21,7 @@ from aicad.core.deprecated import old_function as _old_function  # noqa: E402
 
 holds = _old_function(__name__, "holds", holds_ok)  # the module `holds` shares the old name
 
-__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)
+from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
+
+# the names renamed in the audit's phase 5 (`aicad.core.deprecated`); tip_data, moved to the CNC kit (E7)
+__getattr__ = _moved_names(__name__, {}, modules=("tip_data",), then=_deprecated(__name__))

@@ -2,10 +2,13 @@
 four inequalities (`Limit switches and homing.md`, "The check: four inequalities per switch") at the axis's speed.
 The kernel measures it (`aicad.kits.mech.kernel.trips_measured`): the actuator's depression along its contact line at each pose of the
 slide past the travel's end, the hard stop by the stroke sweep, the trip tolerance by the switch's host. This module
-holds the declaration, its refusals, and the sourced figures the kernel reads (the mount tolerances, grbl's homing
-defaults, the stopping distance). Pure Python: never imports OCP or `aicad.kernel`."""
+holds the declaration, its refusals, and the sourced figures the kernel reads (the mount tolerances, the stopping
+distance). The controller's homing, its seek and pull-off, is `trips_ok(homing=)`'s (`aicad.kits.cnc.homing.Homing`);
+a switch that names none is read against `DEFAULT_HOMING`, grbl's defaults (the CNC kit's, engine spec §2.7). Pure
+Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
+from importlib import import_module
 
 from aicad.cards._core import Source
 from aicad.checks import Declaration, Measured, declares, short_name
@@ -13,36 +16,34 @@ from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_check_args as _bad
+from aicad.core.deprecated import moved_names as _moved_names
 
 __all__ = [
-    "GRBL_DEFAULTS",
-    "GRBL_SETTINGS",
+    "DEFAULT_HOMING",
     "IEC_REPEAT",
     "IEC_SPREAD",
     "ISO_2768_M",
     "OMRON_GENERAL",
     "OMRON_OT_90",
-    "PULL_OFF",
     "ROLLER_NOTE",
-    "SEEK_SPEED",
     "SENSOR_NOTE",
     "Trips",
+    "default_homing",
     "iso_2768_m",
     "stopping",
     "trips_ok",
 ]
 
-GRBL_DEFAULTS = Source("grbl 1.1 defaults.h", "DEFAULT_HOMING_SEEK_RATE 500.0 (mm/min), DEFAULT_HOMING_PULLOFF 1.0 "
-                       "(mm)", "typical",
-                       url="https://github.com/gnea/grbl/blob/bfb67f0c7963fe3ce4aaf8a97f9009ea5a8db36e/grbl/defaults.h",
-                       note="Limit switches and homing.md, firmware table; FluidNC's pulloff_mm is 1.0 too (Motor.h)")
-# what a seek_only switch leans on, the controller's settings (the fab pack's commissioning note)
-GRBL_SETTINGS = Source("Grbl v1.1 Configuration (gnea/grbl wiki)", "$20 soft limits (boolean, needs homing $22 on), "
-                       "$130/$131/$132 X/Y/Z max travel (mm), $25 homing seek (mm/min)", "typical",
-                       url="https://github.com/gnea/grbl/wiki/Grbl-v1.1-Configuration",
-                       note="the settings' meanings as the wiki gives them; not fetched for this note")
-SEEK_SPEED = 500 / 60  # mm/s: grbl's DEFAULT_HOMING_SEEK_RATE, 500mm/min
-PULL_OFF = 1.0  # mm: grbl's DEFAULT_HOMING_PULLOFF and FluidNC's pulloff_mm
+# the homing a switch is read against when its trips_ok names none: the CNC kit's grbl defaults (module:name)
+DEFAULT_HOMING = "aicad.kits.cnc.homing:GRBL"
+
+
+def default_homing():
+    """`DEFAULT_HOMING`, the controller's homing a switch's check reads when it names none."""
+    module, name = DEFAULT_HOMING.split(":")
+    return getattr(import_module(module), name)
+
+
 OMRON_GENERAL = Source("Omron SS subminiature basic switches (en-ss)", "general tolerance +/-0.4mm on every "
                        "dimension of the drawing", "maker", url="https://omronfs.omron.com/en_US/ecb/products/pdf/en-ss.pdf",
                        note="Limit switches and homing.md: no maker states a mounting-position tolerance; the research "
@@ -95,7 +96,9 @@ def stopping(speed: float, accel: float) -> float:
 class Trips(Declaration):
     """`mech.trips_ok(...)`'s declaration (W3 spec §6): `switch` a `LimitSwitch`, `slide` the `mech.Slide` it ends,
     `end` "low" or "high", `striker` the parts that press it (None: the slide's part and carried), `speed` and
-    `accel` (Quantities, or None: the `drives` on the slide, `seek_only` grbl's seek), `pull_off` (mm), `seek_only`."""
+    `accel` (Quantities, or None: the `drives` on the slide, `seek_only` its homing's seek), `pull_off` (mm; None:
+    its homing's), `seek_only`, `homing` the controller's homing (`aicad.kits.cnc.homing.Homing`; None: the default,
+    `DEFAULT_HOMING`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.trips_measured:run_trips")
 
@@ -105,8 +108,15 @@ class Trips(Declaration):
     striker: tuple | None = None
     speed: Quantity | None = None
     accel: Quantity | None = None
-    pull_off: float = PULL_OFF
+    pull_off: float | None = None
     seek_only: bool = False
+    homing: object = None
+
+    def __post_init__(self):
+        if self.homing is None:
+            object.__setattr__(self, "homing", default_homing())
+        if self.pull_off is None:
+            object.__setattr__(self, "pull_off", self.homing.pull_off)
 
     def default_name(self) -> str:
         return f"trips({short_name(self.switch)})"
@@ -129,8 +139,8 @@ def _quantity(value, dim: str, what: str, example: str, source):
 
 
 @declares
-def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=1 * mm, seek_only=False,
-          name: str | None = None) -> Trips:
+def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=None, seek_only=False,
+             homing=None, name: str | None = None) -> Trips:
     """Where `switch` (a `LimitSwitch` child) trips on `slide` (a `mech.Slide`, or a sub-assembly's exported travel)
     at its `end` ("low" or "high"), held to four rules (W3 spec §6): no false trip inside the travel, trips in time to
     stop before the hard stop (`d` = v²/2a at the axis's speed), not crushed (a lever pressed at most 90% of its least
@@ -146,9 +156,10 @@ def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_o
     travel).
     `striker` the parts that press it (default the slide's part and carried); `speed` and `accel` the axis's rapid,
     else the `drives` declared on the slide in the same checks()
-    (`speed=self.x.speed, accel=self.x.accel` for a stage's own); `seek_only=True` grbl's 500mm/min homing seek (the
+    (`speed=self.x.speed, accel=self.x.accel` for a stage's own); `seek_only=True` the controller's homing seek (the
     design then depends on soft limits: the record's "seek only" input, the fab pack's commissioning note);
-    `pull_off` the firmware's ($27 in grbl, pulloff_mm in FluidNC).
+    `pull_off` the firmware's (default its homing's: grbl's $27, 1mm; pulloff_mm in FluidNC); `homing` the
+    controller's homing, a `Homing` (default grbl's 500mm/min seek and 1mm pull-off, `aicad.kits.cnc.homing.GRBL`).
     `turns` leaves the switch's actuator to this check, on a sweep along this slide and for these strikers alone: a
     striker pressing it is pressed by design, and anything else that reaches it is swept as any pair."""
     source = caller_source()
@@ -175,10 +186,25 @@ def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_o
         striker = expand(items, "trips striker", source)
     speed = _quantity(speed, "speed", "speed", "100*mm/s", source)
     accel = _quantity(accel, "acceleration", "accel", "1000*mm/s**2", source)
+    default = default_homing()
+    homing = default if homing is None else homing
+    if not isinstance(homing, type(default)):  # the kit's Homing, read through DEFAULT_HOMING (no import of the kit)
+        raise _bad(f"trips homing: the controller's homing, a Homing (cnc.Homing(\"Marlin\", seek=25*mm/s, "
+                   f"pull_off=2*mm), or aicad.kits.cnc.homing.GRBL), got "
+                   f"{value_text(homing)}", source)
+    if pull_off is None:
+        pull_off = homing.pull_off * mm
     if not isinstance(pull_off, Quantity) or pull_off.dim != "length" or not pull_off.value > 0:
         raise _bad(f"trips pull_off: the firmware's pull-off, a length over 0 (pull_off=1*mm: grbl's $27), got "
                    f"{value_text(pull_off)}", source)
     if not isinstance(seek_only, bool):
         raise _bad(f"trips seek_only: True (only the homing seek reaches the switch: soft limits keep rapids off it) "
                    f"or False, got {value_text(seek_only)}", source)
-    return Trips(switch, slide, end, striker, speed, accel, pull_off.value, seek_only, name=name, source=source)
+    return Trips(switch, slide, end, striker, speed, accel, pull_off.value, seek_only, homing, name=name,
+                 source=source)
+
+
+# grbl's homing figures and sources (engine spec §2.7, E7): the CNC kit's (`aicad.kits.cnc.homing`), read here under
+# their old names
+__getattr__ = _moved_names(__name__, dict.fromkeys(("GRBL_DEFAULTS", "GRBL_SETTINGS", "SEEK_SPEED", "PULL_OFF"),
+                                                   "aicad.kits.cnc.homing"))

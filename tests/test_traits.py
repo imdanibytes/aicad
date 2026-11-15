@@ -64,8 +64,12 @@ def test_every_trait_names_its_catalogue_classes():
         assert named == declaring, t.name
 
 
+# E7: the pure modules whose trait reads the kernel calls (a cable's own exit, a DC motor's polarity)
+READERS = ("cables/cable.py", "electrics/wiring_ok.py")
+
+
 def test_every_trait_is_read_by_the_kernel():
-    text = "\n".join(p.read_text() for p in _kernel_files())
+    text = "\n".join(p.read_text() for p in [*_kernel_files(), *(SRC / r for r in READERS)])
     for name in TRAITS:
         assert f'"{name}"' in text, name
 

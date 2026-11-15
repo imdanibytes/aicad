@@ -59,7 +59,8 @@ names a kit in `kits` (`wood` of `wood.finger_joint`), or a feature's
 `kit` does (`mech` of an `Extrude` of `mech.gear_sketch`, G1); or a port's
 hardware, by its kind (the tree's `hardware_kind`, so a custom `Bolt(...)`
 is a `bolt`; else the catalog's, `connector` for `USB_C`) or its name, is in
-`hardware`; or `tools` and the tree has a tool; or `loads` and a port has a
+`hardware`, or a bought part's catalogue `spec` (a Board's `eibotboard`, by
+kind `board` or its name) is (E7); or `tools` and the tree has a tool; or `loads` and a port has a
 load; or a code is in `lints`. Each match says why. M2d Task 8 adds
 narrower keys: `approach_tools` (a tool with an `approach`: a plug, not a
 mortise cutter), `wall_loads` (a loaded face port whose load runs across
@@ -723,6 +724,13 @@ def _facts(tree, codes) -> _Facts:
                 kits.append(feature["kit"])
         node_ports = _list_of_dicts(node.get("ports"))
         loaded = any(port.get("load") is not None for port in node_ports)
+        spec = node.get("params", {}).get("spec") if isinstance(node.get("params"), dict) else None
+        if kind == "part" and isinstance(spec, str) and not any(port.get("hardware") == spec for port in node_ports):
+            # E7: a bought part placed by its catalogue spec is that hardware, though no port carries it (a Board's
+            # ports carry its screws and sockets, not the board: the EiBotBoard, the MKS DLC32)
+            spec_kind = _hardware_kind(spec)
+            if spec_kind is not None:
+                hardware.append((spec_kind, spec, str(node.get("path"))))
         for port in node_ports:
             path = str(port.get("path"))
             item = port.get("hardware")

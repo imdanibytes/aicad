@@ -40,7 +40,7 @@ import numpy as np
 from aicad.structure.kernel.stiffness_measured import _k as spring_k
 from aicad.structure.kernel.stiffness_measured import _um, along_words, solve_pose, solved
 from aicad.structure import springs as sp
-from aicad.structure.tip_data import (
+from aicad.structure.stiffness_data import (
     CALIBRATION as RANGE,  # spec §5: outside it, "the model misses a term"
 )
 

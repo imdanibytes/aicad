@@ -1,7 +1,7 @@
-"""The R2 recipe: building-mechanisms' "A router's tool tip" is built. Its code lines are tests/skills/recipes.py's
-`ROUTER_TIP` line for line (test_d1_recipes reads the whole resource), a project file on examples/router written into
-a copy of it and built: both tip_ok checks run, the second with the cutter at its cut's peak, and pass (the router's
-own allow covers their straddles)."""
+"""The R2 recipe: building-a-cnc-machine's "A router's tool tip" (E7: building-mechanisms' before) is built. Its code
+lines are tests/skills/recipes.py's `ROUTER_TIP` line for line (test_d1_recipes reads the whole resource), a project
+file on examples/router written into a copy of it and built: both tip_ok checks run, the second with the cutter at
+its cut's peak, and pass (the router's own allow covers their straddles)."""
 import re
 import shutil
 from pathlib import Path
@@ -17,7 +17,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
 def _section() -> str:
-    text = skills.resource_text("building-mechanisms", "decisions.md")
+    text = skills.resource_text("building-a-cnc-machine", "decisions.md")
     text = text[text.index(HEADING):]
     return text[:text.index("\n## ", 1)] if "\n## " in text[1:] else text
 

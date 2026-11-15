@@ -206,7 +206,7 @@ def _vec(n, k: float):
 
 def speeds(decl, declared) -> tuple:
     """`(speed mm/s, accel mm/s², speed's source, accel's source)` (Decision 23): `speed=`/`accel=`; else, with
-    `seek_only`, grbl's 500mm/min seek; else the `drives` declared on the slide in the same checks(); a figure still
+    `seek_only`, its controller's homing seek (`trips_ok(homing=)`, grbl's 500mm/min by default); else the `drives` declared on the slide in the same checks(); a figure still
     missing is refused (`bad-check-args`), naming `speed=self.x.speed, accel=self.x.accel`."""
     drives = next((d for d in declared if type(d).__name__ == "Drives"
                    and (getattr(d, "slide", None) is decl.slide or getattr(d, "load", None) is decl.slide)), None)
@@ -214,7 +214,7 @@ def speeds(decl, declared) -> tuple:
     if decl.speed is not None:
         speed, said = decl.speed.value, "trips(speed=)"
     elif decl.seek_only:
-        speed, said = tr.SEEK_SPEED, f"grbl's homing seek, 500mm/min ({tr.GRBL_DEFAULTS.title}: {tr.GRBL_DEFAULTS.url})"
+        speed, said = decl.homing.seek, decl.homing.seek_words()
     elif drives is not None and drives.speed is not None:
         speed, said = drives.speed.value, f"{_named(drives)}'s speed"
     if decl.accel is not None:
@@ -467,7 +467,7 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), dec
       checks() do not sweep along this slide is named (`unjudged`), and `trips` fails it. A pair that touches only from
       the end on (an end block set at the travel's end) is a stop at the end, and every pair apart at the end is a stop
       wherever it first touches; a contact with the switch itself (a target in a slot sensor's walls) is always a stop.
-    The other axes stay where they are built: no machine's homing order (grbl's Z first) is assumed."""
+    The other axes stay where they are built: no machine's homing order (a router's Z first) is assumed."""
     from aicad.kernel.measure import _Bands, sweep_samples
     from aicad.kits.mech.checks import _deformable, _leaves, _units
 
@@ -804,9 +804,7 @@ def measure_trips(node, decl, declared, profile=None):
     if decl.seek_only:  # what the pass leans on, read by the fab pack's commissioning note
         inputs.append(Input("seek only", "soft limits on", "declared",
                             f"trips(seek_only=True): only the homing seek, at {speed * 60:.4g}mm/min, reaches it, so "
-                            f"the design depends on the controller's soft limits keeping rapids off it (grbl: $20=1, "
-                            f"homing $22=1, $130 to $132 the travel) and its homing seek ($25) at most that "
-                            f"({tr.GRBL_SETTINGS.title}: {tr.GRBL_SETTINGS.url})"))
+                            f"the design depends on {decl.homing.leans_on()}"))
     if family in ("lever", "plunger"):
         unit = _unit_of(node, actuator, decl)
         holes = gp_Vec(1, 0, 0) if unit.placement is None else gp_Vec(1, 0, 0).Transformed(unit.placement)
@@ -895,8 +893,7 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
                                   f"moves its trip along the travel (the line moved +/-{_mm(t_m)} and measured)"
                                   if along else "; taken along its stroke (the depression)" if t_m > 0 else "")),
                Input("release band", _q(spec.md), "datasheet", f"md, {_src(spec)}"),
-               Input("pull_off", _q(decl.pull_off), "declared", f"trips(pull_off=) (grbl's $27; "
-                                                                 f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
+               Input("pull_off", _q(decl.pull_off), "declared", decl.homing.pull_off_words()),
                Input("crush limit", _q(limit), "derived", f"fp - (op + op_tol) + 0.9 x ot (Omron: "
                                                           f"{tr.OMRON_OT_90.where}, {tr.OMRON_OT_90.url})")]
     fails = [("set at assembly", mount_fail)] if mount_fail else []
@@ -1000,8 +997,8 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
         fails.append(("not crushed", "; ".join(crush) + fix))
     if not decl.pull_off > spec.md + 1e-9:
         fails.append(("pull-off", f"pull_off {_mm(decl.pull_off)} does not clear its release band (md "
-                                  f"{_mm(spec.md)}): set $27 to {spec.md + 0.1:.1f} or more (grbl) or pulloff_mm "
-                                  f"(FluidNC), and trips(..., pull_off={spec.md + 0.1:.1f}*mm)"))
+                                  f"{_mm(spec.md)}): {decl.homing.pull_off_fix(spec.md + 0.1)}, and "
+                                  f"trips(..., pull_off={spec.md + 0.1:.1f}*mm)"))
     off = _envelope(node, decl, unit, strikers, shapes, poses, us, bound, dep_of, motion)
     if off is not None:
         u, part, allowed, lateral = off
@@ -1275,8 +1272,7 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                                   f"+/-{_mm(t_m)} across it and measured)" if across is not None and t_m > 0 else
                                   "; taken on the gap (along its axis)" if t_m > 0 and not slot else "")),
                Input("release band", _q(band), "datasheet", band_src),
-               Input("pull_off", _q(decl.pull_off), "declared", f"trips(pull_off=) (grbl's $27; "
-                                                                 f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
+               Input("pull_off", _q(decl.pull_off), "declared", decl.homing.pull_off_words()),
                Input("crush limit", _q(0.0), "derived", "a sensor has no overtravel: its target never touches it")]
     fails = [("set at assembly", mount_fail)] if mount_fail else []  # read as a lever's
     lims = [lim for lim in sure if lim is not None]
@@ -1380,7 +1376,7 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
             break
     if not decl.pull_off > band + 1e-9:
         fails.append(("pull-off", f"pull_off {_mm(decl.pull_off)} does not clear its release band ({_mm(band)}): "
-                                  f"set $27 to {band + 0.1:.1f} or more (grbl) or pulloff_mm (FluidNC)"))
+                                  f"{decl.homing.pull_off_fix(band + 0.1)}"))
     ok = (f"trips at {_mm(place(u_op))} ({_mm(u_op)} past the travel's end at {_mm(s_end)}; from "
           f"{_mm(place(u_early))} to {_mm(place(u_late))}), stops within d {_mm(d)}, "
           + (f"room past it to {_mm(place(u_stop))}" if room else

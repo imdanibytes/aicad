@@ -59,7 +59,7 @@ _LAZY = {
     **dict.fromkeys(("cables_ok",), "aicad.cables.ok"),  # W1
     **dict.fromkeys(("electrics_ok", "estop_ok"), "aicad.electrics.electrics_ok"),  # W3, W4
     **dict.fromkeys(("wiring_ok",), "aicad.electrics.wiring_ok"),  # W5: wiring to the pin
-    **dict.fromkeys(("controller_ok",), "aicad.electrics.controller_ok"),  # the controller's settings
+    **dict.fromkeys(("controller_ok",), "aicad.kits.cnc.controller"),  # the controller's settings
     **dict.fromkeys(("grip_ok", "grips_ok"), "aicad.parts.fasteners"),  # hardware spec §2: a fastener's grip
     **dict.fromkeys(("buy", "build_order", "step_note"), "aicad.fab.declare"),  # F1: the fab pack
     **dict.fromkeys(("Auto", "Detail", "Dim", "Note", "Section"), "aicad.drawing.decl"),  # M9b: a part's drawing()

@@ -70,13 +70,14 @@ features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/belts` that of `aicad help belts`
-(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/cutting` those of `aicad help screws` and
-`cutting` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
+(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/machines` those of `aicad help screws` and
+`machines` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.electrics.elec_help`, W3),
 `aicad://reference/wiring` that of `aicad help wiring` (`aicad.electrics.wiring_help`, W5),
 `aicad://reference/fab` that of `aicad help fab` (`aicad.fab_help`, F1),
-`aicad://reference/controller` that of `aicad help controller` (`aicad.electrics.controller_ok`),
+`aicad://reference/cutting`, `/tip` and `/controller` those of the CNC kit's `aicad help cutting`, `tip` and
+`controller` (read through `aicad.help_pages.topic_text`, so the core names no kit module; engine spec §2.7),
 `aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
 `aicad://reference/drawing` that of `aicad help drawing` (`aicad.drawing.help`, M9),
 `aicad://reference/holes` that of
@@ -150,17 +151,16 @@ from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
 from aicad.kits.fluid.help import fluid_text
 from aicad.kits.composite.help import composite_text
-from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
+from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text, topic_text
 from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
 from aicad.kits.flex import flex_text
 from aicad.sim import sim_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
-from aicad.electrics.controller_ok import controller_text
 from aicad.electrics.elec_help import electrics_text
 from aicad.electrics.wiring_help import wiring_text
-from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
+from aicad.parts.help import cables_text, clips_text, machines_text, screws_text
 from aicad.fab_help import fab_text
 from aicad.drawing.help import drawing_text as drawing_help_text
 from aicad.render_help import render_text
@@ -201,8 +201,9 @@ mech.Planetary.options, mech.WormPair or mech.Mesh.
 For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, a plotter's axis),
 aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
 For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
-mech.BallScrewPair and drives' speed, thrust and holding. For a router's spindle, cutter, cut, travel and feet,
-aicad://reference/cutting: cutting_force (state the force you design to), turns(allow=), covers, feet_ok.
+mech.BallScrewPair and drives' speed, thrust and holding. For a machine's travel, reach, chains, feet and frame,
+aicad://reference/machines: turns(allow=), covers_ok, DragChain, feet_ok, Extrusion. For a machine tool's spindle,
+cutter and cut (the CNC kit), aicad://reference/cutting: cutting_force (state the force you design to).
 For the cables (a motor's or a spindle's to its controller, through a drag chain), aicad://reference/cables: Cable,
 junctions before the chain, yield from cables_ok(self, by=[...]), aicad export --format cables. To hold them,
 aicad://reference/clips: Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"), a catalogue clip that cuts
@@ -211,7 +212,7 @@ For a supply, stepper drivers, a spindle controller, limit switches and the curr
 aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips_ok. Which core lands on which
 terminal (pins, a pinout, terminal tables, a wiring diagram, FluidNC's pins), aicad://reference/wiring: pins= on
 ports, Cable(wiring=), yield from wiring_ok(self).
-For the motion controller's settings (steps/mm, rates, homing, soft limits; grbl and FluidNC files),
+For a CNC machine's motion controller (steps/mm, rates, homing, soft limits; its firmware's files: the CNC kit),
 aicad://reference/controller: controller_ok.
 For a part that moves by bending (a printed flexure, a compliant gripper or guide), aicad://reference/flex:
 flex.Mechanism, flex.make at a pose, flex.checks.
@@ -231,8 +232,8 @@ seams, the across-layer rule.
 For a frame that must hold its loads (a belt loop's towers and base, a bracket, a tab), aicad://reference/structure:
 holds_ok(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how far a point
 deflects under a load (a bracket's end, a jaw under its clamp), aicad://reference/stiffness: structure.stiffness_ok
-with a stated tolerance and force, its band, the terms that decide it and their fixes; a machine's tool tip under its
-cut is mech.tip_ok, its machine-tool case.
+with a stated tolerance and force, its band, the terms that decide it and their fixes; a machine tool's tip under its
+cut is the CNC kit's tip_ok (aicad://reference/tip).
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
@@ -1052,7 +1053,18 @@ MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 TRAITS_URI = "aicad://reference/traits"  # aicad help traits (part traits)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
-CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
+def _kit_page(name: str):
+    """A kit's help topic (`aicad.help_pages.TOPICS`) as a resource's function: read on first use."""
+    def page() -> str:
+        return topic_text(name)
+
+    page.__name__ = f"{name}_text"
+    return page
+
+
+CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1; the CNC kit's since E7)
+MACHINES_URI = "aicad://reference/machines"  # aicad help machines (E7: a machine's travel, chains, feet and frame)
+TIP_URI = "aicad://reference/tip"  # aicad help tip (E7: the CNC kit's tip_ok)
 CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
@@ -1219,9 +1231,15 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(SCREWS_URI, name="screws", mime_type="text/plain",
                     description="ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, "
                                 "drives' speed, thrust and holding (the text of aicad help screws)")(screws_text)
+    server.resource(MACHINES_URI, name="machines", mime_type="text/plain",
+                    description="a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, "
+                                "feet_ok, extrusions (the text of aicad help machines)")(machines_text)
     server.resource(CUTTING_URI, name="cutting", mime_type="text/plain",
-                    description="a router's tip and cut: Spindle, EndMill, cutting_force, turns(allow=), covers, "
-                                "drag chains, feet_ok (the text of aicad help cutting)")(cutting_text)
+                    description="the CNC kit's head and cut: Spindle, EndMill, collets, cutting_force (the text of "
+                                "aicad help cutting)")(_kit_page("cutting"))
+    server.resource(TIP_URI, name="tip", mime_type="text/plain",
+                    description="the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's "
+                                "calibration, the router worked (the text of aicad help tip)")(_kit_page("tip"))
     server.resource(CABLES_URI, name="cables", mime_type="text/plain",
                     description="cable runs: Cable, junctions, clamps, cables_ok's rules, the cut and its WireViz "
                                 "harness (the text of aicad help cables)")(cables_text)
@@ -1237,7 +1255,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                                 "text of aicad help wiring)")(wiring_text)
     server.resource(CONTROLLER_URI, name="controller", mime_type="text/plain",
                     description="the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, "
-                                "grbl and FluidNC files (the text of aicad help controller)")(controller_text)
+                                "grbl and FluidNC files (the text of aicad help controller)")(_kit_page("controller"))
     server.resource(FAB_URI, name="fab", mime_type="text/plain",
                     description="the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, "
                                 "build order, buy, step_note, build_order, GAPS (the text of aicad help fab)")(fab_text)
@@ -1256,7 +1274,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                                 "printed allowables, joints and seams (the text of aicad help structure)"
                     )(structure_text)
     server.resource(STIFFNESS_URI, name="stiffness", mime_type="text/plain",
-                    description="a point's stiffness: structure.stiffness_ok, and mech.tip_ok at a tool tip: the loop, "
+                    description="a point's stiffness: structure.stiffness_ok: the loop, "
                                 "springs, the joint table, bands, "
                                 "break-evens, play and the accuracy evidence (the text of aicad help stiffness)"
                     )(stiffness_text)

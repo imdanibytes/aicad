@@ -223,7 +223,8 @@ def cable_current(node: Built, cable) -> tuple:
     `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
     cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
     named below `node`; `(None, "")` when none is known, `(None, the walk's reason)` on a power circuit whose loads
-    have no figure. A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
+    have no figure. A signal circuit gives its input's pull-up: 5mA (Decision 13), or the amps= its input
+    states (E7). A circuit the walk refuses (two
     sources, a loop) raises its refusal (`bad-cable`) here, never at record time."""
     root = cable
     while root.owner is not None:
@@ -237,7 +238,10 @@ def cable_current(node: Built, cable) -> tuple:
         from aicad.electrics.circuits import SIGNAL_RULE
 
         found = walk.current(cable)
-        return found.amps.value, (f"{rel(node, cable)}'s current=" if found.given else SIGNAL_RULE)
+        if found.given:
+            return found.amps.value, f"{rel(node, cable)}'s current="
+        # the stock pull-up's words, or the input's own (Power.signal("in", amps=), E7), naming its port
+        return found.amps.value, SIGNAL_RULE if SIGNAL_RULE in found.rule else found.rule
     if circuit is not None and circuit.kind == "power":
         found = walk.current(cable)
         own = circuit.currents[id(cable)]

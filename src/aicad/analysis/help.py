@@ -5,8 +5,11 @@ checks that read facets, and how an analysis is asked for. Made from the registr
 Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
+from aicad.analysis.electrics import ELECTRICS
 from aicad.analysis.facets import FACETS, READERS
 from aicad.analysis.fallbacks import FALLBACKS
+from aicad.analysis.thermal_data import FREE_AIR_H, METAL_H_C, PLASTIC_H_C, UNKNOWN_H_C
+from aicad.analysis.thermal_network import ThermalNetwork
 from aicad.analysis.plugin import read_name
 
 
@@ -36,13 +39,65 @@ def analyses_text() -> str:
         lines.append(f"  {f.name}[{'|'.join(f.per)}]  {f.unit}  {f.mapping}  {f.fallback or 'none: missing-input'}")
         lines += _wrap(f.means, "    ")
     lines += ["", "Plugins:"]
-    for cls in FALLBACKS.values():
+    for cls in (*FALLBACKS.values(), *ELECTRICS.values()):
         lines.append(f"  {_plugin_line(cls)} (a fallback)")
+    lines.append(f"  {_plugin_line(ThermalNetwork)} (asked for: yield thermal.network(...); aicad help thermal)")
     lines += ["", "Checks that read facets:"]
     for r in READERS:
         lines.append(f"  {r.check}: {', '.join(r.facets)}")
         lines += _wrap(r.how, "    ")
-    lines += ["", "Asking for an analysis: none ships yet beyond the fallbacks, so every check reads the numbers it",
-              "always read: declare service_temp = 50 (°C) on a part's class, or cables_ok(self, ambient=40). The thermal,",
-              "growth and RF analyses come as plugins yielded from checks() (analysis layer spec, steps P2-P8).", ""]
+    lines += ["", "Asking for an analysis: the electrics facets (current, resistance, heat) need none: the circuits",
+              "write them. A thermal network is yielded from checks(): yield thermal.network(ambient=30), with",
+              "thermal.source(part, W) for a heat the circuits do not give and thermal.temps_ok(part, below=) to hold a",
+              "part under a limit (aicad help thermal). Analyses are deferred: aicad analyse FILE [--facet heat,temperature]",
+              "[--why PATH] runs them and prints each facet as a table; aicad build --only thermal runs their checks.",
+              "Without one every check reads the numbers it always read: declare service_temp = 50 (°C) on a part's",
+              "class, or cables_ok(self, ambient=40).", ""]
+    return "\n".join(lines)
+
+
+def thermal_text() -> str:
+    """`aicad help thermal`: the thermal kit (`aicad.thermal`), its figures from the registry's tables."""
+    def fig(f, unit=" W/m²K") -> str:
+        return f"{f.nominal:g}{unit} ({f.low:g} to {f.high:g}; {f.source.title})"
+
+    lines = [
+        "aicad help thermal: heat and temperature from the model (the analysis layer, steps P2-P3)",
+        "",
+        "    from aicad import thermal, W",
+        "    def checks(self):",
+        "        yield thermal.source(self.drv_x, 4 * W)          # a heat the circuits do not give (a record, as buy)",
+        "        yield thermal.network(ambient=30)                # the leaf parts as nodes in still room air",
+        "        yield thermal.temps_ok(self.drv_x, below=70)     # °C at the band's top: pass / fail / straddle",
+        "",
+        "heat[part] (W) comes from the circuits (electrics.losses): each cable's I²R at 20°C (one loop, out and back,",
+        "IEC 60228 class 5 over its length: the length it comes in, else as drawn), each pass-through's (1 - η)/η x its",
+        "output (a supply's catalogue efficiency, or Power.into(efficiency=)), plus thermal.source(part, W). A part that",
+        "draws power with no loss figure (a motor, a driver set by share=) has none: missing-input names it and the",
+        "thermal.source line that states it. aicad analyse FILE --facet heat lists every part's, and what is missing.",
+        "",
+        "thermal.network(ambient=25, convection=thermal.FREE_AIR): one isothermal node per leaf part with a body, plus",
+        "the ambient. Contacts (the connection graph's planar patches) conduct h_c x area; each part sheds (h + 4εσT³)",
+        "x its exposed area (its surface less its contacts) to the ambient: radiation linearised at the ambient, so a",
+        "large rise errs high. G·T = q + g·T_amb solved; the band is the 8 corners of the assumed figures at their ends:",
+        f"  convection (thermal.FREE_AIR): {fig(FREE_AIR_H)}",
+        f"  contact, metal to metal: {fig(METAL_H_C)}",
+        f"  contact, either a polymer: {fig(PLASTIC_H_C)}",
+        f"  contact, a material aicad has no conductivity for: {fig(UNKNOWN_H_C)}",
+        "  emissivity by material (aicad.analysis.thermal_data): bare aluminium 0.09 (0.03 to 0.2), an extrusion",
+        "  (anodised) 0.9 (0.8 to 0.9), steel 0.4 (0.1 to 0.9, its finish unknown), polymers 0.9 (0.85 to 0.95);",
+        "  declare emissivity = 0.9 on a part's class to fix it (an anodised plate, a painted case).",
+        "Its own fan, an enclosure's inside air and conduction along a long part are not modelled: a part whose Biot",
+        "number h·(V/A)/k is over 0.1 is named (its far side runs hotter than its node). thermal.convection(h, low,",
+        "high) gives your own coefficient (a fan's draught, a measured one). Temperatures are °C, rises K.",
+        "",
+        "thermal.temps_ok(part, below=): each leaf of part under below °C: pass when its band's top is under, fail",
+        "(too-hot) when its bottom is over, else fail as straddling (temperature-band: the assumed figures decide it;",
+        "narrow them, or allow('temperature-band', reason=...)). It reads the thermal.network of the same checks().",
+        "",
+        "Deferred: aicad build declares them and runs none; aicad analyse FILE runs them and prints the tables",
+        "(--facet temperature: each node with its band; --why PATH: one part's values and what was assumed);",
+        "aicad build --only thermal runs the checks. The example: examples/router/variants/thermal_router.py.",
+        "",
+    ]
     return "\n".join(lines)

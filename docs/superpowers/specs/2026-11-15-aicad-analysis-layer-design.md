@@ -218,6 +218,38 @@ This follows R§4 and R§5.5.
 
 Each step follows the same loop: goldens first (red), the change, an independent review, the affected tests green, and a merge to master. Every step commits Hypothesis fuzz tests with `ci` and `fuzz` profiles.
 
+### 4.0 As built in P2 and P3
+
+- **The electrics facets are fallbacks.** `current[cable]` (`electrics.current`), `resistance[cable]`
+  (`electrics.resistance`, at 20°C) and `heat[part]` (`electrics.losses`) are each their facet's fallback writer:
+  they read the circuits, which every model has, so `aicad analyse --facet heat` needs no declaration (spec §2.3's
+  "analysis declared in checks()" is for analyses with a setup: `thermal.network`).
+- **`thermal.source` is a record** (as `buy` is, F1), not a deferred declaration: it is a fact the heat writer reads,
+  never a check line, so a model that states heats keeps its check count. It adds to what the circuits give; on a part
+  with no loss figure (or a cable with no current) it stands for the missing figure.
+- **Heat from the circuits:** a cable's I²R is one loop (a pair of cores out and back: a stepper cable's second phase is
+  not counted); its length is the length it comes in, else its drawn length as built (its cut length, `cables_ok`'s,
+  adds slack and ends); a section between IEC 60228's rows (AWG 22's 0.326mm²) takes the nearest row scaled by
+  section (derived). A pass-through's loss is (1 − η)/η × its output where an efficiency exists: `Power.into(
+  efficiency=)`, or a supply's catalogue efficiency (the LRS rows). A load with no loss figure (a motor, a driver set by
+  `share=`, a spindle, a contactor's coil) is `missing-input`, naming the `thermal.source(self.<part>, <W>)` line. A
+  protective earth carries 0A.
+- **`FacetValue` gains `missing`** (key -> why, the line that supplies it) and **`bands`** (key -> (low, high)).
+- **The network's scope** is the checking assembly's leaf units (`kernel.units`), cables included (convection only);
+  the backbone of an evaluated subtree is `kernel.heat_reader.analysis_backbone`, kept beside P1's per root.
+  Contacts are the connection graph's planar patches over the flat view; rod-in-bore touches and screws add none.
+- **The band** is the 8 corners of three assumed parameters (convection h, every emissivity, every contact
+  conductance), each at its low and high end.
+- **Defaults sourced** (`docs/superpowers/research/2026-11-15-thermal-defaults.md`): `thermal.FREE_AIR` is 5 W/m²K
+  (2.5 to 10), from Churchill-Chu and McAdams over a desktop machine's sizes, replacing §5 item 9's assumed 10; metal
+  joints 1894 to 11000 W/m²K (Holman, Cengel); polymer joints and most emissivities' ends are assumed, labelled so.
+- **Deferred and unkept.** `thermal.network` and `thermal.temps_ok` are deferred (run by `aicad analyse` or `--only
+  thermal`) and never kept by the check cache (`keyed = False`): their heats are records of any part below, which the
+  check key does not see. P4's facet store keys them.
+- **Not done here:** `cables_ok` reading a solved cable temperature when a network is in scope (§2.6's second
+  sentence): the network is deferred and `cables_ok` is not, so it needs P4's solve-before-spread; the
+  `aicad measure temperature(x)` spelling (§2.7); `aicad build --only thermal` runs the checks but prints no tables.
+
 ### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
 
 P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:
@@ -248,4 +280,4 @@ P6 grows from one patch's detuning to antenna **patterns**, validated against te
 6. **Transient behaviour** (warm-up, duty cycles) is out of scope. Everything here is steady state (R§5, which argues against FMI as the core).
 7. **Facet keys and patterns.** Instance keys (`posts[3]`) change when a pattern's count changes. Entries then miss, which is safe but slow.
 8. **Monolithic solve for strong coupling** (R§2). If a loop needs more than about 20 sweeps in practice, a group could solve one Newton system instead. Deferred until a probe shows the need.
-9. **Assumed numbers.** The cap of 50, the 0.01 K tolerance, ω₀ of 0.5, h of 10 W/m²K and the router budget of 10s are design choices, not sourced figures. P3's research pass should replace the h and h_c defaults with sourced ranges.
+9. **Assumed numbers.** The cap of 50, the 0.01 K tolerance, ω₀ of 0.5, h of 10 W/m²K (P3: replaced by a derived 5, 2.5 to 10) and the router budget of 10s are design choices, not sourced figures. P3's research pass should replace the h and h_c defaults with sourced ranges.

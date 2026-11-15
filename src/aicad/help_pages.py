@@ -493,7 +493,10 @@ TOPICS = (
     ("tip", "aicad.kits.cnc.help:tip_text",
      "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked"),
     ("analyses", "aicad.analysis.help:analyses_text",
-     "the analysis layer: facets (temperature, modulus), their writers and fallbacks, and the checks that read them"),
+     "the analysis layer: facets (temperature, modulus, current, resistance, heat), their writers and fallbacks, "
+     "and the checks that read them"),
+    ("thermal", "aicad.analysis.help:thermal_text",
+     "heat and temperature: thermal.source, thermal.network (lumped, with bands), thermal.temps_ok, aicad analyse"),
     ("sim", "aicad.sim:sim_text",
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart"),
     ("project", "aicad.help_pages:project_text",

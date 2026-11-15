@@ -121,6 +121,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # hardware spec §6: a cut longer than its maker's longest piece, a cable core no crimp contact of its
              # terminal takes (`kernel.fab_cuts`), raised by the pack
              "fab-stock-length", "fab-contact-wire")
+# the analysis layer, P3 (aicad.thermal.temps_ok): a part over its limit across its band, and a band that straddles
+# the limit (the assumed figures decide it)
+ALLOWABLE += ("too-hot", "temperature-band")
 ALLOWABLE = tuple(dict.fromkeys(ALLOWABLE))  # once each: the process lints repeat the core ones
 # F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
 # build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)

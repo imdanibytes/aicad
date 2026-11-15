@@ -25,6 +25,11 @@ class Backbone:
         self._attributes: dict = {}
         self._solved: dict = {}
 
+    def provide(self, name: str, provider: Callable) -> None:
+        """Add the attribute `name`, read lazily by `provider` (`(values, errors)`), unless it is there already (a
+        thermal network's nodes for its scope, P3)."""
+        self._providers.setdefault(name, provider)
+
     def entities(self, kind: str) -> tuple:
         return self._entities.get(kind, ())
 

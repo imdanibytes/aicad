@@ -38,14 +38,19 @@ class FacetValue:
     origins: Mapping = field(default_factory=dict)
     assumed: tuple = ()
     inputs_digest: str = ""
+    # P2: the keys the writer could not give a value, each with why and the line that would supply it
+    missing: Mapping = field(default_factory=dict)
+    # P3: each value's band, key -> (low, high), where its writer solved one over its assumed parameters' ranges
+    bands: Mapping = field(default_factory=dict)
 
     def of(self, key: EntityKey):
-        """`key`'s value, else `missing-input` naming the facet's writer."""
+        """`key`'s value, else `missing-input`: why its writer has none (`missing`), else naming the writer."""
         try:
             return self.values[key]
         except KeyError:
-            raise AnalysisError(f"{key}: {self.writer} wrote no value for it", path=key.path,
-                                code="missing-input") from None
+            why = self.missing.get(key)
+            raise AnalysisError(why if why is not None else f"{key}: {self.writer} wrote no value for it",
+                                path=key.path, code="missing-input") from None
 
 
 @runtime_checkable
@@ -76,6 +81,10 @@ class FacetView:
     def entities(self, kind: str) -> tuple:
         """The backbone's keys of `kind` ("part", "cable", ...), sorted."""
         return self._backbone.entities(kind)
+
+    def has(self, key: EntityKey) -> bool:
+        """Whether `key` is an entity of the model."""
+        return self._backbone.has(key)
 
     def attribute(self, name: str) -> Mapping:
         """A declared attribute the backbone reader collected (`service_temp`, `modulus`): key -> (value, origin)."""

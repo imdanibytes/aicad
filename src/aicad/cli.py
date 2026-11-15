@@ -25,6 +25,10 @@
                                               simulation mode: the model built at each step of a
                                               param (a pose, a load, a size), its probes read; a
                                               table, and <out>/sim/<part>-<key>.csv, .json, .svg, .png
+    aicad analyse TARGET [--facet heat,temperature] [--why PATH] [--all]
+                                              the analyses: each facet a short table (heat from the
+                                              circuits, temperatures from thermal.network), the
+                                              deferred thermal checks run (aicad help thermal)
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -200,7 +204,7 @@ from aicad.replies import (animation_file, animation_text, build_summary, card_i
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
-from aicad.replies import not_exploded_text, section_error
+from aicad.replies import KINDS, not_exploded_text, section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
@@ -247,8 +251,6 @@ def parse_prefixes(text: str) -> list[str]:
 def parse_kinds(text: str) -> list[str]:
     """`"part,port"` -> `["part", "port"]`: what `inspect --kinds` lists of each part (M6c §2); an unknown kind is
     refused."""
-    from aicad.replies import KINDS
-
     kinds = [k.strip() for k in text.split(",")]
     bad = [k for k in kinds if k not in KINDS]
     if bad:
@@ -943,6 +945,26 @@ def cmd_sim(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_analyse(args) -> int:
+    """The analysis layer's facets as tables, and its deferred checks' lines (`aicad.analyse`); exit 1 when the build
+    failed or a thermal check failed."""
+    from aicad.analyse import FACETS, analyse, resolved, text_lines, to_dict
+
+    facets = [f for group in args.facet for f in group]
+    bad = [f for f in facets if f not in FACETS]
+    if bad:
+        print(f"aicad analyse: no facet {', '.join(bad)}: one of {', '.join(FACETS)} (aicad help analyses)",
+              file=sys.stderr)
+        return 2
+    target, root = resolved(args.target, args.root)
+    out = analyse(target, root, overrides=dict(args.override), cache=_cache(root), debug=args.debug)
+    if args.json:
+        _print_json(to_dict(out))
+    else:
+        _print(text_lines(out, facets, every=args.all, why=args.why))
+    return 1 if out.errors or any(not r.passed for r in out.results) else 0
+
+
 def cmd_mcp_serve(args) -> int:
     try:
         import mcp  # noqa: F401
@@ -1154,6 +1176,17 @@ def parser() -> argparse.ArgumentParser:
                      "checks fail is shaded on the chart and counted in the table (slower: a cold build is mostly "
                      "checks)")
     cmd.add_argument("--no-chart", action="store_true", help="write the CSV and JSON only")
+
+    cmd = add("analyse", cmd_analyse, "the analysis layer (aicad help analyses): build the model, run its deferred "
+              "analyses (thermal.network) and their checks (thermal.temps_ok), and print each facet asked for as a "
+              "short table: heat (each part's W from the circuits and thermal.source), current, resistance, "
+              "temperature (each network's nodes, with their bands)", [builds, limit])
+    cmd.add_argument("--facet", action="append", default=[], type=parse_prefixes, metavar="NAME,...",
+                     help="the facets to print: heat (the default), current, resistance, temperature")
+    cmd.add_argument("--why", metavar="PATH", help="the provenance of one part's or cable's values (its path below "
+                     "the root): each facet's value, how it was found and what was assumed")
+    cmd.add_argument("--all", action="store_true", help="list every row (a table pages after 20, and heat leaves "
+                     "out the parts at 0W)")
 
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "

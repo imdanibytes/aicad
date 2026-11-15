@@ -1,0 +1,159 @@
+"""`from aicad import thermal` (analysis layer spec §2.3, steps P2-P3): heat and temperature in `checks()`.
+
+    class Case(Assembly):
+        def checks(self):
+            yield thermal.source(self.board.regulator, 1.2 * W)         # a stated heat where no loss figure exists
+            yield thermal.network(ambient=30)                            # the leaf parts as nodes, in still room air
+            yield thermal.temps_ok(self.board, below=85)                 # °C: pass, fail, or straddle (its band)
+
+- `source(part, watts)`: a record (as `buy` is), never a check: the heat a part gives off, beside what the circuits
+  give (a cable's I²R, a supply's (1 − η)/η × its output). `aicad analyse FILE --facet heat` lists every part's.
+- `network(ambient=, convection=FREE_AIR)`: the steady-state lumped network of the checking assembly's leaf parts
+  (`aicad.analysis.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
+  over each assumed figure's range. Deferred, as `build_order` is: a plain build declares it, `aicad analyse` and
+  `aicad build --only thermal` run it. Its line is the report: nodes, the hottest, what it assumed.
+- `temps_ok(part, below=)`: every part of `part` under `below` °C at its band's top (pass); any at or over it at its
+  band's bottom (fail, `too-hot`); else a pass that warns `temperature-band` (the assumptions decide it: `allow()`
+  takes it). Reads the network of the same checks() (`network=` names one where there are several).
+
+Temperatures are plain °C floats (spec §5 item 3); a rise is in K. Pure Python."""
+from dataclasses import dataclass, field
+
+from aicad.analysis.thermal_data import FREE_AIR_H, ThermalFigure
+from aicad.checks import _CHECKING, Declaration, Measured
+from aicad.core.declaration import check_part, short_name
+from aicad.core.graph import ModelError
+from aicad.core.sources import Source
+from aicad.core.units import Quantity, value_text
+from aicad.errors import caller_source
+from aicad.fab.declare import Record
+
+
+@dataclass(frozen=True)
+class Convection:
+    """A convection coefficient for `thermal.network(convection=)`: `h` W/(m²·K) with its band and source words."""
+
+    figure: ThermalFigure
+
+    @property
+    def text(self) -> str:
+        return f"{self.figure.nominal:g} W/m²K ({self.figure.low:g} to {self.figure.high:g}; {self.figure.source.title})"
+
+
+FREE_AIR = Convection(FREE_AIR_H)  # still room air on a desktop machine's parts: 5 (2.5 to 10) W/(m²·K)
+
+
+def convection(h: float, low: float | None = None, high: float | None = None, *, why: str = "declared") -> Convection:
+    """Your own convection coefficient (a fan's draught): `h` W/(m²·K), its band `low` to `high` (default: h alone)."""
+    line = caller_source()
+    lo, hi = (h if low is None else low), (h if high is None else high)
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in (h, lo, hi)) \
+            or not lo <= h <= hi:
+        raise ModelError(f"thermal.convection(h, low, high) takes W/(m²·K) as plain numbers over 0, low <= h <= high "
+                         f"(thermal.convection(25, 15, 40)), got {h!r}, {low!r}, {high!r}", code="bad-check-args",
+                         source=line)
+    return Convection(ThermalFigure(float(h), float(lo), float(hi), Source(why, "thermal.convection(...)", "typical",
+                                                                          note=f"declared at {line}")))
+
+
+@dataclass(frozen=True)
+class HeatSource(Record):
+    """`thermal.source(part, watts)`: `part` gives off `watts` (W) in use, beside what its circuits give."""
+
+    part: object = None
+    watts: float = 0.0
+
+
+def source(part, watts) -> HeatSource:
+    """The heat `part` gives off in use, in `checks()`: `yield thermal.source(self.drv_x, 4 * W)`. A record, never a
+    check: `electrics.losses` adds it to the part's I²R and pass-through loss (its value in `aicad analyse --facet
+    heat`). Use it where a part draws power and aicad has no loss figure for it (a motor, a driver set by share=)."""
+    line = caller_source()
+    if _CHECKING.get() is None:
+        raise ModelError("thermal.source(...) goes in checks(): yield thermal.source(self.part, 2 * W)",
+                         code="bad-check-args", source=line)
+    target = check_part(part, "thermal.source", line)
+    if not isinstance(watts, Quantity) or watts.dim != "power" or not watts.value >= 0:
+        raise ModelError(f"thermal.source({short_name(target)}, watts) takes a power of 0 or more, like 2 * W, got "
+                         f"{value_text(watts)}", code="bad-check-args", source=line)
+    return HeatSource(source=line, part=target, watts=float(watts.value))
+
+
+def _ambient(value, what: str, line) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not -50 <= value <= 300:
+        raise ModelError(f"{what} is a temperature in °C, a plain number from -50 to 300 (ambient=30), got "
+                         f"{value_text(value)}", code="bad-check-args", source=line)
+    return float(value)
+
+
+@dataclass(frozen=True, eq=False)
+class NetworkAnalysis(Declaration):
+    """`thermal.network(...)`'s declaration: the analysis on the checking assembly's leaf parts, `ambient` °C,
+    `convection` its coefficient. Deferred (run by `aicad analyse` or `--only thermal`); never kept by the check cache
+    (its stated heats are records of any part below: P4's facet store keys them)."""
+
+    measured_by = Measured("aicad.kernel.thermal_reader:measure_network")
+
+    ambient: float = 25.0
+    convection: Convection = field(default=FREE_AIR)
+    deferred = True
+    analysis = True
+    keyed = False
+
+    def default_name(self) -> str:
+        return "thermal.network"
+
+
+def network(*, ambient=25, convection: Convection = FREE_AIR, name: str | None = None) -> NetworkAnalysis:
+    """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
+    thermal.network(ambient=30)`. Each part one node, its heat from `heat[part]` (the circuits, and `thermal.source`);
+    contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
+    default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient` °C. Every
+    temperature comes with a band: the assumed figures at their ends. Deferred: `aicad analyse FILE` runs it."""
+    line = caller_source()
+    if not isinstance(convection, Convection):
+        raise ModelError(f"thermal.network(convection=) takes thermal.FREE_AIR or thermal.convection(h, low, high), "
+                         f"got {value_text(convection)}", code="bad-check-args", source=line)
+    return NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
+                           name=name, source=line, function="thermal.network")
+
+
+@dataclass(frozen=True, eq=False)
+class TempsOk(Declaration):
+    """`thermal.temps_ok(part, below=, network=)`: every part of `part` under `below` °C over its band. An analysis
+    (run by `aicad analyse` or `--only thermal`), unkept."""
+
+    measured_by = Measured("aicad.kernel.thermal_reader:measure_temps")
+
+    part: object = None
+    below: float = 0.0
+    network: str | None = None
+    deferred = True
+    analysis = True
+    keyed = False
+
+    def default_name(self) -> str:
+        return f"thermal.temps_ok({short_name(self.part)})"
+
+    def depends_on(self, declared: list) -> list:
+        return [d for d in declared if isinstance(d, NetworkAnalysis)
+                and (self.network is None or d.label == self.network)]
+
+
+def temps_ok(part, *, below, network: str | None = None, name: str | None = None) -> TempsOk:
+    """`part` (a leaf, or an assembly: each of its parts) stays under `below` °C, read from this checks()'
+    `thermal.network` (`network=`: the one of that name, where it declares several): pass when every part's band is
+    all under it, fail (`too-hot`) when any part's band is all at or over it, else pass warning `temperature-band`
+    (the assumed figures decide it: narrow them, e.g. a measured convection, or `allow('temperature-band', ...)`)."""
+    line = caller_source()
+    target = check_part(part, "thermal.temps_ok", line)
+    if network is not None and not (isinstance(network, str) and network):
+        raise ModelError(f"thermal.temps_ok(network=) takes the name of a thermal.network of the same checks() "
+                         f"(thermal.network(ambient=30, name=\"bay\")), got {value_text(network)}",
+                         code="bad-check-args", source=line)
+    return TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), network=network, name=name,
+                   source=line, function="thermal.temps_ok")
+
+
+__all__ = ["Convection", "FREE_AIR", "HeatSource", "NetworkAnalysis", "TempsOk", "convection", "network", "source",
+           "temps_ok"]

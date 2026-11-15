@@ -71,13 +71,13 @@ __all__ = [
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Layup", "Load", "Loft", "Louvres", "Corner", "Hem", "Jog", "Embosses", "ExtrudedHoles", "Perforation", "MPa", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "M8", "M10", "M12", "Mould", "Moved", "N", "Note", "PANEL_M8", "PANEL_M12", "Part",
     "PanelPart", "Parting", "Pin", "Pose", "Power", "Pressure", "Revolve", "Rib", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "Sketch", "Skin", "Spine", "Split", "Stack", "Support", "Sweep", "Thread", "Tool", "Torque", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN", "Wrap",
     "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "cables_ok", "centre_of_mass", "check", "clearance", "controller_ok", "electrics_ok", "estop_ok", "wiring_ok", "cards", "cm", "deg", "drill", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "grip_ok", "grips_ok", "hex_key", "holds_ok", "hole", "hypot", "inch",
-    "insert_hole", "joint", "kN", "kPa", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "pitched", "polar", "probe", "psi", "reach", "read_project_file", "rpm", "s", "screw_fits", "smooth", "W", "screwdriver", "sim", "sqrt", "step_note", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
+    "insert_hole", "joint", "kN", "kPa", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "pitched", "polar", "probe", "psi", "reach", "read_project_file", "rpm", "s", "screw_fits", "smooth", "W", "screwdriver", "sim", "sqrt", "step_note", "thermal", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
     "WrenchFlats", "spanner", "spanner_fits",  # wrench flats (hardware §4)
 ]
 
 
 def __getattr__(name: str):
-    if name in ("cards", "hole", "sim", "thread"):  # the subpackages themselves: `aicad.cards.vesa`, `aicad.hole.clearance`
+    if name in ("cards", "hole", "sim", "thermal", "thread"):  # the subpackages themselves: `aicad.cards.vesa`, `aicad.hole.clearance`
         value = globals()[name] = import_module(f"aicad.{name}")
         return value
     module = _LAZY.get(name)
@@ -92,4 +92,4 @@ def __getattr__(name: str):
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LAZY) | {"cards", "hole", "sim", "thread"})  # the subpackages, imported on first use
+    return sorted(set(globals()) | set(_LAZY) | {"cards", "hole", "sim", "thermal", "thread"})  # the subpackages, imported on first use

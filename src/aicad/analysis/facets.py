@@ -66,6 +66,16 @@ FACETS = {f.name: f for f in (
                 "declared) and a cable's cables_ok(ambient=)"),
     Facet("modulus", ("part",), "MPa", fallback="declared.modulus",
           means="a part's Young's modulus; by default its material's in aicad.structure.data (aicad help materials)"),
+    # P2: the electrics adapters, each read from the W3 circuits (aicad.analysis.electrics)
+    Facet("current", ("cable",), "A", fallback="electrics.current",
+          means="a cable's current: the circuit walk's (the loads beyond it), else its Cable(current=), as cables_ok "
+                "reads it"),
+    Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
+          means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
+    Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses",
+          means="the heat a part gives off in use: a cable's I²R, a pass-through's (1 − η)/η × its output (a supply's "
+                "or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part with no "
+                "loss figure has none until it is stated (missing-input)"),
 )}
 
 READERS = (
@@ -78,6 +88,8 @@ READERS = (
     Reader("holds_ok, belt_ok: frame", ("temperature[part]",),
            "each printed member's k_temp below its HDT (a stepper's 50°C beside one, unless declared)",
            ("aicad.structure.kernel.structure_measured",)),
+    Reader("thermal.temps_ok", ("temperature[part]",),
+           "each leaf of the part under below= °C across the band thermal.network solved (P3)"),
 )
 
 

@@ -37,6 +37,13 @@ class Declaration:
     depends on (`depends_on`): the check cache keys a check on exactly those."""
 
     measured_by: ClassVar[Measured | None] = None
+    # F1: declared and not run, run only by the fab pack (`deferred=True`) or `--only` naming it (`build_order`)
+    deferred: ClassVar[bool] = False
+    # P3: deferred and run only by `aicad analyse` or `--only` naming it or its function (`thermal.network`), never by
+    # the fab pack nor listed as owed to it
+    analysis: ClassVar[bool] = False
+    # whether the check cache keys it (a thermal check reads records of any part below: never kept)
+    keyed: ClassVar[bool] = True
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)

@@ -492,6 +492,8 @@ TOPICS = (
      "stiffness_ok at any point: the loop, springs, joints, plates, sections, bands, the report, the first mode"),
     ("tip", "aicad.kits.cnc.help:tip_text",
      "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked"),
+    ("analyses", "aicad.analysis.help:analyses_text",
+     "the analysis layer: facets (temperature, modulus), their writers and fallbacks, and the checks that read them"),
     ("sim", "aicad.sim:sim_text",
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart"),
     ("project", "aicad.help_pages:project_text",

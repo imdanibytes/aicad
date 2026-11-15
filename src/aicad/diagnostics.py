@@ -183,6 +183,9 @@ STOPPING = frozenset({
     "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-mechanism",
     "not-a-check", "unsupported-check",
+    # the analysis layer (`aicad.analysis`): two writers of one facet, an undeclared loop, a plugin reading a facet
+    # it did not declare, a facet nothing writes, a plugin breaking its own declaration
+    "facet-two-writers", "analysis-loop", "undeclared-read", "missing-input", "bad-analysis",
     # a build's --only or --skip prefix that starts no check's name (`aicad.checks.CheckFilter`): no check runs
     "unknown-check",
     # simulation mode (`aicad.sim`): a malformed probe or sweep range

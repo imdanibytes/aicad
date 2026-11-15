@@ -88,7 +88,8 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 (`aicad.kits.composite.help.composite_text`), `aicad://reference/fdm` that of `aicad help fdm`
 (`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
 (`aicad.structure.structure_text`, E1), `aicad://reference/stiffness` that of `aicad help stiffness`
-(`aicad.structure.stiffness_help.stiffness_text`, R2); `aicad://reference/addressing`,
+(`aicad.structure.stiffness_help.stiffness_text`, R2), `aicad://reference/analyses` that of `aicad help analyses`
+(`aicad.analysis.help.analyses_text`, the analysis layer); `aicad://reference/addressing`,
 `/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
 (`aicad.help_pages`, D1), `aicad://reference/project` that of `aicad help project` and `aicad://reference` the
 index of `aicad help` alone (`aicad.help_pages.project_text`, `help_index_text`); all are `text/plain`, one per
@@ -156,6 +157,7 @@ from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
 from aicad.kits.flex import flex_text
 from aicad.sim import sim_text
+from aicad.analysis.help import analyses_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.electrics.elec_help import electrics_text
@@ -1081,6 +1083,7 @@ FLEX_URI = "aicad://reference/flex"  # aicad help flex (the gripper)
 FLUID_URI = "aicad://reference/fluid"  # aicad help fluid
 COMPOSITE_URI = "aicad://reference/composite"  # aicad help composite (the COPV)
 SIM_URI = "aicad://reference/sim"  # aicad help sim: simulation mode
+ANALYSES_URI = "aicad://reference/analyses"  # aicad help analyses: the analysis layer's facets
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
@@ -1290,6 +1293,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(SIM_URI, name="sim", mime_type="text/plain",
                     description="simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the "
                                 "CSV and chart (the text of aicad help sim)")(sim_text)
+    server.resource(ANALYSES_URI, name="analyses", mime_type="text/plain",
+                    description="the analysis layer: facets (temperature, modulus), their writers and fallbacks, and "
+                                "the checks that read them (the text of aicad help analyses)")(analyses_text)
     server.resource(PROJECT_URI, name="project", mime_type="text/plain",
                     description="every key project.toml takes: its default and the lint or check that reads it (the "
                                 "text of aicad help project)")(project_text)

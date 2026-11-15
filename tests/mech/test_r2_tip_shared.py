@@ -127,14 +127,17 @@ def test_a_check_that_replays_leaves_the_other_its_own_loop_reading_the_same(tmp
         assert _record(got[name]) == _record(fresh[name]), name
 
 
+TOOL_END = "aicad.kits.mech.kernel.tip_tool:ToolEnd"  # E6: `TipOk.end`, which a loop's key reads too
+
+
 def test_the_key_is_exactly_what_the_geometry_reads():
     """Same node, profile, tip, work, slides and poses: one key, whatever the load, its cut, the torque or the target;
     any of those six different (another checking node: another model): another key."""
     node, other, profile, port, work, s1, s2 = (object() for _ in range(7))
 
     def decl(**kw):
-        base = dict(tip=port, work=work, slides=(s1,), poses=(), loads=(("x", (1, 0, 0), 30.0),), peak=(1.0, 3.0),
-                    torque=None, within=0.1)
+        base = dict(point=port, ground=work, slides=(s1,), poses=(), loads=(("x", (1, 0, 0), 30.0),), peak=(1.0, 3.0),
+                    torque=None, within=0.1, end=TOOL_END)
         return SimpleNamespace(**{**base, **kw})
 
     key = tip._reads(node, decl(), profile)[0]
@@ -142,8 +145,9 @@ def test_the_key_is_exactly_what_the_geometry_reads():
         assert tip._reads(node, decl(**same), profile)[0] == key, same
     assert tip._reads(other, decl(), profile)[0] != key
     assert tip._reads(node, decl(), object())[0] != key
-    for differs in (dict(tip=object()), dict(work=object()), dict(slides=(s1, s2)), dict(slides=(), poses=(
-            ("a", ((s1, 10.0),)),))):
+    # E6: a stiffness_ok on the same point reads another loop (no tool at its point): another key
+    for differs in (dict(point=object()), dict(ground=object()), dict(slides=(s1, s2)), dict(slides=(), poses=(
+            ("a", ((s1, 10.0),)),)), dict(end="aicad.structure.kernel.stiffness_loops:PointEnd")):
         assert tip._reads(node, decl(**differs), profile)[0] != key, differs
     assert tip._reads(node, decl(slides=(), poses=(("a", ((s1, 10.0),)),)), profile)[0] != \
         tip._reads(node, decl(slides=(), poses=(("a", ((s1, 20.0),)),)), profile)[0]

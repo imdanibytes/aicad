@@ -97,7 +97,8 @@ def thermal_text() -> str:
         "",
         "Deferred: aicad build declares them and runs none; aicad analyse FILE runs them and prints the tables",
         "(--facet temperature: each node with its band; --why PATH: one part's values and what was assumed);",
-        "aicad build --only thermal runs the checks. The example: examples/router/variants/thermal_router.py.",
+        "aicad build --only thermal runs the checks. A variant of a machine whose checks() yields only these keeps its",
+        "own build unchanged and is what aicad analyse is pointed at.",
         "",
     ]
     return "\n".join(lines)

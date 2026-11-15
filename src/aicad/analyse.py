@@ -57,8 +57,9 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
     started = time.perf_counter()
     built, profile = result.built, result.profile
     out.root = built.part.path
+    # P4: a facet store as a build's, each plugin replayed where it holds its key
     facets = None if cache is None else facet_store_for(
-        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))  # as a build's  # P4: each plugin replayed from `.aicad/facets` where it holds its key
+        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
     with using(profile), running(CheckRun(mass=MassReader(built, profile), facets=facets)):
         for node in built_nodes(built):
             if node.part.kind == "tool":
@@ -91,7 +92,8 @@ def network_tables(result, cache, *, every: bool = False) -> list:
     """The tables `aicad analyse --facet heat,temperature` prints, for a build (`result`, a `BuildResult` whose
     `--only` ran a `thermal.network`: `aicad build --only thermal`): each network that ran, its temperature table,
     then the heat table; each solve replayed from the facet store the build's run filled (P4). Empty when no network
-    ran."""
+    ran. Its own check run, not the build's: the build hands back its checks' results, not its run's memos, and the
+    replay costs a store read per plugin."""
     built, profile = result.built, result.profile
     ran = {(c.path, c.name) for c in result.checks}
     if built is None or not any(name == "thermal.network" or name.startswith("thermal.network") for _, name in ran):
@@ -120,6 +122,8 @@ def network_tables(result, cache, *, every: bool = False) -> list:
             lines += table_lines("heat", heat_of(built, profile)["heat"], built.part.path, every=every)
         except Exception:  # builtin-ok: a heat that refuses is the network's line's to report
             pass
+    if facets is not None:
+        facets.after_run()
     return lines
 
 

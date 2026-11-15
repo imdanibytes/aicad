@@ -12,7 +12,7 @@ from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.fallbacks import DeclaredModulus, DeclaredTemperature
-from aicad.check_run import current, memo
+from aicad.check_run import covering, memo
 from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.process import mechanical_of, service_temp_of
@@ -128,33 +128,16 @@ def cable_temperature(cable, ambient: float, profile=None) -> float:
     return cable_reading(cable, ambient, profile)[0]
 
 
-def _covering(path: str):
-    """The nearest `(node, NetworkAnalysis, solve)` of this run's requested networks (`CheckRun.networks`) whose scope holds
-    `path`, else None."""
-    run = current()
-    found = None
-    for net in () if run is None else run.networks:
-        scope = net[0].part.path
-        if path.startswith(scope + ".") and (found is None or len(scope) > len(found[0].part.path)):
-            found = net
-    return found
-
-
-def solved_scope(part) -> str | None:
-    """The path of the requested `thermal.network` whose scope holds `part` in this run (P4), else None: a check
-    that reads its temperature then reads the solved one (and is not kept by the check cache, whose key sees only
-    its own subtree)."""
-    found = _covering(part.path)
-    return None if found is None else found[0].part.path
-
-
 def cable_reading(cable, ambient: float, profile=None) -> tuple:
-    """`(°C, solved)`: `temperature[cable]` and the words saying which network solved it, or None for the fallback
-    (`ambient`, `cables_ok(ambient=)`). A `thermal.network` requested in this run (`CheckRun.networks`) whose scope
-    holds the cable gives its solved temperature (spec §2.6, P4), and its assumptions go to the check's record; one
-    that refuses refuses the reader too (never a half-solved value)."""
+    """`(°C, said)`: the temperature `cables_ok` rates `cable` at, and words saying where it came from, or None for
+    the fallback (`ambient`, `cables_ok(ambient=)`). A `thermal.network` requested in this run (`CheckRun.networks`)
+    whose scope holds the cable gives its solved temperature (spec §2.6, P4): the higher of its band's high end and
+    `ambient` is read, so a solved run never rates a cable in cooler air than a plain build with that `ambient` (the solved
+    temperature already holds the cable's own I²R, so reading it as the rating's ambient is conservative); `said`
+    names the one that decided, and the network's assumptions go to the check's record. One that refuses refuses the
+    reader too (never a half-solved value)."""
     profile = profile if profile is not None else active_profile()
-    found = _covering(cable.path)
+    found = covering(cable.path)
     if found is not None:
         node, decl, solve = found
         temps = solve()["temperature"]
@@ -162,11 +145,17 @@ def cable_reading(cable, ambient: float, profile=None) -> tuple:
         if key in temps.values:
             t = float(temps.values[key])
             lo, hi = temps.bands.get(key, (t, t))
-            said = f"thermal.network on {node.part.path}"
-            note_assumed((Input("temperature", f"{t:.1f}°C ({lo:.1f} to {hi:.1f})", "derived",
-                                f"{said}: the cable's solved temperature, in place of cables_ok(ambient="
-                                f"{ambient:g})"), *temps.assumed))
-            return t, said
+            net = f"thermal.network on {node.part.path}"
+            solved = f"{t:.1f}°C ({lo:.1f} to {hi:.1f})"
+            if hi > ambient:
+                said = f"its band's high end as {net} solved it ({solved}), over cables_ok(ambient={ambient:g})"
+                used = hi
+            else:
+                said = f"cables_ok(ambient={ambient:g}), over the {solved} {net} solved for it"
+                used = float(ambient)
+            note_assumed((Input("temperature", f"{used:.1f}°C", "derived", f"the cable's rating temperature: {said}"),
+                          *temps.assumed))
+            return used, said
     backbone = backbone_for(cable, profile)
     return _value(backbone, "temperature", CableKey(cable.path), {"temperature": DeclaredTemperature(ambient)},
                   None)[0], None

@@ -833,8 +833,9 @@ def _done_text(name: str, done, verb: str) -> str:
 def cmd_cache(args) -> int:
     """`aicad cache` (M6c spec §8): the project's build cache (`<root>/.aicad/cache`), its facet store
     (`<root>/.aicad/facets`, the analyses solved: analysis layer P4) and the solve store, a line each: entries, size
-    and cap. `--gc` collects them now (the least recently used, down to 80% of the cap, when over it); `--clear`
-    empties the project's cache and facet store and keeps the solve store, which every project shares. A bad
+    and cap (the facet store shares the build cache's: one collection covers both). `--gc` collects them now (the
+    least recently used, down to 80% of the cap, when over it, and stale `*.tmp` files); `--clear` empties the
+    project's cache and facet store and keeps the solve store, which every project shares. A bad
     `$AICAD_CACHE_MAX` or `[cache] max_size` is bad usage (2)."""
     from aicad.cache import SUFFIX, BuildCache
     from aicad.kernel import solve_store
@@ -863,25 +864,23 @@ def cmd_cache(args) -> int:
         if args.clear:
             done = cache.clear()
             lines.append(_done_text(".aicad/cache", done, "cleared"))
-        elif args.gc:
+        elif args.gc:  # the cache and its facet store, under their one cap (`BuildCache.gc_scope`)
             done = cache.collect()
-            lines.append(_done_text(".aicad/cache", done, "collected"))
+            lines.append(_done_text(".aicad/cache and .aicad/facets", done, "collected"))
         found = scan([cache.dir], SUFFIX)
         lines.append(_store_line(".aicad/cache", len(found.entries), found.bytes, cache.cap))
         out["cache"] = _store_json(cache.dir, len(found.entries), found.bytes, cache.cap, done)
-        # P4: the facet store (`aicad.analysis.store`), the project's solved analyses, under the cache's cap
+        # P4: the facet store (`aicad.analysis.store`), the project's solved analyses, under the cache's one cap
         from aicad.analysis.kernel import stored
 
         facets, did = stored.facet_dir(cache), None
         if args.clear:
             did = stored.clear(facets)
             lines.append(_done_text(".aicad/facets", did, "cleared"))
-        elif args.gc:
-            did = stored.collect(facets, cache.cap)
-            lines.append(_done_text(".aicad/facets", did, "collected"))
         found = stored.info(facets)
-        lines.append(_store_line(".aicad/facets", len(found.entries), found.bytes, cache.cap))
-        out["facets"] = _store_json(facets, len(found.entries), found.bytes, cache.cap, did)
+        lines.append(_store_line(".aicad/facets", len(found.entries), found.bytes, cache.cap)
+                     + " (shared with .aicad/cache)")
+        out["facets"] = _store_json(facets, len(found.entries), found.bytes, cache.cap, did) | {"cap_shared": "cache"}
     solved = None
     if args.gc:
         solved = solve_store.collect()

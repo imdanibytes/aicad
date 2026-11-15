@@ -108,7 +108,10 @@ calls, collects the least recently used entries down to 80% of the cap once
 the store's estimated size passes it, never the entry stored last. Every
 kind of entry shares the one directory and suffix (bodies, cut bodies, check
 entries, verdicts, the CNC lints' findings), so one collection covers them
-all; `aicad cache [--gc|--clear]` reports, collects or empties it."""
+all; and the facet store beside it (`<root>/.aicad/facets/*.npz`, the analysis layer's solved analyses, P4)
+counts against the same cap, so a collection (`after_build`, `collect`, and the facet store's own `after_run`)
+covers both directories, least recently used first across them (`gc_scope`); `aicad cache [--gc|--clear]`
+reports, collects or empties them."""
 import ast
 import dataclasses
 import enum
@@ -142,6 +145,8 @@ from aicad.project import _file_data, _import_reads, _protected, _under, find_ro
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
 
 SUFFIX = ".aicb"
+FACETS = "facets"  # the facet store's directory beside the cache's (`aicad.analysis.store`, P4)
+SHARED = (SUFFIX, ".npz")  # the suffixes one collection counts: the cache's entries and the facet store's
 MAX_MEMORY_BYTES = 256 * 1024 * 1024
 
 
@@ -807,22 +812,37 @@ class BuildCache:
                 except OSError:
                     pass
 
+    def facets_dir(self) -> Path | None:
+        """The facet store's directory beside this cache's (`<root>/.aicad/facets`), or None without a disk store."""
+        return None if self.dir is None else self.dir.parent / FACETS
+
+    def gc_scope(self) -> tuple | None:
+        """`(sentinel, dirs, suffixes)` of the one cap the cache and its facet store share (`aicad.store_gc`), or
+        None without a disk store."""
+        if self.dir is None:
+            return None
+        return store_gc.sentinel_of(self.dir), [self.dir, self.facets_dir()], SHARED
+
     def after_build(self) -> "store_gc.Collected | None":
-        """Once a build is done: when it stored anything, collect the disk store if its estimated size is over the
-        cap (`aicad.store_gc.Tracker`), never the entry stored last. The collection, or None."""
+        """Once a build is done: when it stored anything, collect the disk store (and the facet store beside it,
+        under the same cap) if its estimated size is over the cap (`aicad.store_gc.Tracker`), never the entry stored
+        last. The collection, or None."""
         if self.dir is None:
             self._stores = store_gc.Tracker()
             return None
-        return self._stores.after_stores(store_gc.sentinel_of(self.dir), [self.dir], SUFFIX, self.cap)
+        sentinel, dirs, suffixes = self.gc_scope()
+        return self._stores.after_stores(sentinel, dirs, suffixes, self.cap)
 
     def collect(self, cap: int | None = None) -> "store_gc.Collected | None":
-        """Collect the disk store now: down to 80% of `cap` (default: `self.cap`) when over it, never the entry
-        stored last. None without a disk store."""
+        """Collect the disk store and the facet store beside it now: down to 80% of `cap` (default: `self.cap`,
+        which they share) when over it, never the entry stored last; stale `*.tmp` files in either go too. None
+        without a disk store."""
         if self.dir is None:
             return None
         cap = self.cap if cap is None else cap
         keep = [self._stores.last] if self._stores.last else []
-        done = store_gc.collect([self.dir], SUFFIX, cap, keep)
+        _, dirs, suffixes = self.gc_scope()
+        done = store_gc.collect(dirs, suffixes, cap, keep)
         if self.dir.is_dir():
             store_gc.write_sentinel(store_gc.sentinel_of(self.dir),
                                     {"bytes": done.bytes, "entries": done.entries, "scanned": time.time()})

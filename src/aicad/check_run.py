@@ -68,3 +68,30 @@ def running(run: CheckRun) -> Iterator[CheckRun]:
         yield run
     finally:
         _RUN.reset(token)
+
+
+def covering(path: str) -> tuple | None:
+    """The nearest `(node, declaration, solve)` of this run's requested networks (`CheckRun.networks`, P4) whose
+    scope holds `path`, else None (and outside a run)."""
+    run = _RUN.get()
+    found = None
+    for net in () if run is None else run.networks:
+        scope = net[0].part.path
+        if path.startswith(scope + ".") and (found is None or len(scope) > len(found[0].part.path)):
+            found = net
+    return found
+
+
+def solved_scope(part) -> str | None:
+    """The path of the requested `thermal.network` whose scope holds `part` in this run and solves its temperature
+    (P4), else None: a check that reads its temperature then reads the solved one, and is not kept by the check
+    cache, whose key sees only its own subtree. A network that refuses counts (its readers refuse too); one that
+    holds no temperature for `part` does not (its readers read their fallback)."""
+    found = covering(part.path)
+    if found is None:
+        return None
+    try:
+        temps = found[2]()["temperature"]
+    except (Exception, SystemExit):  # builtin-ok: a refusing network refuses its readers, never kept
+        return found[0].part.path
+    return found[0].part.path if any(k.path == part.path for k in temps.values) else None

@@ -5,7 +5,7 @@ Its setup is its own frozen fields, held by value (the cache keys it by them, P4
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
@@ -22,12 +22,18 @@ class Coupled:
 
 
 def declared_views(plugin) -> tuple | None:
-    """The backbone attributes `plugin` declares it reads (its `views`, P4), or None where it declares none."""
+    """The backbone attributes `plugin` declares it reads (its `views`, P4: any sequence of names, given back as a
+    tuple), or None where it declares none; `bad-analysis` for `views` that are not a sequence of names."""
     try:
         views = plugin.views
     except AttributeError:
         return None
-    return views if isinstance(views, tuple) else None
+    if views is None:
+        return None
+    if isinstance(views, (str, bytes)) or not isinstance(views, Sequence) or not all(isinstance(v, str) for v in views):
+        raise AnalysisError(f"plugin {plugin.name}: views is a sequence of the backbone attributes it reads, by "
+                            f"name, got {views!r}", source=plugin.source, code="bad-analysis")
+    return tuple(views)
 
 
 def read_name(read) -> str:

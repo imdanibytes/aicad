@@ -18,7 +18,8 @@ open still reads it whole, and a read that finds it gone is a miss. Leftover `*.
 When to collect (`Tracker.after_stores`): only after something was stored, and only a scan when the store may be
 over its cap. Each store keeps a sentinel (JSON: the bytes and entries its last scan counted and when; the build
 cache's beside its directory, `<root>/.aicad/cache.gc`, so the directory holds only entries, and the solve store's
-`<store>/.gc`), which every process adds the bytes it stored to; a build's stores add to that estimate and the store is
+`<store>/.gc`; the facet store, `<root>/.aicad/facets`, counts against the build cache's cap and sentinel: one
+collection covers both directories, least recently used first across them), which every process adds the bytes it stored to; a build's stores add to that estimate and the store is
 scanned when the estimate passes the cap, when the sentinel is missing or unreadable, or when its last scan is over
 `RESCAN_AFTER` (an hour) old (two processes adding at once may lose an addition; the hourly scan bounds that drift,
 and an overwrite counts twice, which only scans sooner). So a build that stores nothing costs nothing, and one that
@@ -126,17 +127,18 @@ class Scan:
     stale_tmp: list = field(default_factory=list)
 
 
-def scan(dirs, suffix: str, now: float | None = None) -> Scan:
-    """One `os.scandir` of each of `dirs` (a missing one is empty): the entries ending in `suffix`, oldest first,
-    and the `*.tmp` files over `STALE_TMP` old."""
+def scan(dirs, suffix: str | tuple, now: float | None = None) -> Scan:
+    """One `os.scandir` of each of `dirs` (a missing one is empty): the entries ending in `suffix` (or one of a
+    tuple of them: stores that share one cap), oldest first, and the `*.tmp` files over `STALE_TMP` old."""
     now = time.time() if now is None else now
     out = Scan()
+    ends = (*((suffix,) if isinstance(suffix, str) else suffix), ".tmp")
     for directory in dirs:
         try:
             with os.scandir(directory) as it:
                 for item in it:
                     name = item.name
-                    if not name.endswith((suffix, ".tmp")):
+                    if not name.endswith(ends):
                         continue
                     try:
                         st = item.stat(follow_symlinks=False)

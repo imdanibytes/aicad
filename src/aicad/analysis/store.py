@@ -116,10 +116,21 @@ def _hash(material) -> str:
                                      ensure_ascii=False).encode()).hexdigest()
 
 
+def _number(value):
+    """A facet value as the store keeps it: a number (an int, a numpy float: never a bool) as a float, a vec3 as a
+    tuple of floats, so a value solved and the same value replayed key what reads them alike."""
+    if isinstance(value, (tuple, list, np.ndarray)):
+        return tuple(_number(v) for v in value)
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_)):
+        return float(value)
+    return value
+
+
 def value_digest(fv: FacetValue) -> str:
-    """A facet's value digest: its values, bands and missing entries (its origins and assumptions are its words,
-    which no plugin's values may depend on)."""
-    return _hash(["facet", canon(dict(fv.values)), canon(dict(fv.bands)), canon(dict(fv.missing))])
+    """A facet's value digest: its values and bands (numbers as floats, `_number`) and missing entries (its origins
+    and assumptions are its words, which no plugin's values may depend on)."""
+    return _hash(["facet", canon({k: _number(v) for k, v in fv.values.items()}),
+                  canon({k: _number(v) for k, v in fv.bands.items()}), canon(dict(fv.missing))])
 
 
 def setup_of(plugin) -> list:
@@ -157,20 +168,27 @@ def plugin_key(base: str, plugin, inputs: Mapping, backbone) -> str:
     return _hash(material)
 
 
+def distance(asked: FacetValue, stored: FacetValue) -> float:
+    """The largest difference between `asked` and `stored` (a coupled input's) over every value and band end, or
+    infinity where they do not compare: other keys valued or banded, other missing entries (keys or texts)."""
+    if set(asked.values) != set(stored.values) or set(asked.bands) != set(stored.bands) \
+            or dict(asked.missing) != dict(stored.missing):
+        return float("inf")
+    worst = 0.0
+    for a, b in [*((asked.values[k], stored.values[k]) for k in asked.values),
+                 *((asked.bands[k], stored.bands[k]) for k in asked.bands)]:
+        a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
+        if a.shape != b.shape:
+            return float("inf")
+        if a.size:
+            worst = max(worst, float(np.max(np.abs(a - b))))
+    return worst
+
+
 def within(asked: FacetValue, stored: FacetValue, tol: float) -> bool:
-    """Whether `stored` stands for `asked` within `tol` (a coupled input's): the same keys valued and missing, each
-    value and band end within `tol`."""
-    if set(asked.values) != set(stored.values) or set(asked.missing) != set(stored.missing):
-        return False
-    if set(asked.bands) != set(stored.bands):
-        return False
-
-    def close(a, b) -> bool:
-        a, b = np.atleast_1d(np.asarray(a, float)), np.atleast_1d(np.asarray(b, float))
-        return a.shape == b.shape and bool(np.all(np.abs(a - b) <= tol))
-
-    return (all(close(asked.values[k], stored.values[k]) for k in asked.values)
-            and all(close(asked.bands[k], stored.bands[k]) for k in asked.bands))
+    """Whether `stored` stands for `asked` within `tol` (a coupled input's): the same keys valued and banded, the same
+    missing entries, each value and band end within `tol` (inclusive)."""
+    return distance(asked, stored) <= tol
 
 
 # --- the entry format ---------------------------------------------------------------------------------------------
@@ -239,28 +257,51 @@ def pack(prefix: str, fv: FacetValue, shape: str = "scalar") -> dict:
 
 
 def _read_keys(data: dict, prefix: str) -> list:
-    kinds, paths = data[f"{prefix}.kind"], data[f"{prefix}.path"]
-    return [EntityKey(str(k)[:-1], str(p)[:-1]) for k, p in zip(np.atleast_1d(kinds), np.atleast_1d(paths))]
+    kinds, paths = np.atleast_1d(data[f"{prefix}.kind"]), np.atleast_1d(data[f"{prefix}.path"])
+    _same(len(kinds), len(paths))
+    return [EntityKey(str(k)[:-1], str(p)[:-1]) for k, p in zip(kinds, paths)]
 
 
 def _column(data: dict, name: str) -> list:
     return [str(x)[:-1] for x in np.atleast_1d(data[name])]
 
 
+class _Damaged(ValueError):
+    """An entry whose arrays do not fit together: a miss, never a partial replay."""
+
+
+def _same(*lengths) -> None:
+    if len(set(lengths)) > 1:
+        raise _Damaged(f"columns of {lengths} rows")
+
+
 def unpack(data: dict, prefix: str, shape: str = "scalar") -> FacetValue:
-    """The `FacetValue` `pack` wrote under `prefix`."""
+    """The `FacetValue` `pack` wrote under `prefix`; `_Damaged` where its keys, values, bands or columns do not fit
+    together (a different count, a vec3 that is not three wide)."""
     keys = _read_keys(data, f"{prefix}.v")
     raw = np.asarray(data[f"{prefix}.v.value"], dtype=float)
+    width = 3 if shape == "vec3" else 1
+    if raw.size != width * len(keys) or (shape == "vec3" and raw.size and (raw.ndim != 2 or raw.shape[1] != 3)) \
+            or (shape != "vec3" and raw.ndim > 1):
+        raise _Damaged("values that do not fit their keys")
     if shape == "vec3":
         values = {k: tuple(float(x) for x in raw.reshape(-1, 3)[i]) for i, k in enumerate(keys)}
     else:
         values = {k: float(x) for k, x in zip(keys, raw.reshape(-1))}
-    origins = dict(zip(_read_keys(data, f"{prefix}.o"), _column(data, f"{prefix}.o.text")))
+    okeys, otexts = _read_keys(data, f"{prefix}.o"), _column(data, f"{prefix}.o.text")
+    _same(len(okeys), len(otexts))
+    origins = dict(zip(okeys, otexts))
     bk = _read_keys(data, f"{prefix}.b")
-    braw = np.asarray(data[f"{prefix}.b.value"], dtype=float).reshape(-1, 2)
+    braw = np.asarray(data[f"{prefix}.b.value"], dtype=float)
+    if braw.size != 2 * len(bk) or (braw.size and (braw.ndim != 2 or braw.shape[1] != 2)):
+        raise _Damaged("bands that do not fit their keys")
+    braw = braw.reshape(-1, 2)
     bands = {k: (float(braw[i, 0]), float(braw[i, 1])) for i, k in enumerate(bk)}
-    missing = dict(zip(_read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")))
+    mkeys, mtexts = _read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")
+    _same(len(mkeys), len(mtexts))
+    missing = dict(zip(mkeys, mtexts))
     cols = [_column(data, f"{prefix}.a.{n}") for n in ("name", "kind", "value", "provenance", "source")]
+    _same(*map(len, cols))
     assumed = []
     for name, kind, value, prov, source in zip(*cols):
         assumed.append(Input(name, value if kind == "s" else int(value) if kind == "i" else float(value), prov,
@@ -293,7 +334,7 @@ def decode(data: dict) -> list | None:
                 slot.append({n: unpack(data, f"s{s}.{group}{i}", facet_named(n).shape) for i, n in enumerate(names)})
             slots.append(tuple(slot))
         return slots
-    except Exception:  # noqa: BLE001: whatever a damaged or foreign entry raises is a miss
+    except Exception:  # builtin-ok: whatever a damaged or foreign entry raises is a miss
         return None
 
 
@@ -306,11 +347,14 @@ class FacetStore:
     `identity` (the kernel side's `node -> digest or None`, which views keyed by what they are made from read). It
     lists the plugins it `replayed` and `solved` this run."""
 
-    def __init__(self, directory: Path | None, base: str, *, cap: int | None = None, identity=None):
+    def __init__(self, directory: Path | None, base: str, *, cap: int | None = None, identity=None,
+                 shared: tuple | None = None):
         self.directory = None if directory is None else Path(directory)
         self.base = base
         self.cap = store_gc.cap_or_default(None) if cap is None else cap
         self.identity = identity
+        # `(sentinel, dirs, suffixes)` of a cap shared with another store (the build cache's `gc_scope`); else its own
+        self.shared = shared
         self.replayed: list = []
         self.solved: list = []
         self._tracker = store_gc.Tracker()
@@ -324,40 +368,53 @@ class FacetStore:
             return None
         try:
             return plugin_key(self.base, plugin, inputs, backbone)
-        except FacetUnkeyable:
+        except Exception:  # builtin-ok: a key that cannot be made is a miss: the plugin is solved, as without a store
             return None
 
     def get(self, key: str, plugin, inputs: Mapping) -> dict | None:
         """The written facets stored under `key` whose coupled inputs are each within their facet's `tol` of
-        `inputs`', newest first; else None."""
-        data = npz_store.load(self._path(key))
-        slots = decode(data) if data is not None else None
-        for written, coupled in reversed(slots or []):
-            if set(written) != set(plugin.writes):
-                continue
-            if all(f in inputs and within(inputs[f], coupled[f], facet_named(f).tol) for f in coupled):
-                return written
-        return None
+        `inputs`' (the same missing entries, texts and all), the nearest such slot (by its largest difference over
+        its facet's `tol`, the newest of equals); else None. A damaged or unreadable entry is a miss."""
+        try:
+            data = npz_store.load(self._path(key))
+            slots = decode(data) if data is not None else None
+            best, found = float("inf"), None
+            for written, coupled in reversed(slots or []):
+                if set(written) != set(plugin.writes):
+                    continue
+                if any(f not in inputs for f in coupled):
+                    continue
+                gaps = [(distance(inputs[f], coupled[f]), facet_named(f).tol) for f in coupled]
+                if any(d > tol for d, tol in gaps):
+                    continue
+                score = max((d / tol if tol > 0 else 0.0 for d, tol in gaps), default=0.0)
+                if score < best:
+                    best, found = score, written
+            return found
+        except Exception:  # builtin-ok: a lookup that fails is a miss
+            return None
 
     def put(self, key: str, plugin, written: Mapping, inputs: Mapping) -> None:
         """Store `written` under `key`, with the coupled inputs' values: a plugin with none keeps one slot, one with
         some up to `SLOTS`, the newest last. Skipped for a value the store cannot keep."""
-        coupled = {r.facet: inputs[r.facet] for r in plugin.reads if isinstance(r, Coupled) and r.facet in inputs}
-        slots = []
-        if coupled:
-            data = npz_store.load(self._path(key))
-            slots = [s for s in (decode(data) or []) if set(s[1]) == set(coupled)
-                     and not all(within(coupled[f], s[1][f], 0.0) for f in coupled)] if data is not None else []
-        slots = [*slots, (dict(written), coupled)][-SLOTS:]
         try:
+            coupled = {r.facet: inputs[r.facet] for r in plugin.reads if isinstance(r, Coupled) and r.facet in inputs}
+            slots = []
+            if coupled:
+                data = npz_store.load(self._path(key))
+                slots = [s for s in (decode(data) or []) if set(s[1]) == set(coupled)
+                         and not all(within(coupled[f], s[1][f], 0.0) for f in coupled)] if data is not None else []
+            slots = [*slots, (dict(written), coupled)][-SLOTS:]
             npz_store.save(self._path(key), encode(slots), self._tracker, "a facet store entry")
-        except (FacetUnkeyable, npz_store.StoreValueType):
+        except Exception:  # builtin-ok: a value the store cannot keep, or a store that fails: not stored
             pass
 
     def after_run(self) -> None:
         """Once a run is done: collect the store when this run's writes may have taken it over its cap."""
-        if self.directory is not None:
-            self._tracker.after_stores(store_gc.sentinel_of(self.directory), [self.directory], SUFFIX, self.cap)
+        if self.directory is None:
+            return
+        sentinel, dirs, suffixes = self.shared or (store_gc.sentinel_of(self.directory), [self.directory], SUFFIX)
+        self._tracker.after_stores(sentinel, dirs, suffixes, self.cap)
 
 
 # --- `aicad cache` ------------------------------------------------------------------------------------------------
@@ -365,10 +422,6 @@ class FacetStore:
 
 def info(directory: Path) -> "store_gc.Scan":
     return store_gc.scan([Path(directory)], SUFFIX)
-
-
-def collect(directory: Path, cap: int) -> "store_gc.Collected":
-    return store_gc.collect([Path(directory)], SUFFIX, cap, [])
 
 
 def clear(directory: Path) -> "store_gc.Collected":

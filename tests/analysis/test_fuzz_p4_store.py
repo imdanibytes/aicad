@@ -5,8 +5,10 @@
 - Key sensitivity: any change to a read facet's value, band or missing entry, to a view, to the setup, to the
   plugin's version or to the entities gives a new key; a change to a read facet's origins or assumptions does not.
 - A round-trip of values (scalar and vec3), origins, bands, missing entries and assumptions through `.npz`.
-- The tolerance lookup of a coupled input: a hit when every value is within the facet's `tol` (inclusive), a miss
-  past it.
+- The tolerance lookup of a coupled input, through `FacetStore.put`/`get`: a hit when every value is within the
+  facet's `tol` (inclusive), a miss past it, the nearest slot of several.
+- Early cutoff: an upstream re-solved (its setup changed) to values equal to the last (an int one time, a float the
+  next) keys its downstream alike, so the downstream replays.
 
 Run long: `uv run pytest tests/analysis/test_fuzz_p4_store.py --hypothesis-profile=fuzz`."""
 import dataclasses
@@ -19,7 +21,7 @@ from hypothesis import strategies as st
 
 from aicad.analysis import Backbone, Coupled, FacetValue, PartKey, facets
 from aicad.analysis import store as fs
-from aicad.analysis.store import FacetStore, decode, encode, plugin_key, value_digest, within
+from aicad.analysis.store import FacetStore, decode, encode, plugin_key, value_digest
 from aicad.checks import Input
 
 pytestmark = pytest.mark.fuzz
@@ -173,13 +175,88 @@ def test_a_coupled_input_hits_within_its_tolerance_and_misses_past_it(tmp_path_f
         far = dataclasses.replace(fv, values={**fv.values, k: fv.values[k] + sign * tol * 1.5})
         assume(abs(far.values[k] - fv.values[k]) > tol)  # past it in floating point too
         assert store.get(key, plugin, {"temperature": far}) is None
-        # the boundary is inclusive, as `within` reads it
+        # at the boundary, through the store: a hit exactly when the difference (as floats) is at most tol
         edge = fv.values[k] + sign * tol
-        assert within(dataclasses.replace(fv, values={**fv.values, k: edge}), fv, tol) == (
-            abs(edge - fv.values[k]) <= tol)
+        got = store.get(key, plugin, {"temperature": dataclasses.replace(fv, values={**fv.values, k: edge})})
+        assert (got is not None) == (abs(edge - fv.values[k]) <= tol)
+        if got is not None:
+            assert got["heat"].values == written["heat"].values
         # solved again at the far point, both are kept: each hits
         store.put(key, plugin, written, {"temperature": far})
         assert store.get(key, plugin, {"temperature": far}) is not None
         assert store.get(key, plugin, {"temperature": fv}) is not None
     finally:
         facets.FACETS["temperature"], fs.BUILTIN = temp, builtin
+
+
+@given(facet_values(), st.floats(1e-3, 1.0), st.floats(0.05, 0.45))
+def test_the_lookup_replays_the_nearest_slot_not_the_newest(tmp_path_factory, fv, tol, frac):
+    assume(fv.values and all(abs(v) < 1e3 for v in fv.values.values()))
+    paths = sorted({k.path for k in (*fv.values, *fv.missing)})
+    store = FacetStore(tmp_path_factory.mktemp("near"), "base")
+    temp, builtin = facets.FACETS["temperature"], fs.BUILTIN
+    facets.FACETS["temperature"] = dataclasses.replace(temp, tol=tol)
+    fs.BUILTIN = (*builtin, __name__)
+    try:
+        plugin, backbone = CoupledReader(), _backbone(paths)
+        shifted = dataclasses.replace(fv, values={k: v + tol * 0.9 for k, v in fv.values.items()})
+        key = store.key(plugin, {"temperature": fv}, backbone)
+        old = {"heat": FacetValue({k: 1.0 for k in fv.values}, plugin.name)}
+        new = {"heat": FacetValue({k: 2.0 for k in fv.values}, plugin.name)}
+        store.put(key, plugin, old, {"temperature": fv})
+        store.put(key, plugin, new, {"temperature": shifted})  # the newest
+        # asked nearer the first: both are within tol, the first is nearer
+        asked = dataclasses.replace(fv, values={k: v + tol * 0.9 * frac for k, v in fv.values.items()})
+        assert store.get(key, plugin, {"temperature": asked})["heat"].values == old["heat"].values
+        assert store.get(key, plugin, {"temperature": shifted})["heat"].values == new["heat"].values
+        # other missing texts are not the same inputs: a miss
+        if fv.missing:
+            k = min(fv.missing)
+            other = dataclasses.replace(fv, missing={**fv.missing, k: fv.missing[k] + " (else)"})
+            assert store.get(key, plugin, {"temperature": other}) is None
+    finally:
+        facets.FACETS["temperature"], fs.BUILTIN = temp, builtin
+
+
+@dataclass(frozen=True)
+class Up:
+    """A toy upstream: writes `level` as every part's temperature; `label` is setup that changes no value."""
+
+    level: float = 0.0
+    label: str = ""
+    source: str | None = None
+    name: ClassVar[str] = "toy.up"
+    version: ClassVar[int] = 1
+    reads: ClassVar[tuple] = ()
+    writes: ClassVar[tuple] = ("temperature",)
+    views: ClassVar[tuple] = ()
+
+    def solve(self, view):
+        return {"temperature": FacetValue({k: self.level for k in view.entities("part")}, self.name)}
+
+
+@given(st.integers(-200, 200), TEXT, TEXT, st.booleans(), PATHS)
+def test_an_upstream_re_solved_to_equal_values_leaves_its_downstream_replayed(tmp_path_factory, level, a, b, as_int,
+                                                                              paths):
+    assume(a != b)
+    directory = tmp_path_factory.mktemp("cut")
+    builtin = fs.BUILTIN
+    fs.BUILTIN = (*builtin, __name__)
+    try:
+        first = Up(level if as_int else float(level), a)
+        second = Up(float(level) if as_int else level, b)  # an int one run, a float the next: equal values
+        fs.reset_counts()
+        backbone = _backbone(paths)
+        backbone.store = FacetStore(directory, "base")
+        one = backbone.solve(("heat",), plugins=(first, Reader()))
+        assert fs.COUNTS["solves"]["toy.reader"] == 1
+        fs.reset_counts()
+        backbone = _backbone(paths)
+        backbone.store = FacetStore(directory, "base")
+        two = backbone.solve(("heat",), plugins=(second, Reader()))
+        assert fs.COUNTS["solves"]["toy.up"] == 1  # its setup changed: solved again
+        assert fs.COUNTS["solves"]["toy.reader"] == 0 and fs.COUNTS["replays"]["toy.reader"] == 1
+        assert two["heat"].values == one["heat"].values
+    finally:
+        fs.BUILTIN = builtin
+        fs.reset_counts()

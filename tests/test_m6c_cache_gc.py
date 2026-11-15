@@ -384,23 +384,26 @@ def test_aicad_cache_reports_both_stores(project, store, capsys):
     assert main(["cache", "--root", str(project)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == [".aicad/cache: 15 entries, 1.5 KB, cap 1 KB",
-                   ".aicad/facets: 0 entries, 0 B, cap 1 KB",  # the analysis layer's facet store (P4)
+                   # the analysis layer's facet store (P4), under the cache's one cap
+                   ".aicad/facets: 0 entries, 0 B, cap 1 KB (shared with .aicad/cache)",
                    f"solve store ({store}): 0 entries, 0 B, cap 2 GB"]
     assert main(["cache", "--root", str(project), "--json"]) == 0
     reply = json.loads(capsys.readouterr().out)
     assert reply["schema"] == 1 and reply["cache"]["entries"] == 15 and reply["cache"]["bytes"] == 1500
     assert reply["cache"]["cap"] == 1000 and reply["solve_store"]["dir"] == str(store)
     assert reply["facets"]["entries"] == 0 and reply["facets"]["dir"] == str(project / ".aicad" / "facets")
+    assert reply["facets"]["cap_shared"] == "cache"
     assert len(list((project / ".aicad" / "cache").iterdir())) == 15  # a report changes nothing
 
 
 def test_aicad_cache_gc_collects_now(project, capsys):
     assert main(["cache", "--root", str(project), "--gc"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == ".aicad/cache: collected 7 entries (700 B)"
+    # one collection of the cache and the facet store beside it (P4), under their one cap
+    assert out[0] == ".aicad/cache and .aicad/facets: collected 7 entries (700 B)"
     assert out[1] == ".aicad/cache: 8 entries, 800 B, cap 1 KB"
-    assert out[2] == ".aicad/facets: collected nothing"
-    assert out[4].endswith("collected nothing")
+    assert out[2] == ".aicad/facets: 0 entries, 0 B, cap 1 KB (shared with .aicad/cache)"
+    assert out[3].endswith("collected nothing")
     assert main(["cache", "--root", str(project), "--gc", "--json"]) == 0
     reply = json.loads(capsys.readouterr().out)
     assert reply["cache"]["removed"] == 0 and reply["cache"]["entries"] == 8

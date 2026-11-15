@@ -12,8 +12,8 @@
   (`aicad.analysis.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
   over each assumed figure's range. Deferred, as `build_order` is: a plain build declares it, `aicad analyse` and
   `aicad build --only thermal` run it (and print its tables), solved once and kept in `.aicad/facets` (P4). Its line
-  is the report: nodes, the hottest, what it assumed. A run that solves it gives `cables_ok`'s current rule each
-  cable's solved temperature in place of `ambient=` (`aicad build --only thermal,cables_ok`).
+  is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
+  rule at the higher of its solved band's top and `ambient=` (`aicad build --only thermal,cables_ok`).
 - `temps_ok(part, below=)`: every part of `part` under `below` °C at its band's top (pass); any at or over it at its
   band's bottom (fail, `too-hot`); else a pass that warns `temperature-band` (the assumptions decide it: `allow()`
   takes it). Reads the network of the same checks() (`network=` names one where there are several).

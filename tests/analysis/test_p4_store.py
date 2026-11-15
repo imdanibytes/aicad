@@ -202,7 +202,7 @@ def test_a_user_plugin_is_never_stored_and_a_view_reads_only_what_it_declares(tm
 # --- cables_ok reads a solved cable temperature --------------------------------------------------------------------
 
 
-def _rig(only=None, root=None):
+def _rig(only=None, root=None, ambient=None):
     from aicad.parts import Cable
     from tests.analysis.test_p2_losses import Buck
     from tests.w3_fixtures import Load, Src
@@ -218,7 +218,7 @@ def _rig(only=None, root=None):
         def checks(self):
             yield thermal.source(self.a, 3 * W)
             yield thermal.network(ambient=30)
-            yield from cables_ok(self)
+            yield from cables_ok(self, **({} if ambient is None else {"ambient": ambient}))
 
     return build(Rig(), cache=None if root is None else BuildCache.for_root(root), only=only)
 
@@ -229,7 +229,9 @@ def test_cables_ok_reads_the_solved_temperature_when_the_run_solves_a_network(tm
     lines = _lines(hot)
     assert lines[("rig", "thermal.network")].passed, lines[("rig", "thermal.network")].message
     current = lines[("rig", "cables_ok(c2): current")]
-    assert "as thermal.network on rig solved it, not ambient=40°C" in current.message, current.message
+    # the network's air is 30°C, cables_ok's 40°C: the higher decides, never a cooler rating than a plain build's
+    assert "rated at 40°C: cables_ok(ambient=40), over the " in current.message, current.message
+    assert "thermal.network on rig solved for it" in current.message and "8.7A at 40°C" in current.message
     names = [i.name for i in current.inputs]
     assert "temperature" in names and "convection h" in names, names
     # the other rules read no temperature: as in a plain build
@@ -240,6 +242,23 @@ def test_cables_ok_reads_the_solved_temperature_when_the_run_solves_a_network(tm
         "solved it" not in plain[("rig", "cables_ok(c2): current")].message
     uncached = dict(hot.check_cache["uncached"])
     assert "thermal.network on rig solves in this run" in uncached["rig: cables_ok(c2): current"]
+
+
+def test_a_solved_band_over_cables_ok_s_ambient_decides_and_the_rating_says_so(tmp_path):
+    import re
+
+    plain = _lines(_rig(ambient=20))[("rig", "cables_ok(c2): current")]
+    hot = _lines(_rig(["thermal", "cables_ok"], tmp_path, ambient=20))[("rig", "cables_ok(c2): current")]
+    assert "rated 10A at 20°C" in plain.message, plain.message
+    found = re.search(r"rated at (\d+(?:\.\d)?)°C: its band's high end as thermal\.network on rig solved it "
+                      r"\(([\d.]+)°C \(([\d.]+) to ([\d.]+)\)\), over cables_ok\(ambient=20\)", hot.message)
+    assert found, hot.message
+    used, t, lo, hi = map(float, found.groups())
+    assert lo <= t <= hi and hi > 20 and used >= hi and used - hi < 0.1 + 1e-9  # its band's high end, one decimal up
+    rated = re.search(r"CF9_4X05 rated ([\d.]+)A at ([\d.]+)°C", hot.message)
+    assert rated and float(rated[2]) == used and float(rated[1]) < 10, hot.message  # warmer: rated lower
+    [temp] = [i for i in hot.inputs if i.name == "temperature"]
+    assert temp.value == f"{hi:.1f}°C" and temp.provenance == "derived"
 
 
 def test_aicad_cache_lists_and_clears_the_facet_store(tmp_path, capsys):
@@ -320,3 +339,179 @@ def test_under_the_check_pool_workers_never_solve(tmp_path, monkeypatch):
     assert "thermal.network" in log.read_text()
     statuses = {c.name: c.status for c in result.checks}
     assert statuses["thermal.temps_ok(top)"] == "pass" and len(statuses) == 5, statuses
+
+
+# --- review fixes: bad bands, numbers as floats, damaged entries, views, the covering network, one cap -------------
+
+
+def test_a_band_that_is_not_a_low_high_pair_is_bad_analysis():
+    from aicad.analysis import AnalysisError, Backbone
+
+    @dataclass(frozen=True)
+    class Bad:
+        band: object = 5.0
+        source: str | None = None
+        name: ClassVar[str] = "toy.bad"
+        version: ClassVar[int] = 1
+        reads: ClassVar[tuple] = ()
+        writes: ClassVar[tuple] = ("temperature",)
+        views: ClassVar[tuple] = ()
+
+        def solve(self, view):
+            k = PartKey("m.a")
+            return {"temperature": FacetValue({k: 3.0}, self.name, bands={k: self.band})}
+
+    for band in (5.0, (4.0, 2.0), (1.0, float("nan")), (1.0, 2.0, 3.0), ("a", "b")):
+        backbone = Backbone({"part": [PartKey("m.a")]}, {})
+        with pytest.raises(AnalysisError) as err:
+            backbone.solve(("temperature",), plugins=(Bad(band),))
+        assert err.value.code == "bad-analysis" and "band for m.a" in str(err.value), band
+    assert Backbone({"part": [PartKey("m.a")]}, {}).solve(("temperature",), plugins=(Bad((2.0, 4.0)),))
+
+
+def test_a_value_keys_alike_as_an_int_a_float_or_a_numpy_number_never_a_bool():
+    import numpy as np
+
+    k = PartKey("m.a")
+    digests = {fs.value_digest(FacetValue({k: v}, "w", bands={k: (v, v)})) for v in (3, 3.0, np.float64(3.0),
+                                                                                    np.int64(3), np.float32(3.0))}
+    assert len(digests) == 1
+    assert fs.value_digest(FacetValue({k: True}, "w")) != fs.value_digest(FacetValue({k: 1.0}, "w"))
+    vec = {fs.value_digest(FacetValue({k: v}, "w")) for v in ((1, 2, 3), (1.0, 2.0, 3.0), np.array([1.0, 2, 3]))}
+    assert len(vec) == 1
+
+
+def _stored(tmp_path):
+    """A storable toy plugin, a store holding one entry for it, and the entry's path."""
+    from aicad.analysis import Backbone
+
+    store = fs.FacetStore(tmp_path, "base")
+    plugin, backbone = Margin(), Backbone({"part": [PartKey("m.a"), PartKey("m.b")]}, {})
+    temps = {"temperature": FacetValue({PartKey("m.a"): 30.0, PartKey("m.b"): 40.0}, "w")}
+    key = store.key(plugin, temps, backbone)
+    written = {"margin": FacetValue({PartKey("m.a"): 70.0, PartKey("m.b"): 60.0}, plugin.name,
+                                    bands={PartKey("m.a"): (69.0, 71.0)})}
+    store.put(key, plugin, written, temps)
+    return store, plugin, key, temps, written, tmp_path / f"{key}.npz"
+
+
+def test_a_damaged_entry_is_a_miss_never_a_partial_replay(tmp_path, monkeypatch):
+    import numpy as np
+
+    monkeypatch.setitem(facets.FACETS, "margin", Facet("margin", ("part",), "K"))
+    monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, __name__))
+    store, plugin, key, temps, written, path = _stored(tmp_path)
+    got = store.get(key, plugin, temps)
+    assert got["margin"].values == written["margin"].values and got["margin"].bands == written["margin"].bands
+    with np.load(path, allow_pickle=False) as f:
+        whole = dict(f)
+    value = next(n for n in whole if n.endswith(".v.value"))
+    band = next(n for n in whole if n.endswith(".b.value"))
+    kinds = next(n for n in whole if n.endswith(".v.kind"))
+    for name, damaged in [(value, whole[value][:1]),  # fewer values than keys
+                          (value, np.concatenate([whole[value], [1.0]])),  # more
+                          (band, whole[band].reshape(-1)),  # a band's shape lost
+                          (band, np.zeros((1, 3))),  # three ends
+                          (kinds, whole[kinds][:1])]:  # fewer kinds than paths
+        np.savez(path, **{**whole, name: damaged})
+        assert store.get(key, plugin, temps) is None, name
+    path.write_bytes(b"not an npz")
+    assert store.get(key, plugin, temps) is None
+    store.put(key, plugin, written, temps)  # a damaged entry is written over, never raises
+    assert store.get(key, plugin, temps)["margin"].values == written["margin"].values
+
+
+def test_the_store_s_own_faults_are_misses(tmp_path, monkeypatch):
+    monkeypatch.setitem(facets.FACETS, "margin", Facet("margin", ("part",), "K"))
+    monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, __name__))
+    store, plugin, key, temps, written, _ = _stored(tmp_path)
+
+    def boom(*a, **k):
+        raise RuntimeError("a store fault")
+
+    monkeypatch.setattr(fs, "plugin_key", boom)
+    assert store.key(plugin, temps, None) is None
+    monkeypatch.setattr(fs, "encode", boom)
+    store.put(key, plugin, written, temps)  # not stored, and no raise
+    monkeypatch.setattr(fs, "decode", boom)
+    assert store.get(key, plugin, temps) is None
+
+
+def test_views_may_be_any_sequence_of_names_and_nothing_else():
+    from aicad.analysis import AnalysisError
+    from aicad.analysis.plugin import declared_views
+
+    class Listed(Margin):
+        views = ["area", "losses"]
+
+    assert declared_views(Listed()) == ("area", "losses")  # a list is a sequence
+    for bad in ("area", 5, {"area": 1}, [1, 2]):
+        class Bad(Margin):
+            views = bad
+
+        with pytest.raises(AnalysisError) as err:
+            declared_views(Bad())
+        assert err.value.code == "bad-analysis", bad
+
+
+def test_a_covering_network_with_no_temperature_for_the_part_leaves_its_check_cached():
+    from types import SimpleNamespace
+
+    from aicad.analysis.entity_keys import CableKey
+    from aicad.check_run import CheckRun, running, solved_scope
+
+    scope = SimpleNamespace(part=SimpleNamespace(path="m.bay"))
+    cable = SimpleNamespace(path="m.bay.c1")
+
+    def network(values):
+        return [(scope, None, lambda: {"temperature": FacetValue(values, "thermal.network")})]
+
+    def refuses():
+        raise RuntimeError("refused")
+
+    with running(CheckRun(networks=network({}))):
+        assert solved_scope(cable) is None  # nothing solved for it: the fallback, cached as ever
+    with running(CheckRun(networks=network({CableKey("m.bay.c1"): 30.0}))):
+        assert solved_scope(cable) == "m.bay"
+        assert solved_scope(SimpleNamespace(path="m.other.c1")) is None  # outside the scope
+    with running(CheckRun(networks=[(scope, None, refuses)])):
+        assert solved_scope(cable) == "m.bay"  # it refuses its readers: never kept
+    assert solved_scope(cable) is None  # outside a run
+
+
+def test_the_facet_store_and_the_build_cache_share_one_cap(tmp_path, capsys):
+    import os
+
+    from aicad.cli import main
+
+    (tmp_path / "project.toml").write_text('[cache]\nmax_size = "1KB"\n')
+    cache = BuildCache.for_root(tmp_path)
+    facet_dir = tmp_path / ".aicad" / "facets"
+    cache.dir.mkdir(parents=True)
+    facet_dir.mkdir()
+    for i in range(4):  # 2.4 KB in all, oldest first alternately across the two
+        (cache.dir / f"a{i}.aicb").write_bytes(b"x" * 300)
+        os.utime(cache.dir / f"a{i}.aicb", (1000 + 2 * i, 1000 + 2 * i))
+        (facet_dir / f"b{i}.npz").write_bytes(b"x" * 300)
+        os.utime(facet_dir / f"b{i}.npz", (1001 + 2 * i, 1001 + 2 * i))
+    (facet_dir / ".old.tmp").write_bytes(b"t")  # a write that died
+    os.utime(facet_dir / ".old.tmp", (1, 1))
+    assert main(["cache", "--root", str(tmp_path), "--gc"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == ".aicad/cache and .aicad/facets: collected 6 entries (1.8 KB)", out
+    assert sorted(p.name for p in cache.dir.iterdir()) == ["a3.aicb"]
+    assert sorted(p.name for p in facet_dir.iterdir()) == ["b3.npz"]  # the oldest across both, and the stale tmp
+    # a run's facet store collects through the same scope: the build cache's entries count against its cap
+    store = fs.FacetStore(facet_dir, "base", cap=cache.cap, shared=cache.gc_scope())
+    for i in range(3):
+        (cache.dir / f"c{i}.aicb").write_bytes(b"x" * 300)
+    from aicad import store_gc
+
+    sentinel = store_gc.sentinel_of(cache.dir)
+    assert cache.gc_scope()[0] == sentinel  # one sentinel: the cache's own writes add to it
+    seen = store_gc.read_sentinel(sentinel)
+    store_gc.write_sentinel(sentinel, {**seen, "bytes": seen["bytes"] + 900})  # as the cache's tracker adds them
+    store._tracker.stored(facet_dir / "b3.npz", 300)
+    store.after_run()
+    assert (facet_dir / "b3.npz").exists()  # never the entry stored last
+    assert len(list(cache.dir.iterdir())) + len(list(facet_dir.iterdir())) <= 3

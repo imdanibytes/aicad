@@ -140,8 +140,8 @@ from pathlib import PurePath
 
 from aicad import verdicts
 from aicad._build import _kind
-from aicad.analysis.kernel.backbone_reader import solved_scope
 from aicad.cache import _canonical, _versions, check_dump
+from aicad.check_run import solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
 from aicad.core.graph import Node, Ref

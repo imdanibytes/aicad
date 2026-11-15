@@ -31,6 +31,7 @@ KIND_QUERIES = {
     "clinch_nut": "clinch nut", "standoff": "m3 standoff",  # hardware spec §5
     "circlip": "circlip 25", "lip_seal": "lip seal 25x40", "shim": "shim 42x52", "screw_plug": "drain plug m16",
     "sealing_ring": "sealing ring 16", "breather": "breather",  # hardware spec §5
+    "dc_motor": "bldc",  # E5
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '

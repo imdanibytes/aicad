@@ -139,10 +139,16 @@ class Nema(Part):
         about=motor.shaft)`): `(radius, from, to)`, mm along `port`'s n from its origin, for its `shaft` and
         `shaft_tip` ports; None for any other. The shaft stays part of its one body (its BOM, mass and drawings as
         before): a spin leaves this volume out of the motor's still body instead."""
-        if port.owner is not self or port.name not in ("shaft", "shaft_tip"):
-            return None
-        r, length = self.spec.shaft.value / 2, self.spec.shaft_length.value
-        return (r, 0.0, length) if port.name == "shaft" else (r, -length, 0.0)
+        return shaft_turns(self, port)
+
+
+def shaft_turns(motor, port) -> tuple | None:
+    """`(radius, from, to)` (mm along `port`'s n from its origin) of the shaft of `motor` (its `spec.shaft` and
+    `spec.shaft_length`) for its `shaft` and `shaft_tip` ports; None for any other: what turns with a hub on it."""
+    if port.owner is not motor or port.name not in ("shaft", "shaft_tip"):
+        return None
+    r, length = motor.spec.shaft.value / 2, motor.spec.shaft_length.value
+    return (r, 0.0, length) if port.name == "shaft" else (r, -length, 0.0)
 
 
 def _lead_power(s) -> Power | None:

@@ -267,6 +267,7 @@ from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial,
                                      ShaftLoads, key_checks, parallel_key)
 from aicad.kits.mech.shaft_strength import SHAFT_STEELS, ShaftSteel
 from aicad.kits.mech.sizing import drives_ok, lifts_ok, sag_ok
+from aicad.kits.mech.balance import BalanceOk, DrivesAny, FanLaw, balance_ok
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
@@ -279,7 +280,7 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",

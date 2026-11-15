@@ -19,6 +19,7 @@ from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.core.graph import bad_check_args as _bad
+from aicad.kits.mech.balance import drives_any, needs_any
 
 __all__ = ["Drives", "Lifts", "Sag", "drives_ok", "force_text", "lifts_ok", "sag_ok", "torque_text"]  # force_text: units'
 
@@ -158,7 +159,8 @@ def _supply_volts(supply, source: str | None = None) -> float | None:
 
 @declares
 def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
-           force=None, counter=None, name: str | None = None) -> Drives:
+           force=None, counter=None, ratio=None, lead=None, drag=None, loads=(), others=(), steps=None,
+           name: str | None = None) -> Drives:
     """`motor` (a `Nema` child) drives `load` at `accel` and `speed` (G2b spec §3, Oriental Motor's chain): `load` a
     `Train` whose first link is a belt or lead-screw link driving a `Slide`, or a `Slide` with `via=` its `Belt` or
     `LeadScrewPair`. The required torque (T_L + T_a) x `safety` (default 2, Oriental's for an open-loop stepper)
@@ -196,6 +198,9 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
     from aicad.core.part import export_target
 
     motor, load, via = export_target(motor), export_target(load), export_target(via)  # A1: through exports
+    if needs_any(motor, load, via, lead):  # E5: any coordinate, any motor with a torque line
+        return drives_any(motor, load, accel=accel, speed=speed, safety=safety, ratio=ratio, lead=lead, drag=drag,
+                          loads=loads, others=others, supply=supply, steps=steps, name=name, source=source)
     if not isinstance(motor, Nema):
         raise _bad(f"drives motor is a Nema child part (self.y_motor), got {value_text(motor)}", source)
     check_part(motor, "drives motor", source)

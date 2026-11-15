@@ -164,7 +164,8 @@ A `mech.Swing` is a part turned about an axis over a range, a servo's horn: `mec
 | `cables_ok(self, by=[slide, swing])` | Yes: in `by=`, not `at=`, with the other motions that move the cables' ends, clips and chains, each kept by `build()`; it samples the swing's turn |
 | `self.port("lift", swing)` | Yes: a sub-assembly exports it, as it does a Slide |
 | `mech.covers_ok(tip, area, by=[...])` | Not yet: Slides only, so a tip's reach over a swing's arc is not checked |
-| `mech.drives_ok(motor, load, ...)` | Not yet: a Train or a Slide that a belt or a lead screw moves; no joint torque from a force at the tip, so write a `check()` of it |
+| `mech.drives_ok(motor, swing, speed=30*rpm, accel=0.5*s, ratio=50)` | Yes: a `Nema`, `DcMotor` or `Servo` on its turn, the load the statics by virtual work (its weight, springs, `loads=[Load(...)]` at the tip) and its inertia (E5) |
+| `mech.balance_ok(self, [swing, ...])` | Yes: its springs against its weight at every pose, the residual within 5% of the largest gravity moment (E5) |
 | `mech.Belt(..., tensioner=)` | Not yet: the Slide that moves one of the belt's idlers |
 | `mech.turns_ok` over two joints | Not yet: a second Swing, or a Swing with a Slide, is refused. Sweep each swing alone, the other placed by an Angle param (`-o shoulder=30deg`) and built `at=` it |
 

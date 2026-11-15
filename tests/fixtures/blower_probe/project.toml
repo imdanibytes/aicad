@@ -1,0 +1,11 @@
+# A centrifugal blower for a small fume extractor, printed in PETG.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+layer_height = "0.2mm"
+min_wall = "1.2mm"            # three perimeters at 0.4mm
+max_overhang = "45deg"
+build_volume = ["250mm", "250mm", "250mm"]   # given: a 250 x 250mm bed (the height assumed)

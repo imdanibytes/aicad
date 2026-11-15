@@ -37,6 +37,8 @@ from aicad.parts.drives import Idler, Pulley
 from aicad.parts.frame import Bracket, DragChain, Extrusion, SlotPort, TNut
 from aicad.parts.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
 from aicad.parts.motors import Coupler, Nema
+from aicad.parts.dc_motors import DcMotor, dc_motor
+from aicad.parts.dc_motor_data import BLF42_01, BLF42_02, BLF42_03, DC_MOTORS, DcMotorSpec
 from aicad.parts.rotary import BallBearing, PillowBlock
 from aicad.parts.screws import FlangeNut, LeadScrew
 from aicad.parts.servos import Servo, ServoHorn
@@ -80,7 +82,7 @@ __all__ = [
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",
     "BallBearing", "BearingBlock", "Board", "Carriage", "Coupler", "FlangeNut", "Foot", "Idler", "LeadScrew",
-    "LinearBearing", "Nema", "PillowBlock", "Pulley", "Rail", "Rod", "Servo", "ServoHorn", "ShaftSupport",
+    "LinearBearing", "Nema", "DcMotor", "dc_motor", "DC_MOTORS", "DcMotorSpec", "BLF42_01", "BLF42_02", "BLF42_03", "PillowBlock", "Pulley", "Rail", "Rod", "Servo", "ServoHorn", "ShaftSupport",
     "drive_data", "B695", "F695", *drive_data.__all__,
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FINGERS", "FlangeNutSpec", "HAND_D",
     "HAND_L", "HexKey", "KEYS", "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PillowBlockSpec", "RailSpec",

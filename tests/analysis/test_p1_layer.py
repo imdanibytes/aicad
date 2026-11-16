@@ -40,8 +40,8 @@ def test_the_registry_has_temperature_and_modulus_with_fallbacks():
     t, e = FACETS["temperature"], FACETS["modulus"]
     assert t.per == ("part", "cable") and t.unit == "°C" and t.fallback == "declared.temperature"
     assert e.per == ("part",) and e.unit == "MPa" and e.fallback == "declared.modulus"
-    with pytest.raises(AnalysisError, match="no facet 'strain'") as err:
-        facet_named("strain")  # P5's: heat is P2's
+    with pytest.raises(AnalysisError, match="no facet 'no_such_facet'") as err:
+        facet_named("no_such_facet")
     assert err.value.code == "bad-analysis"
 
 

@@ -1,0 +1,17 @@
+# A printed outdoor sensor enclosure. Every part is printed in PETG unless it says otherwise (the boards do).
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+max_overhang = "45deg"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+hole = "0.2mm"              # added to every printed hole spec
+
+# Glass-epoxy circuit board.
+[materials.fr4]
+density = "1.85g/cm3"

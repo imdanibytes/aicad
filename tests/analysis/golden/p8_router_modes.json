@@ -1,0 +1,21 @@
+{
+ "first_mode": 38.86007049846385,
+ "lines": [
+  [
+   38.9,
+   24.6,
+   116.0
+  ],
+  [
+   41.6,
+   25.8,
+   405.0
+  ],
+  [
+   38.9,
+   24.6,
+   45.3
+  ]
+ ],
+ "message": "f1 38.9Hz (Dunkerley 24.6 ≤ f ≤ Rayleigh 45.3): vibration.modes: tip_ok wood's loop, along x at x.plate -150mm, y.plate -150mm, x.z.plate -40mm"
+}

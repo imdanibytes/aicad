@@ -1,3 +1,8 @@
 [project]
 process = "cnc"
 material = "aluminium_6061"
+
+# the growth kit (variants/growth_router.py): the spindle's aluminium housing and steel shaft, its clamp-to-collet
+# path through both; assumed between steel's 10.8 and aluminium's 23.6 (no maker gives one)
+[materials.spindle_dc52_500w]
+expansion = 17e-6

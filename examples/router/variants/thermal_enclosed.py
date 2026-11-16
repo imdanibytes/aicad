@@ -23,7 +23,11 @@ the board 60°C.
 
 Growth: `growth.free` from the plinth (the cabinet and the router stand on it), against the 20°C the parts are drawn
 at. The door's gasket gap is read from the door's inside face to the frame's seat (6.25mm cold, the middle of the
-gasket's 25 to 50%): hot it must stay in the gasket's working range, 5 to 7.5mm (`GASKET_GAP`); the spindle's top to
+gasket's 25 to 50%): hot it must stay in the gasket's working range, 5 to 7.5mm (`GASKET_GAP`). Its lower end is
+`gap_hot_ok`'s (min=); its upper end has no check of its own: `growth.gap_hot_ok` takes a min= only (the growth kit's
+contract gap: no max=), so the 7.5mm is held cold by `cabinet.sealed_ok` (the gasket compressed within its 25 to 50%
+shut) and hot by tests/parts/test_router_enclosed.py's read of this check's hot gap (6.26mm: 0.01mm over cold). The
+spindle's top to
 the roof's inside at least 20mm (assumed: its cable's bend leaves it, and the outlet's housing hangs 20mm below the
 roof).
 
@@ -57,7 +61,7 @@ class ThermalEnclosed(EnclosedRouter):
             yield thermal.temps_ok(part, below=70)
         yield thermal.temps_ok(r.board, below=60)
         yield growth.free(anchor=self.plinth)
-        lo, hi = GASKET_GAP
+        lo, hi = GASKET_GAP  # hi: no max= on gap_hot_ok (the module's note); held cold by sealed_ok, hot by the tests
         yield growth.gap_hot_ok(s.door_inside, s.frame_seat, min=lo * mm, name="door gasket gap hot, at least")
         yield growth.gap_hot_ok(r.spindle.top, s.roof, min=20 * mm, name="spindle to roof hot")
 

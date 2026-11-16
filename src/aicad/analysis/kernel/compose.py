@@ -7,9 +7,9 @@ subtree (`subtree.analysis_backbone`) of the declaration's plugin and every plug
   declaration's `depends_on` narrows the choice (`network=` naming one of several); two that write one facet and no
   `depends_on` saying which is refused (`bad-check-args`). A kit never imports another to compose: facets are
   matched by name, the plugins made by each kit's `Solver.plugin`.
-- `solve(node, decl, profile, declared)`: their plugins, with every facet's fallback where no plugin writes it
-  (`kits.default_fallbacks`), solved once per run on the backbone (`Backbone.solve`): facet -> `FacetValue`, the
-  facets of every plugin solved.
+- `solve(node, decl, profile, declared)`: their plugins (a `Solver(declared=True)`'s maker given `declared` too),
+  with every facet's fallback where no plugin writes it (`kits.default_fallbacks`), solved once per run on the
+  backbone (`Backbone.solve`): facet -> `FacetValue`, the facets of every plugin solved.
 - `solved(node, decl, call)`: `solve` as a check's measure function calls it (`call.declared`, `call.profile`).
 - `requested(decl, declared)`: the declarations a selected one solves before the checks spread
   (`kernel.measure.run`): its own `depends_on`, transitively, those a kit solves.
@@ -51,7 +51,9 @@ def plugins(node, decl, profile, declared, backbone) -> list:
         solver = solver_for(d)
         if solver is None:
             raise AnalysisError(f"{d.label} is no analysis a kit solves", source=d.source, code="bad-analysis")
-        plugin = function(solver.plugin)(node, d, profile, backbone)
+        make = function(solver.plugin)
+        plugin = make(node, d, profile, backbone, tuple(declared)) if solver.declared else \
+            make(node, d, profile, backbone)
         out.append((d, plugin))
         written = {f for x, _ in out for f in solver_for(x).writes}
         solved_by = {f for _, p in out for f in p.writes}

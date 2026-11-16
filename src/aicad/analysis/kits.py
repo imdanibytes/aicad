@@ -85,7 +85,9 @@ class Solver:
     reads to `backbone`), `writes` (the facets its plugin gives), `plugins` (the plugin names `aicad analyse` lists
     in its schedule), `tables` (the facets `aicad analyse` prints per scope, of entity `kind` when given), `json_key`
     (its list in `aicad analyse --json`) and `absent` (said for a facet in `tables` asked for when no such
-    declaration ran). The core solves it (`aicad.analysis.kernel.compose.solve`)."""
+    declaration ran). `declared`: its plugin maker also takes the declarations of the same checks() as a fifth
+    argument (a solve that reads another check's arguments: the vibration kit's modes read a `stiffness_ok`'s loop and
+    its `screw_fits` torques). The core solves it (`aicad.analysis.kernel.compose.solve`)."""
 
     declaration: type
     plugin: str
@@ -95,6 +97,7 @@ class Solver:
     kind: str | None = None
     json_key: str = ""
     absent: str = ""
+    declared: bool = False
 
 
 @dataclass(frozen=True)

@@ -208,7 +208,8 @@ def _volts(node, decl):
                     pw.source or "")]
     cables, circuit, refused = _at(walk, port)
     if pw.ac and not cables:  # W4: a mains input with no cable is the one mains aicad doesn't check
-        return PASS, (f"{name}: not checked: mains, no cable reaches it (its window {_window_text(window)}): wire it "
+        what = "its source's" if window is None else _window_text(window)  # a pass-through's: none of its own
+        return PASS, (f"{name}: not checked: mains, no cable reaches it (its window {what}): wire it "
                       f"from a mains source, a Power.out(..., ac=True) (an IecInlet's line)"), None, inputs
     if refused is not None or circuit is None or circuit.kind != "power":
         return PASS, f"{name}: not checked: no source reaches it (the fed rule names why)", None, inputs

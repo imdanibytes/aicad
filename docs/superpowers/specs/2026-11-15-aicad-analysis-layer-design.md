@@ -487,6 +487,82 @@ Each step follows the same loop: goldens first (red), the change, an independent
 - **Free expansion only**, said in every `growth.free` line: no thermal stress, no bowing, no constrained mismatch
   where two paths meet.
 
+### 4.0d As built in P7: coupled loops and heat round two (2026-11-16)
+
+- **Coupling groups.** `schedule()` still refuses a loop with no `Coupled` read on it (`undeclared-loop`). A strongly
+  connected component whose every loop passes a `Coupled` read becomes a `scheduler.CouplingGroup`. Its members are
+  ordered by Kahn over the group's plain reads, ties broken by name. Its `coupled` facets need a `tol` > 0
+  (`bad-analysis` otherwise). Its seeds are fallbacks that read nothing (`temperature`'s `ambient=`). Kahn then
+  orders whole components, each keyed by its first name, so the plan is the same for any order of listing (fuzzed).
+- **The solve.** `solve_group` runs Gauss-Seidel. Each sweep solves the members in order and relaxes each coupled
+  facet's values and bands by ω: vector Aitken from the second sweep, starting at 0.5 and clamped to [0.05, 1]
+  (`run(..., aitken=False)` gives plain GS at ω = 1). It stops when max |residual| / tol ≤ 1. It gives up with
+  `analysis-unconverged` (a new core code) when the residual grows 3 sweeps in a row, or at the cap of 50 sweeps.
+  The message names the group, the last residuals and the entity with the largest one. The last sweep's facets are
+  published with an Input `coupled`: "<group>: N sweeps, residual xK (tol 0.01)". `temperature` gets `tol` 0.01K.
+  The stop is on the step, so the error to the fixed point is up to tol·g/(1 − g) for a loop gain g. A group's
+  members are solved every sweep and never replayed from the facet store: a `Coupled` read's tolerance lookup would
+  hand a sweep an earlier sweep's answer. A group with nothing to solve (a network over no bodies) converges in one
+  sweep and says so.
+  Fuzzed with toy linear rings against a Newton reference (gain ≤ 0.5), Aitken within plain GS + 2 sweeps
+  (gain ≤ 0.7; measured mean +0.3, min −4), and a gain over 1 refused as unconverged.
+- **The electrics kit's `resistance(at="temperature")`** (`from aicad.kits.electrics_facets import resistance`):
+  each cable's loop resistance at its own solved temperature, R₂₀(1 + 0.00393(T − 20)), read `Coupled`. Beside a
+  `thermal.network` it closes one group: the network reads `heat`, heat's fallback reads `resistance`, and
+  resistance reads `temperature`. With no network, a cable stays at 20°C and its origin says so. Its line names the
+  largest loop and the group's sweeps. The router's coupled rig converges in 4 sweeps, residual 0.003K. A forced
+  runaway (α = 3) fails the network, the resistance line and `temps_ok` with `analysis-unconverged`.
+- **Loss figures** (`kits/electrics_facets/loss_data.py`). Where a load's catalogue row has no efficiency, the figure
+  comes from what it is, by its spec's core class:
+  - a `NemaSpec` stepper gives 2·I²·R (full step, its catalogue phase resistance at 20°C);
+  - a `DriverSpec` gives 1W of logic, plus its bridges' 2·0.1Ω·I², plus switching of 2·4e-3·V·I (all assumed);
+  - a `ControllerSpec` loses (1 − η)/η of what it gives out, with η 0.9;
+  - a `ContactorSpec` gives its coil's VA × 0.5, or a pole's I²·3mΩ;
+  - a `ButtonSpec` gives its contacts' I²·3mΩ;
+  - a part class's `heat_share` gives that share of its V·I.
+
+  A kit's own spec may state its loss with `loss_in_body(volts, amps)`. The CNC kit's `ToolSpec` keeps 0.05 of its
+  losses, (1 − out/in)·V·I, in its body, so no CNC word enters the electrics kit. A stated `thermal.source` stands
+  for a ruled figure. The router's unknown heats fell from 16 to 4 (board, its feed, the converter, the 24V PSU),
+  which `variants/thermal_router.py` now states. The P2/P3 golden was re-recorded.
+- **Enclosures** (`thermal.enclosure(inside, *, walls=(), flow=0, convection=FREE_AIR, name="")`, passed as
+  `thermal.network(..., enclosure=)`). The inside air is one more node:
+  - its parts shed to it by `convection=`;
+  - its walls shed half their surface inside and half to the room;
+  - it sheds to the room by ρc_p·V̇, with flow given in m³/h.
+
+  A box with no flow and no walls is refused (`bad-check-args`), and so is a network with no exposed surface
+  (`missing-input`). The network line says "inside air <name>: … m³/h through it". Fuzzed: the energy balance
+  holds, more flow never warms anything, and every node stays at or above ambient.
+- **Cables split along their length.** A cable with a core section and both ends read (`port_frame` of its ends'
+  origins) becomes up to 8 segments of at most 250mm. Its length is surface² / (4π·volume), as for a tube.
+  - Neighbouring segments are linked by its conductors' axial conductance (copper, 385 W/(m·K), cores × section),
+    in a link family `conductor` that the contact table leaves out.
+  - Its end segments link to the parts its ends land on through half a segment.
+  - Its contacts go to the segment nearest them, judged by their distance from its two ends (assumed), and its
+    exposed surface is spread so the segments' total is the cable's.
+  - Every cable is split first and then relinked (`_relink`), so a contact between two cables links segment to
+    segment, and a cable landing on another lands on its nearest segment.
+
+  The part's temperature is its hottest segment's, with that segment's band, and the origin says "its hottest of N
+  segments". Segments never leave the network. The router's hottest lead fell from 68°C to 52°C once its ends shed
+  into what they land on.
+- **Contract gaps found (each a core edit, each tested):**
+  1. The scheduler had no coupling groups. `Schedule.groups` and `solve_group` are new.
+  2. `compose.plugins` did not follow a fallback's reads when a solver listed the facet but no plugin solved it
+     (the network lists `heat`). Now a facet no chosen plugin writes still has its fallback's reads walked,
+     transitively.
+  3. `Backbone.solve` re-solved a refused ask. It now keeps the `AnalysisError` per ask, so a refusal in a group
+     fails each reader once, with the same words.
+  4. `aicad analyse` printed a hard-coded "no coupling groups". It now names the groups it solved.
+  5. `aicad help` derives a kit's spelling from its plugin name and reads `reads` off the class, so a plugin with a
+     computed `reads` cannot be listed in `plugins=`. `HotResistance` keeps its `reads` a `ClassVar` and stays out
+     of `plugins=`.
+  6. A kit's user spelling cannot sit under `aicad.electrics` (that is core): it is
+     `from aicad.kits.electrics_facets import resistance`.
+- **Not done here:** storing a coupling group's converged result (it is solved each run); fan curves (a fan's flow from its own curve against the box's resistance, `flow=` is stated);
+  radiation inside an enclosure; a segment's own current share for a cable that feeds loads along its length.
+
 ### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
 
 P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:

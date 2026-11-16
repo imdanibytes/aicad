@@ -4,33 +4,50 @@ spec §4 row P3, §2.8).
 - `scope_attributes(backbone, node, profile)`: the backbone's `thermal_nodes:<path>` (each leaf unit of `node` with
   a body: its surface, its exposed surface, its emissivity band, conductivity and V/A) and `thermal_links:<path>` (each
   pair of units in planar contact: the connection graph's patches, `kernel.connections`, their area and the joint's
-  contact conductance band).
+  contact conductance band). Heat round two: a cable is split into segments along its length (`_split_cable`), its
+  ends linked to the parts its ends land on through its conductors.
 - `measure_network`, `measure_temps`: `thermal.network`'s line (the report) and `thermal.temps_ok`'s verdict.
 - `network_plugin(node, decl, profile, backbone)`: a network's plugin (the kit's `Solver.plugin`: the core solves it,
   `aicad analyse`, the solve before the checks spread); `network_of` its facets. It imports no other kit: the
   heat it reads is the `heat` facet, by name (the electrics kit's fallback writes it).
 
 Areas from OCCT in mm² (m² for the plugin), lengths in mm (m)."""
+import math
 from dataclasses import replace
 
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
-from aicad.analysis.entity_keys import PartKey
+from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.kernel.stored import identity
 from aicad.analysis.kernel.compose import solve, solved
-from aicad.analysis.kernel.subtree import analysis_backbone
+from aicad.analysis.kernel.stored import identity
+from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
+from aicad.core.part import port_origin
 from aicad.core.sources import Source
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
+from aicad.kernel.evaluate import port_frame
 from aicad.kernel.measure.base import _result
 from aicad.kernel.units import units, view
 from aicad.kits.thermal import NetworkAnalysis
-from aicad.kits.thermal.thermal_data import ThermalFigure, contact_conductance, joint_family, thermal_material
-from aicad.kits.thermal.thermal_network import BAND_COVERS, ThermalLink, ThermalNetwork, ThermalNode
+from aicad.kits.thermal.thermal_data import (
+    ThermalFigure,
+    contact_conductance,
+    joint_family,
+    thermal_material,
+)
+from aicad.kits.thermal.thermal_network import (
+    BAND_COVERS,
+    MAX_SEGMENTS,
+    SEGMENT_MM,
+    Air,
+    ThermalLink,
+    ThermalNetwork,
+    ThermalNode,
+)
 from aicad.process import material_of
 from aicad.traits import has
 
@@ -81,6 +98,7 @@ def scope_attributes(backbone, node, profile) -> str:
             mats[name] = _material(b.part, profile)
         contact: dict = {name: 0.0 for name in raw}
         links = {}
+        touches: dict = {}  # a cable's unit name -> [(its contact's centre, area, other unit's name)]
         names = sorted(n for n in g.kids if n in raw)
         for i, a in enumerate(names):
             for b in names[i + 1:]:
@@ -92,6 +110,9 @@ def scope_attributes(backbone, node, profile) -> str:
                 area = sum(c.area for c in found)
                 contact[a] += area
                 contact[b] += area
+                for x, y in ((a, b), (b, a)):
+                    if has(raw[x][0].part, "cable"):
+                        touches.setdefault(x, []).extend((c.centre, c.area, y) for c in found)
                 hc = contact_conductance(mats[a], mats[b])
                 ka, kb = PartKey(raw[a][0].part.path), PartKey(raw[b][0].part.path)
                 links[(ka, kb)] = (ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high), joint_family(hc)),
@@ -105,6 +126,11 @@ def scope_attributes(backbone, node, profile) -> str:
                 area * 1e-6, exposed * 1e-6, (e.nominal, e.low, e.high),
                 None if m.conductivity is None else m.conductivity.nominal, volume / area * 1e-3,
                 has(b.part, "cable")), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
+        by_path = {x.part.path: x for x in built_nodes(node)}
+        unit_of = {raw[n][0].part.path: n for n in raw}
+        for name, (b, area, volume) in sorted(raw.items()):
+            if has(b.part, "cable"):
+                _split_cable(b, area, volume, touches.get(name, []), raw, unit_of, by_path, nodes, links)
         return nodes, links
 
     kept: dict = {}
@@ -120,10 +146,101 @@ def scope_attributes(backbone, node, profile) -> str:
     return scope
 
 
+CU_K = 385.0  # W/(m·K): copper's thermal conductivity (typical, annealed)
+WIRE = (1.0, 1.0, 1.0)  # a conductor link's "conductance per area": its area is its conductance, W/K
+
+
+def _ends_of(cable, by_path) -> list:
+    """Each end of `cable`: `(its world point, the path of the part it lands on)`, or [] where an end's place is not
+    read."""
+    out = []
+    for port in cable.ends:
+        origin = port_origin(port)
+        built = by_path.get(origin.owner.path)
+        if built is None:
+            return []
+        try:
+            frame = port_frame(built, origin)
+        except AicadError:
+            return []
+        out.append((tuple(float(x) for x in frame.frame.origin), origin.owner.path))
+    return out if len(out) == 2 else []
+
+
+def _unit_of(path: str, unit_of: dict) -> str | None:
+    """The unit (the network's node) holding the part at `path`: its own, else the nearest enclosing one's."""
+    while path:
+        if path in unit_of:
+            return unit_of[path]
+        path = path.rpartition(".")[0]
+    return None
+
+
+def _split_cable(b, area, volume, touches, raw, unit_of, by_path, nodes, links) -> None:
+    """Heat round two: cable `b` (its node already in `nodes`) as segments of at most `SEGMENT_MM` along its length
+    (`MAX_SEGMENTS` at most; its length its surface² / (4π·volume), a tube's), each segment its share of the surface,
+    of its heat and of its contacts (each on the segment nearest it, by its distance from the cable's two ends:
+    assumed); neighbours linked by its conductors' axial conductance (copper, `CU_K`, its cores' section), and its end
+    segments to the parts its ends land on, through half a segment of its conductors. A cable whose ends are not read
+    or that has no core section stays one node, as before."""
+    key = PartKey(b.part.path)
+    spec = b.part.spec  # a part with the cable trait is a `Cable`: its catalogue spec and its two ends
+    mm2 = None if spec.mm2 is None else spec.mm2.value
+    cores = spec.cores
+    ends = _ends_of(b.part, by_path)
+    if not mm2 or not ends or volume <= 0 or key not in nodes:
+        return
+    length = area * area / (4 * math.pi * volume)  # mm
+    n = max(1, min(MAX_SEGMENTS, math.ceil(length / SEGMENT_MM)))
+    base, why = nodes.pop(key)
+    g_axial = CU_K * float(mm2) * cores * 1e-6 / (length / n * 1e-3)  # W/K: one segment's conductors, end to end
+    (pa, ta), (pb, tb) = ends
+    segs = [EntityKey("segment", f"{b.part.path}#{i}") for i in range(n)]
+    placed = [0.0] * n
+    moved: dict = {}  # (segment, the other part's key) -> contact area there, mm²
+    for centre, c_area, other in touches:
+        da, db = math.dist(centre, pa), math.dist(centre, pb)
+        i = min(n - 1, int(n * da / (da + db))) if da + db > 0 else 0
+        placed[i] += c_area
+        o = PartKey(raw[other][0].part.path)
+        moved[(i, o)] = moved.get((i, o), 0.0) + c_area
+    for (a, c) in [pair for pair in links if key in pair]:  # its contacts onto their segments, area by area
+        other = c if a == key else a
+        lk, said = links.pop((a, c))
+        total = sum(v for (_, o), v in moved.items() if o == other) or 1.0
+        for (i, o), v in moved.items():
+            if o == other:
+                links[(segs[i], other)] = (ThermalLink(lk.area * v / total, lk.conductance, lk.family), said)
+    for i, sk in enumerate(segs):
+        own = base.area / n
+        exposed = max(own - placed[i] * 1e-6, 0.0)
+        nodes[sk] = (ThermalNode(own, exposed, base.emissivity, base.conductivity, base.length, base.cable,
+                                 of=key, share=1.0 / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
+    for i in range(n - 1):
+        links[(segs[i], segs[i + 1])] = (ThermalLink(g_axial, WIRE, "conductor"),
+                                         f"its {cores} x {float(mm2):g}mm² conductors, {length / n:.0f}mm")
+    for i, path in ((0, ta), (n - 1, tb)):
+        unit = _unit_of(path, unit_of)
+        if unit is None or raw[unit][0].part.path == b.part.path:
+            continue
+        other = PartKey(raw[unit][0].part.path)
+        if (segs[i], other) in links:
+            continue
+        said = f"its {cores} x {float(mm2):g}mm² conductors into {path.rpartition('.')[2]}, half a segment"
+        links[(segs[i], other)] = (ThermalLink(2 * g_axial, WIRE, "conductor"), said)
+
+
+def _air(enc, j: int, scope: str) -> Air:
+    f = enc.convection.figure
+    return Air(tuple(p.path for p in enc.inside), tuple(p.path for p in enc.walls), enc.flow / 3600.0,
+               (f.nominal, f.low, f.high), enc.name or f"{scope}#air{j}")
+
+
 def _plugin(node, decl) -> ThermalNetwork:
     f = decl.convection.figure
-    return ThermalNetwork(node.part.path, decl.ambient, (f.nominal, f.low, f.high), decl.convection.text,
-                          source=decl.source)
+    scope = node.part.path
+    return ThermalNetwork(scope, decl.ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
+                          airs=tuple(_air(e, j, scope) for j, e in enumerate(decl.enclosures)))
 
 
 def network_plugin(node, decl, profile, backbone) -> ThermalNetwork:

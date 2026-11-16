@@ -211,12 +211,14 @@ def _rig(only=None, root=None, ambient=None):
         def build(self):
             self.src = Src()
             self.buck = Buck().at(200 * mm, 0 * mm, 0 * mm)
-            self.a = Load(amps=2 * A, volts=12 * V).at(400 * mm, 0 * mm, 0 * mm)
+            # heat round two: a cable's conductors carry heat from the parts its ends land on, so the buck is kept
+            # cool (0.5A out: 0.67W lost) to leave the cable's own temperature under the ambients these tests compare
+            self.a = Load(amps=0.5 * A, volts=12 * V).at(400 * mm, 0 * mm, 0 * mm)
             self.c1 = Cable("CF9_4X05", ends=(self.src.dc_out, self.buck.dc_in))
             self.c2 = Cable("CF9_4X05", ends=(self.buck.dc_out, self.a.dc_in))
 
         def checks(self):
-            yield thermal.source(self.a, 3 * W)
+            yield thermal.source(self.a, 0.2 * W)
             yield thermal.network(ambient=30)
             yield from cables_ok(self, **({} if ambient is None else {"ambient": ambient}))
 
@@ -224,21 +226,22 @@ def _rig(only=None, root=None, ambient=None):
 
 
 def test_cables_ok_reads_the_solved_temperature_when_the_run_solves_a_network(tmp_path):
-    plain = {k: c for k, c in _lines(_rig()).items() if "cables_ok" in c.name}
-    hot = _rig(["thermal", "cables_ok"], tmp_path)
+    plain = {k: c for k, c in _lines(_rig(ambient=50)).items() if "cables_ok" in c.name}
+    hot = _rig(["thermal", "cables_ok"], tmp_path, ambient=50)
     lines = _lines(hot)
     assert lines[("rig", "thermal.network")].passed, lines[("rig", "thermal.network")].message
     current = lines[("rig", "cables_ok(c2): current")]
-    # the network's air is 30°C, cables_ok's 40°C: the higher decides, never a cooler rating than a plain build's
-    assert "rated at 40°C: cables_ok(ambient=40), over the " in current.message, current.message
-    assert "thermal.network on rig solved for it" in current.message and "8.7A at 40°C" in current.message
+    # the network's air is 30°C (the cable's band to 44°C: heat round two, its conductors carry heat in from the buck),
+    # cables_ok's 50°C: the higher decides, never a cooler rating than a plain build's
+    assert "rated at 50°C: cables_ok(ambient=50), over the " in current.message, current.message
+    assert "thermal.network on rig solved for it" in current.message and "7.13A at 50°C" in current.message
     names = [i.name for i in current.inputs]
     assert "temperature" in names and "convection h" in names, names
     # the other rules read no temperature: as in a plain build
     for key, c in plain.items():
         if not key[1].endswith(": current") and key in lines:
             assert (lines[key].status, lines[key].message) == (c.status, c.message)
-    assert "at 40°C" in plain[("rig", "cables_ok(c2): current")].message or \
+    assert "at 50°C" in plain[("rig", "cables_ok(c2): current")].message or \
         "solved it" not in plain[("rig", "cables_ok(c2): current")].message
     uncached = dict(hot.check_cache["uncached"])
     assert "thermal.network on rig solves in this run" in uncached["rig: cables_ok(c2): current"]

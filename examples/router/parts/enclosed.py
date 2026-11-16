@@ -309,13 +309,14 @@ class EnclosedRouter(Assembly):
     x_pos: Length = 0 * mm
     y_pos: Length = 0 * mm
     z_pos: Length = 0 * mm
+    spec = SPEC  # the cabinet (plain, not a param: a variant gives its own)
 
     def build(self):
         self.feet = Foot("RS_PRO_1264314", colour=BLACK).at_each([Pose(x * mm, y * mm, 0 * mm) for x, y in FEET])
         self.plinth = Plinth(colour=GRAPHITE)
         drill(self.plinth, "foot_holes", hole.clearance(M8), under=[f.base for f in self.feet])
         self.fascia = Fascia(colour=CHALK)
-        self.shell = cabinet.Cabinet(spec=SPEC, door_angle=self.door_angle, colour=GRAPHITE).at(0 * mm, 0 * mm,
+        self.shell = cabinet.Cabinet(spec=self.spec, door_angle=self.door_angle, colour=GRAPHITE).at(0 * mm, 0 * mm,
                                                                                                   PH * mm)
         self.router = CabinetRouter(x_pos=self.x_pos, y_pos=self.y_pos, z_pos=self.z_pos).at(
             ROUTER_X * mm, 0 * mm, (PH + T + ROUTER_FOOT) * mm)
@@ -340,13 +341,17 @@ class EnclosedRouter(Assembly):
         self.key = InterlockKey().at(hx * mm, hy * mm, 0 * mm, turn=-SPEC.door.hand * self.door_angle)
         # the cables: the inlet's cord down through the floor's gland; the control cores through the floor's brush
         box, st, s = self.router.mains, self.station, self.shell
-        inlet_cord(self, box, self.inlet_plate, via=[s.cord_in, s.cord_out])
+        inlet_cord(self, box, self.inlet_plate, via=self.cord_way())
         g = box.ctl_gland
         self.ctl_feed = Cable(CORE, ends=(box.feed(), st.stop.line), via=[g.cable1, g.out1, s.ctl_in_0, s.ctl_out_0])
         self.ctl_stop = Cable(CORE, ends=(st.stop.load, self.interlock.line), via=[s.ctl_out_1, s.ctl_in_1])
         self.ctl_door = Cable(CORE, ends=(self.interlock.load, st.start.line), via=[s.ctl_in_2, s.ctl_out_2])
         self.ctl_coil = Cable(CORE, ends=(box.k.a1, st.start.load), via=[g.cable3, g.out3, s.ctl_in_3, s.ctl_out_3])
         self.ctl_hold = Cable(CORE, ends=(box.k.l3, self.interlock.load), via=[g.cable2, g.out2])
+
+    def cord_way(self) -> list:
+        """The inlet cord's way out of the cabinet: in and out through the floor's gland."""
+        return [self.shell.cord_in, self.shell.cord_out]
 
     def checks(self):
         r, s = self.router, self.shell

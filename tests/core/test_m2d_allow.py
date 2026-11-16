@@ -308,3 +308,40 @@ def test_identical_scoped_allows_are_one():
     assert _walls(result) == {"fin_a": "a vent louvre", "fin_b": None}
     [d] = of(result.diagnostics, "unused-allow")  # the base's, once
     assert "on=fins.base.top" in d.message
+
+
+# --- an allow on a part deeper down (the enclosure review, 2026-11-16) -------------------------------------------
+# `allow(code, on=self.shell.body)` from an assembly whose child is a kit's sub-assembly crashed (its owner read None):
+# a part below the allowing one, at any depth, is a target as a direct child is.
+
+
+class Holder(Assembly):
+    """A sub-assembly holding a `Fins` part (a kit's sub-assembly: its build() is not the caller's to edit)."""
+
+    def build(self):
+        self.fins = fins("none")
+
+
+def test_an_allow_on_a_grandchild_part_covers_its_diagnostics():
+    class Rack(Assembly):
+        def build(self):
+            self.holder = Holder()
+            self.allow("thin-wall", reason="vents, both", on=self.holder.fins)
+
+    result = build(Rack())
+    walls = of(result.diagnostics, "thin-wall")
+    assert len(walls) == 2 and all(d.suppressed_reason == "vents, both" for d in walls)
+    assert of(result.diagnostics, "unused-allow") == []
+
+
+def test_an_allow_on_a_part_of_another_tree_is_bad_allow_not_a_crash():
+    other = Holder()
+    other.record()
+
+    class Rack(Assembly):
+        def build(self):
+            self.plate = Plate()
+            self.allow("thin-wall", reason="borrowed", on=other.fins)
+
+    err = _error(Rack())
+    assert err.code == "bad-allow" and "is not of rack" in err.message and "holder" in err.message

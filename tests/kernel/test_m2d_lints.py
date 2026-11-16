@@ -475,7 +475,10 @@ def test_each_registered_lint_matches_its_implementation():
         assert info.measures and info.fix
     # every lint can be allowed; the other allowable codes are not lints
     assert set(LINTS) <= set(ALLOWABLE)
-    assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces",
+    from aicad.analysis.kits import analysis_codes
+
+    # an analysis kit's codes are its own (each kit registers them: no list here to edit per kit)
+    assert set(ALLOWABLE) - set(LINTS) - analysis_codes() == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
                                            "blend-corner",  # freeform round two: a G2 fillet's corner note
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
@@ -525,10 +528,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            "fab-rail-end",
                                            # hardware spec §6: a cut over its maker's longest piece, a cable core no
                                            # crimp contact takes, raised by the pack
-                                           "fab-stock-length", "fab-contact-wire",
-                                           # analysis layer P3: thermal.temps_ok's verdicts on a solved band,
-                                           # thermal.network's warning of a part's heat stated twice
-                                           "too-hot", "temperature-band", "heat-stated-twice"}
+                                           "fab-stock-length", "fab-contact-wire"}
+    # analysis layer P3: thermal.temps_ok's verdicts on a solved band, thermal.network's heat stated twice
+    assert {"too-hot", "temperature-band", "heat-stated-twice"} <= analysis_codes() <= set(ALLOWABLE)
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

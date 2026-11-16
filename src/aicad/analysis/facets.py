@@ -1,6 +1,7 @@
-"""The facet registry (analysis layer spec §2.2): every named, unit-carrying value an analysis can write per entity,
-in one place, and the checks that read them (`READERS`, which `aicad help analyses` prints and a test holds to the
-code's own reader calls).
+"""The facet registry (analysis layer spec §2.2, §2.8): every named, unit-carrying value an analysis can write per
+entity, in one place (`FACETS`: each registered analysis kit's, `aicad.analysis.kits`, read in on first use), and the
+checks that read them (`READERS`, every kit's, which `aicad help analyses` prints and a test holds to the code's own
+reader calls).
 
 A facet has exactly one writer in a run (OpenMDAO's promotion rule): a plugin a check asks for, else its declared
 fallback, which stands for the numbers aicad read before the layer existed (a part's `service_temp`, `cables_ok`'s
@@ -28,7 +29,7 @@ class AnalysisError(AicadError):
 class Facet:
     """One registry entry: `name`, the entity kinds it is given `per` (a part's and a cable's temperature are one
     facet), its one canonical `unit` (by name), its `shape` ("scalar" or "vec3"), its `mapping` ("consistent":
-    temperature, a shift; "conservative": heat, force; R§1 preCICE), the `fallback` writer's name (used when no
+    temperature, a shift; "conservative": a power, a force; R§1 preCICE), the `fallback` writer's name (used when no
     requested plugin writes it; None: none, a reader then refuses with `missing-input`), `tol` (equality within a
     coupling group, P7) and `version` (in every cache key: a changed meaning bumps it)."""
 
@@ -60,37 +61,73 @@ class Reader:
     modules: tuple = ()  # the modules that read them on its behalf (a test holds this list to the code's calls)
 
 
-FACETS = {f.name: f for f in (
-    Facet("temperature", ("part", "cable"), "°C", fallback="declared.temperature",
-          means="a part's or a cable's temperature in use; by default a part's service_temp (25°C when none is "
-                "declared) and a cable's cables_ok(ambient=)"),
-    Facet("modulus", ("part",), "MPa", fallback="declared.modulus",
-          means="a part's Young's modulus; by default its material's in aicad.structure.data (aicad help materials)"),
-    # P2: the electrics adapters, each read from the W3 circuits (aicad.analysis.electrics)
-    Facet("current", ("cable",), "A", fallback="electrics.current",
-          means="a cable's current: the circuit walk's (the loads beyond it), else its Cable(current=), as cables_ok "
-                "reads it"),
-    Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
-          means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
-    Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses",
-          means="the heat a part gives off in use: a cable's I²R, a pass-through's (1 − η)/η × its output (a supply's "
-                "or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part with no "
-                "loss figure has none until it is stated (missing-input)"),
-)}
+class _Facets(dict):
+    """`FACETS`: name -> `Facet`, every registered kit's (`aicad.analysis.kits`), the built-in kits read in on first
+    use. A dict, so a test adds a facet of its own for a block (`monkeypatch.setitem(FACETS, ...)`)."""
 
-READERS = (
-    Reader("cables_ok: current", ("temperature[cable]",),
-           "each conductor's, terminal's and socket's rating read at the cable's temperature (ambient= by default)",
-           ("aicad.cables.kernel.cable_lengths",)),
-    Reader("cables_ok: clip rules and span offers", ("temperature[part]",),
-           "a clip's host's temperature against the clip's and its adhesive's range (a stepper's 50°C beside one)",
-           ("aicad.cables.kernel.clip_measured", "aicad.cables.kernel.span_measured")),
-    Reader("holds_ok, belt_ok: frame", ("temperature[part]",),
-           "each printed member's k_temp below its HDT (a stepper's 50°C beside one, unless declared)",
-           ("aicad.structure.kernel.structure_measured",)),
-    Reader("thermal.temps_ok", ("temperature[part]",),
-           "each leaf of the part under below= °C across the band thermal.network solved (P3)"),
-)
+    def _ready(self):
+        if not _LOADED[0]:
+            _LOADED[0] = True
+            from aicad.analysis.kits import load_builtin
+
+            load_builtin()
+
+    def __getitem__(self, key):
+        self._ready()
+        return super().__getitem__(key)
+
+    def __contains__(self, key):
+        self._ready()
+        return super().__contains__(key)
+
+    def __iter__(self):
+        self._ready()
+        return super().__iter__()
+
+    def __len__(self):
+        self._ready()
+        return super().__len__()
+
+    def get(self, key, default=None):
+        self._ready()
+        return super().get(key, default)
+
+    def keys(self):
+        self._ready()
+        return super().keys()
+
+    def values(self):
+        self._ready()
+        return super().values()
+
+    def items(self):
+        self._ready()
+        return super().items()
+
+
+_LOADED = [False]
+FACETS = _Facets()
+
+
+class _Readers:
+    """`READERS`: every registered kit's checks that read facets, in kit order (a sequence)."""
+
+    def _all(self) -> tuple:
+        from aicad.analysis.kits import readers
+
+        return readers()
+
+    def __iter__(self):
+        return iter(self._all())
+
+    def __len__(self):
+        return len(self._all())
+
+    def __getitem__(self, i):
+        return self._all()[i]
+
+
+READERS = _Readers()
 
 
 def facet_named(name: str) -> Facet:

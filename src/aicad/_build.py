@@ -43,7 +43,7 @@ from pathlib import Path
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
-from aicad.diagnostics import (ALLOWABLE, ALLOWABLE_ERRORS, ANALYSIS_CODES, ERROR, INFO, PACK_CODES, SCHEMA, WARNING,
+from aicad.diagnostics import (ALLOWABLE_ERRORS, ERROR, allowable, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
                                Diagnostic, display_source, format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
@@ -1298,7 +1298,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     `unused-allow` at its part and its `allow()` line; each scoped allow on
     its own. F1: an allow for one of `PACK_CODES` (raised only by the fab
     pack) is reported unused only with `pack` (the fab export, over the pack's diagnostics), never by a build; P3: one
-    for `ANALYSIS_CODES` (raised only by `aicad analyse` or `--only thermal`) never."""
+    for `analysis_codes()` (an analysis kit's, raised only by `aicad analyse` or `--only <kind>`) never."""
     parts = _allowing(root, {})
     if not parts:
         return diagnostics
@@ -1306,9 +1306,10 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     scoped = _scoped_allows(root, parts)
     used: set[tuple[str, str]] = set()
     used_scoped: set[int] = set()
+    allowed, by_analyses = allowable(), analysis_codes()
 
     def reason_for(d: Diagnostic) -> str | None:
-        if d.code not in ALLOWABLE or (d.level == ERROR and d.code not in ALLOWABLE_ERRORS):  # R2: a CNC lint's error
+        if d.code not in allowed or (d.level == ERROR and d.code not in ALLOWABLE_ERRORS):  # R2: a CNC lint's error
             return None
         if d.flags:
             for i, (_, a) in enumerate(scoped):
@@ -1340,7 +1341,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                 source=part.__dict__.get("_allow_sources", {}).get(code),
             )
             for path, part in parts.items() for code in allowances[path] if (path, code) not in used
-            and (pack or code not in PACK_CODES) and code not in ANALYSIS_CODES
+            and (pack or code not in PACK_CODES) and code not in by_analyses
         ]
         out += [
             Diagnostic(
@@ -1350,7 +1351,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                 source=a.source,
             )
             for path, a in scoped if id(a) not in used_scoped and (pack or a.code not in PACK_CODES)
-            and a.code not in ANALYSIS_CODES
+            and a.code not in by_analyses
         ]
     return out
 

@@ -4,7 +4,8 @@ path), fresh outside one; and the facet readers the existing checks call, each t
 the scheduler, so a requested analysis replaces the fallback without the check changing (spec §2.6):
 
 - `part_temperature(part, profile)`: `temperature[part]`, `(°C, origin)`; by default the part's `service_temp_of`.
-- `cable_temperature(cable, ambient)`: `temperature[cable]`, °C; by default `cables_ok(ambient=)`.
+- `cable_temperature(cable, ambient)`: `temperature[cable]`, °C; by default `cables_ok(ambient=)`, else what an
+  analysis this run solves gives (`cable_reading`).
 - `part_modulus(part, profile)`: `modulus[part]`, `(MPa, origin)` or None; by default `structure.data`'s.
 
 Entities: every part of the tree by its path (`PartKey`), and each cable also as a `CableKey`."""
@@ -130,14 +131,14 @@ def cable_temperature(cable, ambient: float, profile=None) -> float:
 
 def cable_reading(cable, ambient: float, profile=None) -> tuple:
     """`(°C, said)`: the temperature `cables_ok` rates `cable` at, and words saying where it came from, or None for
-    the fallback (`ambient`, `cables_ok(ambient=)`). A `thermal.network` requested in this run (`CheckRun.networks`)
-    whose scope holds the cable gives its solved temperature (spec §2.6, P4): the higher of its band's high end and
+    the fallback (`ambient`, `cables_ok(ambient=)`). An analysis requested in this run that solves `temperature`
+    (`CheckRun.solves`, a kit's `Solver`) whose scope holds the cable gives its solved temperature (spec §2.6, P4): the higher of its band's high end and
     `ambient` is read, so a solved run never rates a cable in cooler air than a plain build with that `ambient` (the solved
     temperature already holds the cable's own I²R, so reading it as the rating's ambient is conservative); `said`
-    names the one that decided, and the network's assumptions go to the check's record. One that refuses refuses the
+    names the one that decided, and the analysis's assumptions go to the check's record. One that refuses refuses the
     reader too (never a half-solved value)."""
     profile = profile if profile is not None else active_profile()
-    found = covering(cable.path)
+    found = covering(cable.path, "temperature")
     if found is not None:
         node, decl, solve = found
         temps = solve()["temperature"]
@@ -145,7 +146,7 @@ def cable_reading(cable, ambient: float, profile=None) -> tuple:
         if key in temps.values:
             t = float(temps.values[key])
             lo, hi = temps.bands.get(key, (t, t))
-            net = f"thermal.network on {node.part.path}"
+            net = f"{decl.function or decl.label} on {node.part.path}"
             solved = f"{t:.1f}°C ({lo:.1f} to {hi:.1f})"
             if hi > ambient:
                 said = f"its band's high end as {net} solved it ({solved}), over cables_ok(ambient={ambient:g})"

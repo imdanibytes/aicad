@@ -1,51 +1,87 @@
-"""`aicad analyse FILE [--facet heat] [--why PATH] [--all]` (analysis layer spec §2.7, steps P2-P3): the deferred
-analyses of a model run, and its facets printed as short tables.
+"""`aicad analyse FILE [--facet NAME,...] [--why PATH] [--all]` (analysis layer spec §2.7, §2.8, steps P2-P4): the
+deferred analyses of a model run, and its facets printed as short tables.
 
 It builds the target without its checks (a cache hit after a build), then in one check run: every part's `checks()`
-declared, its analyses (`thermal.network`) and their readers (`thermal.temps_ok`) measured, and the facets solved on
-the same backbone, so each is solved once. The electrics facets need no asking: `current`, `resistance` and `heat`
-have the circuits as their fallback writers, so `--facet heat` reads any model with cables.
+declared, its analyses (each analysis kit's declarations, `Declaration.analysis`) measured, and the facets solved on
+the same backbone, so each is solved once. What it solves and prints is the registry's (`aicad.analysis.kits`): each
+kit's `model` (the facets every model has, needing no declaration, solved on the root), each `Solver` declaration's
+facets on its own assembly, each facet's `Table`. Nothing here names a kit.
 
 Orchestration: it imports the kernel lazily (the CLI's `cmd_analyse` calls `analyse`)."""
 import functools
+import math
 import time
 from dataclasses import dataclass, field
 
 from aicad._build import _apply_allows, _check_warnings
+from aicad.analysis.facets import FACETS
 from aicad.analysis.kernel.stored import facet_store_for
+from aicad.analysis.kernel.subtree import built_nodes
+from aicad.analysis.kits import function, kits, solver_for, solvers, tables
 from aicad.check_cache import CheckStore, _Identities
 from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
-from aicad.kernel.heat_reader import built_nodes
 from aicad.kernel.mass import MassReader
 from aicad.kernel.measure import aicad_errors_only
 from aicad.kernel.measure.run import _declared, _run_declared
-from aicad.kernel.thermal_reader import heat_of, network_of
 from aicad.profile import using
 from aicad.project import build_file, resolve_target
-from aicad.thermal import NetworkAnalysis, TempsOk
 
-FACETS = ("heat", "current", "resistance", "temperature")
 SHOWN = 20  # a table's rows before it pages (--all lists them all)
+
+
+@dataclass(frozen=True)
+class Scoped:
+    """One solver declaration's solve (a kit's `Solver`): its assembly's path `scope`, the declaration `decl`, its
+    `solver` and the `facets` it solved (name -> FacetValue)."""
+
+    scope: str
+    decl: object
+    solver: object
+    facets: dict
+
+    @property
+    def said(self) -> str:
+        """How its tables name it: the function that declared it (`<kit>.<analysis>`), else its label."""
+        return self.decl.function or self.decl.label
 
 
 @dataclass
 class Analysed:
     """What `analyse` found: `results` (the analyses' and readers' `CheckResult`s), `facets` (name -> FacetValue on
-    the root), `networks` (each network's path and its temperature FacetValue), `errors` (the build's error
-    diagnostics), `warnings` the warnings of the passing checks that warn (`temperature-band`), each with its
-    `allow()` applied, `root` the root part's path, `seconds` the analysis's wall time (the build's left out)."""
+    the root: each kit's `model`), `scoped` (each solver declaration's `Scoped` solve), `errors` (the build's error
+    diagnostics), `warnings` the warnings of the passing checks that warn, each with its `allow()` applied, `root`
+    the root part's path, `seconds` the analysis's wall time (the build's left out)."""
 
     root: str = ""
     results: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     facets: dict = field(default_factory=dict)
-    networks: list = field(default_factory=list)
+    scoped: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     seconds: float = 0.0
     schedule: list = field(default_factory=list)
     replayed: list = field(default_factory=list)  # P4: the plugins replayed from the facet store, once per solve asked
     solved: list = field(default_factory=list)  # and those solved (and stored)
+
+    def of(self, facet: str) -> list:
+        """`[(scope, FacetValue)]`: `facet` as each scoped solve that tables it gave it."""
+        return [(s.scope, s.facets[facet]) for s in self.scoped if facet in s.solver.tables]
+
+
+def _model_facets(built, profile) -> dict:
+    """Every kit's `model` facets on the root, in kit order."""
+    out: dict = {}
+    for kit in kits():
+        if kit.model is not None:
+            out.update(function(kit.model)(built, profile))
+    return out
+
+
+def _store(cache, profile):
+    """A facet store as a build's (P4), or None without a cache."""
+    return None if cache is None else facet_store_for(
+        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
 
 
 def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = False) -> Analysed:
@@ -57,29 +93,30 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
     started = time.perf_counter()
     built, profile = result.built, result.profile
     out.root = built.part.path
-    # P4: a facet store as a build's, each plugin replayed where it holds its key
-    facets = None if cache is None else facet_store_for(
-        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
+    facets = _store(cache, profile)  # P4: each plugin replayed where the store holds its key
     with using(profile), running(CheckRun(mass=MassReader(built, profile), facets=facets)):
         for node in built_nodes(built):
             if node.part.kind == "tool":
                 continue
             (declared, _), _ = _declared(node, aicad_errors_only)
-            ours = [d for d in declared if isinstance(d, (NetworkAnalysis, TempsOk))]
+            ours = [d for d in declared if d.analysis]
             token = _CHECKING.set(node.part)
             try:
                 for d in ours:
                     out.results.append(_run_declared(node, d, profile, aicad_errors_only, declared=declared))
-                    if isinstance(d, NetworkAnalysis):
+                    solver = solver_for(d)
+                    if solver is not None:
                         try:
-                            out.networks.append((node.part.path, network_of(node, d, profile)["temperature"]))
+                            out.scoped.append(Scoped(node.part.path, d, solver,
+                                                     function(solver.solve)(node, d, profile)))
                         except Exception:  # builtin-ok: its line above says why
                             pass
             finally:
                 _CHECKING.reset(token)
-        out.facets = heat_of(built, profile)
-        out.schedule = ["electrics.current", "electrics.resistance", "electrics.losses"] + (
-            ["thermal.network"] if out.networks else [])
+        out.facets = _model_facets(built, profile)
+        ran = {id(s.solver) for s in out.scoped}
+        out.schedule = [name for kit in kits() if kit.model is not None for name in kit.plugin_names] + [
+            name for _, solver in solvers() if id(solver) in ran for name in solver.plugins]
     if facets is not None:
         out.replayed, out.solved = list(facets.replayed), list(facets.solved)
         facets.after_run()
@@ -88,18 +125,18 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
     return out
 
 
-def network_tables(result, cache, *, every: bool = False) -> list:
-    """The tables `aicad analyse --facet heat,temperature` prints, for a build (`result`, a `BuildResult` whose
-    `--only` ran a `thermal.network`: `aicad build --only thermal`): each network that ran, its temperature table,
-    then the heat table; each solve replayed from the facet store the build's run filled (P4). Empty when no network
-    ran. Its own check run, not the build's: the build hands back its checks' results, not its run's memos, and the
-    replay costs a store read per plugin."""
+def scoped_tables(result, cache, *, every: bool = False) -> list:
+    """The tables `aicad analyse` prints, for a build (`result`, a `BuildResult` whose `--only` ran a solver
+    declaration: `aicad build --only <kind>`): each solver declaration that ran, its tables, then each kit's default
+    `model` tables; each solve replayed from the facet store the build's run filled (P4). Empty when none ran. Its own
+    check run, not the build's: the build hands back its checks' results, not its run's memos, and the replay costs a
+    store read per plugin."""
     built, profile = result.built, result.profile
     ran = {(c.path, c.name) for c in result.checks}
-    if built is None or not any(name == "thermal.network" or name.startswith("thermal.network") for _, name in ran):
+    names = tuple(p for _, solver in solvers() for p in solver.plugins)
+    if built is None or not names or not any(name.startswith(names) for _, name in ran):
         return []
-    facets = None if cache is None else facet_store_for(
-        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
+    facets = _store(cache, profile)
     lines = []
     with using(profile), running(CheckRun(mass=MassReader(built, profile), facets=facets)):
         for node in built_nodes(built):
@@ -107,20 +144,25 @@ def network_tables(result, cache, *, every: bool = False) -> list:
                 continue
             (declared, _), labels = _declared(node, aicad_errors_only)
             for d, label in zip(declared, labels):
-                if not isinstance(d, NetworkAnalysis) or (node.part.path, label) not in ran:
+                solver = solver_for(d)
+                if solver is None or (node.part.path, label) not in ran:
                     continue
                 token = _CHECKING.set(node.part)
                 try:
-                    temps = network_of(node, d, profile)["temperature"]
+                    solved = Scoped(node.part.path, d, solver, function(solver.solve)(node, d, profile))
                 except Exception:  # builtin-ok: its line in the build says why
                     continue
                 finally:
                     _CHECKING.reset(token)
-                lines.append(f"thermal.network on {node.part.path}:")
-                lines += table_lines("temperature", temps, built.part.path, every=every, kind="part")
+                lines.append(f"{solved.said} on {node.part.path}:")
+                for name in solver.tables:
+                    lines += table_lines(name, solved.facets[name], built.part.path, every=every, kind=solver.kind)
         try:
-            lines += table_lines("heat", heat_of(built, profile)["heat"], built.part.path, every=every)
-        except Exception:  # builtin-ok: a heat that refuses is the network's line's to report
+            model = _model_facets(built, profile)
+            for name, table in tables().items():
+                if table.default and name in model:
+                    lines += table_lines(name, model[name], built.part.path, every=every)
+        except Exception:  # builtin-ok: a model facet that refuses is the analysis's line's to report
             pass
     if facets is not None:
         facets.after_run()
@@ -140,30 +182,44 @@ def _rel(root: str, path: str) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
-UNITS = {"heat": "W", "current": "A", "resistance": "Ω", "temperature": "°C"}
+def _size(v) -> float:
+    """What a table sorts by: a vec3's length, else the value."""
+    return math.sqrt(sum(x * x for x in v)) if isinstance(v, tuple) else v
+
+
+def default_cell(v, band) -> str:
+    """A table's value: a number to four figures, or to one decimal with its band; a vec3 per axis, its band's ends
+    per axis."""
+    if isinstance(v, tuple):
+        text = "(" + ", ".join(f"{x:+.3f}" for x in v) + ")"
+        return text if band is None else text + " (" + ", ".join(f"{lo:+.3f}..{hi:+.3f}" for lo, hi in zip(*band)) + ")"
+    return f"{v:.4g}" if band is None else f"{v:.1f} ({band[0]:.1f} to {band[1]:.1f})"
 
 
 def table_lines(name: str, fv, root: str, *, every: bool = False, kind: str | None = None) -> list:
-    """`name`'s table: its non-zero values largest first (every value with `every`), then what is not known."""
-    unit = UNITS.get(name, "")
+    """`name`'s table (its kit's `Table`): its values largest first, those at 0 left out unless `every` or its table
+    keeps them, then what is not known."""
+    spec = tables().get(name)
+    hide = spec is None or spec.hide_zero
+    cell = spec.cell if spec is not None and spec.cell is not None else default_cell
+    unit = FACETS[name].unit if name in FACETS else ""
     rows = [(k, v) for k, v in fv.values.items() if kind is None or k.kind == kind]
-    shown = sorted(rows, key=lambda kv: (-kv[1], kv[0].path))
-    zero = [kv for kv in shown if kv[1] == 0]
-    if not every and name != "temperature":
-        shown = [kv for kv in shown if kv[1] != 0]
-    total = sum(v for _, v in rows) if name == "heat" else None
+    shown = sorted(rows, key=lambda kv: (-_size(kv[1]), kv[0].path))
+    zero = [kv for kv in shown if _size(kv[1]) == 0]
+    if not every and hide:
+        shown = [kv for kv in shown if _size(kv[1]) != 0]
+    total = sum(v for _, v in rows) if spec is not None and spec.total else None
     head = f"{name}[{kind or '|'.join(sorted({k.kind for k, _ in rows}) or ['-'])}] {unit}: {len(rows)} known"
     if fv.missing:
         head += f", {len(fv.missing)} not known"
     if total is not None:
-        head += f", {total:.4g}W in all"
-    if zero and not every and name != "temperature":
+        head += f", {total:.4g}{unit} in all"
+    if zero and not every and hide:
         head += f" ({len(zero)} at 0: --all lists them)"
     lines = [head]
     width = max([len(_rel(root, k.path)) for k, _ in shown[:SHOWN if not every else None]] + [8])
     for k, v in shown[:None if every else SHOWN]:
-        band = fv.bands.get(k)
-        value = f"{v:.4g}" if band is None else f"{v:.1f} ({band[0]:.1f} to {band[1]:.1f})"
+        value = cell(v, fv.bands.get(k))
         lines.append(f"  {_rel(root, k.path):<{width}}  {value:>10}  {_short(str(fv.origins.get(k, fv.writer)))}")
     if not every and len(shown) > SHOWN:
         lines.append(f"  (+{len(shown) - SHOWN} more: --all)")
@@ -181,17 +237,21 @@ def why_lines(out: Analysed, path: str) -> list:
     lines = [f"why {_rel(out.root, full)}:"]
     found = False
     facets = dict(out.facets)
-    for scope, temps in out.networks:
-        facets[f"temperature (thermal.network on {_rel(out.root, scope) or scope})"] = temps
+    for s in out.scoped:
+        for name in s.solver.tables:
+            facets[f"{name} ({s.said} on {_rel(out.root, s.scope) or s.scope})"] = s.facets[name]
     for name, fv in facets.items():
         for k in sorted(set(fv.values) | set(fv.missing)):
             if k.path != full:
                 continue
             found = True
             if k in fv.values:
-                band = fv.bands.get(k)
-                said = "" if band is None else f" ({band[0]:.2f} to {band[1]:.2f})"
-                lines.append(f"  {name}[{k.kind}] = {fv.values[k]:.4g}{said}: {fv.origins.get(k, fv.writer)}")
+                band, v = fv.bands.get(k), fv.values[k]
+                if isinstance(v, tuple):
+                    said = default_cell(v, band)
+                else:
+                    said = f"{v:.4g}" + ("" if band is None else f" ({band[0]:.2f} to {band[1]:.2f})")
+                lines.append(f"  {name}[{k.kind}] = {said}: {fv.origins.get(k, fv.writer)}")
                 for a in fv.assumed:
                     lines.append(f"    assumed {a.name}: {a.value} ({a.provenance}: {a.source})")
             else:
@@ -219,17 +279,18 @@ def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None
         lines.append(f"error {e.code}: {e.message}")
     if not out.root:
         return lines
-    asked = list(facets) or ["heat"]
+    asked = list(facets) or [name for name, t in tables().items() if t.default]
     lines.append(f"analysed {out.root} in {out.seconds:.1f}s: {' -> '.join(out.schedule)} (in dependency order; "
                  f"no coupling groups; {_replay_text(out)})")
     for name in asked:
-        if name == "temperature":
-            if not out.networks:
-                lines.append("temperature: no thermal.network in any checks(): yield thermal.network(ambient=30) "
-                             "(aicad help thermal)")
-            for scope, temps in out.networks:
-                lines.append(f"thermal.network on {scope}:")
-                lines += table_lines("temperature", temps, out.root, every=every, kind="part")
+        scoping = [solver for _, solver in solvers() if name in solver.tables]
+        if scoping:
+            entries = [s for s in out.scoped if name in s.solver.tables]
+            if not entries:
+                lines += [f"{name}: {solver.absent}" for solver in scoping]
+            for s in entries:
+                lines.append(f"{s.said} on {s.scope}:")
+                lines += table_lines(name, s.facets[name], out.root, every=every, kind=s.solver.kind)
         elif name in out.facets:
             lines += table_lines(name, out.facets[name], out.root, every=every)
     warned = {(w.path, w.message): w for w in out.warnings}
@@ -257,7 +318,9 @@ def to_dict(out: Analysed) -> dict:
     return {"schema": 1, "root": out.root, "seconds": round(out.seconds, 3), "schedule": out.schedule,
             "replayed": sorted(set(out.replayed)), "solved": sorted(set(out.solved)),
             "facets": {n: facet(fv) for n, fv in out.facets.items()},
-            "networks": [{"scope": s, "temperature": facet(t)} for s, t in out.networks],
+            **{solver.json_key: [{"scope": s.scope, **{f: facet(s.facets[f]) for f in solver.tables}}
+                                 for s in out.scoped if s.solver is solver]
+               for _, solver in solvers() if solver.json_key},
             "checks": [r.to_dict() for r in out.results],
             "warnings": [w.to_dict() for w in out.warnings],
             "errors": [{"code": e.code, "message": e.message} for e in out.errors]}

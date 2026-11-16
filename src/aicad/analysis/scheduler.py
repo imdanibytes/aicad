@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
 from aicad.analysis import store as facet_store
-from aicad.analysis.plugin import Coupled, FacetValue, FacetView, finite, read_name
+from aicad.analysis.plugin import Coupled, FacetValue, FacetView, band_ok, finite, read_name
 
 
 @dataclass(frozen=True)
@@ -279,7 +279,7 @@ def _check_written(p, got, backbone) -> None:
             if not isinstance(k, EntityKey) or k.kind not in spec.per or not backbone.has(k):
                 raise AnalysisError(f"plugin {p.name}: {f}'s band for {k} is no {'/'.join(spec.per)} of the model",
                                     source=p.source, code="bad-analysis")
-            if not (isinstance(band, tuple) and len(band) == 2 and all(finite(x, "scalar") for x in band)
-                    and band[0] <= band[1]):
+            if not band_ok(band, spec.shape):
                 raise AnalysisError(f"plugin {p.name}: {f}'s band for {k} = {band!r} is not a (low, high) pair of "
-                                    f"finite numbers in {spec.unit}, low first", source=p.source, code="bad-analysis")
+                                    f"finite numbers in {spec.unit}, low first (a vec3's: two of three, low first on each axis)",
+                                    source=p.source, code="bad-analysis")

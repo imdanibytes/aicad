@@ -478,7 +478,7 @@ def test_an_unknown_project_material_is_bad_profile(tmp_path):
 
 
 @pytest.mark.parametrize("body, key, message", [
-    ('[materials.oak]\ncolour = "brown"\n', "materials.oak.colour", "unknown key (keys: density)"),
+    ('[materials.oak]\ncolour = "brown"\n', "materials.oak.colour", "unknown key (keys: density, conductivity)"),
     ("[materials.oak]\n", "materials.oak", 'missing density, like density = "1.2g/cm3"'),
     ('[materials.oak]\ndensity = "0.7"\n', "materials.oak.density", "expected a density like 1.24g/cm3, got '0.7'"),
     ('[materials]\noak = "0.7g/cm3"\n', "materials.oak", None),

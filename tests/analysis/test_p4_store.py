@@ -469,14 +469,14 @@ def test_a_covering_network_with_no_temperature_for_the_part_leaves_its_check_ca
     def refuses():
         raise RuntimeError("refused")
 
-    with running(CheckRun(networks=network({}))):
-        assert solved_scope(cable) is None  # nothing solved for it: the fallback, cached as ever
-    with running(CheckRun(networks=network({CableKey("m.bay.c1"): 30.0}))):
-        assert solved_scope(cable) == "m.bay"
-        assert solved_scope(SimpleNamespace(path="m.other.c1")) is None  # outside the scope
-    with running(CheckRun(networks=[(scope, None, refuses)])):
-        assert solved_scope(cable) == "m.bay"  # it refuses its readers: never kept
-    assert solved_scope(cable) is None  # outside a run
+    with running(CheckRun(solves=network({}))):
+        assert solved_scope(cable, "temperature") is None  # nothing solved for it: the fallback, cached as ever
+    with running(CheckRun(solves=network({CableKey("m.bay.c1"): 30.0}))):
+        assert solved_scope(cable, "temperature") == "m.bay"
+        assert solved_scope(SimpleNamespace(path="m.other.c1"), "temperature") is None  # outside the scope
+    with running(CheckRun(solves=[(scope, None, refuses)])):
+        assert solved_scope(cable, "temperature") == "m.bay"  # it refuses its readers: never kept
+    assert solved_scope(cable, "temperature") is None  # outside a run
 
 
 def test_the_facet_store_and_the_build_cache_share_one_cap(tmp_path, capsys):

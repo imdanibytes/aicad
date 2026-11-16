@@ -9,6 +9,7 @@ import anyio
 import pytest
 
 from aicad import Assembly, any_of, build, mm, reach
+from aicad.analysis.kits import material_properties
 from aicad.cli import main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
@@ -82,7 +83,7 @@ def _parser_keys() -> dict[str, set[str]]:
             "cast": set(_CAST_KEYS), "mould": set(_MOULD_KEYS), "sheet": set(_SHEET_KEYS),
             "cut": set(_CUT_KEYS), "wood": set(_WOOD_KEYS), "timber": set(_TIMBER_KEYS), "board": set(_BOARD_KEYS), "sewn": set(_SEWN_KEYS),
             "drawing": set(_DRAWING_KEYS),
-            "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": set(_MATERIAL_KEYS),
+            "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {*_MATERIAL_KEYS, *material_properties()},
             "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS)}
 
 

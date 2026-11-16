@@ -4,6 +4,11 @@ tests/architecture/ceilings.json, the caps `test_audit.test_ceiling` holds them 
     uv run python tools/audit_ceilings.py           # lower the ceilings to today's counts
     uv run python tools/audit_ceilings.py --check   # print them, change nothing
     uv run python tools/audit_ceilings.py --raise   # also raise one (a deliberate change: say why in the commit)
+
+Among them `core_kit_terms` (analysis layer spec §2.8): how often the core names an analysis kit (its module, codes or
+words, read from each kit's `AnalysisKit(...)` call: `source.kit_terms`), outside `aicad.kits`, the kit list and the
+alias shims. A new kit's words join it on their own; the per-module exceptions and why are
+tests/architecture/test_analysis_kits.py's.
 """
 import json
 import sys

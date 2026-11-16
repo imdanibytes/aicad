@@ -1,15 +1,13 @@
-"""`aicad help analyses` (analysis layer spec §2.7): the facet registry, the plugins and their reads and writes, the
-checks that read facets, and how an analysis is asked for. Made from the registry (`FACETS`, `FALLBACKS`,
-`READERS`), so the page and the code are one list (tests/analysis/test_p1_help.py).
+"""`aicad help analyses` (analysis layer spec §2.7, §2.8): the facet registry, the plugins and their reads and writes,
+the checks that read facets, the kits and how each asks for its analyses, and how a kit is added. Made from the
+registry (`aicad.analysis.kits`: every kit's facets, fallbacks, plugins, readers, codes and topic), so the page and the
+code are one list (tests/analysis/test_p1_help.py).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
-from aicad.analysis.electrics import ELECTRICS
 from aicad.analysis.facets import FACETS, READERS
-from aicad.analysis.fallbacks import FALLBACKS
-from aicad.analysis.thermal_data import FREE_AIR_H, METAL_H_C, PLASTIC_H_C, UNKNOWN_H_C
-from aicad.analysis.thermal_network import ThermalNetwork
+from aicad.analysis.kits import kits, tables
 from aicad.analysis.plugin import read_name
 
 
@@ -24,6 +22,7 @@ def _plugin_line(p) -> str:
 
 def analyses_text() -> str:
     """The page."""
+    every = kits()
     lines = [
         "aicad help analyses: facets, the plugins that write them, and the checks that read them",
         "",
@@ -36,83 +35,38 @@ def analyses_text() -> str:
         "Facets (name[per]  unit  mapping  fallback):",
     ]
     for f in FACETS.values():
-        lines.append(f"  {f.name}[{'|'.join(f.per)}]  {f.unit}  {f.mapping}  {f.fallback or 'none: missing-input'}")
+        shape = "" if f.shape == "scalar" else f"  {f.shape}"
+        lines.append(f"  {f.name}[{'|'.join(f.per)}]  {f.unit}{shape}  {f.mapping}  {f.fallback or 'none: missing-input'}")
         lines += _wrap(f.means, "    ")
     lines += ["", "Plugins:"]
-    for cls in (*FALLBACKS.values(), *ELECTRICS.values()):
-        lines.append(f"  {_plugin_line(cls)} (a fallback)")
-    lines.append(f"  {_plugin_line(ThermalNetwork)} (asked for: yield thermal.network(...); aicad help thermal)")
+    for k in every:
+        for cls in k.fallbacks:
+            lines.append(f"  {_plugin_line(cls)} (a fallback)")
+    for k in every:
+        for cls in k.plugins:
+            where = f"; aicad help {k.topic.name}" if k.topic is not None else ""
+            lines.append(f"  {_plugin_line(cls)} (asked for: yield {cls.name}(...){where})")
     lines += ["", "Checks that read facets:"]
     for r in READERS:
         lines.append(f"  {r.check}: {', '.join(r.facets)}")
         lines += _wrap(r.how, "    ")
-    lines += ["", "Asking for an analysis: the electrics facets (current, resistance, heat) need none: the circuits",
-              "write them. A thermal network is yielded from checks(): yield thermal.network(ambient=30), with",
-              "thermal.source(part, W) for a heat the circuits do not give and thermal.temps_ok(part, below=) to hold a",
-              "part under a limit (aicad help thermal). Analyses are deferred: aicad analyse FILE [--facet heat,temperature]",
-              "[--why PATH] runs them and prints each facet as a table; aicad build --only thermal runs their checks.",
-              "Without one every check reads the numbers it always read: declare service_temp = 50 (°C) on a part's",
-              "class, or cables_ok(self, ambient=40).", ""]
+    lines += ["", "Kits (each one package registering an AnalysisKit; aicad help <topic> where it has one):"]
+    for k in every:
+        topic = f" (aicad help {k.topic.name})" if k.topic is not None else ""
+        lines += _wrap(f"{k.name}{topic}: {k.summary}" + (
+            f"; codes {', '.join(c.code for c in k.codes)}" if k.codes else "") + (
+            f"; [materials.<name>] {', '.join(m.name for m in k.materials)}" if k.materials else ""))
+    asking = " ".join(k.asking for k in every if k.asking)
+    lines += [""] + _wrap(f"Asking for an analysis: {asking} Analyses are deferred: aicad analyse FILE [--facet "
+                          f"{','.join(tables())}] [--why PATH] runs them and prints each facet as a "
+                          f"table; aicad build --only <kind> runs their checks (the kind is the first word of the "
+                          f"function that declared them). Without one every check reads the numbers it always read: "
+                          f"declare service_temp = 50 (°C) on a part's class, or cables_ok(self, ambient=40).", "")
+    lines += ["", "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers an",
+              "AnalysisKit(name=, module=__name__, facets=, fallbacks=, plugins=, views=, solvers=, readers=, codes=,",
+              "materials=, topic=, tables=, asking=, words=) with aicad.analysis.kits.register; its kernel side under",
+              "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds its module to",
+              "aicad.analysis.builtin_kits.BUILTIN, one line; nothing else outside its own files changes. A check that",
+              "reads a facet an analysis solves says so with Declaration.facet_reads() -> ((facet, part), ...).", ""]
     return "\n".join(lines)
 
-
-def thermal_text() -> str:
-    """`aicad help thermal`: the thermal kit (`aicad.thermal`), its figures from the registry's tables."""
-    def fig(f, unit=" W/m²K") -> str:
-        return f"{f.nominal:g}{unit} ({f.low:g} to {f.high:g}; {f.source.title})"
-
-    lines = [
-        "aicad help thermal: heat and temperature from the model (the analysis layer, steps P2-P3)",
-        "",
-        "    from aicad import thermal, W",
-        "    def checks(self):",
-        "        yield thermal.source(self.drv_x, 4 * W)          # a heat the circuits do not give (a record, as buy)",
-        "        yield thermal.network(ambient=30)                # the leaf parts as nodes in still room air",
-        "        yield thermal.temps_ok(self.drv_x, below=70)     # °C over its band: pass / too-hot / warn",
-        "",
-        "heat[part] (W) comes from the circuits (electrics.losses): each cable's I²R at 20°C (one loop, out and back,",
-        "IEC 60228 class 5 over its length: the length it comes in, else as drawn), each pass-through's (1 - η)/η x its",
-        "output (a supply's catalogue efficiency, or Power.into(efficiency=)), plus thermal.source(part, W). A part that",
-        "draws power with no loss figure (a motor, a driver set by share=) has none: missing-input names it and the",
-        "thermal.source line that states it; so does a supply with a load on its output that has no figure (its",
-        "output, so its loss, is not known). thermal.source is read from every checks() in the model: an enclosing",
-        "assembly may state a sub-assembly's part's heat; two lines for one part add up and warn heat-stated-twice.",
-        "aicad analyse FILE --facet heat lists every part's, and what is missing.",
-        "",
-        "thermal.network(ambient=25, convection=thermal.FREE_AIR): one isothermal node per leaf part with a body, plus",
-        "the ambient. Contacts (the connection graph's planar patches) conduct h_c x area; each part sheds (h + 4εσT³)",
-        "x its exposed area (its surface less its contacts) to the ambient: radiation linearised at the ambient, so a",
-        "large rise errs high. A group of parts with no exposed surface and no contact out sits at the ambient (with",
-        "no heat) or is missing-input (with some). G·T = q + g·T_amb solved; the band is each temperature's least and",
-        "most over h and every emissivity at their ends (each temperature is monotone in them) and each joint family's",
-        "contact conductance at 5 points across its band (one value per family, its joints together: a better joint",
-        "cools one side and warms the other, so the ends alone are not enough). A joint whose own conductance strays",
-        "from its family's is not covered. The figures:",
-        f"  convection (thermal.FREE_AIR): {fig(FREE_AIR_H)}",
-        f"  contact, metal to metal: {fig(METAL_H_C)}",
-        f"  contact, either a polymer: {fig(PLASTIC_H_C)}",
-        f"  contact, a material aicad has no conductivity for: {fig(UNKNOWN_H_C)}",
-        "  emissivity by material (aicad.analysis.thermal_data): bare aluminium 0.09 (0.03 to 0.2), an extrusion",
-        "  (anodised) 0.9 (0.8 to 0.9), steel 0.4 (0.1 to 0.9, its finish unknown), polymers 0.9 (0.85 to 0.95);",
-        "  declare emissivity = 0.9 on a part's class to fix it (an anodised plate, a painted case).",
-        "Its own fan, an enclosure's inside air and conduction along a long part are not modelled: a part whose Biot",
-        "number h·(V/A)/k is over 0.1 is named (its far side runs hotter than its node). thermal.convection(h, low,",
-        "high) gives your own coefficient (a fan's draught, a measured one). Temperatures are °C, rises K.",
-        "",
-        "thermal.temps_ok(part, below=): each part of part (itself, or each below it) against below °C: pass when",
-        "every band's top is under it; fail (too-hot) when any band's bottom is at or over it, naming that part; else",
-        "a pass that warns temperature-band (the assumed figures decide it: narrow them, or allow('temperature-band',",
-        "reason=...)). It reads the thermal.network of the same checks(); network='name' picks one of several.",
-        "",
-        "Analyses: aicad build declares them and runs none, nor does the fab pack or an exploded render; aicad",
-        "analyse FILE runs them, applies their allows and prints the tables (--facet temperature: each node with its",
-        "band; --why PATH: one part's values and what was assumed); aicad build --only thermal runs the checks and",
-        "prints the same tables. Each solve is kept in the project's .aicad/facets (aicad cache lists it), keyed on",
-        "what it read: a second run replays it, and so does an edit outside the network's assembly. A run that solves",
-        "a network (aicad build --only thermal,cables_ok) rates each cable in cables_ok's current rule at the higher",
-        "of its solved band's top and ambient=, and says which decided.",
-        "A variant of a machine whose checks() yields only these keeps its own build unchanged and is what aicad",
-        "analyse is pointed at.",
-        "",
-    ]
-    return "\n".join(lines)

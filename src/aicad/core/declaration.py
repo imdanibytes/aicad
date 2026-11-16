@@ -39,10 +39,10 @@ class Declaration:
     measured_by: ClassVar[Measured | None] = None
     # F1: declared and not run, run only by the fab pack (`deferred=True`) or `--only` naming it (`build_order`)
     deferred: ClassVar[bool] = False
-    # P3: deferred and run only by `aicad analyse` or `--only` naming it or its function (`thermal.network`), never by
-    # the fab pack nor listed as owed to it
+    # P3: deferred and run only by `aicad analyse` or `--only` naming it or its function's kind (an analysis kit's
+    # declarations: `aicad.analysis.kits`), never by the fab pack nor listed as owed to it
     analysis: ClassVar[bool] = False
-    # whether the check cache keys it (a thermal check reads records of any part below: never kept)
+    # whether the check cache keys it (an analysis that reads records of any part below: never kept)
     keyed: ClassVar[bool] = True
 
     name: str | None = field(default=None, kw_only=True)
@@ -63,9 +63,9 @@ class Declaration:
         subsequence of `declared`, none by default. The check cache keys the check on them."""
         return []
 
-    def temperature_reads(self) -> tuple:
-        """The parts whose `temperature` facet this check reads where a thermal.network may solve it (analysis layer
-        P4: the check cache leaves it unkept in a run that solves one over them), none by default."""
+    def facet_reads(self) -> tuple:
+        """`((facet, part), ...)`: the facets of parts this check reads where an analysis may solve them (analysis
+        layer P4, §2.8: the check cache leaves it unkept in a run that solves one over them), none by default."""
         return ()
 
 

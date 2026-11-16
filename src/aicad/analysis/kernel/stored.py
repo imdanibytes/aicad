@@ -1,8 +1,8 @@
 """The facet store's kernel side (analysis layer spec §2.5, step P4): the `FacetStore` of a run, made from the build
 cache it runs with (`<project>/.aicad/facets`, beside `.aicad/cache`, under its one cap: `BuildCache.gc_scope`), keyed on aicad's versions and
 source digest and the profile (`aicad.cache._versions`, `check_dump`), with the check cache's subtree identities
-(`check_cache._Identities`) for the views that are keyed by what they are made from: a scope's thermal nodes and
-links, its cables' resistances (their drawn lengths are OCCT's), never read to make a key.
+(`check_cache._Identities`) for the views that are keyed by what they are made from (a kit's `KitView(keyed="identity")`, or a solver's per-scope
+views), never read to make a key.
 
 - `facet_store_for(cache, versions, identities)`: the store, or None for a cache with no directory.
 - `identity(node)`: the run's subtree identity of `node` (an evaluated `Built`), or None where there is none (no

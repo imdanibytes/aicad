@@ -141,7 +141,7 @@ from pathlib import PurePath
 from aicad import verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _versions, check_dump
-from aicad.check_run import solved_scope
+from aicad.check_run import covering, solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
 from aicad.core.graph import Node, Ref
@@ -781,14 +781,16 @@ class CheckStore:
         """The key of `decl`'s result, declared in `node.part.checks()` beside `declared`; None (measured, not
         stored) when it cannot be keyed. Never raises: like the build cache, a fault of its own is a miss."""
         if isinstance(decl, (Check, Refused)) or not decl.keyed:
-            # the analysis layer's thermal declarations read records and circuits of the whole model, which this key
-            # does not see; their solve replays from the facet store (`aicad.analysis.store`), so they re-measure fast
+            # an analysis kit's declarations (`keyed = False`) read records and circuits of the whole model, which
+            # this key does not see; their solve replays from the facet store (`aicad.analysis.store`), so they
+            # re-measure fast
             return None
-        reads = decl.temperature_reads()
-        if reads:
-            scope = next((s for s in map(solved_scope, reads) if s is not None), None)
-            if scope is not None:  # P4: a temperature a network over parts outside this subtree solves in this run
-                self.uncached.append((label_of(node, decl), f"it reads a temperature thermal.network on {scope} "
+        for facet, part in decl.facet_reads():
+            found = covering(part.path, facet)
+            if found is not None and solved_scope(part, facet) is not None:
+                # P4: a facet an analysis over parts outside this subtree solves in this run
+                said = found[1].function or found[1].label
+                self.uncached.append((label_of(node, decl), f"it reads a {facet} {said} on {found[0].part.path} "
                                                             f"solves in this run"))
                 return None
         try:

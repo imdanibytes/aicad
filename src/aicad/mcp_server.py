@@ -89,8 +89,8 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 (`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
 (`aicad.structure.structure_text`, E1), `aicad://reference/stiffness` that of `aicad help stiffness`
 (`aicad.structure.stiffness_help.stiffness_text`, R2), `aicad://reference/analyses` that of `aicad help analyses`
-(`aicad.analysis.help.analyses_text`, the analysis layer), `aicad://reference/thermal` that of `aicad help thermal`
-(`aicad.analysis.help.thermal_text`, P3); `aicad://reference/addressing`,
+(`aicad.analysis.help.analyses_text`, the analysis layer), and `aicad://reference/<topic>` each analysis kit's page
+(`aicad.analysis.kits.Topic`, spec §2.8); `aicad://reference/addressing`,
 `/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
 (`aicad.help_pages`, D1), `aicad://reference/project` that of `aicad help project` and `aicad://reference` the
 index of `aicad help` alone (`aicad.help_pages.project_text`, `help_index_text`); all are `text/plain`, one per
@@ -158,7 +158,8 @@ from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
 from aicad.kits.flex import flex_text
 from aicad.sim import sim_text
-from aicad.analysis.help import analyses_text, thermal_text
+from aicad.analysis.help import analyses_text
+from aicad.analysis.kits import topics as analysis_topics
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.electrics.elec_help import electrics_text
@@ -1085,7 +1086,6 @@ FLUID_URI = "aicad://reference/fluid"  # aicad help fluid
 COMPOSITE_URI = "aicad://reference/composite"  # aicad help composite (the COPV)
 SIM_URI = "aicad://reference/sim"  # aicad help sim: simulation mode
 ANALYSES_URI = "aicad://reference/analyses"  # aicad help analyses: the analysis layer's facets
-THERMAL_URI = "aicad://reference/thermal"  # aicad help thermal: the thermal network (P3)
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
@@ -1298,9 +1298,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(ANALYSES_URI, name="analyses", mime_type="text/plain",
                     description="the analysis layer: facets (temperature, modulus), their writers and fallbacks, and "
                                 "the checks that read them (the text of aicad help analyses)")(analyses_text)
-    server.resource(THERMAL_URI, name="thermal", mime_type="text/plain",
-                    description="heat and temperature: thermal.source, thermal.network with its bands, "
-                                "thermal.temps_ok, aicad analyse (the text of aicad help thermal)")(thermal_text)
+    for topic in analysis_topics():  # each analysis kit's page (spec §2.8)
+        server.resource(f"aicad://reference/{topic.name}", name=topic.name, mime_type="text/plain",
+                        description=topic.resource or topic.summary)(_kit_page(topic.name))
     server.resource(PROJECT_URI, name="project", mime_type="text/plain",
                     description="every key project.toml takes: its default and the lint or check that reads it (the "
                                 "text of aicad help project)")(project_text)

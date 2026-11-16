@@ -10,7 +10,7 @@ kept on disk across runs, under a key of everything its solve could read, so a s
   writes, the digest of the backbone's entities, and the **value digest** of each facet it reads (`value_digest`:
   values, bands and missing entries; never the upstream plugin's key, so a re-solve to equal values replays what
   reads it: early cutoff) and of each backbone view it reads (`Backbone.digest`: by value, or by what the view is
-  made from where the kernel side says so: a scope's thermal nodes by its subtree's identity, never read to key).
+  made from where the kernel side says so: a view its kit keys by the subtree's identity, never read to key).
 - **Coupled reads** (`Coupled`, spec §2.4) are left out of the exact hash. An entry keeps up to `SLOTS` solves, each
   with the coupled inputs' values it was solved at; a lookup takes the newest whose every coupled value and band is
   within its facet's `tol` of the asked one (GEMSEO's tolerance cache, R§4 pitfall 4: exact floats never hit inside a
@@ -36,7 +36,7 @@ import numpy as np
 from aicad import npz_store, store_gc
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import KINDS, facet_named
-from aicad.analysis.fallbacks import FALLBACKS
+from aicad.analysis.kits import kit_of_plugin
 from aicad.analysis.plugin import Coupled, FacetValue, declared_views, read_name
 from aicad.checks import Input
 from aicad.errors import AicadError
@@ -144,11 +144,13 @@ def setup_of(plugin) -> list:
 
 def storable(plugin) -> bool:
     """Whether `plugin` is stored: one of aicad's own (`BUILTIN`) that declares its backbone `views`
-    (`plugin.declared_views`), and not a declared fallback (`fallbacks.FALLBACKS`: its solve is the read its key would
-    make, so there is nothing to save)."""
+    (`plugin.declared_views`), and not a fallback of a kit that keeps none (`AnalysisKit.stored`: the core's declared
+    fallbacks, whose solve is the read its key would make, so there is nothing to save)."""
     module = type(plugin).__module__ or ""
-    return (any(module.startswith(p) for p in BUILTIN) and plugin.name not in FALLBACKS
-            and declared_views(plugin) is not None)
+    if not any(module.startswith(p) for p in BUILTIN) or declared_views(plugin) is None:
+        return False
+    kit = kit_of_plugin(plugin.name)
+    return kit is None or kit.stored or plugin.name not in {c.name for c in kit.fallbacks}
 
 
 def entities_digest(backbone) -> str:
@@ -238,8 +240,12 @@ def pack(prefix: str, fv: FacetValue, shape: str = "scalar") -> dict:
     out[f"{prefix}.o.text"] = _texts(fv.origins[k] for k in okeys)
     bkeys = sorted(fv.bands)
     out |= _keys(f"{prefix}.b", bkeys)
-    out[f"{prefix}.b.value"] = np.array([[float(fv.bands[k][0]), float(fv.bands[k][1])] for k in bkeys],
-                                        dtype=float).reshape((len(bkeys), 2))
+    if width:  # a vec3's band (P5): its low and high, three each
+        out[f"{prefix}.b.value"] = np.array([[[float(x) for x in fv.bands[k][0]], [float(x) for x in fv.bands[k][1]]]
+                                             for k in bkeys], dtype=float).reshape((len(bkeys), 2, 3))
+    else:
+        out[f"{prefix}.b.value"] = np.array([[float(fv.bands[k][0]), float(fv.bands[k][1])] for k in bkeys],
+                                            dtype=float).reshape((len(bkeys), 2))
     mkeys = sorted(fv.missing)
     out |= _keys(f"{prefix}.m", mkeys)
     out[f"{prefix}.m.text"] = _texts(fv.missing[k] for k in mkeys)
@@ -293,10 +299,17 @@ def unpack(data: dict, prefix: str, shape: str = "scalar") -> FacetValue:
     origins = dict(zip(okeys, otexts))
     bk = _read_keys(data, f"{prefix}.b")
     braw = np.asarray(data[f"{prefix}.b.value"], dtype=float)
-    if braw.size != 2 * len(bk) or (braw.size and (braw.ndim != 2 or braw.shape[1] != 2)):
-        raise _Damaged("bands that do not fit their keys")
-    braw = braw.reshape(-1, 2)
-    bands = {k: (float(braw[i, 0]), float(braw[i, 1])) for i, k in enumerate(bk)}
+    if shape == "vec3":
+        if braw.size != 6 * len(bk) or (braw.size and (braw.ndim != 3 or braw.shape[1:] != (2, 3))):
+            raise _Damaged("bands that do not fit their keys")
+        braw = braw.reshape(-1, 2, 3)
+        bands = {k: (tuple(float(x) for x in braw[i, 0]), tuple(float(x) for x in braw[i, 1]))
+                 for i, k in enumerate(bk)}
+    else:
+        if braw.size != 2 * len(bk) or (braw.size and (braw.ndim != 2 or braw.shape[1] != 2)):
+            raise _Damaged("bands that do not fit their keys")
+        braw = braw.reshape(-1, 2)
+        bands = {k: (float(braw[i, 0]), float(braw[i, 1])) for i, k in enumerate(bk)}
     mkeys, mtexts = _read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")
     _same(len(mkeys), len(mtexts))
     missing = dict(zip(mkeys, mtexts))

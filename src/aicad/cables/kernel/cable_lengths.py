@@ -619,7 +619,7 @@ def _current(node, decl, f: Facts):
     from aicad.electrics.links import links, verdict
 
     cable = decl.cable
-    # temperature[cable]: cables_ok(ambient=), or a thermal.network's solved one where this run requests it (P4)
+    # temperature[cable]: cables_ok(ambient=), or an analysis's solved one where this run requests it (P4)
     room = getattr(decl, "ambient", 40)
     ambient, solved = cable_reading(cable, room)
     at = ""

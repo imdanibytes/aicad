@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
 from aicad.analysis.kernel.stored import facet_store_for
+from aicad.analysis.kits import function, solver_for
 from aicad.check_run import CheckRun, current, memo, running
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
@@ -26,7 +27,6 @@ from aicad.kernel.units import rel, resolve
 from aicad.kernel.mass import MassReader, nodes as _walk
 from aicad.profile import Profile, active_profile
 from aicad.run_context import facet_inputs
-from aicad.thermal import NetworkAnalysis, TempsOk
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance
@@ -108,11 +108,11 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
             wants = None if select is None else select([label for _, _, labels in declared for label in labels],
                                                        [d.function for _, (found, _), _ in declared for d in found])
-            # P4: the thermal networks the selected checks read, solved here (and stored) before the checks spread,
-            # so a check worker replays them; a worker registers them alone (its readers hit the facet store)
-            check_run.networks = _requested_networks(declared, wants, run, profile)
+            # P4: the analyses the selected checks read, solved here (and stored) before the checks spread, so a
+            # check worker replays them; a worker registers them alone (its readers hit the facet store)
+            check_run.solves = _requested_solves(declared, wants, run, profile)
             if work is None:
-                _solve_first(check_run.networks)
+                _solve_first(check_run.solves)
             if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
                 _work(declared, profile, on_error, store, *work)
             if parallel is not None:
@@ -123,32 +123,31 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     return results
 
 
-def _requested_networks(declared: list, wants, run, profile: Profile) -> list:
-    """`(node, NetworkAnalysis, solve)` of each `thermal.network` a selected check of `declared` (`run_checks`' rows)
-    solves: the network itself, or the one a `thermal.temps_ok` reads (P4), each once, in tree order; `solve()` gives
-    its facets (`thermal_reader.network_of`, kept for the run)."""
-    from aicad.kernel.thermal_reader import network_of
-
+def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
+    """`(node, declaration, solve)` of each analysis a selected analysis of `declared` (`run_checks`' rows) solves: a
+    declaration an analysis kit solves (its `Solver`), itself or one it depends on (P4, spec §2.8), each once, in
+    tree order; `solve()` gives its facets (the solver's kernel function, kept for the run)."""
     out, seen = [], set()
     for node, (found, _), names in declared:
         for i, decl in enumerate(found):
-            if not isinstance(decl, (NetworkAnalysis, TempsOk)):
+            if not decl.analysis:
                 continue
             if wants is not None and not wants(names[i], decl.function):
                 continue
             if not _runs_deferred(decl, names[i], run):
                 continue
-            for net in [decl] if isinstance(decl, NetworkAnalysis) else decl.depends_on(found):
-                if id(net) not in seen:
-                    seen.add(id(net))
-                    out.append((node, net, functools.partial(network_of, node, net, profile)))
+            for read in [decl, *decl.depends_on(found)]:
+                solver = solver_for(read)
+                if solver is not None and id(read) not in seen:
+                    seen.add(id(read))
+                    out.append((node, read, functools.partial(function(solver.solve), node, read, profile)))
     return out
 
 
-def _solve_first(networks: list) -> None:
-    """Each of `networks` solved in this process before the checks spread (spec §2.5): stored in the facet store, kept
-    for the run; a network that refuses is left to its own line (and its readers') to report."""
-    for node, _, solve in networks:
+def _solve_first(solves: list) -> None:
+    """Each of `solves` solved in this process before the checks spread (spec §2.5): stored in the facet store, kept
+    for the run; an analysis that refuses is left to its own line (and its readers') to report."""
+    for node, _, solve in solves:
         token = _CHECKING.set(node.part)
         try:
             with span("check.facets"):
@@ -161,8 +160,9 @@ def _solve_first(networks: list) -> None:
 
 def _runs_deferred(decl, label: str, run) -> bool:
     """Whether a deferred `decl` (labelled `label`) runs in this run (`run_checks`' `(deferred, named, skipped)`): a
-    `build_order` in the fab pack's run (`deferred`) or when `--only` names it; an analysis (`thermal.network`) only
-    when `--only` names it or the function that declared it (`--only thermal`), never in the pack's run."""
+    `build_order` in the fab pack's run (`deferred`) or when `--only` names it; an analysis (an analysis kit's
+    declaration) only when `--only` names it or the function that declared it (`--only <kind>`), never in the pack's
+    run."""
     deferred, named, _ = run
     if named is not None and (named(label) or (decl.function is not None and named(decl.function))):
         return True

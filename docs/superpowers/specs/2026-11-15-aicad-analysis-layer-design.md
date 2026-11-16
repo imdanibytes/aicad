@@ -195,6 +195,57 @@ This follows R§4 and R§5.5.
 
   `aicad build --only thermal` works through the F1 deferred path. `aicad measure` gains `temperature(x.driver)` and `shift(lid.lip)`.
 
+### 2.8 Analysis kits: the contract
+
+*Added after P4 (branch `claude/analysis-kits`): the refactor that lets several analyses be written in parallel.*
+Before it, thermal was named in about twenty core modules, and a second plugin (P5's growth) had to edit nine more.
+Now an analysis is **one self-contained kit**, and the core iterates a registry, MOOSE-style (R§1: each app registers
+its objects; the framework never names them), with FMI's habit of a declarative description beside the code.
+
+- **One registration point.** `aicad.analysis.kits.AnalysisKit`, registered by the kit's own package on import
+  (`KIT = register(AnalysisKit(...))`). A built-in kit is listed once, one line in
+  `aicad.analysis.builtin_kits.BUILTIN`, which the registry imports on first read (explicit registration, no entry
+  points: the list is the order, and the order is the help pages' and the tables'). A kit registered by anyone else
+  (a test's toy, a project's own) joins after the built-in ones; `kits.registered(kit)` holds one for a block.
+- **What a kit declares**, every field read by the core and none named by it:
+
+  | field | what the core does with it |
+  |---|---|
+  | `facets` | `Facet`s (name, per, unit, `shape` scalar or vec3, `tol`, mapping, `fallback`) join `FACETS`; vec3 values and bands are stored and checked by the scheduler and the facet store |
+  | `fallbacks`, `plugins` | fallback writers (`default_fallbacks(names)` makes each facet's) and the plugins a user asks for; `aicad help analyses` lists both; `stored=False` keeps a kit's fallbacks out of the facet store |
+  | `views` | `KitView(name, "module:function", keyed="value"\|"identity")`: a backbone view on a subtree, read by its kernel reader from `aicad.analysis.kernel.subtree.Subtree`; per-scope views a solver adds itself (`Backbone.provide`) |
+  | `solvers` | `Solver(declaration, "module:function", writes, plugins, tables, kind, json_key, absent)`: a declaration that solves facets on its assembly. The check runner solves each requested one before the checks spread (`CheckRun.solves`); `aicad analyse` and `--only <kind>` print its tables; `covering(path, facet)` finds the one an existing check reads |
+  | `model` | `"module:function"` of the facets every model has (the electrics kit's), for `aicad analyse` |
+  | `readers` | `Reader`s: the checks that read its facets (`aicad help analyses`). A check names what it reads with `Declaration.facet_reads() -> ((facet, part), ...)`, and the check cache leaves it unkept in a run that solves one (`cables_ok`'s current rule reads `temperature[cable]` so: no kit is named) |
+  | `codes` | `Code(code, means, analysis_only=True)`: allowable (`diagnostics.allowable()`), and never `unused-allow` in a build (`analysis_codes()`) |
+  | `materials` | `MaterialProperty(name, unit, means, parse, default, example)`: a key of `[materials.<name>]` beside `density` (`Profile.material_props`; alone for a built-in material), looked up by `kits.material_property(name, material, profile)`, the kit's table as the default; `aicad help project` lists it |
+  | `topic` | `Topic(name, page, summary, resource)`: `aicad help <name>`, its line in `aicad help`, and `aicad://reference/<name>` |
+  | `tables`, `asking` | how `aicad analyse` prints each facet (`Table`: hide zeros, a total, the default, a cell renderer) and the kit's paragraph of `aicad help analyses` |
+  | `words` | the terms the core must never name (the architecture test's), beside its module, codes and plugin names |
+
+- **Kernel functions are strings** (`"module:function"`), so a kit's declaration and the registry stay pure
+  (`aicad.analysis` imports no OCP and no kit; the kit's kernel side lives in `aicad/kits/<name>/kernel/`).
+- **What a new kit touches.** Its own package, `aicad/kits/<name>/` (its declarations, plugins, help page and kernel
+  side), its tests, and one line of `builtin_kits.BUILTIN`. Two kits written in parallel (RF and vibration, say)
+  meet only on that list. A kit reads another's facets by name (RF reads `strain`); it may import another kit's
+  record types (the electrics kit reads `thermal.source`'s records).
+- **Held by tests.** `tests/analysis/test_kit_contract.py` registers a toy kit (`tests/analysis/toy_kit.py`: a facet
+  with a fallback and its own view, a plugin, a deferred check with its own code, a help topic and MCP resource, a
+  material property, an analyse table and JSON list, a solve cached by the facet store) and drives every command with
+  it, with no edit to `src/aicad`. `tests/architecture/test_analysis_kits.py` fails when a core module names a kit's
+  module, code, plugin or word (`thermal`, `temps_ok`, `heat`, `too-hot`, ...) beyond the recorded exceptions (the
+  same English word in another sense), and the audit's `core_kit_terms` ceiling caps the total.
+- **As built.** The `declared` kit is the core's own (`aicad.analysis.fallbacks`: `temperature`, `modulus`). The
+  electrics facets are the `electrics` kit (`aicad.kits.electrics_facets`, its views in `kernel.heat_reader`); thermal
+  is the `thermal` kit (`aicad.kits.thermal`: `thermal_data`, `thermal_network`, `help`, `kernel.thermal_reader`),
+  with `conductivity` as its material property. Every user spelling is unchanged (`from aicad import thermal`,
+  `thermal.source/network/temps_ok/FREE_AIR/convection`); the old module paths (`aicad.thermal`,
+  `aicad.analysis.electrics`, `aicad.analysis.thermal_data`, `aicad.analysis.thermal_network`,
+  `aicad.kernel.heat_reader`, `aicad.kernel.thermal_reader`) are alias shims of the moved modules (E7's pattern).
+  `aicad analyse`'s output and every plain build are unchanged; the facet store's keys changed once (a plugin's
+  setup is keyed by its class's module, which moved), and the check cache's once (the profile's new
+  `material_props`).
+
 ## 3. What must not change
 
 - **Results.** Every example's check results, values and messages stay identical through P1-P8 when no analysis is requested: the router, plotter, chair, gripper, capsule and the rest. This is checked against goldens recorded on master before P1. A step that changes a number says why, in its own commit.

@@ -55,7 +55,8 @@ class FacetValue:
     inputs_digest: str = ""
     # P2: the keys the writer could not give a value, each with why and the line that would supply it
     missing: Mapping = field(default_factory=dict)
-    # P3: each value's band, key -> (low, high), where its writer solved one over its assumed parameters' ranges
+    # P3: each value's band, key -> (low, high), where its writer solved one over its assumed parameters' ranges (a
+    # vec3's, P5: ((low x, y, z), (high x, y, z)))
     bands: Mapping = field(default_factory=dict)
 
     def of(self, key: EntityKey):
@@ -70,7 +71,7 @@ class FacetValue:
 
 @runtime_checkable
 class Plugin(Protocol):
-    """An analysis (spec §2.3): `name` ("thermal.network"), `version` (in its cache key), the facets it `reads`
+    """An analysis (spec §2.3): `name` ("<kit>.<plugin>"), `version` (in its cache key), the facets it `reads`
     (names, or `Coupled`) and `writes`, `source` (the part file's line that asked for it, or None for aicad's own:
     refusals name it), and `solve(view) -> {facet: FacetValue}` for exactly its `writes`."""
 
@@ -130,3 +131,13 @@ def finite(value, shape: str) -> bool:
     if shape == "vec3":
         return isinstance(value, tuple) and len(value) == 3 and all(number(x) for x in value)
     return number(value)
+
+
+def band_ok(band, shape: str) -> bool:
+    """Whether `band` is a facet band of `shape`: `(low, high)` finite numbers, low first; for a vec3 (P5) two vec3s,
+    `((lx, ly, lz), (hx, hy, hz))`, low first on each axis."""
+    if not (isinstance(band, tuple) and len(band) == 2 and all(finite(x, shape) for x in band)):
+        return False
+    if shape == "vec3":
+        return all(lo <= hi for lo, hi in zip(*band))
+    return band[0] <= band[1]

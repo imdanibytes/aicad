@@ -32,7 +32,7 @@ class Backbone:
 
     def provide(self, name: str, provider: Callable, digest: Callable | None = None) -> None:
         """Add the attribute `name`, read lazily by `provider` (`(values, errors)`), unless it is there already (a
-        thermal network's nodes for its scope, P3). `digest` (P4): a function giving a digest that stands for its
+        solver's per-scope views, P3). `digest` (P4): a function giving a digest that stands for its
         value without reading it (what it is made from: a subtree's identity), or None where it cannot."""
         if name not in self._providers:
             self._providers[name] = provider

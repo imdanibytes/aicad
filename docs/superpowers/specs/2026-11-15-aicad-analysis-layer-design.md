@@ -230,7 +230,7 @@ kept as skeleton kits in the tests (below).
   | `entities` | `{kind: "module:function"}`: entity kinds of its own (antennas, the checking assembly as a structure), each read on the subtree (`Subtree` -> `EntityKey`s of that kind). The core gives `part`, `port` (every part's own ports, `PortKey(str(port))`) and `cable` |
   | `fallbacks`, `plugins` | fallback writers (`default_fallbacks(names)` makes each facet's) and the plugins a user asks for; `aicad help analyses` lists both; `stored=False` keeps a kit's fallbacks out of the facet store |
   | `views` | `KitView(name, "module:function", keyed="value"\|"identity")`: a backbone view on a subtree, read by its kernel reader from `aicad.analysis.kernel.subtree.Subtree`; per-scope views a solver adds itself (`Backbone.provide`). The `declared` kit gives `service_temp` and `modulus` on every subtree, so no kit declares the core's fallbacks again |
-  | `solvers` | `Solver(declaration, plugin="module:function", writes, plugins, tables, kind, json_key, absent)`: a declaration that solves facets on its assembly. The kit makes the plugin (`(node, decl, profile, backbone) -> plugin`); **the core solves it** (`aicad.analysis.kernel.compose.solve(node, decl, profile, declared)`), composing the plugins of the declarations of the same checks() whose solvers write a facet any of them reads, by facet name, transitively (a growth reads `temperature`: the network is composed in), every facet's fallback where no plugin writes it. A declaration's `depends_on` names which where several write one facet; without it that is refused (`bad-check-args`). The check runner solves each requested one before the checks spread, following `depends_on` transitively (`compose.requested`: gap_hot_ok -> growth, which composes the network); `aicad analyse` and `--only <kind>` print its tables; `covering(path, facet)` finds the one an existing check reads, the scope's own path included |
+  | `solvers` | `Solver(declaration, plugin="module:function", writes, plugins, tables, kind, json_key, absent, declared)`: a declaration that solves facets on its assembly. The kit makes the plugin (`(node, decl, profile, backbone) -> plugin`; with `declared=True`, `(node, decl, profile, backbone, declared)`: the declarations of the same checks(), §4.2); **the core solves it** (`aicad.analysis.kernel.compose.solve(node, decl, profile, declared)`), composing the plugins of the declarations of the same checks() whose solvers write a facet any of them reads, by facet name, transitively (a growth reads `temperature`: the network is composed in), every facet's fallback where no plugin writes it. A declaration's `depends_on` names which where several write one facet; without it that is refused (`bad-check-args`). The check runner solves each requested one before the checks spread, following `depends_on` transitively (`compose.requested`: gap_hot_ok -> growth, which composes the network); `aicad analyse` and `--only <kind>` print its tables; `covering(path, facet)` finds the one an existing check reads, the scope's own path included |
   | `model` | `"module:function"` of the facets every model has (the electrics kit's), for `aicad analyse` |
   | `readers` | `Reader`s: the checks that read its facets (`aicad help analyses`). Any check reads any facet with `backbone_reader.facet(part or port, name, fallback=None, kind=None)`: a requested analysis's value where one covers it, else the fallback's; it says so with `Declaration.facet_reads() -> ((facet, part or None), ...)` (None: any part under its checking assembly), and the check cache leaves it unkept in a run that solves one. `cables_ok`'s current rule reads `temperature[cable]`; `stiffness_ok`, `tip_ok`, `holds_ok` and belt_ok's frame rule read their members' `modulus` through `facet` (`kernel.members.member_modulus`), identical at the fallback |
   | `codes` | `Code(code, means, analysis_only=True)`: allowable (`diagnostics.allowable()`), and never `unused-allow` in a build (`analysis_codes()`) |
@@ -627,6 +627,47 @@ P6 grows from one patch's detuning to antenna **patterns**, validated against te
 - **Cost.** A beam with a regular lattice is separable (ex(u)ᵀ·W·ey(v)): the tracker's three band frequencies take
   under 2s. Moved elements are not: a 24 x 24 deformed beam takes about 4 to 8s, so the hot variant's analyse takes
   about 30s; a 48 x 48 deformed one about 2 minutes.
+
+### 4.2 As built in P8: the vibration kit
+
+*Branch `claude/vibration-kit`, built in parallel with the other kits (the brief: scalability first, the physics its
+proof).*
+
+- **The kit.** `aicad.kits.vibration` (`from aicad.kits import vibration`), built in by
+  `analysis/builtin/vibration.kit`: an entity kind `structure` (the checking assembly at its own path), a facet
+  `first_mode[structure]` in Hz (named so: a bare `f1` collided with the scheduler fuzz's random facet names, and
+  any kit's facet name is global), `vibration.modes(of=, modulus=)` and `vibration.mode_ok(at_least=, modes=)`
+  (code `mode-too-low`), `aicad help vibration`, an analyse table and its JSON list (`modes`). Example:
+  `examples/router/variants/modes_router.py`.
+- **The physics is R3's, unchanged.** The mode is the stiffness check's own lumped model (`structure.modes`): each
+  load direction at its worst pose, masses from the kernel's mass properties, held at the feet. The structure's
+  mode is the lowest lumped mode of its directions; its band the least Dunkerley and the least Rayleigh bounds.
+  The router's, from `tip_ok wood`'s loop, is 38.9Hz (Dunkerley 24.6 ≤ f ≤ Rayleigh 45.3), the check's own line
+  (`tests/analysis/test_vibration_router_golden.py`). A 0Hz direction (a mass nothing holds) is the mode at 0; a
+  direction it can't read leaves the facet missing with why. `mode_ok` judges the lumped value (the band brackets
+  the model's own mode, it is no uncertainty of the structure).
+- **Modulus by facet name.** The loop's members read E through `backbone_reader.facet`, which reads the run's
+  requested analyses (`CheckRun.solves`). The kit's view solves the loop in a copy of the run whose only `modulus`
+  writer is the one its own solve composed (the analysis of its checks() that writes `modulus`, else none: the
+  fallback), so the facet and the loop agree in a build, in `aicad analyse` (whose run requests nothing) and under
+  an enclosing assembly's own modulus analysis. Tested with the skeleton kit's `hot_modulus` (E x 0.25: the mode
+  halves). No temperature-dependent modulus writer: `aicad.structure.data` states no E(T).
+- **Store.** The view is keyed by value (its rows), so loads, poses, torques or a modulus that change re-solve
+  it; a second run replays (solve count 0). The loop itself is rebuilt each run, as the stiffness check's is.
+- **Core edits (the scalability result), each its own commit with its own tests:**
+  1. `structure.kernel.stiffness_report.first_modes` and `stiffness_measured.loop_readings` (`LoopRefused`): the
+     first mode of a stiffness loop as a public query. Before, it was reachable only by replaying the check's
+     private steps. `measure_stiffness_ok` now calls `loop_readings`; its output is unchanged.
+  2. `Solver(declared=True)` (`analysis.kits`, `analysis.kernel.compose`): the plugin maker also gets the
+     declarations of the same checks(). A solve that reads another check's arguments (the stiffness check, its
+     `screw_fits` torques) had no way to see them.
+  3. `tests/analysis/test_kit_contract.py` pinned the built-in kits' names, their `.kit` files and a wrapped
+     paragraph of `aicad help analyses`: every new built-in kit broke it. It now reads the folder and compares
+     unwrapped text.
+  Nothing else outside the kit's package, its `.kit` file, its tests and its example changed.
+- **Fuzz** (`tests/analysis/test_fuzz_vibration.py`, `ci` and `fuzz` profiles): added mass (any PSD ΔM) never
+  raises the lumped mode or Dunkerley's bound; through the kit, a denser bar never raises the mode (and lowers it
+  as 1/√ρ); `lowest` is order-free and its band brackets it.
 
 ## 5. Risks and open questions
 

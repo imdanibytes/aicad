@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aicad import A, V
+from aicad import A, V, mm
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.power import Power, PowerError
@@ -120,6 +120,20 @@ def test_estop_not_on_the_coil_fails():
 def test_estop_without_a_latch_restarts_on_its_own():
     status, message = _estop(_run(latch=False))
     assert status == FAIL and "comes back on its own" in message
+
+
+def test_an_unwired_pass_through_input_is_said_not_checked_not_a_crash():
+    """A mains pass-through's input (a stop's line: no window of its own, its source's) with no cable passes as not
+    checked, saying so, where its volts rule once raised unpacking the missing window."""
+
+    class Spare(Mains):
+        def build(self):
+            super().build()
+            from tests.w4_fixtures import Stop
+            self.spare = Stop().at(100 * mm, 200 * mm, 0 * mm)
+
+    status, message = _rule(_run(Spare), "electrics_ok(volts, spare.line)")
+    assert status == PASS and "not checked: mains, no cable reaches it (its window its source's)" in message, message
 
 
 def test_estop_refusals():

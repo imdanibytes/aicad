@@ -3,7 +3,7 @@
 - `resistance_plugin(node, decl, profile, backbone)`: the kit's `Solver.plugin` (`electrics.hot_resistance`); the
   core solves it, composing a `thermal.network` of the same checks() where one is declared: the network reads `heat`,
   whose fallback reads `resistance`, which this writes from the `temperature` the network solves: one coupling group.
-- `measure_resistance`: its line: how many cables, the warmest, and the coupling group's sweeps where it was one."""
+- `measure_resistance`: its line: how many cables, the largest loop, and the coupling group's sweeps where it was one."""
 from aicad.analysis.kernel.compose import solved
 from aicad.checks import PASS
 from aicad.kernel.measure.base import _result
@@ -12,7 +12,7 @@ from aicad.kits.electrics_facets import HotResistance
 
 def resistance_plugin(node, decl, profile, backbone) -> HotResistance:
     """`decl`'s (a `resistance(at=)`) plugin: `electrics.hot_resistance`."""
-    return HotResistance(at=decl.at, source=decl.source)
+    return HotResistance(source=decl.source)
 
 
 def _rel(node, path: str) -> str:

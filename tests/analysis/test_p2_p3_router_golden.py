@@ -2,7 +2,9 @@
 and the driver bay's temperatures `variants/thermal_router.py` solves, each against a golden.
 
 - Heat: each leaf's W (to 1e-6 relative: the cables' drawn lengths are OCCT's) and every part the circuits give no
-  figure for, its message naming it and the `thermal.source(self.<part>, ...)` line.
+  figure for, its message naming it and the `thermal.source(self.<part>, ...)` line. Re-recorded in heat round two
+  (P7): the drivers, motors, spindle, governor, contactor and bay fan have the electrics kit's loss figures, so
+  `variants/thermal_router.py` no longer states them (the bay runs warmer: the governor's 56W against the 10W stated).
 - The driver bay: the drivers, the supplies, the board, the converter and the governor, nominal and band (to 0.05K);
   the analysis (the build's own time left out) within the spec's 10s budget.
 
@@ -63,10 +65,15 @@ def test_router_heat_table(project):
     text = "\n".join(text_lines(out, ["heat"]))
     assert "heat[part] W:" in text and "psu " in text
     # missing-input names the part and the spelling that supplies it
-    assert "state its heat in Router.checks(): yield thermal.source(self.drv_x, <W>)" in got["missing"]["drv_x"]
+    assert "state its heat in Router.checks(): yield thermal.source(self.board, <W>)" in got["missing"]["board"]
     with pytest.raises(Exception) as err:
-        heat.of(next(k for k in heat.missing if k.path.endswith(".drv_x")))
+        heat.of(next(k for k in heat.missing if k.path.endswith(".board")))
     assert getattr(err.value, "code", None) == "missing-input"
+    # heat round two: the drivers, motors, spindle, governor, contactor and fan have loss figures (16 unknown -> 4)
+    assert set(got["missing"]) == {"board", "board_feed", "converter", "psu24"}, sorted(got["missing"])
+    assert math.isclose(got["heat"]["x.motor"], 2 * 2.8 ** 2 * 0.9, rel_tol=1e-9)
+    assert math.isclose(got["heat"]["drv_x"], 1.0 + 2 * 0.1 * 2.8 ** 2 + 2 * 0.004 * 48 * 2.8, rel_tol=1e-9)
+    assert math.isclose(got["heat"]["fan"], 2.4, rel_tol=1e-9)
     if RECORD:
         _write("router_heat", got)
         return

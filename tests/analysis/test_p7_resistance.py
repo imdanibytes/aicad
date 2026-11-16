@@ -1,6 +1,6 @@
 """P7 (analysis layer spec §2.4 item 7, §4 row P7): `resistance(at="temperature")` in the electrics kit. Beside a
 `thermal.network` it closes the loop resistance -> heat -> temperature -> resistance, which the core solves as one
-coupling group; `at=<°C>` and no network make no loop. A forced runaway fails the network, the resistance line and
+coupling group; with no network there is no loop (each cable at 20°C). A forced runaway fails the network, the resistance line and
 every reader with `analysis-unconverged`."""
 import pytest
 
@@ -79,16 +79,6 @@ def _r20(key: CableKey, result) -> float:
         return heat_of(result.built, result.profile)["resistance"].values[key]
 
 
-def test_a_fixed_conductor_temperature_makes_no_loop():
-    result, found = _solved(_hot(lambda s: resistance(at=60)))
-    line = {c.name: c for c in result.checks}["electrics.resistance"]
-    assert line.passed and "coupled" not in line.message and "at 60°C" in line.message, line.message
-    res = found["resistance"]
-    key = next(iter(res.values))
-    assert res.values[key] == pytest.approx(_r20(key, result) * (1 + ALPHA_CU * 40), rel=1e-9)
-    assert not any(i.name == "coupled" for i in found["temperature"].assumed)
-
-
 def test_with_no_network_each_cable_stays_at_20():
     result, found = _solved(_hot(lambda s: resistance(at="temperature"), network=False),
                             only=["electrics.resistance"])
@@ -100,7 +90,7 @@ def test_with_no_network_each_cable_stays_at_20():
     assert "at 20°C: no analysis here solves its temperature" in res.origins[key]
 
 
-@pytest.mark.parametrize("bad", ["hot", True, 400, -80])
+@pytest.mark.parametrize("bad", ["hot", True, 60, None])
 def test_a_bad_at_is_refused(bad):
     with pytest.raises(AicadError, match="resistance\\(at=\\) takes") as err:
         resistance(at=bad)

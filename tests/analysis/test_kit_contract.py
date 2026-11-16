@@ -93,7 +93,8 @@ def test_help_pages_come_from_the_registry(kit, capsys):
     assert "loudness[part]  dB  consistent  toy.quiet" in page
     assert "toy.quiet (v1): reads nothing; writes loudness (a fallback)" in page
     assert "toy.noise (v1): reads nothing; writes loudness (asked for: yield toy.noise(...); aicad help toy)" in page
-    assert "toy.quiet_ok: loudness[part]" in page and "codes too-loud" in page and "A toy noise is yielded" in page
+    assert "toy.quiet_ok: loudness[part]" in page and "codes too-loud" in page
+    assert "A toy noise is yielded" in " ".join(page.split())  # wherever the paragraph wraps
     assert "toy" in topic_names() and topic_text("toy") == toy_kit.toy_text()
     assert "a toy kit: loudness, toy.noise, toy.quiet_ok" in help_index_text()
     assert "damping = 0.5  how much a material damps" in project_text()

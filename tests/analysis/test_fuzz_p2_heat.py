@@ -1,4 +1,5 @@
-"""P2 fuzz (analysis layer spec §4 row P2): on random circuits, Σheat = ΣI²R + Σlosses + Σstated.
+"""P2 fuzz (analysis layer spec §4 row P2): on random circuits, Σheat = ΣI²R + Σlosses + Σstated (+ Σ the loss rules'
+figures not stated: heat round two, a stated heat stands for its part's rule figure).
 
 A random circuit: a source at V volts feeding a tree of pass-throughs (each an efficiency η) and loads (each a power),
 a cable to every node. The test walks it as W3's circuits do (a node draws its loads' power over η, at the source's
@@ -25,7 +26,8 @@ def circuits(draw):
     ohms = [draw(st.floats(0.001, 2.0)) for _ in range(n)]
     stated = [draw(st.one_of(st.none(), st.floats(0.0, 10.0))) for _ in range(n)]
     unknown = [draw(st.booleans()) and stated[k] is not None for k in range(n)]  # a load with no figure, stated
-    return volts, parent, eta, load, ohms, stated, unknown
+    ruled = [None if unknown[k] else draw(st.one_of(st.none(), st.floats(0.0, 20.0))) for k in range(n)]
+    return volts, parent, eta, load, ohms, stated, unknown, ruled
 
 
 def _walk(volts, parent, eta, load):
@@ -42,7 +44,7 @@ def _walk(volts, parent, eta, load):
 @settings(deadline=None)
 @given(circuits())
 def test_heat_sums_to_the_circuits_losses_and_the_stated(case):
-    volts, parent, eta, load, ohms, stated, unknown = case
+    volts, parent, eta, load, ohms, stated, unknown, ruled = case
     kids, out, inp = _walk(volts, parent, eta, load)
     n = len(parent)
     nodes = [PartKey(f"m.n{k}") for k in range(n)]
@@ -57,18 +59,21 @@ def test_heat_sums_to_the_circuits_losses_and_the_stated(case):
         elif kids[k]:
             losses[nodes[k]] = ((eta[k], out[k]), "η")
     said = {nodes[k]: (stated[k], "line") for k in range(n) if stated[k] is not None}
+    rules = {nodes[k]: (ruled[k], "rule") for k in range(n) if ruled[k] is not None}
     bb = Backbone({"part": [*leaves, PartKey("m")], "cable": cables},
                   {"leaf": lambda: ({k: (True, "") for k in leaves}, {}), "cable_current": lambda: (current, {}),
                    "cable_resistance": lambda: (resistance, {}), "losses": lambda: (losses, {}),
-                   "stated_heat": lambda: (said, {})})
+                   "rule_losses": lambda: (rules, {}), "stated_heat": lambda: (said, {})})
     heat = bb.solve(("heat",), fallbacks=electrics_fallbacks())["heat"]
     i2r = sum((inp[k] / volts) ** 2 * ohms[k] for k in range(n))
     passed = sum(through_loss(eta[k], out[k]) for k in range(n) if kids[k] and not unknown[k])
     total_stated = sum(s for s in stated if s is not None)
+    total_ruled = sum(ruled[k] for k in range(n) if ruled[k] is not None and stated[k] is None)
     assert not heat.missing
     assert set(heat.values) == leaves
     assert all(math.isfinite(v) and v >= 0 for v in heat.values.values())
-    assert math.isclose(sum(heat.values.values()), i2r + passed + total_stated, rel_tol=1e-9, abs_tol=1e-12)
+    assert math.isclose(sum(heat.values.values()), i2r + passed + total_stated + total_ruled, rel_tol=1e-9,
+                        abs_tol=1e-12)
     # a pass-through's loss is its input less its output
     for k in range(n):
         if kids[k] and not unknown[k]:
@@ -83,7 +88,7 @@ def test_an_unknown_load_unstated_is_missing_input_naming_its_line(n):
     bb = Backbone({"part": nodes, "cable": []},
                   {"leaf": lambda: ({k: (True, "") for k in nodes}, {}), "cable_current": lambda: ({}, {}),
                    "cable_resistance": lambda: ({}, {}), "losses": lambda: (losses, {}),
-                   "stated_heat": lambda: ({}, {})})
+                   "rule_losses": lambda: ({}, {}), "stated_heat": lambda: ({}, {})})
     heat = bb.solve(("heat",), fallbacks=electrics_fallbacks())["heat"]
     assert set(heat.missing) == set(nodes) and not heat.values
     import pytest

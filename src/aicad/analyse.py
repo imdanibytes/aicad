@@ -276,6 +276,12 @@ def _replay_text(out: Analysed) -> str:
     return f"replayed from the facet store: {', '.join(replayed)}; solved: {', '.join(solved)}"
 
 
+def _groups_text(out: Analysed) -> str:
+    """The coupling groups the run solved (P7), from the "coupled" input each one's facets carry, else none."""
+    said = sorted({i.value for s in out.scoped for v in s.facets.values() for i in v.assumed if i.name == "coupled"})
+    return "coupling groups: " + "; ".join(said) if said else "no coupling groups"
+
+
 def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None = None) -> list:
     lines = []
     for e in out.errors:
@@ -284,7 +290,7 @@ def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None
         return lines
     asked = list(facets) or [name for name, t in tables().items() if t.default]
     lines.append(f"analysed {out.root} in {out.seconds:.1f}s: {' -> '.join(out.schedule)} (in dependency order; "
-                 f"no coupling groups; {_replay_text(out)})")
+                 f"{_groups_text(out)}; {_replay_text(out)})")
     for name in asked:
         scoping = [solver for _, solver in solvers() if name in solver.tables]
         if scoping:

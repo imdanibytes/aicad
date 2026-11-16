@@ -116,6 +116,7 @@ class BayFan(Part):
 
     process = "none"
     material = "fan_4010"
+    heat_share = 1.0  # every watt it draws ends as heat (the electrics kit's loss figure; mostly into the air it moves)
     bought_source = FAN_SOURCE
     designation = "4010 24V fan"
     not_checked = ("its four screws into the cover's collars: a thread formed in a 1mm extruded hole is not one "

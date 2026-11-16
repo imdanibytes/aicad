@@ -67,12 +67,12 @@ def arrays(sub) -> tuple:
             element = Element(part.element)
         else:
             raise AnalysisError(f"{part.path}: element is 'patch', 'aperture' or 'isotropic', got {part.element!r}",
-                                path=part.path, code="bad-param")
+                                path=part.path, code="bad-part")
         feeds = tuple(str(p.ports["feed"]) for p in part.patches)
         bits = part.phase_bits
         if bits is not None and not (isinstance(bits, int) and not isinstance(bits, bool) and 1 <= bits <= 16):
             raise AnalysisError(f"{part.path}: phase_bits is a whole number from 1 to 16, or None, got {bits!r}",
-                                path=part.path, code="bad-param")
+                                path=part.path, code="bad-part")
         view = ArrayView(part.frequencies(), nx, ny, dx, dy, element, part.tapers(), bits, feeds, _rotation(b),
                          part.board.path, (length, width, h), part.substrate, er, er_source, tc,
                          tc_source if tc is not None else "none known for this substrate")

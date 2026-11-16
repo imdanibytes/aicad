@@ -125,7 +125,7 @@ class Patch(Part):
 
 def _quantity(value, dim: str, what: str, example: str) -> float:
     if not isinstance(value, Quantity) or value.dim != dim or not value.value > 0:
-        raise ModelError(f"{what} takes a {dim} over 0, like {example}, got {value_text(value)}", code="bad-param",
+        raise ModelError(f"{what} takes a {dim} over 0, like {example}, got {value_text(value)}", code="bad-part",
                          source=None)
     return float(value.value)
 
@@ -164,7 +164,7 @@ class PatchArray(Assembly):
         if not (isinstance(e, tuple) and len(e) == 2 and all(isinstance(n, int) and not isinstance(n, bool)
                                                             and 1 <= n <= 128 for n in e)):
             raise ModelError(f"{type(self).__name__}.elements is (nx, ny), whole numbers from 1 to 128, got "
-                             f"{value_text(e)}", code="bad-param", source=None)
+                             f"{value_text(e)}", code="bad-part", source=None)
         return e
 
     def pitch(self) -> tuple:
@@ -176,7 +176,7 @@ class PatchArray(Assembly):
         pair = s if isinstance(s, tuple) else (s, s)
         if len(pair) != 2:
             raise ModelError(f"{type(self).__name__}.spacing is a length or (dx, dy), got {value_text(s)}",
-                             code="bad-param", source=None)
+                             code="bad-part", source=None)
         return tuple(_quantity(x, "length", f"{type(self).__name__}.spacing", "15 * mm") for x in pair)
 
     def tapers(self) -> tuple:
@@ -184,7 +184,7 @@ class PatchArray(Assembly):
         pair = t if isinstance(t, tuple) else (t, t)
         if len(pair) != 2 or not all(isinstance(x, Taper) for x in pair):
             raise ModelError(f"{type(self).__name__}.taper is rf.uniform, rf.taylor(...), rf.chebyshev(...) or a pair "
-                             f"of them (along x, along y), got {value_text(t)}", code="bad-param", source=None)
+                             f"of them (along x, along y), got {value_text(t)}", code="bad-part", source=None)
         return pair
 
     def frequencies(self) -> tuple:
@@ -194,12 +194,12 @@ class PatchArray(Assembly):
             return f, f, f
         b = self.band
         if not (isinstance(b, tuple) and len(b) == 2):
-            raise ModelError(f"{type(self).__name__}.band is (f_lo, f_hi), got {value_text(b)}", code="bad-param",
+            raise ModelError(f"{type(self).__name__}.band is (f_lo, f_hi), got {value_text(b)}", code="bad-part",
                              source=None)
         lo, hi = (_quantity(x, "frequency", f"{type(self).__name__}.band", "9.5 * rf.GHz") for x in b)
         if not lo <= f <= hi:
             raise ModelError(f"{type(self).__name__}.band ({lo / 1e9:g} to {hi / 1e9:g} GHz) holds freq "
-                             f"({f / 1e9:g} GHz)", code="bad-param", source=None)
+                             f"({f / 1e9:g} GHz)", code="bad-part", source=None)
         return lo, f, hi
 
     def permittivity(self) -> float:
@@ -209,7 +209,7 @@ class PatchArray(Assembly):
         if found is None:
             raise ModelError(f"{type(self).__name__}: the rf kit has no εr for {self.substrate!r} to size its patches "
                              f"by: give patch = (L, W), or use one of ro4003c, ro4350b, rt5880, fr4",
-                             code="bad-param", source=None)
+                             code="bad-part", source=None)
         return found[0]
 
     def patch_size(self) -> tuple:
@@ -217,7 +217,7 @@ class PatchArray(Assembly):
         if self.patch is not None:
             p = self.patch
             if not (isinstance(p, tuple) and len(p) == 2):
-                raise ModelError(f"{type(self).__name__}.patch is (L, W), got {value_text(p)}", code="bad-param",
+                raise ModelError(f"{type(self).__name__}.patch is (L, W), got {value_text(p)}", code="bad-part",
                                  source=None)
             return tuple(_quantity(x, "length", f"{type(self).__name__}.patch", "7.5 * mm") for x in p)
         return design(self.frequency(), self.permittivity(), float(self.thickness.value))
@@ -228,7 +228,7 @@ class PatchArray(Assembly):
         length, width = self.patch_size()
         if length >= dx or width >= dy:
             raise ModelError(f"{type(self).__name__}: its patches ({length:.2f} x {width:.2f} mm) overlap at its spacing "
-                             f"({dx:.2f} x {dy:.2f} mm): space them wider or give a smaller patch", code="bad-param",
+                             f"({dx:.2f} x {dy:.2f} mm): space them wider or give a smaller patch", code="bad-part",
                              source=None)
         mx, my = (dx, dy) if self.margin is None else (_quantity(self.margin, "length", "margin", "10 * mm"),) * 2
         self.board = substrate_class(self.substrate)(width=((nx - 1) * dx + 2 * mx) * mm,

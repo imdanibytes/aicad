@@ -112,7 +112,9 @@ def solve_pattern(plugin, view) -> dict:
     out["gain"] = (v, b)
     out["beamwidth"] = pair(lambda r: r.beamwidth)
     out["sidelobe"] = scalar(lambda r: max(r.sidelobe, -300.0))
-    out["pointing"] = pair(lambda r: r.pointing)
+    # φ banded about the nominal's, unwrapped (a band across 0° reads -0.2 to 0.3, not 0.3 to 359.8)
+    out["pointing"] = pair(lambda r: (r.pointing[0], nominal.pointing[1] + (r.pointing[1] - nominal.pointing[1]
+                                                                           + 180.0) % 360.0 - 180.0))
     out["pattern"] = (table(grid), (table(stack.min(0)), table(stack.max(0))))
     return {name: FacetValue({key: val}, plugin.name, {key: plugin.name}, tuple(assumed), bands={key: band})
             for name, (val, band) in out.items()}

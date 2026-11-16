@@ -21,6 +21,7 @@ def rf_text() -> str:
         "        freq = 10 * rf.GHz",
         "        band = (9.95 * rf.GHz, 10.05 * rf.GHz)     # what it works over at once (its pulse's band)",
         "        elements = (24, 24)                        # along x, along y",
+        "        substrate = \"ro4003c\"                      # its board's material (fr4 by default)",
         "        taper = rf.taylor(-30, nbar=4)             # or rf.uniform, rf.chebyshev(-30), or (along x, along y)",
         "        phase_bits = 6                             # its phase shifters' resolution (None: exact)",
         "",

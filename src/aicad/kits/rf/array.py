@@ -233,7 +233,8 @@ def angles(d) -> tuple:
 @dataclass(frozen=True)
 class Beam:
     """A pattern's figures at one frequency: `gain` its directivity in dBi (lossless), `pointing` (θ, φ) in degrees
-    of its peak, `beamwidth` its half-power widths (degrees) in the plane of its pointing's φ and across it,
+    of its peak, `beamwidth` its half-power widths (degrees) along the array's x and along its y (cuts through the
+    peak in direction cosines: at a scan off both axes, not the principal planes of the scan),
     `sidelobe` its highest lobe outside the main one in dB under the peak (−inf: none), `grid` the pattern in dBi
     over `GRID_THETA` x `GRID_PHI`, and `step` the integration grid's step (degrees)."""
 
@@ -268,11 +269,15 @@ def _integration_grid(step: float) -> tuple:
 
 
 def _peak(arr: Array, freq: float, start, step: float):
-    """The main lobe's peak by a shrinking local search from `start` in direction cosines (unit vector, its power)."""
+    """The main lobe's peak by a shrinking local search from `start` in direction cosines (unit vector, its power).
+    A linear array's factor is a ridge across its line: the search there moves along the line only, so the peak
+    stays in its steer's plane (the element pattern alone would decide where on the ridge it is)."""
     best = np.asarray(start, dtype=float)
     best_p = float(arr.power(freq, best[None, :])[0])
     s = step
-    offs = np.array([(a, b) for a in (-2, -1, 0, 1, 2) for b in (-2, -1, 0, 1, 2)], dtype=float)
+    du = (0,) if arr.nx == 1 and arr.ny > 1 else (-2, -1, 0, 1, 2)
+    dv = (0,) if arr.ny == 1 and arr.nx > 1 else (-2, -1, 0, 1, 2)
+    offs = np.array([(a, b) for a in du for b in dv], dtype=float)
     while s > 1e-9:
         uv = best[None, :2] + offs * s
         r2 = np.sum(uv * uv, axis=1)
@@ -318,7 +323,7 @@ def _cut(arr: Array, freq: float, peak, axis: int, top: float, step: float) -> t
                     hi = mid
             half = (lo + hi) / 2
             rise = np.nonzero(np.diff(p[i:]) > 0)[0]
-            null = s[i + int(rise[0])] if len(rise) else (s[-1] if n else half)
+            null = s[i + int(rise[0])] if len(rise) else 2.0  # falls to the horizon: all main lobe
             past = p[s > null]
             if len(past):
                 lobe = max(lobe, float(past.max()))
@@ -341,7 +346,8 @@ def beam(arr: Array, freq: float | None = None) -> Beam:
     t0, p0 = (math.radians(x) for x in arr.steer)
     guess = direction(t0, p0)
     near = d[int(np.argmax(pw))]
-    start = guess if guess[2] > 0 and float(arr.power(freq, guess[None, :])[0]) >= float(pw.max()) * 0.5 else near
+    linear = arr.nx == 1 or arr.ny == 1
+    start = guess if linear or guess[2] > 0 and float(arr.power(freq, guess[None, :])[0]) >= float(pw.max()) * 0.5 else near
     peak, top = _peak(arr, freq, start, step)
     widths, nulls, lobe = [], [], 0.0
     for axis in (0, 1):

@@ -13,6 +13,7 @@ class Tracker(rf.PatchArray):
     freq = 10 * rf.GHz
     band = (9.95 * rf.GHz, 10.05 * rf.GHz)  # a pulse's 100 MHz: the beam squints at its ends
     elements = (24, 24)
+    substrate = "ro4003c"  # project.toml gives its density; the rf kit its εr and TCεr
     taper = rf.taylor(-30, nbar=4)
     phase_bits = 6
 
@@ -21,6 +22,7 @@ class Search(rf.PatchArray):
     freq = 10 * rf.GHz
     band = (9.95 * rf.GHz, 10.05 * rf.GHz)  # a pulse's 100 MHz: the beam squints at its ends
     elements = (8, 2)
+    substrate = "ro4003c"
 
 
 class Plate(Part):

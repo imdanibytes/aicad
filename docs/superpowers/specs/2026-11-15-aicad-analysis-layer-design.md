@@ -505,7 +505,7 @@ P6 grows from one patch's detuning to antenna **patterns**, validated against te
   solver (an external adapter writing a Field, §2.2), deferred until a probe needs it.
 - The composition test: `thermal.growth` writes element shifts; `rf.pattern` reads them as phase errors
   (2π·δ/λ per element), so a warmed, bowed array shows its beam pointing shift and gain loss (Ruze: G/G₀ ≈
-  exp(−(4πε/λ)²) for rms surface error ε), with rf importing nothing of thermal.
+  exp(−(2πε/λ)²) for an array's rms error ε along the beam, one way; a reflector's is exp(−(4πε/λ)²), there and back), with rf importing nothing of thermal.
 
 ## 5. Risks and open questions
 

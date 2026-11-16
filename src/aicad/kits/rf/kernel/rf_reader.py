@@ -193,7 +193,9 @@ def measure_beam(node, decl, call):
     if decl.pointing is not None:
         pv = got["pointing"]
         lo, hi = _band(pv, key)
-        errs = [_off(p, pat.steer) for p in ((lo[0], lo[1]), (hi[0], hi[1]), tuple(pv.values[key]))]
+        # the band's corners bound every run's pointing (θ and φ each banded)
+        errs = [_off(p, pat.steer) for p in ((lo[0], lo[1]), (lo[0], hi[1]), (hi[0], lo[1]), (hi[0], hi[1]),
+                                             tuple(pv.values[key]))]
         worst, best = max(errs), min(errs)
         rows.append(("pointing", worst <= decl.pointing, best <= decl.pointing,
                      f"pointing {_rng(best, worst, '{:.3f}')}° off its steer ({pat.steer[0]:g}°, {pat.steer[1]:g}°) "

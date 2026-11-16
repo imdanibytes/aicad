@@ -146,7 +146,7 @@ class PatchArray(Assembly):
     band = None
     elements = (4, 4)
     spacing = None
-    substrate = "ro4003c"
+    substrate = "fr4"  # a built-in material; a project names its own (RO4003C, with its density)
     thickness: Length = 0.813 * mm
     margin = None
     taper = uniform
@@ -274,7 +274,8 @@ class PatternAnalysis(Declaration):
 
     def default_name(self) -> str:
         at = "" if self.steer == (0.0, 0.0) else f", {self.steer[0]:g}°/{self.steer[1]:g}°"
-        return f"rf.pattern({short_name(self.antenna)}{at})"
+        moved = ", moved" if self.deform else ""
+        return f"rf.pattern({short_name(self.antenna)}{at}{moved})"
 
 
 def pattern(antenna, *, steer=None, deform: bool = False, name: str | None = None) -> PatternAnalysis:

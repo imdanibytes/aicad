@@ -135,3 +135,28 @@ def test_patch_under_strain_is_f0_over_one_plus_eps_and_drifts_with_its_permitti
     # a higher εr lowers it: +40 ppm/K over 50 K on εr, about half that on f (εeff ~ εr)
     warm = resonance_at(length, width, 0.813, 3.55, tc=40e-6, dt=50.0)
     assert 10e9 * (1 - 40e-6 * 50 / 2) < warm < 10e9
+
+
+@pytest.mark.parametrize("nx, ny, steer", [(1, 1, (0.0, 0.0)), (1, 8, (0.0, 0.0)), (8, 1, (0.0, 0.0)),
+                                           (1, 16, (20.0, 90.0)), (32, 1, (30.0, 0.0))])
+def test_a_linear_array_of_patches_reports_its_own_sidelobes_not_its_main_lobes_edge(nx, ny, steer):
+    """A cut whose main lobe falls to the horizon has no null: its side is all main lobe (the review's -3.9 dB)."""
+    length, width = design(F, 3.55, 0.813)
+    arr = Array(F, nx, ny, LAM / 2, LAM / 2, Element("patch", length + 2 * fringe(3.55, 0.813, width), width),
+                steer=steer)
+    got = beam(arr)
+    if nx * ny == 1:
+        assert got.sidelobe == -math.inf
+    else:
+        # steered, the element pattern lifts the lobe on the broadside side (-12.6 dB at 20°)
+        assert got.sidelobe == pytest.approx(-13.2, abs=0.4 if not steer[0] else 0.8), got.sidelobe
+    assert got.pointing[0] == pytest.approx(steer[0], abs=0.5)
+    if steer[0]:
+        assert got.pointing[1] == pytest.approx(steer[1], abs=1e-6)  # on its steer's plane, not off along the ridge
+
+
+def test_squint_at_the_bands_ends_follows_sin_theta0_f0_over_f():
+    arr = ula(32, steer=(30.0, 0.0))
+    for f in (9.5e9, 10.5e9):
+        got = beam(arr, f)
+        assert got.pointing[0] == pytest.approx(math.degrees(math.asin(0.5 * F / f)), abs=0.02)

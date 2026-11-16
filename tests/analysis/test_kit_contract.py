@@ -242,11 +242,15 @@ def test_a_kit_registered_before_the_registry_is_read_comes_after_the_built_in_o
     import subprocess
     import sys
 
-    code = ("from aicad.analysis import kits\nfrom tests.analysis import toy_kit\nkits.register(toy_kit.KIT)\n"
-            "print(list(kits.KITS))")
+    code = ("from aicad.analysis import builtin_kits, kits\nfrom tests.analysis import toy_kit\n"
+            "kits.register(toy_kit.KIT)\nprint(list(kits.KITS))\n"
+            "print([k.module for k in kits.KITS.values()] == [*builtin_kits.builtin_modules(), toy_kit.__name__])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).resolve().parents[2])
-    assert out.stdout.split("\n")[0] == "['declared', 'electrics', 'thermal', 'toy']"
+    names, in_order = out.stdout.split("\n")[:2]
+    # the built-in kits (whatever kits are built in: each adds its own file, nothing here), then the toy
+    assert names.startswith("['declared', ") and names.endswith(", 'toy']") and "'thermal'" in names, names
+    assert in_order == "True", out.stdout
 
 
 def test_a_reloaded_kit_keeps_its_declarations_solved(kit):
@@ -265,6 +269,9 @@ def test_a_reloaded_kit_keeps_its_declarations_solved(kit):
 def test_built_in_kits_are_found_one_file_each():
     from aicad.analysis import builtin_kits
 
-    assert builtin_kits.builtin_modules() == ("aicad.analysis.fallbacks", "aicad.kits.electrics_facets",
-                                              "aicad.kits.thermal")
-    assert sorted(p.name for p in builtin_kits.FOLDER.glob("*.kit")) == ["electrics_facets.kit", "thermal.kit"]
+    # a new built-in kit adds its own file and edits nothing here (the checklist's step 5): the list is the files'
+    files = sorted(builtin_kits.FOLDER.glob("*.kit"))
+    assert {"electrics_facets.kit", "thermal.kit"} <= {p.name for p in files}
+    assert builtin_kits.builtin_modules() == ("aicad.analysis.fallbacks",
+                                              *(p.read_text(encoding="utf-8").strip() for p in files))
+    assert len(set(builtin_kits.builtin_modules())) == len(files) + 1  # one kit, one file

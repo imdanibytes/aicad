@@ -49,7 +49,7 @@ def _cabinet(spec, *, cable="through", od_spec="H05VV_F_3G1"):
         door_angle: Angle = 0 * deg
 
         def build(self):
-            self.shell = cabinet.Enclosure(spec=spec, door_angle=self.door_angle)
+            self.shell = cabinet.Cabinet(spec=spec, door_angle=self.door_angle)
             x, z = -60.0, 260 / 2 - 40  # the feed gland: the back's u 60 is x -60
             if cable is not None:
                 dx = 0.0 if cable == "through" else 50.0
@@ -175,7 +175,7 @@ def test_sealed_ok_takes_a_shell():
             yield cabinet.sealed_ok(self.dev)
 
     r = build(Bad(), SHEET)
-    assert not r.ok and any("takes a cabinet.Enclosure" in c.message for c in r.checks), r.checks
+    assert not r.ok and any("takes a cabinet.Cabinet" in c.message for c in r.checks), r.checks
 
 
 def test_help_page_and_listing():
@@ -190,7 +190,7 @@ def test_help_page_and_listing():
 def test_the_shells_own_checks_hold_the_door_clear():
     class Clear(Assembly):
         def build(self):
-            self.shell = cabinet.Enclosure(spec=_spec(door=cabinet.door(window=cabinet.window((100 * mm, 80 * mm)))))
+            self.shell = cabinet.Cabinet(spec=_spec(door=cabinet.door(window=cabinet.window((100 * mm, 80 * mm)))))
             self.dev = Box_().at(0 * mm, 0 * mm, 100 * mm)
 
         def checks(self):

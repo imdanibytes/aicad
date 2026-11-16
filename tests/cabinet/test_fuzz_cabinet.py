@@ -103,7 +103,7 @@ def _verdicts(openings) -> tuple:
 
     class Cab(Assembly):
         def build(self):
-            self.shell = cabinet.Enclosure(spec=spec)
+            self.shell = cabinet.Cabinet(spec=spec)
 
         def checks(self):
             yield cabinet.sealed_ok(self.shell)

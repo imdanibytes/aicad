@@ -6,14 +6,14 @@ registered as the `cabinet` kit (`KIT`): no facets, its help topic and its codes
                          openings=[cabinet.entry("bottom", (-100*mm, 60*mm), cabinet.GLAND_M16, name="feed"),
                                    cabinet.vent("right", (40*mm, -60*mm), cabinet.FAN_120, name="fan"),
                                    cabinet.vent("left", (-40*mm, 60*mm), cabinet.GRILLE_120, name="outlet")])
-    self.shell = cabinet.Enclosure(spec=SPEC, door_angle=self.door_angle)
+    self.shell = cabinet.Cabinet(spec=SPEC, door_angle=self.door_angle)
     yield cabinet.sealed_ok(self.shell)
     yield cabinet.entries_ok(self.shell)
     yield cabinet.vents_ok(self.shell)
 
 - `shell(...)`, `door(...)`, `window(...)`, `entry(...)`, `vent(...)`: the specs (`aicad.kits.cabinet.spec`),
   checked at the user's line (`bad-cabinet`).
-- `Enclosure` and its parts (`aicad.kits.cabinet.bodies`): `Carcass`, `DoorFrame`, `Door` (`DoorLeaf`, `Gasket`, `Window`
+- `Cabinet` and its parts (`aicad.kits.cabinet.bodies`): `Carcass`, `DoorFrame`, `Door` (`DoorLeaf`, `Gasket`, `Window`
   with its `Pane`, `Handle`, `DoorHinge`), `BodyHinge`, `CableEntry` (a `CableGland` or a `Brush` plate), `FilterVent`.
 - The rows (`aicad.kits.cabinet.rows`): `DOOR_GASKET`, `WINDOW_GASKET`, `GLAND_M16`, `BRUSH_100`, `FAN_120`,
   `GRILLE_120`.
@@ -37,7 +37,7 @@ from aicad.kits.cabinet.bodies import (
     DoorFrame,
     DoorHinge,
     DoorLeaf,
-    Enclosure,
+    Cabinet,
     FilterVent,
     Gasket,
     Handle,
@@ -77,10 +77,10 @@ from aicad.kits.cabinet.spec import (
 _KERNEL = "aicad.kits.cabinet.kernel.measure"
 
 
-def _shell(value, what: str, source) -> Enclosure:
+def _shell(value, what: str, source) -> Cabinet:
     part = check_part(value, what, source)
-    if not isinstance(part, Enclosure):
-        raise ModelError(f"{what} takes a cabinet.Enclosure (self.shell), got {short_name(part)}", code="bad-check-args",
+    if not isinstance(part, Cabinet):
+        raise ModelError(f"{what} takes a cabinet.Cabinet (self.shell), got {short_name(part)}", code="bad-check-args",
                          source=source)
     return part
 
@@ -120,7 +120,7 @@ class VentsOk(Declaration):
 
 @declares
 def sealed_ok(shell, *, name: str | None = None) -> SealedOk:
-    """Every opening of `shell` (a `cabinet.Enclosure`) closed: the door on its gasket and the window on its own, each
+    """Every opening of `shell` (a `cabinet.Cabinet`) closed: the door on its gasket and the window on its own, each
     compressed within its row's range (read shut, along lines round it to the face it bears on); each gland on a
     cable or plugged; each vent filtered; each housing over its cut-out by its gasket and touching the panel; the
     door frame on the walls; the corners welded or sealed. A failure (`cabinet-open`) names the opening and how a
@@ -187,7 +187,7 @@ __all__ = [
     "DoorHinge",
     "DoorLeaf",
     "DoorSpec",
-    "Enclosure",
+    "Cabinet",
     "EntriesOk",
     "EntrySpec",
     "FanRow",

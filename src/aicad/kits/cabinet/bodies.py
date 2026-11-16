@@ -1,4 +1,4 @@
-"""The cabinet kit's parts (`aicad.kits.cabinet`): `Enclosure` (an assembly: the `Carcass`, its `DoorFrame`, the `Door`
+"""The cabinet kit's parts (`aicad.kits.cabinet`): `Cabinet` (an assembly: the `Carcass`, its `DoorFrame`, the `Door`
 on its hinges, and an `CableEntry` or `FilterVent` for each opening) and the parts inside it, each built from a `ShellSpec`
 (`aicad.kits.cabinet.spec`) in the shell's own axes.
 
@@ -59,7 +59,7 @@ class Carcass(Part):
     """The cabinet's body, bent from one blank of the shell's sheet: the back, the four walls bent forward from it
     (their corners closed, `Corner` overlapped, and welded or sealed as the spec says), each wall's front edge
     returned inward as a lip (the side lips stopping short of the top and bottom ones), every bend of the shell's
-    `radius`; and the cut-out of each opening (a gland's hole, a brush plate's or a vent's square). Enclosure axes."""
+    `radius`; and the cut-out of each opening (a gland's hole, a brush plate's or a vent's square). Cabinet axes."""
 
     process = "sheet"
     material = "steel"
@@ -104,7 +104,7 @@ class Carcass(Part):
 class DoorFrame(Part):
     """The door's frame: a ring of the shell's sheet set back behind the lips, its front face the gap the door's
     gasket is compressed to behind the door's inside face, its four flanges bent back along the walls inside
-    (`FRAME_FLANGE`: the seam's overlap, welded), its opening clear of the gasket's inner edge. Enclosure axes."""
+    (`FRAME_FLANGE`: the seam's overlap, welded), its opening clear of the gasket's inner edge. Cabinet axes."""
 
     process = "sheet"
     material = "steel"
@@ -278,7 +278,7 @@ class DoorHinge(Part):
 
 
 class BodyHinge(Part):
-    """A hinge's body half: its lower knuckle on the hinge axis and its leaf on the hinge side's lip. Enclosure axes."""
+    """A hinge's body half: its lower knuckle on the hinge axis and its leaf on the hinge side's lip. Cabinet axes."""
 
     process = "none"
     material = "steel"
@@ -298,7 +298,7 @@ class BodyHinge(Part):
 
 class Door(Assembly):
     """The cabinet's door, in its own axes (the hinge axis its z): the `DoorLeaf`, its `Gasket` on the inside face
-    bearing on the door frame, its `Window`, `Handle` and the hinges' door halves. The `Enclosure` places it at the
+    bearing on the door frame, its `Window`, `Handle` and the hinges' door halves. The `Cabinet` places it at the
     hinge axis, turned by `door_angle`."""
 
     spec: ShellSpec = _SAMPLE
@@ -333,7 +333,7 @@ class Brush(Part):
     """A brush entry plate (`BrushRow`): a steel frame over the panel's cut-out, outside, its slot closed by two
     nylon brush strips whose bristles meet down its middle (not drawn: a cable passes them). `lanes` cable ports
     each side, spread along the slot: `inside_<i>` 5mm inside the panel and `outside_<i>` 5mm out past the frame,
-    both their n outward (a cable running out through it; order its ends from inside). Enclosure axes."""
+    both their n outward (a cable running out through it; order its ends from inside). Cabinet axes."""
 
     process = "none"
     material = "brush_plate"
@@ -403,7 +403,7 @@ class CableEntry(Assembly):
 class FilterVent(Part):
     """A wall vent (`cabinet.vent(...)`, a `FanRow`): a filter fan's or an outlet grille's louvred frame on the
     panel's outer face over its cut-out, its gasket bearing round it, and its body through the cut-out inside (a
-    fan's motor and the filter mat's housing). Enclosure axes. Bought."""
+    fan's motor and the filter mat's housing). Cabinet axes. Bought."""
 
     process = "none"
     material = "filter_fan"
@@ -423,7 +423,7 @@ class FilterVent(Part):
                                               row.depth)
 
 
-class Enclosure(Assembly):
+class Cabinet(Assembly):
     """A cabinet built from a `cabinet.shell(...)` spec: `body`, `frame` (the door frame), `door` (turned
     `door_angle` about its hinge axis: 0 shut), the hinges' body halves `hinge_low` and `hinge_high`, and each
     opening by its name (an `CableEntry` or a `FilterVent`). An entry's cable ports are forwarded as `<name>_in` and
@@ -470,7 +470,7 @@ __all__ = [
     "DoorFrame",
     "DoorHinge",
     "DoorLeaf",
-    "Enclosure",
+    "Cabinet",
     "FilterVent",
     "Gasket",
     "Handle",

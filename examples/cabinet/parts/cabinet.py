@@ -110,14 +110,14 @@ class MachineBox(WallBox):
 
 
 class ElectronicsCabinet(Assembly):
-    """The cabinet: the shell (`cabinet.Enclosure`), the supply and the controller on its floor, the supply's mains
+    """The cabinet: the shell (`cabinet.Cabinet`), the supply and the controller on its floor, the supply's mains
     cord out through the gland to the wall's socket box, the controller's two cables out through the brush plate
     to the machine's junction box."""
 
     door_angle: Angle = 0 * deg
 
     def build(self):
-        self.shell = cabinet.Enclosure(spec=SPEC, door_angle=self.door_angle)
+        self.shell = cabinet.Cabinet(spec=SPEC, door_angle=self.door_angle)
         back = D / 2 - 80.0
         self.supply = Supply().at(GLAND_X * mm, back * mm, FLOOR * mm)
         self.controller = Controller().at(BRUSH_X * mm, back * mm, FLOOR * mm)

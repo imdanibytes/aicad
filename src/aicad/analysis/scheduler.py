@@ -311,7 +311,7 @@ def run(plan: Schedule, backbone, store=None, *, aitken: bool = True) -> dict:
     inside = {p.name for g in plan.groups for p in g.members}
     for p in plan.order:
         if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, store, aitken=aitken))
+            out.update(solve_group(first[p.name], plan, out, backbone, aitken=aitken))
         elif p.name not in inside:
             _publish(p, *_solve_one(p, out, backbone, store), plan, out)
     return out
@@ -400,9 +400,10 @@ def _diff_unit(f: str) -> str:
     return "K" if unit == "°C" else unit
 
 
-def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, store=None, *, aitken: bool = True) -> dict:
+def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, aitken: bool = True) -> dict:
     """`group` solved (spec §2.4): facet -> `FacetValue` for every facet its members write (as `run` publishes
-    them), each with a "coupled" input; else `analysis-unconverged`."""
+    them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every sweep, never
+    replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier sweep's answer."""
     x = {}
     for f in group.coupled:
         seed = group.seeds.get(f)
@@ -416,14 +417,15 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, store
     for sweep in range(1, CAP + 1):
         local = {**out, **x}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, store), plan, local)
+            _publish(p, *_solve_one(p, local, backbone, None), plan, local)
         new = {f: local[f] for f in group.coupled}
         r, norm, worst = _residual(x, new)
         history.append((norm, worst))
         if norm <= 1.0:
-            f, k, d = worst
+            f, k, d = worst if worst is not None else (group.coupled[0], None, 0.0)
+            nothing = "" if worst is not None else ", nothing coupled to solve"
             said = Input("coupled", f"{group.label}: {sweep} sweep{'s' if sweep > 1 else ''}, residual "
-                                    f"{abs(d):.2g}{_diff_unit(f)} (tol {facet_named(f).tol:g})", "derived",
+                                    f"{abs(d):.2g}{_diff_unit(f)} (tol {facet_named(f).tol:g}){nothing}", "derived",
                          "Gauss-Seidel over the group with Aitken relaxation (aicad help analyses)" if aitken else
                          "Gauss-Seidel over the group")
             written = {f for p in group.members for f in p.writes if plan.writers.get(f, p) is p}

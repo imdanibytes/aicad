@@ -4,7 +4,7 @@ is refused with `analysis-unconverged`, and no reader sees a half-solved value."
 import numpy as np
 import pytest
 
-from aicad.analysis import AnalysisError, Backbone, run, schedule, scheduler
+from aicad.analysis import AnalysisError, Backbone, FacetValue, run, schedule, scheduler
 from aicad.diagnostics import core_codes
 from tests.analysis.coupled_toys import (
     BONE,
@@ -93,7 +93,33 @@ def test_an_undeclared_edge_in_a_group_is_still_refused():
         assert err.value.code == "analysis-loop"
 
 
-def test_temperature_converges_to_a_hundredth_of_a_kelvin():
+def test_temperatures_sweeps_stop_when_no_part_moves_a_hundredth_of_a_kelvin():
     from aicad.analysis import FACETS
 
     assert FACETS["temperature"].tol == 0.01
+
+
+def test_a_group_with_nothing_to_solve_publishes_empty_values():
+    class Empty(Link):
+        def solve(self, view):
+            view.read(self.inp)
+            return {self.out: FacetValue({}, self.name)}
+
+    pair = [Empty("toy.q", "toy_t", "toy_q", 0.5, coupled=True), Empty("toy.t", "toy_q", "toy_t", 0.6)]
+    with scratch(["toy_t", "toy_q"]):  # a network over a scope with no bodies, beside resistance(at=)
+        out = run(schedule(pair, wanted=["toy_t"]), Backbone({"part": []}))
+        assert out["toy_t"].values == {} and sweeps(out["toy_t"]) == 1
+        assert "nothing coupled to solve" in next(i for i in out["toy_t"].assumed if i.name == "coupled").value
+
+
+def test_a_groups_sweeps_never_replay_from_the_facet_store():
+    class Shut:
+        def key(self, *a):
+            raise AssertionError("a coupling group's member asked the store")
+
+        get = put = key
+
+    with scratch(["toy_t", "toy_q"]):
+        plain = run(schedule(_pair(), wanted=["toy_t"]), BONE)
+        stored = run(schedule(_pair(), wanted=["toy_t"]), BONE, Shut())
+        assert stored["toy_t"].values == plain["toy_t"].values

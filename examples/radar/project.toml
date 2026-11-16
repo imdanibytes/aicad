@@ -1,0 +1,10 @@
+# A radar head: a tracking array (a narrow pencil beam, steered by phase) and a
+# detection antenna (few elements, a wide fan beam) on one mast plate.
+[project]
+process = "none"
+material = "aluminium_6061"
+
+# Rogers RO4003C, the arrays' substrate: its density here; its εr (3.55) and
+# TCεr (+40 ppm/K) are the rf kit's table's (aicad help rf).
+[materials.ro4003c]
+density = "1.79g/cm3"

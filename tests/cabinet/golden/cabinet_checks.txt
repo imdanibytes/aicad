@@ -1,0 +1,8 @@
+shell sealed | pass | shell sealed: 4 openings and the door closed: the door on its gasket, compressed 37.5% to 37.5% (6.25 to 6.25mm of its 10mm; works 25% to 50%, typical), shut; the window on its gasket, compressed 25.0% to 25.0% (2.25 to 2.25mm of its 3mm; works 15% to 35%, typical); feed on its cable; corners welded
+shell entries | pass | shell entries: 3 crossing(s), each in an entry that holds it: feed holds cord: Ø6.6mm within 4 to 10mm; bundle holds motor_a, motor_b: the bundle Ø9.3mm (at 70% fill) within its 30mm slot
+shell vents | pass | shell vents: fan (85cm²) in through outlet (85cm²); 2 vents, each filtered
+no_interference(shell, supply) | pass | electronics_cabinet.shell and electronics_cabinet.supply do not overlap
+no_interference(shell, controller) | pass | electronics_cabinet.shell and electronics_cabinet.controller do not overlap
+no_interference(supply, controller) | pass | electronics_cabinet.supply and electronics_cabinet.controller do not overlap
+no_interference(door, body) | pass | electronics_cabinet.shell.door and electronics_cabinet.shell.body do not overlap
+no_interference(door, frame) | pass | electronics_cabinet.shell.door and electronics_cabinet.shell.frame do not overlap

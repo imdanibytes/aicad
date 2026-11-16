@@ -2,7 +2,8 @@
 subtree (`subtree.analysis_backbone`) of the declaration's plugin and every plugin it needs, found by facet name.
 
 - `needed(decl, declared)`: `decl` and the declarations of the same checks() whose solvers write a facet a plugin
-  of them reads, transitively (a `thermal.gap_hot_ok`'s growth reads `temperature`, which the network writes). A
+  of them reads, transitively (a `thermal.gap_hot_ok`'s growth reads `temperature`, which the network writes), or a
+  facet the fallback of one they read reads (the network reads `heat`, whose fallback reads `resistance`: P7). A
   declaration's `depends_on` narrows the choice (`network=` naming one of several); two that write one facet and no
   `depends_on` saying which is refused (`bad-check-args`). A kit never imports another to compose: facets are
   matched by name, the plugins made by each kit's `Solver.plugin`.
@@ -53,11 +54,29 @@ def plugins(node, decl, profile, declared, backbone) -> list:
         plugin = function(solver.plugin)(node, d, profile, backbone)
         out.append((d, plugin))
         written = {f for x, _ in out for f in solver_for(x).writes}
-        for f in sorted({read_name(r) for r in plugin.reads} - written):
-            w = _writer_of(f, d, declared)
-            if w is not None:
-                todo.append(w)
+        solved_by = {f for _, p in out for f in p.writes}
+        todo.extend(_writers_read(sorted({read_name(r) for r in plugin.reads}), written, solved_by, d, declared))
     return out
+
+
+def _writers_read(facets: list, written: set, solved_by: set, d, declared: list) -> list:
+    """The declarations `d`'s plugin needs for `facets`: each one's writer of the same checks() (none for a facet a
+    solver already composed lists in its `written`), and where no plugin composed (`solved_by`) or found writes it, the
+    writers of what its fallback reads, transitively (P7: a network reads `heat`, whose fallback reads `resistance`,
+    which an `electrics.resistance(at="temperature")` solves), each once, in facet-name order."""
+    found, seen, todo = [], set(solved_by), list(facets)
+    fallbacks = default_fallbacks()
+    while todo:
+        f = todo.pop(0)
+        if f in seen:
+            continue
+        seen.add(f)
+        w = None if f in written else _writer_of(f, d, declared)
+        if w is not None:
+            found.append(w)
+        elif f in fallbacks:
+            todo.extend(sorted(read_name(r) for r in fallbacks[f].reads))
+    return found
 
 
 def needed(node, decl, profile, declared) -> list:

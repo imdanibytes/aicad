@@ -78,7 +78,8 @@ class Backbone:
 
     def solve(self, wanted, plugins=(), fallbacks: Mapping | None = None) -> dict:
         """The facets `wanted` (names) as `schedule` and `run` give them, solved once per run for each ask (the
-        plugins and fallbacks compared by value: their setups)."""
+        plugins and fallbacks compared by value: their setups). A refusal is kept as a result is (P7: twenty readers
+        of a coupling group that did not converge share its one solve)."""
         fallbacks = dict(fallbacks or {})
         wanted = (wanted,) if isinstance(wanted, str) else wanted
         ask = (tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
@@ -88,5 +89,11 @@ class Backbone:
             raise AnalysisError("a plugin's setup is compared by value: make it a frozen dataclass "
                                 "(@dataclass(frozen=True)) of hashable fields", code="bad-analysis") from None
         if ask not in self._solved:
-            self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self, store=self.store)
-        return self._solved[ask]
+            try:
+                self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self, store=self.store)
+            except AnalysisError as err:
+                self._solved[ask] = err
+        got = self._solved[ask]
+        if isinstance(got, AnalysisError):
+            raise got
+        return got

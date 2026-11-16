@@ -31,6 +31,10 @@ def analyses_text() -> str:
         "ambient=). Analyses declare what they read and write and run in dependency order (ties by name); a loop is",
         "refused (analysis-loop) unless declared Coupled(facet, why=); two writers of one facet are refused",
         "(facet-two-writers); a plugin reading a facet it did not declare is refused (undeclared-read).",
+        "A loop through a Coupled read is a coupling group, solved as one Gauss-Seidel with Aitken relaxation until",
+        "each coupled value moves by no more than its facet's tol (temperature: 0.01K); one that has not converged in",
+        "50 sweeps, or whose residual grows three sweeps in a row (a runaway), is refused (analysis-unconverged) and",
+        "nothing reads its values. A converged group's facets carry a \"coupled\" input: the group, sweeps, residual.",
         "",
         "Facets (name[per]  unit  mapping  fallback):",
     ]

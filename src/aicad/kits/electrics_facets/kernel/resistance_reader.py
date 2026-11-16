@@ -16,8 +16,7 @@ def resistance_plugin(node, decl, profile, backbone) -> HotResistance:
 
 
 def _rel(node, path: str) -> str:
-    base = node.part.path + "."
-    return path[len(base):] if path.startswith(base) else path
+    return path.removeprefix(node.part.path + ".")
 
 
 def measure_resistance(node, decl, call):

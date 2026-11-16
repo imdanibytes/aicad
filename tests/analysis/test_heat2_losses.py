@@ -2,13 +2,19 @@
 (`aicad.kits.electrics_facets.loss_data`), each from its draw on its circuit, and fuzzed: never negative, finite, and
 never falling as its current rises."""
 import math
+from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 
-from aicad import A, V
+from aicad import A, V, W
+from aicad.electrics.device_catalogue import controller, driver
+from aicad.electrics.mains_catalogue import button, contactor
+from aicad.kits.cnc.tool_data import spindle
 from aicad.kits.electrics_facets import loss_data as ld
+from aicad.parts.data import nema
 
 
 def _load(amps, feeds=()):
@@ -31,18 +37,23 @@ class _Walk:
         return None
 
 
-def _owner(kind, ports=None, **spec):
-    return NS(spec=NS(kind=kind, **spec), ports=ports or {})
+def _owner(spec, ports=None):
+    return NS(spec=spec, ports=ports or {})
+
+
+def _motor(ohm):
+    m = nema(17)
+    return replace(m, torque=replace(m.torque, resistance=ohm))
 
 
 def test_a_steppers_windings_are_two_phases_at_its_current():
-    owner = _owner("motor", torque=NS(resistance=0.9))
+    owner = _owner(_motor(0.9))
     watts, words = ld.rule_loss(owner, _load(2.8), _circuit(None), _Walk())
     assert watts == pytest.approx(2 * 2.8 ** 2 * 0.9) and "0.9Ω" in words
 
 
 def test_a_drivers_loss_is_its_logic_bridges_and_switching():
-    owner = _owner("stepper_driver", ports={"motor": "motor"}, share=0.67)
+    owner = _owner(driver("DM556"), ports={"motor": "motor"})
     watts, words = ld.rule_loss(owner, _load(1.876), _circuit(48), _Walk(motor_amps=2.8))
     assert watts == pytest.approx(1.0 + 2 * 0.1 * 2.8 ** 2 + 2 * 0.004 * 48 * 2.8) and "assumed" in words
     # its motor's current not found: its feed's draw over its share
@@ -51,20 +62,20 @@ def test_a_drivers_loss_is_its_logic_bridges_and_switching():
 
 
 def test_a_governor_loses_its_efficiencys_share_of_what_it_gives():
-    owner = _owner("speed_controller", ports={"out": "out"})
+    owner = _owner(controller(), ports={"out": "out"})
     watts, _ = ld.rule_loss(owner, _load(4.25, feeds=("out",)), _circuit(230), _Walk(out_watts=500.0))
     assert watts == pytest.approx(0.1 / 0.9 * 500)
 
 
 def test_a_contactors_coil_and_poles():
-    owner = _owner("contactor", coil_va=2.0)
+    owner = _owner(replace(contactor(), coil_va=2.0))
     coil, _ = ld.rule_loss(owner, _load(0.0087), _circuit(230), _Walk())
     pole, _ = ld.rule_loss(owner, _load(4.25, feeds=("t1",)), _circuit(230), _Walk())
     assert coil == pytest.approx(1.0) and pole == pytest.approx(4.25 ** 2 * 0.003)
 
 
 def test_a_spindles_body_keeps_a_share_of_its_losses():
-    owner = _owner("spindle", power_in=NS(value=500.0), power_out=NS(value=173.0))
+    owner = _owner(replace(spindle(), power_in=500 * W, power_out=173 * W))
     watts, words = ld.rule_loss(owner, _load(5.0), _circuit(100), _Walk())
     assert watts == pytest.approx(0.05 * (1 - 173 / 500) * 500) and "its own fan" in words
 
@@ -72,24 +83,26 @@ def test_a_spindles_body_keeps_a_share_of_its_losses():
 def test_a_part_of_your_own_gives_its_heat_share():
     class Fan:
         heat_share = 1.0
-        ports = {}
+
+        def __init__(self):
+            self.ports = {}
 
     watts, words = ld.rule_loss(Fan(), _load(0.1), _circuit(24), _Walk())
     assert watts == pytest.approx(2.4) and "Fan.heat_share" in words
 
 
 def test_no_rule_no_figure():
-    assert ld.rule_loss(_owner("board"), _load(1.0), _circuit(5), _Walk()) is None
-    assert ld.rule_loss(_owner("motor", torque=NS(resistance=None)), _load(1.0), _circuit(5), _Walk()) is None
-    assert ld.rule_loss(_owner("motor", torque=NS(resistance=1.0)), _load(None), _circuit(5), _Walk()) is None
+    assert ld.rule_loss(_owner(None), _load(1.0), _circuit(5), _Walk()) is None
+    assert ld.rule_loss(_owner(_motor(None)), _load(1.0), _circuit(5), _Walk()) is None
+    assert ld.rule_loss(_owner(_motor(1.0)), _load(None), _circuit(5), _Walk()) is None
 
 
 KINDS = {
-    "motor": lambda: _owner("motor", torque=NS(resistance=0.9)),
-    "stepper_driver": lambda: _owner("stepper_driver", ports={}, share=0.67),
-    "contactor": lambda: _owner("contactor", coil_va=2.0),
-    "pushbutton": lambda: _owner("pushbutton"),
-    "spindle": lambda: _owner("spindle", power_in=NS(value=500.0), power_out=NS(value=173.0)),
+    "motor": lambda: _owner(_motor(0.9)),
+    "stepper_driver": lambda: _owner(driver("DM556")),
+    "contactor": lambda: _owner(replace(contactor(), coil_va=2.0)),
+    "pushbutton": lambda: _owner(button()),
+    "spindle": lambda: _owner(replace(spindle(), power_in=500 * W, power_out=173 * W)),
 }
 
 

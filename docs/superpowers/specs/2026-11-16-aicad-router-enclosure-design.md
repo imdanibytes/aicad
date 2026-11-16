@@ -96,7 +96,8 @@ What changes, and why:
 4. **The drivers get a bay of their own.** The three drivers and the LRS-350 sit on the base's right, open to chips. A
    bent cover over them, like the left bay's, with brush entries where their cables come out and a filtered intake
    in the cabinet's right wall that blows across them. The left bay's 40mm fan exhausts through the cabinet's top
-   grille, not into the chip chamber.
+   grille, not into the chip chamber (as built: no duct joins them, so its air rises into the cabinet's one air space
+   and leaves by the outlet with the rest: §8).
 5. **The cable notches are sealed.** The left bay's notch gets a brush strip; every cable through a bay wall passes an
    entry (`entries_ok` reads the bays as shells too).
 6. **The machine stands on the cabinet's floor**, its six feet on it; the cabinet stands on its own four.
@@ -134,6 +135,29 @@ cold build before and after; the enclosed router's cold build.
 - Hot clearances: thread 1 (growth).
 - Interior air from airflow: thread 4 (coupled loops, enclosure airflow).
 - See-through glazing in renders.
+- From the independent review (2026-11-16), left as carry-overs:
+  - `cabinet.sealed_ok` reads each seam's overlap by one minimum distance (the frame to the walls, a housing to its
+    panel), not along the seam's length.
+  - `brand.style_ok`'s sight-line grid: its step is the product's span over 96, not capped in mm (a 720mm cabinet
+    sees on a 7.5mm grid: a part narrower than that can hide between lines); and the glazing is opaque to the lines
+    (what is behind the window is the inside, by the rule, not seen).
+  - `cabinet.vents_ok` does not check that the air's way from the fan to the outlet passes the parts named as its
+    load (the drivers): it holds the free areas and the filters only.
+  - `cabinet.entries_ok` reads the cabinet's own panels, not the router's bays as shells (the driver bay's brush
+    entries and the left bay's notch are not read).
+  - The filter fan's 24V feed: not wired (the kit's vents have no electrical ports), so electrics_ok does not count
+    its draw.
+  - The door's interlock is ISO 14119 type 2 without guard locking: the spindle's rundown after the door opens (its
+    stop time against the time to reach it) is not checked, and there is no locking until it stops.
+  - The left bay fan's air: no duct from its cover's top to the roof's outlet (the fan blows into the cabinet's one
+    air space).
+  - The cabinet floor's own stiffness between its rails (the router's feet are each over a rail) and the rails'
+    bending: estimated by hand, not checked by the structure kit.
+  - The hot gasket gap's upper bound (7.5mm): `growth.gap_hot_ok` takes a min= only; held cold by `sealed_ok` and
+    hot by the test.
+  - Bonding: a stud is placed against a panel, and nothing says the panel is bonded through it; the conductive
+    parts without a conductor of their own (the door frame, hinges, vents, inlet plate, interlock block) are listed
+    in `parts/enclosed.py` by hand (a contract gap).
 
 ## Outcome
 

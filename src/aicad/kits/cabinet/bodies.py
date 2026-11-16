@@ -103,7 +103,7 @@ class Carcass(Part):
                                   round_=size if kind == "circle" else None)
             setattr(self, f"{o.name}_at", frame)
             setattr(self, f"{o.name}_cut", cut)
-        # the roof's inside face: what an enclosing assembly reads its contents' clearance to (growth.gap_hot_ok)
+        # the roof's inside face: what an enclosing assembly reads its contents' clearance to (a hot-clearance check)
         self.roof_at = Datum.frame(at=(_q(0), _q(0), _q(H - T)), normal="-z")
         self.port("roof", self.roof_at)
         self.allow("sheet-bend-order", reason="a cabinet body: bent on a panel bender (or its walls bent one by one "
@@ -471,7 +471,7 @@ class Cabinet(Assembly):
     port `earth` (the body stud's bond: cable it to the protective earth); `body`, `frame` and `door`
     are exported, so an enclosing assembly's checks reach them (`no_interference(self.shell.door, self.machine)`), and
     so are three faces: `roof` (the roof's inside), `door_inside` (the door's inside face) and `frame_seat` (the door
-    frame's front face, the gasket's seat: `growth.gap_hot_ok(self.shell.door_inside, self.shell.frame_seat, ...)`).
+    frame's front face, the gasket's seat: a hot-clearance check between `self.shell.door_inside` and `self.shell.frame_seat`).
     Its own checks: the door clear of the body and the frame at its pose."""
 
     spec: ShellSpec = _SAMPLE

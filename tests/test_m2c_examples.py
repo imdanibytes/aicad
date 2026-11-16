@@ -117,10 +117,11 @@ def test_the_examples_are_exactly_these():
                     "bridge",  # the truss footbridge: scale, hundreds of welded tubes and nailed boards (tests/test_bridge.py)
                     "capsule",  # the crew capsule: shells, seals, COPVs, flight sums from the model (tests/test_capsule.py)
                     "radar",  # the radar head: the rf kit's antennas, beams and detuning (tests/rf/test_rf_radar.py)
+                    "cabinet",  # the cabinet kit's worked example: doors, entries, vents (tests/cabinet/test_example.py)
                     "chain"}  # the design chain probe: a script over other examples, not a project (tests/test_supply.py)
     for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "bike", "drill", "pc_case", "lego",
                  "reducer", "gripper", "shed", "table", "chair", "valve", "copv",
-                 "organic", "junction_box", "bridge", "capsule", "radar"]:
+                 "organic", "junction_box", "bridge", "capsule", "radar", "cabinet"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]

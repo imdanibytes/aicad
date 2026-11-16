@@ -11,8 +11,11 @@
   rivet part (its head below its own z = 0, `aicad.parts.fasteners`). A head is on a show face when its axis is
   within 45deg of that face's normal and a line out along its axis meets no body: it is open to the outside.
 - **Reveals.** Two parts: across the door's thinnest axis, its four sides; on each, the door's faces that face that
-  way at its outer edge (within `EDGE` of its extreme) to the faces of the frame that face back across the gap,
-  beyond the edge: their nearest distance (`BRepExtrema_DistShapeShape`). Two faces: `cold_gap`, `gap()`'s reading.
+  way at its outer edge (within `EDGE` of its extreme) and the faces of the frame that face back across the gap,
+  beyond the edge: the gap seen from the front, from the door's outline to the nearest such frame face beside the
+  side (overlapping it along the side's length), whatever their depths: a bent door's edge is round and its flat
+  flange face lies behind the frame's, so their nearest points would read the diagonal. With no frame face beside
+  the side, their nearest distance (`BRepExtrema_DistShapeShape`). Two faces: `cold_gap`, `gap()`'s reading.
 - **Bends.** Each bend of a visible sheet part's flat pattern (`processes.sheet.kernel.sheet_lints.flat_of`, made once
   per part and shared with the sheet lints), a hem's fold left out.
 - **Windows.** The glass's largest planar face square to the door's thinnest axis, over the door's outline across
@@ -321,19 +324,36 @@ def _reveal_parts(node, r, faults) -> list:
             e[axis] = sign
             edge = sign * box[1 if sign > 0 else 0][axis]
             mine = [f for f, n, c, _ in dfaces if float(n @ e) > SQUARE and float(c @ e) >= edge - EDGE]
-            theirs = [f for f, n, c, _ in ffaces if float(n @ e) < -SQUARE and float(c @ e) >= edge - 1e-6]
+            theirs = [(f, c) for f, n, c, _ in ffaces if float(n @ e) < -SQUARE and float(c @ e) >= edge - 1e-6]
             side = _side_name(node, e)
             if not mine or not theirs:
                 faults.append(("brand-reveal", tuple(box.mean(0)),
                                f"reveal {r.label}: no face of {short_name(r.b)} faces {short_name(r.a)}'s {side} edge "
                                f"across a gap; give the reveal's two faces, brand.reveal(door.face, frame.face)"))
                 continue
-            dist = BRepExtrema_DistShapeShape(compound(mine), compound(theirs))
+            along = 3 - axis - thin  # the side's length runs along the third axis
+            lo, hi = box[0][along], box[1][along]
+            beside = [(f, c) for f, c in theirs if _overlaps(_tight(f), along, lo, hi)]
+            if beside:
+                # the reveal is the gap seen from the front, across the side: from the door's outline to the nearest
+                # frame face beside it, whatever their depths (a bent door's edge is round, its flat flange face set
+                # behind the frame's: their nearest points read the diagonal, not the gap)
+                f, c = min(beside, key=lambda fc: float(fc[1] @ e))
+                g = float(c @ e) - edge
+                p = c - g / 2 * e
+                readings.append((side, g, tuple(float(x) for x in p)))
+                continue
+            dist = BRepExtrema_DistShapeShape(compound(mine), compound([f for f, _ in theirs]))
             dist.Perform()
             g = dist.Value()
             p = dist.PointOnShape1(1)
             readings.append((side, g, (p.X(), p.Y(), p.Z())))
     return readings
+
+
+def _overlaps(box: np.ndarray, axis: int, lo: float, hi: float) -> bool:
+    """Whether `box` ((2, 3): min, max) overlaps lo..hi along `axis` by more than a reveal's tolerance's worth."""
+    return min(box[1][axis], hi) - max(box[0][axis], lo) > 1.0
 
 
 def _reveals(node, decl, faults) -> list:

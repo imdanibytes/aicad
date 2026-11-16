@@ -453,6 +453,37 @@ Each step follows the same loop: goldens first (red), the change, an independent
 - **Not done here:** `part_temperature` readers reading a solved network; `aicad measure temperature(x)`; the store
   keeps no `Field` (none exists yet).
 
+### 4.0c As built in P5: the growth kit (2026-11-16)
+
+- **A kit, not a core step.** `aicad.kits.growth` (`from aicad.kits import growth`), one package plus
+  `analysis/builtin/growth.kit`. **No `src` file outside the package changed**: the pre-kit attempt
+  (`p5-growth-470488ee`) edited nine core modules (the store's and scheduler's vec3 bands, the backbone's ports and
+  `service_temp`, `cold_gap`, the run's requested networks, the profile's `expansions`, codes, help and the CLI);
+  the kit contract covers each. One test-side gap: two contract tests listed the built-in kits by name, so every
+  new kit had to edit them; they now read `builtin/*.kit` (its own commit).
+- **A contract gap, left open:** a solver's plugin maker gets `(node, decl, profile, backbone)`, not the declarations
+  of the same checks(), and `depends_on` must return a subsequence of them. So a `growth.free(network="nope")` naming
+  no analysis is refused only by its own line (`missing-input`); `aicad analyse`'s table solve meanwhile reads
+  whatever else writes `temperature`. Closing it needs the core to refuse a named dependency that matches nothing
+  (a `Declaration.requires(declared)` the compose step checks), which every kit with `network=`-style names wants.
+- **Defaults.** With no network and no `service_temp`, a part reads the core's 25°C against `t_ref` 20°C, so an
+  unheated model still grows 5K; the line says where its temperatures came from.
+- **The spelling** is the kit's, not the thermal kit's: `growth.free(anchor=, t_ref=20, network=None)` (the row's
+  `thermal.growth`) and `growth.gap_hot_ok(a, b, min=)` (`thermal.gap_hot_ok`). Putting them under `thermal.` would
+  mean the thermal kit re-exporting another kit, which the import graph forbids.
+- **Facets** `strain[part]` (m/m, shown in µε) and `shift[port]` (vec3, mm), each banded; the material key
+  `[materials.<name>] expansion` (1/K) with the kit's sourced table as the default (`growth_data`,
+  `research/2026-11-15-expansion-data.md`); codes `hot-gap`, `hot-gap-band`; `aicad help growth`.
+- **Composition by name.** The plugin reads `temperature`: a `thermal.network` of the same checks() is composed in by
+  the core, else each part's `service_temp`. `network=` picks one of several through `depends_on` over any
+  declaration whose solver writes `temperature` (`kits.solver_for`), with no import of the thermal kit.
+- **The router.** `examples/router/variants/growth_router.py` (the thermal variant plus `growth.free(anchor=
+  self.base)`): 233 ports shifted, 50 not (drivers, the converter, the fan and the drag chain have no α; cables and
+  switch plungers are not joined to the base); the cutter's tip moves −0.012mm in z at the network's nominal
+  temperatures, its band −0.20 to +0.09mm. The spindle's α is the router's `project.toml` (17e-6, assumed).
+- **Free expansion only**, said in every `growth.free` line: no thermal stress, no bowing, no constrained mismatch
+  where two paths meet.
+
 ### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
 
 P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:

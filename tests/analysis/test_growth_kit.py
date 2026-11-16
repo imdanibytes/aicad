@@ -199,12 +199,57 @@ def test_the_network_s_temperatures_and_bands_carry_into_the_hot_gap():
     grown = lines["growth.free"]
     assert grown.passed and "solved by thermal.network" in grown.message, grown.message
     hot = lines["growth.gap_hot_ok(plate.end, stop.face)"]
-    assert hot.passed or hot.code == "hot-gap", hot.message
+    # the network's 45°C plate: 0.158mm nominal, its band 0.040 to 0.251mm straddling the 0.1mm asked for
+    assert hot.passed and hot.warns == "hot-gap-band" and "straddles 0.1mm" in hot.message, hot.message
+    assert hot.measured.value == pytest.approx(0.158, abs=2e-3)
     # every temperature of the network has a band, so the hot gap's is wider than the α's alone
     said = hot.message.split("(")[1].split(")")[0]
     lo, hi = (float(x.rstrip("m")) for x in said.split(" to "))
     assert hi - lo > 0.01 and lo <= hot.measured.value <= hi
     assert any(i.name == "convection h" for i in hot.inputs)
+
+
+class TwoNets(Bed):
+    """Two networks: growth.free names the one it reads (network=), else it is refused as ambiguous."""
+
+    pick = "warm"
+
+    def checks(self):
+        yield thermal.source(self.plate, 8 * W)
+        yield thermal.network(ambient=25, name="warm")
+        yield thermal.network(ambient=60, name="hot")
+        yield growth.free(anchor=self.frame, network=self.pick)
+        yield growth.gap_hot_ok(self.plate.end, self.stop.face, min=0.01 * mm)
+
+
+def test_network_names_which_temperatures_growth_reads():
+    def hot(pick):
+        return _lines(build(type("T", (TwoNets,), {"pick": pick})(), only=["growth"]))
+
+    warm, hotter = hot("warm"), hot("hot")
+    assert warm["growth.free"].passed and hotter["growth.free"].passed
+    # 35K hotter air: the plate grows further into the gap (it is longer than the frame's lever to the stop)
+    assert hotter["growth.gap_hot_ok(plate.end, stop.face)"].measured.value < \
+        warm["growth.gap_hot_ok(plate.end, stop.face)"].measured.value
+    wrong = hot("nope")["growth.free"]
+    assert wrong.code == "missing-input" and "'nope'" in wrong.message and "warm, hot" in wrong.message, wrong.message
+    either = hot(None)["growth.free"]
+    assert either.code == "bad-check-args" and "say which it reads" in either.message, either.message
+
+
+def test_a_class_expansion_out_of_range_is_refused():
+    class Micro(Plate):
+        expansion = 23  # µm/(m·K) given by mistake: refused, not read as 23/K
+
+    class Odd(Plate):
+        expansion = (20e-6, 25e-6, 30e-6)  # low over nominal
+
+    for plate in (Micro, Odd):
+        bed = type("B", (Bed,), {"build": lambda self, p=plate: (
+            setattr(self, "frame", Frame()), setattr(self, "plate", p().at(0 * mm, 0 * mm, 20 * mm)),
+            setattr(self, "stop", Stop().at(155.2 * mm, 0 * mm, 20 * mm)))})
+        line = _lines(build(bed(), only=["growth"]))["growth.gap_hot_ok(plate.end, stop.face)"]
+        assert line.code == "missing-input" and f"{plate.__name__}.expansion" in line.message, line.message
 
 
 class Belt(Part):

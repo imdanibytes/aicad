@@ -19,7 +19,9 @@ tree, port points and expansions for its scope, and writes `strain[part]` and `s
   sum over the terms of material m of w·(T − T_ref). Each part's T is taken anywhere in its band, independently (the
   network's corners move them together, so this is wider than theirs: conservative), and each material's α anywhere
   in its band, one α per material (two aluminium parts expand alike): S_m's range is the sum of its terms' ends, and
-  α_m·S_m's the least and most of its four corners. Exact for that model, so it holds every interior draw (fuzzed).
+  α_m·S_m's the least and most of its four corners. Conservative, so it holds every interior draw (fuzzed); exact for
+  parts of one way, wider for a wood part (its T in its along and across groups taken apart) and wherever two parts
+  of one material in fact differ in α (one α per material narrows a gap between them).
 
 Lengths in mm, temperatures in °C, α in 1/K.
 

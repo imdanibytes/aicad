@@ -31,7 +31,7 @@ from aicad.kernel.measure.base import _result
 from aicad.kernel.measure.static import FramesMeet, cold_gap
 from aicad.kernel.units import unit_of, units, view
 from aicad.kits.growth import temperature_writers
-from aicad.kits.growth.growth_data import figures
+from aicad.kits.growth.growth_data import figures, parse_expansion
 from aicad.kits.growth.growth_model import BAND, FREE, Expansion, FreeGrowth, GrowthPart, GrowthPort, hot_gap
 from aicad.process import material_of
 from aicad.processes.wood.kernel.wood_lints import extents
@@ -117,16 +117,18 @@ def _material_name(part, profile):
         return None
 
 
-def _own_expansion(own) -> tuple | None:
-    """A class's `expansion`: α in 1/K, a number or `(nominal, low, high)` (low <= nominal <= high), else None."""
-    def number(x) -> bool:
-        return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-
-    if number(own):
-        return (float(own),) * 3
-    if isinstance(own, tuple) and len(own) == 3 and all(map(number, own)) and own[1] <= own[0] <= own[2]:
-        return tuple(float(x) for x in own)
-    return None
+def _own_expansion(own) -> tuple:
+    """A class's `expansion`: `((nominal, low, high), None)`, from α in 1/K (a number, or `(nominal, low, high)`, low
+    <= nominal <= high, each as `[materials.<name>] expansion` takes it), else `(None, why)`."""
+    try:
+        if isinstance(own, tuple) and len(own) == 3:
+            got = tuple(parse_expansion(x) for x in own)
+            if not got[1] <= got[0] <= got[2]:
+                return None, f"(nominal, low, high) with low <= nominal <= high, got {own!r}"
+            return got, None
+        return (parse_expansion(own),) * 3, None
+    except ValueError as err:
+        return None, str(err)
 
 
 def expansion(part, profile) -> tuple:
@@ -134,9 +136,11 @@ def expansion(part, profile) -> tuple:
     project's `[materials.<name>] expansion` (the kit's material property), else the kit's table (`growth_data`)."""
     name = _material_name(part, profile)
     shown = str(name)
-    own = type(part).expansion if hasattr(type(part), "expansion") else None
-    figure = _own_expansion(own)
-    if figure is not None:
+    if hasattr(type(part), "expansion"):
+        own = type(part).expansion
+        figure, bad = _own_expansion(own)
+        if figure is None:
+            return None, f"{part.path}: {type(part).__name__}.expansion: {bad}"
         return Expansion(shown, figure, None, f"{type(part).__name__}.expansion = {own}/K (declared)"), "declared"
     given = material_property("expansion", name, profile) if isinstance(name, str) else None
     if given is not None and given[2]:
@@ -215,7 +219,9 @@ def growth_attributes(backbone, node, decl, profile) -> FreeGrowth:
 
 def free_plugin(node, decl, profile, backbone) -> FreeGrowth:
     """`decl`'s (a `growth.free`) plugin on `node`'s subtree, its views added to `backbone` (the kit's
-    `Solver.plugin`). A `network=` naming no analysis of the same checks() that writes `temperature` is refused."""
+    `Solver.plugin`). It cannot see the declarations of the same checks(), so a `network=` naming none is refused by
+    the growth's own line (`growth_of`), not here: the core's solve for `aicad analyse`'s tables then reads whatever
+    else writes `temperature` (a contract gap, spec §4.0c)."""
     return growth_attributes(backbone, node, decl, profile)
 
 

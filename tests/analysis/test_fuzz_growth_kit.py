@@ -165,7 +165,7 @@ def test_a_hot_gap_s_band_holds_interior_draws(model, data):
     keys = sorted(tree)
     a, b = data.draw(st.sampled_from(keys)), data.draw(st.sampled_from(keys))
     p, q = data.draw(point), data.draw(point)
-    if p == q:
+    if sum((x - y) ** 2 for x, y in zip(p, q)) <= 1e-18:  # gap_hot_ok refuses a gap under 1e-9mm (no normal)
         return
     cold = sum((x - y) ** 2 for x, y in zip(p, q)) ** 0.5
     nominal, lo, hi = hot_gap(tree, exps, temps, bands, 20.0, a, p, b, q, cold)

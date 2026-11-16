@@ -233,14 +233,22 @@ class PartMarks:
         return list(self.record()._actions)
 
     def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
-        """`allow(on=on)` names a feature, an instance, a face ref, a port or
-        a direct child of this part: `bad-allow` otherwise."""
+        """`allow(on=on)` names a feature, an instance, a face ref or a port of this part, or a part below it (a
+        child, or a part deeper down: a kit sub-assembly's own part, whose build() the caller cannot edit):
+        `bad-allow` otherwise."""
         owner = _part._allow_owner(on)
-        if owner is self or (isinstance(on, _part.Part) and on._owner is self):
+        if owner is self:
             return
-        if owner is None and not isinstance(on, _part.Part):
+        if isinstance(on, _part.Part):
+            up = on._owner
+            while up is not None and up is not self:
+                up = up._owner
+            if up is self:
+                return
+            owner = on._owner if on._owner is not None else on  # a part elsewhere: named by where it is
+        if owner is None:
             raise ModelError(
-                f"allow('{code}', on=...) takes a feature, a pattern instance, a face ref, a port or a direct child "
+                f"allow('{code}', on=...) takes a feature, a pattern instance, a face ref, a port or a part below "
                 f"of {self.path}, got {_part._what(on)}",
                 path=self.path, code="bad-allow", source=source,
             )

@@ -475,10 +475,11 @@ def test_each_registered_lint_matches_its_implementation():
         assert info.measures and info.fix
     # every lint can be allowed; the other allowable codes are not lints
     assert set(LINTS) <= set(ALLOWABLE)
-    from aicad.analysis.kits import analysis_codes
+    from aicad.analysis.kits import analysis_codes, codes as kit_codes
 
-    # an analysis kit's codes are its own (each kit registers them: no list here to edit per kit)
-    assert set(ALLOWABLE) - set(LINTS) - analysis_codes() == {"fragile-reference", "uncacheable-part", "draft-reduces",
+    # a kit's codes are its own, an analysis kit's or a domain kit's (each kit registers them: no list here to edit
+    # per kit)
+    assert set(ALLOWABLE) - set(LINTS) - {c.code for c in kit_codes()} == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
                                            "blend-corner",  # freeform round two: a G2 fillet's corner note
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning

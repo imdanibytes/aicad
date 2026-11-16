@@ -1318,6 +1318,15 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                                          else _covered(a.on, d.flags, d.code)):
                     used_scoped.add(id(a))
                     return a.reason
+        else:
+            # a diagnostic that flags nothing narrower than its part (a blank over the stock sheet): a scoped allow on
+            # that part, or on a part above it, from an assembly above (a kit's part, whose build() is not the
+            # allower's), covers it
+            for _, a in scoped:
+                on = a.on.path if isinstance(a.on, Part) else None
+                if a.code == d.code and on is not None and (d.path == on or d.path.startswith(on + ".")):
+                    used_scoped.add(id(a))
+                    return a.reason
         path = d.path
         while True:
             reason = allowances.get(path, {}).get(d.code)

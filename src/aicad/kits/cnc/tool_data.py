@@ -453,6 +453,20 @@ class ToolSpec(_BoughtIn):
     volts: Quantity | None = None  # W3: the winding's rated volts (None: not published), a `V` quantity
     shaft: "SpindleShaft | None" = None  # fab gaps 2026-11-08: its shaft and bearings, for its nose's stiffness
 
+    # of a fan-cooled spindle's losses, what stays in its body and its clamp (assumed: its own fan blows the rest out)
+    BODY_SHARE: ClassVar[float] = 0.05
+
+    def loss_in_body(self, volts: float, amps: float) -> tuple | None:
+        """`(watts, words)`: the heat it leaves in its body at `volts` and `amps` (the electrics kit's heat, heat round
+        two): `BODY_SHARE` of its losses at that draw, (1 - out/in)·V·I, by its catalogue power in and out."""
+        if not self.power_in.value > 0:
+            return None
+        lost = max(0.0, 1.0 - float(self.power_out.value) / float(self.power_in.value))
+        words = (f"{self.BODY_SHARE:g} of its losses in its body: {self.BODY_SHARE:g} x (1 - "
+                 f"{float(self.power_out.value):g}/{float(self.power_in.value):g}) x {volts:g}V x {amps:.3g}A (its "
+                 f"catalogue power in and out; the share assumed: its own fan blows the rest out)")
+        return self.BODY_SHARE * lost * volts * amps, words
+
     def __post_init__(self):
         if self.volts is not None and not (isinstance(self.volts, Quantity) and self.volts.dim == "voltage"
                                            and self.volts.value > 0):

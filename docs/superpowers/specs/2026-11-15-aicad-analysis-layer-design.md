@@ -487,6 +487,82 @@ Each step follows the same loop: goldens first (red), the change, an independent
 - **Free expansion only**, said in every `growth.free` line: no thermal stress, no bowing, no constrained mismatch
   where two paths meet.
 
+### 4.0d As built in P7: coupled loops and heat round two (2026-11-16)
+
+- **Coupling groups.** `schedule()` still refuses a loop with no `Coupled` read on it (`undeclared-loop`). A strongly
+  connected component whose every loop passes a `Coupled` read becomes a `scheduler.CouplingGroup`. Its members are
+  ordered by Kahn over the group's plain reads, ties broken by name. Its `coupled` facets need a `tol` > 0
+  (`bad-analysis` otherwise). Its seeds are fallbacks that read nothing (`temperature`'s `ambient=`). Kahn then
+  orders whole components, each keyed by its first name, so the plan is the same for any order of listing (fuzzed).
+- **The solve.** `solve_group` runs Gauss-Seidel. Each sweep solves the members in order and relaxes each coupled
+  facet's values and bands by ω: vector Aitken from the second sweep, starting at 0.5 and clamped to [0.05, 1]
+  (`run(..., aitken=False)` gives plain GS at ω = 1). It stops when max |residual| / tol ≤ 1. It gives up with
+  `analysis-unconverged` (a new core code) when the residual grows 3 sweeps in a row, or at the cap of 50 sweeps.
+  The message names the group, the last residuals and the entity with the largest one. The last sweep's facets are
+  published with an Input `coupled`: "<group>: N sweeps, residual xK (tol 0.01)". `temperature` gets `tol` 0.01K.
+  The stop is on the step, so the error to the fixed point is up to tol·g/(1 − g) for a loop gain g. A group's
+  members are solved every sweep and never replayed from the facet store: a `Coupled` read's tolerance lookup would
+  hand a sweep an earlier sweep's answer. A group with nothing to solve (a network over no bodies) converges in one
+  sweep and says so.
+  Fuzzed with toy linear rings against a Newton reference (gain ≤ 0.5), Aitken within plain GS + 2 sweeps
+  (gain ≤ 0.7; measured mean +0.3, min −4), and a gain over 1 refused as unconverged.
+- **The electrics kit's `resistance(at="temperature")`** (`from aicad.kits.electrics_facets import resistance`):
+  each cable's loop resistance at its own solved temperature, R₂₀(1 + 0.00393(T − 20)), read `Coupled`. Beside a
+  `thermal.network` it closes one group: the network reads `heat`, heat's fallback reads `resistance`, and
+  resistance reads `temperature`. With no network, a cable stays at 20°C and its origin says so. Its line names the
+  largest loop and the group's sweeps. The router's coupled rig converges in 4 sweeps, residual 0.003K. A forced
+  runaway (α = 3) fails the network, the resistance line and `temps_ok` with `analysis-unconverged`.
+- **Loss figures** (`kits/electrics_facets/loss_data.py`). Where a load's catalogue row has no efficiency, the figure
+  comes from what it is, by its spec's core class:
+  - a `NemaSpec` stepper gives 2·I²·R (full step, its catalogue phase resistance at 20°C);
+  - a `DriverSpec` gives 1W of logic, plus its bridges' 2·0.1Ω·I², plus switching of 2·4e-3·V·I (all assumed);
+  - a `ControllerSpec` loses (1 − η)/η of what it gives out, with η 0.9;
+  - a `ContactorSpec` gives its coil's VA × 0.5, or a pole's I²·3mΩ;
+  - a `ButtonSpec` gives its contacts' I²·3mΩ;
+  - a part class's `heat_share` gives that share of its V·I.
+
+  A kit's own spec may state its loss with `loss_in_body(volts, amps)`. The CNC kit's `ToolSpec` keeps 0.05 of its
+  losses, (1 − out/in)·V·I, in its body, so no CNC word enters the electrics kit. A stated `thermal.source` stands
+  for a ruled figure. The router's unknown heats fell from 16 to 4 (board, its feed, the converter, the 24V PSU),
+  which `variants/thermal_router.py` now states. The P2/P3 golden was re-recorded.
+- **Enclosures** (`thermal.enclosure(inside, *, walls=(), flow=0, convection=FREE_AIR, name="")`, passed as
+  `thermal.network(..., enclosure=)`). The inside air is one more node:
+  - its parts shed to it by `convection=`;
+  - its walls shed half their surface inside and half to the room;
+  - it sheds to the room by ρc_p·V̇, with flow given in m³/h.
+
+  A box with no flow and no walls is refused (`bad-check-args`), and so is a network with no exposed surface
+  (`missing-input`). The network line says "inside air <name>: … m³/h through it". Fuzzed: the energy balance
+  holds, more flow never warms anything, and every node stays at or above ambient.
+- **Cables split along their length.** A cable with a core section and both ends read (`port_frame` of its ends'
+  origins) becomes up to 8 segments of at most 250mm. Its length is surface² / (4π·volume), as for a tube.
+  - Neighbouring segments are linked by its conductors' axial conductance (copper, 385 W/(m·K), cores × section),
+    in a link family `conductor` that the contact table leaves out.
+  - Its end segments link to the parts its ends land on through half a segment.
+  - Its contacts go to the segment nearest them, judged by their distance from its two ends (assumed), and its
+    exposed surface is spread so the segments' total is the cable's.
+  - Every cable is split first and then relinked (`_relink`), so a contact between two cables links segment to
+    segment, and a cable landing on another lands on its nearest segment.
+
+  The part's temperature is its hottest segment's, with that segment's band, and the origin says "its hottest of N
+  segments". Segments never leave the network. The router's hottest lead fell from 68°C to 52°C once its ends shed
+  into what they land on.
+- **Contract gaps found (each a core edit, each tested):**
+  1. The scheduler had no coupling groups. `Schedule.groups` and `solve_group` are new.
+  2. `compose.plugins` did not follow a fallback's reads when a solver listed the facet but no plugin solved it
+     (the network lists `heat`). Now a facet no chosen plugin writes still has its fallback's reads walked,
+     transitively.
+  3. `Backbone.solve` re-solved a refused ask. It now keeps the `AnalysisError` per ask, so a refusal in a group
+     fails each reader once, with the same words.
+  4. `aicad analyse` printed a hard-coded "no coupling groups". It now names the groups it solved.
+  5. `aicad help` derives a kit's spelling from its plugin name and reads `reads` off the class, so a plugin with a
+     computed `reads` cannot be listed in `plugins=`. `HotResistance` keeps its `reads` a `ClassVar` and stays out
+     of `plugins=`.
+  6. A kit's user spelling cannot sit under `aicad.electrics` (that is core): it is
+     `from aicad.kits.electrics_facets import resistance`.
+- **Not done here:** storing a coupling group's converged result (it is solved each run); fan curves (a fan's flow from its own curve against the box's resistance, `flow=` is stated);
+  radiation inside an enclosure; a segment's own current share for a cable that feeds loads along its length.
+
 ### 4.1 Step P6's validation target: radar beams (Daniel, 2026-11-15)
 
 P6 grows from one patch's detuning to antenna **patterns**, validated against textbook closed forms:
@@ -505,7 +581,52 @@ P6 grows from one patch's detuning to antenna **patterns**, validated against te
   solver (an external adapter writing a Field, §2.2), deferred until a probe needs it.
 - The composition test: `thermal.growth` writes element shifts; `rf.pattern` reads them as phase errors
   (2π·δ/λ per element), so a warmed, bowed array shows its beam pointing shift and gain loss (Ruze: G/G₀ ≈
-  exp(−(4πε/λ)²) for rms surface error ε), with rf importing nothing of thermal.
+  exp(−(2πε/λ)²) for an array's rms error ε along the beam, one way; a reflector's is exp(−(4πε/λ)²), there and back), with rf importing nothing of thermal.
+
+### 4.1b As built in P6: the rf kit (2026-11-16)
+
+- **A kit, not a core step.** `aicad.kits.rf` (`from aicad.kits import rf`): `__init__` (the spelling, the parts,
+  the plugins, `KIT`), `array.py` (the array maths, numpy), `patch.py` (the transmission-line patch, the substrates),
+  `rf_solve.py` (the plugins' solves), `help.py`, `kernel/rf_reader.py`, plus `analysis/builtin/rf.kit`. **No `src`
+  file outside the package changed.** Outside it: two shared docs that list per kit (spec §4.2's five codes, the
+  Claude Code guide's `aicad://reference/rf`), the examples list in `tests/test_m2c_examples.py`, and one contract
+  test that used `antenna` as "a kind no kit gives" (now `sonar_head`). The two built-in-kit lists the growth
+  thread made registry-read needed nothing more.
+- **Antennas are parts.** `rf.PatchArray` is an assembly: a `Substrate` board (a subclass per material, kept in the
+  module so a build worker finds it; its top at z = 0, `mount` under it) and one `PatchPad` part per element with a
+  `feed` frame port (each patch its own part: the growth kit shifts it along its contact with the board, and a
+  24 x 24 array builds in about 3s, instanced; one fused body of 576 pads took 24s). Patches are sized by the
+  transmission-line model at the substrate's εr (Balanis Example 14.1 reproduced). Its frame is the pattern's.
+- **The entity kind `antenna`**, facets per antenna: `pattern` (`("array", (46, 72))`, dBi over θ 0..90° x
+  φ 0..355°), `gain` (directivity, lossless), `beamwidth` and `pointing` (`("array", (2,))`), `sidelobe`, `f_res`;
+  the material keys `permittivity` and `permittivity_tc` (Rogers' data sheets for RO4003C, RO4350B, RT/duroid 5880;
+  FR-4's εr); codes `rf-beam`, `rf-beam-band`, `rf-grating-lobe`, `rf-detuned`, `rf-detune-band`; `aicad help rf`.
+  Every facet is banded over the antenna's `band` (its phase shifters set at `freq`: the beam squints at the
+  ends) and, with `deform=True`, the shifts' band.
+- **Validated against the closed forms** (tests/rf/test_rf_closed_forms.py): 0.886λ/(Nd) to 1%, −13.26 dB to
+  0.05 dB, 4πA/λ² to 0.05 dB at λ/2 (0.12 dB short at 0.7λ: no mutual coupling), Chebyshev's level to 0.05 dB and
+  Taylor's to 0.6, both windows equal to scipy's, sin θ₀ = −β/(kd), 1/cos θ₀ broadening to 1%, the grating-lobe
+  limit either side, squint asin(sin θ₀·f₀/f), Ruze's exp(−(2πδ/λ)²) over 40 random draws to 1%, and a uniform
+  expansion's asin(sin θ₀/(1 + ε)). Fuzz: pointing, the aperture bound, beamwidth monotone in N, the patch model.
+- **The two designs** (`examples/radar`): the tracker, 24 x 24 on RO4003C, Taylor −30 dB n̄ 4, 6-bit phase
+  shifters, steered to 20°: 30.9 dBi, 5.7° x 5.4°, sidelobes −27 dB (a 6-bit quantisation lobe on the Taylor
+  floor); the search antenna, 8 x 2 uniform: 17.5 dBi, a 12.7° x 48° fan.
+- **Composition by name** (the review of the last step): `variants/warm_radar.py` reads `temperature` from a
+  `thermal.network`; `variants/hot_radar.py` is network -> growth -> rf: the board at 47°C (41 to 64), the 20°
+  beam moved 0.0062° (−ε·tan θ₀ to 2e-4°), the patches' f_res −8 MHz (TCεr and strain, banded by Yi 2011's
+  measured share). rf imports nothing of either kit. Free expansion is in-plane, so nothing is left along the beam
+  once the tilt is fitted out: Ruze's loss is 0 here. A bowed array needs a kit that writes a bow.
+- **Contract gaps found** (none needed a core edit, each worked round in the kit):
+  1. A plugin's `reads` are fixed when its maker runs, and the maker does not see the declarations of the same
+     checks() (the growth thread's gap too). So rf cannot read `shift` only when something writes it: the user
+     says so (`deform=True`, `strain=True`), and the scheduler's `missing-input` names what is missing otherwise.
+  2. A kit's facet names are global: `gain`, `pattern` and `pointing` are now rf's for every kind. The spec named
+     them; a later kit (boards' amplifier gain) must prefix its own.
+  3. `aicad analyse --json` carries every kit's `json_key`, so every model's output now has empty `rf_patterns` and
+     `rf_patches` lists (as it had `networks`).
+- **Cost.** A beam with a regular lattice is separable (ex(u)ᵀ·W·ey(v)): the tracker's three band frequencies take
+  under 2s. Moved elements are not: a 24 x 24 deformed beam takes about 4 to 8s, so the hot variant's analyse takes
+  about 30s; a 48 x 48 deformed one about 2 minutes.
 
 ## 5. Risks and open questions
 

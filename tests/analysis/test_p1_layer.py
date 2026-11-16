@@ -94,12 +94,14 @@ def test_an_undeclared_loop_is_refused_naming_it():
         schedule([Stub("self.loop", reads=("temperature",), writes=("temperature",))], wanted=["temperature"])
 
 
-def test_a_declared_coupling_group_is_not_solved_yet():
+def test_a_declared_coupling_group_is_scheduled_as_one_group():
+    """P7: a loop whose back edge is declared Coupled is a coupling group, its members in their one-way order."""
     plugins = [Stub("electrics.losses", reads=(Coupled("temperature", why="R rises with T"),), writes=("modulus",)),
                Stub("thermal.network", reads=("modulus",), writes=("temperature",))]
-    with pytest.raises(AnalysisError, match="coupling group electrics.losses <-> thermal.network") as err:
-        schedule(plugins, wanted=["temperature"])
-    assert err.value.code == "analysis-loop"
+    plan = schedule(plugins, wanted=["temperature"])
+    assert plan.names == ("electrics.losses", "thermal.network")
+    (group,) = plan.groups
+    assert group.coupled == ("temperature",) and group.label == "electrics.losses ⇄ thermal.network"
 
 
 def test_reading_an_undeclared_facet_is_refused():

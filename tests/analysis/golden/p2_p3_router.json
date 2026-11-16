@@ -1,44 +1,44 @@
 {
  "driver_bay": {
   "board": [
-   34.599,
-   32.929,
-   38.439
+   34.766,
+   32.827,
+   40.746
   ],
   "converter": [
-   36.07,
-   32.826,
-   44.641
+   38.64,
+   33.899,
+   48.365
   ],
   "drv_x": [
-   36.083,
-   32.828,
-   44.756
+   38.733,
+   33.903,
+   49.667
   ],
   "drv_y": [
-   36.083,
-   32.828,
-   44.756
+   38.733,
+   33.903,
+   49.663
   ],
   "drv_z": [
-   36.083,
-   32.828,
-   44.756
+   38.736,
+   33.903,
+   49.704
   ],
   "governor": [
-   37.61,
-   33.569,
-   45.754
+   50.615,
+   38.294,
+   78.521
   ],
   "psu": [
-   41.531,
-   35.134,
-   54.979
+   43.344,
+   36.209,
+   57.887
   ],
   "psu24": [
-   35.915,
-   33.035,
-   41.352
+   38.386,
+   34.167,
+   47.018
   ]
  },
  "router_heat": {
@@ -47,7 +47,15 @@
    "c_psu": 0.102854508,
    "c_psu24": 0.009396841,
    "conv_feed": 0.000285738,
+   "drv_x": 3.6432,
+   "drv_y": 3.6432,
+   "drv_z": 3.6432,
+   "fan": 2.4,
    "fan_feed": 0.00028427,
+   "governor": 55.555555556,
+   "mains.k": 1.084548808,
+   "mains.start": 5.7e-08,
+   "mains.stop": 2.27e-07,
    "mains.w_a2": 2.09e-07,
    "mains.w_coil": 2.32e-07,
    "mains.w_coil2": 1.23e-07,
@@ -61,11 +69,15 @@
    "pwm": 2.538e-06,
    "sp_cable": 0.941996814,
    "speed": 1.378e-06,
+   "x.motor": 14.112,
+   "x.z.motor": 14.112,
+   "x.z.spindle": 16.35,
    "x_cable": 0.091979462,
    "x_feed": 0.04883683,
    "x_lead": 0.466738428,
    "x_limit": 2.639e-06,
    "x_step": 5.781e-06,
+   "y.motor": 14.112,
    "y_cable": 0.318179186,
    "y_feed": 0.039459832,
    "y_lead": 0.466738428,
@@ -81,19 +93,7 @@
    "board": "board draws no figure on dc_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.board, <W>)",
    "board_feed": "board_feed: its current is not known (the circuit from psu24.dc_out: board.dc_in's draw is not found: give Power.into(..., amps=) or watts=): give Cable(..., current=), or state its heat in Router.checks(): yield thermal.source(self.board_feed, <W>)",
    "converter": "converter draws no figure on dc_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.converter, <W>)",
-   "drv_x": "drv_x draws 1.876A on dc_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.drv_x, <W>)",
-   "drv_y": "drv_y draws 1.876A on dc_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.drv_y, <W>)",
-   "drv_z": "drv_z draws 1.876A on dc_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.drv_z, <W>)",
-   "fan": "fan draws 0.1A on lead and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.fan, <W>)",
-   "governor": "governor draws 4.25A on ac_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.governor, <W>)",
-   "mains.k": "mains.k draws 4.25A on l2 and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.mains.k, <W>)",
-   "mains.start": "mains.start draws 0.00434783A on line and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.mains.start, <W>)",
-   "mains.stop": "mains.stop draws 0.00869565A on line and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.mains.stop, <W>)",
-   "psu24": "psu24: its output's watts are not known (board.dc_in on its dc_out draws no figure (and 1 more): board.dc_in's draw is not found: give Power.into(..., amps=) or watts=), so its loss is not either: give that load's draw, or state the loss in Router.checks(): yield thermal.source(self.psu24, <W>)",
-   "x.motor": "x.motor draws 2.8A on lead and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.x.motor, <W>)",
-   "x.z.motor": "x.z.motor draws 2.8A on lead and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.x.z.motor, <W>)",
-   "x.z.spindle": "x.z.spindle draws 5A on lead and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.x.z.spindle, <W>)",
-   "y.motor": "y.motor draws 2.8A on lead and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.y.motor, <W>)"
+   "psu24": "psu24: its output's watts are not known (board.dc_in on its dc_out draws no figure (and 1 more): board.dc_in's draw is not found: give Power.into(..., amps=) or watts=), so its loss is not either: give that load's draw, or state the loss in Router.checks(): yield thermal.source(self.psu24, <W>)"
   },
   "zero": 149
  }

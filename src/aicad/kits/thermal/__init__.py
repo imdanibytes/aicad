@@ -15,6 +15,9 @@
   `aicad build --only thermal` run it (and print its tables), solved once and kept in `.aicad/facets` (P4). Its line
   is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
   rule at the higher of its solved band's top and `ambient=` (`aicad build --only thermal,cables_ok`).
+- `enclosure(inside, walls=, flow=, convection=)` (heat round two): a box's inside air as one more node of the
+  network it is given to (`network(enclosure=)`): the parts `inside` shed to it at `convection` (a fan's draught), the
+  `walls` half to it and half outside, the air to the room by the `flow` through it (m³/h: a fan's, or a vent's).
 - `temps_ok(part, below=)`: every part of `part` under `below` °C at its band's top (pass); any at or over it at its
   band's bottom (fail, `too-hot`); else a pass that warns `temperature-band` (the assumptions decide it: `allow()`
   takes it). Reads the network of the same checks() (`network=` names one where there are several).
@@ -90,6 +93,49 @@ def source(part, watts) -> HeatSource:
     return HeatSource(source=line, part=target, watts=float(watts.value))
 
 
+@dataclass(frozen=True)
+class Enclosure:
+    """`thermal.enclosure(...)`: the parts `inside` a box, its `walls`, the `flow` through it (m³/h) and the inside
+    `convection`; `name` its air's name in the network's line."""
+
+    inside: tuple
+    walls: tuple
+    flow: float
+    convection: Convection
+    name: str = ""
+
+
+def _parts(value, what: str, line) -> tuple:
+    items = value if isinstance(value, (tuple, list)) else (value,)
+    return tuple(check_part(p, what, line) for p in items)
+
+
+def enclosure(inside, *, walls=(), flow=0.0, convection: Convection = FREE_AIR, name: str = "") -> Enclosure:
+    """A box's inside air, for `thermal.network(enclosure=)`: `inside` (a part or assembly, or several: each leaf under
+    them) sheds to the air at `convection` (`thermal.convection(h, low, high)`, a fan's draught; still air by default),
+    `walls` (its panels) half to the air and half outside (a thin panel's two faces, assumed), and the air to the room
+    by `flow` m³/h through it (a fan's at its working point, or a vent's; 0: sealed, so the walls must carry it out).
+    `yield thermal.network(ambient=30, enclosure=thermal.enclosure(self.bay, walls=self.panels, flow=20))`."""
+    line = caller_source()
+    if not isinstance(convection, Convection):
+        raise ModelError(f"thermal.enclosure(convection=) takes thermal.FREE_AIR or thermal.convection(h, low, high), "
+                         f"got {value_text(convection)}", code="bad-check-args", source=line)
+    if isinstance(flow, bool) or not isinstance(flow, (int, float)) or not 0 <= flow <= 100000:
+        raise ModelError(f"thermal.enclosure(flow=) is the air through it in m³/h, a plain number of 0 or more "
+                         f"(flow=20: a 40mm fan's at its working point), got {value_text(flow)}",
+                         code="bad-check-args", source=line)
+    inside_parts = _parts(inside, "thermal.enclosure", line)
+    wall_parts = _parts(walls, "thermal.enclosure(walls=)", line) if walls else ()
+    if not flow and not wall_parts:
+        raise ModelError("thermal.enclosure: a sealed box (flow=0) sheds its heat through its walls: name them "
+                         "(walls=(self.lid, self.case)) or give the flow through it (flow=20, m³/h)",
+                         code="bad-check-args", source=line)
+    if not isinstance(name, str):
+        raise ModelError(f"thermal.enclosure(name=) is text, got {value_text(name)}", code="bad-check-args",
+                         source=line)
+    return Enclosure(inside_parts, wall_parts, float(flow), convection, name)
+
+
 def _ambient(value, what: str, line) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not -50 <= value <= 300:
         raise ModelError(f"{what} is a temperature in °C, a plain number from -50 to 300 (ambient=30), got "
@@ -110,6 +156,7 @@ class NetworkAnalysis(Declaration):
 
     ambient: float = 25.0
     convection: Convection = field(default=FREE_AIR)
+    enclosures: tuple = ()
     deferred = True
     analysis = True
     keyed = False
@@ -118,18 +165,29 @@ class NetworkAnalysis(Declaration):
         return "thermal.network"
 
 
-def network(*, ambient=25, convection: Convection = FREE_AIR, name: str | None = None) -> NetworkAnalysis:
+def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None) -> NetworkAnalysis:
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node, its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
     default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient` °C. Every
-    temperature comes with a band: the assumed figures at their ends. Deferred: `aicad analyse FILE` runs it."""
+    temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
+    puts a box's inside air between its parts and the room. Long cables are split along their length. Deferred:
+    `aicad analyse FILE` runs it."""
     line = caller_source()
     if not isinstance(convection, Convection):
         raise ModelError(f"thermal.network(convection=) takes thermal.FREE_AIR or thermal.convection(h, low, high), "
                          f"got {value_text(convection)}", code="bad-check-args", source=line)
+    encs = enclosure if isinstance(enclosure, (tuple, list)) else (enclosure,)
+    if not all(isinstance(e, Enclosure) for e in encs):
+        raise ModelError(f"thermal.network(enclosure=) takes thermal.enclosure(...), or several in a tuple, got "
+                         f"{value_text(enclosure)}", code="bad-check-args", source=line)
+    names = [e.name for e in encs if e.name]
+    twice = sorted({x for x in names if names.count(x) > 1})
+    if twice:
+        raise ModelError(f"thermal.network(enclosure=): two enclosures are named {twice[0]!r}: each air node needs "
+                         f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
     return NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
-                           name=name, source=line, function="thermal.network")
+                           enclosures=tuple(encs), name=name, source=line, function="thermal.network")
 
 
 @dataclass(frozen=True, eq=False)
@@ -208,5 +266,5 @@ KIT = register(AnalysisKit(
            "(aicad help thermal).",
 ))
 
-__all__ = ["KIT", "Convection", "FREE_AIR", "HeatSource", "NetworkAnalysis", "TempsOk", "convection", "network", "source",
-           "temps_ok"]
+__all__ = ["KIT", "Convection", "Enclosure", "FREE_AIR", "HeatSource", "NetworkAnalysis", "TempsOk", "convection",
+           "enclosure", "network", "source", "temps_ok"]

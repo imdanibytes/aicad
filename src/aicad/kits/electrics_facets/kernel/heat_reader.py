@@ -9,6 +9,10 @@ subtree (`aicad.analysis.kernel.subtree.Subtree`), each a `KitView` of the kit, 
 - `losses`: each part on a power circuit as a load, `((η, output W) or None, origin or why)`: a pass-through with
   an efficiency (its `Power.into(efficiency=)`, or a supply's catalogue `efficiency`) by its feeds' draw; a load with
   no loss figure None, its why naming the `thermal.source` line that states it.
+- `rule_losses` (heat round two): each part on a power circuit as a load with no efficiency that a loss rule of the
+  kit covers (`aicad.kits.electrics_facets.loss_data`: a stepper's windings, a driver, a governor, a contactor, a
+  spindle's body, a part with `heat_share`), `(W, how)` summed over its loads; such a part is in `losses` only where
+  another of its loads has no figure.
 - `stated_heat`: each part's `thermal.source` records summed, `(W, their lines)`: read from every part's checks() in
   the model, so an enclosing assembly may state a sub-assembly's part's heat. `stated_twice`: each part stated by more
   than one line, `(their lines, "")` (the network warns: two lines add up, which is seldom meant).
@@ -28,6 +32,7 @@ from aicad.core.part import PartPattern, port_origin
 from aicad.electrics.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.kernel.measure import circuits_for, records_of
+from aicad.kits.electrics_facets.loss_data import rule_loss
 
 
 def _below_root(part) -> str:
@@ -116,10 +121,26 @@ def _watts_out(walk, owner, feeds) -> tuple:
 
 def losses(sub) -> tuple:
     """`losses`: each part on a power circuit as a load, `((η, output W) or None, origin or why)`."""
+    return _losses(sub)[0]
+
+
+def rule_losses(sub) -> tuple:
+    """`rule_losses`: each part a loss rule covers, `(W, how)`."""
+    return _losses(sub)[1]
+
+
+def _losses(sub) -> tuple:
+    if "losses" not in sub.kept:
+        sub.kept["losses"] = _read_losses(sub)
+    return sub.kept["losses"]
+
+
+def _read_losses(sub) -> tuple:
     root_part, leaves = sub.root_part, sub.leaves
     walk = circuits_for(root_part)
     found: dict = {}  # key -> [(eta, out, origin)] or a why
     unknown: dict = {}
+    ruled: dict = {}  # key -> [(W, how)]
     for circuit in walk:
         if circuit.kind != "power":
             continue
@@ -148,6 +169,10 @@ def losses(sub) -> tuple:
                 continue
             if ld.amps is not None and ld.amps.value == 0:
                 continue
+            rule = rule_loss(owner, ld, circuit, walk)
+            if rule is not None:
+                ruled.setdefault(key, []).append((float(rule[0]), f"{origin.name}: {rule[1]}"))
+                continue
             draws = "draws no figure" if ld.amps is None else f"draws {ld.amps}"
             unknown[key] = (f"{_below_root(owner)} {draws} on {origin.name} and aicad has no loss figure for it (no "
                             f"efficiency= on its Power, none in its catalogue entry): state its heat in "
@@ -162,7 +187,9 @@ def losses(sub) -> tuple:
         values[key] = ((eta, out), "; ".join(r[2] for r in rows))
     for key, why in unknown.items():
         values[key] = (None, why)
-    return values, {}
+    rules = {k: (sum(w for w, _ in rows), "; ".join(h for _, h in rows)) for k, rows in ruled.items()
+             if k not in unknown}
+    return (values, {}), (rules, {})
 
 
 def _stated(root, node) -> tuple:

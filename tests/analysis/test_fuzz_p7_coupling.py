@@ -7,10 +7,20 @@ within the facet's tol; Aitken never needs more sweeps than plain Gauss-Seidel p
 """
 import numpy as np
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 
 from aicad.analysis import AnalysisError, run, schedule
-from tests.analysis.coupled_toys import BONE, PARTS, TOL, Link, newton, ring, scratch, sweeps
+from tests.analysis.coupled_toys import (
+    BONE,
+    PARTS,
+    TOL,
+    Link,
+    newton,
+    ring,
+    scratch,
+    sweeps,
+)
 
 FACETS = [f"cp{i}" for i in range(4)]
 

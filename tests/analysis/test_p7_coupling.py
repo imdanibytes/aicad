@@ -4,10 +4,19 @@ is refused with `analysis-unconverged`, and no reader sees a half-solved value."
 import numpy as np
 import pytest
 
-from aicad.analysis import AnalysisError, Backbone, run, schedule
-from aicad.analysis import scheduler
+from aicad.analysis import AnalysisError, Backbone, run, schedule, scheduler
 from aicad.diagnostics import core_codes
-from tests.analysis.coupled_toys import BONE, PARTS, TOL, Link, Start, newton, ring, scratch, sweeps
+from tests.analysis.coupled_toys import (
+    BONE,
+    PARTS,
+    TOL,
+    Link,
+    Start,
+    newton,
+    ring,
+    scratch,
+    sweeps,
+)
 
 
 def _pair(gain_a=0.5, gain_b=0.6, b=1.0):
@@ -43,7 +52,7 @@ def test_the_first_sweep_starts_at_the_fallback_that_reads_nothing():
         links = _pair()
         plan = schedule(links, wanted=["toy_t"], fallbacks={})
         assert plan.groups[0].seeds == {}
-        seeded = scheduler.Group(plan.groups[0].members, ("toy_t",), {"toy_t": Start("toy_t", 2.6 / 0.7)})
+        seeded = scheduler.CouplingGroup(plan.groups[0].members, ("toy_t",), {"toy_t": Start("toy_t", 2.6 / 0.7)})
         out = scheduler.solve_group(seeded, plan, {}, BONE)
         assert sweeps(out["toy_t"]) == 1  # started at the fixed point: one sweep confirms it
 

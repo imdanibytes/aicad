@@ -32,8 +32,8 @@ def _solved(part, only=ONLY):
     from aicad.analysis.kernel.compose import solve
     from aicad.check_run import CheckRun, running
     from aicad.kernel.mass import MassReader
-    from aicad.kernel.measure.run import _declared
     from aicad.kernel.measure.base import aicad_errors_only
+    from aicad.kernel.measure.run import _declared
 
     result = build(part, only=only)
     built, profile = result.built, result.profile

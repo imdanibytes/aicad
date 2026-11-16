@@ -35,7 +35,7 @@ OMEGA = (0.05, 1.0)  # its clamp: never past a full step, so a runaway (loop gai
 
 
 @dataclass(frozen=True)
-class Group:
+class CouplingGroup:
     """A coupling group (spec §2.4): its `members` in sweep order, its `coupled` facets (read through a `Coupled`
     edge inside it, sorted) and each one's `seeds` (facet -> the fallback whose values the first sweep reads)."""
 
@@ -217,7 +217,7 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Sche
             if not isinstance(r, Coupled):
                 undeclared.setdefault(w.name, set()).add(p.name)
     comps = _sccs(list(selected), edges)
-    groups: dict = {}  # a group's first name -> Group
+    groups: dict = {}  # a group's first name -> CouplingGroup
     for comp in comps:
         if not _is_loop(comp, edges):
             continue
@@ -252,8 +252,8 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Sche
     return Schedule(tuple(order), chosen, tuple(groups[n] for n in sorted(groups)))
 
 
-def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks: dict) -> Group:
-    """`comp` (a strongly connected component whose loops each pass a `Coupled` read) as a `Group`: its members in the
+def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks: dict) -> CouplingGroup:
+    """`comp` (a strongly connected component whose loops each pass a `Coupled` read) as a `CouplingGroup`: its members in the
     order of its one-way edges (a DAG inside it: an undeclared loop was refused), ties by name; its coupled facets,
     each with a `tol` over 0 (else `bad-analysis`: equality within a loop needs one); each one's seed, its fallback
     where that reads nothing."""
@@ -284,7 +284,7 @@ def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks
                                 f"converges when each coupled value moves by no more than its facet's tol; give the "
                                 f"facet one", source=p.source, code="bad-analysis")
     seeds = {f: fallbacks[f] for f in coupled if f in fallbacks and not fallbacks[f].reads}
-    return Group(tuple(members), tuple(coupled), seeds)
+    return CouplingGroup(tuple(members), tuple(coupled), seeds)
 
 
 def _digest(plugin, inputs: dict) -> str:
@@ -400,7 +400,7 @@ def _diff_unit(f: str) -> str:
     return "K" if unit == "°C" else unit
 
 
-def solve_group(group: Group, plan: Schedule, out: dict, backbone, store=None, *, aitken: bool = True) -> dict:
+def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, store=None, *, aitken: bool = True) -> dict:
     """`group` solved (spec §2.4): facet -> `FacetValue` for every facet its members write (as `run` publishes
     them), each with a "coupled" input; else `analysis-unconverged`."""
     x = {}

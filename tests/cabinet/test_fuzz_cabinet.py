@@ -5,6 +5,8 @@
 - A gland holds one cable exactly when its diameter is within its clamping range; a brush plate a bundle exactly
   when the bundle's diameter (70% fill) is within its slot; a bundle grows with each cable added, and one cable is
   its own diameter.
+- A gland on a sleeved bundle holds it exactly when the bundle is within its sleeve and the sleeve within the
+  gland's range.
 - An opening the spec accepts lies inside its panel's flat field and over no other on the same panel; one it
   refuses is off the field or over another.
 - `sealed_ok`'s and `vents_ok`'s verdicts do not depend on the order the openings are declared in.
@@ -121,3 +123,17 @@ def test_sealed_and_vents_do_not_depend_on_the_openings_order(order, unfiltered)
                 if o.name == unfiltered else o for o in seq]
 
     assert _verdicts(made(order)) == _verdicts(made(OPENINGS))
+
+
+@given(st.lists(st.floats(min_value=0.5, max_value=12.0, allow_nan=False), min_size=1, max_size=8))
+def test_a_sleeved_gland_holds_a_bundle_exactly_when_sleeve_and_gland_both_do(ods):
+    """A gland on a sleeved bundle (the enclosure review, 2026-11-16): it holds the bundle exactly when the bundle's
+    diameter is within its sleeve's top and the sleeve's outside (at least its relaxed diameter, plus its wall twice)
+    within the gland's range; the sleeve's outside never under the bundle's."""
+    g, sl = cabinet.GLAND_M16, cabinet.SLEEVE_PET_10
+    d = bundle(ods)
+    od = sl.over(d)
+    assert od >= d + 2 * sl.wall - 1e-9 and od >= sl.fits[0]
+    ok, why = clamps(g, ods, sl)
+    lo, hi = g.clamp
+    assert ok == (d <= sl.fits[1] + 1e-9 and lo - 1e-9 <= od <= hi + 1e-9), (ods, d, od, why)

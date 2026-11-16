@@ -345,3 +345,34 @@ def test_an_allow_on_a_part_of_another_tree_is_bad_allow_not_a_crash():
 
     err = _error(Rack())
     assert err.code == "bad-allow" and "is not of rack" in err.message and "holder" in err.message
+
+
+class Blank(Part):
+    """A 3000 x 100mm plate of 1.5mm sheet: its flat pattern over the 1250 x 2500mm stock sheet (`sheet-size`, a
+    diagnostic that flags nothing narrower than its part)."""
+
+    process = "sheet"
+    material = "steel"
+
+    def build(self):
+        self.plate = Box(3000 * mm, 100 * mm, 1.5 * mm)
+
+
+class Blanks(Assembly):
+    """A kit's sub-assembly of two blanks."""
+
+    def build(self):
+        self.big = Blank()
+        self.other = Blank().at(0 * mm, 200 * mm, 0 * mm)
+
+
+def test_a_scoped_allow_on_a_grandchild_covers_its_flagless_diagnostic_only():
+    class Shop(Assembly):
+        def build(self):
+            self.kit = Blanks()
+            self.allow("sheet-size", reason="welded from two blanks", on=self.kit.big)
+
+    result = build(Shop())
+    sizes = {d.path: d.suppressed_reason for d in of(result.diagnostics, "sheet-size")}
+    assert sizes == {"shop.kit.big": "welded from two blanks", "shop.kit.other": None}, sizes
+    assert of(result.diagnostics, "unused-allow") == []

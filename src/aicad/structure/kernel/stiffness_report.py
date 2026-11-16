@@ -17,11 +17,13 @@ mode under 30Hz), `decompresses` (a torqued face-to-face joint's moment over its
 shear over μ·n·F_p, μ a placeholder), `preload-exceeded` (a block past 2.8·P0 of a stated preload). Working units N,
 mm, N·mm."""
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.structure.kernel.stiffness_measured import _um, along_words, band_of, end_of, free_at, solve_pose, solved
+from aicad.structure.kernel.stiffness_measured import (LoopRefused, _um, along_words, band_of, end_of, free_at,
+                                                       loop_readings, solve_pose, solved)
 from aicad.structure.stiffness import GENERIC
 from aicad.structure import springs as sp
 from aicad.structure import stiffness_data as td
@@ -602,3 +604,56 @@ def _guides(sol, springs: list, node, c: int, label: str, warns: list, point: st
         if sp.preload_exceeded(part.spec, preload, across):
             warns.append(("preload-exceeded", f"{s.extra['carriage']} ({label}, at the worst pose for {point}): "
                                               f"{across:.3g}N across its rail, {sp.preload_words(part.spec, preload)}"))
+
+
+@dataclass(frozen=True)
+class DirectionMode:
+    """One load direction's first mode as the report's line reads it (`first_modes`): `way` ("along x"), the worst
+    `pose`'s label, `kind` "band" (`band` the `modes.Modes`), "zero" (a mass nothing holds that way: 0Hz) or
+    "unknown" (`words` why), and the `ground` words (where the bench holds the machine)."""
+
+    way: str
+    pose: str
+    kind: str
+    band: object = None
+    words: str = ""
+    ground: str = ""
+
+
+def first_modes(node, decl, profile, declared=()):
+    """The first mode of `decl`'s loop (a `StiffnessOk` or a `TipOk`) on `node` (the checking node's flat view), per
+    load direction at that direction's worst pose, exactly as `report` prints its "first mode" lines (the same
+    loop, readings, pose and `_first_mode`): a list of `DirectionMode`, a direction with no line left out (its static
+    shape unread); `LoopRefused` where the check would fail before its modes (no loop, a mechanism at the stiff end,
+    nothing that gives). A public query for an analysis kit (the vibration kit's `f1[structure]`)."""
+    got = loop_readings(node, decl, profile, declared)
+    if isinstance(got, LoopRefused):
+        return got
+    base, calibrated, readings = got
+    out, memos = [], {}
+    for c, (label, _, f) in enumerate(decl.loads):
+        loop = calibrated.get(c, (base, None))[0]
+        memo = memos.setdefault(id(loop), {})
+        stiff = band_of(readings, c, "stiff")
+        if stiff is None:
+            free = free_at(readings, c, "stiff")
+            return LoopRefused(f"{along_words(label)} at {loop.poses[free.pose][0]}: {free.free}", "bad-load")
+        if not stiff[0] > 0:
+            return LoopRefused(f"{along_words(label)}: nothing on the loop gives (it reads rigid)", "bad-load")
+        k = (band_of(readings, c, "soft") or band_of(readings, c, "centre") or stiff)[1]
+        if not solved(solve_pose(node, loop, decl, k), c):
+            continue
+        way, pose = along_words(label), loop.poses[k][0]
+        try:
+            mode = _first_mode(node, decl, loop, c, f, profile, k, memo)
+        except IllConditioned as err:
+            out.append(DirectionMode(way, pose, "unknown", words=err.message))
+            continue
+        if mode is None:
+            continue
+        ground = memo[k][4] if memo.get(k) is not None else ""
+        if mode[0] == "band":
+            out.append(DirectionMode(way, pose, "band", mode[1], ground=ground))
+        else:
+            out.append(DirectionMode(way, pose, mode[0], words=mode[1], ground=ground))
+    return out

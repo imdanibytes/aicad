@@ -332,13 +332,36 @@ def measure_stiffness_ok(node, decl, profile, declared=()):
     joints on the fit's interval; one it can't take fails the check with its code."""
     from aicad.kernel.measure import _result
 
+    got = loop_readings(node, decl, profile, declared)
+    if isinstance(got, LoopRefused):
+        return _result(node, decl, FAIL, got.message, code=got.code, inputs=got.inputs)
+    loop, calibrated, readings = got
+    from aicad.structure.kernel.stiffness_report import report
+
+    return report(node, decl, loop, readings, profile, calibrated=calibrated)
+
+
+@dataclass(frozen=True)
+class LoopRefused:
+    """Why a stiffness loop can't be read (`loop_readings`): the check's failing words, its code and its record."""
+
+    message: str
+    code: str
+    inputs: tuple = ()
+
+
+def loop_readings(node, decl, profile, declared=()):
+    """`decl`'s (a `StiffnessOk` or `TipOk`) loop on `node` (the checking node's flat view), solved: `(loop,
+    calibrated, readings)` as `measure_stiffness_ok` reads them, `calibrated` each dialled direction's `(loop, Fit)`;
+    else `LoopRefused` (a loop it can't build, a measurement it can't fit). The verdict's and the first mode's
+    (`stiffness_report.first_modes`) one route."""
     try:
         loop = build_loop(node, decl, profile, declared)
     except LoopError as err:
-        return _result(node, decl, FAIL, err.message, code=err.code)
+        return LoopRefused(err.message, err.code)
     calibrated, refused = end_of(decl).calibrate(node, loop, decl)
     if refused is not None:
-        return _result(node, decl, FAIL, refused[0], code=refused[1], inputs=loop.inputs)
+        return LoopRefused(refused[0], refused[1], tuple(loop.inputs))
     if not calibrated:
         readings = solve_loop(node, loop, decl)
     else:  # each direction solved once: the uncalibrated on the loop, a calibrated one on its own (read back as c)
@@ -350,9 +373,7 @@ def measure_stiffness_ok(node, decl, profile, declared=()):
             for r in solve_loop(node, on, dataclasses.replace(decl, loads=tuple(decl.loads[c] for c in which))):
                 r.direction = which[r.direction]
                 readings.append(r)
-    from aicad.structure.kernel.stiffness_report import report
-
-    return report(node, decl, loop, readings, profile, calibrated=calibrated)
+    return loop, calibrated, readings
 
 
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:

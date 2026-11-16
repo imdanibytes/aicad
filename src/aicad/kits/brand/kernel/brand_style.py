@@ -18,8 +18,9 @@
   the side, their nearest distance (`BRepExtrema_DistShapeShape`). Two faces: `cold_gap`, `gap()`'s reading.
 - **Bends.** Each bend of a visible sheet part's flat pattern (`processes.sheet.kernel.sheet_lints.flat_of`, made once
   per part and shared with the sheet lints), a hem's fold left out.
-- **Windows.** The glass's largest planar face square to the door's thinnest axis, over the door's outline across
-  that axis (its tight box).
+- **Windows.** The glass seen through the door: the glass's largest planar face square to the door's thinnest axis,
+  less each of the door's faces square to that axis moved into its plane (a pane clamped behind its opening shows
+  only the opening), over the door's outline across that axis (its tight box).
 
 Directions are the product's own (its placement turns them into the model's axes)."""
 import math
@@ -30,7 +31,9 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Plane
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
 from aicad.checks import FAIL, PASS, CheckResult, Input, short_name
@@ -43,6 +46,7 @@ from aicad.kernel.connections import Graph
 from aicad.kernel.fab_screws import head_at
 from aicad.kernel.faces import area, centroid, faces_of, plane_normal
 from aicad.kernel.measure.static import cold_gap
+from aicad.kernel.nondestructive import non_destructive
 from aicad.kernel.units import units, view
 from aicad.kits.brand import BEND_TOL, FACES, StyleOk, end_name, hex_of, in_band
 from aicad.parts.fasteners import (
@@ -244,11 +248,16 @@ def _side_name(node, d: np.ndarray) -> str:
 # --- the rules ------------------------------------------------------------------------------------------------------
 
 
+def _nearest(brand, h: str) -> tuple:
+    """The palette's `(role, colour)` nearest `h` (in RGB)."""
+    return min(brand.palette, key=lambda rc: sum((a - b) ** 2 for a, b in zip(rgb(h), rgb(rc[1]))))
+
+
 def _colours(items, seen, decl, faults):
     brand = decl.brand
     palette = brand.colours()
     safety = brand.safety_hex()
-    exterior, exempt = _flat(decl.exterior), _flat(decl.exempt)
+    exterior, exempt, devices = _flat(decl.exterior), _flat(decl.exempt), _flat(decl.safety)
     judged = 0
     for idx, it in enumerate(items):
         if idx not in seen and not _under(it.part, exterior):
@@ -262,8 +271,16 @@ def _colours(items, seen, decl, faults):
             faults.append(("brand-colour", it.box.mean(0),
                            f"{it.key} is visible and has no colour: give it one of the palette's, colour="
                            f"\"{brand.palette[0][1]}\" ({brand.palette[0][0]}), or exempt= it"))
-        elif h not in palette and h not in safety:
-            nearest = min(brand.palette, key=lambda rc: sum((a - b) ** 2 for a, b in zip(rgb(h), rgb(rc[1]))))
+        elif h in safety and h not in palette:
+            if not _under(it.part, devices):
+                nearest = _nearest(brand, h)
+                faults.append(("brand-colour", it.box.mean(0),
+                               f"{it.key} is visible in {given}, a safety colour: {brand.name} keeps its safety "
+                               f"colours (IEC 60204-1 §10.7, ISO 13850) for safety devices: name it in safety= if "
+                               f"it is one (an emergency stop, its legend disc), else paint it the palette's "
+                               f"nearest, colour=\"{nearest[1]}\" ({nearest[0]})"))
+        elif h not in palette:
+            nearest = _nearest(brand, h)
             faults.append(("brand-colour", it.box.mean(0),
                            f"{it.key} is visible in {given}, not one of {brand.name}'s colours: paint it the "
                            f"palette's nearest, colour=\"{nearest[1]}\" ({nearest[0]}), or exempt= it"))
@@ -408,6 +425,27 @@ def _bends(items, seen, decl, profile, faults) -> int:
     return read
 
 
+def _seen_through(glass, door_shapes, e: np.ndarray) -> float:
+    """The area (mm²) of the glass's face `glass` (face, centroid, area) that the door does not cover along `e` (its
+    thinnest axis): the face less each of the door's faces square to `e`, moved into its plane. A pane larger than its
+    opening, its margin clamped behind the door's leaf, shows only the opening."""
+    face, c, whole = glass
+    tools = []
+    for f, n, fc, _ in _planar(door_shapes):
+        if abs(float(n @ e)) <= SQUARE:
+            continue
+        shift = float((c - fc) @ e) * e
+        t = gp_Trsf()
+        t.SetTranslation(gp_Vec(*map(float, shift)))
+        tools.append(BRepBuilderAPI_Transform(f, t, True).Shape())
+    if not tools:
+        return whole
+    op = non_destructive(BRepAlgoAPI_Cut(), [face], tools)
+    if not op.IsDone():
+        return whole
+    return sum(area(f) for f in faces_of(op.Shape()))
+
+
 def _windows(node, decl, faults) -> list:
     shown = []
     for w in decl.windows:
@@ -422,14 +460,14 @@ def _windows(node, decl, faults) -> list:
         door_area = float(np.prod(np.delete(ext, thin)))
         e = np.zeros(3)
         e[thin] = 1.0
-        faces = [a for _, n, _, a in _planar(_bodies(glass)) if abs(float(n @ e)) > SQUARE]
-        glass_area = max(faces, default=0.0)
+        faces = [(f, c, a) for f, n, c, a in _planar(_bodies(glass)) if abs(float(n @ e)) > SQUARE]
+        glass_area = _seen_through(max(faces, key=lambda fca: fca[2]), _bodies(door), e) if faces else 0.0
         share = glass_area / door_area if door_area > 0 else 0.0
         want = decl.brand.window_share if w.share is None else w.share
         if share < want - 1e-9:
             faults.append(("brand-window", tuple(box.mean(0)),
                            f"{short_name(w.glass)} is {share:.0%} of {short_name(w.door)}'s face "
-                           f"({glass_area / 100:.0f} of {door_area / 100:.0f}cm²), under {want:.0%}: enlarge the "
+                           f"({glass_area / 100:.0f} of {door_area / 100:.0f}cm², the glass seen through it), under {want:.0%}: enlarge the "
                            f"window to at least {want * door_area / 100:.0f}cm² (the cut is watched, not guessed)"))
         shown.append(f"window {short_name(w.glass)} {share:.0%} of {short_name(w.door)}")
     return shown

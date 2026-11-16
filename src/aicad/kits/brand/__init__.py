@@ -16,8 +16,8 @@ as data (`Brand`), and a check that holds a product to it (`style_ok`). Register
 - `GRAPHITE`: aicad Works' own language (spec §2), the house style.
 - `reveal(a, b, nominal=, tol=)` and `window(glass, door, share=)`: the pairs the check measures, given to
   `style_ok(reveals=, windows=)`.
-- `style_ok(product, brand, reveals=, windows=, exterior=, exempt=)`: five rules, each failure naming the part and
-  the fix (the kit's kernel side, `aicad.kits.brand.kernel.brand_style`).
+- `style_ok(product, brand, reveals=, windows=, exterior=, exempt=, safety=)`: five rules, each failure naming the
+  part and the fix (the kit's kernel side, `aicad.kits.brand.kernel.brand_style`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
@@ -249,8 +249,9 @@ def reveal(a, b, *, nominal: Quantity | None = None, tol: Quantity | None = None
 
 
 def window(glass, door, *, share: float | None = None) -> WindowShare:
-    """A door's window for `style_ok(windows=[...])`: `glass`'s face (its largest face square to the door's
-    thinnest axis) is at least `share` (default the brand's `window_share`) of `door`'s face (its outline: its
+    """A door's window for `style_ok(windows=[...])`: the glass seen through the door (`glass`'s largest face square
+    to the door's thinnest axis, less what the door covers along that axis: a pane clamped behind its opening shows
+    only the opening) is at least `share` (default the brand's `window_share`) of `door`'s face (its outline: its
     bounding box across that axis)."""
     src = caller_source()
     g, d = check_part(glass, "brand.window glass", src), check_part(door, "brand.window door", src)
@@ -260,8 +261,8 @@ def window(glass, door, *, share: float | None = None) -> WindowShare:
 @dataclass(frozen=True, eq=False)
 class StyleOk(Declaration):
     """`brand.style_ok(...)`'s declaration: the `product` (the assembly whose checks() yields it), its `brand`, the
-    `reveals` and `windows` it measures, the parts held `exterior` whatever the sight lines say and those `exempt`
-    from the palette."""
+    `reveals` and `windows` it measures, the parts held `exterior` whatever the sight lines say, those `exempt`
+    from the palette, and the `safety` devices that may wear the brand's safety colours."""
 
     measured_by = Measured("aicad.kits.brand.kernel.brand_style:measure_style")
 
@@ -271,6 +272,7 @@ class StyleOk(Declaration):
     windows: tuple = ()
     exterior: tuple = ()
     exempt: tuple = ()
+    safety: tuple = ()
 
     def default_name(self) -> str:
         return f"brand.style_ok({short_name(self.product)}, {self.brand.name})"
@@ -282,14 +284,15 @@ def _parts(values, what: str, src) -> tuple:
 
 
 @declares
-def style_ok(product, brand: Brand, *, reveals=(), windows=(), exterior=(), exempt=(),
+def style_ok(product, brand: Brand, *, reveals=(), windows=(), exterior=(), exempt=(), safety=(),
              name: str | None = None) -> StyleOk:
     """`product` held to `brand` (yield it from the product's own checks(): `brand.style_ok(self, brand.GRAPHITE)`):
 
-    1. every visible part's colour is one of the palette's (safety colours exempt). Visible: the first body a sight
-       line meets, on a grid over the product's box along each of its six faces' normals, where no neighbouring line
-       meets a body more than two grid steps nearer (a line that slips through a reveal or a slot sees nothing); a
-       part inside the shell is never met. `exterior=` holds parts visible whatever the lines say, `exempt=` takes
+    1. every visible part's colour is one of the palette's, or one of the brand's safety colours on a part of
+       `safety=` (the safety devices: an emergency stop's head, its legend disc; a part below one counts). Visible:
+       the first body a sight line meets, on a grid over the product's box along each of its six faces' normals,
+       where no neighbouring line meets a body more than two grid steps nearer (a line that slips through a reveal
+       or a slot sees nothing); a part inside the shell is never met. `exterior=` holds parts visible whatever the lines say, `exempt=` takes
        parts out of the palette rule (a bought gland seen from outside);
     2. no fastener head on a show face: each screw the connection graph finds (its head where `fab_screws.head_at`
        puts it) and each bolt or rivet part, whose head faces within 45deg of a show face's normal and is open to
@@ -297,7 +300,7 @@ def style_ok(product, brand: Brand, *, reveals=(), windows=(), exterior=(), exem
     3. each of `reveals` (`brand.reveal`) within its nominal ± tol, each side;
     4. every bend of each visible sheet part (`process = "sheet"`) at the brand's inside radius, `bend_radius` x its
        thickness (a hem's fold is its own);
-    5. each of `windows` (`brand.window`) at least its share of its door's face.
+    5. each of `windows` (`brand.window`): the glass seen through its door at least its share of the door's face.
 
     A failure lists each rule's faults, each naming the part and the fix; its code is the first failing rule's."""
     src = caller_source()
@@ -314,7 +317,8 @@ def style_ok(product, brand: Brand, *, reveals=(), windows=(), exterior=(), exem
     if not all(isinstance(w, WindowShare) for w in windows):
         raise _bad(f"brand.style_ok windows= takes brand.window(glass, door) pairs, got {value_text(windows)}", src)
     return StyleOk(product, brand, reveals, windows, _parts(exterior, "brand.style_ok exterior", src),
-                   _parts(exempt, "brand.style_ok exempt", src), name=name, source=src)
+                   _parts(exempt, "brand.style_ok exempt", src), _parts(safety, "brand.style_ok safety", src),
+                   name=name, source=src)
 
 
 CODES = (

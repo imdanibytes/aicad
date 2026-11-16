@@ -119,6 +119,8 @@ class Cabinet(Assembly):
     turns the order the parts are made in."""
 
     handle_colour = ORANGE
+    panel_colour = GRAPHITE
+    glass_type = None  # a Glass subclass in place of Glass (`PaneBehind`)
     from_front = False
     order = 0
     bend: Length = 3 * mm
@@ -128,9 +130,10 @@ class Cabinet(Assembly):
 
     def build(self):
         makers = [
-            ("panel", lambda: Panel(bend=self.bend, colour=GRAPHITE)),
+            ("panel", lambda: Panel(bend=self.bend, colour=self.panel_colour)),
             ("door", lambda: Door(width=self.door_w, win_w=self.win_w, win_h=self.win_h, colour=CHALK)),
-            ("glass", lambda: Glass(w=self.win_w, h=self.win_h, colour=SMOKE)),
+            ("glass", lambda: self.glass_type(colour=SMOKE) if self.glass_type else
+             Glass(w=self.win_w, h=self.win_h, colour=SMOKE)),
             ("handle", lambda: Handle(colour=self.handle_colour)),
             ("badge", lambda: (Badge if self.from_front else InsideBadge)(colour=CHALK)),
             ("boss", lambda: (Boss if self.from_front else InsideBoss)(colour=GRAPHITE)),
@@ -241,3 +244,36 @@ class ClosedShown(Closed):
 
 class Repainted(Cabinet):
     """The good box, its handle's colour set by the cache test."""
+
+
+class Pane(Glass):
+    """A pane 100 x 84 behind the door (y 10 to 14), larger than its 80 x 70 window: its margin clamped behind the
+    door's face, only the window's 80 x 70 seen."""
+
+    w: Length = 100 * mm
+    h: Length = 84 * mm
+
+    def build(self):
+        self.body = Box(self.w, 4 * mm, self.h).at(0 * mm, 12 * mm, 75 * mm - self.h / 2)
+
+
+class PaneBehind(Cabinet):
+    """The good box with its glass a pane behind the door, larger than the window it shows through."""
+
+    glass_type = Pane
+
+
+class SafetyPanel(Cabinet):
+    """The panel painted safety yellow: a safety colour on a part that is no safety device."""
+
+    panel_colour = "safety yellow #FFD100"
+
+
+class SafetyHandle(Cabinet):
+    """The handle in safety red, named a safety device (a stop's head, say): its colour is allowed there."""
+
+    handle_colour = "safety red #C8102E"
+
+    def checks(self):
+        yield brand.style_ok(self, brand.GRAPHITE, reveals=[brand.reveal(self.door, self.panel)],
+                             windows=[brand.window(self.glass, self.door)], safety=[self.handle])

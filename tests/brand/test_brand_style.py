@@ -84,10 +84,38 @@ def test_two_faults_are_both_named_the_first_rule_giving_the_code():
     assert "handle is visible in red" in c.message and "screw head on badge" in c.message
 
 
-@pytest.mark.parametrize("colour", ["#f05a1a", "#F05A1A", "orange #f05A1a", "#C8102E", "safety yellow #ffd100"])
-def test_any_spelling_of_a_palette_or_safety_colour_passes(colour):
+@pytest.mark.parametrize("colour", ["#f05a1a", "#F05A1A", "orange #f05A1a"])
+def test_any_spelling_of_a_palette_colour_passes(colour):
     c = check_of(fx.painted(colour))
     assert c.passed, c.message
+
+
+@pytest.mark.parametrize("colour", ["#C8102E", "safety yellow #ffd100"])
+def test_a_safety_colour_on_a_part_that_is_no_safety_device_fails(colour):
+    """The safety colours are a stop's and its legend's (IEC 60204-1 §10.7, ISO 13850), not a free accent."""
+    c = check_of(fx.painted(colour))
+    assert not c.passed and c.code == "brand-colour", c.message
+    assert "handle is visible in" in c.message and "a safety colour" in c.message and "safety=" in c.message
+
+
+def test_a_safety_yellow_cabinet_fails():
+    c = check_of(fx.SafetyPanel)
+    assert not c.passed and c.code == "brand-colour", c.message
+    assert "panel is visible in safety yellow #FFD100, a safety colour" in c.message
+    assert 'colour="' in c.message  # the palette's nearest offered
+
+
+def test_a_safety_colour_on_a_declared_safety_device_passes():
+    c = check_of(fx.SafetyHandle)
+    assert c.passed, c.message
+
+
+def test_a_pane_behind_its_window_counts_only_the_glass_seen_through_it():
+    """A pane 100 x 84 clamped behind an 80 x 70 window shows 80 x 70: 52% of the 114 x 94 door, as the glass in the
+    window's cut does, not its own 78%."""
+    c = check_of(fx.PaneBehind)
+    assert c.passed, c.message
+    assert "window glass 52% of door" in c.message, c.message
 
 
 def test_an_exempt_part_is_out_of_the_palette_rule():

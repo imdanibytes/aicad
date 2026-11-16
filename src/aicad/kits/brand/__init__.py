@@ -206,7 +206,7 @@ class Reveal:
 
 
 @dataclass(frozen=True, eq=False)
-class Window:
+class WindowShare:
     """`brand.window(glass, door)`: `glass`'s face is at least `share` of `door`'s (None: the brand's)."""
 
     glass: object = None
@@ -248,13 +248,13 @@ def reveal(a, b, *, nominal: Quantity | None = None, tol: Quantity | None = None
     return Reveal(a, b, n, t, f"{end_name(a)}–{end_name(b)}", src)
 
 
-def window(glass, door, *, share: float | None = None) -> Window:
+def window(glass, door, *, share: float | None = None) -> WindowShare:
     """A door's window for `style_ok(windows=[...])`: `glass`'s face (its largest face square to the door's
     thinnest axis) is at least `share` (default the brand's `window_share`) of `door`'s face (its outline: its
     bounding box across that axis)."""
     src = caller_source()
     g, d = check_part(glass, "brand.window glass", src), check_part(door, "brand.window door", src)
-    return Window(g, d, None if share is None else _fraction(share, "brand.window share", src), src)
+    return WindowShare(g, d, None if share is None else _fraction(share, "brand.window share", src), src)
 
 
 @dataclass(frozen=True, eq=False)
@@ -311,7 +311,7 @@ def style_ok(product, brand: Brand, *, reveals=(), windows=(), exterior=(), exem
     windows = tuple(windows) if isinstance(windows, (list, tuple)) else (windows,)
     if not all(isinstance(r, Reveal) for r in reveals):
         raise _bad(f"brand.style_ok reveals= takes brand.reveal(door, frame) pairs, got {value_text(reveals)}", src)
-    if not all(isinstance(w, Window) for w in windows):
+    if not all(isinstance(w, WindowShare) for w in windows):
         raise _bad(f"brand.style_ok windows= takes brand.window(glass, door) pairs, got {value_text(windows)}", src)
     return StyleOk(product, brand, reveals, windows, _parts(exterior, "brand.style_ok exterior", src),
                    _parts(exempt, "brand.style_ok exempt", src), name=name, source=src)
@@ -344,7 +344,7 @@ __all__ = [
     "Brand",
     "Reveal",
     "StyleOk",
-    "Window",
+    "WindowShare",
     "end_name",
     "hex_of",
     "in_band",

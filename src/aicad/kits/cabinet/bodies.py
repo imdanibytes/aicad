@@ -97,6 +97,9 @@ class Carcass(Part):
                                   round_=size if kind == "circle" else None)
             setattr(self, f"{o.name}_at", frame)
             setattr(self, f"{o.name}_cut", cut)
+        # the roof's inside face: what an enclosing assembly reads its contents' clearance to (growth.gap_hot_ok)
+        self.roof_at = Datum.frame(at=(_q(0), _q(0), _q(H - T)), normal="-z")
+        self.port("roof", self.roof_at)
         self.allow("sheet-bend-order", reason="a cabinet body: bent on a panel bender (or its walls bent one by one "
                                               "and the corners welded), not on a press brake's straight punch")
 
@@ -104,7 +107,8 @@ class Carcass(Part):
 class DoorFrame(Part):
     """The door's frame: a ring of the shell's sheet set back behind the lips, its front face the gap the door's
     gasket is compressed to behind the door's inside face, its four flanges bent back along the walls inside
-    (`FRAME_FLANGE`: the seam's overlap, welded), its opening clear of the gasket's inner edge. Cabinet axes."""
+    (`FRAME_FLANGE`: the seam's overlap, welded), its opening clear of the gasket's inner edge, its bends the shell's
+    `radius` (the one radius: its edges show through the reveal). Cabinet axes."""
 
     process = "sheet"
     material = "steel"
@@ -114,7 +118,7 @@ class DoorFrame(Part):
     def build(self):
         s = self.spec
         W, H, T = s.W, s.H, s.t
-        r = T  # its own bends: inside, the sheet's thickness
+        r = s.radius  # its bends: the shell's one inside radius
         y = s.frame_y()
         pw, ph = W - 2 * T - 2 * (r + T), H - 2 * T - 2 * (r + T)
         self.plane = Datum.frame(at=(_q(0), _q(y), _q(H / 2)), normal="+y")
@@ -129,6 +133,9 @@ class DoorFrame(Part):
         x0, x1, z0, z1 = s.frame_opening()
         self.opening_at, self.opening = _rect_on(((x0 + x1) / 2, y + T, (z0 + z1) / 2), "+y", (x1 - x0, z1 - z0), T,
                                                  cut=True)
+        # its front face, the door gasket's seat: the gasket's gap is read from the door's inside face to it
+        self.seat_at = Datum.frame(at=(_q(0), _q(y), _q(H / 2)), normal="-y")
+        self.port("seat", self.seat_at)
 
 
 def _door_local(s: ShellSpec, x: float, y: float) -> tuple:
@@ -138,8 +145,9 @@ def _door_local(s: ShellSpec, x: float, y: float) -> tuple:
 
 
 class DoorLeaf(Part):
-    """The door: a plate of the shell's sheet flush with the lips, its four edges bent back (`T` inside radius) to
-    stiffen it short of the frame, its corners closed; the window's opening cut through it. Door axes."""
+    """The door: a plate of the shell's sheet flush with the lips, its four edges bent back (the shell's `radius`
+    inside: its outer edges are on show, the one radius) to stiffen it short of the frame, its corners closed; the
+    window's opening cut through it. Door axes."""
 
     process = "sheet"
     material = "steel"
@@ -148,12 +156,15 @@ class DoorLeaf(Part):
 
     def build(self):
         s = self.spec
-        T, r = s.t, s.t
+        T, r = s.t, s.radius
         x0, x1, z0, z1 = s.door_rect()
         (a, front), (b, _) = _door_local(s, x0, -s.D / 2), _door_local(s, x1, -s.D / 2)
         e = r + T  # the flanges' bends grow out of the plate's edges: the plate is that much inside the outline
         self.plane = Datum.frame(at=(_q((a + b) / 2), _q(front), _q((z0 + z1) / 2)), normal="+y")
         self.plate = Extrude(Sketch.rect(_q(b - a - 2 * e), _q(z1 - z0 - 2 * e)).on(self.plane), _q(T))
+        # its inside face, which the door gasket bears from (the gasket's gap is read from it to the frame's seat)
+        self.inside_at = Datum.frame(at=(_q((a + b) / 2), _q(front + T), _q((z0 + z1) / 2)), normal="+y")
+        self.port("inside", self.inside_at)
         depth = T + s.door.design_gap - 1.0  # 1mm short of the frame
         if depth > e + 0.5:
             for key, name in (("-u", "edge_a"), ("+u", "edge_b"), ("-v", "edge_foot"), ("+v", "edge_head")):
@@ -317,6 +328,7 @@ class Door(Assembly):
             self.handle = Handle(spec=s, colour=d.handle_colour) if d.handle_colour else Handle(spec=s)
         for name, z in zip(("hinge_low", "hinge_high"), _hinge_levels(s)):
             setattr(self, name, DoorHinge(spec=s, z0=_q(z)))
+        self.port("inside", self.leaf.inside)
 
 
 def _gasket(row: GasketRow, x0, x1, z0, z1, plane, height) -> Gasket:
@@ -427,8 +439,11 @@ class Cabinet(Assembly):
     """A cabinet built from a `cabinet.shell(...)` spec: `body`, `frame` (the door frame), `door` (turned
     `door_angle` about its hinge axis: 0 shut), the hinges' body halves `hinge_low` and `hinge_high`, and each
     opening by its name (an `CableEntry` or a `FilterVent`). An entry's cable ports are forwarded as `<name>_in` and
-    `<name>_out` (a gland) or `<name>_in_<i>` and `<name>_out_<i>` (a brush plate's lanes). Its own checks: the door
-    clear of the body and the frame at its pose."""
+    `<name>_out` (a gland) or `<name>_in_<i>` and `<name>_out_<i>` (a brush plate's lanes); `body`, `frame` and `door`
+    are exported, so an enclosing assembly's checks reach them (`no_interference(self.shell.door, self.machine)`), and
+    so are three faces: `roof` (the roof's inside), `door_inside` (the door's inside face) and `frame_seat` (the door
+    frame's front face, the gasket's seat: `growth.gap_hot_ok(self.shell.door_inside, self.shell.frame_seat, ...)`).
+    Its own checks: the door clear of the body and the frame at its pose."""
 
     spec: ShellSpec = _SAMPLE
     door_angle: Angle = 0 * deg
@@ -441,6 +456,12 @@ class Cabinet(Assembly):
         self.door = Door(spec=s).at(_q(hx), _q(hy), _q(0), turn=-s.door.hand * self.door_angle)
         for name, z in zip(("hinge_low", "hinge_high"), _hinge_levels(s)):
             setattr(self, name, BodyHinge(spec=s, z0=_q(z)))
+        for name in ("body", "frame", "door"):
+            self.port(name, getattr(self, name))
+        # the faces an enclosing assembly measures to: the roof's inside, the door's inside and the frame's seat
+        self.port("roof", self.body.roof)
+        self.port("door_inside", self.door.inside)
+        self.port("frame_seat", self.frame.seat)
         for o in s.openings:
             if isinstance(o, VentSpec):
                 setattr(self, o.name, FilterVent(spec=s, vent=o, designation=o.row.name, bought_source=o.row.source))

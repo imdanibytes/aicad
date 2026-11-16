@@ -125,10 +125,28 @@ Per CLAUDE.md, under `/mnt/project-files/renders/enclosure/`: the open router's 
 milestone), and the enclosed router: iso, front, top, from-x-y+z with the door shut, the door open at its stop, and a
 section through the chip chamber (the renderer draws no glazing as see-through: a carry-over, §8).
 
-## 7. Report (filled in at the close)
+## 7. Report (the close, 2026-11-16)
 
-Core files touched, each with why (the contract gap it closes); the kits' and the example's line counts; the router's
-cold build before and after; the enclosed router's cold build.
+**Core source files touched: 3, none for registration.** Both kits registered through `AnalysisKit` with a topic
+and codes and no facets; `aicad help`, the MCP resources, `--only` and `allow()` found them with no core edit. The
+three core edits are bugs the enclosure exposed, each its own commit with its own test:
+- `src/aicad/electrics/kernel/electrics_measured.py`: electrics_ok's volts rule crashed on a mains pass-through input
+  with no cable (the remote stop's line); it now says "not checked".
+- `src/aicad/core/part_marks.py` and `src/aicad/_build.py`: `allow(code, on=part)` crashed on a part below a child
+  sub-assembly (a kit's part), and did nothing for a diagnostic with no flags (`sheet-size`).
+
+**Test-side contract gaps** (each would bite the next domain kit): the MCP resource paragraph in
+`docs/guide/claude-code.md` is hand-written and tested; spec §4.2 lists every code by hand; `test_m2d_lints` left
+out analysis kits' codes only (now every kit's); `test_m2c_examples` lists examples by hand; public class names are
+unique across aicad (the cabinet's `Enclosure` met thermal's, its `Window` the brand's: renamed `Cabinet` and
+`WindowShare`), and no file of aicad may name another kit's spelling, even in a comment.
+
+**Sizes:** the cabinet kit 2112 lines, the brand kit 940, the router's redesign and the enclosed product 1244 (the
+mixin, the control station and inlet plate, the driver lid, `parts/enclosed.py`, two variants).
+
+**Builds (the 4-CPU cloud box):** `parts/router.py` unchanged (its build output byte-identical, its goldens
+untouched; 133s cold here); `parts/enclosed.py` about 282s cold (the router's checks inside it, plus the cabinet's,
+the brand's and the door's poses); `aicad analyse variants/thermal_enclosed.py` about 54s.
 
 ## 8. Carry-overs known now
 
@@ -161,4 +179,12 @@ cold build before and after; the enclosed router's cold build.
 
 ## Outcome
 
-(At the close.)
+Merged 2026-11-16. The router stands in a 720 x 700 x 640mm Graphite cabinet on a 180mm plinth: a left-hinged chalk
+door with a smoked window (58% of it) on a compressed EPDM gasket (37.5%), the stop and start on the chalk fascia,
+the inlet in the plinth's back, a door interlock as a second stop (all three supplies cut), a filter fan low on the
+right across the driver lid, an outlet grille in the roof, the control cores sleeved through a gland, every steel
+part earthed to the inlet's PE, the router on three floor rails. `parts/enclosed.py`: 1138 checks pass, no
+warnings. Thermal: 171W in a 25°C room with 33m³/h through the box, the cabinet's air 31.6°C (29.1 to 34.9), the
+drivers 39.7°C, the LRS-350 44.7°C; the door's gasket gap 6.26mm hot from 6.25 cold, the spindle 237.5mm under the
+roof. Carry-overs: §8.
+

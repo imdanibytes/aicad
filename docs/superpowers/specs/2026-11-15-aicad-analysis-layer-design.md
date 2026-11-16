@@ -460,7 +460,10 @@ Each step follows the same loop: goldens first (red), the change, an independent
   (`p5-growth-470488ee`) edited nine core modules (the store's and scheduler's vec3 bands, the backbone's ports and
   `service_temp`, `cold_gap`, the run's requested networks, the profile's `expansions`, codes, help and the CLI);
   the kit contract covers each. One test-side gap: two contract tests listed the built-in kits by name, so every
-  new kit had to edit them; they now read `builtin/*.kit` (its own commit).
+  new kit had to edit them; they now read `builtin/*.kit` (its own commit). Three more tests held literal lists a
+  kit's registration grows (the allowable codes beyond the lints, the profile's unknown-key message, a facet name
+  assumed free): they read the registry now. Two shared docs still list per kit, by design: spec §4.2's codes
+  (`test_meta`) and the Claude Code guide's MCP resources (`test_r1_discovery`).
 - **A contract gap, left open:** a solver's plugin maker gets `(node, decl, profile, backbone)`, not the declarations
   of the same checks(), and `depends_on` must return a subsequence of them. So a `growth.free(network="nope")` naming
   no analysis is refused only by its own line (`missing-input`); `aicad analyse`'s table solve meanwhile reads

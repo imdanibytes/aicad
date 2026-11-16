@@ -507,6 +507,51 @@ P6 grows from one patch's detuning to antenna **patterns**, validated against te
   (2π·δ/λ per element), so a warmed, bowed array shows its beam pointing shift and gain loss (Ruze: G/G₀ ≈
   exp(−(2πε/λ)²) for an array's rms error ε along the beam, one way; a reflector's is exp(−(4πε/λ)²), there and back), with rf importing nothing of thermal.
 
+### 4.1b As built in P6: the rf kit (2026-11-16)
+
+- **A kit, not a core step.** `aicad.kits.rf` (`from aicad.kits import rf`): `__init__` (the spelling, the parts,
+  the plugins, `KIT`), `array.py` (the array maths, numpy), `patch.py` (the transmission-line patch, the substrates),
+  `rf_solve.py` (the plugins' solves), `help.py`, `kernel/rf_reader.py`, plus `analysis/builtin/rf.kit`. **No `src`
+  file outside the package changed.** Outside it: two shared docs that list per kit (spec §4.2's five codes, the
+  Claude Code guide's `aicad://reference/rf`), the examples list in `tests/test_m2c_examples.py`, and one contract
+  test that used `antenna` as "a kind no kit gives" (now `sonar_head`). The two built-in-kit lists the growth
+  thread made registry-read needed nothing more.
+- **Antennas are parts.** `rf.PatchArray` is an assembly: a `Substrate` board (a subclass per material, kept in the
+  module so a build worker finds it; its top at z = 0, `mount` under it) and one `PatchPad` part per element with a
+  `feed` frame port (each patch its own part: the growth kit shifts it along its contact with the board, and a
+  24 x 24 array builds in about 3s, instanced; one fused body of 576 pads took 24s). Patches are sized by the
+  transmission-line model at the substrate's εr (Balanis Example 14.1 reproduced). Its frame is the pattern's.
+- **The entity kind `antenna`**, facets per antenna: `pattern` (`("array", (46, 72))`, dBi over θ 0..90° x
+  φ 0..355°), `gain` (directivity, lossless), `beamwidth` and `pointing` (`("array", (2,))`), `sidelobe`, `f_res`;
+  the material keys `permittivity` and `permittivity_tc` (Rogers' data sheets for RO4003C, RO4350B, RT/duroid 5880;
+  FR-4's εr); codes `rf-beam`, `rf-beam-band`, `rf-grating-lobe`, `rf-detuned`, `rf-detune-band`; `aicad help rf`.
+  Every facet is banded over the antenna's `band` (its phase shifters set at `freq`: the beam squints at the
+  ends) and, with `deform=True`, the shifts' band.
+- **Validated against the closed forms** (tests/rf/test_rf_closed_forms.py): 0.886λ/(Nd) to 1%, −13.26 dB to
+  0.05 dB, 4πA/λ² to 0.05 dB at λ/2 (0.12 dB short at 0.7λ: no mutual coupling), Chebyshev's level to 0.05 dB and
+  Taylor's to 0.6, both windows equal to scipy's, sin θ₀ = −β/(kd), 1/cos θ₀ broadening to 1%, the grating-lobe
+  limit either side, squint asin(sin θ₀·f₀/f), Ruze's exp(−(2πδ/λ)²) over 40 random draws to 1%, and a uniform
+  expansion's asin(sin θ₀/(1 + ε)). Fuzz: pointing, the aperture bound, beamwidth monotone in N, the patch model.
+- **The two designs** (`examples/radar`): the tracker, 24 x 24 on RO4003C, Taylor −30 dB n̄ 4, 6-bit phase
+  shifters, steered to 20°: 30.9 dBi, 5.7° x 5.4°, sidelobes −27 dB (a 6-bit quantisation lobe on the Taylor
+  floor); the search antenna, 8 x 2 uniform: 17.5 dBi, a 12.7° x 48° fan.
+- **Composition by name** (the review of the last step): `variants/warm_radar.py` reads `temperature` from a
+  `thermal.network`; `variants/hot_radar.py` is network -> growth -> rf: the board at 47°C (41 to 64), the 20°
+  beam moved 0.0062° (−ε·tan θ₀ to 2e-4°), the patches' f_res −8 MHz (TCεr and strain, banded by Yi 2011's
+  measured share). rf imports nothing of either kit. Free expansion is in-plane, so nothing is left along the beam
+  once the tilt is fitted out: Ruze's loss is 0 here. A bowed array needs a kit that writes a bow.
+- **Contract gaps found** (none needed a core edit, each worked round in the kit):
+  1. A plugin's `reads` are fixed when its maker runs, and the maker does not see the declarations of the same
+     checks() (the growth thread's gap too). So rf cannot read `shift` only when something writes it: the user
+     says so (`deform=True`, `strain=True`), and the scheduler's `missing-input` names what is missing otherwise.
+  2. A kit's facet names are global: `gain`, `pattern` and `pointing` are now rf's for every kind. The spec named
+     them; a later kit (boards' amplifier gain) must prefix its own.
+  3. `aicad analyse --json` carries every kit's `json_key`, so every model's output now has empty `rf_patterns` and
+     `rf_patches` lists (as it had `networks`).
+- **Cost.** A beam with a regular lattice is separable (ex(u)ᵀ·W·ey(v)): the tracker's three band frequencies take
+  under 2s. Moved elements are not: a 24 x 24 deformed beam takes about 4 to 8s, so the hot variant's analyse takes
+  about 30s; a 48 x 48 deformed one about 2 minutes.
+
 ## 5. Risks and open questions
 
 1. **Lumped models that look precise** (R§3, pitfall 3). The values of h, contact conductance and εr dominate the error. The mitigation is bands and assumptions in every reply. Whether to add a measured-calibration dial (`measured=`), as `tip_ok` has, is open.

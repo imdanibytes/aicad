@@ -80,7 +80,7 @@ def test_the_radar_heads_beams_against_their_golden(project):
         [(r.name, r.message) for r in out.results]
     got = _figures(out)
     # narrow and far against wide and near
-    assert max(got["tracker.beamwidth"][0]) < 6.0 < 10.0 < min(got["search.beamwidth"][0])
+    assert max(got["tracker.beamwidth"][0]) < 6.0 and min(got["search.beamwidth"][0]) > 10.0
     assert got["search.beamwidth"][0][1] > 40.0
     assert got["tracker.gain"][0] > got["search.gain"][0] + 12.0
     assert fs.COUNTS["solves"]["rf.pattern"] >= 2

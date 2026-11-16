@@ -13,13 +13,18 @@ import math
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import FACETS, AnalysisError
 from aicad.analysis.kernel.compose import solved
+from aicad.analysis.kernel.subtree import analysis_backbone
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.kernel.measure.base import _result
-from aicad.kits.rf import BeamOk, DetuneOk, PatchAnalysis, PatchArray, PatternAnalysis, RfPatch, RfPattern
-from aicad.kits.rf.array import Element
+from aicad.kits.rf import (
+    PatchArray,
+    RfPatch,
+    RfPattern,
+)
+from aicad.kits.rf.array import ElementPattern
 from aicad.kits.rf.patch import radiating_length
-from aicad.kits.rf.solve import ArrayView, grating_lobe, moved_report
+from aicad.kits.rf.rf_solve import ArrayView, grating_lobe, moved_report
 
 
 def antennas(sub) -> list:
@@ -62,9 +67,9 @@ def arrays(sub) -> tuple:
             continue
         tc, tc_source = _material_figure("permittivity_tc", part.substrate, sub.profile)
         if part.element == "patch":
-            element = Element("patch", radiating_length(length, width, h, er), width)
+            element = ElementPattern("patch", radiating_length(length, width, h, er), width)
         elif part.element in ("aperture", "isotropic"):
-            element = Element(part.element)
+            element = ElementPattern(part.element)
         else:
             raise AnalysisError(f"{part.path}: element is 'patch', 'aperture' or 'isotropic', got {part.element!r}",
                                 path=part.path, code="bad-part")
@@ -116,8 +121,6 @@ def _rng(lo, hi, fmt="{:.2f}") -> str:
 
 
 def _spec(node, decl, call) -> ArrayView:
-    from aicad.analysis.kernel.subtree import analysis_backbone
-
     found = analysis_backbone(node, call.profile).attribute("rf_arrays").get(EntityKey("antenna", decl.antenna.path))
     if found is None:
         raise AnalysisError(f"{decl.label}: {decl.antenna.path} is no antenna below {node.part.path}",
@@ -132,8 +135,8 @@ def measure_pattern(node, decl, call):
     key = EntityKey("antenna", decl.antenna.path)
     spec = _spec(node, decl, call)
     g, bw, sl, pt = (got[f] for f in ("gain", "beamwidth", "sidelobe", "pointing"))
-    (bwx, bwy), ((bxl, byl), (bxh, byh)) = bw.values[key], _band(bw, key)
-    (th, ph), ((tl, pl), (thh, phh)) = pt.values[key], _band(pt, key)
+    (bxl, byl), (bxh, byh) = _band(bw, key)
+    (tl, pl), (thh, phh) = _band(pt, key)
     lo_f, f, hi_f = spec.freqs
     over = "" if lo_f == hi_f else f" (band {lo_f / 1e9:g} to {hi_f / 1e9:g} GHz)"
     taper = spec.tapers[0].text if spec.tapers[0] == spec.tapers[1] else \

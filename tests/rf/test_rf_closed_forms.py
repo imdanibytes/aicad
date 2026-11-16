@@ -14,7 +14,16 @@ import numpy as np
 import pytest
 
 from aicad.kits.rf.array import (
-    Array, Element, Taper, beam, chebyshev_weights, direction, grating_free, ruze, taylor_weights, wavelength,
+    Array,
+    ElementPattern,
+    Taper,
+    beam,
+    chebyshev_weights,
+    direction,
+    grating_free,
+    ruze,
+    taylor_weights,
+    wavelength,
 )
 from aicad.kits.rf.patch import design, effective, fringe, resonance, resonance_at
 
@@ -23,7 +32,7 @@ LAM = wavelength(F)
 
 
 def ula(n, *, d=LAM / 2, taper=Taper(), steer=(0.0, 0.0), element="isotropic", shifts=()):
-    return Array(F, n, 1, d, LAM / 2, Element(element), taper, Taper(), steer, None, shifts)
+    return Array(F, n, 1, d, LAM / 2, ElementPattern(element), taper, Taper(), steer, None, shifts)
 
 
 def test_beamwidth_and_first_sidelobe_of_a_uniform_linear_array():
@@ -38,9 +47,9 @@ def test_directivity_of_a_uniform_aperture_is_4_pi_a_over_lambda_squared(n):
     """At λ/2 the cells' cross terms cancel and the array factor's directivity is the aperture's; wider, with no
     mutual coupling modelled, it falls short of it (0.12 dB at 0.7λ, 16 x 16)."""
     d = LAM / 2
-    got = beam(Array(F, n, n, d, d, Element("aperture")))
+    got = beam(Array(F, n, n, d, d, ElementPattern("aperture")))
     assert got.gain == pytest.approx(10 * math.log10(4 * math.pi * (n * d) ** 2 / LAM ** 2), abs=0.05)
-    wide = beam(Array(F, 16, 16, 0.7 * LAM, 0.7 * LAM, Element("aperture")))
+    wide = beam(Array(F, 16, 16, 0.7 * LAM, 0.7 * LAM, ElementPattern("aperture")))
     assert wide.gain == pytest.approx(10 * math.log10(4 * math.pi * (16 * 0.7 * LAM) ** 2 / LAM ** 2), abs=0.2)
 
 
@@ -92,7 +101,7 @@ def test_no_grating_lobe_under_the_limit_one_over_it(theta0):
 
 
 def test_ruze_random_displacements_lower_the_peak_by_exp_minus_sigma_squared():
-    arr = Array(F, 32, 32, LAM / 2, LAM / 2, Element("aperture"))
+    arr = Array(F, 32, 32, LAM / 2, LAM / 2, ElementPattern("aperture"))
     boresight = direction(0.0, 0.0)[None, :]
     top = float(arr.power(F, boresight)[0])
     rng = np.random.default_rng(7)
@@ -100,7 +109,7 @@ def test_ruze_random_displacements_lower_the_peak_by_exp_minus_sigma_squared():
     ratios = []
     for _ in range(40):
         dz = rng.normal(0.0, rms, arr.n)
-        moved = Array(F, 32, 32, LAM / 2, LAM / 2, Element("aperture"),
+        moved = Array(F, 32, 32, LAM / 2, LAM / 2, ElementPattern("aperture"),
                       shifts=tuple((0.0, 0.0, float(z)) for z in dz))
         ratios.append(float(moved.power(F, boresight)[0]) / top)
     assert float(np.mean(ratios)) == pytest.approx(ruze(rms, F), rel=0.01)
@@ -109,9 +118,9 @@ def test_ruze_random_displacements_lower_the_peak_by_exp_minus_sigma_squared():
 @pytest.mark.parametrize("eps", [-1e-3, 5e-4, 2e-3])
 def test_a_uniform_expansion_moves_a_steered_beam_to_sin_theta0_over_one_plus_eps(eps):
     n, theta0 = 16, 35.0
-    arr = Array(F, n, n, LAM / 2, LAM / 2, Element("isotropic"), steer=(theta0, 0.0))
+    arr = Array(F, n, n, LAM / 2, LAM / 2, ElementPattern("isotropic"), steer=(theta0, 0.0))
     shifts = tuple((float(x) * eps, float(y) * eps, 0.0) for x, y, _ in arr.positions())
-    got = beam(Array(F, n, n, LAM / 2, LAM / 2, Element("isotropic"), steer=(theta0, 0.0), shifts=shifts))
+    got = beam(Array(F, n, n, LAM / 2, LAM / 2, ElementPattern("isotropic"), steer=(theta0, 0.0), shifts=shifts))
     want = math.degrees(math.asin(math.sin(math.radians(theta0)) / (1 + eps)))
     assert got.pointing[0] == pytest.approx(want, abs=1e-4)
     assert want - theta0 == pytest.approx(-math.degrees(eps * math.tan(math.radians(theta0))), rel=0.01)
@@ -142,7 +151,7 @@ def test_patch_under_strain_is_f0_over_one_plus_eps_and_drifts_with_its_permitti
 def test_a_linear_array_of_patches_reports_its_own_sidelobes_not_its_main_lobes_edge(nx, ny, steer):
     """A cut whose main lobe falls to the horizon has no null: its side is all main lobe (the review's -3.9 dB)."""
     length, width = design(F, 3.55, 0.813)
-    arr = Array(F, nx, ny, LAM / 2, LAM / 2, Element("patch", length + 2 * fringe(3.55, 0.813, width), width),
+    arr = Array(F, nx, ny, LAM / 2, LAM / 2, ElementPattern("patch", length + 2 * fringe(3.55, 0.813, width), width),
                 steer=steer)
     got = beam(arr)
     if nx * ny == 1:

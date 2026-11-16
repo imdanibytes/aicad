@@ -33,7 +33,7 @@ def rf_text() -> str:
         "            yield rf.detune_ok(self.tracker, within=50 * rf.MHz)",
         "",
         "rf.PatchArray is an assembly: its board (a Substrate of its substrate's material, top at z = 0, the ground",
-        "plane under it, a mount port underneath) and one Patch part per element, each with a feed port at its",
+        "plane under it, a mount port underneath) and one PatchPad part per element, each with a feed port at its",
         "centre. Its own frame is the pattern's: elements in its xy-plane, boresight +z, θ from +z, φ from +x. Spacing",
         "is λ/2 at freq unless spacing = (dx, dy) says; the board reaches one spacing past the outer patches unless",
         "margin = says. Each patch is sized for freq by the transmission-line model (Balanis §14.2.1: W, εeff, the",
@@ -44,9 +44,9 @@ def rf_text() -> str:
         "is driven at its taper's amplitude and the phase −k(x·sinθ₀cosφ₀ + y·sinθ₀sinφ₀) at freq (quantised to",
         "phase_bits), so the beam sits at sin θ₀ = −β/(k·d) at freq and squints off it at the band's ends. It writes",
         "the antenna's facets, each banded over the band's ends:",
-        f"  pattern: dBi over θ {GRID_THETA[0]}..{GRID_THETA[-1]}° x φ {GRID_PHI[0]}..{GRID_PHI[-1]}° "
-        f"(steps {GRID_THETA[1] - GRID_THETA[0]}° and {GRID_PHI[1] - GRID_PHI[0]}°), floored {FLOOR_DB:g} dB under "
-        "its peak",
+        (f"  pattern: dBi over θ {GRID_THETA[0]}..{GRID_THETA[-1]}° x φ {GRID_PHI[0]}..{GRID_PHI[-1]}° "
+         f"(steps {GRID_THETA[1] - GRID_THETA[0]}° and {GRID_PHI[1] - GRID_PHI[0]}°), floored {FLOOR_DB:g} dB under "
+         "its peak"),
         "  gain: directivity at the peak, dBi: 4π·P(peak)/∫P dΩ over the front hemisphere (lossless: no ohmic,",
         "  mismatch or feed loss), integrated at a tenth of the beamwidth (0.05 to 0.5°)",
         "  beamwidth: the half-power widths along its x and along its y (cuts through the peak in direction cosines)",

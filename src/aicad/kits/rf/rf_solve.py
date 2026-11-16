@@ -10,7 +10,14 @@ from aicad.analysis.entity_keys import EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
-from aicad.kits.rf.array import Array, Element, Taper, beam, grating_free
+from aicad.kits.rf.array import (
+    Array,
+    ElementPattern,
+    beam,
+    direction,
+    grating_free,
+    ruze,
+)
 from aicad.kits.rf.patch import MEASURED_RATIO, resonance, resonance_at
 
 
@@ -27,7 +34,7 @@ class ArrayView:
     ny: int
     dx: float
     dy: float
-    element: Element
+    element: ElementPattern
     tapers: tuple
     bits: int | None
     feeds: tuple
@@ -183,8 +190,6 @@ def moved_report(spec: ArrayView, steer: tuple, shift) -> str:
     """What the elements' shifts did at the design frequency, against the array as drawn: the peak's move, its
     gain at a fixed drive (the peak's power, as Ruze's ratio is), and Ruze's prediction from the shifts' rms along
     the beam once their tilt (a pointing move, not a loss) is fitted out."""
-    from aicad.kits.rf.array import direction, ruze
-
     f0 = spec.freqs[1]
     shifts = _shift_sets(spec, shift)[0]
     drawn = spec.array(f0, steer)

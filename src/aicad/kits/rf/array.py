@@ -6,7 +6,7 @@ The antenna's own frame: elements in its xy-plane, boresight +z over a ground pl
 
 - Tapers (`Taper`): uniform, Taylor (one-parameter n̄, sampled) and Dolph-Chebyshev, each a real amplitude per element
   along one axis; a planar array's is the product of its two axes'.
-- Elements (`Element`): `isotropic` (1 over the front hemisphere), `aperture` (the ideal cell of an infinite array,
+- Elements (`ElementPattern`): `isotropic` (1 over the front hemisphere), `aperture` (the ideal cell of an infinite array,
   field √cos θ: an array of them at spacing dx·dy has directivity 4πA/λ² at broadside) and `patch` (the cavity
   model's two radiating slots, Balanis §14.2, h → 0: E-plane cos(kL/2·sinθcosφ), H-plane sinc(kW/2·sinθsinφ)·cosθ).
 - Steering: each element's phase −k₀(x·u₀ + y·v₀) at the design frequency (phase shifters, quantised to `bits` when
@@ -110,7 +110,7 @@ def chebyshev_weights(n: int, sll: float) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class Element:
+class ElementPattern:
     """An element's pattern: `kind` "isotropic", "aperture" or "patch" (its radiating length `length` and width
     `width` in mm: the effective length L + 2ΔL across which the two slots sit)."""
 
@@ -151,7 +151,7 @@ class Array:
     ny: int
     dx: float
     dy: float
-    element: Element = Element()
+    element: ElementPattern = ElementPattern()
     taper_x: Taper = Taper()
     taper_y: Taper = Taper()
     steer: tuple = (0.0, 0.0)
@@ -231,7 +231,7 @@ def angles(d) -> tuple:
 
 
 @dataclass(frozen=True)
-class Beam:
+class BeamFigures:
     """A pattern's figures at one frequency: `gain` its directivity in dBi (lossless), `pointing` (θ, φ) in degrees
     of its peak, `beamwidth` its half-power widths (degrees) along the array's x and along its y (cuts through the
     peak in direction cosines: at a scan off both axes, not the principal planes of the scan),
@@ -336,7 +336,7 @@ def _cut(arr: Array, freq: float, peak, axis: int, top: float, step: float) -> t
     return width, nulls, lobe
 
 
-def beam(arr: Array, freq: float | None = None) -> Beam:
+def beam(arr: Array, freq: float | None = None) -> BeamFigures:
     """`arr`'s figures at `freq` (its design frequency by default)."""
     freq = arr.freq if freq is None else freq
     step = min(math.radians(1.0), max(math.radians(0.05), _estimate(arr, freq) / 12))
@@ -369,7 +369,7 @@ def beam(arr: Array, freq: float | None = None) -> Beam:
         db = 10 * np.log10(cells)
     db = np.maximum(db, gain - FLOOR_DB).reshape(len(GRID_THETA), len(GRID_PHI))
     grid = tuple(tuple(round(float(x), 4) for x in row) for row in db)
-    return Beam(gain, angles(peak), (widths[0], widths[1]), sidelobe, grid, math.degrees(step))
+    return BeamFigures(gain, angles(peak), (widths[0], widths[1]), sidelobe, grid, math.degrees(step))
 
 
 def ruze(rms_mm: float, freq: float) -> float:

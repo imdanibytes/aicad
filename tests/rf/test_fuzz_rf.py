@@ -14,9 +14,10 @@ import math
 
 import numpy as np
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-from aicad.kits.rf.array import Array, Element, Taper, beam, wavelength
+from aicad.kits.rf.array import Array, ElementPattern, Taper, beam, wavelength
 from aicad.kits.rf.patch import design, resonance, resonance_at
 
 pytestmark = pytest.mark.fuzz
@@ -33,7 +34,7 @@ TAPERS = st.one_of(st.just(Taper()), st.builds(Taper, st.just("taylor"), st.floa
 def test_a_steered_array_factor_points_where_it_is_steered(nx, ny, theta, phi, tx, ty):
     """Isotropic elements: the array factor's own peak (an element pattern pulls a broad beam's peak toward its own,
     as it should: a 4 x 4 array of cells steered to 1° peaks at 0.96°)."""
-    got = beam(Array(F, nx, ny, LAM / 2, LAM / 2, Element("isotropic"), tx, ty, (theta, phi)))
+    got = beam(Array(F, nx, ny, LAM / 2, LAM / 2, ElementPattern("isotropic"), tx, ty, (theta, phi)))
     t, p = (math.radians(x) for x in got.pointing)
     want = math.sin(math.radians(theta)) * np.array([math.cos(math.radians(phi)), math.sin(math.radians(phi))])
     assert np.allclose(math.sin(t) * np.array([math.cos(p), math.sin(p)]), want, atol=2e-4)
@@ -43,7 +44,7 @@ def test_a_steered_array_factor_points_where_it_is_steered(nx, ny, theta, phi, t
 @given(nx=st.integers(4, 10), ny=st.integers(4, 10), theta=st.floats(0, 50), phi=st.floats(0, 359.9), tx=TAPERS,
        ty=TAPERS)
 def test_an_array_of_cells_never_beats_its_aperture(nx, ny, theta, phi, tx, ty):
-    got = beam(Array(F, nx, ny, LAM / 2, LAM / 2, Element("aperture"), tx, ty, (theta, phi)))
+    got = beam(Array(F, nx, ny, LAM / 2, LAM / 2, ElementPattern("aperture"), tx, ty, (theta, phi)))
     aperture = 10 * math.log10(4 * math.pi * nx * ny * (LAM / 2) ** 2 / LAM ** 2)
     assert got.gain <= aperture + 0.05
     assert max(max(row) for row in got.grid) <= got.gain + 1e-4  # the grid is kept to 1e-4 dB
@@ -52,17 +53,17 @@ def test_an_array_of_cells_never_beats_its_aperture(nx, ny, theta, phi, tx, ty):
 @settings(deadline=None)
 @given(n=st.integers(2, 30), more=st.integers(1, 10))
 def test_more_elements_never_widen_a_uniform_beam(n, more):
-    a = beam(Array(F, n, 1, LAM / 2, LAM / 2, Element("isotropic")))
-    b = beam(Array(F, n + more, 1, LAM / 2, LAM / 2, Element("isotropic")))
+    a = beam(Array(F, n, 1, LAM / 2, LAM / 2, ElementPattern("isotropic")))
+    b = beam(Array(F, n + more, 1, LAM / 2, LAM / 2, ElementPattern("isotropic")))
     assert b.beamwidth[0] <= a.beamwidth[0] + 1e-6
 
 
 @settings(deadline=None)
 @given(n=st.integers(6, 12), theta=st.floats(5, 45), eps=st.floats(-2e-3, 2e-3))
 def test_a_uniform_expansion_moves_the_beam_to_sin_theta0_over_one_plus_eps(n, theta, eps):
-    arr = Array(F, n, n, LAM / 2, LAM / 2, Element("isotropic"), steer=(theta, 0.0))
+    arr = Array(F, n, n, LAM / 2, LAM / 2, ElementPattern("isotropic"), steer=(theta, 0.0))
     shifts = tuple((float(x) * eps, float(y) * eps, 0.0) for x, y, _ in arr.positions())
-    got = beam(Array(F, n, n, LAM / 2, LAM / 2, Element("isotropic"), steer=(theta, 0.0), shifts=shifts))
+    got = beam(Array(F, n, n, LAM / 2, LAM / 2, ElementPattern("isotropic"), steer=(theta, 0.0), shifts=shifts))
     want = math.sin(math.radians(theta)) / (1 + eps)
     assert math.sin(math.radians(got.pointing[0])) * math.cos(math.radians(got.pointing[1])) == \
         pytest.approx(want, abs=1e-6)

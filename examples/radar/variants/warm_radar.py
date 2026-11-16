@@ -6,9 +6,10 @@ imports the other.
     aicad analyse variants/warm_radar.py --facet temperature,f_res
 
 It lives outside parts/, as the router's thermal variant does."""
+from parts.radar import Radar
+
 from aicad import W, thermal
 from aicad.kits import rf
-from parts.radar import Radar
 
 
 class WarmRadar(Radar):

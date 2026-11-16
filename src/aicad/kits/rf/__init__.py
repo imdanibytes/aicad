@@ -38,7 +38,16 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import AnalysisKit, Code, KitView, MaterialProperty, Solver, Table, Topic, register
+from aicad.analysis.kits import (
+    AnalysisKit,
+    Code,
+    KitView,
+    MaterialProperty,
+    Solver,
+    Table,
+    Topic,
+    register,
+)
 from aicad.checks import Declaration, Measured
 from aicad.core.datums import Datum
 from aicad.core.declaration import check_part, short_name
@@ -49,8 +58,12 @@ from aicad.core.units import Hz, Length, Quantity, deg, mm, value_text
 from aicad.errors import caller_source
 from aicad.kits.rf.array import GRID_PHI, GRID_THETA, Taper, wavelength
 from aicad.kits.rf.patch import (
-    design, parse_permittivity, parse_tc, permittivity_of,
+    design,
+    parse_permittivity,
+    parse_tc,
+    permittivity_of,
 )
+from aicad.kits.rf.rf_solve import solve_patch, solve_pattern
 
 GHz = 1e9 * Hz
 MHz = 1e6 * Hz
@@ -107,7 +120,7 @@ def substrate_class(material: str) -> type:
     return found
 
 
-class Patch(Part):
+class PatchPad(Part):
     """One radiating patch: `length` (along x, its resonant length) x `width`, copper 35µm, centred on its `feed`
     port (a frame at its centre, n up: where the element's phase is taken)."""
 
@@ -233,7 +246,7 @@ class PatchArray(Assembly):
         mx, my = (dx, dy) if self.margin is None else (_quantity(self.margin, "length", "margin", "10 * mm"),) * 2
         self.board = substrate_class(self.substrate)(width=((nx - 1) * dx + 2 * mx) * mm,
                                                      depth=((ny - 1) * dy + 2 * my) * mm, thickness=self.thickness)
-        self.patches = [Patch(length=length * mm, width=width * mm).at(
+        self.patches = [PatchPad(length=length * mm, width=width * mm).at(
             ((i - (nx - 1) / 2) * dx) * mm, ((j - (ny - 1) / 2) * dy) * mm, 0 * mm)
             for j in range(ny) for i in range(nx)]
         self.port("mount", self.board.mount)
@@ -450,8 +463,6 @@ class RfPattern:
     views: ClassVar[tuple] = ("rf_arrays",)
 
     def solve(self, view) -> dict:
-        from aicad.kits.rf.solve import solve_pattern
-
         return solve_pattern(self, view)
 
 
@@ -470,8 +481,6 @@ class RfPatch:
     views: ClassVar[tuple] = ("rf_arrays",)
 
     def solve(self, view) -> dict:
-        from aicad.kits.rf.solve import solve_patch
-
         return solve_patch(self, view)
 
 
@@ -547,5 +556,18 @@ KIT = register(AnalysisKit(
            "with rf.detune_ok(within=) for its resonance warmed (aicad help rf).",
 ))
 
-__all__ = ["GHz", "KIT", "MHz", "Patch", "PatchArray", "Substrate", "beam_ok", "chebyshev", "detune_ok", "patch",
-           "pattern", "taylor", "uniform"]
+__all__ = [
+    "KIT",
+    "GHz",
+    "MHz",
+    "PatchArray",
+    "PatchPad",
+    "Substrate",
+    "beam_ok",
+    "chebyshev",
+    "detune_ok",
+    "patch",
+    "pattern",
+    "taylor",
+    "uniform",
+]

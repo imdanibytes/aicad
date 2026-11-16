@@ -11,9 +11,10 @@ growth kit grows every part freely from the tracker's board, held at its middle,
 No kit imports another: the core composes network -> growth -> rf by the facets they read.
 
     aicad analyse variants/hot_radar.py --facet pointing,f_res"""
+from parts.radar import Radar
+
 from aicad import W, deg, thermal
 from aicad.kits import growth, rf
-from parts.radar import Radar
 
 
 class HotRadar(Radar):

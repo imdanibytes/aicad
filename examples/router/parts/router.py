@@ -339,6 +339,17 @@ opens positively. The mains box's case screws go in before its parts (reach with
 before the box goes on. The neutral (fab gaps 2026-11-07): the inlet's N, the coil's A2 and each cord's blue on a
 WAGO 221-415 in the box (neutral=, returns=). Not modelled: the frame's bonding through its screws
 (test it at commissioning: the fab pack's GAPS.md), the bay's cover over the supplies' mains terminals (a carry-over).
+The enclosure redesign (2026-11-16, spec 2026-11-16-aicad-router-enclosure-design.md §4): three plain attributes a
+subclass sets configure the router for a closed cabinet, the defaults building it as above. `controls_at = "remote"`
+moves the stop and start to lib/remote.py's `ControlStation` (the box's front wall an M16 gland with a three-hole
+insert, the three control cores one circuit each: Decision 11 lands one circuit a cable, so no multi-core control
+cable); `inlet_at = "remote"` moves the inlet to an `InletPlate` (an H05VV-F 3G1 cord through a rear gland onto a line
+splice, the neutral splice and the stud); `bays = "covered"` puts lib/driver_cover.py's lid on four posts over the
+drivers' terminals (the part of the bay the table never sweeps: a whole-bay cover could not come off past the table,
+the right upright or its posts), brushes under its feet and the left bay's notch, its entries recorded for the
+enclosure. The circuit and its rules are unchanged: whoever places the station and the plate declares their cables
+(`control_cores`, `inlet_cord`) and runs `mains_checks`: this router through `remote_parts()` (the test variant,
+variants/remote_router.py, on two stand-ins), or an enclosing assembly, to which the router then exports `mains`.
 The controller (controller settings, 2026-10-26): controller_ok(self) derives the DLC32's settings from the model and
 the fab pack writes them (controller/grbl-settings.txt, fluidnc-axes.yaml, README.md). Each DM556T at MICROSTEPS = 8
 (1600 pulses a turn), chosen: 400 steps/mm on the SFU1204's 4mm lead, 2.5um a step (a twentieth of the axes' 56um of
@@ -408,7 +419,8 @@ from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLE
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
                               YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
 from lib.bay_cover import COVER_FOOT, COVER_TOP, COVER_T, FAN, NOTCHES, POSTS, BayCover, BayFan, BayPost
-from lib.mains_box import CASE_SCREWS, GLANDS_AT, MainsBox
+from lib.driver_cover import BRUSH_SOURCE, BRUSHES, DPOSTS, DriverCover, DriverPost
+from lib.mains_box import CASE_SCREWS, GLANDS_AT, PLACES, MainsBox
 from lib.stage import AXIS_Z, BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -902,6 +914,75 @@ class Router(Assembly):
     end_mill: EndMillSpec = ONSRUD_63_620
     insert: Length = 0 * mm  # the cutter's grip in the collet (EndMill(insert=)): Z's cradle follows it too
     fz: Length = FZ
+    # the enclosure redesign (the docstring's "The enclosure redesign"): plain attributes, varied by a subclass
+    # (variants/remote_router.py), so the open machine's tree and checks stay as they were
+    controls_at = "box"  # "remote": the stop and start on a ControlStation (lib/remote.py), cores into the box
+    inlet_at = "box"     # "remote": the inlet on an InletPlate, its cord into the box
+    bays = "open"        # "covered": the drivers' cover (lib/driver_cover.py), the left bay's notch brushed
+
+    def remote_parts(self):
+        """The enclosure redesign: place a remote configuration's station and inlet plate and declare their cables
+        (lib/remote.py's control_cores and inlet_cord), where the router owns them. Here none: the router leaves
+        them to its owner (the enclosure, which places them on its fascia and back panel and owns the cables, with
+        this router's `mains` port); a subclass that owns them (variants/remote_router.py's stand-ins) overrides
+        this, setting `station` and `inlet_plate`."""
+
+    def owns_mains(self) -> bool:
+        """Whether the mains circuit is whole below the router, so its own checks() read electrics_ok, wiring_ok and
+        estop_ok on it (else its owner yields `mains_checks(owner)`)."""
+        return ((self.controls_at == "box" or "station" in self.children)
+                and (self.inlet_at == "box" or "inlet_plate" in self.children))
+
+    def stop(self):
+        """The emergency stop estop_ok reads: the box's, or the station's."""
+        return self.mains.stop if self.controls_at == "box" else self.children["station"].stop
+
+    def mains_checks(self, machine):
+        """The mains side's checks on `machine` (this router, or the assembly that owns its remote station and inlet
+        plate): electrics_ok, wiring_ok, and estop_ok on the station's stop or the box's, cutting the three supplies."""
+        yield from electrics_ok(machine, rated="list", margin=0.1)
+        yield from wiring_ok(machine)
+        yield estop_ok(machine, self.stop(), cuts=[self.psu.dc_out, self.psu24.dc_out, self.governor.spindle])
+
+    def make_mains(self):
+        """The mains box: the open router's (W4), or the enclosure redesign's with its controls or its inlet remote."""
+        for name in ("controls_at", "inlet_at"):
+            if getattr(self, name) not in PLACES:
+                raise ValueError(f"Router.{name} is one of {', '.join(PLACES)}, got {getattr(self, name)!r}")
+        box = MainsBox()
+        if self.controls_at != "box" or self.inlet_at != "box":
+            box.controls_at, box.inlet_at = self.controls_at, self.inlet_at  # external state: the cache keys on it
+        return box
+
+    def covered(self):
+        """The enclosure redesign's bays (`bays = "covered"`): the drivers' cover on its four posts, an M4 up from
+        under the base into each (lib/driver_cover.py); its feet's brush strips and the left bay's notch's are
+        bought (checks())."""
+        if self.bays not in ("open", "covered"):
+            raise ValueError(f"Router.bays is open or covered, got {self.bays!r}")
+        if self.bays == "open":
+            return
+        self.dcover_posts = DriverPost().at_each([Pose(x, y, 0 * mm) for x, y in DPOSTS])
+        drill(self.base, "dcover_holes", hole.clearance(M4, seat="counterbore"),
+              under=[p.foot_tap for p in self.dcover_posts], side="far")
+        self.dcover = DriverCover()
+
+    def covered_checks(self):
+        """The covered bays' checks: the drivers' cover on its posts and the posts on the base (its M4 from under the
+        base, before the feet), the brush strips under its feet and in the left bay's notch, bought."""
+        yield screw_fits(M4, 10 * mm, through=self.dcover.posts, into=[p.top_tap for p in self.dcover_posts])
+        yield reach(self.dcover.posts)
+        yield screw_fits(M4, 16 * mm, through=self.base.dcover_holes, into=[p.foot_tap for p in self.dcover_posts])
+        yield reach(self.base.dcover_holes, desk=False, without=[self.feet[1], self.feet[5]])
+        brush = sum((length for _, length, _ in BRUSHES.values()), 0 * mm)
+        yield buy(f"brush strip for 1mm sheet, 40mm bristles: {BRUSH_SOURCE}",
+                  round(float(brush.value) / 1000 + 0.05, 2), unit="m",
+                  why="under the drivers' lid's front, right and back feet: the cables pass through its bristles, the "
+                      "chips do not")
+        notch = sum(((n1 - n0) for (n0, n1), _ in NOTCHES.values()), 0 * mm)
+        yield buy(f"brush strip for 1mm sheet, 70mm bristles: {BRUSH_SOURCE}", round(float(notch.value) / 1000 + 0.05,
+                  2), unit="m", why="across the left bay's cable notch, inside its edge grommet: the cables through "
+                  "it, the chips kept out")
 
     def build(self):
         self.base = Base()
@@ -1038,7 +1119,7 @@ class Router(Assembly):
         # W4: the mains box on the LRS-350's panel; its three cords out of its rear, down its clips and under the
         # base on clips there, up through the base into each supply's input, each with its green-yellow core from the
         # box's earth stud to the supply's earth, and its blue from the box's neutral splice to the supply's N
-        self.mains = MainsBox()
+        self.mains = self.make_mains()
         for name, ((x, y), along) in UNDER.items():
             setattr(self, f"u_{name}", Clip("HT_MB4A", on=self.base, face="-z", at=xyz(x=x, y=y), along=along,
                                             fix="screw"))
@@ -1087,6 +1168,13 @@ class Router(Assembly):
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's layout "
                    "leaves 3.5mm for each of its two (W3: Z's limit cable between the two chain cables; 12mm for one "
                    "before), assumed to hold series 08's: measure one")
+        # the enclosure redesign: the drivers' cover, and the remote station and inlet plate where the router owns
+        # them (the mains box's port for an owner that does not)
+        self.covered()
+        if self.controls_at == "remote" or self.inlet_at == "remote":
+            self.remote_parts()
+            if not self.owns_mains():
+                self.port("mains", self.mains)
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
@@ -1113,13 +1201,16 @@ class Router(Assembly):
         yield mech.trips_ok(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True)
         yield mech.trips_ok(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel)
         yield from cables_ok(self, by=[x, y, z])
+        owned = self.owns_mains()  # the enclosure redesign: else the owner of the station and plate checks them
         # W3 Task 11: rated="list", not "all": "all" fails on what no part here publishes (the motors' stock leads'
         # gauge, the drivers' and the DLC32's and the governor's own terminals, the governor's derating, the board's
         # and the converter's draws); every one is listed in the check's text and the docstring's "The electrics"
-        yield from electrics_ok(self, rated="list", margin=0.1)
+        if owned:
+            yield from electrics_ok(self, rated="list", margin=0.1)
         # W5 Task 3: the wiring to the pin: every core landed, each net's polarity, the step signals' 5V on the
         # DM556T's 5V optos, each single-ended input's return; rated="list" (the converter's pins are derived)
-        yield from wiring_ok(self)
+        if owned:
+            yield from wiring_ok(self)
         # the controller's settings (the fab pack's controller/): steps/mm, rates and homing from the drives and trips
         yield controller_ok(self)
         yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
@@ -1155,7 +1246,10 @@ class Router(Assembly):
         for name, _ in DRIVERS:
             drv = getattr(self, f"drv_{name}")
             yield screw_fits(M3, 10 * mm, through=drv.mount_holes, into=getattr(self.base, f"drv_taps_{name}"))
-            yield reach(drv.mount_holes, tool=ball_key())  # the table overhangs the inner two
+            if self.bays == "covered":  # the enclosure redesign: the drivers' cover comes off for them
+                yield reach(drv.mount_holes, tool=ball_key(), without=[self.dcover])
+            else:
+                yield reach(drv.mount_holes, tool=ball_key())  # the table overhangs the inner two
         yield screw_fits(M5, 20 * mm, through=self.base.panel_holes, into=self.panel.base_taps)
         yield reach(self.base.panel_holes, desk=False)  # from under the base, on the bench before it stands
         yield screw_fits(M4, 10 * mm, through=self.panel.psu_screws, into=self.psu.mount_holes)
@@ -1163,10 +1257,13 @@ class Router(Assembly):
         # panel before its parts go in
         yield reach(self.panel.psu_screws, without=[self.mains], empty=[self.mains.case.screws])
         yield screw_fits(M5, 16 * mm, through=self.mains.case.screws, into=self.panel.mains_taps)
+        inside = [self.mains.cover, self.mains.k, self.mains.rail]  # off first
         yield reach(self.mains.case.screws, tool=ball_key(),  # tilted 12.5deg past the pocket's wall
-                    without=[self.mains.cover, self.mains.k, self.mains.rail, self.mains.inlet])
-        # W4: the e-stop takes the power from the motors' supply, the controller's and the spindle's governor
-        yield estop_ok(self, self.mains.stop, cuts=[self.psu.dc_out, self.psu24.dc_out, self.governor.spindle])
+                    without=inside + ([self.mains.inlet] if self.inlet_at == "box" else []))
+        # W4: the e-stop takes the power from the motors' supply, the controller's and the spindle's governor (the
+        # enclosure redesign: the station's stop, where the router owns its station)
+        if owned:
+            yield estop_ok(self, self.stop(), cuts=[self.psu.dc_out, self.psu24.dc_out, self.governor.spindle])
         yield screw_fits(M3, 10 * mm, through=self.base.psu24_holes, into=self.psu24.mount_holes)
         yield reach(self.base.psu24_holes, desk=False, without=[self.feet[0]])  # on the bench, before its feet
         for i, strap in enumerate((self.strap_a, self.strap_b)):
@@ -1180,6 +1277,8 @@ class Router(Assembly):
         grommet = sum((2 * (z - COVER_FOOT) + (n1 - n0) for (n0, n1), z in NOTCHES.values()), 0 * mm)
         yield buy("edge grommet strip, for 1mm sheet", round(float(grommet.value) / 1000 + 0.05, 2), unit="m",
                   why="round the bay cover's cable notch, so its edge does not cut the cables through it")
+        if self.bays == "covered":
+            yield from self.covered_checks()
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
         # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,
@@ -1190,14 +1289,22 @@ class Router(Assembly):
         yield step_note(self.tray, "seat the heat-set inserts in the tray before it goes on")
         # fab gaps 2026-11-07: the box's four M5 are in the BOM (F13); the build order fits the box as one unit, so it
         # cannot drive them itself (they are driven from inside the empty case): the note says how it goes on
-        yield step_note(self.mains, "fit the empty case first: its four M5x16 (4mm ball-end key) through its back "
-                        "into the panel, then its rail, contactor, inlet, buttons, glands and stud as its own steps "
-                        "list them, then its cover (the build order fits the box as one unit, so it shows no screw "
-                        "holding it)")
+        if self.controls_at == "box" and self.inlet_at == "box":
+            yield step_note(self.mains, "fit the empty case first: its four M5x16 (4mm ball-end key) through its back "
+                            "into the panel, then its rail, contactor, inlet, buttons, glands and stud as its own "
+                            "steps list them, then its cover (the build order fits the box as one unit, so it shows "
+                            "no screw holding it)")
+        else:
+            yield step_note(self.mains, "fit the empty case first: its four M5x16 (4mm ball-end key) through its back "
+                            "into the panel, then its rail, contactor, splices, glands and stud as its own steps list "
+                            "them; pass the control cores and the inlet's cord in through their glands and land them "
+                            "before its cover goes on (the build order fits the box as one unit, so it shows no screw "
+                            "holding it)")
         # W3 Task 11: the bay on the base before Y's table goes over it (a driver comes off +z past the table), Y's
         # switch before the left upright (which blocks the key for its screw), X's switch on its block last
+        covered = [*self.dcover_posts, self.dcover] if self.bays == "covered" else []
         yield build_order(self, order=[self.base, self.drv_x, self.drv_y, self.drv_z, self.panel, self.psu,
-                                       self.psu24, self.governor, self.strap_a, self.strap_b, self.converter,
+                                       self.psu24, self.governor, self.strap_a, self.strap_b, self.converter, *covered,
                                        self.y_sw_post, self.y_switch, self.y, self.x, self.brackets_r[0],
                                        self.brackets_r[1], self.left, self.brackets_l[0], self.brackets_l[1],
                                        self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch,

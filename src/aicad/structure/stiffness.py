@@ -108,6 +108,11 @@ class StiffnessOk(Declaration):
 
         return [d for d in declared if isinstance(d, ScrewFits) and d.torque is not None]
 
+    def facet_reads(self) -> tuple:
+        """Its members' `modulus` (analysis layer §2.8: read through `backbone_reader.facet`, so an analysis that
+        solves it reaches it; the check cache leaves it unkept in a run that does)."""
+        return (("modulus", None),)
+
     @property
     def force(self) -> float:
         """The largest of its loads (N)."""

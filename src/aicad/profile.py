@@ -70,8 +70,12 @@ FDM printer's settings, the fit allowances and the materials.
   0.2mm; M6a), `thread`, a printed thread's clearance per side (default
   0.2mm; G2a) and `nut`, the play a nut trap's pocket (`hole.nut_trap`)
   adds to the nut's across-flats on every process (default 0.3mm; D1).
-- `[materials.<name>]`: a named material, whose one key is `density`; it
+- `[materials.<name>]`: a named material, with its `density`; it
   overrides a built-in material (`aicad.process.MATERIALS`) of that name.
+  An analysis kit's material properties (`aicad.analysis.kits.MaterialProperty`,
+  `material_properties()`) are keys of it too, each parsed by its kit and kept
+  in `material_props` (material -> key -> value); given alone, without a
+  density, for a built-in material.
 - `[cache]` (M6c): `max_size = "2GB"`, the size cap of the project's build
   cache, `<root>/.aicad/cache` (`aicad.store_gc.parse_size`; `$AICAD_CACHE_MAX`
   wins when set). Not a `Profile` field: the cap decides what is kept, never
@@ -98,6 +102,7 @@ from dataclasses import dataclass, field, fields
 from functools import partial
 from pathlib import Path
 
+from aicad.analysis.kits import material_properties
 from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, psi, um
 from aicad.errors import AicadError
 from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, process_kinds
@@ -229,6 +234,8 @@ class Profile:
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
     materials: dict = field(default_factory=dict)  # `[materials.<name>] density`
+    # `[materials.<name>]`'s analysis kits' keys (`aicad.analysis.kits.material_properties`): material -> key -> value
+    material_props: dict = field(default_factory=dict)
 
     def __post_init__(self):
         get = partial(object.__getattribute__, self)  # not a read the cache records
@@ -319,7 +326,7 @@ _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance",
                                                             "thread_clearance", "nut_allowance", "density", "process",
-                                                            "material", "materials", "cnc_shop", "cnc_cutter",
+                                                            "material", "materials", "material_props", "cnc_shop", "cnc_cutter",
                                                             "cnc_tolerance", "drawing_projection", "drawing_sheet",
                                                             "drawing_formats", "cast_min_wall", "cast_draft",
                                                             "cast_fillet", "cast_allowance", "cast_shrinkage",
@@ -339,7 +346,7 @@ _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_dir
 PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
-_PROJECT_KEYS = ("process", "material")
+_PROJECT_KEYS = ("process", "material", "kits")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length", "tooling", "brake_force", "nest_gap")
 SHEET_PUNCHES = ("straight", "gooseneck")  # aicad.processes.sheet.sheet_rules.PUNCH_NAMES (a test keeps them one)
@@ -654,6 +661,32 @@ def _read_toml(path: Path, filename: str) -> dict:
             raise ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
 
 
+def _project_kits(raw, root: Path, filename: str) -> None:
+    """`[project] kits = ["noise_kit"]`: the project's own analysis kits (spec §2.8), modules found from the project's
+    folder, each registering its `AnalysisKit` on import; imported before `[materials]` is read, so their material
+    properties parse there as the built-in kits' do."""
+    if raw is None:
+        return
+    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
+        raise _bad(filename, "project.kits", f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
+    import importlib
+    import sys
+
+    where = str(root.resolve())
+    added = where not in sys.path
+    if added:
+        sys.path.insert(0, where)
+    try:
+        for module in raw:
+            try:
+                importlib.import_module(module)
+            except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
+                raise _bad(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
+    finally:
+        if added:
+            sys.path.remove(where)
+
+
 def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
@@ -751,18 +784,29 @@ def load_profile(path: Path | None) -> Profile:
             raise _bad(filename, f"material.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
         kwargs["density"] = _parse_density(raw, filename, f"material.{key}")
 
-    materials = {}
+    _project_kits(data.get("project", {}).get("kits"), Path(path).parent, filename)
+    materials, props = {}, {}
+    kit_keys = material_properties()  # the analysis kits' (`[materials.<name>] conductivity = 200`)
     for name, entry in data.get("materials", {}).items():
         where = f"materials.{name}"
         if not isinstance(entry, dict):
             raise _bad(filename, where, f'expected a table like [materials.{name}] density = "1.2g/cm3", got {entry!r}')
         for key in entry:
-            if key not in _MATERIAL_KEYS:
-                raise _bad(filename, f"{where}.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
+            if key not in _MATERIAL_KEYS and key not in kit_keys:
+                raise _bad(filename, f"{where}.{key}", f"unknown key (keys: {', '.join([*_MATERIAL_KEYS, *kit_keys])})")
+        for key in (k for k in entry if k in kit_keys):
+            try:
+                props.setdefault(name, {})[key] = kit_keys[key].parse(entry[key])
+            except ValueError as err:
+                raise _bad(filename, f"{where}.{key}", str(err)) from None
+        if "density" not in entry and name in props and name in MATERIALS:  # a kit's keys alone, for a built-in
+            continue
         if "density" not in entry:
             raise _bad(filename, where, 'missing density, like density = "1.2g/cm3"')
         materials[name] = _parse_density(entry["density"], filename, f"{where}.density")
     kwargs["materials"] = materials
+    if props:
+        kwargs["material_props"] = props
 
     project = data.get("project", {})
     for key in project:

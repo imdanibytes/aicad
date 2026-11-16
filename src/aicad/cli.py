@@ -25,10 +25,10 @@
                                               simulation mode: the model built at each step of a
                                               param (a pose, a load, a size), its probes read; a
                                               table, and <out>/sim/<part>-<key>.csv, .json, .svg, .png
-    aicad analyse TARGET [--facet heat,temperature] [--why PATH] [--all]
-                                              the analyses: each facet a short table (heat from the
-                                              circuits, temperatures from thermal.network), the
-                                              deferred thermal checks run (aicad help thermal)
+    aicad analyse TARGET [--facet NAME,...] [--why PATH] [--all]
+                                              the analyses: each facet a short table (the analysis
+                                              kits' facets), the deferred analyses and their checks
+                                              run (aicad help analyses)
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -200,7 +200,8 @@ from pathlib import Path
 from aicad import trace
 from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred, validate
 from aicad.client import WorkerError
-from aicad.help_pages import TOPICS
+from aicad.analysis.kits import tables as analysis_tables
+from aicad.help_pages import TOPICS, topic_names
 from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
@@ -209,7 +210,6 @@ from aicad.replies import KINDS, not_exploded_text, section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
-TOPIC_NAMES = tuple(name for name, _, _ in TOPICS)
 PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
 
@@ -459,10 +459,10 @@ def cmd_build(args) -> int:
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root, passed=args.checks))
-        if args.only:  # P4: `--only thermal` prints `aicad analyse`'s tables, replayed from the facet store
-            from aicad.analyse import network_tables
+        if args.only:  # P4: `--only <kind>` prints `aicad analyse`'s tables, replayed from the facet store
+            from aicad.analyse import scoped_tables
 
-            _print(network_tables(result, _cache(root)))
+            _print(scoped_tables(result, _cache(root)))
         reply = result.to_dict()
         if not args.no_skills:  # D1: the cards block goes with it
             _print(skills_lines(reply["skills"]))
@@ -732,7 +732,7 @@ def cmd_help(args) -> int:
         print(find_text(find(args.find)))
     elif not args.topic:
         print(help_index_text())
-    elif args.topic in TOPIC_NAMES:
+    elif args.topic in topic_names():
         print(topic_text(args.topic))
     else:
         from aicad.help_names import UnknownNameError, name_text
@@ -965,13 +965,14 @@ def cmd_sim(args) -> int:
 
 def cmd_analyse(args) -> int:
     """The analysis layer's facets as tables, and its deferred checks' lines (`aicad.analyse`); exit 1 when the build
-    failed or a thermal check failed."""
-    from aicad.analyse import FACETS, analyse, resolved, text_lines, to_dict
+    failed or an analysis's check failed."""
+    from aicad.analyse import analyse, resolved, text_lines, to_dict
 
     facets = [f for group in args.facet for f in group]
-    bad = [f for f in facets if f not in FACETS]
+    known = analysis_tables()
+    bad = [f for f in facets if f not in known]
     if bad:
-        print(f"aicad analyse: no facet {', '.join(bad)}: one of {', '.join(FACETS)} (aicad help analyses)",
+        print(f"aicad analyse: no facet {', '.join(bad)}: one of {', '.join(known)} (aicad help analyses)",
               file=sys.stderr)
         return 2
     target, root = resolved(args.target, args.root)
@@ -1000,9 +1001,37 @@ def cmd_mcp_serve(args) -> int:
 # --- the parser -------------------------------------------------------------------------------------
 
 
+# help text read from the analysis kits' registry, filled in only when help is printed (`_Help`), so building the
+# parser imports no kit
+_LAZY = {
+    "<<topics>>": lambda: "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS),
+    "<<topic names>>": lambda: ", ".join(topic_names()),
+    "<<facets>>": lambda: ", ".join(f"{name} (the default)" if t.default else name
+                                    for name, t in analysis_tables().items()),
+}
+
+
+def _filled(text: str, escape: bool = False) -> str:
+    for marker, make in _LAZY.items():
+        if marker in text:
+            made = make()
+            text = text.replace(marker, made.replace("%", "%%") if escape else made)
+    return text
+
+
+class _Help(argparse.HelpFormatter):
+    """The parser's help, its registry-read words filled in as it prints (`_LAZY`)."""
+
+    def _get_help_string(self, action):
+        return _filled(super()._get_help_string(action), escape=True)
+
+    def _format_text(self, text):
+        return super()._format_text(_filled(text, escape="%(prog)" in text))
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="aicad", description="AI-native parametric CAD: build, inspect and test "
-                                  "part files. Images and exports go to <root>/out/.")
+                                  "part files. Images and exports go to <root>/out/.", formatter_class=_Help)
     sub = top.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     output = argparse.ArgumentParser(add_help=False)
@@ -1026,7 +1055,7 @@ def parser() -> argparse.ArgumentParser:
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")
 
     def add(name, handler, help, parents):
-        cmd = sub.add_parser(name, help=help, description=help, parents=parents)
+        cmd = sub.add_parser(name, help=help, description=help, parents=parents, formatter_class=_Help)
         cmd.set_defaults(handler=handler)
         return cmd
 
@@ -1196,15 +1225,14 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--no-chart", action="store_true", help="write the CSV and JSON only")
 
     cmd = add("analyse", cmd_analyse, "the analysis layer (aicad help analyses): build the model, run its deferred "
-              "analyses (thermal.network) and their checks (thermal.temps_ok), and print each facet asked for as a "
-              "short table: heat (each part's W from the circuits and thermal.source), current, resistance, "
-              "temperature (each network's nodes, with their bands)", [builds, limit])
+              "analyses (each analysis kit's) and their checks, and print each facet asked for as a short table "
+              "(a scoped analysis's per assembly it ran on, with bands)", [builds, limit])
     cmd.add_argument("--facet", action="append", default=[], type=parse_prefixes, metavar="NAME,...",
-                     help="the facets to print: heat (the default), current, resistance, temperature")
+                     help="the facets to print: <<facets>>")
     cmd.add_argument("--why", metavar="PATH", help="the provenance of one part's or cable's values (its path below "
                      "the root): each facet's value, how it was found and what was assumed")
-    cmd.add_argument("--all", action="store_true", help="list every row (a table pages after 20, and heat leaves "
-                     "out the parts at 0W)")
+    cmd.add_argument("--all", action="store_true", help="list every row (a table pages after 20, and most leave "
+                     "out the rows at 0)")
 
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
@@ -1249,12 +1277,11 @@ def parser() -> argparse.ArgumentParser:
                      help=TEST_ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 
-    cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; "
-              + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS)
+    cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; <<topics>>"
               + "; or an exported name (mech.Swing, BallBearingSpec, Source): its signature, docstring and fields",
               [])
     cmd.add_argument("topic", nargs="?", metavar="TOPIC|NAME",
-                     help="a topic (aicad help alone lists them: " + ", ".join(TOPIC_NAMES) + "), or an exported "
+                     help="a topic (aicad help alone lists them: <<topic names>>), or an exported "
                      "name, as a part file writes it: mech.Swing, BallBearingSpec, parts.NEMA17, hole.bore")
     cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
                      "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "
@@ -1320,7 +1347,7 @@ def _compare_override_hint(argv: list[str]) -> str | None:
 def _help_topic_hint(argv: list[str]) -> str | None:
     """For `aicad help building-mechanisms`: a skill's name is not a help topic, which argparse alone
     reports as a bare `invalid choice`. The usage error naming `aicad skill NAME`, or None."""
-    if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in TOPIC_NAMES:
+    if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in topic_names():
         return None
     from aicad.skills import load_skills
 

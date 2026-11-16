@@ -4,13 +4,12 @@ Its setup is its own frozen fields, held by value (the cache keys it by them, P4
 `reads` marks a declared back edge: a loop solved on purpose (P7), never one that happens by accident.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 from aicad.analysis.entity_keys import EntityKey
-from aicad.analysis.facets import AnalysisError
+from aicad.analysis.facets import AnalysisError, shape_of
 
 
 @dataclass(frozen=True)
@@ -55,7 +54,8 @@ class FacetValue:
     inputs_digest: str = ""
     # P2: the keys the writer could not give a value, each with why and the line that would supply it
     missing: Mapping = field(default_factory=dict)
-    # P3: each value's band, key -> (low, high), where its writer solved one over its assumed parameters' ranges
+    # P3: each value's band, key -> (low, high), where its writer solved one over its assumed parameters' ranges (a
+    # vec3's, P5: ((low x, y, z), (high x, y, z)))
     bands: Mapping = field(default_factory=dict)
 
     def of(self, key: EntityKey):
@@ -70,7 +70,7 @@ class FacetValue:
 
 @runtime_checkable
 class Plugin(Protocol):
-    """An analysis (spec §2.3): `name` ("thermal.network"), `version` (in its cache key), the facets it `reads`
+    """An analysis (spec §2.3): `name` ("<kit>.<plugin>"), `version` (in its cache key), the facets it `reads`
     (names, or `Coupled`) and `writes`, `source` (the part file's line that asked for it, or None for aicad's own:
     refusals name it), and `solve(view) -> {facet: FacetValue}` for exactly its `writes`."""
 
@@ -122,11 +122,13 @@ class FacetView:
     __getitem__ = read
 
 
-def finite(value, shape: str) -> bool:
-    """Whether `value` is a facet value of `shape`: a finite float, or three for a vec3."""
-    def number(x) -> bool:
-        return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+def finite(value, shape) -> bool:
+    """Whether `value` is a facet value of `shape` (a `facets.shape_of` spec): a finite float, three for a vec3, a
+    grid of them for an array."""
+    return shape_of(shape).valid(value)
 
-    if shape == "vec3":
-        return isinstance(value, tuple) and len(value) == 3 and all(number(x) for x in value)
-    return number(value)
+
+def band_ok(band, shape) -> bool:
+    """Whether `band` is a facet band of `shape`: `(low, high)`, two values of the shape, low first at every place
+    (a vec3's on each axis, P5)."""
+    return shape_of(shape).band_ok(band)

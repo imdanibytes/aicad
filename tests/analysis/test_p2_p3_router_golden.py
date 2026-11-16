@@ -83,7 +83,7 @@ def test_driver_bay_temperatures(project):
     assert not out.errors, out.errors
     assert out.seconds <= 10.0, f"aicad analyse took {out.seconds:.1f}s on the router (budget 10s)"
     assert [r.status for r in out.results] == ["pass"] * 4, [(r.name, r.message) for r in out.results]
-    [(scope, temps)] = out.networks
+    [(scope, temps)] = out.of("temperature")
     got = {}
     for k, t in temps.values.items():
         if k.kind == "part" and _rel(k.path) in BAY:

@@ -5,7 +5,11 @@ area; the materials and their densities. `aicad help project`: every key project
 reads it (tests/test_help_discovery.py holds it to the parser's own keys). `TOPICS` is every `aicad help` topic:
 the CLI's choices and its index (`aicad help` alone) are made from it, and the MCP server serves each page
 (aicad://reference/<topic>) and the index (aicad://reference). Pure Python."""
+import textwrap
+from collections.abc import Sequence
 from importlib import import_module
+
+from aicad.analysis.kits import kits, topics
 
 from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
 
@@ -263,6 +267,19 @@ def strength_lines() -> list[str]:
 
 
 _PROCESS_LINE = object()  # where `_PROJECT_LINES` takes the `[project] process` lines (`_process_lines`)
+_KIT_MATERIAL_LINE = object()  # and the analysis kits' `[materials.<name>]` keys (`_kit_material_lines`)
+
+
+def _kit_material_lines() -> list:
+    """Each analysis kit's material property (`aicad.analysis.kits.MaterialProperty`), as `[materials.<name>]` takes
+    it: its example value, what it means, its unit and its kit."""
+    out = []
+    for kit in kits():
+        for m in kit.materials:
+            where = f"aicad help {kit.topic.name}" if kit.topic is not None else f"the {kit.name} kit"
+            out += textwrap.wrap(f"{m.name} = {m.example}  {m.means}, in {m.unit} ({where}); a built-in's own figure "
+                                 f"stands unless it is given", 116, initial_indent="  ", subsequent_indent="    ")
+    return out
 PAGE_WIDTH = 116  # the project page's widest line
 
 
@@ -298,6 +315,8 @@ _PROJECT_LINES = (
     "  material = \"petg\"  an example (default: none named, the anonymous material of [material] density): the",
     "    material of a part that sets none, a built-in (aicad help materials) or one of [materials.<name>]; mass()",
     "    weighs by its density, holds and screw_fits(load=) read its strength",
+    "  kits = []  the default: none; the project's own analysis kits (like [\"noise_kit\"]), modules found from",
+    "    its folder, each registering an AnalysisKit on import (aicad help analyses), imported before [materials]",
     "",
     "[fdm]  the printer, read on fdm parts unless a line says otherwise ([printer] is its old name: not both)",
     "  nozzle = \"0.4mm\"  the extrusion width: a printed section's solid perimeters are walls x nozzle (holds,",
@@ -418,7 +437,9 @@ _PROJECT_LINES = (
     "",
     "[materials.cf_petg]  a material of your own, named after the dot (cf_petg is an example); it replaces a built-in",
     "  of that name",
-    "  density = \"1.3g/cm3\"  its one key, required: mass() weighs a part of material = \"cf_petg\" by it",
+    "  density = \"1.3g/cm3\"  required (unless only the analysis kits' keys below are given, for a built-in): mass()",
+    "    weighs a part of material = \"cf_petg\" by it",
+    _KIT_MATERIAL_LINE,
     "",
     "[material]  the anonymous material, of a part with no material named anywhere",
     "  density = \"1.24g/cm3\"  its one key (PLA's): mass()",
@@ -434,12 +455,15 @@ _PROJECT_LINES = (
 def project_text() -> str:
     lines = []
     for line in _PROJECT_LINES:
-        lines += _process_lines() if line is _PROCESS_LINE else [line]
+        lines += _process_lines() if line is _PROCESS_LINE else _kit_material_lines() \
+            if line is _KIT_MATERIAL_LINE else [line]
     return "\n".join(lines)
 
 
+_KIT_TOPICS = object()  # where the analysis kits' topics go (`aicad.analysis.kits.topics`, spec §2.8)
+
 # Every `aicad help` topic, in the index's order: (name, "module:function" printing its page, a one-line summary).
-TOPICS = (
+_CORE_TOPICS = (
     ("features", "aicad.reference:features_text",
      "every feature and sketch: arguments, roles, aliases, sketch keys and default-pose frames"),
     ("frames", "aicad.reference:frames_text", "how u, v and n are chosen"),
@@ -493,15 +517,41 @@ TOPICS = (
     ("tip", "aicad.kits.cnc.help:tip_text",
      "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked"),
     ("analyses", "aicad.analysis.help:analyses_text",
-     "the analysis layer: facets (temperature, modulus, current, resistance, heat), their writers and fallbacks, "
-     "and the checks that read them"),
-    ("thermal", "aicad.analysis.help:thermal_text",
-     "heat and temperature: thermal.source, thermal.network (lumped, with bands), thermal.temps_ok, aicad analyse"),
+     "the analysis layer: its facets, their writers and fallbacks, the checks that read them, and the kits"),
+    _KIT_TOPICS,
     ("sim", "aicad.sim:sim_text",
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart"),
     ("project", "aicad.help_pages:project_text",
      "every project.toml key: its default and the lint or check that reads it"),
 )
+
+
+class _Topics(Sequence):
+    """`TOPICS`: the core's topics with each registered analysis kit's spliced in after `analyses`, read when used
+    (a kit registered later has its page)."""
+
+    def _all(self) -> tuple:
+        return tuple(t for entry in _CORE_TOPICS for t in (
+            [(k.name, k.page, k.summary) for k in topics()] if entry is _KIT_TOPICS else [entry]))
+
+    def __getitem__(self, i):
+        return self._all()[i]
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+
+TOPICS = _Topics()
+
+
+def core_topic_names() -> frozenset:
+    """The core's own topics' names: what no analysis kit's topic may take."""
+    return frozenset(entry[0] for entry in _CORE_TOPICS if entry is not _KIT_TOPICS)
+
+
+def topic_names() -> tuple:
+    """Every topic's name, in the index's order."""
+    return tuple(name for name, _, _ in TOPICS)
 
 
 def topic_text(name: str) -> str:

@@ -45,10 +45,10 @@ class CableRule(Declaration):
         records the cable covers that cable's current only."""
         return frozenset({self.cable})
 
-    def temperature_reads(self) -> tuple:
-        """The parts whose `temperature` facet it reads (P4: the check cache leaves it unkept in a run that solves
-        one with a thermal.network): its cable, for the current rule."""
-        return (self.cable,) if self.rule == "current" else ()
+    def facet_reads(self) -> tuple:
+        """The facets it reads (P4: the check cache leaves it unkept in a run that solves one): its cable's
+        `temperature`, for the current rule."""
+        return (("temperature", self.cable),) if self.rule == "current" else ()
 
 
 @dataclass(frozen=True, eq=False)

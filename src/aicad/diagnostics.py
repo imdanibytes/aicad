@@ -8,6 +8,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from aicad.analysis.kits import analysis_codes as kit_analysis_codes, codes as kit_codes
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES
 from aicad.core.wording import count_text as _count
@@ -24,7 +25,7 @@ LEVELS = (ERROR, WARNING, INFO)
 # Codes `Part.allow()` may suppress: the lints, which report on geometry that
 # still built. Every other code (an error raised while recording or
 # evaluating, e.g. `invalid-solid`) stops the build and cannot be allowed.
-ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
+_CORE_ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
              "uncacheable-part",
              # a positive Draft that moves a face outward: it already leaned further (fix round 1)
              "draft-reduces",
@@ -121,16 +122,36 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # hardware spec §6: a cut longer than its maker's longest piece, a cable core no crimp contact of its
              # terminal takes (`kernel.fab_cuts`), raised by the pack
              "fab-stock-length", "fab-contact-wire")
-# the analysis layer, P3 (aicad.thermal.temps_ok): a part over its limit across its band, and a band that straddles
-# the limit (the assumed figures decide it)
-ALLOWABLE += ("too-hot", "temperature-band", "heat-stated-twice")
-ALLOWABLE = tuple(dict.fromkeys(ALLOWABLE))  # once each: the process lints repeat the core ones
+_CORE_ALLOWABLE = tuple(dict.fromkeys(_CORE_ALLOWABLE))  # once each: the process lints repeat the core ones
 # F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
 # build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)
 PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fab-stock-length", "fab-contact-wire"})
-# P3: the codes only an analysis raises (`thermal.temps_ok`), run by `aicad analyse` or `--only thermal`: a build
-# leaves an allow of one unjudged (never `unused-allow`)
-ANALYSIS_CODES = frozenset({"too-hot", "temperature-band", "heat-stated-twice"})
+
+
+def allowable() -> tuple:
+    """`ALLOWABLE`: every code `allow()` takes: the core's lints and checks', and each analysis kit's (P3, spec §2.8:
+    `aicad.analysis.kits.Code`), read when asked, so a kit registered later is in it."""
+    return tuple(dict.fromkeys((*_CORE_ALLOWABLE, *(c.code for c in kit_codes()))))
+
+
+def analysis_codes() -> frozenset:
+    """`ANALYSIS_CODES`: the codes only an analysis raises (an analysis kit's), run by `aicad analyse` or `--only
+    <kind>`: a build leaves an allow of one unjudged (never `unused-allow`)."""
+    return kit_analysis_codes()
+
+
+def core_codes() -> frozenset:
+    """Every code the core itself names (allowable, the pack's, info notes, advisories, internal faults, stopping
+    errors): what no analysis kit may take (`aicad.analysis.kits.register`)."""
+    return frozenset({*_CORE_ALLOWABLE, *PACK_CODES, *ALLOWABLE_ERRORS, *STOPPING, *INFO_NOTES, *ADVISORY, *INTERNAL})
+
+
+def __getattr__(name: str):
+    if name == "ALLOWABLE":
+        return allowable()
+    if name == "ANALYSIS_CODES":
+        return analysis_codes()
+    raise AttributeError(f"module 'aicad.diagnostics' has no attribute '{name}'")  # builtin-ok: the attribute protocol
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port. The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -644,11 +665,12 @@ def partial_text(partial: dict) -> str:
     return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({filter_text(partial['only'], partial['skip'])})"
 
 
-ANALYSIS_MARK = " [analysis: "  # P3: a skipped analysis's entry in `BuildResult.deferred`: `... [analysis: thermal]`
+ANALYSIS_MARK = " [analysis: "  # P3: a skipped analysis's entry in `BuildResult.deferred`: `... [analysis: <kind>]`
 
 
 def analysis_entry(path: str, label: str, function: str | None) -> str:
-    """P3: a skipped analysis's entry in `BuildResult.deferred`, its kind (`thermal`, what `--only` takes) after it."""
+    """P3: a skipped analysis's entry in `BuildResult.deferred`, its kind (its function's first word, what `--only`
+    takes) after it."""
     kind = (function or label).split(".")[0]
     return f"{path}: {label}{ANALYSIS_MARK}{kind}]"
 
@@ -660,8 +682,8 @@ def owed_to_pack(deferred) -> list:
 
 def deferred_text(deferred) -> str:
     """F1: the line a build that declared deferred checks prints after its counts, `build_order on 4 assemblies: run
-    by `aicad export --format fab` or `aicad build --only build_order``; P3: the analyses (`thermal.network`) on a
-    line of their own, `run by `aicad analyse FILE` or `aicad build --only thermal``."""
+    by `aicad export --format fab` or `aicad build --only build_order``; P3: the analyses (an analysis kit's) on a
+    line of their own, `run by `aicad analyse FILE` or `aicad build --only <kind>``."""
     def said(labels) -> tuple:
         paths = list(dict.fromkeys(label.split(": ", 1)[0] for label in labels))
         names = list(dict.fromkeys(label.split(": ", 1)[-1].split("(")[0] for label in labels))

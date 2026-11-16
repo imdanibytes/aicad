@@ -10,15 +10,16 @@ kept on disk across runs, under a key of everything its solve could read, so a s
   writes, the digest of the backbone's entities, and the **value digest** of each facet it reads (`value_digest`:
   values, bands and missing entries; never the upstream plugin's key, so a re-solve to equal values replays what
   reads it: early cutoff) and of each backbone view it reads (`Backbone.digest`: by value, or by what the view is
-  made from where the kernel side says so: a scope's thermal nodes by its subtree's identity, never read to key).
+  made from where the kernel side says so: a view its kit keys by the subtree's identity, never read to key).
 - **Coupled reads** (`Coupled`, spec §2.4) are left out of the exact hash. An entry keeps up to `SLOTS` solves, each
   with the coupled inputs' values it was solved at; a lookup takes the newest whose every coupled value and band is
   within its facet's `tol` of the asked one (GEMSEO's tolerance cache, R§4 pitfall 4: exact floats never hit inside a
   loop).
 - **An entry** holds each written facet's values, origins, bands, missing entries and assumptions; values are floats
-  (or three for a vec3).
-- **Only built-in plugins are stored** (`storable`: a plugin of aicad's own modules that declares the views it reads).
-  A user-written plugin is user code, whose source no key sees: it is solved every run.
+  in their facet's shape (`facets.Shape`: a number, a vec3, an n-d grid).
+- **Only kits' plugins are stored** (`storable`: a plugin of aicad's own modules, or of a registered kit's module,
+  that declares the views it reads; a kit outside aicad keys on its own source too, `kit_source`). A plugin of no
+  kit is user code, whose source no key sees: it is solved every run.
 - **Counted.** `COUNTS` (`solves`, `replays`, by plugin name) counts every solve and replay in this process;
   `$AICAD_FACET_SOLVE_LOG` (a path) has each solve append `<pid> <plugin>` to it, so a test reads a check worker's.
 
@@ -27,6 +28,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import sys
 from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
@@ -35,8 +37,8 @@ import numpy as np
 
 from aicad import npz_store, store_gc
 from aicad.analysis.entity_keys import EntityKey
-from aicad.analysis.facets import KINDS, facet_named
-from aicad.analysis.fallbacks import FALLBACKS
+from aicad.analysis.facets import facet_named, shape_of
+from aicad.analysis.kits import kit_of_plugin
 from aicad.analysis.plugin import Coupled, FacetValue, declared_views, read_name
 from aicad.checks import Input
 from aicad.errors import AicadError
@@ -45,7 +47,7 @@ FORMAT = 1
 SLOTS = 32  # the solves an entry keeps for a coupled plugin, newest last
 SUFFIX = npz_store.SUFFIX
 LOG_ENV = "AICAD_FACET_SOLVE_LOG"
-BUILTIN = ("aicad.",)  # the modules whose plugins are stored (a test adds its own)
+BUILTIN = ("aicad.",)  # the modules whose plugins are stored, beside every registered kit's
 COUNTS = {"solves": Counter(), "replays": Counter()}
 
 
@@ -143,16 +145,46 @@ def setup_of(plugin) -> list:
 
 
 def storable(plugin) -> bool:
-    """Whether `plugin` is stored: one of aicad's own (`BUILTIN`) that declares its backbone `views`
-    (`plugin.declared_views`), and not a declared fallback (`fallbacks.FALLBACKS`: its solve is the read its key would
+    """Whether `plugin` is stored: one of aicad's own (`BUILTIN`) or of a registered kit's module (its source digest
+    in the key, `kit_source`), that declares its backbone `views` (`plugin.declared_views`), and not a fallback of a
+    kit that keeps none (`AnalysisKit.stored`: the core's declared fallbacks, whose solve is the read its key would
     make, so there is nothing to save)."""
     module = type(plugin).__module__ or ""
-    return (any(module.startswith(p) for p in BUILTIN) and plugin.name not in FALLBACKS
-            and declared_views(plugin) is not None)
+    kit = kit_of_plugin(plugin.name)
+    ours = any(module.startswith(p) for p in BUILTIN) or (kit is not None and _within(module, kit.module))
+    if not ours or declared_views(plugin) is None:
+        return False
+    return kit is None or kit.stored or plugin.name not in {c.name for c in kit.fallbacks}
+
+
+def _within(module: str, package: str) -> bool:
+    return module == package or module.startswith(package + ".")
+
+
+_SOURCES: dict = {}
+
+
+def kit_source(plugin) -> str | None:
+    """The digest of the source of `plugin`'s kit where it lives outside aicad (a project's or a test's kit: aicad's
+    own is in the store's `base`), else None: its module's file, or every `.py` file of its package, by content."""
+    module = type(plugin).__module__ or ""
+    if any(module.startswith(p) for p in BUILTIN):
+        return None
+    kit = kit_of_plugin(plugin.name)
+    root = kit.module if kit is not None and _within(module, kit.module) else module
+    if root not in _SOURCES:
+        found = sys.modules.get(root)
+        path = Path((vars(found).get("__file__") if found is not None else None) or "")
+        files = sorted(path.parent.rglob("*.py")) if path.name == "__init__.py" else [path] if path.is_file() else []
+        h = hashlib.sha256(root.encode())
+        for f in files:
+            h.update(b"\0" + str(f.relative_to(path.parent)).encode() + b"\0" + f.read_bytes())
+        _SOURCES[root] = h.hexdigest()
+    return _SOURCES[root]
 
 
 def entities_digest(backbone) -> str:
-    return _hash([[k, [e.path for e in backbone.entities(k)]] for k in KINDS])
+    return _hash([[k, [e.path for e in backbone.entities(k)]] for k in backbone.kinds()])
 
 
 def plugin_key(base: str, plugin, inputs: Mapping, backbone) -> str:
@@ -165,6 +197,9 @@ def plugin_key(base: str, plugin, inputs: Mapping, backbone) -> str:
                 [[f, facet_named(f).version] for f in sorted(plugin.writes)],
                 [[v, backbone.digest(v)] for v in sorted(plugin.views)],
                 entities_digest(backbone)]
+    source = kit_source(plugin)
+    if source is not None:  # a kit outside aicad: its own source, which `base` does not see
+        material.append(["kit-source", source])
     return _hash(material)
 
 
@@ -225,21 +260,22 @@ def _input_value(value) -> tuple:
     raise FacetUnkeyable(f"an assumed input's value that is a {type(value).__name__}")
 
 
-def pack(prefix: str, fv: FacetValue, shape: str = "scalar") -> dict:
-    """`fv` as arrays under `prefix` (`unpack` reads it back)."""
+def pack(prefix: str, fv: FacetValue, shape="scalar") -> dict:
+    """`fv` as arrays under `prefix` (`unpack` reads it back): its values `(keys, *dims)` and bands `(keys, 2, *dims)`
+    by its facet's `shape` (`facets.shape_of`: a number, a vec3, an n-d grid)."""
+    form = shape_of(shape)
     out: dict = {f"{prefix}.writer": fv.writer + END}
     keys = sorted(fv.values)
     out |= _keys(f"{prefix}.v", keys)
-    width = 3 if shape == "vec3" else None
-    rows = [tuple(float(x) for x in fv.values[k]) if width else float(fv.values[k]) for k in keys]
-    out[f"{prefix}.v.value"] = np.array(rows, dtype=float).reshape((len(keys), 3) if width else (len(keys),))
+    out[f"{prefix}.v.value"] = np.array([form.flat(fv.values[k]) for k in keys],
+                                        dtype=float).reshape((len(keys), *form.dims))
     okeys = sorted(fv.origins)
     out |= _keys(f"{prefix}.o", okeys)
     out[f"{prefix}.o.text"] = _texts(fv.origins[k] for k in okeys)
     bkeys = sorted(fv.bands)
     out |= _keys(f"{prefix}.b", bkeys)
-    out[f"{prefix}.b.value"] = np.array([[float(fv.bands[k][0]), float(fv.bands[k][1])] for k in bkeys],
-                                        dtype=float).reshape((len(bkeys), 2))
+    out[f"{prefix}.b.value"] = np.array([[form.flat(fv.bands[k][0]), form.flat(fv.bands[k][1])] for k in bkeys],
+                                        dtype=float).reshape((len(bkeys), 2, *form.dims))
     mkeys = sorted(fv.missing)
     out |= _keys(f"{prefix}.m", mkeys)
     out[f"{prefix}.m.text"] = _texts(fv.missing[k] for k in mkeys)
@@ -275,28 +311,23 @@ def _same(*lengths) -> None:
         raise _Damaged(f"columns of {lengths} rows")
 
 
-def unpack(data: dict, prefix: str, shape: str = "scalar") -> FacetValue:
+def unpack(data: dict, prefix: str, shape="scalar") -> FacetValue:
     """The `FacetValue` `pack` wrote under `prefix`; `_Damaged` where its keys, values, bands or columns do not fit
-    together (a different count, a vec3 that is not three wide)."""
+    together (a different count, a value of another shape)."""
+    form = shape_of(shape)
     keys = _read_keys(data, f"{prefix}.v")
     raw = np.asarray(data[f"{prefix}.v.value"], dtype=float)
-    width = 3 if shape == "vec3" else 1
-    if raw.size != width * len(keys) or (shape == "vec3" and raw.size and (raw.ndim != 2 or raw.shape[1] != 3)) \
-            or (shape != "vec3" and raw.ndim > 1):
+    if raw.shape != (len(keys), *form.dims):
         raise _Damaged("values that do not fit their keys")
-    if shape == "vec3":
-        values = {k: tuple(float(x) for x in raw.reshape(-1, 3)[i]) for i, k in enumerate(keys)}
-    else:
-        values = {k: float(x) for k, x in zip(keys, raw.reshape(-1))}
+    values = {k: form.unflat(raw[i].reshape(-1)) for i, k in enumerate(keys)}
     okeys, otexts = _read_keys(data, f"{prefix}.o"), _column(data, f"{prefix}.o.text")
     _same(len(okeys), len(otexts))
     origins = dict(zip(okeys, otexts))
     bk = _read_keys(data, f"{prefix}.b")
     braw = np.asarray(data[f"{prefix}.b.value"], dtype=float)
-    if braw.size != 2 * len(bk) or (braw.size and (braw.ndim != 2 or braw.shape[1] != 2)):
+    if braw.shape != (len(bk), 2, *form.dims):
         raise _Damaged("bands that do not fit their keys")
-    braw = braw.reshape(-1, 2)
-    bands = {k: (float(braw[i, 0]), float(braw[i, 1])) for i, k in enumerate(bk)}
+    bands = {k: (form.unflat(braw[i, 0].reshape(-1)), form.unflat(braw[i, 1].reshape(-1))) for i, k in enumerate(bk)}
     mkeys, mtexts = _read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")
     _same(len(mkeys), len(mtexts))
     missing = dict(zip(mkeys, mtexts))

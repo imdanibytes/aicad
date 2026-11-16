@@ -1,0 +1,68 @@
+"""`aicad help thermal`: the thermal kit's page (`aicad.kits.thermal`), its figures read from the kit's own tables.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kits.thermal.thermal_data import FREE_AIR_H, METAL_H_C, PLASTIC_H_C, UNKNOWN_H_C
+
+
+def thermal_text() -> str:
+    """`aicad help thermal`: the thermal kit (`aicad.thermal`), its figures from the registry's tables."""
+    def fig(f, unit=" W/m²K") -> str:
+        return f"{f.nominal:g}{unit} ({f.low:g} to {f.high:g}; {f.source.title})"
+
+    lines = [
+        "aicad help thermal: heat and temperature from the model (the analysis layer, steps P2-P3)",
+        "",
+        "    from aicad import thermal, W",
+        "    def checks(self):",
+        "        yield thermal.source(self.drv_x, 4 * W)          # a heat the circuits do not give (a record, as buy)",
+        "        yield thermal.network(ambient=30)                # the leaf parts as nodes in still room air",
+        "        yield thermal.temps_ok(self.drv_x, below=70)     # °C over its band: pass / too-hot / warn",
+        "",
+        "heat[part] (W) comes from the circuits (electrics.losses): each cable's I²R at 20°C (one loop, out and back,",
+        "IEC 60228 class 5 over its length: the length it comes in, else as drawn), each pass-through's (1 - η)/η x its",
+        "output (a supply's catalogue efficiency, or Power.into(efficiency=)), plus thermal.source(part, W). A part that",
+        "draws power with no loss figure (a motor, a driver set by share=) has none: missing-input names it and the",
+        "thermal.source line that states it; so does a supply with a load on its output that has no figure (its",
+        "output, so its loss, is not known). thermal.source is read from every checks() in the model: an enclosing",
+        "assembly may state a sub-assembly's part's heat; two lines for one part add up and warn heat-stated-twice.",
+        "aicad analyse FILE --facet heat lists every part's, and what is missing.",
+        "",
+        "thermal.network(ambient=25, convection=thermal.FREE_AIR): one isothermal node per leaf part with a body, plus",
+        "the ambient. Contacts (the connection graph's planar patches) conduct h_c x area; each part sheds (h + 4εσT³)",
+        "x its exposed area (its surface less its contacts) to the ambient: radiation linearised at the ambient, so a",
+        "large rise errs high. A group of parts with no exposed surface and no contact out sits at the ambient (with",
+        "no heat) or is missing-input (with some). G·T = q + g·T_amb solved; the band is each temperature's least and",
+        "most over h and every emissivity at their ends (each temperature is monotone in them) and each joint family's",
+        "contact conductance at 5 points across its band (one value per family, its joints together: a better joint",
+        "cools one side and warms the other, so the ends alone are not enough). A joint whose own conductance strays",
+        "from its family's is not covered. The figures:",
+        f"  convection (thermal.FREE_AIR): {fig(FREE_AIR_H)}",
+        f"  contact, metal to metal: {fig(METAL_H_C)}",
+        f"  contact, either a polymer: {fig(PLASTIC_H_C)}",
+        f"  contact, a material aicad has no conductivity for: {fig(UNKNOWN_H_C)}",
+        "  emissivity by material (aicad.kits.thermal.thermal_data): bare aluminium 0.09 (0.03 to 0.2), an extrusion",
+        "  (anodised) 0.9 (0.8 to 0.9), steel 0.4 (0.1 to 0.9, its finish unknown), polymers 0.9 (0.85 to 0.95);",
+        "  declare emissivity = 0.9 on a part's class to fix it (an anodised plate, a painted case). A material's",
+        "  conductivity (W/(m·K)) is the kit's table's unless project.toml gives it: [materials.<name>] conductivity",
+        "  = 200 (for a built-in material, alone; aicad help project).",
+        "Its own fan, an enclosure's inside air and conduction along a long part are not modelled: a part whose Biot",
+        "number h·(V/A)/k is over 0.1 is named (its far side runs hotter than its node). thermal.convection(h, low,",
+        "high) gives your own coefficient (a fan's draught, a measured one). Temperatures are °C, rises K.",
+        "",
+        "thermal.temps_ok(part, below=): each part of part (itself, or each below it) against below °C: pass when",
+        "every band's top is under it; fail (too-hot) when any band's bottom is at or over it, naming that part; else",
+        "a pass that warns temperature-band (the assumed figures decide it: narrow them, or allow('temperature-band',",
+        "reason=...)). It reads the thermal.network of the same checks(); network='name' picks one of several.",
+        "",
+        "Analyses: aicad build declares them and runs none, nor does the fab pack or an exploded render; aicad",
+        "analyse FILE runs them, applies their allows and prints the tables (--facet temperature: each node with its",
+        "band; --why PATH: one part's values and what was assumed); aicad build --only thermal runs the checks and",
+        "prints the same tables. Each solve is kept in the project's .aicad/facets (aicad cache lists it), keyed on",
+        "what it read: a second run replays it, and so does an edit outside the network's assembly. A run that solves",
+        "a network (aicad build --only thermal,cables_ok) rates each cable in cables_ok's current rule at the higher",
+        "of its solved band's top and ambient=, and says which decided.",
+        "A variant of a machine whose checks() yields only these keeps its own build unchanged and is what aicad",
+        "analyse is pointed at.",
+        "",
+    ]
+    return "\n".join(lines)

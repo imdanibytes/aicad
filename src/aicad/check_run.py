@@ -12,8 +12,9 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
   each part's checks() yielded, by the part's id).
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
 - `facets` (P4): the run's facet store, which the analysis backbones solve through (`aicad.analysis.store`), None
-  without a disk cache; `networks`: the `thermal.network`s the run's selected checks solve, `(node, declaration, solve)`
-  each, solved before the checks spread (`kernel.measure.run`), whose temperatures `cables_ok` reads.
+  without a disk cache; `solves`: the analyses the run's selected checks solve (an analysis kit's `Solver`
+  declarations), `(node, declaration, solve)` each, solved before the checks spread (`kernel.measure.run`), whose
+  facets the existing checks read (`cables_ok`'s cable temperature).
 - What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
   `"<part>: <label>"`) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
   which `parts-overlap` then leaves to them) and `flat` (the boards its `wood.movement_ok` checks name, which
@@ -24,6 +25,7 @@ kernel."""
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from aicad.analysis.kits import solver_for
 from aicad.run_context import check_run as _RUN
 
 
@@ -43,7 +45,7 @@ class CheckRun:
     records: dict = field(default_factory=dict)
     mass: object = None
     facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
-    networks: list = field(default_factory=list)  # P4: the thermal networks this run solves, `(node, decl, solve)` each
+    solves: list = field(default_factory=list)  # P4: the analyses this run solves, `(node, decl, solve)` each
     skipped: list | None = None
     pairs: list | None = None
     flat: list | None = None
@@ -70,28 +72,51 @@ def running(run: CheckRun) -> Iterator[CheckRun]:
         _RUN.reset(token)
 
 
-def covering(path: str) -> tuple | None:
-    """The nearest `(node, declaration, solve)` of this run's requested networks (`CheckRun.networks`, P4) whose
-    scope holds `path`, else None (and outside a run)."""
+def _writes(decl, facet: str) -> bool:
+    """Whether `decl` (a requested analysis; None: any) solves `facet` (its kit's `Solver.writes`)."""
+    if decl is None:
+        return True
+    solver = solver_for(decl)
+    return solver is not None and facet in solver.writes
+
+
+def covering(path: str, facet: str) -> tuple | None:
+    """The nearest `(node, declaration, solve)` of this run's requested analyses (`CheckRun.solves`, P4) that solves
+    `facet` and whose scope holds `path` (or is it: a facet of the checking assembly itself), else None (and outside
+    a run)."""
     run = _RUN.get()
     found = None
-    for net in () if run is None else run.networks:
-        scope = net[0].part.path
-        if path.startswith(scope + ".") and (found is None or len(scope) > len(found[0].part.path)):
-            found = net
+    for solve in () if run is None else run.solves:
+        scope = solve[0].part.path
+        if (path == scope or path.startswith(scope + ".")) \
+                and (found is None or len(scope) > len(found[0].part.path)) and _writes(solve[1], facet):
+            found = solve
     return found
 
 
-def solved_scope(part) -> str | None:
-    """The path of the requested `thermal.network` whose scope holds `part` in this run and solves its temperature
-    (P4), else None: a check that reads its temperature then reads the solved one, and is not kept by the check
-    cache, whose key sees only its own subtree. A network that refuses counts (its readers refuse too); one that
-    holds no temperature for `part` does not (its readers read their fallback)."""
-    found = covering(part.path)
+def solved_near(path: str, facet: str) -> tuple | None:
+    """A `(node, declaration, solve)` of this run's requested analyses that solves `facet` on a scope holding `path`,
+    held by it, or it: what a check that reads `facet` of any part under its checking assembly `path` may read
+    (`Declaration.facet_reads`' `(facet, None)`), else None."""
+    run = _RUN.get()
+    for solve in () if run is None else run.solves:
+        scope = solve[0].part.path
+        near = path == scope or path.startswith(scope + ".") or scope.startswith(path + ".")
+        if near and _writes(solve[1], facet):
+            return solve
+    return None
+
+
+def solved_scope(part, facet: str) -> str | None:
+    """The path of the requested analysis whose scope holds `part` in this run and solves its `facet` (P4), else
+    None: a check that reads the facet then reads the solved one, and is not kept by the check cache, whose key sees
+    only its own subtree. An analysis that refuses counts (its readers refuse too); one that holds no value of
+    `facet` for `part` does not (its readers read their fallback)."""
+    found = covering(part.path, facet)
     if found is None:
         return None
     try:
-        temps = found[2]()["temperature"]
-    except (Exception, SystemExit):  # builtin-ok: a refusing network refuses its readers, never kept
+        solved = found[2]()[facet]
+    except (Exception, SystemExit):  # builtin-ok: a refusing analysis refuses its readers, never kept
         return found[0].part.path
-    return found[0].part.path if any(k.path == part.path for k in temps.values) else None
+    return found[0].part.path if any(k.path == part.path for k in solved.values) else None

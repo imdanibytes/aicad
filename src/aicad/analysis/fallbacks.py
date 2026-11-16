@@ -1,12 +1,18 @@
-"""The fallback writers (analysis layer spec §2.2, §2.6): what a facet is when no requested analysis writes it, the
-numbers aicad read before the layer existed, so every result stays identical. Each is a plugin like any other,
-reading no facet: `temperature` from a part's `service_temp` (25°C when none is declared) and a cable's
-`cables_ok(ambient=)`; `modulus` from `aicad.structure.data`'s table.
+"""The core's facets and their fallback writers (analysis layer spec §2.2, §2.6), registered as the `declared` kit
+(`aicad.analysis.kits`, `builtin_kits.CORE`, the first kit loaded): `temperature` and `modulus`, which aicad's own
+checks read, and what each is when no requested analysis writes it, the numbers aicad read before the layer existed, so
+every result stays identical. Each fallback is a plugin like any other, reading no facet: `temperature` from a part's
+`service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `modulus` from
+`aicad.structure.data`'s table. Their solves are the reads their keys would make, so the facet store keeps none
+(`stored=False`). Their views (`service_temp`, `modulus`) are given on every analysis subtree too, so a kit's solve
+reads the core's fallbacks without declaring them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 from typing import ClassVar
 
+from aicad.analysis.facets import Facet, Reader
+from aicad.analysis.kits import AnalysisKit, KitView, register
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
 
@@ -57,3 +63,31 @@ class DeclaredModulus:
 
 
 FALLBACKS = {"declared.temperature": DeclaredTemperature, "declared.modulus": DeclaredModulus}
+
+KIT = register(AnalysisKit(
+    name="declared", module=__name__,
+    summary="the core's facets: a part's or a cable's temperature and a part's modulus, as aicad always read them",
+    facets=(
+        Facet("temperature", ("part", "cable"), "°C", fallback="declared.temperature",
+              means="a part's or a cable's temperature in use; by default a part's service_temp (25°C when none is "
+                    "declared) and a cable's cables_ok(ambient=)"),
+        Facet("modulus", ("part",), "MPa", fallback="declared.modulus",
+              means="a part's Young's modulus; by default its material's in aicad.structure.data (aicad help "
+                    "materials)"),
+    ),
+    fallbacks=(DeclaredTemperature, DeclaredModulus), stored=False,
+    # on any subtree, so a kit's solve reads the core's fallbacks without declaring a view of its own
+    views=(KitView("service_temp", "aicad.analysis.kernel.backbone_reader:service_temps"),
+           KitView("modulus", "aicad.analysis.kernel.backbone_reader:moduli")),
+    readers=(
+        Reader("cables_ok: current", ("temperature[cable]",),
+               "each conductor's, terminal's and socket's rating read at the cable's temperature (ambient= by "
+               "default)", ("aicad.cables.kernel.cable_lengths",)),
+        Reader("cables_ok: clip rules and span offers", ("temperature[part]",),
+               "a clip's host's temperature against the clip's and its adhesive's range (a stepper's 50°C beside one)",
+               ("aicad.cables.kernel.clip_measured", "aicad.cables.kernel.span_measured")),
+        Reader("holds_ok, belt_ok: frame", ("temperature[part]",),
+               "each printed member's k_temp below its HDT (a stepper's 50°C beside one, unless declared)",
+               ("aicad.structure.kernel.structure_measured",)),
+    ),
+))

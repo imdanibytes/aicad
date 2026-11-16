@@ -1,6 +1,7 @@
-"""The facet registry (analysis layer spec §2.2): every named, unit-carrying value an analysis can write per entity,
-in one place, and the checks that read them (`READERS`, which `aicad help analyses` prints and a test holds to the
-code's own reader calls).
+"""The facet registry (analysis layer spec §2.2, §2.8): every named, unit-carrying value an analysis can write per
+entity, in one place (`FACETS`: each registered analysis kit's, `aicad.analysis.kits`, read in on first use), and the
+checks that read them (`READERS`, every kit's, which `aicad help analyses` prints and a test holds to the code's own
+reader calls).
 
 A facet has exactly one writer in a run (OpenMDAO's promotion rule): a plugin a check asks for, else its declared
 fallback, which stands for the numbers aicad read before the layer existed (a part's `service_temp`, `cables_ok`'s
@@ -8,12 +9,16 @@ fallback, which stands for the numbers aicad read before the layer existed (a pa
 checked by name: temperatures are plain °C floats, as `service_temp` and `ambient` always were.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
+from aicad.core.units import is_number
 from aicad.errors import AicadError
 
-KINDS = ("part", "port", "cable", "member", "coordinate", "antenna", "structure")
-SHAPES = ("scalar", "vec3")
+# the entity kinds the core gives (a part's, its ports', a cable's) and those kept for kits to come; a kit adds its
+# own (`AnalysisKit.entities`), so the kinds are these and every registered kit's
+CORE_KINDS = ("part", "port", "cable", "member", "coordinate")
+KINDS = CORE_KINDS  # the old name: the core's alone (a kit's are in `AnalysisKit.entities`)
 MAPPINGS = ("consistent", "conservative")
 
 
@@ -25,17 +30,112 @@ class AnalysisError(AicadError):
 
 
 @dataclass(frozen=True)
+class Shape:
+    """What one value of a facet is (spec §2.8): `dims` () a number, (3,) a vec3, (n, m) an n-by-m grid (a pattern
+    over (θ, φ)), as nested tuples of floats. One type for every shape: it checks a value and a band, flattens a value
+    for the facet store and its tolerance, and prints a table's cell. A kit may register its own (`AnalysisKit.shapes`,
+    a subclass whose `cell` says more)."""
+
+    name: str
+    dims: tuple = ()
+
+    def __post_init__(self):
+        if not isinstance(self.dims, tuple) or not all(isinstance(d, int) and not isinstance(d, bool) and d > 0
+                                                       for d in self.dims):
+            raise AnalysisError(f"shape {self.name!r}: dims is a tuple of sizes over 0, got {self.dims!r}")
+
+    @property
+    def size(self) -> int:
+        return math.prod(self.dims)
+
+    def valid(self, value) -> bool:
+        """Whether `value` is one finite value of this shape."""
+        def ok(v, dims) -> bool:
+            if not dims:
+                return is_number(v)
+            return isinstance(v, tuple) and len(v) == dims[0] and all(ok(x, dims[1:]) for x in v)
+        return ok(value, self.dims)
+
+    def flat(self, value) -> tuple:
+        """`value`'s numbers in order, as floats."""
+        if not self.dims:
+            return (float(value),)
+        out = []
+        todo = [value]
+        for _ in self.dims:
+            todo = [x for v in todo for x in v]
+        out.extend(float(x) for x in todo)
+        return tuple(out)
+
+    def unflat(self, numbers) -> object:
+        """The value `flat` gave `numbers` for."""
+        numbers = [float(x) for x in numbers]
+        if len(numbers) != self.size:
+            raise AnalysisError(f"shape {self.name}: {len(numbers)} numbers for {self.size}")
+        if not self.dims:
+            return numbers[0]
+        for d in reversed(self.dims[1:]):
+            numbers = [tuple(numbers[i:i + d]) for i in range(0, len(numbers), d)]
+        return tuple(numbers)
+
+    def band_ok(self, band) -> bool:
+        """Whether `band` is `(low, high)`: two values of this shape, low at or under high at every place."""
+        return (isinstance(band, tuple) and len(band) == 2 and all(self.valid(b) for b in band)
+                and all(lo <= hi for lo, hi in zip(self.flat(band[0]), self.flat(band[1]))))
+
+    def magnitude(self, value) -> float:
+        """What a table sorts by: the value, a vec3's length, a grid's largest."""
+        if not self.dims:
+            return value
+        flat = self.flat(value)
+        return math.sqrt(sum(x * x for x in flat)) if self.dims == (3,) else max(flat)
+
+    def cell(self, value, band) -> str:
+        """A table's cell: a number to four figures (one decimal with its band), a vec3 per axis, a grid's size and
+        range."""
+        if not self.dims:
+            return f"{value:.4g}" if band is None else f"{value:.1f} ({band[0]:.1f} to {band[1]:.1f})"
+        if self.dims == (3,):
+            text = "(" + ", ".join(f"{x:+.3f}" for x in value) + ")"
+            return text if band is None else text + " (" + ", ".join(f"{lo:+.3f}..{hi:+.3f}" for lo, hi in
+                                                                    zip(*band)) + ")"
+        flat = self.flat(value)
+        text = f"{'x'.join(map(str, self.dims))} {min(flat):.4g}..{max(flat):.4g}"
+        return text if band is None else text + f" (band {min(self.flat(band[0])):.4g}..{max(self.flat(band[1])):.4g})"
+
+
+SCALAR = Shape("scalar")
+VEC3 = Shape("vec3", (3,))
+SHAPES: dict = {"scalar": SCALAR, "vec3": VEC3}  # name -> Shape: the core's and every registered kit's
+
+
+def shape_of(spec) -> Shape:
+    """The `Shape` a facet's `shape` names: "scalar", "vec3", a registered name, `("array", dims)` (an n-d grid), or a
+    `Shape`; `bad-analysis` otherwise."""
+    if isinstance(spec, Shape):
+        return spec
+    if isinstance(spec, str) and spec in SHAPES:
+        return SHAPES[spec]
+    if isinstance(spec, tuple) and len(spec) == 2 and spec[0] == "array" and isinstance(spec[1], tuple) and spec[1]:
+        return Shape(f"array{'x'.join(map(str, spec[1]))}" if all(isinstance(d, int) for d in spec[1])
+                     else "array", spec[1])
+    raise AnalysisError(f"no facet shape {spec!r}: scalar, vec3, ('array', (n, m)) or a kit's "
+                        f"({', '.join(sorted(SHAPES))})")
+
+
+@dataclass(frozen=True)
 class Facet:
     """One registry entry: `name`, the entity kinds it is given `per` (a part's and a cable's temperature are one
-    facet), its one canonical `unit` (by name), its `shape` ("scalar" or "vec3"), its `mapping` ("consistent":
-    temperature, a shift; "conservative": heat, force; R§1 preCICE), the `fallback` writer's name (used when no
-    requested plugin writes it; None: none, a reader then refuses with `missing-input`), `tol` (equality within a
-    coupling group, P7) and `version` (in every cache key: a changed meaning bumps it)."""
+    facet; the core's kinds or a kit's, checked when its kit registers), its one canonical `unit` (by name), its
+    `shape` ("scalar", "vec3", `("array", (n, m))` or a kit's: `shape_of`), its `mapping` ("consistent": temperature,
+    a shift; "conservative": a power, a force; R§1 preCICE), the `fallback` writer's name (used when no requested
+    plugin writes it; None: none, a reader then refuses with `missing-input`), `tol` (equality within a coupling group,
+    P7) and `version` (in every cache key: a changed meaning bumps it)."""
 
     name: str
     per: tuple
     unit: str
-    shape: str = "scalar"
+    shape: object = "scalar"
     mapping: str = "consistent"
     fallback: str | None = None
     tol: float = 0.0
@@ -43,10 +143,18 @@ class Facet:
     means: str = ""
 
     def __post_init__(self):
-        bad = [k for k in self.per if k not in KINDS]
-        if not self.per or bad or self.shape not in SHAPES or self.mapping not in MAPPINGS:
-            raise AnalysisError(f"facet {self.name!r}: per is some of {', '.join(KINDS)}, shape one of "
-                                f"{', '.join(SHAPES)}, mapping one of {', '.join(MAPPINGS)}")
+        if not isinstance(self.per, tuple) or not self.per or not all(isinstance(k, str) and k for k in self.per) \
+                or self.mapping not in MAPPINGS or not isinstance(self.shape, (str, tuple, Shape)):
+            raise AnalysisError(f"facet {self.name!r}: per is a tuple of entity kinds ({', '.join(CORE_KINDS)} or a "
+                                f"kit's), shape a name, ('array', dims) or a Shape, mapping one of "
+                                f"{', '.join(MAPPINGS)}")
+        if not isinstance(self.shape, str) or self.shape in SHAPES:  # a kit's own named shape is checked on register
+            shape_of(self.shape)
+
+    @property
+    def form(self) -> Shape:
+        """Its `Shape`."""
+        return shape_of(self.shape)
 
 
 @dataclass(frozen=True)
@@ -60,37 +168,72 @@ class Reader:
     modules: tuple = ()  # the modules that read them on its behalf (a test holds this list to the code's calls)
 
 
-FACETS = {f.name: f for f in (
-    Facet("temperature", ("part", "cable"), "°C", fallback="declared.temperature",
-          means="a part's or a cable's temperature in use; by default a part's service_temp (25°C when none is "
-                "declared) and a cable's cables_ok(ambient=)"),
-    Facet("modulus", ("part",), "MPa", fallback="declared.modulus",
-          means="a part's Young's modulus; by default its material's in aicad.structure.data (aicad help materials)"),
-    # P2: the electrics adapters, each read from the W3 circuits (aicad.analysis.electrics)
-    Facet("current", ("cable",), "A", fallback="electrics.current",
-          means="a cable's current: the circuit walk's (the loads beyond it), else its Cable(current=), as cables_ok "
-                "reads it"),
-    Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
-          means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
-    Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses",
-          means="the heat a part gives off in use: a cable's I²R, a pass-through's (1 − η)/η × its output (a supply's "
-                "or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part with no "
-                "loss figure has none until it is stated (missing-input)"),
-)}
+class _Facets(dict):
+    """`FACETS`: name -> `Facet`, every registered kit's (`aicad.analysis.kits`), the built-in kits read in on first
+    use. A dict, so a test adds a facet of its own for a block (`monkeypatch.setitem(FACETS, ...)`)."""
 
-READERS = (
-    Reader("cables_ok: current", ("temperature[cable]",),
-           "each conductor's, terminal's and socket's rating read at the cable's temperature (ambient= by default)",
-           ("aicad.cables.kernel.cable_lengths",)),
-    Reader("cables_ok: clip rules and span offers", ("temperature[part]",),
-           "a clip's host's temperature against the clip's and its adhesive's range (a stepper's 50°C beside one)",
-           ("aicad.cables.kernel.clip_measured", "aicad.cables.kernel.span_measured")),
-    Reader("holds_ok, belt_ok: frame", ("temperature[part]",),
-           "each printed member's k_temp below its HDT (a stepper's 50°C beside one, unless declared)",
-           ("aicad.structure.kernel.structure_measured",)),
-    Reader("thermal.temps_ok", ("temperature[part]",),
-           "each leaf of the part under below= °C across the band thermal.network solved (P3)"),
-)
+    def _ready(self):
+        if not _LOADED[0]:  # set by `kits.load_builtin` once every built-in kit has registered
+            from aicad.analysis.kits import load_builtin
+
+            load_builtin()
+
+    def __getitem__(self, key):
+        self._ready()
+        return super().__getitem__(key)
+
+    def __contains__(self, key):
+        self._ready()
+        return super().__contains__(key)
+
+    def __iter__(self):
+        self._ready()
+        return super().__iter__()
+
+    def __len__(self):
+        self._ready()
+        return super().__len__()
+
+    def get(self, key, default=None):
+        self._ready()
+        return super().get(key, default)
+
+    def keys(self):
+        self._ready()
+        return super().keys()
+
+    def values(self):
+        self._ready()
+        return super().values()
+
+    def items(self):
+        self._ready()
+        return super().items()
+
+
+_LOADED = [False]
+FACETS = _Facets()
+
+
+class _Readers:
+    """`READERS`: every registered kit's checks that read facets, in kit order (a sequence)."""
+
+    def _all(self) -> tuple:
+        from aicad.analysis.kits import readers
+
+        return readers()
+
+    def __iter__(self):
+        return iter(self._all())
+
+    def __len__(self):
+        return len(self._all())
+
+    def __getitem__(self, i):
+        return self._all()[i]
+
+
+READERS = _Readers()
 
 
 def facet_named(name: str) -> Facet:

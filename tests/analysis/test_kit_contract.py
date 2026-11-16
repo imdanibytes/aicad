@@ -192,7 +192,7 @@ def _bare(**fields):
     (lambda: _bare(codes=(kits.Code("unused-allow", "x"),)), "its code 'unused-allow' is the core's"),
     (lambda: _bare(topic=kits.Topic("project", "m:f", "x")), "its topic 'project' is the core's"),
     (lambda: _bare(tables=(kits.Table("temperature"),)), "its table 'temperature' is the thermal kit's"),
-    (lambda: _bare(facets=(facets.Facet("f", ("antenna",), "1"),)), "per 'antenna', which no kit gives"),
+    (lambda: _bare(facets=(facets.Facet("f", ("sonar_head",), "1"),)), "per 'sonar_head', which no kit gives"),
     (lambda: _bare(facets=(facets.Facet("f", ("part",), "1", shape="grid"),)), "the shape 'grid'"),
     (lambda: _bare(solvers=(kits.Solver(toy_kit.NoiseAnalysis, "m:f", writes=("nothing",)),)),
      "writes 'nothing', no kit's facet"),

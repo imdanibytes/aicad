@@ -630,6 +630,10 @@ class BeltRule(Declaration):
 
         return [d for d in declared if isinstance(d, (Holds, Drives))]
 
+    def facet_reads(self) -> tuple:
+        """The frame rule's members' `modulus` (as `holds_ok`'s, `Holds.facet_reads`)."""
+        return (("modulus", None),) if self.rule == "frame" else ()
+
 
 @dataclass(frozen=True, eq=False)
 class Swept(Declaration):

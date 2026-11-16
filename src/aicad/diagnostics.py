@@ -140,6 +140,12 @@ def analysis_codes() -> frozenset:
     return kit_analysis_codes()
 
 
+def core_codes() -> frozenset:
+    """Every code the core itself names (allowable, the pack's, info notes, advisories, internal faults, stopping
+    errors): what no analysis kit may take (`aicad.analysis.kits.register`)."""
+    return frozenset({*_CORE_ALLOWABLE, *PACK_CODES, *ALLOWABLE_ERRORS, *STOPPING, *INFO_NOTES, *ADVISORY, *INTERNAL})
+
+
 def __getattr__(name: str):
     if name == "ALLOWABLE":
         return allowable()

@@ -55,6 +55,10 @@ class Backbone:
     def entities(self, kind: str) -> tuple:
         return self._entities.get(kind, ())
 
+    def kinds(self) -> tuple:
+        """The kinds it has entities of (any, none of them), sorted."""
+        return tuple(sorted(self._entities))
+
     def has(self, key: EntityKey) -> bool:
         return key in self._known
 

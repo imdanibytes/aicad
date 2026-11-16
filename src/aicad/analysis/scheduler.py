@@ -269,8 +269,8 @@ def _check_written(p, got, backbone) -> None:
             if not isinstance(k, EntityKey) or k.kind not in spec.per or not backbone.has(k):
                 raise AnalysisError(f"plugin {p.name}: {f}[{k}] is no {'/'.join(spec.per)} of the model",
                                     source=p.source, code="bad-analysis")
-            if not finite(v, spec.shape):
-                raise AnalysisError(f"plugin {p.name}: {f}[{k}] = {v!r} is not a finite {spec.shape} in "
+            if not finite(v, spec.form):
+                raise AnalysisError(f"plugin {p.name}: {f}[{k}] = {v!r} is not a finite {spec.form.name} in "
                                     f"{spec.unit}", source=p.source, code="bad-analysis")
         if not isinstance(value.bands, Mapping):
             raise AnalysisError(f"plugin {p.name}: {f}'s bands are a mapping of entity keys to (low, high), got "
@@ -279,7 +279,8 @@ def _check_written(p, got, backbone) -> None:
             if not isinstance(k, EntityKey) or k.kind not in spec.per or not backbone.has(k):
                 raise AnalysisError(f"plugin {p.name}: {f}'s band for {k} is no {'/'.join(spec.per)} of the model",
                                     source=p.source, code="bad-analysis")
-            if not band_ok(band, spec.shape):
+            if not band_ok(band, spec.form):
                 raise AnalysisError(f"plugin {p.name}: {f}'s band for {k} = {band!r} is not a (low, high) pair of "
-                                    f"finite numbers in {spec.unit}, low first (a vec3's: two of three, low first on each axis)",
+                                    f"finite {spec.form.name} values in {spec.unit}, low first (at each place: a "
+                                    f"vec3's on each axis)",
                                     source=p.source, code="bad-analysis")

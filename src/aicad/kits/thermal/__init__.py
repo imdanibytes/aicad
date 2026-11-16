@@ -23,9 +23,11 @@ Temperatures are plain °C floats (spec §5 item 3); a rise is in K. The kit's k
 `aicad.kits.thermal.kernel.thermal_reader` (the network's geometry, its lines), its page `aicad.kits.thermal.help`.
 Pure Python."""
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from aicad.analysis.facets import Reader
 from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, Topic, register
+from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
 from aicad.checks import _CHECKING, Declaration, Measured
@@ -34,7 +36,6 @@ from aicad.core.graph import ModelError
 from aicad.core.sources import Source
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
-from aicad.fab.declare import Record
 
 
 @dataclass(frozen=True)
@@ -65,10 +66,12 @@ def convection(h: float, low: float | None = None, high: float | None = None, *,
 
 
 @dataclass(frozen=True)
-class HeatSource(Record):
-    """`thermal.source(part, watts)`: `part` gives off `watts` (W) in use, beside what its circuits give."""
+class HeatSource(Stated):
+    """`thermal.source(part, watts)`: `part` gives off `watts` (W) in use, beside what its circuits give (a stated
+    `heat`, `aicad.analysis.records.Stated`: the electrics kit reads it by its facet's name)."""
 
-    part: object = None
+    facet: ClassVar[str] = "heat"
+    field_name: ClassVar[str] = "watts"
     watts: float = 0.0
 
 
@@ -181,7 +184,7 @@ KIT = register(AnalysisKit(
     name="thermal", module=__name__,
     summary="a steady-state lumped thermal network of an assembly's parts, with bands; parts held under a limit",
     plugins=(ThermalNetwork,),
-    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_of", writes=("temperature", "heat"),
+    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "heat"),
                     plugins=("thermal.network",), tables=("temperature",), kind="part", json_key="networks",
                     absent="no thermal.network in any checks(): yield thermal.network(ambient=30) (aicad help "
                            "thermal)"),),
@@ -203,7 +206,6 @@ KIT = register(AnalysisKit(
     asking="A thermal network is yielded from checks(): yield thermal.network(ambient=30), with thermal.source(part, "
            "W) for a heat the circuits do not give and thermal.temps_ok(part, below=) to hold a part under a limit "
            "(aicad help thermal).",
-    words=("thermal", "temps_ok", "heat_of", "network_of", "FREE_AIR"),
 ))
 
 __all__ = ["KIT", "Convection", "FREE_AIR", "HeatSource", "NetworkAnalysis", "TempsOk", "convection", "network", "source",

@@ -346,7 +346,7 @@ _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_dir
 PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
-_PROJECT_KEYS = ("process", "material")
+_PROJECT_KEYS = ("process", "material", "kits")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length", "tooling", "brake_force", "nest_gap")
 SHEET_PUNCHES = ("straight", "gooseneck")  # aicad.processes.sheet.sheet_rules.PUNCH_NAMES (a test keeps them one)
@@ -661,6 +661,32 @@ def _read_toml(path: Path, filename: str) -> dict:
             raise ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
 
 
+def _project_kits(raw, root: Path, filename: str) -> None:
+    """`[project] kits = ["noise_kit"]`: the project's own analysis kits (spec §2.8), modules found from the project's
+    folder, each registering its `AnalysisKit` on import; imported before `[materials]` is read, so their material
+    properties parse there as the built-in kits' do."""
+    if raw is None:
+        return
+    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
+        raise _bad(filename, "project.kits", f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
+    import importlib
+    import sys
+
+    where = str(root.resolve())
+    added = where not in sys.path
+    if added:
+        sys.path.insert(0, where)
+    try:
+        for module in raw:
+            try:
+                importlib.import_module(module)
+            except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
+                raise _bad(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
+    finally:
+        if added:
+            sys.path.remove(where)
+
+
 def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
@@ -758,6 +784,7 @@ def load_profile(path: Path | None) -> Profile:
             raise _bad(filename, f"material.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
         kwargs["density"] = _parse_density(raw, filename, f"material.{key}")
 
+    _project_kits(data.get("project", {}).get("kits"), Path(path).parent, filename)
     materials, props = {}, {}
     kit_keys = material_properties()  # the analysis kits' (`[materials.<name>] conductivity = 200`)
     for name, entry in data.get("materials", {}).items():

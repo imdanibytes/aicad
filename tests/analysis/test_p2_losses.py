@@ -50,7 +50,7 @@ def _heat(part):
     from aicad import build
     from aicad.check_run import CheckRun, running
     from aicad.kernel.mass import MassReader
-    from aicad.kernel.thermal_reader import heat_of
+    from aicad.kernel.heat_reader import heat_of
 
     result = build(part, checks=False)
     assert result.built is not None, result.diagnostics

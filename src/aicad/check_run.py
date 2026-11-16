@@ -82,15 +82,29 @@ def _writes(decl, facet: str) -> bool:
 
 def covering(path: str, facet: str) -> tuple | None:
     """The nearest `(node, declaration, solve)` of this run's requested analyses (`CheckRun.solves`, P4) that solves
-    `facet` and whose scope holds `path`, else None (and outside a run)."""
+    `facet` and whose scope holds `path` (or is it: a facet of the checking assembly itself), else None (and outside
+    a run)."""
     run = _RUN.get()
     found = None
     for solve in () if run is None else run.solves:
         scope = solve[0].part.path
-        if path.startswith(scope + ".") and (found is None or len(scope) > len(found[0].part.path)) \
-                and _writes(solve[1], facet):
+        if (path == scope or path.startswith(scope + ".")) \
+                and (found is None or len(scope) > len(found[0].part.path)) and _writes(solve[1], facet):
             found = solve
     return found
+
+
+def solved_near(path: str, facet: str) -> tuple | None:
+    """A `(node, declaration, solve)` of this run's requested analyses that solves `facet` on a scope holding `path`,
+    held by it, or it: what a check that reads `facet` of any part under its checking assembly `path` may read
+    (`Declaration.facet_reads`' `(facet, None)`), else None."""
+    run = _RUN.get()
+    for solve in () if run is None else run.solves:
+        scope = solve[0].part.path
+        near = path == scope or path.startswith(scope + ".") or scope.startswith(path + ".")
+        if near and _writes(solve[1], facet):
+            return solve
+    return None
 
 
 def solved_scope(part, facet: str) -> str | None:

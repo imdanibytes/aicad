@@ -1,17 +1,18 @@
 """The core's facets and their fallback writers (analysis layer spec §2.2, §2.6), registered as the `declared` kit
-(`aicad.analysis.kits`, the first of `builtin_kits.BUILTIN`): `temperature` and `modulus`, which aicad's own checks
-read, and what each is when no requested analysis writes it, the numbers aicad read before the layer existed, so
+(`aicad.analysis.kits`, `builtin_kits.CORE`, the first kit loaded): `temperature` and `modulus`, which aicad's own
+checks read, and what each is when no requested analysis writes it, the numbers aicad read before the layer existed, so
 every result stays identical. Each fallback is a plugin like any other, reading no facet: `temperature` from a part's
 `service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `modulus` from
 `aicad.structure.data`'s table. Their solves are the reads their keys would make, so the facet store keeps none
-(`stored=False`).
+(`stored=False`). Their views (`service_temp`, `modulus`) are given on every analysis subtree too, so a kit's solve
+reads the core's fallbacks without declaring them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import AnalysisKit, register
+from aicad.analysis.kits import AnalysisKit, KitView, register
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
 
@@ -75,6 +76,9 @@ KIT = register(AnalysisKit(
                     "materials)"),
     ),
     fallbacks=(DeclaredTemperature, DeclaredModulus), stored=False,
+    # on any subtree, so a kit's solve reads the core's fallbacks without declaring a view of its own
+    views=(KitView("service_temp", "aicad.analysis.kernel.backbone_reader:service_temps"),
+           KitView("modulus", "aicad.analysis.kernel.backbone_reader:moduli")),
     readers=(
         Reader("cables_ok: current", ("temperature[cable]",),
                "each conductor's, terminal's and socket's rating read at the cable's temperature (ambient= by "

@@ -156,7 +156,7 @@ def _with_margin(result, root):
 
     built, profile = result.built, result.profile
     cache = BuildCache.for_root(root)
-    store = facet_store_for(cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
+    store = facet_store_for(cache, CheckStore(cache, profile).facet_base, functools.partial(_Identities, profile=profile))
     bay = built.children["bay"]
     with using(profile), running(CheckRun(mass=MassReader(built, profile), facets=store)):
         backbone = analysis_backbone(bay, profile)

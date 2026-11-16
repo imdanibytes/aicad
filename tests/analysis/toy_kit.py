@@ -11,14 +11,14 @@ file:
   `aicad analyse`'s table (`loudness`, its own cell) and its JSON list (`noises`).
 
 Not registered on import, so it never leaks into another test: `tests/analysis/test_kit_contract.py` registers it for
-a block (`aicad.analysis.kits.registered`). A built-in kit would call `register` at its module's end and add one line
-to `aicad.analysis.builtin_kits.BUILTIN`."""
+a block (`aicad.analysis.kits.registered`). A built-in kit would call `register` at its module's end and add one file,
+`aicad/analysis/builtin/<name>.kit`, naming its module."""
 from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError, Facet, Reader
-from aicad.analysis.kits import (AnalysisKit, Code, MaterialProperty, Solver, Table, Topic, KitView, default_fallbacks)
+from aicad.analysis.kits import AnalysisKit, Code, KitView, MaterialProperty, Solver, Table, Topic
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import FAIL, PASS, Declaration, Input, Measured
 from aicad.core.declaration import check_part, short_name
@@ -134,32 +134,30 @@ def rating(sub) -> tuple:
     return out, {}
 
 
-def solve(node, decl, profile) -> dict:
-    """`decl` (a `toy.noise`) solved on `node`'s subtree: `{"loudness": FacetValue}`."""
-    from aicad.analysis.kernel.subtree import analysis_backbone
-
-    return analysis_backbone(node, profile).solve(("loudness",), plugins=(Noise(node.part.path, decl.extra,
-                                                                                decl.source),),
-                                                  fallbacks=default_fallbacks(("loudness",)))
+def noise_plugin(node, decl, profile, backbone) -> Noise:
+    """`decl`'s (a `toy.noise`) plugin on `node`'s subtree (the kit's `Solver.plugin`: the core solves it)."""
+    return Noise(node.part.path, decl.extra, decl.source)
 
 
 def measure_noise(node, decl, call):
+    from aicad.analysis.kernel.compose import solved
     from aicad.kernel.measure.base import _result
 
-    loud = solve(node, decl, call.profile)["loudness"]
+    loud = solved(node, decl, call)["loudness"]
     top = max(loud.values, key=lambda k: loud.values[k])
     return _result(node, decl, PASS, f"{len(loud.values)} parts; loudest {top.path} {loud.values[top]:.0f} dB",
                    inputs=tuple(loud.assumed))
 
 
 def measure_quiet(node, decl, call):
+    from aicad.analysis.kernel.compose import solved
     from aicad.kernel.measure.base import _result
 
     nets = decl.depends_on(call.declared)
     if not nets:
         raise AnalysisError(f"{decl.label} reads loudness: add yield toy.noise() in the same checks()",
                             path=decl.part.path, source=decl.source, code="missing-input")
-    loud = solve(node, nets[0], call.profile)["loudness"]
+    loud = solved(node, nets[0], call)["loudness"]
     keys = [k for k in loud.values if k.path == decl.part.path or k.path.startswith(decl.part.path + ".")]
     over = [k for k in keys if loud.bands[k][0] >= decl.below]
     if over:
@@ -187,7 +185,7 @@ KIT = AnalysisKit(
     facets=(Facet("loudness", ("part",), "dB", fallback="toy.quiet", means="a part's loudness in use"),),
     fallbacks=(Quiet,), plugins=(Noise,),
     views=(KitView("toy_rating", f"{__name__}:rating"),),
-    solvers=(Solver(NoiseAnalysis, f"{__name__}:solve", writes=("loudness",), plugins=("toy.noise",),
+    solvers=(Solver(NoiseAnalysis, f"{__name__}:noise_plugin", writes=("loudness",), plugins=("toy.noise",),
                     tables=("loudness",), kind="part", json_key="noises",
                     absent="no toy.noise in any checks(): yield toy.noise()"),),
     readers=(Reader("toy.quiet_ok", ("loudness[part]",), "each leaf of the part under below= dB across its band"),),
@@ -198,7 +196,6 @@ KIT = AnalysisKit(
     tables=(Table("loudness", cell=lambda v, band: f"{v:.0f} dB" + ("" if band is None else
                                                                     f" ({band[0]:.0f}..{band[1]:.0f})")),),
     asking="A toy noise is yielded from checks(): yield toy.noise(extra=10).",
-    words=("toy_kit", "loudness", "too-loud"),
 )
 
 

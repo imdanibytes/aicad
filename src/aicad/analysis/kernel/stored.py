@@ -35,7 +35,8 @@ class ByKey:
 
 def facet_store_for(cache, versions, identities) -> FacetStore | None:
     """The facet store a run with `cache` solves through, or None for no disk cache. `versions`: JSON-able data of
-    aicad's versions, source digest and the profile (`CheckStore._base`: `cache._versions()`, `check_dump(profile)`);
+    aicad's versions, source digest and the profile (`CheckStore.facet_base`: `cache._versions()`, the profile's
+    `check_dump` and its material properties);
     `identities(cache)`: the check cache's `_Identities` for the run's profile, made here over
     `ByKey(cache)`."""
     directory = facet_dir(cache)

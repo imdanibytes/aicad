@@ -44,9 +44,8 @@ class Rig(Assembly):
 
 
 @pytest.fixture
-def kit(monkeypatch):
-    """The toy kit registered, and stored by the facet store as a built-in kit's plugins are."""
-    monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, toy_kit.__name__))
+def kit():
+    """The toy kit registered (the facet store keeps a registered kit's solves, keyed on its source too)."""
     fs.reset_counts()
     with kits.registered(toy_kit.KIT) as registered:
         yield registered
@@ -179,3 +178,93 @@ def test_nothing_in_the_core_names_the_toy():
     named = [p for p in SRC.rglob("*.py") if any(w in p.read_text(encoding="utf-8")
                                                   for w in ("toy_kit", "loudness", "too-loud", "toy.noise"))]
     assert not named, named
+
+
+# --- the registry's rules ---------------------------------------------------------------------------------------------
+
+
+def _bare(**fields):
+    return kits.AnalysisKit(name=fields.pop("name", "bare"), module=fields.pop("module", "tests.bare"), **fields)
+
+
+@pytest.mark.parametrize("make, why", [
+    (lambda: _bare(name="thermal"), "the name is the aicad.kits.thermal kit's"),
+    (lambda: _bare(codes=(kits.Code("unused-allow", "x"),)), "its code 'unused-allow' is the core's"),
+    (lambda: _bare(topic=kits.Topic("project", "m:f", "x")), "its topic 'project' is the core's"),
+    (lambda: _bare(tables=(kits.Table("temperature"),)), "its table 'temperature' is the thermal kit's"),
+    (lambda: _bare(facets=(facets.Facet("f", ("antenna",), "1"),)), "per 'antenna', which no kit gives"),
+    (lambda: _bare(facets=(facets.Facet("f", ("part",), "1", shape="grid"),)), "the shape 'grid'"),
+    (lambda: _bare(solvers=(kits.Solver(toy_kit.NoiseAnalysis, "m:f", writes=("nothing",)),)),
+     "writes 'nothing', no kit's facet"),
+    (lambda: _bare(name="b2", solvers=(kits.Solver(toy_kit.NoiseAnalysis, "m:f", writes=("heat",),
+                                                   json_key="networks"),)), "its JSON list 'networks'"),
+])
+def test_a_kit_that_takes_a_name_of_the_core_or_another_kit_is_refused(make, why):
+    kits.load_builtin()
+    with pytest.raises(facets.AnalysisError, match=why.replace("(", r"\(").replace(")", r"\)")):
+        kits.register(make())
+    assert "bare" not in kits.KITS and "b2" not in kits.KITS
+
+
+@pytest.mark.parametrize("fields, why", [
+    ({"views": (kits.KitView("leaf", "m:f"),)}, "its view 'leaf' is the core's"),
+    ({"entities": {"part": "m:f"}}, "its entity kind 'part' is the core's"),
+    ({"solvers": (kits.Solver(toy_kit.NoiseAnalysis, "m:f", writes=("x",), json_key="facets"),)},
+     "its JSON list 'facets' is aicad analyse's own key"),
+    ({"facets": (facets.Facet("x", ("part",), "1"),), "fallbacks": (toy_kit.Quiet,)},
+     "its fallback toy.quiet writes loudness, not its own facets"),
+    ({"facets": (facets.Facet("x", ("part",), "1", fallback="nobody"),)}, "fallback nobody is none of its"),
+    ({"plugins": (object,)}, "plugins is a tuple of plugin classes"),
+    ({"tables": (kits.Table("x"), kits.Table("x"))}, "its table 'x' is declared twice"),
+])
+def test_a_kit_that_is_wrong_on_its_own_is_refused(fields, why):
+    with pytest.raises(facets.AnalysisError, match=why):
+        _bare(**fields)
+
+
+def test_a_failed_load_is_not_marked_loaded_and_the_next_read_tries_again(monkeypatch):
+    from aicad.analysis import builtin_kits
+
+    kits.load_builtin()
+    monkeypatch.setitem(kits._STATE, "loaded", False)
+    monkeypatch.setattr(facets, "_LOADED", [False])
+    monkeypatch.setattr(builtin_kits, "_FOUND", [(builtin_kits.CORE, "tests.analysis.no_such_kit")])
+    with pytest.raises(ModuleNotFoundError):
+        kits.load_builtin()
+    assert not kits._STATE["loaded"] and not kits._STATE["loading"] and not facets._LOADED[0]
+    monkeypatch.setattr(builtin_kits, "_FOUND", [])
+    kits.load_builtin()
+    assert kits._STATE["loaded"] and facets._LOADED[0]
+
+
+def test_a_kit_registered_before_the_registry_is_read_comes_after_the_built_in_ones():
+    """Early registration: `register` loads the built-in kits first (in a fresh process)."""
+    import subprocess
+    import sys
+
+    code = ("from aicad.analysis import kits\nfrom tests.analysis import toy_kit\nkits.register(toy_kit.KIT)\n"
+            "print(list(kits.KITS))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=Path(__file__).resolve().parents[2])
+    assert out.stdout.split("\n")[0] == "['declared', 'electrics', 'thermal', 'toy']"
+
+
+def test_a_reloaded_kit_keeps_its_declarations_solved(kit):
+    """A declaration made before its kit's module was reloaded still finds its solver (by its class's name)."""
+    import importlib
+
+    made = toy.noise()
+    importlib.reload(toy_kit)
+    try:
+        kits.register(toy_kit.KIT)  # the reloaded module's kit, the same name and module: replaced
+        assert type(made) is not toy_kit.NoiseAnalysis and kits.solver_for(made) is toy_kit.KIT.solvers[0]
+    finally:
+        kits.register(kit)
+
+
+def test_built_in_kits_are_found_one_file_each():
+    from aicad.analysis import builtin_kits
+
+    assert builtin_kits.builtin_modules() == ("aicad.analysis.fallbacks", "aicad.kits.electrics_facets",
+                                              "aicad.kits.thermal")
+    assert sorted(p.name for p in builtin_kits.FOLDER.glob("*.kit")) == ["electrics_facets.kit", "thermal.kit"]

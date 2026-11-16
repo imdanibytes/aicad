@@ -6,8 +6,9 @@ spec §4 row P3, §2.8).
   pair of units in planar contact: the connection graph's patches, `kernel.connections`, their area and the joint's
   contact conductance band).
 - `measure_network`, `measure_temps`: `thermal.network`'s line (the report) and `thermal.temps_ok`'s verdict.
-- `network_of(node, decl, profile)`: the facets a network solves (the kit's `Solver`: `aicad analyse`, the solve before
-  the checks spread); `heat_of` (the electrics kit's) is kept here under its old path.
+- `network_plugin(node, decl, profile, backbone)`: a network's plugin (the kit's `Solver.plugin`: the core solves it,
+  `aicad analyse`, the solve before the checks spread); `network_of` its facets. It imports no other kit: the
+  heat it reads is the `heat` facet, by name (the electrics kit's fallback writes it).
 
 Areas from OCCT in mm² (m² for the plugin), lengths in mm (m)."""
 from dataclasses import replace
@@ -18,15 +19,15 @@ from OCP.GProp import GProp_GProps
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.stored import identity
+from aicad.analysis.kernel.compose import solve, solved
 from aicad.analysis.kernel.subtree import analysis_backbone
-from aicad.analysis.kits import default_fallbacks, material_property
+from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.sources import Source
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.measure.base import _result
 from aicad.kernel.units import units, view
-from aicad.kits.electrics_facets.kernel.heat_reader import heat_of  # noqa: F401 - the old path's name
 from aicad.kits.thermal import NetworkAnalysis
 from aicad.kits.thermal.thermal_data import ThermalFigure, contact_conductance, joint_family, thermal_material
 from aicad.kits.thermal.thermal_network import BAND_COVERS, ThermalLink, ThermalNetwork, ThermalNode
@@ -125,12 +126,16 @@ def _plugin(node, decl) -> ThermalNetwork:
                           source=decl.source)
 
 
-def network_of(node, decl, profile) -> dict:
-    """`decl` (a `thermal.network`) solved on `node`'s subtree: facet -> `FacetValue` (temperature and heat)."""
-    backbone = analysis_backbone(node, profile)
+def network_plugin(node, decl, profile, backbone) -> ThermalNetwork:
+    """`decl`'s (a `thermal.network`) plugin on `node`'s subtree, its scope's views added to `backbone` (the kit's
+    `Solver.plugin`: the core solves it, `aicad.analysis.kernel.compose`)."""
     scope_attributes(backbone, node, profile)
-    return backbone.solve(("temperature", "heat"), plugins=(_plugin(node, decl),),
-                          fallbacks=default_fallbacks(("current", "resistance", "heat")))
+    return _plugin(node, decl)
+
+
+def network_of(node, decl, profile, declared=()) -> dict:
+    """`decl` (a `thermal.network`) solved on `node`'s subtree: facet -> `FacetValue` (temperature and heat)."""
+    return solve(node, decl, profile, declared)
 
 
 def _rel(node, key) -> str:
@@ -139,8 +144,8 @@ def _rel(node, key) -> str:
 
 
 def measure_network(node, decl, call):
-    solved = network_of(node, decl, call.profile)
-    temps, heat = solved["temperature"], solved["heat"]
+    found = solved(node, decl, call)
+    temps, heat = found["temperature"], found["heat"]
     parts = {k: t for k, t in temps.values.items() if k.kind == "part"}
     total = sum(heat.values.get(k, 0.0) for k in parts)
     hot = sorted(parts, key=lambda k: -parts[k])[:3]
@@ -189,7 +194,7 @@ def measure_temps(node, decl, call):
     (named: the highest top); else a pass that warns `temperature-band` (named: the straddling node with the highest
     top), which `allow('temperature-band', reason=...)` takes."""
     target = decl.part
-    temps = network_of(node, _network(node, decl, call), call.profile)["temperature"]
+    temps = solved(node, _network(node, decl, call), call)["temperature"]
     keys = [k for k in temps.values if k.kind == "part" and (k.path == target.path
                                                              or k.path.startswith(target.path + "."))]
     if not keys:

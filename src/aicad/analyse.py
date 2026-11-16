@@ -14,7 +14,8 @@ import time
 from dataclasses import dataclass, field
 
 from aicad._build import _apply_allows, _check_warnings
-from aicad.analysis.facets import FACETS
+from aicad.analysis.facets import FACETS, shape_of
+from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
 from aicad.analysis.kernel.subtree import built_nodes
 from aicad.analysis.kits import function, kits, solver_for, solvers, tables
@@ -81,7 +82,7 @@ def _model_facets(built, profile) -> dict:
 def _store(cache, profile):
     """A facet store as a build's (P4), or None without a cache."""
     return None if cache is None else facet_store_for(
-        cache, CheckStore(cache, profile)._base, functools.partial(_Identities, profile=profile))
+        cache, CheckStore(cache, profile).facet_base, functools.partial(_Identities, profile=profile))
 
 
 def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = False) -> Analysed:
@@ -107,8 +108,7 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
                     solver = solver_for(d)
                     if solver is not None:
                         try:
-                            out.scoped.append(Scoped(node.part.path, d, solver,
-                                                     function(solver.solve)(node, d, profile)))
+                            out.scoped.append(Scoped(node.part.path, d, solver, solve(node, d, profile, declared)))
                         except Exception:  # builtin-ok: its line above says why
                             pass
             finally:
@@ -149,7 +149,7 @@ def scoped_tables(result, cache, *, every: bool = False) -> list:
                     continue
                 token = _CHECKING.set(node.part)
                 try:
-                    solved = Scoped(node.part.path, d, solver, function(solver.solve)(node, d, profile))
+                    solved = Scoped(node.part.path, d, solver, solve(node, d, profile, declared))
                 except Exception:  # builtin-ok: its line in the build says why
                     continue
                 finally:
@@ -182,18 +182,21 @@ def _rel(root: str, path: str) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
-def _size(v) -> float:
-    """What a table sorts by: a vec3's length, else the value."""
-    return math.sqrt(sum(x * x for x in v)) if isinstance(v, tuple) else v
+def _form(name: str):
+    """`name`'s value shape (`facets.Shape`), a number's for a facet no kit has."""
+    return FACETS[name].form if name in FACETS else shape_of("scalar")
 
 
-def default_cell(v, band) -> str:
-    """A table's value: a number to four figures, or to one decimal with its band; a vec3 per axis, its band's ends
-    per axis."""
-    if isinstance(v, tuple):
-        text = "(" + ", ".join(f"{x:+.3f}" for x in v) + ")"
-        return text if band is None else text + " (" + ", ".join(f"{lo:+.3f}..{hi:+.3f}" for lo, hi in zip(*band)) + ")"
-    return f"{v:.4g}" if band is None else f"{v:.1f} ({band[0]:.1f} to {band[1]:.1f})"
+def _size(v, name: str = "") -> float:
+    """What a table sorts by (`Shape.magnitude`): the value, a vec3's length, a grid's largest."""
+    return _form(name).magnitude(v) if name else (math.sqrt(sum(x * x for x in v)) if isinstance(v, tuple) else v)
+
+
+def default_cell(v, band, name: str = "") -> str:
+    """A table's value as its facet's shape prints it (`Shape.cell`): a number to four figures, or to one decimal
+    with its band; a vec3 per axis, its band's ends per axis; a grid's size and range."""
+    form = _form(name) if name else shape_of("vec3" if isinstance(v, tuple) else "scalar")
+    return form.cell(v, band)
 
 
 def table_lines(name: str, fv, root: str, *, every: bool = False, kind: str | None = None) -> list:
@@ -201,13 +204,13 @@ def table_lines(name: str, fv, root: str, *, every: bool = False, kind: str | No
     keeps them, then what is not known."""
     spec = tables().get(name)
     hide = spec is None or spec.hide_zero
-    cell = spec.cell if spec is not None and spec.cell is not None else default_cell
+    cell = spec.cell if spec is not None and spec.cell is not None else _form(name).cell
     unit = FACETS[name].unit if name in FACETS else ""
     rows = [(k, v) for k, v in fv.values.items() if kind is None or k.kind == kind]
-    shown = sorted(rows, key=lambda kv: (-_size(kv[1]), kv[0].path))
-    zero = [kv for kv in shown if _size(kv[1]) == 0]
+    shown = sorted(rows, key=lambda kv: (-_size(kv[1], name), kv[0].path))
+    zero = [kv for kv in shown if _size(kv[1], name) == 0]
     if not every and hide:
-        shown = [kv for kv in shown if _size(kv[1]) != 0]
+        shown = [kv for kv in shown if _size(kv[1], name) != 0]
     total = sum(v for _, v in rows) if spec is not None and spec.total else None
     head = f"{name}[{kind or '|'.join(sorted({k.kind for k, _ in rows}) or ['-'])}] {unit}: {len(rows)} known"
     if fv.missing:
@@ -236,11 +239,11 @@ def why_lines(out: Analysed, path: str) -> list:
     full = path if path.startswith(out.root + ".") or path == out.root else f"{out.root}.{path}"
     lines = [f"why {_rel(out.root, full)}:"]
     found = False
-    facets = dict(out.facets)
+    facets = {name: (name, fv) for name, fv in out.facets.items()}
     for s in out.scoped:
         for name in s.solver.tables:
-            facets[f"{name} ({s.said} on {_rel(out.root, s.scope) or s.scope})"] = s.facets[name]
-    for name, fv in facets.items():
+            facets[f"{name} ({s.said} on {_rel(out.root, s.scope) or s.scope})"] = (name, s.facets[name])
+    for name, (facet, fv) in facets.items():
         for k in sorted(set(fv.values) | set(fv.missing)):
             if k.path != full:
                 continue
@@ -248,7 +251,7 @@ def why_lines(out: Analysed, path: str) -> list:
             if k in fv.values:
                 band, v = fv.bands.get(k), fv.values[k]
                 if isinstance(v, tuple):
-                    said = default_cell(v, band)
+                    said = default_cell(v, band, facet)
                 else:
                     said = f"{v:.4g}" + ("" if band is None else f" ({band[0]:.2f} to {band[1]:.2f})")
                 lines.append(f"  {name}[{k.kind}] = {said}: {fv.origins.get(k, fv.writer)}")
@@ -305,13 +308,19 @@ def text_lines(out: Analysed, facets=(), *, every: bool = False, why: str | None
     return lines
 
 
+def _json_key(k) -> str:
+    """An entity's key in `--json`: a part's path, any other's `path#kind` (`router.fan#cable`, `x.carriage.tool#port`):
+    one spelling for values, bands, origins and what is missing."""
+    return k.path + ("" if k.kind == "part" else f"#{k.kind}")
+
+
 def to_dict(out: Analysed) -> dict:
     def facet(fv) -> dict:
         return {"writer": fv.writer,
-                "values": {k.path + ("" if k.kind == "part" else f"#{k.kind}"): v for k, v in fv.values.items()},
-                "bands": {k.path: list(b) for k, b in fv.bands.items()},
-                "origins": {k.path: str(o) for k, o in fv.origins.items()},
-                "missing": {k.path: m for k, m in fv.missing.items()},
+                "values": {_json_key(k): v for k, v in fv.values.items()},
+                "bands": {_json_key(k): list(b) for k, b in fv.bands.items()},
+                "origins": {_json_key(k): str(o) for k, o in fv.origins.items()},
+                "missing": {_json_key(k): m for k, m in fv.missing.items()},
                 "assumed": [{"name": a.name, "value": str(a.value), "provenance": a.provenance,
                              "source": str(a.source)} for a in fv.assumed]}
 

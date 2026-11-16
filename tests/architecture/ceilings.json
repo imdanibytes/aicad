@@ -1,7 +1,6 @@
 {
   "context_var_modules": 1,
   "copied_functions": 0,
-  "core_kit_terms": 9,
   "getattr_default_calls": 824,
   "getattr_default_names": 310,
   "kernel_line_share_pct": 21,

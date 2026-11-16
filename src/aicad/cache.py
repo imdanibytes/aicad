@@ -398,9 +398,12 @@ def _canonical(value) -> object:
 NOT_CHECKED = frozenset({"cnc_tolerance", "drawing_projection", "drawing_sheet", "drawing_formats"})
 
 
-def check_dump(profile: Profile) -> list[list[object]]:
-    """`_profile_dump` of every field a check or lint may read: all but `NOT_CHECKED`."""
-    return _profile_dump(profile, read={f.name for f in fields(profile)} - NOT_CHECKED)
+def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
+    """`_profile_dump` of every field a check or lint may read: all but `NOT_CHECKED`; with `materials` False, the
+    analysis kits' material properties (`material_props`) left out too (the check cache's base: a keyed check that
+    reads one keys on it itself, `Declaration.material_reads`)."""
+    read = {f.name for f in fields(profile)} - NOT_CHECKED
+    return _profile_dump(profile, read=read if materials else read - {"material_props"})
 
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:

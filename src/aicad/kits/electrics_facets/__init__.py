@@ -159,7 +159,6 @@ KIT = register(AnalysisKit(
     model=f"{_KERNEL}:heat_of",
     tables=(Table("heat", total=True, default=True), Table("current"), Table("resistance")),
     asking="the electrics facets (current, resistance, heat) need none: the circuits write them.",
-    words=("electrics_facets", "heat_reader", "heat"),
 ))
 
 __all__ = ["KIT", "CableResistance", "CircuitCurrent", "ELECTRICS", "ElectricLosses", "PartKey", "electrics_fallbacks",

@@ -4,13 +4,12 @@ Its setup is its own frozen fields, held by value (the cache keys it by them, P4
 `reads` marks a declared back edge: a loop solved on purpose (P7), never one that happens by accident.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 from aicad.analysis.entity_keys import EntityKey
-from aicad.analysis.facets import AnalysisError
+from aicad.analysis.facets import AnalysisError, shape_of
 
 
 @dataclass(frozen=True)
@@ -123,21 +122,13 @@ class FacetView:
     __getitem__ = read
 
 
-def finite(value, shape: str) -> bool:
-    """Whether `value` is a facet value of `shape`: a finite float, or three for a vec3."""
-    def number(x) -> bool:
-        return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-
-    if shape == "vec3":
-        return isinstance(value, tuple) and len(value) == 3 and all(number(x) for x in value)
-    return number(value)
+def finite(value, shape) -> bool:
+    """Whether `value` is a facet value of `shape` (a `facets.shape_of` spec): a finite float, three for a vec3, a
+    grid of them for an array."""
+    return shape_of(shape).valid(value)
 
 
-def band_ok(band, shape: str) -> bool:
-    """Whether `band` is a facet band of `shape`: `(low, high)` finite numbers, low first; for a vec3 (P5) two vec3s,
-    `((lx, ly, lz), (hx, hy, hz))`, low first on each axis."""
-    if not (isinstance(band, tuple) and len(band) == 2 and all(finite(x, shape) for x in band)):
-        return False
-    if shape == "vec3":
-        return all(lo <= hi for lo, hi in zip(*band))
-    return band[0] <= band[1]
+def band_ok(band, shape) -> bool:
+    """Whether `band` is a facet band of `shape`: `(low, high)`, two values of the shape, low first at every place
+    (a vec3's on each axis, P5)."""
+    return shape_of(shape).band_ok(band)

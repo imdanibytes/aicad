@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
+from aicad.analysis.kernel.compose import requested, solve
 from aicad.analysis.kernel.stored import facet_store_for
-from aicad.analysis.kits import function, solver_for
 from aicad.check_run import CheckRun, current, memo, running
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
@@ -74,7 +74,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `aicad.processes.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
-    facets = None if store is None else facet_store_for(store.cache, store._base,
+    facets = None if store is None else facet_store_for(store.cache, store.facet_base,
                                                         functools.partial(type(store.ids), profile=profile))
     check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs, flat=flat, facets=facets)
     run = (deferred, named, skipped)
@@ -125,8 +125,8 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
 
 def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
     """`(node, declaration, solve)` of each analysis a selected analysis of `declared` (`run_checks`' rows) solves: a
-    declaration an analysis kit solves (its `Solver`), itself or one it depends on (P4, spec §2.8), each once, in
-    tree order; `solve()` gives its facets (the solver's kernel function, kept for the run)."""
+    declaration an analysis kit solves (its `Solver`), itself or one it depends on, transitively (P4, spec §2.8),
+    each once, in tree order; `solve()` gives its facets (`analysis.kernel.compose.solve`, kept for the run)."""
     out, seen = [], set()
     for node, (found, _), names in declared:
         for i, decl in enumerate(found):
@@ -136,22 +136,21 @@ def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
                 continue
             if not _runs_deferred(decl, names[i], run):
                 continue
-            for read in [decl, *decl.depends_on(found)]:
-                solver = solver_for(read)
-                if solver is not None and id(read) not in seen:
+            for read in requested(decl, found):
+                if id(read) not in seen:
                     seen.add(id(read))
-                    out.append((node, read, functools.partial(function(solver.solve), node, read, profile)))
+                    out.append((node, read, functools.partial(solve, node, read, profile, found)))
     return out
 
 
 def _solve_first(solves: list) -> None:
     """Each of `solves` solved in this process before the checks spread (spec §2.5): stored in the facet store, kept
     for the run; an analysis that refuses is left to its own line (and its readers') to report."""
-    for node, _, solve in solves:
+    for node, _, solve_one in solves:
         token = _CHECKING.set(node.part)
         try:
             with span("check.facets"):
-                solve()
+                solve_one()
         except (Exception, SystemExit):  # builtin-ok: its line, measured next, reports it
             pass
         finally:

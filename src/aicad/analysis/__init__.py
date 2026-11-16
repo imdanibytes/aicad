@@ -20,7 +20,7 @@ from importlib import import_module
 _NAMES = {
     "Backbone": "backbone",
     **dict.fromkeys(("CableKey", "CoordKey", "EntityKey", "MemberKey", "PartKey", "PortKey"), "entity_keys"),
-    **dict.fromkeys(("FACETS", "READERS", "AnalysisError", "Facet", "facet_named"), "facets"),
+    **dict.fromkeys(("FACETS", "READERS", "AnalysisError", "Facet", "Shape", "facet_named", "shape_of"), "facets"),
     **dict.fromkeys(("FALLBACKS", "DeclaredModulus", "DeclaredTemperature"), "fallbacks"),
     **dict.fromkeys(("Coupled", "FacetValue", "FacetView", "Plugin"), "plugin"),
     **dict.fromkeys(("Schedule", "run", "schedule"), "scheduler"),

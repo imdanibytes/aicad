@@ -1001,9 +1001,37 @@ def cmd_mcp_serve(args) -> int:
 # --- the parser -------------------------------------------------------------------------------------
 
 
+# help text read from the analysis kits' registry, filled in only when help is printed (`_Help`), so building the
+# parser imports no kit
+_LAZY = {
+    "<<topics>>": lambda: "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS),
+    "<<topic names>>": lambda: ", ".join(topic_names()),
+    "<<facets>>": lambda: ", ".join(f"{name} (the default)" if t.default else name
+                                    for name, t in analysis_tables().items()),
+}
+
+
+def _filled(text: str, escape: bool = False) -> str:
+    for marker, make in _LAZY.items():
+        if marker in text:
+            made = make()
+            text = text.replace(marker, made.replace("%", "%%") if escape else made)
+    return text
+
+
+class _Help(argparse.HelpFormatter):
+    """The parser's help, its registry-read words filled in as it prints (`_LAZY`)."""
+
+    def _get_help_string(self, action):
+        return _filled(super()._get_help_string(action), escape=True)
+
+    def _format_text(self, text):
+        return super()._format_text(_filled(text, escape="%(prog)" in text))
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="aicad", description="AI-native parametric CAD: build, inspect and test "
-                                  "part files. Images and exports go to <root>/out/.")
+                                  "part files. Images and exports go to <root>/out/.", formatter_class=_Help)
     sub = top.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     output = argparse.ArgumentParser(add_help=False)
@@ -1027,7 +1055,7 @@ def parser() -> argparse.ArgumentParser:
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")
 
     def add(name, handler, help, parents):
-        cmd = sub.add_parser(name, help=help, description=help, parents=parents)
+        cmd = sub.add_parser(name, help=help, description=help, parents=parents, formatter_class=_Help)
         cmd.set_defaults(handler=handler)
         return cmd
 
@@ -1196,13 +1224,11 @@ def parser() -> argparse.ArgumentParser:
                      "checks)")
     cmd.add_argument("--no-chart", action="store_true", help="write the CSV and JSON only")
 
-    shown = analysis_tables()
     cmd = add("analyse", cmd_analyse, "the analysis layer (aicad help analyses): build the model, run its deferred "
               "analyses (each analysis kit's) and their checks, and print each facet asked for as a short table "
               "(a scoped analysis's per assembly it ran on, with bands)", [builds, limit])
     cmd.add_argument("--facet", action="append", default=[], type=parse_prefixes, metavar="NAME,...",
-                     help="the facets to print: " + ", ".join(f"{name} (the default)" if t.default else name
-                                                              for name, t in shown.items()))
+                     help="the facets to print: <<facets>>")
     cmd.add_argument("--why", metavar="PATH", help="the provenance of one part's or cable's values (its path below "
                      "the root): each facet's value, how it was found and what was assumed")
     cmd.add_argument("--all", action="store_true", help="list every row (a table pages after 20, and most leave "
@@ -1251,12 +1277,11 @@ def parser() -> argparse.ArgumentParser:
                      help=TEST_ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 
-    cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; "
-              + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS)
+    cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; <<topics>>"
               + "; or an exported name (mech.Swing, BallBearingSpec, Source): its signature, docstring and fields",
               [])
     cmd.add_argument("topic", nargs="?", metavar="TOPIC|NAME",
-                     help="a topic (aicad help alone lists them: " + ", ".join(topic_names()) + "), or an exported "
+                     help="a topic (aicad help alone lists them: <<topic names>>), or an exported "
                      "name, as a part file writes it: mech.Swing, BallBearingSpec, parts.NEMA17, hole.bore")
     cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
                      "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "

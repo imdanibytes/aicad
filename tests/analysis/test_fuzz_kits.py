@@ -6,6 +6,8 @@
   what they were.
 - The built-in kits' order is the list's, whatever order they are registered in again (a kit imported by its user
   before the registry was first read).
+- Any facet shape (a number, a vec3, an n-d grid) round-trips the facet store's entry format, values and bands, and
+  stands for itself within tolerance; a value of another shape is refused.
 
     uv run pytest tests/analysis/test_fuzz_kits.py --hypothesis-profile=fuzz
 """
@@ -16,6 +18,7 @@ import pytest
 from hypothesis import given, strategies as st
 
 from aicad.analysis import facets, kits
+from aicad.analysis import store as fs
 from aicad.analysis.facets import AnalysisError, Facet
 
 POOL = ("f_a", "f_b", "f_c", "f_d")
@@ -102,7 +105,36 @@ def test_a_kit_registered_for_a_block_is_in_every_view_of_the_registry(facet, co
 
     with kits.registered(kit):
         assert facets.facet_named(facet) is kit.facets[0] and code in allowable() and code in analysis_codes()
-        assert facet in kits.tables() and kits.words()["fzb"][:2] == ("tests.fuzz.block", code)
+        assert facet in kits.tables() and kits.modules()["fzb"] == "tests.fuzz.block"
     assert facet not in facets.FACETS and code not in allowable() and facet not in kits.tables()
     with pytest.raises(AnalysisError):
         replace(kit, facets=("not a facet",))
+
+
+@st.composite
+def grids(draw):
+    dims = tuple(draw(st.lists(st.integers(1, 4), min_size=0, max_size=3)))
+    form = facets.shape_of(("array", dims)) if dims else facets.SCALAR
+    numbers = st.floats(-1e6, 1e6, allow_nan=False, allow_infinity=False)
+    n = draw(st.integers(0, 3))
+    flat = [draw(st.lists(numbers, min_size=form.size, max_size=form.size)) for _ in range(n)]
+    return form, [form.unflat(f) for f in flat]
+
+
+@given(grids())
+def test_any_shape_round_trips_the_store(drawn):
+    from aicad.analysis.entity_keys import PartKey
+    from aicad.analysis.plugin import FacetValue
+
+    form, values = drawn
+    keys = [PartKey(f"rig.p{i}") for i in range(len(values))]
+    lo = {k: form.unflat([x - 1 for x in form.flat(v)]) for k, v in zip(keys, values)}
+    hi = {k: form.unflat([x + 1 for x in form.flat(v)]) for k, v in zip(keys, values)}
+    fv = FacetValue(dict(zip(keys, values)), "fz.grid", {k: "fz" for k in keys}, bands={k: (lo[k], hi[k]) for k in keys})
+    assert all(form.valid(v) and form.band_ok(fv.bands[k]) for k, v in fv.values.items())
+    got = fs.unpack(fs.pack("x", fv, form), "x", form)
+    assert got.values == fv.values and got.bands == fv.bands and got.origins == fv.origins
+    assert fs.distance(fv, got) == 0.0
+    if form.dims:
+        wrong = facets.Shape("wrong", (*form.dims, 2))
+        assert not wrong.valid(values[0]) if values else True

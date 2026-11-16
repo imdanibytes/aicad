@@ -1,6 +1,8 @@
-"""The analysis backbone of an evaluated subtree (analysis layer spec §2.1, §2.8): its parts and cables as entities,
-`leaf` (the leaf parts: no children, not a tool, each `(True, "")`), and every registered kit's views
-(`aicad.analysis.kits.KitView`), each a lazy attribute its kit's kernel reader gives from the subtree's `Subtree`.
+"""The analysis backbone of an evaluated subtree (analysis layer spec §2.1, §2.8): its entities (the core's `part`s,
+each part's own `port`s and its `cable`s, and every registered kit's kinds, `AnalysisKit.entities`, each read from
+the subtree's `Subtree`), `leaf` (the leaf parts: no children, not a tool, each `(True, "")`), and every registered
+kit's views (`aicad.analysis.kits.KitView`: the core's `service_temp` and `modulus` among them), each a lazy
+attribute its kit's kernel reader gives from the `Subtree`.
 
 Kept for the run by the subtree's node (`memo("backbone")`), fresh outside one. It solves through the run's facet
 store (`aicad.analysis.kernel.stored`): a view a kit keys by `"identity"` is keyed by the subtree's identity (never
@@ -9,7 +11,8 @@ from dataclasses import dataclass, field
 
 from aicad.analysis import kits
 from aicad.analysis.backbone import Backbone
-from aicad.analysis.entity_keys import CableKey, PartKey
+from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
+from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.backbone_reader import _root as _root_part
 from aicad.analysis.kernel.stored import identity, run_store
 from aicad.check_run import current, memo
@@ -54,6 +57,17 @@ class Subtree:
         return run.mass.index.get(id(self.root_part), self.node)
 
 
+def _kit_entities(kind: str, read: str, sub: Subtree) -> list:
+    """A kit's entities of `kind` (`read`, its `"module:function"` of the subtree -> keys), each an `EntityKey` of
+    that kind."""
+    got = list(kits.function(read)(sub))
+    bad = [k for k in got if not isinstance(k, EntityKey) or k.kind != kind]
+    if bad:
+        raise AnalysisError(f"{read} gave {bad[0]!r} among the {kind!r} entities: EntityKey({kind!r}, path) each",
+                            code="bad-analysis")
+    return got
+
+
 def analysis_backbone(node, profile) -> Backbone:
     """The analysis backbone of `node`'s subtree (an evaluated `Built`), kept for the run."""
     store = memo("backbone")
@@ -65,7 +79,10 @@ def analysis_backbone(node, profile) -> Backbone:
     sub = Subtree(node, profile, nodes, {b.part.path: b for b in nodes},
                   {PartKey(b.part.path) for b in nodes if _is_leaf(b)}, [b.part for b in nodes if has(b.part, "cable")],
                   _root_part(node.part))
-    entities = {"part": [PartKey(b.part.path) for b in nodes], "cable": [CableKey(c.path) for c in sub.cables]}
+    entities = {"part": [PartKey(b.part.path) for b in nodes], "cable": [CableKey(c.path) for c in sub.cables],
+                "port": [PortKey(str(p)) for b in nodes for p in b.part.ports.values() if p.via is None]}
+    for kind, read in kits.entity_readers().items():
+        entities[kind] = _kit_entities(kind, read, sub)
 
     def reader(view):
         return lambda: kits.function(view.reader)(sub)

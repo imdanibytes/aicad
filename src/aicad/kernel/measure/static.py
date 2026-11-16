@@ -3,6 +3,7 @@
 `smooth` and `fits`."""
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
@@ -626,24 +627,65 @@ def _gap_end(node: Built, end, decl: Gap) -> tuple:
     return "faces", (faces, lambda f: face_label(table.get(FaceKey(f), ()))), str(end)
 
 
+def gap_points(node: Built, decl) -> tuple:
+    """`(value, p, q, where_a, where_b)`: the smallest distance (mm) between `decl`'s two ends (`decl.a`, `decl.b`:
+    faces, or a plane: L1), its nearest points (world) and the face (or plane) each lies on; `FramesMeet` for two
+    planes that meet. What `gap()` and `cold_gap` read."""
+    (ka, a, na), (kb, b, nb) = (_gap_end(node, end, decl) for end in (decl.a, decl.b))
+    if ka == "plane" and kb == "plane":
+        value, (p, q) = frame_separation(a, b)
+        where_a, where_b = na, nb
+    elif ka == "plane":
+        value, (p, q) = plane_distance(a, _compound(b[0]))
+        where_a, where_b = na, face_at(q, *b, nb)
+    elif kb == "plane":
+        value, (q, p) = plane_distance(b, _compound(a[0]))
+        where_a, where_b = face_at(p, *a, na), nb
+    else:
+        value, pairs = _solutions(_compound(a[0]), _compound(b[0]))
+        p, q = pairs[0]
+        where_a, where_b = face_at(p, *a, na), face_at(q, *b, nb)
+    return value, p, q, where_a, where_b
+
+
+@dataclass(frozen=True)
+class _Ends:
+    a: object
+    b: object
+    label: str
+    source: str | None = None
+
+
+@dataclass(frozen=True)
+class ColdGap:
+    """A gap as drawn (`cold_gap`): its `value` (mm), nearest points `p` (on `a`) and `q` (on `b`) in the model's
+    axes, `normal` (the unit vector from p to q, None where they touch) and the face or plane each lies on."""
+
+    value: float
+    p: tuple
+    q: tuple
+    normal: tuple | None
+    where_a: str
+    where_b: str
+
+
+def cold_gap(node: Built, a, b, *, label: str = "cold_gap", source: str | None = None) -> ColdGap:
+    """The public query for a gap as drawn (analysis layer §2.8: a kit's check that grows a clearance reads it):
+    the nearest points between `a` and `b` (faces, or a datum or frame port: a plane) of `node`'s tree, as `gap()`
+    measures them, and the normal between them. `FramesMeet` for two planes that meet; `encapsulation` for an end
+    `node` cannot reach (a check names its own faces or a direct child's ports)."""
+    value, p, q, where_a, where_b = gap_points(node, _Ends(a, b, label, source))
+    p, q = tuple(float(x) for x in p), tuple(float(x) for x in q)
+    d = math.dist(p, q)
+    normal = None if d <= _EPS else tuple((j - i) / d for i, j in zip(p, q))
+    return ColdGap(0.0 if value <= _EPS else float(value), p, q, normal, where_a, where_b)
+
+
 def _gap(node: Built, decl: Gap) -> CheckResult:
     """The smallest distance between the two ends (faces, or a plane: L1), against the bounds; located at the
     midpoint of the closest pair; a failure names the nearest points and the face each lies on."""
-    (ka, a, na), (kb, b, nb) = (_gap_end(node, end, decl) for end in (decl.a, decl.b))
     try:
-        if ka == "plane" and kb == "plane":
-            value, (p, q) = frame_separation(a, b)
-            where_a, where_b = na, nb
-        elif ka == "plane":
-            value, (p, q) = plane_distance(a, _compound(b[0]))
-            where_a, where_b = na, face_at(q, *b, nb)
-        elif kb == "plane":
-            value, (q, p) = plane_distance(b, _compound(a[0]))
-            where_a, where_b = face_at(p, *a, na), nb
-        else:
-            value, pairs = _solutions(_compound(a[0]), _compound(b[0]))
-            p, q = pairs[0]
-            where_a, where_b = face_at(p, *a, na), face_at(q, *b, nb)
+        value, p, q, where_a, where_b = gap_points(node, decl)
     except FramesMeet:
         return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
                        "so there is no gap between them; gap() to a plane needs a parallel plane or a face: measure "

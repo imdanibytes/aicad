@@ -35,7 +35,7 @@ def analyses_text() -> str:
         "Facets (name[per]  unit  mapping  fallback):",
     ]
     for f in FACETS.values():
-        shape = "" if f.shape == "scalar" else f"  {f.shape}"
+        shape = "" if f.form.name == "scalar" else f"  {f.form.name}"
         lines.append(f"  {f.name}[{'|'.join(f.per)}]  {f.unit}{shape}  {f.mapping}  {f.fallback or 'none: missing-input'}")
         lines += _wrap(f.means, "    ")
     lines += ["", "Plugins:"]
@@ -62,11 +62,15 @@ def analyses_text() -> str:
                           f"table; aicad build --only <kind> runs their checks (the kind is the first word of the "
                           f"function that declared them). Without one every check reads the numbers it always read: "
                           f"declare service_temp = 50 (°C) on a part's class, or cables_ok(self, ambient=40).", "")
-    lines += ["", "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers an",
-              "AnalysisKit(name=, module=__name__, facets=, fallbacks=, plugins=, views=, solvers=, readers=, codes=,",
-              "materials=, topic=, tables=, asking=, words=) with aicad.analysis.kits.register; its kernel side under",
-              "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds its module to",
-              "aicad.analysis.builtin_kits.BUILTIN, one line; nothing else outside its own files changes. A check that",
-              "reads a facet an analysis solves says so with Declaration.facet_reads() -> ((facet, part), ...).", ""]
+    lines += [""] + _wrap(
+        "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers an AnalysisKit(name=, "
+        "module=__name__, facets=, shapes=, entities=, fallbacks=, plugins=, views=, solvers=, readers=, codes=, "
+        "materials=, topic=, tables=, asking=) with aicad.analysis.kits.register; its kernel side under "
+        "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds one file of its own, "
+        "aicad/analysis/builtin/<name>.kit, naming its module; a project's kit is listed in project.toml's [project] "
+        "kits. A Solver's plugin is made by the kit and solved by the core, with the plugins of the analyses of the "
+        "same checks() whose facets it reads, by name: a kit never imports another. A check reads any facet with "
+        "aicad.analysis.kernel.backbone_reader.facet(part or port, name) and says so with "
+        "Declaration.facet_reads() -> ((facet, part or None), ...).") + [""]
     return "\n".join(lines)
 

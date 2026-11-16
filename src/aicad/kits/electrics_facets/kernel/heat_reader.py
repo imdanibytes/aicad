@@ -20,6 +20,7 @@ from aicad.analysis.entity_keys import CableKey, PartKey
 from aicad.analysis.kernel.backbone_reader import _root as _root_part
 from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes  # noqa: F401 - the old path's names
 from aicad.analysis.kits import default_fallbacks
+from aicad.analysis.records import Stated
 from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
@@ -27,7 +28,6 @@ from aicad.core.part import PartPattern, port_origin
 from aicad.electrics.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.kernel.measure import circuits_for, records_of
-from aicad.kits.thermal import HeatSource
 
 
 def _below_root(part) -> str:
@@ -175,14 +175,14 @@ def _stated(root, node) -> tuple:
         if b.part.kind == "tool":
             continue
         for r in records_of(b):
-            if not isinstance(r, HeatSource):
+            if not isinstance(r, Stated) or r.facet != "heat":  # `thermal.source`, by the facet it states
                 continue
             targets = r.part.instances if isinstance(r.part, PartPattern) else (r.part,)
             for t in targets:
                 if t.path != inside and not t.path.startswith(inside + "."):
                     continue
                 watts, lines = sums.get(PartKey(t.path), (0.0, []))
-                sums[PartKey(t.path)] = (watts + r.watts, [*lines, r.source or "thermal.source"])
+                sums[PartKey(t.path)] = (watts + r.stated(), [*lines, r.source or "a stated heat"])
     return sums
 
 

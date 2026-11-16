@@ -63,9 +63,14 @@ class Declaration:
         subsequence of `declared`, none by default. The check cache keys the check on them."""
         return []
 
+    # the analysis kits' material properties a keyed check reads (`[materials.<name>] <key>`, analysis layer §2.8):
+    # the check cache keys it on them (its base leaves them out, so a project's conductivity re-keys no other check)
+    material_reads: ClassVar[tuple] = ()
+
     def facet_reads(self) -> tuple:
         """`((facet, part), ...)`: the facets of parts this check reads where an analysis may solve them (analysis
-        layer P4, §2.8: the check cache leaves it unkept in a run that solves one over them), none by default."""
+        layer P4, §2.8: the check cache leaves it unkept in a run that solves one over them), none by default; part
+        None: any part of its checking assembly (a loop's members, read as it measures)."""
         return ()
 
 

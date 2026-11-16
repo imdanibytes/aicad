@@ -12,8 +12,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from OCP.gp import gp_Vec
 
+from aicad.analysis.kernel.backbone_reader import facet
 from aicad.core.part import source_of
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, placed_direction
 from aicad.structure.kernel.sections_solved import slice_regions, stations
 from aicad.kernel.units import uname
 from aicad.structure.data import KAPPA, NU, core_stiffness
@@ -345,18 +346,19 @@ def _beam(frame: BeamFrame, m: PathMember, groups: list, h0: float, h1: float, n
 
 
 def member_modulus(data, part, profile, axis, built: Built) -> float:
-    """A member's E (MPa): a printed material's in-plane E, times its across-layer share when the member runs within
-    45deg of the print direction (a tower printed upright); a metal's E."""
-    from aicad.kernel.evaluate import placed_direction
+    """A member's E (MPa): its `modulus` facet (analysis layer §2.8, `backbone_reader.facet`: its material's E in
+    `data` unless an analysis this run solves it), a printed material's in-plane E times its across-layer share when
+    the member runs within 45deg of the print direction (a tower printed upright)."""
     from aicad.process import print_direction_of
     from aicad.structure.data import Printed
 
+    e = facet(part, "modulus", profile=profile)[0]
     if not isinstance(data, Printed):
-        return data.e.value
+        return e
     d = np.asarray(placed_direction(built, print_direction_of(part, profile).value), float)
     d /= np.linalg.norm(d)
     across = abs(float(d @ axis)) >= math.cos(math.radians(45))
-    return data.e.value * (data.e_ratio.value if across else 1.0)
+    return e * (data.e_ratio.value if across else 1.0)
 
 
 def section_reduction(part, profile, data) -> tuple[float, float]:

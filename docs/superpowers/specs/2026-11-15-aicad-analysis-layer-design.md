@@ -200,51 +200,104 @@ This follows R§4 and R§5.5.
 *Added after P4 (branch `claude/analysis-kits`): the refactor that lets several analyses be written in parallel.*
 Before it, thermal was named in about twenty core modules, and a second plugin (P5's growth) had to edit nine more.
 Now an analysis is **one self-contained kit**, and the core iterates a registry, MOOSE-style (R§1: each app registers
-its objects; the framework never names them), with FMI's habit of a declarative description beside the code.
+its objects; the framework never names them), with FMI's habit of a declarative description beside the code. A review
+then sketched the next three kits (growth, RF, vibration) against it; the gaps it found are closed, and the three are
+kept as skeleton kits in the tests (below).
 
 - **One registration point.** `aicad.analysis.kits.AnalysisKit`, registered by the kit's own package on import
-  (`KIT = register(AnalysisKit(...))`). A built-in kit is listed once, one line in
-  `aicad.analysis.builtin_kits.BUILTIN`, which the registry imports on first read (explicit registration, no entry
-  points: the list is the order, and the order is the help pages' and the tables'). A kit registered by anyone else
-  (a test's toy, a project's own) joins after the built-in ones; `kits.registered(kit)` holds one for a block.
+  (`KIT = register(AnalysisKit(...))`). Built-in kits are **found, not listed**: one file per kit,
+  `aicad/analysis/builtin/<name>.kit`, holding its module's name (`builtin_kits.builtin_modules()`: the core's
+  `declared` kit first, then the files in name order). The registry imports them on its first read, or on the first
+  `register` of any other kit, so they always come first; a failed load is not marked loaded (the next read tries
+  again, and raises). A project's own kits are named in `project.toml`'s `[project] kits = ["noise_kit"]` (modules
+  found from the project's folder), imported before `[materials]` is read. A test holds one for a block
+  (`kits.registered(kit)`).
+- **One owner per name.** `register` refuses a kit (`bad-analysis`, "a name has one kit") whose name is another
+  module's kit, or that takes a facet, view, code, plugin, material property, topic, entity kind, shape, table or JSON
+  list another kit has; a code or topic the core has (`diagnostics.core_codes()`, `help_pages.core_topic_names()`), the
+  core's view `leaf`, entity kinds `part`/`port`/`cable`/`member`/`coordinate`, shapes `scalar`/`vec3`, or one of
+  `aicad analyse --json`'s own keys. On its own a kit is refused where a fallback writes another kit's facet, a
+  facet's `fallback` is none of its fallbacks, a plugin has no `name`, a solver's tables are not among its writes, or
+  a name is declared twice; and once the built-in kits are in, where a facet is per a kind no kit gives, a shape no
+  kit names, or a solver or table names a facet no kit has. Re-registering from the same module (a reload) replaces
+  it, and a declaration made before the reload still finds its solver (by its class's name).
 - **What a kit declares**, every field read by the core and none named by it:
 
   | field | what the core does with it |
   |---|---|
-  | `facets` | `Facet`s (name, per, unit, `shape` scalar or vec3, `tol`, mapping, `fallback`) join `FACETS`; vec3 values and bands are stored and checked by the scheduler and the facet store |
+  | `facets` | `Facet`s (name, per, unit, `shape`, `tol`, mapping, `fallback`) join `FACETS` |
+  | `shapes` | `facets.Shape`s of its own, by name. A shape is one small type: `valid`, `band_ok`, `flat`/`unflat` (the facet store's format, and its tolerance distance), `magnitude` (a table's order) and `cell` (a table's text). Built in: `"scalar"`, `"vec3"` and `("array", dims)`, an n-d grid as nested tuples (a pattern over (θ, φ)) |
+  | `entities` | `{kind: "module:function"}`: entity kinds of its own (antennas, the checking assembly as a structure), each read on the subtree (`Subtree` -> `EntityKey`s of that kind). The core gives `part`, `port` (every part's own ports, `PortKey(str(port))`) and `cable` |
   | `fallbacks`, `plugins` | fallback writers (`default_fallbacks(names)` makes each facet's) and the plugins a user asks for; `aicad help analyses` lists both; `stored=False` keeps a kit's fallbacks out of the facet store |
-  | `views` | `KitView(name, "module:function", keyed="value"\|"identity")`: a backbone view on a subtree, read by its kernel reader from `aicad.analysis.kernel.subtree.Subtree`; per-scope views a solver adds itself (`Backbone.provide`) |
-  | `solvers` | `Solver(declaration, "module:function", writes, plugins, tables, kind, json_key, absent)`: a declaration that solves facets on its assembly. The check runner solves each requested one before the checks spread (`CheckRun.solves`); `aicad analyse` and `--only <kind>` print its tables; `covering(path, facet)` finds the one an existing check reads |
+  | `views` | `KitView(name, "module:function", keyed="value"\|"identity")`: a backbone view on a subtree, read by its kernel reader from `aicad.analysis.kernel.subtree.Subtree`; per-scope views a solver adds itself (`Backbone.provide`). The `declared` kit gives `service_temp` and `modulus` on every subtree, so no kit declares the core's fallbacks again |
+  | `solvers` | `Solver(declaration, plugin="module:function", writes, plugins, tables, kind, json_key, absent)`: a declaration that solves facets on its assembly. The kit makes the plugin (`(node, decl, profile, backbone) -> plugin`); **the core solves it** (`aicad.analysis.kernel.compose.solve(node, decl, profile, declared)`), composing the plugins of the declarations of the same checks() whose solvers write a facet any of them reads, by facet name, transitively (a growth reads `temperature`: the network is composed in), every facet's fallback where no plugin writes it. A declaration's `depends_on` names which where several write one facet; without it that is refused (`bad-check-args`). The check runner solves each requested one before the checks spread, following `depends_on` transitively (`compose.requested`: gap_hot_ok -> growth, which composes the network); `aicad analyse` and `--only <kind>` print its tables; `covering(path, facet)` finds the one an existing check reads, the scope's own path included |
   | `model` | `"module:function"` of the facets every model has (the electrics kit's), for `aicad analyse` |
-  | `readers` | `Reader`s: the checks that read its facets (`aicad help analyses`). A check names what it reads with `Declaration.facet_reads() -> ((facet, part), ...)`, and the check cache leaves it unkept in a run that solves one (`cables_ok`'s current rule reads `temperature[cable]` so: no kit is named) |
+  | `readers` | `Reader`s: the checks that read its facets (`aicad help analyses`). Any check reads any facet with `backbone_reader.facet(part or port, name, fallback=None, kind=None)`: a requested analysis's value where one covers it, else the fallback's; it says so with `Declaration.facet_reads() -> ((facet, part or None), ...)` (None: any part under its checking assembly), and the check cache leaves it unkept in a run that solves one. `cables_ok`'s current rule reads `temperature[cable]`; `stiffness_ok`, `tip_ok`, `holds_ok` and belt_ok's frame rule read their members' `modulus` through `facet` (`kernel.members.member_modulus`), identical at the fallback |
   | `codes` | `Code(code, means, analysis_only=True)`: allowable (`diagnostics.allowable()`), and never `unused-allow` in a build (`analysis_codes()`) |
-  | `materials` | `MaterialProperty(name, unit, means, parse, default, example)`: a key of `[materials.<name>]` beside `density` (`Profile.material_props`; alone for a built-in material), looked up by `kits.material_property(name, material, profile)`, the kit's table as the default; `aicad help project` lists it |
+  | `materials` | `MaterialProperty(name, unit, means, parse, default, example)`: a key of `[materials.<name>]` beside `density` (`Profile.material_props`; alone for a built-in material), looked up by `kits.material_property(name, material, profile)`, the kit's table as the default; `aicad help project` lists it. The check cache's base leaves them out (a keyed check that reads one names it in `Declaration.material_reads`); the facet store's keeps them |
   | `topic` | `Topic(name, page, summary, resource)`: `aicad help <name>`, its line in `aicad help`, and `aicad://reference/<name>` |
-  | `tables`, `asking` | how `aicad analyse` prints each facet (`Table`: hide zeros, a total, the default, a cell renderer) and the kit's paragraph of `aicad help analyses` |
-  | `words` | the terms the core must never name (the architecture test's), beside its module, codes and plugin names |
+  | `tables`, `asking` | how `aicad analyse` prints each facet (`Table`: hide zeros, a total, the default, a cell renderer; else its shape's) and the kit's paragraph of `aicad help analyses`; `--json` keys every entity alike in values, bands, origins and what is missing (a part by its path, any other `path#kind`) |
 
 - **Kernel functions are strings** (`"module:function"`), so a kit's declaration and the registry stay pure
-  (`aicad.analysis` imports no OCP and no kit; the kit's kernel side lives in `aicad/kits/<name>/kernel/`).
-- **What a new kit touches.** Its own package, `aicad/kits/<name>/` (its declarations, plugins, help page and kernel
-  side), its tests, and one line of `builtin_kits.BUILTIN`. Two kits written in parallel (RF and vibration, say)
-  meet only on that list. A kit reads another's facets by name (RF reads `strain`); it may import another kit's
-  record types (the electrics kit reads `thermal.source`'s records).
+  (`aicad.analysis` imports no OCP and no kit; the kit's kernel side lives in `aicad/kits/<name>/kernel/`). The CLI's
+  parser reads no kit: its kit-derived help is filled in only when help prints.
+- **Kits never import each other.** They meet on facet names (RF reads `shift[port]`, never the growth kit), on the
+  core's shared records (`aicad.analysis.records.Stated`: `thermal.source` is a stated `heat`, which the electrics
+  kit reads by the facet's name) and on the core's public kernel queries (`kernel.measure.static.cold_gap`: a gap as
+  drawn, its nearest points and normal, for a check that grows a clearance).
+- **The facet store** keeps the plugins of aicad's modules and of any registered kit's module; a kit outside aicad
+  (a project's, a test's) keys on its own source too (`store.kit_source`), which aicad's version digest does not see.
 - **Held by tests.** `tests/analysis/test_kit_contract.py` registers a toy kit (`tests/analysis/toy_kit.py`: a facet
   with a fallback and its own view, a plugin, a deferred check with its own code, a help topic and MCP resource, a
   material property, an analyse table and JSON list, a solve cached by the facet store) and drives every command with
-  it, with no edit to `src/aicad`. `tests/architecture/test_analysis_kits.py` fails when a core module names a kit's
-  module, code, plugin or word (`thermal`, `temps_ok`, `heat`, `too-hot`, ...) beyond the recorded exceptions (the
-  same English word in another sense), and the audit's `core_kit_terms` ceiling caps the total.
+  it, with the registry's refusals, a failed load, early registration and a reload.
+  `tests/analysis/test_skeleton_kits.py` runs three skeletons shaped like the next kits, each one file, no edit to
+  `src/aicad`: **growth** (`growth_kit.py`: port entities, a vec3 `sk_shift[port]`, a material key, `temperature`
+  read by name with a `thermal.network` composed in, and a check reading `cold_gap` plus the facet: gap_hot_ok ->
+  grow -> network), **RF** (`rf_kit.py`: an antenna entity kind, a (θ, φ) grid facet `("array", (3, 4))`, and
+  `sk_shift[port]` read by name with no import of the growth kit) and **vibration** (`vib_kit.py`: a structure entity
+  kind, `sk_f1` at the checking assembly's own path from the core's `modulus`, and a solve of `modulus` that
+  `stiffness_ok` reads through the generic reader). `tests/architecture/test_analysis_kits.py` is an import graph:
+  no core module imports a registered kit's module (the kits are the registry's, wherever they live), and no kit
+  imports another, in any spelling (relative, lazy, `import_module("...")`, an alias shim's old path).
+  `tests/analysis/test_fuzz_kits.py` fuzzes the registry's one-name-one-kit and undo, and the store's round trip of
+  any shape.
 - **As built.** The `declared` kit is the core's own (`aicad.analysis.fallbacks`: `temperature`, `modulus`). The
   electrics facets are the `electrics` kit (`aicad.kits.electrics_facets`, its views in `kernel.heat_reader`); thermal
   is the `thermal` kit (`aicad.kits.thermal`: `thermal_data`, `thermal_network`, `help`, `kernel.thermal_reader`),
   with `conductivity` as its material property. Every user spelling is unchanged (`from aicad import thermal`,
   `thermal.source/network/temps_ok/FREE_AIR/convection`); the old module paths (`aicad.thermal`,
   `aicad.analysis.electrics`, `aicad.analysis.thermal_data`, `aicad.analysis.thermal_network`,
-  `aicad.kernel.heat_reader`, `aicad.kernel.thermal_reader`) are alias shims of the moved modules (E7's pattern).
-  `aicad analyse`'s output and every plain build are unchanged; the facet store's keys changed once (a plugin's
-  setup is keyed by its class's module, which moved), and the check cache's once (the profile's new
-  `material_props`).
+  `aicad.kernel.heat_reader`, `aicad.kernel.thermal_reader`) are alias shims of the moved modules (E7's pattern);
+  `aicad.kernel.thermal_reader.heat_of` is gone (it was the electrics kit's: `aicad.kernel.heat_reader.heat_of`).
+  `aicad analyse`'s text and every plain build are unchanged; its `--json` keys a cable's band and origin as its value
+  (`path#cable`). The facet store's keys changed once (a plugin's class moved; the entities' digest covers every kind
+  the backbone has). The check cache's keys are master's (the kits' material properties left out of its base); the build's verdict key
+  sees them (a whole build's verdicts replay only with the same profile).
+
+#### How to add a kit (the checklist)
+
+1. Make one package, `aicad/kits/<name>/` (or a module anywhere: the registry is what counts). Its `__init__` holds
+   the user's spelling (declarations, `Measured("aicad.kits.<name>.kernel.<reader>:measure_...")`), the plugins
+   (pure frozen dataclasses: `name = "<name>.<plugin>"`, `version`, `reads`, `writes`, `views`, `solve(view)`), and
+   ends with `KIT = register(AnalysisKit(name=..., module=__name__, ...))`.
+2. Declare what it adds: `facets` (unit, shape, `per` kinds), `entities` for kinds of its own, `views` its plugins
+   read (kernel readers by `"module:function"`, taking a `Subtree`), `solvers` (the declaration, the function that
+   makes its plugin, what it writes, `tables`, `kind`, `json_key`, `absent`), `codes`, `materials`, `topic`, `tables`,
+   `asking`. Names are its own: prefix them with the kit's where they could collide.
+3. Put the kernel side in `aicad/kits/<name>/kernel/`: view and entity readers, the plugin maker, measure functions.
+   A measure function gets its facets from `aicad.analysis.kernel.compose.solved(node, decl, call)`; one that reads
+   a facet of a part or port uses `backbone_reader.facet`.
+4. Read other kits' facets by name only (`reads=("temperature",)`): the core composes their solves. Never import
+   another kit; a record or kernel query two kits share belongs in the core (`aicad.analysis.records`,
+   `kernel.measure.static.cold_gap`).
+5. To make it built in, add one file, `aicad/analysis/builtin/<name>.kit`, holding the module's name. Nothing else
+   outside the package changes (a kit for an existing check's facet adds `facet_reads()` to that check's declaration).
+6. Test it: its own tests, Hypothesis fuzz with the `ci` and `fuzz` profiles, and
+   `uv run pytest tests/architecture/test_analysis_kits.py tests/analysis/test_kit_contract.py` (the import graph and
+   the registry's refusals). `tests/analysis/growth_kit.py`, `rf_kit.py` and `vib_kit.py` are worked examples.
+7. Two kits built in parallel share no file: each has its package, its `.kit` file and its tests; they meet on facet
+   names at run time.
 
 ## 3. What must not change
 
@@ -364,7 +417,8 @@ Each step follows the same loop: goldens first (red), the change, an independent
   difference over `tol`; the newest of equals). One-way plugins keep one slot. Fuzzed with a toy coupled pair; P7 brings the real groups.
 - **Built-in only.** `storable`: a plugin of aicad's own modules (`store.BUILTIN`) that declares its views, and not a
   declared fallback (`declared.temperature`, `declared.modulus`: their solve is the read their key would make, so a
-  plain build never touches the store). A user's plugin is solved every run.
+  plain build never touches the store). A user's plugin is solved every run. (§2.8: a registered kit's plugins are
+  stored too, wherever the kit lives, keyed on the kit's own source where it is outside aicad.)
 - **Counted.** `store.COUNTS` (`solves`, `replays` by plugin), `solve_count()`, and `$AICAD_FACET_SOLVE_LOG`, where
   each solve appends `<pid> <plugin>` (how a test reads a check worker's).
 - **Solve before spread.** `run_checks` lists the `thermal.network`s its selected checks solve (a network, or the one

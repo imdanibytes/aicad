@@ -315,6 +315,8 @@ _PROJECT_LINES = (
     "  material = \"petg\"  an example (default: none named, the anonymous material of [material] density): the",
     "    material of a part that sets none, a built-in (aicad help materials) or one of [materials.<name>]; mass()",
     "    weighs by its density, holds and screw_fits(load=) read its strength",
+    "  kits = [\"noise_kit\"]  an example (default: none): the project's own analysis kits, modules found from its",
+    "    folder, each registering an AnalysisKit on import (aicad help analyses), imported before [materials]",
     "",
     "[fdm]  the printer, read on fdm parts unless a line says otherwise ([printer] is its old name: not both)",
     "  nozzle = \"0.4mm\"  the extrusion width: a printed section's solid perimeters are walls x nozzle (holds,",
@@ -540,6 +542,11 @@ class _Topics(Sequence):
 
 
 TOPICS = _Topics()
+
+
+def core_topic_names() -> frozenset:
+    """The core's own topics' names: what no analysis kit's topic may take."""
+    return frozenset(entry[0] for entry in _CORE_TOPICS if entry is not _KIT_TOPICS)
 
 
 def topic_names() -> tuple:

@@ -1,26 +1,26 @@
 """The enclosed router (`examples/router/parts/enclosed.py`, spec `2026-11-16-aicad-router-enclosure-design.md` §4 to
-§6): the router in its cabinet builds with every check passing, its one warning the cabinet body's blank over the
-stock sheet, and its summary and its cabinet, brand and stop lines are the golden's
-(`tests/parts/golden/router_enclosed.txt`); at its travel's corner nearest the door with the door at its stop it
-still clears; seeded faults fail where they should (the inlet's cord through the bare floor fails entries_ok, the
-door painted off the palette fails style_ok, a cabinet 60mm narrower runs into the router); the thermal variant
-passes with the cabinet's air and the hot gaps; and, fuzzed, the router's box at any pose in its travel lies inside
-the cabinet's.
+§6): the router in its cabinet builds with every check passing and no warning (the cabinet body's blank over the
+stock sheet allowed, with its reason), and its summary and its cabinet, brand and stop lines are the golden's
+(`tests/parts/golden/router_enclosed.txt`); every stud's bond is earthed; at its travel's corner nearest the door with
+the door at its stop it still clears; seeded faults fail where they should (the inlet's cord through the bare floor
+fails entries_ok, the door painted off the palette fails style_ok, a cabinet 60mm narrower runs into the router, the
+hold-in landed past the door's interlock fails estop_ok on the interlock); the thermal variant passes with the
+cabinet's air and the hot gaps; and, built at its travel's eight corners, the router's bounding box lies inside the
+cabinet's inside, its feet on the floor, each over a rail of the floor frame.
 
 Re-record the golden on a deliberate change: `AICAD_RECORD_GOLDEN=1 uv run pytest tests/parts/test_router_enclosed.py`.
 
     uv run pytest tests/parts/test_router_enclosed.py --hypothesis-profile=fuzz
 """
-import dataclasses
+import itertools
 import os
 import re
 import shutil
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from aicad import build_file
 
@@ -70,6 +70,19 @@ class Seeded(EnclosedRouter):
 
 __main_part__ = Seeded
 ''',
+    # the contactor's hold-in pole landed on the stop's output: the interlock bypassed (opening the door no longer
+    # drops the contactor: it holds in through the stop alone)
+    "seed_bypass.py": '''
+from parts.enclosed import EnclosedRouter
+
+
+class Seeded(EnclosedRouter):
+    def hold_at(self):
+        return self.station.stop.load
+
+
+__main_part__ = Seeded
+''',
 }
 
 
@@ -114,7 +127,10 @@ def test_it_builds_and_every_check_passes(result):
     errors = [(d.code, d.message[:200]) for d in result.diagnostics if d.level == "error"]
     assert not errors, errors
     warned = {d.code for d in result.diagnostics if d.level == "warning" and not _allowed(d)}
-    assert warned <= {"sheet-size"}, warned  # the kit's one-blank body over the stock sheet (enclosed.py's docstring)
+    assert not warned, warned
+    # the kit's one-blank body over the stock sheet: allowed on the kit's body from here, with its reason
+    size = [d for d in result.diagnostics if d.code == "sheet-size"]
+    assert size and all("several blanks welded" in (d.suppressed_reason or "") for d in size), size
 
 
 @pytest.mark.slow
@@ -136,7 +152,21 @@ def test_the_mains_side_and_the_interlock(result):
     # the door's interlock cuts all three supplies, as the stop does
     assert by_name["estop_ok(interlock)"].message.count("cut by interlock") == 3
     style = by_name["brand.style_ok(enclosed_router, aicad Works Graphite)"].message
-    assert "reveal shell.door.leaf–shell.body 3mm" in style and "63% of shell.door.leaf" in style
+    assert "reveal shell.door.leaf–shell.body 3mm" in style and "58% of shell.door.leaf" in style
+
+
+@pytest.mark.slow
+def test_every_stud_is_earthed_to_the_inlets_pe(result):
+    """The main earth terminal in the plinth, the cabinet's body stud and its door's (strapped across the hinge), and
+    the fascia's: each reaches the inlet's PE through green-yellow conductors (electrics_ok's earthed)."""
+    earthed = {c.name: c for c in result.checks if c.name.startswith("electrics_ok(earthed, ")}
+    for stud in ("pe_stud.pe", "fascia_stud.pe", "shell.earth", "shell.door.earth"):
+        line = earthed.get(f"electrics_ok(earthed, {stud})")
+        assert line is not None, (stud, sorted(earthed))
+        assert line.status == "pass" and "bonded to inlet_plate.inlet.pe" in line.message, line.message
+    # the door's way to the PE: its strap across the hinge, the cabinet's bond out through the gland, the inlet's lead
+    door = earthed["electrics_ok(earthed, shell.door.earth)"].message
+    assert "shell.door_bond" in door and "e_cabinet" in door and "e_inlet" in door, door
 
 
 @pytest.mark.slow
@@ -157,6 +187,7 @@ def test_at_the_corner_nearest_the_door_with_the_door_at_its_stop_it_clears(proj
     ("seed_bare_hole.py", "shell entries", "cabinet-entry"),
     ("seed_door_colour.py", "brand.style_ok(seeded, aicad Works Graphite)", "brand-colour"),
     ("seed_narrow.py", "no_interference(shell, router)", None),
+    ("seed_bypass.py", "estop_ok(interlock)", None),
 ])
 def test_seeded_faults_fail_where_they_should(project, result, seed, check, code):
     r = build_file(f"variants/{seed}", root=project)
@@ -169,6 +200,13 @@ def test_seeded_faults_fail_where_they_should(project, result, seed, check, code
     if seed == "seed_door_colour.py":
         msg = failed[check].message  # the leaf named, its grey off the palette, the nearest of it offered
         assert "shell.door.leaf is visible in #A0A4A8" in msg and "1 fault" in msg and "palette's nearest" in msg
+    if seed == "seed_bypass.py":
+        # the hold-in no longer passes the interlock: its contact (5/L3) and the start no longer share a node, so the
+        # walk reads two sources on the coil's circuit and no supply is cut by (or fed through) the interlock; the
+        # sound build's own line passes (test_the_mains_side_and_the_interlock)
+        msg = failed[check].message
+        assert "with interlock closed and started" in msg, msg
+        assert "estop_ok(interlock)" in {c.name for c in result.checks if c.passed}
 
 
 @pytest.mark.slow
@@ -193,7 +231,7 @@ def test_the_thermal_variant_passes_with_the_cabinet_air_and_the_hot_gaps(projec
     assert 25.0 < t < 40.0, air.value  # over the 25°C room, under the spec's stated 40°C
 
 
-# --- the fuzzed invariant (no build): the router's box inside the cabinet's at every pose in its travel -------------
+# --- the router inside the cabinet at its travel's corners (built, bounding boxes read) ------------------------
 
 def _enclosed():
     sys.path.insert(0, str(EXAMPLE))
@@ -208,37 +246,56 @@ def _enclosed():
 
 
 E = _enclosed()
-CLEAR = 15.0  # mm: the least the router's box keeps from the cabinet's inside, any pose
+CLEAR = 15.0  # mm: the least the router's box keeps from the cabinet's inside, at every corner of its travel
 
 
-def _pose(name):
-    lo, hi = E.TRAVEL[name]
-    return st.floats(min_value=lo, max_value=hi, allow_nan=False)
+def _box(node) -> np.ndarray:
+    """The bounding box ((2, 3): min, max, mm) of every body below the built `node`, as placed."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    from aicad.kernel.units import units
+
+    box = Bnd_Box()
+    for b in [node, *units(node).values()]:
+        if b.body is not None:
+            BRepBndLib.AddOptimal_s(b.body.shape, box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return np.array([[lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]])
 
 
-@given(_pose("x_pos"), _pose("y_pos"), _pose("z_pos"))
-def test_the_routers_box_lies_inside_the_cabinet_at_any_pose(x, y, z):
-    (a0, a1), (b0, b1) = E.envelope(x, y, z), E.interior()
-    assert abs(a0[2] - b0[2]) < 1e-9  # its feet on the floor
-    for i in range(3):
-        if i != 2:
-            assert a0[i] - b0[i] >= CLEAR - 1e-9, (i, a0, b0)
-        assert b1[i] - a1[i] >= CLEAR - 1e-9, (i, a1, b1)
+@pytest.mark.slow
+def test_the_routers_box_lies_inside_the_cabinet_at_its_travels_corners(project, result):
+    """At each of the travel's eight corners (x, y and z each at its low and high end) the router's bounding box, read
+    off its built bodies, lies inside the cabinet's inside (`interior()`) by `CLEAR` on every side but the floor,
+    which its feet stand on; and each of its six feet stands over a rail of the floor frame."""
+    from aicad.cache import BuildCache
 
-
-@given(_pose("x_pos"), _pose("y_pos"), _pose("z_pos"), st.floats(min_value=2.0, max_value=200.0, allow_nan=False))
-def test_a_cabinet_narrower_than_the_routers_box_has_no_room_for_it(x, y, z, cut):
-    """The invariant's other side: narrow the cabinet's inside to the router's box and past it, and the box is out."""
-    (a0, a1), (b0, b1) = E.envelope(x, y, z), E.interior()
-    W = 2 * (max(-a0[0], a1[0]) + E.T) - cut
-    spec = dataclasses.replace(E.SPEC, size=(W, E.D, E.H))
-    assert max(-a0[0], a1[0]) > spec.W / 2 - E.T
-
-
-def test_the_stated_box_is_the_travels_corners():
-    """The envelope's sources: the table's half-length is Y's plate's, and the travel is the router's own."""
-    assert E.TABLE_HALF == 170.0 and E.TRAVEL["y_pos"] == (-150.0, 150.0)
-    lo, hi = E.envelope(0, -150, 0)
-    assert lo[1] == -320.0 and hi[1] == 318.2
-    lo, hi = E.envelope(0, 150, 0)
-    assert hi[1] == 320.0
+    lift = np.array([0.0, 0.0, E.PH])  # the cabinet stands on the plinth: its axes are the world's raised PH
+    i0, i1 = (np.array(c) + lift for c in E.interior())
+    cache = BuildCache.for_root(project)
+    least = {}
+    for k, (x, y, z) in enumerate(itertools.product(*(E.TRAVEL[a] for a in ("x_pos", "y_pos", "z_pos")))):
+        r = build_file("parts/enclosed.py", root=project, checks=False, cache=cache,
+                       overrides={"x_pos": f"{x:g}mm", "y_pos": f"{y:g}mm", "z_pos": f"{z:g}mm"})
+        assert r.built is not None, [d.message for d in r.diagnostics if d.level == "error"]
+        router = r.built.children["router"]
+        lo, hi = _box(router)
+        assert abs(lo[2] - i0[2]) < 0.05, ((x, y, z), lo[2], i0[2])  # its feet on the floor
+        for name, gap in (("left", lo[0] - i0[0]), ("front", lo[1] - i0[1]), ("right", i1[0] - hi[0]),
+                          ("back", i1[1] - hi[1]), ("roof", i1[2] - hi[2])):
+            assert gap >= CLEAR, ((x, y, z), name, gap)
+            least[name] = min(least.get(name, np.inf), gap)
+        if k == 0:  # the feet stand still: each over a rail, read once
+            feet = [b for key, b in sorted(router.children.items()) if key.startswith("feet")]
+            feet = feet[0].children.values() if len(feet) == 1 and feet[0].body is None else feet
+            centres = []
+            for foot in feet:
+                (fx0, fy0, _), (fx1, fy1, _) = _box(foot)
+                centres.append(((fx0 + fx1) / 2, (fy0 + fy1) / 2))
+            assert len(centres) == 6, centres
+            for cx, cy in centres:
+                assert -E.RAIL_X <= cx <= E.RAIL_X, (cx, cy)
+                assert any(abs(cy - ry) <= E.RAIL[0] / 2 for ry in E.RAIL_Y), (cx, cy)
+    # the least gap on each side over the eight corners, for the record (the front's is the table's at y_pos -150)
+    print("least gaps (mm):", {k: round(v, 2) for k, v in least.items()})

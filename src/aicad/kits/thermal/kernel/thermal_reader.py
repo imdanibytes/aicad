@@ -153,6 +153,8 @@ def measure_network(node, decl, call):
                       for k in hot)
     biot = next((i for i in temps.assumed if i.name == "not isothermal"), None)
     caveat = f"; not isothermal (Biot over 0.1): {biot.value}" if biot is not None else ""
+    coupled = next((i for i in temps.assumed if i.name == "coupled"), None)
+    caveat += f"; coupled: {coupled.value}" if coupled is not None else ""
     msg = (f"{len(parts)} parts as nodes at {decl.ambient:g}°C ambient, {total:.3g}W in all; hottest: {shown}; the "
            f"bands cover {BAND_COVERS}{caveat}")
     twice = analysis_backbone(node, call.profile).attribute("stated_twice")

@@ -5,7 +5,11 @@ model. Registered as the `electrics` analysis kit (`KIT`).
 - `electrics.current` writes `current[cable]`: the circuit walk's current (the loads beyond the cable), else its
   `Cable(current=)`, as `cables_ok` reads it (`cable_current`).
 - `electrics.resistance` writes `resistance[cable]` at 20°C: its loop, out and back over its length, at IEC 60228
-  class 5's ohms per km (`cables.rules.loop_resistance`). `at` is 20 only (P7 adds `at="temperature"`).
+  class 5's ohms per km (`cables.rules.loop_resistance`).
+- `resistance(at=)` in checks() (P7) asks for `electrics.hot_resistance` instead: R = R₂₀(1 + 0.00393(T − 20)), copper's
+  temperature coefficient, at `at` °C, or with `at="temperature"` at each cable's own `temperature`, read `Coupled`:
+  with a `thermal.network` of the same checks() that is a loop (the network's heat holds the cable's I²R), solved as
+  one coupling group (`aicad.analysis.scheduler`).
 - `electrics.losses` reads both and writes `heat[part]`: each cable's I²R (one loop: a pair of cores out and back), each
   pass-through's (1 − η)/η × its output (a supply's catalogue efficiency, or a `Power.into(efficiency=)`'s), plus each
   `thermal.source(part, W)` stated. A part that draws power and has no loss figure (a motor, a driver set by share=)
@@ -20,10 +24,15 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.entity_keys import CableKey, PartKey
-from aicad.analysis.facets import Facet
-from aicad.analysis.kits import AnalysisKit, Table, KitView, register
-from aicad.analysis.plugin import FacetValue
-from aicad.checks import Input
+from aicad.analysis.facets import Facet, Reader
+from aicad.analysis.kits import AnalysisKit, Solver, Table, KitView, register
+from aicad.analysis.plugin import Coupled, FacetValue
+from aicad.checks import Declaration, Input, Measured
+from aicad.core.graph import ModelError
+from aicad.core.units import value_text
+from aicad.errors import caller_source
+
+ALPHA_CU = 0.00393  # 1/K: annealed copper's temperature coefficient of resistance at 20°C (IEC 60028; Cirris)
 
 
 def _known(view, attribute: str) -> tuple:
@@ -71,6 +80,82 @@ class CableResistance:
                          "IEC 60228's resistance per km is at 20°C (electrics.resistance, at=20)"),)
         return {"resistance": FacetValue({k: float(v) for k, v in values.items()}, self.name, origins, assumed, "",
                                          missing)}
+
+
+def at_temperature(r20: float, t: float) -> float:
+    """A copper conductor's resistance at `t` °C from its `r20` at 20°C: R₂₀(1 + 0.00393(T − 20))."""
+    return r20 * (1.0 + ALPHA_CU * (t - 20.0))
+
+
+@dataclass(frozen=True)
+class HotResistance:
+    """`resistance[cable]` at a conductor temperature (`electrics.hot_resistance`, P7): `at` °C, or None for each
+    cable's own `temperature`, read `Coupled` (a cable no analysis gives one stays at 20°C, and its origin says so)."""
+
+    at: float | None = None
+    source: str | None = None
+    name: ClassVar[str] = "electrics.hot_resistance"
+    version: ClassVar[int] = 1
+    writes: ClassVar[tuple] = ("resistance",)
+    views: ClassVar[tuple] = ("cable_resistance",)
+
+    @property
+    def reads(self) -> tuple:
+        return () if self.at is not None else (
+            Coupled("temperature", why="a conductor's resistance rises with its temperature, and its I²R heats it"),)
+
+    def solve(self, view) -> dict:
+        r20, origins20, missing = _known(view, "cable_resistance")
+        temps = view.read("temperature") if self.at is None else None
+        values, origins, bands = {}, {}, {}
+        for k, r in r20.items():
+            if temps is None:
+                t, band, said = self.at, None, f"at {self.at:g}°C (resistance(at={self.at:g}))"
+            elif k in temps.values:
+                t, band, said = temps.values[k], temps.bands.get(k), f"at its {temps.values[k]:.1f}°C ({temps.writer})"
+            else:
+                t, band, said = 20.0, None, "at 20°C: no analysis here solves its temperature"
+            values[k] = at_temperature(float(r), t)
+            origins[k] = f"{origins20[k]}; {said}: x(1 + {ALPHA_CU:g}(T - 20))"
+            if band is not None:
+                bands[k] = (at_temperature(float(r), band[0]), at_temperature(float(r), band[1]))
+        how = (f"{self.at:g}°C (resistance(at=))" if self.at is not None
+               else "each cable's own temperature, solved with its heat (resistance(at=\"temperature\"))")
+        assumed = (Input("conductor temperature", how, "declared" if self.at is not None else "derived",
+                         f"R = R20(1 + {ALPHA_CU:g}(T - 20)): copper's temperature coefficient (IEC 60028)"),)
+        return {"resistance": FacetValue(values, self.name, origins, assumed, "", missing, bands)}
+
+
+@dataclass(frozen=True, eq=False)
+class ResistanceAnalysis(Declaration):
+    """`resistance(at=)`'s declaration: the cables' resistance at `at` °C, or at their solved temperature (`at` None).
+    Deferred (run by `aicad analyse` or `--only electrics.resistance`); a `thermal.network` of the same checks() reads
+    it through its heat, so with `at="temperature"` the two are one coupling group."""
+
+    measured_by = Measured("aicad.kits.electrics_facets.kernel.resistance_reader:measure_resistance")
+
+    at: float | None = None
+    deferred = True
+    analysis = True
+    keyed = False
+
+    def default_name(self) -> str:
+        return "electrics.resistance"
+
+
+def resistance(*, at="temperature", name: str | None = None) -> ResistanceAnalysis:
+    """The cables' resistance at a conductor temperature, in `checks()` (P7): `yield resistance(at="temperature")`
+    rates each cable at its own temperature, solved together with a `thermal.network` of the same checks() (its I²R
+    heats it, its heat warms it: a coupling group, solved to 0.01K); `at=60` at a fixed 60°C. R = R₂₀(1 + 0.00393(T −
+    20)). Without it every cable is at 20°C (IEC 60228's figure)."""
+    line = caller_source()
+    if at == "temperature":
+        return ResistanceAnalysis(at=None, name=name, source=line, function="electrics.resistance")
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not -50 <= at <= 250:
+        raise ModelError(f"resistance(at=) takes \"temperature\" (each cable's own, solved with its heat) or a "
+                         f"conductor temperature in °C from -50 to 250 (at=60), got {value_text(at)}",
+                         code="bad-check-args", source=line)
+    return ResistanceAnalysis(at=float(at), name=name, source=line, function="electrics.resistance")
 
 
 def through_loss(eta: float, out_watts: float) -> float:
@@ -157,9 +242,20 @@ KIT = register(AnalysisKit(
            KitView("stated_heat", f"{_KERNEL}:stated_heat"),
            KitView("stated_twice", f"{_KERNEL}:stated_twice")),
     model=f"{_KERNEL}:heat_of",
+    plugins=(HotResistance,),
+    solvers=(Solver(ResistanceAnalysis, "aicad.kits.electrics_facets.kernel.resistance_reader:resistance_plugin",
+                    writes=("resistance",), plugins=("electrics.hot_resistance",), tables=("resistance",),
+                    kind="cable", json_key="resistances",
+                    absent="no resistance(at=) in any checks(): each cable at 20°C (from aicad.kits.electrics_facets "
+                           "import resistance; yield resistance(at=\"temperature\"))"),),
+    readers=(Reader("electrics.resistance", ("temperature[cable]",),
+                    "with at=\"temperature\", each cable's resistance at its own temperature, read Coupled: with a "
+                    "thermal.network of the same checks(), one coupling group (P7)"),),
     tables=(Table("heat", total=True, default=True), Table("current"), Table("resistance")),
-    asking="the electrics facets (current, resistance, heat) need none: the circuits write them.",
+    asking="the electrics facets (current, resistance, heat) need none: the circuits write them. To rate the cables "
+           "at their own temperature, yield resistance(at=\"temperature\") beside a thermal.network (from "
+           "aicad.kits.electrics_facets import resistance): the two are solved as one coupling group.",
 ))
 
-__all__ = ["KIT", "CableResistance", "CircuitCurrent", "ELECTRICS", "ElectricLosses", "PartKey", "electrics_fallbacks",
-           "through_loss"]
+__all__ = ["ALPHA_CU", "KIT", "CableResistance", "CircuitCurrent", "ELECTRICS", "ElectricLosses", "HotResistance",
+           "PartKey", "ResistanceAnalysis", "at_temperature", "electrics_fallbacks", "resistance", "through_loss"]

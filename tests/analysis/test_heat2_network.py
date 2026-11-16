@@ -215,3 +215,38 @@ def test_bad_enclosures_are_refused(kw, why):
         finally:
             _CHECKING.reset(token)
     assert err.value.code == "bad-check-args"
+
+
+def test_two_enclosures_of_one_name_are_refused():
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(Board())
+    try:
+        a = thermal.enclosure(Board(), flow=5, name="bay")
+        with pytest.raises(AicadError, match="two enclosures are named 'bay'") as err:
+            thermal.network(enclosure=(a, a))
+    finally:
+        _CHECKING.reset(token)
+    assert err.value.code == "bad-check-args"
+
+
+def test_cables_touching_or_landing_on_each_other_link_segment_to_segment():
+    from types import SimpleNamespace as NS
+
+    from aicad.kits.thermal.kernel.thermal_reader import _relink, _Split
+
+    a, b, c = PartKey("m.a"), PartKey("m.b"), PartKey("m.c")
+    seg = {k: tuple(EntityKey("segment", f"{k.path}#{i}") for i in range(2)) for k in (a, b)}
+    splits = {
+        a: _Split(a, seg[a], (0.0, 0, 0), (100.0, 0, 0), {b: [(1, 3.0)], c: [(0, 2.0), (1, 2.0)]},
+                  ((0, "m.x"), (1, "m.x")), 1.0, "a's"),
+        b: _Split(b, seg[b], (90.0, 0, 0), (300.0, 0, 0), {a: [(0, 3.0)]}, ((0, "m.a"), (1, "m.x")), 1.0, "b's"),
+    }
+    raw = {n: (NS(part=NS(path=n)),) for n in ("m.a", "m.b", "m.c", "m.x")}
+    unit_of = {n: n for n in raw}
+    links = {(a, b): (ThermalLink(6.0, WIRE), "contact"), (c, a): (ThermalLink(4.0, WIRE), "contact")}
+    _relink(splits, links, raw, unit_of)
+    assert links[(seg[a][1], seg[b][0])][0].area == pytest.approx(6.0)  # the contact both sides placed
+    assert links[(c, seg[a][0])][0].area == pytest.approx(2.0) and links[(c, seg[a][1])][0].area == pytest.approx(2.0)
+    assert (seg[b][0], seg[a][1]) not in links  # b's end lands where it touches a: that contact stands for it
+    assert not any(k in (a, b) for pair in links for k in pair)  # no link names a split cable's own key

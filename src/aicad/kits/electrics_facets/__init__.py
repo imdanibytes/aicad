@@ -92,8 +92,9 @@ def at_temperature(r20: float, t: float) -> float:
 
 @dataclass(frozen=True)
 class HotResistance:
-    """`resistance[cable]` at each cable's own `temperature` (`electrics.hot_resistance`, P7), read `Coupled` (a cable
-    no analysis gives one stays at 20°C, and its origin says so)."""
+    """`resistance[cable]` at each cable's own `temperature` (`electrics.hot_resistance`, P7), read `Coupled` (with no
+    network, a cable reads `temperature`'s fallback: a `cables_ok(ambient=)` in the same checks() where there is one,
+    else none, and then it stays at 20°C, its origin saying so)."""
 
     source: str | None = None
     name: ClassVar[str] = "electrics.hot_resistance"
@@ -141,7 +142,7 @@ class ResistanceAnalysis(Declaration):
 def resistance(*, at="temperature", name: str | None = None) -> ResistanceAnalysis:
     """The cables' resistance at their own temperature, in `checks()` (P7): `yield resistance(at="temperature")` rates
     each cable at its temperature, solved together with a `thermal.network` of the same checks() (its I²R heats it,
-    its heat warms it: a coupling group, solved to 0.01K). R = R₂₀(1 + 0.00393(T − 20)). Without it every cable is at
+    its heat warms it: a coupling group, swept until no cable moves 0.01K). R = R₂₀(1 + 0.00393(T − 20)). Without it every cable is at
     20°C (IEC 60228's figure)."""
     line = caller_source()
     if at != "temperature" or not isinstance(at, str):

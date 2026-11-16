@@ -13,7 +13,7 @@ spec §4 row P3, §2.8).
 
 Areas from OCCT in mm² (m² for the plugin), lengths in mm (m)."""
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
@@ -128,9 +128,13 @@ def scope_attributes(backbone, node, profile) -> str:
                 has(b.part, "cable")), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
         by_path = {x.part.path: x for x in built_nodes(node)}
         unit_of = {raw[n][0].part.path: n for n in raw}
+        splits = {}
         for name, (b, area, volume) in sorted(raw.items()):
             if has(b.part, "cable"):
-                _split_cable(b, area, volume, touches.get(name, []), raw, unit_of, by_path, nodes, links)
+                split = _split_cable(b, area, volume, touches.get(name, []), raw, by_path, nodes, links)
+                if split is not None:
+                    splits[split.key] = split
+        _relink(splits, links, raw, unit_of)
         return nodes, links
 
     kept: dict = {}
@@ -176,58 +180,103 @@ def _unit_of(path: str, unit_of: dict) -> str | None:
     return None
 
 
-def _split_cable(b, area, volume, touches, raw, unit_of, by_path, nodes, links) -> None:
+@dataclass(frozen=True)
+class _Split:
+    """A cable split by `_split_cable`: its key, its segments, its two ends' points `a` and `b`, its contacts by the
+    other part's key (`[(segment index, area mm²), ...]`, in its contacts' order), its ends' landings `[(segment
+    index, the path landed on)]`, and its conductors' end link and words."""
+
+    key: PartKey
+    segs: tuple
+    a: tuple
+    b: tuple
+    patches: dict
+    landings: tuple
+    g_end: float
+    said: str
+
+    def at(self, point) -> int:
+        """The segment nearest `point`, by its distance from the cable's two ends (assumed)."""
+        da, db = math.dist(point, self.a), math.dist(point, self.b)
+        n = len(self.segs)
+        return min(n - 1, int(n * da / (da + db))) if da + db > 0 else 0
+
+
+def _split_cable(b, area, volume, touches, raw, by_path, nodes, links) -> _Split | None:
     """Heat round two: cable `b` (its node already in `nodes`) as segments of at most `SEGMENT_MM` along its length
-    (`MAX_SEGMENTS` at most; its length its surface² / (4π·volume), a tube's), each segment its share of the surface,
-    of its heat and of its contacts (each on the segment nearest it, by its distance from the cable's two ends:
-    assumed); neighbours linked by its conductors' axial conductance (copper, `CU_K`, its cores' section), and its end
-    segments to the parts its ends land on, through half a segment of its conductors. A cable whose ends are not read
-    or that has no core section stays one node, as before."""
+    (`MAX_SEGMENTS` at most; its length its surface² / (4π·volume), a tube's), each segment its share of the surface
+    and of its heat, its exposed surface less the contacts on it (each on the segment nearest it, `_Split.at`);
+    neighbours linked by its conductors' axial conductance (copper, `CU_K`, its cores' section). Its contacts and its
+    ends' landings are linked by `_relink`, once every cable is split. A cable whose ends are not read or that has no
+    core section stays one node, as before (None)."""
     key = PartKey(b.part.path)
     spec = b.part.spec  # a part with the cable trait is a `Cable`: its catalogue spec and its two ends
     mm2 = None if spec.mm2 is None else spec.mm2.value
     cores = spec.cores
     ends = _ends_of(b.part, by_path)
     if not mm2 or not ends or volume <= 0 or key not in nodes:
-        return
+        return None
     length = area * area / (4 * math.pi * volume)  # mm
     n = max(1, min(MAX_SEGMENTS, math.ceil(length / SEGMENT_MM)))
     base, why = nodes.pop(key)
     g_axial = CU_K * float(mm2) * cores * 1e-6 / (length / n * 1e-3)  # W/K: one segment's conductors, end to end
     (pa, ta), (pb, tb) = ends
-    segs = [EntityKey("segment", f"{b.part.path}#{i}") for i in range(n)]
+    segs = tuple(EntityKey("segment", f"{b.part.path}#{i}") for i in range(n))
+    split = _Split(key, segs, pa, pb, {}, ((0, ta), (n - 1, tb)), 2 * g_axial,
+                   f"its {cores} x {float(mm2):g}mm² conductors")
     placed = [0.0] * n
-    moved: dict = {}  # (segment, the other part's key) -> contact area there, mm²
     for centre, c_area, other in touches:
-        da, db = math.dist(centre, pa), math.dist(centre, pb)
-        i = min(n - 1, int(n * da / (da + db))) if da + db > 0 else 0
+        i = split.at(centre)
         placed[i] += c_area
-        o = PartKey(raw[other][0].part.path)
-        moved[(i, o)] = moved.get((i, o), 0.0) + c_area
-    for (a, c) in [pair for pair in links if key in pair]:  # its contacts onto their segments, area by area
-        other = c if a == key else a
-        lk, said = links.pop((a, c))
-        total = sum(v for (_, o), v in moved.items() if o == other) or 1.0
-        for (i, o), v in moved.items():
-            if o == other:
-                links[(segs[i], other)] = (ThermalLink(lk.area * v / total, lk.conductance, lk.family), said)
+        split.patches.setdefault(PartKey(raw[other][0].part.path), []).append((i, c_area))
+    own = base.area / n
+    free = [max(own - placed[i] * 1e-6, 0.0) for i in range(n)]
+    scale = base.exposed / sum(free) if sum(free) > 0 else 0.0  # a segment's contacts past its surface: the rest's
     for i, sk in enumerate(segs):
-        own = base.area / n
-        exposed = max(own - placed[i] * 1e-6, 0.0)
-        nodes[sk] = (ThermalNode(own, exposed, base.emissivity, base.conductivity, base.length, base.cable,
+        nodes[sk] = (ThermalNode(own, free[i] * scale, base.emissivity, base.conductivity, base.length, base.cable,
                                  of=key, share=1.0 / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
     for i in range(n - 1):
         links[(segs[i], segs[i + 1])] = (ThermalLink(g_axial, WIRE, "conductor"),
-                                         f"its {cores} x {float(mm2):g}mm² conductors, {length / n:.0f}mm")
-    for i, path in ((0, ta), (n - 1, tb)):
-        unit = _unit_of(path, unit_of)
-        if unit is None or raw[unit][0].part.path == b.part.path:
-            continue
-        other = PartKey(raw[unit][0].part.path)
-        if (segs[i], other) in links:
-            continue
-        said = f"its {cores} x {float(mm2):g}mm² conductors into {path.rpartition('.')[2]}, half a segment"
-        links[(segs[i], other)] = (ThermalLink(2 * g_axial, WIRE, "conductor"), said)
+                                         f"{split.said}, {length / n:.0f}mm")
+    return split
+
+
+def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
+    """Every contact of a split cable onto the segments it lies on, area by area (both sides' where both are split
+    cables: a contact patch is listed in the same order from each side), and each split cable's ends onto what they
+    land on (where that is a split cable, its segment nearest the end)."""
+    for (a, c) in [pair for pair in links if pair[0] in splits or pair[1] in splits]:
+        lk, said = links.pop((a, c))
+        sides = []
+        for me, other in ((a, c), (c, a)):
+            if me in splits:  # (a link the contacts did not place: on its first segment)
+                sides.append([(splits[me].segs[i], v) for i, v in splits[me].patches.get(other, [(0, 1.0)])])
+            else:
+                sides.append(None)
+        if sides[0] is None:
+            sides[0] = [(a, v) for _, v in sides[1]]
+        if sides[1] is None:
+            sides[1] = [(c, v) for _, v in sides[0]]
+        total = sum(v for _, v in sides[0]) or 1.0
+        merged: dict = {}
+        for (x, v), (y, _) in zip(sides[0], sides[1]):
+            merged[(x, y)] = merged.get((x, y), 0.0) + v
+        for pair, v in merged.items():
+            links[pair] = (ThermalLink(lk.area * v / total, lk.conductance, lk.family), said)
+    for split in splits.values():
+        for (i, path), point in zip(split.landings, (split.a, split.b)):
+            unit = _unit_of(path, unit_of)
+            if unit is None:
+                continue
+            other = PartKey(raw[unit][0].part.path)
+            if other == split.key:
+                continue
+            onto = other if other not in splits else splits[other].segs[splits[other].at(point)]
+            seg = split.segs[i]
+            if (seg, onto) in links or (onto, seg) in links:
+                continue
+            links[(seg, onto)] = (ThermalLink(split.g_end, WIRE, "conductor"),
+                                  f"{split.said} into {path.rpartition('.')[2]}, half a segment")
 
 
 def _air(enc, j: int, scope: str) -> Air:

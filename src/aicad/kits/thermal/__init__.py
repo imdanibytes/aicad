@@ -181,6 +181,11 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     if not all(isinstance(e, Enclosure) for e in encs):
         raise ModelError(f"thermal.network(enclosure=) takes thermal.enclosure(...), or several in a tuple, got "
                          f"{value_text(enclosure)}", code="bad-check-args", source=line)
+    names = [e.name for e in encs if e.name]
+    twice = sorted({x for x in names if names.count(x) > 1})
+    if twice:
+        raise ModelError(f"thermal.network(enclosure=): two enclosures are named {twice[0]!r}: each air node needs "
+                         f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
     return NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
                            enclosures=tuple(encs), name=name, source=line, function="thermal.network")
 

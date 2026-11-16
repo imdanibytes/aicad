@@ -1323,7 +1323,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
             # that part, or on a part above it, from an assembly above (a kit's part, whose build() is not the
             # allower's), covers it
             for _, a in scoped:
-                on = getattr(a.on, "path", None) if isinstance(a.on, Part) else None
+                on = a.on.path if isinstance(a.on, Part) else None
                 if a.code == d.code and on is not None and (d.path == on or d.path.startswith(on + ".")):
                     used_scoped.add(id(a))
                     return a.reason

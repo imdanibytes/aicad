@@ -13,27 +13,12 @@ coil. While the coil is fed, its first pole feeds the LRS-350-48 and the LRS-50-
 the spindle's governor: an e-stop takes the power from all three (`estop_ok`), so the controller boots after a reset
 in its homing alarm ($22=1): the axes are homed again before any move. The neutral (fab gaps 2026-11-07): the
 inlet's N to a five-way lever splice on the case's back, the coil's return (A2) to it too, and each cord's blue core
-from it to its supply's N (`neutral=`). The neutral is not switched (a single-pole contactor feed, as the stop's).
-
-The enclosure redesign (2026-11-16): `controls_at` and `inlet_at` ("box", the open router's box above, unchanged; or
-"remote", each on its own), set as external state (`box.controls_at = "remote"`). Remote controls: the stop and the
-start leave the front wall for a control station (`lib/remote.py`'s `ControlStation`), and the wall's two 22.3mm holes
-become one M16 gland (`ctl_gland`) the control cores come in through, landing where the buttons' wires did: the feed
-to the stop's 11 from the box's line, the stop's 12 back to the hold-in pole (5/L3), the start's 14 back to the coil
-(A1). Remote inlet: the inlet leaves the rear wall for an inlet plate (`InletPlate`) and its cut-out becomes an M16
-gland (`cord_gland`); the plate's cord lands its L on a second WAGO 221-415 (`lbar`, role L) that feeds pole 1, pole 2
-and the stop's feed (inside the box the stop's 11 passed pole 2 its line; on a station it cannot), its blue on the
-neutral splice and its green-yellow on the stud. The cores and the cord are the owner's (`lib/remote.py`'s
-`control_cores` and `inlet_cord`): the assembly that holds both the box and the station or the plate."""
+from it to its supply's N (`neutral=`). The neutral is not switched (a single-pole contactor feed, as the stop's)."""
 from aicad import *
 from aicad import hole
 from aicad.parts import (GLAND_M16, ButtonHead, Cable, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                          MainsButton, Splice, button, inlet)
 
-from aicad.errors import caller_source
-from aicad.parts.data import PartError
-
-from lib.remote import MultiGland
 from lib.stage import tap
 
 # the case, in world mm: on the panel's outer face (x 290), overhanging the base's edge
@@ -52,7 +37,6 @@ INLET_AT = (312 * mm, 102 * mm)     # x, z of the inlet's cut-out in the rear wa
 K_AT = (-10 * mm, 177 * mm)        # y, z of the contactor's middle on its rail
 STUD_AT = (-110 * mm, 95 * mm)     # y, z of the earth stud in the back
 NBAR_AT = (-50 * mm, 130 * mm)     # y, z of the neutral splice on the back (fab gaps 2026-11-07)
-NBAR_REMOTE_AT = (-95 * mm, 135 * mm)  # the neutral splice, the inlet remote: clear of the line splice's wires
 K_X = X0 + BACK + 7.5 * mm + 30.4 * mm  # the contactor's terminals' x: its rail's top, half its 60.8mm depth
 RAIL_L, RAIL_PITCH = 46 * mm, 30 * mm
 # the case's four M5 into the panel's taps (y, z), counterbored inside its back
@@ -64,14 +48,6 @@ COVER_SCREWS = [xyz(y=y, z=z) for y in (Y0 + 8 * mm, Y1 - 8 * mm) for z in (Z0 +
 # pocket's R25 corners
 GLAND_X = 350 * mm
 GLANDS_AT = {"gov": -36 * mm, "psu24": -66 * mm, "psu": -96 * mm}
-# the enclosure redesign: the remote configurations' glands (x, z): the control cores' in the front wall, between where
-# the stop and the start were, and the inlet cord's in the rear wall, where the inlet's cut-out was; each locknut
-# inside clear of the earth stud (y -110, z 95, 20mm out of the back) and of the pocket's R25 corners
-CTL_GLAND_AT = (330 * mm, 165 * mm)
-CORD_GLAND_AT = (330 * mm, 102 * mm)
-LBAR_AT = (-60 * mm, 100 * mm)     # y, z of the line splice's openings (a remote inlet), facing +y: the cord from the
-#                                    rear gland comes straight in under the contactor, its wires rise in front of it
-PLACES = ("box", "remote")         # controls_at, inlet_at: in the box's wall, or on a station or plate of their own
 
 
 def _rounded(w, h, r):
@@ -89,8 +65,6 @@ class MainsCase(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    controls_at = "box"  # the enclosure redesign: "remote", a gland in the front wall for the control cores
-    inlet_at = "box"     # "remote": a gland in the rear wall for the inlet plate's cord
 
     def build(self):
         dx, dy, dz = X1 - X0, Y1 - Y0, Z1 - Z0
@@ -107,25 +81,18 @@ class MainsCase(Part):
         self.floor_face = Datum.frame(at=(0 * mm, 0 * mm, Z0), normal="-z")
         self.screws = Holes(hole.clearance(M5, seat="counterbore"),
                             at=[xyz(y=y, z=z) for y, z in CASE_SCREWS]).through(self.inner_back)
-        if self.controls_at == "remote":
-            self.ctl_hole = Holes(hole.panel(GLAND_M16), at=[xyz(x=CTL_GLAND_AT[0], z=CTL_GLAND_AT[1])]
-                                  ).through(self.front_face)
-        else:
-            self.stop_hole = Holes(hole.panel(button("XB5AS8444").panel_part),
-                                   at=[xyz(x=STOP_AT[0], z=STOP_AT[1])]).through(self.front_face)
-            self.start_hole = Holes(hole.panel(button("XB5AA31").panel_part),
-                                    at=[xyz(x=START_AT[0], z=START_AT[1])]).through(self.front_face)
+        self.stop_hole = Holes(hole.panel(button("XB5AS8444").panel_part),
+                               at=[xyz(x=STOP_AT[0], z=STOP_AT[1])]).through(self.front_face)
+        self.start_hole = Holes(hole.panel(button("XB5AA31").panel_part),
+                                at=[xyz(x=START_AT[0], z=START_AT[1])]).through(self.front_face)
+        s = inlet("SCHURTER_KD")
+        cw, ch = s.cutout
         self.rear_face = Datum.frame(at=(0 * mm, Y1, 0 * mm), normal="+y")
-        if self.inlet_at == "remote":
-            self.cord_hole = Holes(hole.panel(GLAND_M16), at=[xyz(x=CORD_GLAND_AT[0], z=CORD_GLAND_AT[1])]
-                                   ).through(self.rear_face)
-        else:
-            s = inlet("SCHURTER_KD")
-            cw, ch = s.cutout
-            self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).on(self.rear_face, offset=xyz(
-                x=INLET_AT[0], z=INLET_AT[1])), REAR, cut=True)
-            self.inlet_taps = Holes(*tap(M3, REAR), at=[xyz(x=INLET_AT[0], z=INLET_AT[1] + u * s.screws / 2 * mm)
-                                                        for u in (-1, 1)]).through(self.rear_face)
+        self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).on(self.rear_face, offset=xyz(x=INLET_AT[0],
+                                                                                                    z=INLET_AT[1])),
+                                 REAR, cut=True)
+        self.inlet_taps = Holes(*tap(M3, REAR), at=[xyz(x=INLET_AT[0], z=INLET_AT[1] + u * s.screws / 2 * mm)
+                                                    for u in (-1, 1)]).through(self.rear_face)
         self.glands = Holes(hole.panel(GLAND_M16), at=[xyz(x=GLAND_X, y=y) for y in GLANDS_AT.values()]
                             ).through(self.floor_face)
         self.rail_taps = Holes(*tap(M5, BACK), at=[xyz(y=K_AT[0] + u * RAIL_PITCH / 2, z=K_AT[1]) for u in (-1, 1)]
@@ -153,31 +120,146 @@ class MainsBox(Assembly):
 
     mains = MAINS_V  # a variant's line: class Mains115(MainsBox): mains = 115 * V
     fuse = "LF218_T10A"
-    controls_at = "box"  # the enclosure redesign: "remote", the stop and start on a ControlStation (lib/remote.py)
-    inlet_at = "box"     # "remote": the inlet on an InletPlate, its cord in through a gland in the rear wall
 
     def build(self):
+        self.case = MainsCase()
+        self.cover = MainsCover()
+        self.inlet = IecInlet("SCHURTER_KD", fuse=self.fuse, mains=self.mains).at(
+            INLET_AT[0], Y1, INLET_AT[1], turn=90 * deg, axis="+y")
+        self.stop = MainsButton("XB5AS8444", mains=self.mains).at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
+        self.start = MainsButton("XB5AA31", mains=self.mains).at(START_AT[0], Y0, START_AT[1], axis="-y")
+        # each button's head from the front, its blocks clipped on from behind: two parts, as fitted
+        self.stop_head = ButtonHead("XB5AS8444").at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
+        self.start_head = ButtonHead("XB5AA31").at(START_AT[0], Y0, START_AT[1], axis="-y")
+        self.rail = DinRail(length=RAIL_L, pitch=RAIL_PITCH).at(X0 + BACK, K_AT[0], K_AT[1], axis="+x")
+        self.k = Contactor("FINDER_22_34_230").at(X0 + BACK + 7.5 * mm, K_AT[0], K_AT[1], axis="+x")
+        self.stud = EarthStud().at(X0 + BACK, STUD_AT[0], STUD_AT[1], axis="+x")
+        core, tab, lug = "H07V_K_1", "FASTON_48_F", "RING_M5"
+        self.w_in = Cable(core, ends=(self.inlet.line, self.k.l1), terminals=(tab, None))
+        self.w_stop = Cable(core, ends=(self.k.l1, self.stop.line))
+        self.w_l2 = Cable(core, ends=(self.stop.line, self.k.l2))
+        self.w_start = Cable(core, ends=(self.stop.load, self.start.line))
+        self.w_hold = Cable(core, ends=(self.stop.load, self.k.l3))
+        self.w_coil = Cable(core, ends=(self.start.load, self.k.a1))
+        self.w_coil2 = Cable(core, ends=(self.k.t3, self.k.a1))
+        self.e_in = Cable("H07V_K_25_GNYE", ends=(self.inlet.pe, self.stud.pe), terminals=(tab, lug))
+        # fab gaps 2026-11-07: the neutral: a WAGO 221-415 on the back, the inlet's N and the coil's A2 to it (the
+        # cords' blue cores from it to each supply: their neutral=)
+        self.nbar = Splice("WAGO_221_415", role="N").at(X0 + BACK, NBAR_AT[0], NBAR_AT[1], axis="+x")
+        self.w_n = Cable(core, ends=(self.inlet.line, self.nbar.n), terminals=(tab, None), returns=True)
+        self.w_a2 = Cable(core, ends=(self.k.a1, self.nbar.n), returns=True)
+        # the cords' glands in the floor: each cord's way out (`<name>_gland.cable`, a via)
+        for name, y in GLANDS_AT.items():
+            setattr(self, f"{name}_gland", CableGland(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
+            setattr(self, f"{name}_nut", GlandNut(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
+            self.port(f"{name}_gland", getattr(self, f"{name}_gland"))
+        # what the router's cords and checks reach: the contactor's poles, the stud, the glands, the stop
+        for name in ("k", "stud", "case", "cover", "stop", "start", "rail", "inlet", "nbar"):
+            self.port(name, getattr(self, name))
+
+    def feed(self):
+        """The port a stop's feed (its 11) lands on: pole 1's line side (the inlet's L lands there)."""
+        return self.k.l1
+
+    @property
+    def fit_note(self) -> str:
+        """The box's step note (fab gaps 2026-11-07: the build order fits it as one unit, so it cannot drive the case's
+        four M5 itself): the empty case first, then its parts, then its cover."""
+        return ("fit the empty case first: its four M5x16 (4mm ball-end key) through its back into the panel, then its "
+                "rail, contactor, inlet, buttons, glands and stud as its own steps list them, then its cover (the build "
+                "order fits the box as one unit, so it shows no screw holding it)")
+
+
+# --- the enclosure redesign (2026-11-16) -------------------------------------------------------------------------------
+# Kept below the open router's box, whose lines the router's golden tests pin: `RemoteMainsBox` is the box with its
+# controls or its inlet (or both) remote, `RemoteCase` its case; lib/enclosure.py's `make_mains` picks it.
+PLACES = ("box", "remote")         # controls_at, inlet_at: in the box's wall, or on a station or plate of their own
+# the remote configurations' glands (x, z): the control cores' in the front wall, between where the stop and the start
+# were, and the inlet cord's in the rear wall, where the inlet's cut-out was; each locknut inside clear of the earth
+# stud (y -110, z 95, 20mm out of the back) and of the pocket's R25 corners
+CTL_GLAND_AT = (330 * mm, 165 * mm)
+CORD_GLAND_AT = (330 * mm, 102 * mm)
+LBAR_AT = (-60 * mm, 100 * mm)     # y, z of the line splice's openings (a remote inlet), facing +y: the cord from the
+#                                    rear gland comes straight in under the contactor, its wires rise in front of it
+NBAR_REMOTE_AT = (-95 * mm, 135 * mm)  # the neutral splice, the inlet remote: clear of the line splice's wires
+
+
+class RemoteCase(MainsCase):
+    """The mains box's case for the enclosure redesign (`controls_at`, `inlet_at`, external state): `MainsCase`'s
+    block, pocket, screws, floor glands and taps, with an M16 gland hole in the front wall for the control cores where
+    the controls are remote (else the buttons' holes), and one in the rear wall for the inlet's cord where the inlet
+    is (else the inlet's cut-out and taps)."""
+
+    controls_at = "box"
+    inlet_at = "box"
+
+    def build(self):
+        dx, dy, dz = X1 - X0, Y1 - Y0, Z1 - Z0
+        self.body = Box(dx, dy, dz).at((X0 + X1) / 2, (Y0 + Y1) / 2, Z0)
+        py, pz = dy - FRONT - REAR, dz - FLOOR - TOP_T
+        self.rim = Datum.frame(at=(X1, 0 * mm, 0 * mm), normal="+x")
+        self.pocket = Extrude(_rounded(py, pz, POCKET_R).on(self.rim, offset=xyz(y=Y0 + FRONT + py / 2,
+                                                                                  z=Z0 + FLOOR + pz / 2)),
+                              dx - BACK, cut=True)
+        self.inner_back = Datum.frame(at=(X0 + BACK, 0 * mm, 0 * mm), normal="+x")
+        self.outer_back = Datum.frame(at=(X0, 0 * mm, 0 * mm), normal="-x")
+        self.front_face = Datum.frame(at=(0 * mm, Y0, 0 * mm), normal="-y")
+        self.floor_face = Datum.frame(at=(0 * mm, 0 * mm, Z0), normal="-z")
+        self.rear_face = Datum.frame(at=(0 * mm, Y1, 0 * mm), normal="+y")
+        self.screws = Holes(hole.clearance(M5, seat="counterbore"),
+                            at=[xyz(y=y, z=z) for y, z in CASE_SCREWS]).through(self.inner_back)
+        if self.controls_at == "remote":
+            self.ctl_hole = Holes(hole.panel(GLAND_M16), at=[xyz(x=CTL_GLAND_AT[0], z=CTL_GLAND_AT[1])]
+                                  ).through(self.front_face)
+        else:
+            self.stop_hole = Holes(hole.panel(button("XB5AS8444").panel_part),
+                                   at=[xyz(x=STOP_AT[0], z=STOP_AT[1])]).through(self.front_face)
+            self.start_hole = Holes(hole.panel(button("XB5AA31").panel_part),
+                                    at=[xyz(x=START_AT[0], z=START_AT[1])]).through(self.front_face)
+        if self.inlet_at == "remote":
+            self.cord_hole = Holes(hole.panel(GLAND_M16), at=[xyz(x=CORD_GLAND_AT[0], z=CORD_GLAND_AT[1])]
+                                   ).through(self.rear_face)
+        else:
+            s = inlet("SCHURTER_KD")
+            cw, ch = s.cutout
+            self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).on(self.rear_face, offset=xyz(
+                x=INLET_AT[0], z=INLET_AT[1])), REAR, cut=True)
+            self.inlet_taps = Holes(*tap(M3, REAR), at=[xyz(x=INLET_AT[0], z=INLET_AT[1] + u * s.screws / 2 * mm)
+                                                        for u in (-1, 1)]).through(self.rear_face)
+        self.glands = Holes(hole.panel(GLAND_M16), at=[xyz(x=GLAND_X, y=y) for y in GLANDS_AT.values()]
+                            ).through(self.floor_face)
+        self.rail_taps = Holes(*tap(M5, BACK), at=[xyz(y=K_AT[0] + u * RAIL_PITCH / 2, z=K_AT[1]) for u in (-1, 1)]
+                               ).through(self.inner_back)
+        self.stud_tap = Holes(*tap(M5, BACK), at=[xyz(y=STUD_AT[0], z=STUD_AT[1])]).through(self.inner_back)
+        self.cover_taps = Holes(*tap(M3, 8 * mm), at=COVER_SCREWS).through(self.rim)
+
+
+class RemoteMainsBox(MainsBox):
+    """The mains box for the enclosure redesign, `controls_at` and `inlet_at` each "box" or "remote", set as external
+    state (`box.controls_at = "remote"`). Remote controls: the stop and the start leave the front wall for a control
+    station (lib/remote.py's `ControlStation`), and the wall's two 22.3mm holes become one M16 gland (`ctl_gland`, a
+    three-hole insert) the control cores come in through, landing where the buttons' wires did: the feed to the stop's
+    11 from the box's line (`feed()`), the stop's 12 back to the hold-in pole (5/L3), the start's 14 back to the coil
+    (A1). Remote inlet: the inlet leaves the rear wall for an inlet plate (`InletPlate`) and its cut-out becomes an M16
+    gland (`cord_gland`); the plate's cord lands its L on a second WAGO 221-415 (`lbar`, role L) that feeds pole 1,
+    pole 2 and the stop's feed (inside the box the stop's 11 passed pole 2 its line; on a station it cannot), its blue
+    on the neutral splice and its green-yellow on the stud. The cores and the cord are the owner's (lib/remote.py's
+    `control_cores` and `inlet_cord`): the assembly that holds both the box and the station or the plate."""
+
+    controls_at = "box"
+    inlet_at = "box"
+
+    def build(self):
+        from aicad.errors import caller_source
+        from aicad.parts.data import PartError
+
+        from lib.remote import MultiGland
+
         for name in ("controls_at", "inlet_at"):
             if getattr(self, name) not in PLACES:
                 raise PartError(f"MainsBox {name} is one of {', '.join(PLACES)}, got {getattr(self, name)!r}",
                                 source=caller_source())
-        if self.controls_at == "box" and self.inlet_at == "box":
-            self._box()
-        else:
-            self._remote()
-        self._glands()
-
-    def feed(self):
-        """The enclosure redesign: the port the stop's feed (its 11) lands on: the line splice with a remote inlet, else
-        pole 1's line side (the inlet's L lands there, as inside the box)."""
-        return self.lbar.n if self.inlet_at == "remote" else self.k.l1
-
-    def _remote(self):
-        """The enclosure redesign: the case with its glands, the contactor, the stud and the splices, and the wires
-        that stay inside the box when the controls or the inlet (or both) are remote. A remote inlet's cord lands on
-        the line splice (`lbar`), which feeds poles 1 and 2 and the stop's feed. The cores from a station and the cord
-        from a plate are the owner's (lib/remote.py)."""
-        self.case = MainsCase()
+        self.case = RemoteCase()
         self.case.controls_at, self.case.inlet_at = self.controls_at, self.inlet_at  # external state: keyed
         self.cover = MainsCover()
         if self.inlet_at == "box":
@@ -210,44 +292,13 @@ class MainsBox(Assembly):
             self.w_coil = Cable(core, ends=(self.start.load, self.k.a1))
         self.w_coil2 = Cable(core, ends=(self.k.t3, self.k.a1))
         self.w_a2 = Cable(core, ends=(self.k.a1, self.nbar.n), returns=True)
-
-    def _box(self):
-        """The open router's box (W4): the inlet, the buttons and the contactor, wired inside it."""
-        self.case = MainsCase()
-        self.cover = MainsCover()
-        self.inlet = IecInlet("SCHURTER_KD", fuse=self.fuse, mains=self.mains).at(
-            INLET_AT[0], Y1, INLET_AT[1], turn=90 * deg, axis="+y")
-        self.stop = MainsButton("XB5AS8444", mains=self.mains).at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
-        self.start = MainsButton("XB5AA31", mains=self.mains).at(START_AT[0], Y0, START_AT[1], axis="-y")
-        # each button's head from the front, its blocks clipped on from behind: two parts, as fitted
-        self.stop_head = ButtonHead("XB5AS8444").at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
-        self.start_head = ButtonHead("XB5AA31").at(START_AT[0], Y0, START_AT[1], axis="-y")
-        self.rail = DinRail(length=RAIL_L, pitch=RAIL_PITCH).at(X0 + BACK, K_AT[0], K_AT[1], axis="+x")
-        self.k = Contactor("FINDER_22_34_230").at(X0 + BACK + 7.5 * mm, K_AT[0], K_AT[1], axis="+x")
-        self.stud = EarthStud().at(X0 + BACK, STUD_AT[0], STUD_AT[1], axis="+x")
-        core, tab, lug = "H07V_K_1", "FASTON_48_F", "RING_M5"
-        self.w_in = Cable(core, ends=(self.inlet.line, self.k.l1), terminals=(tab, None))
-        self.w_stop = Cable(core, ends=(self.k.l1, self.stop.line))
-        self.w_l2 = Cable(core, ends=(self.stop.line, self.k.l2))
-        self.w_start = Cable(core, ends=(self.stop.load, self.start.line))
-        self.w_hold = Cable(core, ends=(self.stop.load, self.k.l3))
-        self.w_coil = Cable(core, ends=(self.start.load, self.k.a1))
-        self.w_coil2 = Cable(core, ends=(self.k.t3, self.k.a1))
-        self.e_in = Cable("H07V_K_25_GNYE", ends=(self.inlet.pe, self.stud.pe), terminals=(tab, lug))
-        # fab gaps 2026-11-07: the neutral: a WAGO 221-415 on the back, the inlet's N and the coil's A2 to it (the
-        # cords' blue cores from it to each supply: their neutral=)
-        self.nbar = Splice("WAGO_221_415", role="N").at(X0 + BACK, NBAR_AT[0], NBAR_AT[1], axis="+x")
-        self.w_n = Cable(core, ends=(self.inlet.line, self.nbar.n), terminals=(tab, None), returns=True)
-        self.w_a2 = Cable(core, ends=(self.k.a1, self.nbar.n), returns=True)
-
-    def _glands(self):
-        # the cords' glands in the floor: each cord's way out (`<name>_gland.cable`, a via)
+        # the cords' glands in the floor, as the open box's
         for name, y in GLANDS_AT.items():
             setattr(self, f"{name}_gland", CableGland(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
             setattr(self, f"{name}_nut", GlandNut(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
             self.port(f"{name}_gland", getattr(self, f"{name}_gland"))
-        # the enclosure redesign: the control cores' gland in the front wall, the inlet cord's in the rear wall (each
-        # a way in from outside: via=[gland.out, gland.cable])
+        # the control cores' gland in the front wall, the inlet cord's in the rear wall (each core or cord runs from
+        # the box out: via=[gland.cable, gland.out])
         names = ["k", "stud", "case", "cover", "stop", "start", "rail", "inlet", "nbar"]
         if self.controls_at == "remote":
             self.ctl_gland = MultiGland(wall=FRONT).at(CTL_GLAND_AT[0], Y0, CTL_GLAND_AT[1], axis="-y")
@@ -257,10 +308,21 @@ class MainsBox(Assembly):
             self.cord_gland = CableGland(wall=REAR).at(CORD_GLAND_AT[0], Y1, CORD_GLAND_AT[1], axis="+y")
             self.cord_nut = GlandNut(wall=REAR).at(CORD_GLAND_AT[0], Y1, CORD_GLAND_AT[1], axis="+y")
             names = [n for n in names if n != "inlet"] + ["lbar", "cord_gland"]
-        # what the router's cords and checks reach: the contactor's poles, the stud, the glands, the stop
         for name in names:
             self.port(name, getattr(self, name))
 
+    def feed(self):
+        """The port the stop's feed (its 11) lands on: the line splice with a remote inlet, else pole 1's line side."""
+        return self.lbar.n if self.inlet_at == "remote" else self.k.l1
+
+    @property
+    def fit_note(self) -> str:
+        """The box's step note, with the control cores and the inlet's cord landed before its cover."""
+        return ("fit the empty case first: its four M5x16 (4mm ball-end key) through its back into the panel, then its "
+                "rail, contactor, splices, glands and stud as its own steps list them; pass the control cores and the "
+                "inlet's cord in through their glands and land them before its cover goes on (the build order fits "
+                "the box as one unit, so it shows no screw holding it)")
+
 
 __all__ = ["CASE_SCREWS", "CORD_GLAND_AT", "CTL_GLAND_AT", "GLANDS_AT", "GLAND_X", "PLACES", "MainsBox", "MainsCase",
-           "MainsCover"]
+           "MainsCover", "RemoteCase", "RemoteMainsBox"]

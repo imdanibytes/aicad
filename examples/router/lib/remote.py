@@ -146,8 +146,8 @@ MULTI_BORE = 3.5 * mm
 
 class MultiGland(Part):
     """An M16 cable gland with a three-hole sealing insert (`MULTI_SOURCE`, typical: its sizes assumed), in a panel
-    `wall` thick: the plain gland's dome and thread (`aicad.parts.CableGland`'s, LAPP's SKINTOP ST-M M16, 26mm proud), each of its three
-    cores through its own 3.5mm hole. Ports `cable1`..`cable3` and `out1`..`out3`: each core's way into the gland (its
+    `wall` thick: the plain gland's dome and thread (`aicad.parts.CableGland`'s, LAPP's SKINTOP ST-M M16, 26mm
+    proud), each of its three cores through its own 3.5mm hole. Ports `cable1`..`cable3` and `out1`..`out3`: each core's way into the gland (its
     thread's inner end) and out of it (its dome's tip), on its hole's axis, out of the panel (`via=[gland.cable1,
     gland.out1]` for a core leaving the box). Its locknut inside is `aicad.parts.GlandNut`, the same wall and origin.
     Origin at the panel's outer face on the hole's axis, +z out; its panel hole `hole.panel(GLAND_M16)`."""

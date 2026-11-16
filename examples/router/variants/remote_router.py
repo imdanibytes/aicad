@@ -5,18 +5,19 @@ assembly and every check the open router has runs on it.
 
     aicad build variants/remote_router.py
 
-The enclosure redesign. `RemoteRouter` is the router configured, not copied: `controls_at = "remote"` (the stop and
-start leave the mains box for a `ControlStation`, three control cores in through an M16 gland in the box's front wall,
-landing where the buttons' wires did), `inlet_at = "remote"` (the inlet leaves the box for an `InletPlate`, an H05VV-F
-3G1 cord in through an M16 gland in its rear wall, onto a line splice, the neutral splice and the stud), `bays =
-"covered"` (the drivers' cover, lib/driver_cover.py, its feet brushed; the left bay's notch brushed). The stand-ins:
-the station on an L of 6061 (`StationStand`) on the base's front right corner, its upright 28mm in front of the base's
-front edge, facing the operator; the plate on an L (`InletStand`) screwed to the base's right edge behind the mains
-box, facing the back. An enclosing assembly does not use them: it builds the router with these three attributes and
-no `remote_parts()` of its own (the router then exports `mains`), places its own `ControlStation` and `InletPlate`, and
-declares the cables with lib/remote.py's `control_cores` and `inlet_cord`, its own clips as `via`, and yields
-`router.mains_checks(self)`. What it checks: everything `parts/router.py` does, with electrics_ok, wiring_ok and
-estop_ok over the new circuit (their rules unchanged), and each stand-in's and plate's screws."""
+The enclosure redesign (lib/enclosure.py). `RemoteRouter` is the router configured, not copied: `controls_at = "remote"`
+(the stop and start leave the mains box for a `ControlStation`, three control cores in through an M16 gland in the box's
+front wall, landing where the buttons' wires did), `inlet_at = "remote"` (the inlet leaves the box for an `InletPlate`,
+an H05VV-F 3G1 cord in through an M16 gland in its rear wall, onto a line splice, the neutral splice and the stud),
+`bays = "covered"` (the drivers' cover, lib/driver_cover.py, its feet brushed; the left bay's notch brushed). The
+stand-ins: the station on an L of 6061 (`StationStand`) on the base's front right corner, its upright 28mm in front of
+the base's front edge, facing the operator; the plate on an L (`InletStand`) screwed to the base's right edge behind the
+mains box, facing the back. An enclosing assembly does not use them: it builds the router with these three attributes
+and no `remote_parts()` of its own (the router then exports `mains`), places its own `ControlStation` and `InletPlate`,
+and declares the cables with lib/remote.py's `control_cores` and `inlet_cord`, its own clips as `via`, and yields
+`router.mains_checks(self)`. What it checks: everything `parts/router.py` does (its own lines unchanged: the redesign's
+hooks are lib/enclosure.py's), with electrics_ok, wiring_ok and estop_ok over the new circuit (their rules unchanged),
+and each stand-in's and plate's screws."""
 from aicad import *
 from aicad import hole
 

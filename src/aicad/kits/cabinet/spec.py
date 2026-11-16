@@ -29,6 +29,7 @@ from aicad.kits.cabinet.rows import (
     FanRow,
     GasketRow,
     GlandRow,
+    SleeveRow,
 )
 
 PANELS = ("front", "back", "left", "right", "top", "bottom")
@@ -45,6 +46,7 @@ HINGE_R = 4.0  # mm: a hinge's knuckle's radius (its axis that far in front of t
 WINDOW_EDGE = 1.0  # mm: a window gasket's edge past the window's opening
 PANE_CLEAR = 3.0  # mm: a pane's edge clear of the door frame's opening
 BAND = 2.0  # mm: what an opening's housing keeps from a bend or the door frame
+EARTH_CLEAR = 6.0  # mm: an earth stud's lugs' room in from the floor's flat field's edge (an M5 ring lug is ~10mm)
 
 
 class CabinetError(ModelError):
@@ -125,8 +127,9 @@ class DoorSpec:
 
 @dataclass(frozen=True, repr=False)
 class EntrySpec:
-    """`entry(...)`: a cable entry `name` in `panel` at `at`: a gland (`GlandRow`) for one cable, or a brush plate
-    (`BrushRow`) for a bundle with `lanes` ports along its slot; `plugged` a gland closed by a blanking plug."""
+    """`entry(...)`: a cable entry `name` in `panel` at `at`: a gland (`GlandRow`) for one cable, or for a bundle in
+    a `sleeve` (`SleeveRow`) with `lanes` ports in its bore, or a brush plate (`BrushRow`) for a bundle with `lanes`
+    ports along its slot; `plugged` a gland closed by a blanking plug."""
 
     kind: ClassVar[str] = "cabinet entry"
 
@@ -139,6 +142,12 @@ class EntrySpec:
     row: object
     lanes: int = 1
     plugged: bool = False
+    sleeve: SleeveRow | None = None
+
+    @property
+    def laned(self) -> bool:
+        """Whether its cable ports are lanes (`<name>_in_<i>`): a brush plate, or a gland on a sleeved bundle."""
+        return isinstance(self.row, BrushRow) or self.sleeve is not None
 
 
 @dataclass(frozen=True, repr=False)
@@ -163,8 +172,9 @@ class VentSpec:
 class ShellSpec:
     """`shell(...)`: the cabinet's outside `size` (width, depth, height), its sheet `t` and outer bends' inside
     `radius`, the lips' widths round the door (`frame`: left, right, bottom, top), how its body's `corners` are
-    closed, its `door`, its `openings` (entries and vents, in the order given) and its `colour`. Its material is
-    aicad's steel (DC01: 7.85g/cm³)."""
+    closed, its `door`, its `openings` (entries and vents, in the order given), its `colour`, and `earth` (u, v) on
+    the floor where its body's earth stud stands (None: no studs). Its material is aicad's steel (DC01:
+    7.85g/cm³)."""
 
     kind: ClassVar[str] = "cabinet shell"
 
@@ -179,6 +189,7 @@ class ShellSpec:
     door: DoorSpec = field(default_factory=DoorSpec)
     openings: tuple = ()
     colour: str | None = None
+    earth: tuple | None = None
 
     # --- the geometry, shell axes, mm ---------------------------------------------------------------------------
 
@@ -262,6 +273,18 @@ class ShellSpec:
         row = self.door.window.gasket or WINDOW_GASKET
         e = row.width / 2
         return (loop[0] - e, loop[1] + e, loop[2] - e, loop[3] + e)
+
+    def door_stud(self) -> tuple:
+        """The door's earth stud (x, z) on its inside face, shut: on the hinge side, between the door frame's opening
+        and the pane (below the pane, or 15mm in from the frame's opening's corner without one)."""
+        fx0, fx1, fz0, fz1 = self.frame_opening()
+        pane = self.pane_rect()
+        if self.door.hand > 0:
+            x = (fx0 + pane[0]) / 2 if pane is not None else fx0 + 15.0
+        else:
+            x = (fx1 + pane[1]) / 2 if pane is not None else fx1 - 15.0
+        z = (fz0 + pane[2]) / 2 if pane is not None else fz0 + 15.0
+        return (x, z)
 
     def window_gap(self) -> float:
         """The space between the door's inside face and the pane (mm): the window gasket compressed to the middle
@@ -365,21 +388,31 @@ def door(*, hinge: str = "left", reveal=3 * mm, gasket=DOOR_GASKET, gap=None, wi
     return DoorSpec(hinge, _mm(reveal, "door reveal", source), gasket, g, window, bool(handle), colour, handle_colour)
 
 
-def entry(panel: str, at, row, *, name: str, lanes: int = 1, plugged: bool = False) -> EntrySpec:
+def entry(panel: str, at, row, *, name: str, lanes: int = 1, plugged: bool = False,
+          sleeve: SleeveRow | None = None) -> EntrySpec:
     """A cable entry `name` in `panel` (any but the front), its middle `at` (u, v): `row` a gland
-    (`cabinet.GLAND_M16`: one cable in its clamping range) or a brush plate (`cabinet.BRUSH_100`: a bundle up to
-    its slot's width, `lanes` cable ports spread along the slot). `plugged`: a gland closed by a blanking plug (no
-    cable through it)."""
+    (`cabinet.GLAND_M16`: one cable in its clamping range; with `sleeve`, `cabinet.SLEEVE_PET_10`, a bundle gathered
+    in the sleeve, the gland clamping the sleeve: its strain relief and its seal, `lanes` cable ports in its bore) or
+    a brush plate (`cabinet.BRUSH_100`: a bundle up to its slot's width, `lanes` cable ports spread along the slot).
+    `plugged`: a gland closed by a blanking plug (no cable through it)."""
     source = caller_source()
     _row(row, (GlandRow, BrushRow), "entry row", source)
     if not isinstance(lanes, int) or isinstance(lanes, bool) or not 1 <= lanes <= 12:
         raise CabinetError(f"entry lanes is a whole number from 1 to 12, got {value_text(lanes)}", source=source)
-    if lanes > 1 and isinstance(row, GlandRow):
-        raise CabinetError("a gland takes one cable: lanes= is a brush plate's", source=source)
+    if sleeve is not None:
+        _row(sleeve, (SleeveRow,), "entry sleeve", source)
+        if not isinstance(row, GlandRow):
+            raise CabinetError("sleeve= is a gland's (the bundle's sleeve it clamps); a brush plate closes on the "
+                               "bundle itself", source=source)
+        if plugged:
+            raise CabinetError("a sleeved gland holds its bundle: plugged= is a gland with no cable's", source=source)
+    if lanes > 1 and isinstance(row, GlandRow) and sleeve is None:
+        raise CabinetError("a gland takes one cable: lanes= is a brush plate's, or a gland's on a sleeved bundle "
+                           "(sleeve=cabinet.SLEEVE_PET_10)", source=source)
     if plugged and not isinstance(row, GlandRow):
         raise CabinetError("plugged= is a gland's (a blanking plug); a brush plate closes on itself", source=source)
     return EntrySpec(_name(name, source), _panel(panel, source), _pair(at, "entry at", source, zero=True), row,
-                     lanes, bool(plugged))
+                     lanes, bool(plugged), sleeve)
 
 
 def vent(panel: str, at, row, *, name: str, blows: str | None = None, filter: bool = True) -> VentSpec:
@@ -417,14 +450,17 @@ def cut_size(opening) -> tuple:
 
 
 def shell(size, *, t=1.5 * mm, radius=None, frame=(20 * mm, 20 * mm, 20 * mm, 20 * mm), corners: str = "welded",
-          door=None, openings=(), colour: str | None = None) -> ShellSpec:
+          door=None, openings=(), colour: str | None = None, earth=None) -> ShellSpec:
     """A cabinet, `cabinet.shell(size=(400*mm, 300*mm, 350*mm), door=cabinet.door(...), openings=[...])`: its
     outside `size` (width, depth, height), bent from `t` sheet (1.5mm DC01 by default: aicad's steel) with every
     outer bend's inside `radius` (default 2t, the brand's), the lips' widths round the door (`frame`: left, right,
     bottom, top; a wide bottom lip is a fascia), its body's `corners` ("welded" or "sealed": closed; "open": a slit
     `sealed_ok` fails), its front `door` (default `cabinet.door()`), and its `openings` (`cabinet.entry(...)`,
-    `cabinet.vent(...)`). Refused at this line: an opening off its panel's flat field or over another, a window
-    the door frame's opening does not clear, a door with no room."""
+    `cabinet.vent(...)`). `earth` (u, v) on the floor: the body's earth stud there inside (an M5 stud welded on,
+    `Cabinet.earth` its bond for the enclosing assembly's protective conductor), a stud on the door's inside by
+    the hinge and a green-yellow strap across the hinge between them (None: none; the body and the door bonded
+    elsewhere). Refused at this line: an opening off its panel's flat field or over another, a window the door
+    frame's opening does not clear, a door with no room, the earth stud off the floor's flat field."""
     source = caller_source()
     if not isinstance(size, (tuple, list)) or len(size) != 3:
         raise CabinetError(f"shell size is (width, depth, height), three lengths, got {value_text(size)}",
@@ -451,8 +487,15 @@ def shell(size, *, t=1.5 * mm, radius=None, frame=(20 * mm, 20 * mm, 20 * mm, 20
     if twice:
         raise CabinetError(f"an opening's name is the shell's child's: {', '.join(twice)} is taken (body, frame and "
                            f"door are the shell's own)", source=source)
-    spec = ShellSpec(size, t_, r, frame, corners, door_, openings, colour)
+    stud = None if earth is None else _pair(earth, "shell earth", source, zero=True)
+    spec = ShellSpec(size, t_, r, frame, corners, door_, openings, colour, stud)
     _check_room(spec, source)
+    if stud is not None:
+        u0, u1, v0, v1 = spec.flat("bottom")
+        if not (u0 + EARTH_CLEAR <= stud[0] <= u1 - EARTH_CLEAR and v0 + EARTH_CLEAR <= stud[1] <= v1 - EARTH_CLEAR):
+            raise CabinetError(f"the earth stud at ({stud[0]:g}, {stud[1]:g})mm on the floor is off its flat field "
+                               f"({u0:g} to {u1:g}, {v0:g} to {v1:g}mm, {EARTH_CLEAR:g}mm in for its lugs)",
+                               source=source)
     return spec
 
 

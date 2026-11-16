@@ -205,11 +205,15 @@ def _cross(a, b, size) -> tuple:
 
 
 def crossings(node: Built, shell: Built) -> list:
-    """Each `(cable, point, panel)` where a cable below `node` crosses the shell's outside box (shell axes)."""
+    """Each `(cable, point, panel)` where a cable below `node` crosses the shell's outside box (shell axes); the
+    shell's own cables left out (its door's bonding strap, which swings out with the door through its opening)."""
     local = _local(shell)
     size = shell.part.spec.size
+    own = {id(c) for c in _cables(shell)}
     out = []
     for cable in _cables(node):
+        if id(cable) in own:
+            continue
         pts = [local(p) for p in _path(node, cable)]
         for a, b in itertools.pairwise(pts):
             ia, ib = _inside(a, size), _inside(b, size)
@@ -359,7 +363,7 @@ def measure_entries(node: Built, decl, call) -> CheckResult:
     lines = []
     for name, (e, cables) in by_entry.items():
         ods = [d for _, d in cables]
-        ok, why = clamps(e.row, ods)
+        ok, why = clamps(e.row, ods, e.sleeve)
         who = ", ".join(n for n, _ in cables)
         if ok:
             lines.append(f"{name} holds {who}: {why}")

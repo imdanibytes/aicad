@@ -1,6 +1,6 @@
 """The cabinet kit's catalogue rows and its plain maths (`aicad.kits.cabinet`): door and window gaskets, a brush
-strip, a cable gland's clamping range, a filter fan and its outlet grille, each a frozen row with its `Source`; and
-the sums the checks make of them (a gasket's compression, a bundle's diameter, a free area against another).
+strip, a cable gland's clamping range, a cable sleeve that gathers a bundle for one, a filter fan and its outlet
+grille, each a frozen row with its `Source`; and the sums the checks make of them (a gasket's compression, a bundle's diameter, a free area against another).
 
 Every figure here is a catalogue row's: the cabinet makers' and seal makers' usual values, labelled `typical` where
 no one maker's sheet was read (the cloud box cannot open most of their sites), `maker` where one was (the M16 gland,
@@ -46,6 +46,12 @@ OUTLET_GRILLE = Source(
     note="the outlet filter a cabinet maker sells with its 120mm filter fan, of the same size; no maker's sheet "
          "was read on the day")
 GLAND_RANGE = Source(_PANEL_M16.source, "cable 4 to 10mm (its clamping range)", "maker")
+BRAIDED_SLEEVE = Source(
+    "expandable braided PET cable sleeving, 10mm nominal (the class of HellermannTyton's HEGP and Techflex's "
+    "Flexo PET, and their like)",
+    "closes on a bundle of about 6 to 10mm; its braid about 0.5mm thick", "typical",
+    note="figures of the class, not of one maker's sheet (none read on the day): an expandable sleeve's range "
+         "runs from its relaxed diameter to about half as much again; the braid is a few tenths of a millimetre")
 
 
 @dataclass(frozen=True, repr=False)
@@ -121,6 +127,29 @@ class GlandRow:
 
 
 @dataclass(frozen=True, repr=False)
+class SleeveRow:
+    """A cable sleeve that gathers a bundle into one round cable for a gland: the bundle diameters it closes on
+    (`fits`, low to high, mm), its `wall` (mm: the sleeve's outside is the bundle's diameter plus twice it), and its
+    `source`."""
+
+    kind: ClassVar[str] = "sleeve"
+
+    name: str
+    fits: tuple
+    wall: float
+    source: Source
+
+    def __str__(self) -> str:
+        return self.name
+
+    __repr__ = __str__
+
+    def over(self, bundle_d: float) -> float:
+        """The sleeve's outside diameter (mm) on a bundle `bundle_d` across: at least its relaxed diameter."""
+        return max(bundle_d, self.fits[0]) + 2 * self.wall
+
+
+@dataclass(frozen=True, repr=False)
 class FanRow:
     """A wall vent: a filter fan (`flow` m³/h over 0) or a passive grille (`flow` 0). `frame` (side, thickness) its
     louvred frame outside, `cut` its square cut-out, `depth` its body inside the wall, `free_area` (mm²) the
@@ -159,6 +188,8 @@ GLAND_M16 = GlandRow("M16 cable gland (LAPP SKINTOP ST-M M16x1.5)", float(_PANEL
 FAN_120 = FanRow("120mm 24V DC filter fan", (150.0, 16.0), 125.0, 75.0, 8500.0, 55.0, 8.0, FILTER_FAN)
 GRILLE_120 = FanRow("120mm outlet filter", (150.0, 16.0), 125.0, 20.0, 8500.0, 0.0, 8.0, OUTLET_GRILLE)
 
+SLEEVE_PET_10 = SleeveRow("expandable braided PET sleeve, 10mm (6 to 10mm bundles)", (6.0, 10.0), 0.5, BRAIDED_SLEEVE)
+
 GASKETS = {g.name: g for g in (DOOR_GASKET, WINDOW_GASKET)}
 
 # --- the maths ------------------------------------------------------------------------------------------------------
@@ -187,9 +218,23 @@ def bundle(ods) -> float:
     return math.sqrt(sum(d * d for d in ods) / FILL)
 
 
-def clamps(row, ods) -> tuple[bool, str]:
+def clamps(row, ods, sleeve=None) -> tuple[bool, str]:
     """Whether an entry `row` holds cables of outside diameters `ods`, and why not: a gland one cable within its
-    clamping range; a brush plate a bundle no wider than its slot."""
+    clamping range, or (`sleeve`, a `SleeveRow`) a bundle gathered in a sleeve that closes on it, the sleeve's
+    outside within the clamping range; a brush plate a bundle no wider than its slot."""
+    if isinstance(row, GlandRow) and sleeve is not None:
+        d = bundle(ods)
+        lo, hi = row.clamp
+        s0, s1 = sleeve.fits
+        if d > s1 + 1e-9:
+            return False, f"the bundle is Ø{d:.1f}mm (at {FILL:.0%} fill), over its sleeve's {s1:g}mm"
+        od = sleeve.over(d)
+        if od < lo - 1e-9:
+            return False, f"the sleeved bundle is Ø{od:.1f}mm, under its {lo:g}mm: it does not grip or seal"
+        if od > hi + 1e-9:
+            return False, f"the sleeved bundle is Ø{od:.1f}mm, over its {hi:g}mm: it does not go in"
+        return True, (f"the bundle Ø{d:.1f}mm (at {FILL:.0%} fill) in its sleeve ({s0:g} to {s1:g}mm), Ø{od:.1f}mm "
+                      f"sleeved, within {lo:g} to {hi:g}mm")
     if isinstance(row, GlandRow):
         lo, hi = row.clamp
         if len(ods) != 1:
@@ -218,11 +263,13 @@ __all__ = [
     "GASKETS",
     "GLAND_M16",
     "GRILLE_120",
+    "SLEEVE_PET_10",
     "WINDOW_GASKET",
     "BrushRow",
     "FanRow",
     "GasketRow",
     "GlandRow",
+    "SleeveRow",
     "bundle",
     "clamps",
     "compression",

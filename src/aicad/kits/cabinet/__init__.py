@@ -16,7 +16,7 @@ registered as the `cabinet` kit (`KIT`): no facets, its help topic and its codes
 - `Cabinet` and its parts (`aicad.kits.cabinet.bodies`): `Carcass`, `DoorFrame`, `Door` (`DoorLeaf`, `Gasket`, `Window`
   with its `Pane`, `Handle`, `DoorHinge`), `BodyHinge`, `CableEntry` (a `CableGland` or a `Brush` plate), `FilterVent`.
 - The rows (`aicad.kits.cabinet.rows`): `DOOR_GASKET`, `WINDOW_GASKET`, `GLAND_M16`, `BRUSH_100`, `FAN_120`,
-  `GRILLE_120`.
+  `GRILLE_120`, `SLEEVE_PET_10` (a bundle's sleeve for a gland: `entry(..., sleeve=, lanes=)`).
 - `sealed_ok`, `entries_ok`, `vents_ok`: measured in `aicad.kits.cabinet.kernel.measure`.
 
 The page is `aicad help cabinet` (`aicad.kits.cabinet.help`). Pure Python: never imports OCP or `aicad.kernel`."""
@@ -50,11 +50,13 @@ from aicad.kits.cabinet.rows import (
     FAN_120,
     GLAND_M16,
     GRILLE_120,
+    SLEEVE_PET_10,
     WINDOW_GASKET,
     BrushRow,
     FanRow,
     GasketRow,
     GlandRow,
+    SleeveRow,
     bundle,
     clamps,
     compression,
@@ -172,6 +174,7 @@ __all__ = [
     "FAN_120",
     "GLAND_M16",
     "GRILLE_120",
+    "SLEEVE_PET_10",
     "KIT",
     "PANELS",
     "WINDOW_GASKET",
@@ -195,6 +198,7 @@ __all__ = [
     "Gasket",
     "GasketRow",
     "GlandRow",
+    "SleeveRow",
     "Handle",
     "Pane",
     "SealedOk",

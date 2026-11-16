@@ -8,6 +8,8 @@ fitted (compressed to the gap its design leaves it), its free height and range i
 `cabinet.sealed_ok` measures the gap the model leaves it.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+
 from aicad.checks import no_interference
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude
@@ -31,13 +33,17 @@ from aicad.kits.cabinet.spec import (
     cut_size,
     shell,
 )
-from aicad.parts import CableGland, GlandNut
+from aicad.parts import Cable, CableGland, EarthStud, GlandNut
 
 _SAMPLE = shell((400 * mm, 300 * mm, 350 * mm))
 _ENTRY = EntrySpec("entry", "bottom", (0.0, 0.0), GlandRow("gland", 16.2, (4.0, 10.0), DOOR_GASKET.source))
 HINGE_LEN = 60.0  # mm: each hinge's knuckle, both halves
 HINGE_LEAF = (20.0, 2.0)  # mm: each leaf's width from the axis and its thickness
 HINGE_IN = 40.0  # mm: each hinge's end in from the door's top or bottom edge
+GLAND_PROUD = 26.0  # mm: the M16 gland's dome over its panel (LAPP's 34mm overall less its 8mm thread)
+LANE_R = 3.0  # mm: a sleeved gland's lanes on a circle this far from its axis (inside its 4 to 10mm range)
+STRAP = "H07V_K_25_GNYE"  # the door's bonding strap: a 2.5mm² green-yellow single core (IEC 60204-1 8.2.2's least)
+LUG = "RING_M5"  # its ring lugs on the two M5 studs
 HANDLE = (140.0, 14.0, 28.0, 12.0, 25.0)  # mm: the grip's length and diameter, its feet's height and diameter, its
                                            # axis in from the door's latch edge
 DENSITY = {"polycarbonate": 1.20, "filter_fan": 0.45, "brush_plate": 2.6}  # g/cm³, typical: PC 1.20 (the makers'
@@ -329,6 +335,12 @@ class Door(Assembly):
         for name, z in zip(("hinge_low", "hinge_high"), _hinge_levels(s)):
             setattr(self, name, DoorHinge(spec=s, z0=_q(z)))
         self.port("inside", self.leaf.inside)
+        if s.earth is not None:  # its earth stud, welded on its inside face by the hinge, the strap's door end
+            sx, sz = s.door_stud()
+            x, y = _door_local(s, sx, -s.D / 2 + s.t)
+            self.earth_stud = EarthStud(designation="M5 earth stud, welded (the door's bond)").at(
+                _q(x), _q(y), _q(sz), axis="+y")
+            self.port("earth", self.earth_stud.pe)
 
 
 def _gasket(row: GasketRow, x0, x1, z0, z1, plane, height) -> Gasket:
@@ -388,8 +400,9 @@ class BlankingPlug(Part):
 
 class CableEntry(Assembly):
     """A cable entry (`cabinet.entry(...)`): a gland and its locknut in the panel's hole (`GlandRow`: ports `inside`
-    and `outside`, the gland's own `cable` and `out`, n outward), or a `Brush` plate over its cut-out (`BrushRow`:
-    ports `inside_<i>` and `outside_<i>`)."""
+    and `outside`, the gland's own `cable` and `out`, n outward; on a sleeved bundle, `inside_<i>` and `outside_<i>`
+    for each lane, on a circle `LANE_R` round its axis, 5mm inside the panel and 5mm out past the gland's dome), or a
+    `Brush` plate over its cut-out (`BrushRow`: ports `inside_<i>` and `outside_<i>`)."""
 
     spec: ShellSpec = _SAMPLE
     entry: EntrySpec = _ENTRY
@@ -408,8 +421,22 @@ class CableEntry(Assembly):
         self.nut = GlandNut(wall=_q(s.t)).at(x, y, z, axis=axis)
         if e.plugged:
             self.plug = BlankingPlug().at(x, y, z, axis=axis)
-        self.port("inside", self.gland.cable)
-        self.port("outside", self.gland.out)
+        if e.sleeve is None:
+            self.port("inside", self.gland.cable)
+            self.port("outside", self.gland.out)
+            return
+        n, k = AXIS[e.panel], e.lanes
+        proud = GLAND_PROUD
+        for i in range(k):
+            a = 2 * math.pi * i / k
+            du, dv = (LANE_R * math.cos(a), LANE_R * math.sin(a)) if k > 1 else (0.0, 0.0)
+            at = (e.at[0] + du, e.at[1] + dv)
+            inner = Datum.frame(at=tuple(_q(c) for c in s.at_point(e.panel, at, -s.t - 5.0)), normal=n)
+            outer = Datum.frame(at=tuple(_q(c) for c in s.at_point(e.panel, at, proud + 5.0)), normal=n)
+            setattr(self, f"lane_in_{i}", inner)
+            setattr(self, f"lane_out_{i}", outer)
+            self.port(f"inside_{i}", inner)
+            self.port(f"outside_{i}", outer)
 
 
 class FilterVent(Part):
@@ -439,7 +466,9 @@ class Cabinet(Assembly):
     """A cabinet built from a `cabinet.shell(...)` spec: `body`, `frame` (the door frame), `door` (turned
     `door_angle` about its hinge axis: 0 shut), the hinges' body halves `hinge_low` and `hinge_high`, and each
     opening by its name (an `CableEntry` or a `FilterVent`). An entry's cable ports are forwarded as `<name>_in` and
-    `<name>_out` (a gland) or `<name>_in_<i>` and `<name>_out_<i>` (a brush plate's lanes); `body`, `frame` and `door`
+    `<name>_out` (a gland) or `<name>_in_<i>` and `<name>_out_<i>` (a brush plate's or a sleeved gland's lanes); with
+    the spec's `earth`, its `earth_stud` on the floor, the door's own, the strap between them (`door_bond`) and the
+    port `earth` (the body stud's bond: cable it to the protective earth); `body`, `frame` and `door`
     are exported, so an enclosing assembly's checks reach them (`no_interference(self.shell.door, self.machine)`), and
     so are three faces: `roof` (the roof's inside), `door_inside` (the door's inside face) and `frame_seat` (the door
     frame's front face, the gasket's seat: `growth.gap_hot_ok(self.shell.door_inside, self.shell.frame_seat, ...)`).
@@ -458,6 +487,12 @@ class Cabinet(Assembly):
             setattr(self, name, BodyHinge(spec=s, z0=_q(z)))
         for name in ("body", "frame", "door"):
             self.port(name, getattr(self, name))
+        if s.earth is not None:  # the body's earth stud on the floor inside, and the strap across the hinge
+            x, y, _ = s.at_point("bottom", s.earth)
+            self.earth_stud = EarthStud(designation="M5 earth stud, welded (the body's bond)").at(
+                _q(x), _q(y), _q(s.t), axis="+z")
+            self.door_bond = Cable(STRAP, ends=(self.door.earth, self.earth_stud.pe), terminals=(LUG, LUG))
+            self.port("earth", self.earth_stud.pe)
         # the faces an enclosing assembly measures to: the roof's inside, the door's inside and the frame's seat
         self.port("roof", self.body.roof)
         self.port("door_inside", self.door.inside)
@@ -468,7 +503,7 @@ class Cabinet(Assembly):
                 continue
             entry = CableEntry(spec=s, entry=o)
             setattr(self, o.name, entry)
-            if isinstance(o.row, BrushRow):
+            if o.laned:
                 for i in range(o.lanes):
                     self.port(f"{o.name}_in_{i}", getattr(entry, f"inside_{i}"))
                     self.port(f"{o.name}_out_{i}", getattr(entry, f"outside_{i}"))

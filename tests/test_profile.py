@@ -452,7 +452,7 @@ def test_an_unknown_project_process_is_bad_profile_listing_the_kinds(tmp_path, r
 def test_an_unknown_project_key_is_bad_profile(tmp_path):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, '[project]\nprocess = "fdm"\nkind = "fdm"\n')
-    assert str(exc.value) == "project.toml: project.kind: unknown key (keys: process, material)"
+    assert str(exc.value) == "project.toml: project.kind: unknown key (keys: process, material, kits)"
 
 
 def test_the_project_material_may_be_built_in_or_defined(tmp_path):

@@ -10,7 +10,7 @@ import pytest
 
 from aicad import Assembly, any_of, build, mm, reach
 from aicad.analysis.kits import material_properties
-from aicad.cli import main, parser
+from aicad.cli import _filled, main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
 from aicad.profile import (_CACHE_KEYS, _CAST_KEYS, _CUT_KEYS, _MOULD_KEYS, _SEWN_KEYS, _BOARD_KEYS, _SHEET_KEYS, _WOOD_KEYS, _TIMBER_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _KNOWN_PRINTER_KEYS, _MATERIAL_KEYS, _PROJECT_KEYS,
@@ -21,11 +21,11 @@ from tests.reach.test_g2b_reach import Block, Roof
 
 def _help_choices() -> tuple:
     """The topics `aicad help --help` names: the argument takes an exported name too (quick fix 6), so it has no
-    choices; its help lists the topics."""
+    choices; its help lists the topics (filled in as it prints: `cli._filled`)."""
     [sub] = [a for a in parser()._actions if a.dest == "command"]
     [topic] = [a for a in sub.choices["help"]._actions if a.dest == "topic"]
     assert topic.choices is None
-    listed = re.search(r"aicad help alone lists them: ([\w, ]+)\)", topic.help).group(1)
+    listed = re.search(r"aicad help alone lists them: ([\w, ]+)\)", _filled(topic.help)).group(1)
     return tuple(listed.split(", "))
 
 

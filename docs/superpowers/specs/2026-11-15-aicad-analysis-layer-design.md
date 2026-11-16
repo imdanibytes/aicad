@@ -650,8 +650,10 @@ proof).*
   requested analyses (`CheckRun.solves`). The kit's view solves the loop in a copy of the run whose only `modulus`
   writer is the one its own solve composed (the analysis of its checks() that writes `modulus`, else none: the
   fallback), so the facet and the loop agree in a build, in `aicad analyse` (whose run requests nothing) and under
-  an enclosing assembly's own modulus analysis. Tested with the skeleton kit's `hot_modulus` (E x 0.25: the mode
-  halves). No temperature-dependent modulus writer: `aicad.structure.data` states no E(T).
+  an enclosing assembly's own modulus analysis. That copy keeps a `loops` memo of its own: a run's loops are keyed
+  by what their geometry reads, not by the modulus their members read, so a shared one carried the kit's modulus
+  into the run's own `stiffness_ok` (the review's case: an enclosing E x 0.25 read 69 N/µm instead of 17 once the
+  kit ran beside the check). Tested with the skeleton kit's `hot_modulus` (E x 0.25: the mode halves). No temperature-dependent modulus writer: `aicad.structure.data` states no E(T).
 - **Store.** The view is keyed by value (its rows), so loads, poses, torques or a modulus that change re-solve
   it; a second run replays (solve count 0). The loop itself is rebuilt each run, as the stiffness check's is.
 - **Core edits (the scalability result), each its own commit with its own tests:**

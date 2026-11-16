@@ -52,7 +52,9 @@ def mode_rows(node, of, writer, profile, declared) -> tuple:
     with `writer`'s `modulus` alone (the module's docstring)."""
     run = current()
     solves = _only_modulus(node, writer, profile, declared)
-    scoped = CheckRun(solves=solves) if run is None else dataclasses.replace(run, solves=solves)
+    # a loops memo of its own: a run's loops are keyed by what their geometry reads, not by the modulus their
+    # members read, so a loop shared with the run's own stiffness checks would carry one's modulus into the other
+    scoped = CheckRun(solves=solves) if run is None else dataclasses.replace(run, solves=solves, loops={})
     try:
         with running(scoped):
             got = first_modes(view(node), of, profile, declared)

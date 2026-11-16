@@ -141,6 +141,21 @@ def test_an_enclosing_modulus_analysis_never_reaches_it(hot_kit):
     assert modes.measured == pytest.approx(plain, rel=1e-12)
 
 
+def test_the_kit_never_changes_the_stiffness_checks_own_modulus(hot_kit):
+    """The review's case: the enclosing x0.25 modulus reaches the rig's stiffness_ok (a requested analysis covering
+    it) but not its modes; the kit's loop, solved on the fallback, must never be the one the check reads (a run's
+    loops are keyed by geometry, not modulus), in either order."""
+    def stiff(result):
+        return next(c for c in result.checks if c.name.startswith("stiffness_ok")).message
+
+    alone = stiff(build(Outer(), only=["sk_vib", "stiffness_ok"]))
+    beside = build(Outer(), only=["sk_vib", "stiffness_ok", "vibration"])
+    assert stiff(beside) == alone and "first mode 141Hz" in alone
+    plain = _checks(build(Rig(), only=["vibration"]), "vibration.")["vibration.modes"].measured
+    [modes] = [c for c in beside.checks if c.name == "vibration.modes"]
+    assert modes.measured == pytest.approx(plain, rel=1e-12)
+
+
 class Two(BASE):
     def checks(self):
         yield structure.stiffness_ok(self.bar.end, self.base, load=10 * N, within=1 * mm, name="a")
@@ -216,6 +231,9 @@ def test_lowest():
     assert row[0] == "along y" and (lo, hi) == (8.0, 30.0)
     assert lowest(rows + (("along z", "p", "zero", 0.0, 0.0, 0.0, "a mass", "g"),))[1:] == (0.0, 0.0)
     assert "can't tell" in lowest(rows + (("along z", "p", "unknown", 0.0, 0.0, 0.0, "why", ""),))
+    # 0Hz is the lowest whatever a direction it can't read would give
+    assert lowest(rows + (("along z", "p", "unknown", 0.0, 0.0, 0.0, "why", ""),
+                          ("along w", "p", "zero", 0.0, 0.0, 0.0, "a mass", "g")))[1:] == (0.0, 0.0)
     assert "no mass" in lowest(())
     assert "can't be read: no loop" in lowest((("refused", "no loop", "bad-load"),))
 

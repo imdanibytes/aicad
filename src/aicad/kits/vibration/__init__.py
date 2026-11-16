@@ -82,7 +82,7 @@ class ModesSolve:
             row, low, high = got
             values[key], bands[key] = row[4], (low, high)
             origins[key] = f"{self.name}: {self.of}'s loop, {row[0]} at {row[1]}"
-        ground = next((r[7] for r in rows if len(r) == 8 and r[7]), "")
+        ground = got[0][7] if not isinstance(got, str) else ""
         assumed = (Input("first mode's loop", self.of, "derived", "R3's lumped model of the check's loop, each "
                          "direction at its worst pose (structure.kernel.stiffness_report.first_modes)"),
                    *((Input("first mode's ground", ground, "derived", "where the bench holds the structure"),)
@@ -104,14 +104,15 @@ def lowest(rows) -> tuple | str:
     if len(rows) == 1 and rows[0][0] == "refused":
         return f"can't be read: {rows[0][1]}"
     if not rows:
-        return "carries no mass (no part on it but the work, nothing a slide carries)"
+        return ("gives no first mode: no mass on it (no part but the work, nothing a slide carries), or no "
+                "direction whose static shape it reads")
+    zero = [r for r in rows if r[2] == "zero"]
+    if zero:  # 0Hz is the lowest, whatever a direction it can't read would give
+        return zero[0], 0.0, 0.0
     unknown = [r for r in rows if r[2] == "unknown"]
     if unknown:
         r = unknown[0]
         return f"can't tell its first mode {r[0]} at {r[1]}: {r[6]}"
-    zero = [r for r in rows if r[2] == "zero"]
-    if zero:
-        return zero[0], 0.0, 0.0
     best = min(rows, key=lambda r: (r[4], r[0]))
     return best, min(r[3] for r in rows), min(r[5] for r in rows)
 

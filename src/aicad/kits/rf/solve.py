@@ -177,3 +177,30 @@ def solve_patch(plugin, view) -> dict:
     band = (min(ends + [f]) / 1e9, max(ends + [f]) / 1e9)
     return {"f_res": FacetValue({key: f / 1e9}, plugin.name, {key: plugin.name}, tuple(assumed),
                                 bands={key: band})}
+
+
+def moved_report(spec: ArrayView, steer: tuple, shift) -> str:
+    """What the elements' shifts did at the design frequency, against the array as drawn: the peak's move, its
+    gain at a fixed drive (the peak's power, as Ruze's ratio is), and Ruze's prediction from the shifts' rms along
+    the beam once their tilt (a pointing move, not a loss) is fitted out."""
+    from aicad.kits.rf.array import direction, ruze
+
+    f0 = spec.freqs[1]
+    shifts = _shift_sets(spec, shift)[0]
+    drawn = spec.array(f0, steer)
+    moved = spec.array(f0, steer, shifts)
+    a, b = beam(drawn), beam(moved)
+    pa = float(drawn.power(f0, direction(*(math.radians(x) for x in a.pointing))[None, :])[0])
+    pb = float(moved.power(f0, direction(*(math.radians(x) for x in b.pointing))[None, :])[0])
+    r0 = direction(*(math.radians(x) for x in steer))
+    pos = drawn.positions()
+    along = np.asarray(shifts, dtype=float) @ r0
+    fit = np.column_stack((np.ones(len(pos)), pos[:, 0], pos[:, 1]))
+    resid = along - fit @ np.linalg.lstsq(fit, along, rcond=None)[0]
+    rms = float(np.sqrt(np.mean(resid ** 2)))
+    d_off = math.degrees(math.acos(max(-1.0, min(1.0, float(direction(*(math.radians(x) for x in a.pointing))
+                                                            @ direction(*(math.radians(x) for x in b.pointing)))))))
+    return (f"moved against drawn at {f0 / 1e9:g} GHz: its peak {d_off:.4f}° away (θ {a.pointing[0]:.4f}° to "
+            f"{b.pointing[0]:.4f}°), its gain at a fixed drive {10 * math.log10(pb / pa):+.4f} dB; the shifts' rms "
+            f"along the beam {rms * 1e3:.2f} µm once their tilt is fitted out, Ruze's loss for it "
+            f"{10 * math.log10(ruze(rms, f0)):+.4f} dB")

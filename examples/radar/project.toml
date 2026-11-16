@@ -8,3 +8,5 @@ material = "aluminium_6061"
 # TCεr (+40 ppm/K) are the rf kit's table's (aicad help rf).
 [materials.ro4003c]
 density = "1.79g/cm3"
+# its in-plane expansion (x; y is 14e-6, z 46e-6): the growth kit's key, for variants/hot_radar.py
+expansion = 11e-6

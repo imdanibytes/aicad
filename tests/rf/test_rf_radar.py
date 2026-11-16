@@ -8,7 +8,8 @@
 - The warmed variant reads `temperature` from a `thermal.network` by facet name: the patches' resonance falls by
   TCεr x ΔT / 2 or so, its band the network's; a project's εr (RO4003C's process Dk, 3.38) detunes the patches
   sized at the design Dk (3.55): rf-detuned.
-- Refusals: a beam_ok with no pattern, deform=True with no kit that writes `shift`, a part that is no antenna.
+- Refusals: a beam_ok with no pattern, deform=True with nothing in the same checks() that writes `shift` (a
+  growth.free), a part that is no antenna.
 
 Re-record (only on purpose):
 
@@ -143,9 +144,6 @@ def test_refusals_name_what_is_missing(project, tmp_path, case):
     out = _analyse(other, "variants/bad.py")
     text = " ".join(str(getattr(e, "message", e)) for e in out.errors) + " ".join(
         f"{r.code} {r.message}" for r in out.results if r.status != "pass")
-    if "shift" in [f.name for f in __import__("aicad.analysis.facets", fromlist=["FACETS"]).FACETS.values()] \
-            and case == "deform":
-        pytest.skip("a kit that writes shift is installed: the deform case composes it (tests/rf/test_rf_growth.py)")
     assert code in text and said in text, text
 
 

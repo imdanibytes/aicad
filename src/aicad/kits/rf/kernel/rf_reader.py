@@ -19,7 +19,7 @@ from aicad.kernel.measure.base import _result
 from aicad.kits.rf import BeamOk, DetuneOk, PatchAnalysis, PatchArray, PatternAnalysis, RfPatch, RfPattern
 from aicad.kits.rf.array import Element
 from aicad.kits.rf.patch import radiating_length
-from aicad.kits.rf.solve import ArrayView, grating_lobe
+from aicad.kits.rf.solve import ArrayView, grating_lobe, moved_report
 
 
 def antennas(sub) -> list:
@@ -138,13 +138,15 @@ def measure_pattern(node, decl, call):
     over = "" if lo_f == hi_f else f" (band {lo_f / 1e9:g} to {hi_f / 1e9:g} GHz)"
     taper = spec.tapers[0].text if spec.tapers[0] == spec.tapers[1] else \
         f"{spec.tapers[0].text} x {spec.tapers[1].text}"
-    moved = " with its elements moved by their shift" if "shift" in got and decl.deform else ""
+    moved = " with its elements moved by their shift" if decl.deform else ""
     kind = {"patch": "patches", "aperture": "aperture cells", "isotropic": "isotropic elements"}[spec.element.kind]
     msg = (f"{spec.nx}x{spec.ny} {kind} at {spec.dx:.2f} x {spec.dy:.2f} mm, {taper}, "
            f"{f / 1e9:g} GHz{over}{moved}: gain {_rng(*_band(g, key))} dBi, beamwidth {_rng(bxl, bxh)}° x "
            f"{_rng(byl, byh)}°, sidelobes {_rng(*_band(sl, key))} dB, pointing θ {_rng(tl, thh, '{:.3f}')}° "
            f"φ {_rng(pl, phh, '{:.1f}')}°")
     inputs = tuple(g.assumed)
+    if decl.deform:
+        msg = f"{msg}; {moved_report(spec, decl.steer, got['shift'])}"
     why = grating_lobe(spec, decl.steer)
     if why is not None:
         return _result(node, decl, PASS, f"{msg}; {why}", warns="rf-grating-lobe", inputs=inputs)

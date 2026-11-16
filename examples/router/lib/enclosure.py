@@ -113,10 +113,13 @@ class Enclosure:
 
     def mains_checks(self, machine):
         """The mains side's checks on `machine` (the assembly that owns the router's remote station and inlet plate):
-        electrics_ok, wiring_ok, and estop_ok on the station's stop or the box's, cutting the three supplies."""
+        electrics_ok, wiring_ok, and estop_ok on the station's stop or the box's, cutting the three supplies. Where the
+        owner holds the station (the router's `remote_parts()` placed none), the stop is the owner's `station`'s."""
         yield from electrics_ok(machine, rated="list", margin=0.1)
         yield from wiring_ok(machine)
-        yield estop_ok(machine, self.stop(), cuts=self.supplies())
+        owned = self.controls_at == "box" or "station" in self.children
+        stop = self.stop() if owned else machine.children["station"].stop
+        yield estop_ok(machine, stop, cuts=self.supplies())
 
     def lid_off(self) -> dict:
         """reach's keywords for the drivers' screws: the lid comes off first where the bays are covered."""

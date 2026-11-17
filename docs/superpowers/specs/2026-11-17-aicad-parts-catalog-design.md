@@ -87,6 +87,7 @@ Carry-overs:
 - `catalog-pin` is raised when a part file is loaded, so it can't be allowed or turned into a lint.
 - The bundled server is plain HTTP. Anything beyond localhost should run behind a TLS reverse proxy.
 - There are no signatures yet: sha256 proves a release is the one locked, but not who published it.
-- The help-kits thread's `aicad.kit_help.kits()` should replace the module walk in `builtin.kit_modules` once it
-  lands, so that a project's own kit is listed too.
+- Checked after kit help landed (cd842a3): `builtin.kit_modules` already lists each registered analysis kit, a
+  project's too, and `aicad.kit_help.kits()` gives the same modules and prefixes but for three helper modules with no
+  parts (weld_frame, wood_common, wood_tenons). Left as it is: a kit without a help.toml still has its parts listed.
 - Rows from a project, meaning catalogue rows the project defines itself, are not read yet. Only part classes are.

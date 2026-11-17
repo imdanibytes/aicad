@@ -14,7 +14,7 @@ from aicad.cli import _filled, main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
 from aicad.profile import (_CACHE_KEYS, _CAST_KEYS, _CUT_KEYS, _MOULD_KEYS, _SEWN_KEYS, _BOARD_KEYS, _SHEET_KEYS, _WOOD_KEYS, _TIMBER_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _KNOWN_PRINTER_KEYS, _MATERIAL_KEYS, _PROJECT_KEYS,
-                           _SECTIONS, Profile, gear_backlash_for, load_profile)
+                           _SECTIONS, _CATALOG_KEYS, Profile, gear_backlash_for, load_profile)
 from aicad.structure import data
 from tests.reach.test_g2b_reach import Block, Roof
 
@@ -84,7 +84,7 @@ def _parser_keys() -> dict[str, set[str]]:
             "cut": set(_CUT_KEYS), "wood": set(_WOOD_KEYS), "timber": set(_TIMBER_KEYS), "board": set(_BOARD_KEYS), "sewn": set(_SEWN_KEYS),
             "drawing": set(_DRAWING_KEYS),
             "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {*_MATERIAL_KEYS, *material_properties()},
-            "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS)}
+            "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS), "catalog": set(_CATALOG_KEYS)}
 
 
 def test_help_project_lists_every_key_the_parser_accepts():

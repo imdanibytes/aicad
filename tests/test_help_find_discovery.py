@@ -37,6 +37,11 @@ def _source_line(label: str, line: int) -> str:
     if label.startswith("help "):
         what = label.removeprefix("help ")
         text = topic_text(what) if what in {n for n, _, _ in TOPICS} else name_text(what)
+    elif label.startswith("catalog "):  # line N of aicad catalog --show NAME
+        from aicad import library
+        from aicad.replies import entry_lines
+
+        text = "\n".join(entry_lines(library.find(label.removeprefix("catalog ")).to_dict()))
     elif label.startswith("skill "):
         name, *resource = label.removeprefix("skill ").split(" ")
         text = resource_text(name, resource[0]) if resource else skill_text(name)

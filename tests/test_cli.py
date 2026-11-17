@@ -500,15 +500,21 @@ CUSTOM = [
 def test_catalog(enclosure, capsys):
     code, out, _ = _run(capsys, "catalog", "m3")
     assert code == 0
-    assert out.splitlines() == [
+    rows = [
         "bolt M3  d=3mm head_d=5.5mm head_h=3mm nut_af=5.5mm nut_h=2.4mm  hole.clearance close/fine/H12=3.2mm "
         "normal/medium/free/H13=3.4mm loose/coarse/H14=3.6mm (ISO 273, as drilled; on an FDM part hole.clearance adds "
         "[fits] hole 0.2mm)  clearance() close=3.5mm normal=3.7mm loose=3.9mm",
         "insert M3_HEATSET  bolt=M3 hole_d=4mm depth=5.7mm",
         *CUSTOM,
     ]
+    lines = out.splitlines()
+    assert lines[:len(rows)] == rows
+    # then the parts catalog (aicad.library): the part classes whose words hold "m3", each with its use line
+    assert lines[len(rows)] == "parts catalog: 2 entries (aicad catalog --show NAME for one's params)"
+    assert lines[len(rows) + 1].startswith("  part ClinchNut (builtin: aicad.parts)")
     code, reply = _json(capsys, "catalog", "m3")
     assert reply["schema"] == 1 and [i["name"] for i in reply["items"]] == ["M3", "M3_HEATSET"]
+    assert [p["name"] for p in reply["parts"]] == ["ClinchNut", "Standoff"]
 
 
 def test_catalog_with_no_match(enclosure, capsys):

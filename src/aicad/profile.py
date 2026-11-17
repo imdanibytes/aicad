@@ -358,8 +358,9 @@ _SEWN_KEYS = ("roll_width",)
 # the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
 _SECTIONS = ("project", *(s for p in dict.fromkeys(q.settings for q in PROCESSES.values() if q.settings is not None)
                          for s in ((p, "printer") if p == "fdm" else (p,))),
-             "drawing", "fits", "materials", "material", "cache")
+             "drawing", "fits", "materials", "material", "cache", "catalog")
 _CACHE_KEYS = ("max_size",)
+_CATALOG_KEYS = ("local",)  # the parts catalog's (`aicad.library`): the folders its project source reads
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
 
@@ -748,6 +749,12 @@ def load_profile(path: Path | None) -> Profile:
             parse_size(raw)
         except SizeError as err:
             raise _bad(filename, "cache.max_size", str(err)) from None
+    for key, raw in data.get("catalog", {}).items():  # the parts catalog: checked here, read by aicad.library.scan
+        if key not in _CATALOG_KEYS:
+            raise _bad(filename, f"catalog.{key}", f"unknown key (keys: {', '.join(_CATALOG_KEYS)})")
+        if not isinstance(raw, list) or not all(isinstance(x, str) and x.strip() for x in raw):
+            raise _bad(filename, "catalog.local", f"expected a list of folders (or .py files) under the project root, "
+                       f"like [\"parts\", \"lib\"], got {raw!r}")
     for key, raw in data.get("drawing", {}).items():  # M9c
         if key not in _DRAWING_KEYS:
             raise _bad(filename, f"drawing.{key}", f"unknown key (keys: {', '.join(_DRAWING_KEYS)})")

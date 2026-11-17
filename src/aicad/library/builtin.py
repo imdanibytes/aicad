@@ -1,0 +1,132 @@
+"""The catalog's built-in sources: aicad's catalogue rows (`rows`), and the parametric part classes and rows that aicad
+and every kit export (`parts`).
+
+- `rows`: every row `aicad.catalog_search.all_items` gives (the bolts, bearings, motors, cables, ... aicad has long had).
+- `parts`: each `Part` class in the `__all__` of `aicad`, `aicad.parts` and every kit module (each module in
+  `aicad.kits`, and every registered analysis kit's, wherever it lives), with its params and their defaults; and each
+  catalogue row a kit exports that `all_items` does not hold (an UPPERCASE name whose value is a frozen dataclass with
+  a `name`: the cabinet kit's `GLAND_M16`). A new kit is found here by its exports alone: nothing to register.
+
+Both are read once a process (`cached`). Pure Python: never imports OCP or `aicad.kernel`."""
+import dataclasses
+import pkgutil
+import re
+from functools import cache
+from importlib import import_module
+
+import aicad.kits as kits_package
+from aicad.analysis.kits import kits
+from aicad.catalog import import_name
+from aicad.catalog_search import all_items
+from aicad.core.part import Assembly, Part
+from aicad.core.units import value_text
+from aicad.library.entry import CatalogEntry, first_line
+
+Entry = CatalogEntry
+
+
+def _own(value, name: str):
+    """A field of `value`'s own (a dataclass row's), else of its class, else None."""
+    own = vars(value) if hasattr(value, "__dict__") else {}
+    return own[name] if name in own else vars(type(value)).get(name)
+
+
+def _row_entry(item) -> Entry:
+    if _own(item, "bought_in"):
+        imported, mod = item.import_name, "aicad.parts"
+    else:
+        imported, mod = import_name(item), "aicad"
+    words = tuple(str(a) for a in item.aliases or ())
+    summary = str(_own(item, "what") or "") or item.kind.replace("_", " ")
+    return Entry(id=f"{item.kind}:{item.name}", name=item.name,
+                 kind=item.kind, origin="builtin", source=mod, summary=summary,
+                 use=f"from {mod} import {imported}" if imported else f"aicad catalog {item.name}", words=words,
+                 ref="row")
+
+
+@cache
+def _rows() -> tuple:
+    return tuple((_row_entry(item), item) for item in all_items())
+
+
+def rows(root=None) -> list[Entry]:
+    return [e for e, _ in _rows()]
+
+
+def kit_modules() -> list[str]:
+    """Every kit module: each module in `aicad.kits` (a package or a one-file kit, not its `_` private modules), then
+    each registered analysis kit's module not among them."""
+    out = [f"aicad.kits.{m.name}" for m in pkgutil.iter_modules(kits_package.__path__) if not m.name.startswith("_")]
+    for kit in kits():
+        if kit.module not in out and kit.name != "declared":
+            out.append(kit.module)
+    return out
+
+
+def param_text(value) -> str:
+    if value is None:
+        return "required"
+    name = _own(value, "name") if dataclasses.is_dataclass(value) else None
+    return name if isinstance(name, str) else value_text(value)
+
+
+def class_entry(cls, module: str, attr: str, origin: str = "builtin", source: str | None = None) -> Entry:
+    """A part class's entry: its params (`_param_specs`) with their defaults."""
+    params = tuple((name, param_text(spec[2])) for name, spec in cls._param_specs.items())
+    kind = "assembly" if issubclass(cls, Assembly) else "part"
+    prefix = module.rsplit(".", 1)[-1] if module.startswith("aicad.kits.") else ""
+    return Entry(id=f"{module}:{attr}", name=f"{prefix}.{attr}" if prefix else attr, kind=kind, origin=origin,
+                 source=source or module, summary=first_line(cls.__doc__),
+                 use=(f"from aicad.kits import {prefix}  # {prefix}.{attr}" if prefix else f"from {module} import {attr}"),
+                 params=params, words=(attr,) if prefix else (), ref=f"{module}:{attr}")
+
+
+@cache
+def _parts() -> tuple:
+    held = {id(item) for _, item in _rows()}
+    out, seen = [], set()
+    for module in ("aicad", "aicad.parts", *kit_modules()):
+        try:
+            mod = import_module(module)
+        except Exception:  # a kit that does not import is the kit's own tests' to report, not the catalog's
+            continue
+        for attr in vars(mod).get("__all__") or ():
+            value = vars(mod).get(attr)  # a lazy export (one that loads the kernel) is not read
+            if isinstance(value, type) and issubclass(value, Part):
+                if value in (Part,) or value.__name__ in ("Assembly", "Tool") or id(value) in seen:
+                    continue
+                seen.add(id(value))
+                out.append((class_entry(value, module, attr), value))
+            elif (attr.isupper() and dataclasses.is_dataclass(value) and not isinstance(value, type)
+                  and type(value).__name__ != "AnalysisKit"
+                  and isinstance(_own(value, "name"), str) and id(value) not in held
+                  and id(value) not in seen and module.startswith("aicad.kits")):
+                seen.add(id(value))
+                kind = _own(value, "kind")
+                if not isinstance(kind, str):
+                    kind = _kind_of(type(value).__name__)
+                prefix = module.rsplit(".", 1)[-1]
+                what = _own(value, "what") or value.name
+                out.append((Entry(id=f"{module}:{attr}", name=f"{prefix}.{attr}", kind=kind, origin="builtin",
+                                  source=module, summary=str(what), use=f"from aicad.kits import {prefix}  # "
+                                  f"{prefix}.{attr}", words=(attr, value.name), ref="row"), value))
+    return tuple(out)
+
+
+def _kind_of(class_name: str) -> str:
+    """`GlandRow` -> "gland", `FanSpec` -> "fan"."""
+    base = re.sub(r"(Row|Spec|Item|Data)$", "", class_name) or class_name
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", base).lower()
+
+
+def parts(root=None) -> list[Entry]:
+    return [e for e, _ in _parts()]
+
+
+def get(entry: Entry, root=None):
+    """The row or class a built-in entry stands for."""
+    for pool in (_rows(), _parts()):
+        for e, value in pool:
+            if e.id == entry.id:
+                return value
+    return None

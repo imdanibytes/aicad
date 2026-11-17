@@ -32,9 +32,11 @@
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
-    aicad catalog [QUERY]                     hardware dimensions and hole sizes (and the cards it names); a
-                                              miss names the nearest kinds and names, or a part aicad has none
-                                              of yet; no query, the kinds with a query each (`aicad.catalog.kinds`)
+    aicad catalog [QUERY] [--origin O] [--show NAME] [--sources]
+                                              hardware dimensions and hole sizes (and the cards it names), then
+                                              the parts catalog: aicad's, its kits' and your project's part
+                                              classes (aicad help catalog); a miss names the nearest kinds and
+                                              names, or a part aicad has none of yet; no query, the kinds
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
@@ -624,7 +626,8 @@ def _formats(text: str) -> list[str]:
 def cmd_catalog(args) -> int:
     """The items a query finds (its words joined: `aicad catalog limit switch` needs no quotes); with none, the kinds
     (quick fix 8)."""
-    out = run(ACTIONS["catalog"], {"query": " ".join(args.query) or None, "root": args.root}, None)
+    out = run(ACTIONS["catalog"], {"query": " ".join(args.query) or None, "root": args.root, "origin": args.origin,
+                                   "show": args.show, "sources": args.sources}, None)
     _attach(args, out=out)
     if args.json:
         _print_json(out)
@@ -1257,7 +1260,13 @@ def parser() -> argparse.ArgumentParser:
               "each with its count and a query to try", [output])
     cmd.add_argument("query", nargs="*", help="a size, a name or a kind (M3, 608, lm8uu, drag chain, drag_chain); "
                      "several words are one query")
-    cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
+    cmd.add_argument("--root", help="the project whose profile sets the fits and whose own parts are searched "
+                     "(default: the working directory)")
+    cmd.add_argument("--origin", choices=("builtin", "local", "remote"), help="only the parts catalog's entries of "
+                     "this origin: builtin (aicad's and its kits'), local (your project's own part classes)")
+    cmd.add_argument("--show", metavar="NAME", help="one parts catalog entry (a name or an id): its params with their "
+                     "defaults, its file and the line that uses it")
+    cmd.add_argument("--sources", action="store_true", help="the parts catalog's sources, each with its count")
 
     cmd = add("card", cmd_card, "the spec cards (VESA, NEMA, ...): their index, or the card NAME with its specs, "
               "their helpers (the methods that make holes and outlines), values and their sources, roles, rules and "

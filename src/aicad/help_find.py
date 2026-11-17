@@ -5,6 +5,7 @@ What it searches, each line by its label and line number:
 - every help topic: `help gears:42` is line 42 of `aicad help gears`;
 - every exported class's and function's page: `help mech.Swing:3` is line 3 of `aicad help mech.Swing`
   (`aicad.help_names`, the pure modules' names only);
+- the parts catalog's part classes and kit rows, and the project's own parts (`aicad.library`): `catalog Knob:1`;
 - every skill and its resources: `skill building-mechanisms:30` is line 30 of `aicad skill building-mechanisms`,
   `skill designing-an-object when-to-build.md:12` of `aicad skill designing-an-object when-to-build.md`;
 - `docs/guide/*.md` and the docstrings of `examples/**/*.py` and of the skills' examples, by their path in the
@@ -22,9 +23,13 @@ Pure Python: never loads OCP or the kernel (the meta-test checks)."""
 import textwrap
 import ast
 import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+
+from aicad.help_names import exported, page, value_of
+from aicad.help_pages import TOPICS, topic_text
 
 LIMIT = 15  # the hits the text shows
 PER_SOURCE = 3  # the most of one source's hits among them
@@ -32,11 +37,11 @@ SNIPPET = 140  # a hit's text is cut to about this many characters, around its f
 LINE = 196  # and its whole line, label and all, to this many: a `cut -c1-200` keeps it
 WINDOW = 2  # the lines either side that count as near
 REPO = Path(__file__).resolve().parents[2]  # the repository, when aicad runs from it (src/aicad/..)
-_WEIGHT = {"help": 3, "name": 3, "skill": 2, "guide": 2, "example": 1}
+_WEIGHT = {"help": 3, "name": 3, "skill": 2, "catalog": 2, "guide": 2, "example": 1}
 
 
 class Doc(NamedTuple):
-    label: str  # "help gears", "help mech.Swing", "skill x", "skill x y.md", "docs/guide/gears.md"
+    label: str  # "help gears", "help mech.Swing", "skill x", "skill x y.md", "catalog Knob", "docs/guide/gears.md"
     kind: str  # one of _WEIGHT
     lines: tuple  # ((line number, text), ...)
     name: str = ""  # a name page's name, lowercased, last part ("swing")
@@ -72,15 +77,11 @@ def _docstrings(path: Path) -> tuple:
 
 
 def _topics() -> list[Doc]:
-    from aicad.help_pages import TOPICS, topic_text
-
     return [Doc(f"help {name}", "help", _numbered(topic_text(name))) for name, _, _ in TOPICS]
 
 
 def _names() -> list[Doc]:
     import inspect
-
-    from aicad.help_names import exported, page, value_of
 
     docs, seen = [], set()
     for entry in exported(pure=True):
@@ -110,6 +111,20 @@ def _skills() -> list[Doc]:
     return docs
 
 
+def _catalog() -> list[Doc]:
+    """The parts catalog's part classes and kit rows (`aicad.library`'s `parts` source) and the project's own parts
+    (`project`), each the page `aicad catalog --show NAME` prints. The catalogue rows are `aicad catalog`'s to find; a
+    name two entries share is left out (its --show is refused)."""
+    from aicad import library
+    from aicad.replies import entry_lines
+
+    every = library.entries()
+    names = Counter(e.name.lower() for e in every)
+    return [Doc(f"catalog {e.name}", "catalog", _numbered("\n".join(entry_lines(e.to_dict()))), e.name.lower())
+            for e in every if not (e.source in ("aicad", "aicad.parts") and e.ref == "row")
+            and names[e.name.lower()] == 1 and " " not in e.name]
+
+
 def _repository() -> list[Doc]:
     guides = REPO / "docs" / "guide"
     examples = REPO / "examples"
@@ -123,7 +138,7 @@ def _repository() -> list[Doc]:
 @lru_cache(maxsize=1)
 def corpus() -> tuple:
     """Every document `find` searches, built once a process."""
-    return tuple(d for d in (*_topics(), *_names(), *_skills(), *_repository()) if d.lines)
+    return tuple(d for d in (*_topics(), *_names(), *_skills(), *_catalog(), *_repository()) if d.lines)
 
 
 def _whole(word: str, line: str) -> bool:
@@ -204,14 +219,12 @@ def find(words: list[str], limit: int | None = LIMIT) -> dict:
             "total": len(ranked), "more": sorted(more.items(), key=lambda kv: -kv[1])}
 
 
-HOW_TO_READ = ("help T:N is line N of aicad help T; skill S [F]:N of aicad skill S [F]; paths are in the aicad "
-               "repository")
+HOW_TO_READ = ("help T:N is line N of aicad help T; skill S [F]:N of aicad skill S [F]; catalog C:N of aicad "
+               "catalog --show C; paths are in the aicad repository")
 
 
 def find_text(result: dict) -> str:
     """The text of `aicad help --find` and of the MCP tool `find` (no trailing newline)."""
-    from aicad.help_pages import TOPICS
-
     words = " ".join(result["words"])
     if not result["hits"]:
         return "\n".join([

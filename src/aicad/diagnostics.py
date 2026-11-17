@@ -258,6 +258,9 @@ STOPPING = frozenset({
     "bad-linkage",
     # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have
     "bad-part",
+    # a parts catalog name that names no entry or several (aicad.library), a source that gives what is no Entry or
+    # takes another's name or id
+    "bad-catalog",
     # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
     # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
     "bad-belt",

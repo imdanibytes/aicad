@@ -449,6 +449,10 @@ _PROJECT_LINES = (
     "    marks an entry used, and a build that stores past the cap deletes the least recently used down to 80% of",
     "    it; the cap never changes a result. aicad cache reports both stores, --gc collects now, --clear empties",
     "    the project's (the solve store, shared by every project, takes $AICAD_CACHE_MAX or 2GB)",
+    "",
+    "[catalog]  the parts catalog's project source (aicad help catalog)",
+    "  local = [\".\"]  the folders (or .py files) under the root whose part classes the catalog lists, read and never",
+    "    run; the default, the whole project (hidden folders, tests and out/ left out); e.g. [\"parts\", \"lib\"]",
 )
 
 
@@ -502,6 +506,8 @@ _CORE_TOPICS = (
      "filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue"),
     ("addressing", "aicad.help_pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused"),
+    ("catalog", "aicad.library.help:catalog_text",
+     "the parts catalog: aicad's rows, its and its kits' part classes and your project's own, searched and used alike"),
     ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),
     ("materials", "aicad.help_pages:materials_text", "the materials, their densities and printed strengths"),
     ("traits", "aicad.traits:traits_text",

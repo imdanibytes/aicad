@@ -884,16 +884,25 @@ class AicadTools:
                         "its count and a query to try")] = None,
                       root: Annotated[str | None, Field(description="the project whose profile sets the fits "
                                                                     "(default: the server's working directory)")]
-                      = None) -> CallToolResult:
+                      = None,
+                      origin: Annotated[str | None, Field(
+                          description="only the parts catalog's entries of this origin: builtin or local (your "
+                                      "project's own part classes)")] = None,
+                      show: Annotated[str | None, Field(
+                          description="one parts catalog entry by name or id: its params, file and use line")] = None,
+                      sources: Annotated[bool, Field(description="the parts catalog's sources and counts")] = False,
+                      ) -> CallToolResult:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
-        bearings (with housing fits). Use it before sizing a hole or pocket.
+        bearings (with housing fits). Use it before sizing a hole or pocket. Then the parts catalog (aicad help
+        catalog): the part classes aicad and its kits export and your project's own, each with the line that uses it.
 
-        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). A miss names
-        the nearest kinds and names, or a part aicad has none of yet and how to write your own. Structured:
-        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`; a miss
-        adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `"kinds": [{"kind", "count", "try",
-        "names"}]`."""
-        return await self._plain("catalog", {"query": query, "root": root}, catalog_text)
+        Returns a line per item, then the parts catalog's entries, then the spec cards the query names (`cards: vesa
+        (aicad card vesa)`). A miss names the nearest kinds and names, or a part aicad has none of yet and how to
+        write your own. Structured: `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts":
+        [entry]}`, dimensions as `{"value", "unit"}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`;
+        no query, `"kinds": [{"kind", "count", "try", "names"}]`; `show`, `{"entry"}`; `sources`, `{"sources"}`."""
+        return await self._plain("catalog", {"query": query, "root": root, "origin": origin, "show": show,
+                                             "sources": sources}, catalog_text)
 
     async def find(self, words: Annotated[str | list[str], Field(
             description="the words to look for, e.g. \"nut trap\" or [\"nut\", \"trap\"] (any case, part of a "
@@ -1055,6 +1064,7 @@ ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
 API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 TRAITS_URI = "aicad://reference/traits"  # aicad help traits (part traits)
+CATALOG_URI = "aicad://reference/catalog"  # aicad help catalog: the parts catalog (aicad.library)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
 def _kit_page(name: str):
@@ -1230,6 +1240,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(TRAITS_URI, name="traits", mime_type="text/plain",
                     description="part traits: what a part is to the engineering checks (rail, carriage, foot, ...), "
                                 "for parts of your own (aicad help traits)")(traits_text)
+    server.resource(CATALOG_URI, name="catalog", mime_type="text/plain",
+                    description="the parts catalog: aicad's rows, the part classes aicad and its kits export and your "
+                                "project's own, searched and used alike (aicad help catalog)")(_kit_page("catalog"))
     server.resource(BELTS_URI, name="belts", mime_type="text/plain",
                     description="GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, "
                                 "drives, sag and lifts (the text of aicad help belts)")(belts_text)

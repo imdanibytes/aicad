@@ -28,7 +28,7 @@ flat)`:
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `format?`, `camera?`, `field?` (viewing round two), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `field` puts its range, peak and note in each view's `legend`; `animate` (or `camera` alone) returns `{"animations": [{"view", "width", "height", "frames", "format", "data", "png", "camera", "motions": [{"motion", "low", "high", "unit"}]}]}` instead (`data` the file's bytes, base64) |
 | `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `wiring?` (true: the wiring diagram instead, W5: `drawings/wiring.pdf`, `.svg`, `.png`, `wiring-2.svg` for sheet 2), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`, the wiring diagram's `"id": "WIR"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
-| `catalog` | `query?`, `root?`, `origin?`, `show?`, `sources?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts": [entry]}` (`parts`: the parts catalog's entries, `aicad.library.Entry.to_dict`); a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], "sources": [...], ...}`; `show`, `{"entry"}`; `sources`, `{"sources": [{"name", "origin", "summary", "count"}]}` |
+| `catalog` | `query?`, `root?`, `origin?`, `show?`, `sources?`, `manage?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts": [entry]}` (`parts`: the parts catalog's entries, `aicad.library.Entry.to_dict`); a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], "sources": [...], ...}`; `show`, `{"entry"}`; `sources`, `{"sources": [{"name", "origin", "summary", "count"}]}`; `manage` (`{"op", ...}`: add_source, remove_source, refresh, install, install_locked, update, uninstall, publish), `{"manage": {"op", "done"}}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1), `only?`, `skip?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
@@ -779,6 +779,9 @@ def _catalog(params, cache) -> dict:
     origin = params.get("origin")
     if origin is not None and origin not in library.ORIGINS:
         raise library.LibraryError(f"origin is one of {', '.join(library.ORIGINS)}, got {origin!r}")
+    if params.get("manage") is not None:  # a change to the project's remote catalogs (aicad.library.installs)
+        return {"query": None, "items": [], "fits": fits, "cards": [],
+                "manage": library.installs.manage(library.project_root(start), params["manage"])}
     if params.get("show"):  # the parts catalog: one entry, with its params and the line that uses it
         return {"query": query, "items": [], "fits": fits, "cards": [],
                 "entry": library.find(params["show"], start).to_dict()}
@@ -797,7 +800,7 @@ def _catalog(params, cache) -> dict:
     parts = [e.to_dict() for e in library.search(query, start, origin=origin)
              if not (e.ref == "row" and e.source in ("aicad", "aicad.parts"))]
     out = {"query": query, "items": items, "fits": fits, "cards": cards, "parts": parts}
-    if not out["items"]:  # quick fix 8: a miss leads on, to the nearest kinds and names, or says aicad has none yet
+    if not out["items"] and origin in (None, "builtin"):  # quick fix 8: a miss leads on (a row query)
         out.update(nearest=nearest(query), not_yet=not_yet(query))
     return out
 
@@ -1117,7 +1120,9 @@ ACTIONS: dict[str, ActionSpec] = {
         "checks": CHECKS,
     }, needs_build=True),
     "catalog": ActionSpec(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL, "origin": STRING_OR_NULL,
-                                     "show": STRING_OR_NULL, "sources": BOOL}, needs_build=False),
+                                     "show": STRING_OR_NULL, "sources": BOOL,
+                                     "manage": Param(_optional(lambda v: isinstance(v, dict)), "must be an object "
+                                                     "with an op, or null")}, needs_build=False),
     "card": ActionSpec(_card, {"name": STRING_OR_NULL}, needs_build=False),
     "compare": ActionSpec(_compare, {
         "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",

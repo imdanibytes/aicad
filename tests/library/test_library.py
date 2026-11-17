@@ -63,8 +63,8 @@ PARTS = {
 
 
 def test_the_sources_are_the_rows_the_kits_and_the_project_in_order():
-    assert [s.name for s in library.sources()] == ["rows", "parts", "project"]
-    assert [s.origin for s in library.sources()] == ["builtin", "builtin", "local"]
+    assert [s.name for s in library.sources()] == ["rows", "parts", "project", "remote"]
+    assert [s.origin for s in library.sources()] == ["builtin", "builtin", "local", "remote"]
 
 
 def test_every_kit_part_class_and_kit_row_is_an_entry():
@@ -215,7 +215,7 @@ def test_cli_shows_one_entry(capsys):
 def test_cli_sources_as_json(capsys):
     assert main(["catalog", "--sources", "--json", "--root", KNOB]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert [s["name"] for s in out["sources"]] == ["rows", "parts", "project"]
+    assert [s["name"] for s in out["sources"]] == ["rows", "parts", "project", "remote"]
     assert out["sources"][2]["count"] == 1
 
 

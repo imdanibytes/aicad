@@ -891,6 +891,13 @@ class AicadTools:
                       show: Annotated[str | None, Field(
                           description="one parts catalog entry by name or id: its params, file and use line")] = None,
                       sources: Annotated[bool, Field(description="the parts catalog's sources and counts")] = False,
+                      manage: Annotated[dict | None, Field(
+                          description="a change to the project's remote catalogs: {\"op\": \"add_source\", "
+                                      "\"name\", \"url\", \"token_env\"?, \"publish_token_env\"?}, {\"op\": "
+                                      "\"refresh\", \"name\"?}, {\"op\": \"install\", \"spec\": "
+                                      "\"acme/brackets@1.2.0\"}, {\"op\": \"install_locked\"}, {\"op\": \"update\", "
+                                      "\"spec\"?}, {\"op\": \"uninstall\", \"spec\"}, {\"op\": \"publish\", "
+                                      "\"dir\", \"to\"}, {\"op\": \"remove_source\", \"name\"}")] = None,
                       ) -> CallToolResult:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
         bearings (with housing fits). Use it before sizing a hole or pocket. Then the parts catalog (aicad help
@@ -900,9 +907,10 @@ class AicadTools:
         (aicad card vesa)`). A miss names the nearest kinds and names, or a part aicad has none of yet and how to
         write your own. Structured: `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts":
         [entry]}`, dimensions as `{"value", "unit"}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`;
-        no query, `"kinds": [{"kind", "count", "try", "names"}]`; `show`, `{"entry"}`; `sources`, `{"sources"}`."""
+        no query, `"kinds": [{"kind", "count", "try", "names"}]`; `show`, `{"entry"}`; `sources`, `{"sources"}`;
+        `manage`, `{"manage": {"op", "done"}}`. A remote part is used pinned: library.get(id, version=...)."""
         return await self._plain("catalog", {"query": query, "root": root, "origin": origin, "show": show,
-                                             "sources": sources}, catalog_text)
+                                             "sources": sources, "manage": manage}, catalog_text)
 
     async def find(self, words: Annotated[str | list[str], Field(
             description="the words to look for, e.g. \"nut trap\" or [\"nut\", \"trap\"] (any case, part of a "

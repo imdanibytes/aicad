@@ -12,9 +12,11 @@ The sources (`Source`), in order:
 - `parts` (builtin): the part classes and kit rows that `aicad`, `aicad.parts` and every kit export
   (`aicad.library.builtin`): a new kit is in the catalog by its `__all__` alone.
 - `project` (local): the project's own part classes, read from source, never run (`aicad.library.scan`).
+- `remote` (remote): the packages of the package indexes `catalog.toml` lists, as last fetched
+  (`aicad.library.installs`, `aicad.library.remote`); `get(id, version=)` loads one pinned by `catalog.lock`.
 
 A kit or an add-on adds a source with `register(Source(...))`; the core names none. Each entry is an `Entry`: `id`
-(unique), `name`, `kind`, `origin` ("builtin", "local"; "remote" is kept for the package index of phase 2),
+(unique), `name`, `kind`, `origin` ("builtin", "local", "remote"),
 `source`, `summary`, `use` (the line that imports it), `params` (a part class's, with defaults) and `version`.
 
 Pure Python: never imports OCP or `aicad.kernel`; a local part is imported only by `get`."""
@@ -24,7 +26,7 @@ from pathlib import Path
 
 from aicad.catalog_search import lookup
 from aicad.core.part import Part
-from aicad.library import builtin, scan
+from aicad.library import builtin, installs, remote, scan
 from aicad.library.entry import ORIGINS, CatalogEntry, CatalogSource, LibraryError, score
 from aicad.run_context import project_root as running
 
@@ -32,7 +34,8 @@ from aicad.run_context import project_root as running
 Entry = CatalogEntry
 Source = CatalogSource
 
-__all__ = ["ORIGINS", "Entry", "LibraryError", "Source", "entries", "find", "get", "register", "search", "sources",
+__all__ = ["ORIGINS", "Entry", "LibraryError", "Source", "entries", "find", "get", "installs", "project_root", "register",
+           "remote", "search", "sources",
            "unregister"]
 
 _SOURCES: dict[str, Source] = {}
@@ -54,13 +57,22 @@ def register(source: Source) -> Source:
 
 def unregister(name: str) -> None:
     """Take a registered source out (a test's, an add-on's); the built-in ones stay."""
-    if name in ("rows", "parts", "project"):
+    if name in ("rows", "parts", "project", "remote"):
         raise LibraryError(f"the {name} source is built in")
     _SOURCES.pop(name, None)
 
 
+def project_root(root=None) -> Path | None:
+    """The project a catalog call reads: `root`'s (the nearest above it holding project.toml), else the project being
+    built, else the working directory's; None for none."""
+    if root is not None:
+        return scan.project_root(root)
+    here = running.get()
+    return Path(here) if here is not None else scan.project_root(None)
+
+
 def _project_entries(root) -> list[Entry]:
-    root = scan.project_root(root) if root is None or not (Path(root) / "project.toml").is_file() else Path(root)
+    root = project_root(root)
     if root is None:
         return []
     known = frozenset(e.ref.rsplit(":", 1)[-1] for e in builtin.parts() if e.kind in ("part", "assembly"))
@@ -79,6 +91,8 @@ def _builtin() -> None:
                                    "export", builtin.get)
         _SOURCES["project"] = Source("project", "local", _project_entries, "the project's own part classes",
                                      _get_local)
+        _SOURCES["remote"] = Source("remote", "remote", lambda root: installs.entries(project_root(root)),
+                                    "the packages of the remote indexes catalog.toml lists (as last fetched)")
 
 
 def sources() -> tuple:
@@ -152,10 +166,20 @@ def find(name: str, root=None) -> Entry:
                        + ", ".join(e.id for e in hits))
 
 
-def get(name: str | Entry, root=None):
+def get(name: str | Entry, root=None, version: str | None = None):
     """The row or the part class `name` (an entry, its id or its name) stands for. A local part class is imported:
-    inside a build of its project by its module path (`parts.knob`), else loaded as `aicad build` loads a file."""
+    inside a build of its project by its module path (`parts.knob`), else loaded as `aicad build` loads a file. A
+    remote one is the `version` pinned (None: the one version the lock holds), checked against `catalog.lock`:
+    refused (`catalog-pin`) when that version is not installed as locked."""
     entry = name if isinstance(name, Entry) else find(name, root)
+    if entry.origin == "remote":
+        here = project_root(root)
+        if here is None:
+            raise LibraryError(f"{entry.id}: a remote part is installed in a project (no project.toml here)")
+        return installs.load(here, entry, version)
+    if version is not None:
+        raise LibraryError(f"{entry.id} is {entry.origin}: only a remote part takes version= (it is pinned by its "
+                           "package's release)")
     for s in sources():
         if s.origin != entry.origin or s.get is None:
             continue
@@ -171,7 +195,7 @@ def get(name: str | Entry, root=None):
 def _get_local(entry: Entry, root=None):
     if entry.source != "project":
         return None
-    root = scan.project_root(root) if root is None or not (Path(root) / "project.toml").is_file() else Path(root)
+    root = project_root(root)
     file, cls = entry.ref.rsplit(":", 1)
     here = running.get()
     if here is not None and root is not None and Path(here).resolve() == root.resolve():

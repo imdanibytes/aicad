@@ -32,7 +32,8 @@
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
-    aicad catalog [QUERY] [--origin O] [--show NAME] [--sources]
+    aicad catalog [QUERY] [--origin O] [--show NAME] [--sources] [--add-source NAME URL] [--refresh]
+                  [--install SRC/PKG[@VER]] [--update] [--publish DIR --to SRC] [--serve DIR]
                                               hardware dimensions and hole sizes (and the cards it names), then
                                               the parts catalog: aicad's, its kits' and your project's part
                                               classes (aicad help catalog); a miss names the nearest kinds and
@@ -202,6 +203,8 @@ from pathlib import Path
 from aicad import trace
 from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred, validate
 from aicad.client import WorkerError
+from aicad.diagnostics import format_result
+from aicad.profile import PROJECT_FILE, ProfileError, cache_max_size, find_root
 from aicad.analysis.kits import tables as analysis_tables
 from aicad.help_pages import TOPICS, topic_names
 from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
@@ -318,7 +321,6 @@ def _print_json(value) -> None:
 
 def _cache(root: Path):
     from aicad.cache import BuildCache
-    from aicad.profile import PROJECT_FILE
 
     return BuildCache.for_root(root) if (root / PROJECT_FILE).is_file() else None
 
@@ -360,7 +362,6 @@ def _finish(args, result, out: dict, root, lines) -> int:
     """Print an action's text and, when the build is not ok, the build's
     own text form after it; or its JSON, the output with the `build` block
     (`replies.build_summary`) next to it."""
-    from aicad.diagnostics import format_result
 
     if args.json:
         _print_json({**out, "build": build_summary(result.to_dict())})
@@ -448,7 +449,6 @@ NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills bloc
 
 
 def cmd_build(args) -> int:
-    from aicad.diagnostics import format_result
 
     built = _build(args, "build", checks=args.checks, only=_prefixes(args.only), skip=_prefixes(args.skip))
     if isinstance(built, int):
@@ -626,14 +626,63 @@ def _formats(text: str) -> list[str]:
 def cmd_catalog(args) -> int:
     """The items a query finds (its words joined: `aicad catalog limit switch` needs no quotes); with none, the kinds
     (quick fix 8)."""
+    if args.serve is not None:
+        return _serve_catalog(args)
     out = run(ACTIONS["catalog"], {"query": " ".join(args.query) or None, "root": args.root, "origin": args.origin,
-                                   "show": args.show, "sources": args.sources}, None)
+                                   "show": args.show, "sources": args.sources, "manage": _catalog_change(args)}, None)
     _attach(args, out=out)
     if args.json:
         _print_json(out)
     else:
         _print(error_text(out["error"]) if "error" in out else catalog_text(out))
     return 1 if "error" in out else 0
+
+
+def _catalog_change(args) -> dict | None:
+    """The change to the project's remote catalogs the flags ask for (`aicad.library.installs.manage`), or None."""
+    if args.add_source:
+        return {"op": "add_source", "name": args.add_source[0], "url": args.add_source[1],
+                "token_env": args.token_env, "publish_token_env": args.publish_token_env}
+    if args.remove_source:
+        return {"op": "remove_source", "name": args.remove_source}
+    if args.refresh is not None:
+        return {"op": "refresh", "name": args.refresh or None}
+    if args.install is not None:
+        return {"op": "install", "spec": args.install} if args.install else {"op": "install_locked"}
+    if args.update is not None:
+        return {"op": "update", "spec": args.update or None}
+    if args.uninstall:
+        return {"op": "uninstall", "spec": args.uninstall}
+    if args.publish:
+        return {"op": "publish", "dir": args.publish, "to": args.to}
+    return None
+
+
+def _serve_catalog(args) -> int:
+    """`aicad catalog --serve DIR`: serve an index folder until interrupted (tokens from --token-env and
+    --publish-token-env; no publish token, no publishing)."""
+    import os
+
+    from aicad.library import remote
+
+    tokens = {}
+    for key, env in (("read_token", args.token_env), ("publish_token", args.publish_token_env)):
+        if env and not os.environ.get(env):
+            _print(f"error: ${env} is not set: it holds the token (the flag names the variable, never the token)")
+            return 2
+        tokens[key] = os.environ.get(env) if env else None
+    server = remote.make_server(args.serve, host=args.host, port=args.port, **tokens)
+    host, port = server.server_address[:2]
+    _print(f"serving the catalog index {args.serve} at http://{host}:{port}/ (reading: "
+           f"{'token' if tokens['read_token'] else 'open'}; publishing: "
+           f"{'token' if tokens['publish_token'] else 'off'}); put it behind TLS beyond this machine; Ctrl-C stops")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
 
 
 def cmd_card(args) -> int:
@@ -842,7 +891,6 @@ def cmd_cache(args) -> int:
     `$AICAD_CACHE_MAX` or `[cache] max_size` is bad usage (2)."""
     from aicad.cache import SUFFIX, BuildCache
     from aicad.kernel import solve_store
-    from aicad.profile import PROJECT_FILE, ProfileError, cache_max_size, find_root
     from aicad.store_gc import ENV, SizeError, env_cap, scan
 
     root = Path(args.root).resolve() if args.root is not None else find_root(Path.cwd())
@@ -1263,10 +1311,32 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--root", help="the project whose profile sets the fits and whose own parts are searched "
                      "(default: the working directory)")
     cmd.add_argument("--origin", choices=("builtin", "local", "remote"), help="only the parts catalog's entries of "
-                     "this origin: builtin (aicad's and its kits'), local (your project's own part classes)")
+                     "this origin: builtin (aicad's and its kits'), local (your project's own part classes), remote "
+                     "(the packages of the indexes catalog.toml lists)")
     cmd.add_argument("--show", metavar="NAME", help="one parts catalog entry (a name or an id): its params with their "
                      "defaults, its file and the line that uses it")
     cmd.add_argument("--sources", action="store_true", help="the parts catalog's sources, each with its count")
+    remote = cmd.add_argument_group("remote catalogs (a package index of versioned parts; aicad help catalog)")
+    remote.add_argument("--add-source", nargs=2, metavar=("NAME", "URL"), help="add a package index to catalog.toml: "
+                        "an https:// URL, a file:// URL or a folder")
+    remote.add_argument("--token-env", metavar="VAR", help="with --add-source or --serve: the environment variable "
+                        "holding the reader's token (the name, never the token)")
+    remote.add_argument("--publish-token-env", metavar="VAR", help="with --add-source or --serve: the variable "
+                        "holding the publisher's token")
+    remote.add_argument("--remove-source", metavar="NAME", help="take a source out of catalog.toml")
+    remote.add_argument("--refresh", nargs="?", const="", metavar="NAME", help="fetch the sources' indexes (or "
+                        "NAME's), so a query finds their parts")
+    remote.add_argument("--install", nargs="?", const="", metavar="SOURCE/PKG[@VER]", help="install a release and "
+                        "lock it in catalog.lock (no version: the latest); alone, install every locked release")
+    remote.add_argument("--update", nargs="?", const="", metavar="SOURCE/PKG", help="install the latest version of "
+                        "each locked package (or PKG's) beside those locked")
+    remote.add_argument("--uninstall", metavar="SOURCE/PKG[@VER]", help="drop a release from catalog.lock")
+    remote.add_argument("--publish", metavar="DIR", help="publish a package folder (__init__.py declaring "
+                        "__version__) as a frozen release, --to a source or an index folder")
+    remote.add_argument("--to", metavar="SOURCE|DIR", help="where --publish puts the release")
+    remote.add_argument("--serve", metavar="DIR", help="serve an index folder over HTTP (tests, small teams)")
+    remote.add_argument("--host", default="127.0.0.1", help="with --serve (default 127.0.0.1)")
+    remote.add_argument("--port", type=int, default=8765, help="with --serve (default 8765)")
 
     cmd = add("card", cmd_card, "the spec cards (VESA, NEMA, ...): their index, or the card NAME with its specs, "
               "their helpers (the methods that make holes and outlines), values and their sources, roles, rules and "

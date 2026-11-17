@@ -37,17 +37,20 @@ counts. `--origin builtin|local` narrows a search. The MCP `catalog` tool takes 
 help topic, `aicad help catalog`, and `aicad help --find` searches the catalog's part entries (labelled
 `catalog <name>`).
 
-## 2. Phase 2 (designed, not built): the remote index, versions and pins
+## 2. Phase 2 (built, Daniel's go 2026-11-17 22:01): the remote index, versions and pins
 
 - **Index.** The server publishes a static `index.json` (schema, then each package's versions, and for each version
   its archive, sha256, publication time and entries), plus one zip per release. The entries are in the index, so a
   search works without downloading anything. Any HTTPS server with authentication can host it, and
   `aicad catalog --serve DIR` hosts one for tests and small teams. The token is sent as `Authorization: Bearer`. It
   is read from an environment variable that the source names (`token_env`), is never written into the project, and
-  is never sent over plain HTTP except to localhost.
+  is never sent over plain HTTP except to localhost. Publishing to a server (Daniel, 2026-11-17: "publish to the
+  remote repo too") is a `PUT publish/<name>/<version>` with a separate token (`publish_token_env`), so a reader
+  can't publish.
 - **Packages.** A package is a Python package folder whose `__init__.py` declares `__version__`. Its version lives
-  in the part, not in the catalog. `aicad catalog --publish DIR --into INDEX` freezes that version as a release, and a
-  published version can't be published again with different content.
+  in the part, not in the catalog. `aicad catalog --publish DIR --to SOURCE|INDEX_DIR` freezes that version as a
+  release, and a published version can't be published again with different content. An archive is built from its
+  files' bytes alone (sorted, with one time stamp), so the same files always give the same sha256.
 - **Project side.** `catalog.toml` lists the sources (`[sources.acme] type = "index"`, `url`, `token_env`).
   `catalog.lock` pins each installed package to a version and a sha256. Installs go to
   `<root>/.aicad/catalog/<source>/<package>-<version>/`, one folder per version, so two versions can sit side by
@@ -56,8 +59,9 @@ help topic, `aicad help catalog`, and `aicad help --find` searches the catalog's
 - **Pins.** An assembly pins in its own source, for example
   `library.get("acme/brackets:LBracket", version="1.2.0")`. The pin checks the lock and the archive's sha256 before
   importing, so a pinned assembly either rebuilds identically or refuses with `catalog-pin`, naming the
-  `aicad catalog --install` that fixes it. `--update` moves the lock only when someone asks it to.
-- **Source types.** `index` and `path` are the built-in source types. A new protocol, such as FTP or S3, is a
+  `aicad catalog --install` that fixes it. `--update` installs the latest version beside the locked ones and moves
+  no pin. `--install` on its own reinstalls everything the lock lists, which is the first step on a fresh checkout.
+- **Source types.** `index` is the built-in source type (http(s) URLs, `file://` URLs and folders). A new protocol, such as FTP or S3, is a
   registered source type and needs no core edit.
 
 ## Outcome (phase 1)
@@ -66,8 +70,23 @@ Phase 1 adds `aicad.library` (entry, builtin, scan, help), the `catalog` help to
 `bad-catalog`, and the `aicad catalog --show/--sources/--origin` options. The tests are `tests/library/` with
 Hypothesis fuzz tests for search, ids and the part-class scan. OCCT IDs 670 to 679 are reserved and none was used.
 
+## Outcome (phase 2)
+
+Phase 2 adds `aicad.library.remote` (the index format, deterministic archives, tree hashes, safe unpacking,
+`SourceType` with `register_type`, and `make_server`) and `aicad.library.installs` (`catalog.toml`, `catalog.lock`,
+refresh, install, update, uninstall, publish, the `remote` source, and pinned loading). The CLI gains
+`aicad catalog --add-source/--remove-source/--refresh/--install/--update/--uninstall/--publish --to/--serve`, and the
+MCP `catalog` tool gains `manage`. There is a new error code, `catalog-pin`. Tests: `tests/library/test_remote.py`
+covers publish, install and pin over HTTP, two versions side by side, frozen releases, tampered files, tokens, an
+index folder, a pinned assembly rebuilt across versions, and archive traversal. The fuzz tests cover version order,
+archives and tree hashes.
+
 Carry-overs:
-- Phase 2 as designed in section 2, still waiting on Daniel's go-ahead.
+- An index lists the part classes of each package's latest version only. A class that exists only in an older
+  version can still be pinned, but search doesn't show it.
+- `catalog-pin` is raised when a part file is loaded, so it can't be allowed or turned into a lint.
+- The bundled server is plain HTTP. Anything beyond localhost should run behind a TLS reverse proxy.
+- There are no signatures yet: sha256 proves a release is the one locked, but not who published it.
 - The help-kits thread's `aicad.kit_help.kits()` should replace the module walk in `builtin.kit_modules` once it
   lands, so that a project's own kit is listed too.
 - Rows from a project, meaning catalogue rows the project defines itself, are not read yet. Only part classes are.

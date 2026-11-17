@@ -45,7 +45,6 @@ from aicad.analysis.kits import (
     MaterialProperty,
     Solver,
     Table,
-    Topic,
     register,
 )
 from aicad.checks import Declaration, Measured
@@ -545,9 +544,6 @@ KIT = register(AnalysisKit(
                MaterialProperty("permittivity_tc", "1/K", "its permittivity's temperature coefficient (TCDk): "
                                 "rf.patch's drift with temperature", parse_tc,
                                 "aicad.kits.rf.patch:permittivity_tc_of", "40e-6")),
-    topic=Topic("rf", "aicad.kits.rf.help:rf_text",
-                "antennas: rf.PatchArray, rf.pattern (beams, steering, tapers), rf.beam_ok, rf.patch, rf.detune_ok",
-                "antennas: patch arrays, their patterns and resonance (the text of aicad help rf)"),
     tables=(Table("pattern", hide_zero=False, cell=_pattern_cell), Table("gain", hide_zero=False, cell=_db_cell),
             Table("beamwidth", hide_zero=False, cell=_pair_cell), Table("sidelobe", hide_zero=False, cell=_db_cell),
             Table("pointing", hide_zero=False, cell=_pair_cell), Table("f_res", hide_zero=False, cell=_ghz_cell)),

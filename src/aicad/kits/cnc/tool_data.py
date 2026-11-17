@@ -204,6 +204,8 @@ COLLETS = {c.name: c for c in (ER11, ERM11, ER16, ER20, C3D_ER11_8, ROUTER_1_4, 
 
 
 def collet(name: str = "ER11") -> ColletSpec:
+    """A listed collet's spec by name (`COLLETS`: ER11, ERM11, ...); an unlisted name is refused, naming them and
+    `ColletSpec(...)` for one of your own."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in COLLETS:
         _refuse("collet", name, ", ".join(COLLETS), "ColletSpec(...) from your collet's maker")
@@ -274,6 +276,8 @@ END_MILLS = {e.name: e for e in (C3D_102, C3D_274Z, C3D_201, C3D_205E, C3D_251, 
 
 
 def end_mill(name: str = "C3D_201") -> EndMillSpec:
+    """A listed end mill's spec by name (`END_MILLS`, Carbide 3D's); an unlisted name is refused, naming them and
+    `EndMill(spec=EndMillSpec(...))` for one of your own."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in END_MILLS:
         _refuse("EndMill", name, ", ".join(END_MILLS) + " (Carbide 3D)", "EndMill(spec=EndMillSpec(...))")
@@ -647,6 +651,8 @@ SPINDLES = {h.name: h for h in (DC52_500W, DC52_500W_48V, VFD65_1500W, VFD80_220
 
 
 def spindle(name: str = "DC52_500W") -> ToolSpec:
+    """A listed spindle's or trim router's spec by name (`SPINDLES`); an unlisted name is refused, naming them and
+    `Spindle(spec=ToolSpec(...))` from your spindle's drawing."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in SPINDLES:
         _refuse("Spindle", name, ", ".join(SPINDLES), "Spindle(spec=ToolSpec(...)) from your spindle's drawing")

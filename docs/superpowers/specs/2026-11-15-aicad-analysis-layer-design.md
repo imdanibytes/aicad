@@ -213,8 +213,8 @@ kept as skeleton kits in the tests (below).
   found from the project's folder), imported before `[materials]` is read. A test holds one for a block
   (`kits.registered(kit)`).
 - **One owner per name.** `register` refuses a kit (`bad-analysis`, "a name has one kit") whose name is another
-  module's kit, or that takes a facet, view, code, plugin, material property, topic, entity kind, shape, table or JSON
-  list another kit has; a code or topic the core has (`diagnostics.core_codes()`, `help_pages.core_topic_names()`), the
+  module's kit, or that takes a facet, view, code, plugin, material property, entity kind, shape, table or JSON
+  list another kit has; a code the core has (`diagnostics.core_codes()`), the
   core's view `leaf`, entity kinds `part`/`port`/`cable`/`member`/`coordinate`, shapes `scalar`/`vec3`, or one of
   `aicad analyse --json`'s own keys. On its own a kit is refused where a fallback writes another kit's facet, a
   facet's `fallback` is none of its fallbacks, a plugin has no `name`, a solver's tables are not among its writes, or
@@ -235,7 +235,7 @@ kept as skeleton kits in the tests (below).
   | `readers` | `Reader`s: the checks that read its facets (`aicad help analyses`). Any check reads any facet with `backbone_reader.facet(part or port, name, fallback=None, kind=None)`: a requested analysis's value where one covers it, else the fallback's; it says so with `Declaration.facet_reads() -> ((facet, part or None), ...)` (None: any part under its checking assembly), and the check cache leaves it unkept in a run that solves one. `cables_ok`'s current rule reads `temperature[cable]`; `stiffness_ok`, `tip_ok`, `holds_ok` and belt_ok's frame rule read their members' `modulus` through `facet` (`kernel.members.member_modulus`), identical at the fallback |
   | `codes` | `Code(code, means, analysis_only=True)`: allowable (`diagnostics.allowable()`), and never `unused-allow` in a build (`analysis_codes()`) |
   | `materials` | `MaterialProperty(name, unit, means, parse, default, example)`: a key of `[materials.<name>]` beside `density` (`Profile.material_props`; alone for a built-in material), looked up by `kits.material_property(name, material, profile)`, the kit's table as the default; `aicad help project` lists it. The check cache's base leaves them out (a keyed check that reads one names it in `Declaration.material_reads`); the facet store's keeps them |
-  | `topic` | `Topic(name, page, summary, resource)`: `aicad help <name>`, its line in `aicad help`, and `aicad://reference/<name>` |
+  | (help) | not a field since 2026-11-17: the kit ships `help.toml` beside its code (its names' prefix and its topics; kit help spec `2026-11-17-aicad-kit-help-design.md`) |
   | `tables`, `asking` | how `aicad analyse` prints each facet (`Table`: hide zeros, a total, the default, a cell renderer; else its shape's) and the kit's paragraph of `aicad help analyses`; `--json` keys every entity alike in values, bands, origins and what is missing (a part by its path, any other `path#kind`) |
 
 - **Kernel functions are strings** (`"module:function"`), so a kit's declaration and the registry stay pure
@@ -283,7 +283,7 @@ kept as skeleton kits in the tests (below).
    ends with `KIT = register(AnalysisKit(name=..., module=__name__, ...))`.
 2. Declare what it adds: `facets` (unit, shape, `per` kinds), `entities` for kinds of its own, `views` its plugins
    read (kernel readers by `"module:function"`, taking a `Subtree`), `solvers` (the declaration, the function that
-   makes its plugin, what it writes, `tables`, `kind`, `json_key`, `absent`), `codes`, `materials`, `topic`, `tables`,
+   makes its plugin, what it writes, `tables`, `kind`, `json_key`, `absent`), `codes`, `materials`, `tables`,
    `asking`. Names are its own: prefix them with the kit's where they could collide.
 3. Put the kernel side in `aicad/kits/<name>/kernel/`: view and entity readers, the plugin maker, measure functions.
    A measure function gets its facets from `aicad.analysis.kernel.compose.solved(node, decl, call)`; one that reads

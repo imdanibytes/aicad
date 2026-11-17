@@ -1,0 +1,21 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "cnc"
+
+[[topic]]
+name = "cutting"
+page = "aicad.kits.cnc.help:cutting_text"
+summary = "the CNC kit's head and cut: Spindle, EndMill, collets, cutting_force (a machine tool's tip: aicad help tip)"
+resource = "the CNC kit's head and cut: Spindle, EndMill, collets, cutting_force (the text of aicad help cutting)"
+
+[[topic]]
+name = "controller"
+page = "aicad.kits.cnc.controller:controller_text"
+summary = "the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, grbl and FluidNC files"
+resource = "the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, grbl and FluidNC files (the text of aicad help controller)"
+
+[[topic]]
+name = "tip"
+page = "aicad.kits.cnc.help:tip_text"
+summary = "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked"
+resource = "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked (the text of aicad help tip)"

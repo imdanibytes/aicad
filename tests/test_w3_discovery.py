@@ -91,11 +91,15 @@ def test_find_leads_to_the_page(words):
     assert "help electrics" in [h["source"] for h in hits], words
 
 
-@pytest.mark.parametrize("words", [["homing"], ["power", "budget"], ["power budget"]])
-def test_find_names_the_page_first(words, capsys):
+@pytest.mark.parametrize("words, first", [(["homing"], "help cnc.Homing"), (["power", "budget"], "help electrics"),
+                                          (["power budget"], "help electrics")])
+def test_find_names_the_page_first(words, first, capsys):
+    """"homing" names the CNC kit's `cnc.Homing` first since every kit's names are searched (kit help, 2026-11-17),
+    with the electrics page among the next."""
     assert main(["help", "--find", *words]) == 0
     hits = [m for m in (re.match(r"^(.+?):(\d+)  ", line) for line in capsys.readouterr().out.splitlines()[2:]) if m]
-    assert hits and hits[0].group(1) == "help electrics", [h.group(1) for h in hits[:4]]
+    assert hits and hits[0].group(1) == first, [h.group(1) for h in hits[:4]]
+    assert "help electrics" in [h.group(1) for h in hits[:4]]
 
 
 def test_the_mcp_serves_the_page():

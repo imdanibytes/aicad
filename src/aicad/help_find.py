@@ -13,7 +13,7 @@ What it searches, each line by its label and line number:
 
 A line is a hit when it holds one of the words (case-insensitive, as part of a word too). Hits rank by: the words
 within two lines of it (all of them first), the words on the line itself, those of them that are whole words, a
-name page whose name is a word (its header first), a heading, then the source (the help pages and names before the
+name page whose name is a word (its header first) or a topic whose name is (its first line), a heading, then the source (the help pages and names before the
 skills and guides, before the examples). Within one source a hit two lines from a better one is left out, and at
 most `PER_SOURCE` of a source's hits are shown; the text shows the best `LIMIT`, then the rest counted by source.
 Several words with no line near all of them fall back to lines with some, and say so. No hit at all says so and
@@ -176,7 +176,8 @@ def _ranked(words: list[str]) -> tuple[list[dict], bool]:
             if not found:
                 continue
             near = set().union(*holds[max(0, i - WINDOW):i + WINDOW + 1])
-            named = doc.kind == "name" and i == 0 and doc.name in words
+            named = i == 0 and (doc.kind == "name" and doc.name in words  # a name page's header: its name
+                                or doc.kind == "help" and doc.label.removeprefix("help ") in words)  # a topic's
             score = (len(near), len(found), sum(_whole(w, lowered[i]) for w in found), named,
                      _heading(doc, i, doc.lines[i][1]), _WEIGHT[doc.kind])
             scored.append((score, order, i, doc))

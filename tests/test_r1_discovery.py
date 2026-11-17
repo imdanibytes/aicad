@@ -29,7 +29,9 @@ def _cli(*argv) -> str:
 def test_the_topics_are_listed():
     names = [name for name, _, _ in TOPICS]
     assert "screws" in names and "cutting" in names
-    assert names.index("screws") == names.index("belts") + 1  # the drives together
+    # the core's drives (screws) and the mech kit's (belts) are both listed; a kit's topics follow `analyses`, from the
+    # kit's own help file (kit help, 2026-11-17), so they no longer sit beside the core's
+    assert "belts" in names and names.index("belts") > names.index("analyses") > names.index("screws")
 
 
 def test_help_screws_holds_the_codes_numbers():
@@ -306,4 +308,10 @@ def test_the_readme_lists_every_mcp_resource():
     [para] = [line for line in (GUIDE / "claude-code.md").read_text(encoding="utf-8").splitlines()
               if line.startswith("The server has one tool per CLI command")]
     listed = set(re.findall(r"`(aicad://[^`]*)`", para))
+    # every kit's topics as one entry, `aicad://reference/<topic>` (kit help, 2026-11-17: a new kit edits no doc)
+    from aicad.kit_help import topics
+
+    kit_uris = {f"aicad://reference/{t.name}" for t in topics()}
+    assert "aicad://reference/<topic>" in listed and kit_uris <= uris
+    uris, listed = uris - kit_uris, listed - {"aicad://reference/<topic>"}
     assert not uris - listed and not listed - uris, (sorted(uris - listed), sorted(listed - uris))

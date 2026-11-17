@@ -25,7 +25,7 @@ run them. The kit imports no other kit: it reads `temperature` by name. Its kern
 from dataclasses import dataclass
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, Topic, register, solver_for
+from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, register, solver_for
 from aicad.checks import Declaration, Measured, _face_name
 from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
@@ -176,9 +176,6 @@ KIT = register(AnalysisKit(
                                 "decide it)")),
     materials=(MaterialProperty("expansion", "1/K", "its linear thermal expansion α: growth.free's strain and shifts",
                                 parse_expansion, "aicad.kits.growth.growth_data:expansion_of", "23e-6"),),
-    topic=Topic("growth", "aicad.kits.growth.help:growth_text",
-                "thermal growth: growth.free (strain, shift from an anchor), growth.gap_hot_ok (clearances hot)",
-                "thermal growth: growth.free and growth.gap_hot_ok (the text of aicad help growth)"),
     tables=(Table("shift"), Table("strain", cell=_micro)),
     asking="Free thermal growth is yielded from checks(): yield growth.free(anchor=self.frame) (from aicad.kits import "
            "growth), with growth.gap_hot_ok(a, b, min=) to hold a clearance hot (aicad help growth).",

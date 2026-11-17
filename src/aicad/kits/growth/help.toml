@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "growth"
+
+[[topic]]
+name = "growth"
+page = "aicad.kits.growth.help:growth_text"
+summary = "thermal growth: growth.free (strain, shift from an anchor), growth.gap_hot_ok (clearances hot)"
+resource = "thermal growth: growth.free and growth.gap_hot_ok (the text of aicad help growth)"

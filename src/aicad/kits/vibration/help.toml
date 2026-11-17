@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "vibration"
+
+[[topic]]
+name = "vibration"
+page = "aicad.kits.vibration.vibration_help:vibration_text"
+summary = "an assembly's first mode as a facet: vibration.modes, vibration.mode_ok, aicad analyse"
+resource = "an assembly's first mode: vibration.modes from a stiffness loop, vibration.mode_ok (the text of aicad help vibration)"

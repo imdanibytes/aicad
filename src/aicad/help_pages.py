@@ -9,7 +9,8 @@ import textwrap
 from collections.abc import Sequence
 from importlib import import_module
 
-from aicad.analysis.kits import kits, topics
+from aicad.analysis.kits import kits
+from aicad.kit_help import REFUSED as KIT_REFUSED, KitHelpError, builtin as builtin_kit, kits as kit_helps, of as kit_help_of, topics as kit_topics
 
 from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
 
@@ -137,8 +138,7 @@ _AREAS = {
     "aicad.drawing.decl": "drawings (a part's drawing(): aicad help drawing)",
     "aicad.sim": "simulation mode (a part's probes(): aicad help sim)",
 }
-_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards",
-                "aicad.sim")
+_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.cards", "aicad.sim")  # then every kit's
 
 
 def api_text() -> str:
@@ -158,7 +158,7 @@ def api_text() -> str:
     for area, names in groups.items():
         lines += [f"{area}: {', '.join(names)}", *notes.get(area, ())]
     lines.append("")
-    for sub in _SUBPACKAGES:
+    for sub in (*_SUBPACKAGES, *(h.module for h in kit_helps())):
         lines.append(f"{sub}: {', '.join(sorted(getattr(import_module(sub), '__all__', ()), key=str.lower))}")
     lines += ["", *_SAME_NAMES]
     return "\n".join(lines)
@@ -276,7 +276,8 @@ def _kit_material_lines() -> list:
     out = []
     for kit in kits():
         for m in kit.materials:
-            where = f"aicad help {kit.topic.name}" if kit.topic is not None else f"the {kit.name} kit"
+            helped = kit_help_of(kit.module)
+            where = f"aicad help {helped.topics[0].name}" if helped and helped.topics else f"the {kit.name} kit"
             out += textwrap.wrap(f"{m.name} = {m.example}  {m.means}, in {m.unit} ({where}); a built-in's own figure "
                                  f"stands unless it is given", 116, initial_indent="  ", subsequent_indent="    ")
     return out
@@ -464,22 +465,19 @@ def project_text() -> str:
     return "\n".join(lines)
 
 
-_KIT_TOPICS = object()  # where the analysis kits' topics go (`aicad.analysis.kits.topics`, spec §2.8)
+_KIT_TOPICS = object()  # where the kits' topics go: each kit ships its own (`aicad.kit_help`)
 
-# Every `aicad help` topic, in the index's order: (name, "module:function" printing its page, a one-line summary).
+# The core's `aicad help` topics, in the index's order: (name, "module:function" printing its page, a one-line
+# summary). A kit's topics are not here: each kit ships them in its help file (`aicad.kit_help`).
 _CORE_TOPICS = (
     ("features", "aicad.reference:features_text",
      "every feature and sketch: arguments, roles, aliases, sketch keys and default-pose frames"),
     ("frames", "aicad.reference:frames_text", "how u, v and n are chosen"),
     ("lints", "aicad.lints:lints_text", "every lint: what it measures and its fix"),
-    ("gears", "aicad.kits.mech:gears_text", "the gear kit: layers, conventions, checks and fixes"),
-    ("belts", "aicad.kits.mech:belts_text", "GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"),
     ("screws", "aicad.parts.help:screws_text",
      "ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, drives' speed, thrust, holding"),
     ("machines", "aicad.parts.help:machines_text",
      "a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, feet_ok, extrusions"),
-    ("cutting", "aicad.kits.cnc.help:cutting_text",
-     "the CNC kit's head and cut: Spindle, EndMill, collets, cutting_force (a machine tool's tip: aicad help tip)"),
     ("cables", "aicad.parts.help:cables_text",
      "cable runs: Cable, junctions, clamps, cables_ok, the cut list and the WireViz harness"),
     ("clips", "aicad.parts.help:clips_text",
@@ -488,8 +486,6 @@ _CORE_TOPICS = (
      "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips_ok"),
     ("wiring", "aicad.electrics.wiring_help:wiring_text",
      "wiring to the pin: pins= on ports, cores landed by role or wiring=, wiring_ok, wiring.md, the diagram"),
-    ("controller", "aicad.kits.cnc.controller:controller_text",
-     "the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, grbl and FluidNC files"),
     ("fab", "aicad.fab_help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("render", "aicad.render_help:render_text",
      "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)"),
@@ -500,10 +496,6 @@ _CORE_TOPICS = (
      "Stack, xyz, what measures and checks take, and a part's print direction"),
     ("threads", "aicad.thread:threads_text",
      "modelled threads: specs, [fits] thread, Thread, hole.tapped, threads_mate"),
-    ("fluid", "aicad.kits.fluid.help:fluid_text",
-     "sealed passages and pressure: O-ring glands, fluid.passages_ok and walls, springs, pipe threads"),
-    ("composite", "aicad.kits.composite.help:composite_text",
-     "filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue"),
     ("addressing", "aicad.help_pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused"),
     ("catalog", "aicad.library.help:catalog_text",
@@ -512,16 +504,10 @@ _CORE_TOPICS = (
     ("materials", "aicad.help_pages:materials_text", "the materials, their densities and printed strengths"),
     ("traits", "aicad.traits:traits_text",
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own"),
-    ("fdm", "aicad.kits.fdm:fdm_text",
-     "print direction, splitting a part larger than the bed (fdm.split) and its seams, the across-layer rule"),
-    ("flex", "aicad.kits.flex:flex_text",
-     "the flexure kit: one-piece compliant mechanisms, leaves that bend, poses, stress, fatigue and print checks"),
     ("structure", "aicad.structure:structure_text",
      "holds_ok(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
     ("stiffness", "aicad.structure.stiffness_help:stiffness_text",
      "stiffness_ok at any point: the loop, springs, joints, plates, sections, bands, the report, the first mode"),
-    ("tip", "aicad.kits.cnc.help:tip_text",
-     "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked"),
     ("analyses", "aicad.analysis.help:analyses_text",
      "the analysis layer: its facets, their writers and fallbacks, the checks that read them, and the kits"),
     _KIT_TOPICS,
@@ -533,12 +519,21 @@ _CORE_TOPICS = (
 
 
 class _Topics(Sequence):
-    """`TOPICS`: the core's topics with each registered analysis kit's spliced in after `analyses`, read when used
-    (a kit registered later has its page)."""
+    """`TOPICS`: the core's topics with every kit's spliced in after `analyses` (`aicad.kit_help.topics`), read when
+    used (a kit registered later has its page)."""
 
     def _all(self) -> tuple:
+        core = core_topic_names()
+        kept = []
+        for t in kit_topics():
+            if t.name not in core:
+                kept.append(t)
+            elif builtin_kit(t.kit):
+                raise KitHelpError(f"{t.kit}'s help file: topic {t.name!r} is the core's (aicad help {t.name})")
+            else:
+                KIT_REFUSED[t.kit] = f"{t.kit}'s help file: topic {t.name!r} is the core's (aicad help {t.name})"
         return tuple(t for entry in _CORE_TOPICS for t in (
-            [(k.name, k.page, k.summary) for k in topics()] if entry is _KIT_TOPICS else [entry]))
+            [(k.name, k.page, k.summary) for k in kept] if entry is _KIT_TOPICS else [entry]))
 
     def __getitem__(self, i):
         return self._all()[i]
@@ -551,7 +546,7 @@ TOPICS = _Topics()
 
 
 def core_topic_names() -> frozenset:
-    """The core's own topics' names: what no analysis kit's topic may take."""
+    """The core's own topics' names: what no kit's topic may take."""
     return frozenset(entry[0] for entry in _CORE_TOPICS if entry is not _KIT_TOPICS)
 
 
@@ -573,6 +568,7 @@ def help_index_text() -> str:
     return "\n".join([
         "aicad help: the reference pages; aicad help <topic> prints one (the MCP server's aicad://reference/<topic>)",
         "", *(f"  {name:<{width}}  {summary}" for name, _, summary in TOPICS), "",
+        *(f"A kit's help left out: {why}" for why in KIT_REFUSED.values()),
         "aicad help <name>: an exported name's signature, docstring and fields (aicad help mech.Swing, aicad help",
         "  BallBearingSpec, aicad help parts.NEMA17).",
         "aicad help --find WORD [WORD ...]: one search over every topic, name, guide, skill and example, best first",

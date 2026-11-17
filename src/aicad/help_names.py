@@ -4,7 +4,7 @@ a docstring or a dataclass's fields without Python's `inspect` (four probe runs 
 A name is looked up as written in a part file: `Swing` or `mech.Swing` (`from aicad.kits import mech`),
 `BallBearingSpec` or `parts.BallBearingSpec`, `aicad.kits.mech.Swing`, a member by its dotted path
 (`mech.Swing.to`, `parts.NEMA17.torque`), or a namespace itself (`mech`). A bare name is looked for in `aicad`'s
-own names, then in each namespace of `NAMESPACES`; a name spelt so once in any case is that one (`swing`); a name
+own names, then in each namespace of `namespaces()` (every kit's from its help file, `aicad.kit_help`); a name spelt so once in any case is that one (`swing`); a name
 two namespaces export for different things (`hex_key`) prints both pages. A name nothing exports raises
 `UnknownNameError`, naming the close names.
 
@@ -25,21 +25,17 @@ from importlib import import_module
 from typing import NamedTuple
 
 from aicad.errors import AicadError
+from aicad.kit_help import kits as kit_helps
 
-# (the prefix, the module, how a part file imports it), in the order a bare name is looked for: a namespace with an
-# import line is written by its prefix (`mech.Swing`, after `from aicad.kits import mech`); one without, by the name
-# alone (`from aicad.parts import LM8UU`); "" is aicad's own names (`from aicad import reach`)
+# The core's namespaces: (the prefix, the module, how a part file imports it), in the order a bare name is looked for
+# (the kits' after them, so `Spindle`, which `aicad.parts` re-exports, reads as the examples import it): a namespace with an import line is written by its prefix (`mech.Swing`, after
+# `from aicad.kits import mech`); one without, by the name alone (`from aicad.parts import LM8UU`); "" is aicad's own
+# names (`from aicad import reach`). Every kit's namespace comes from its help file (`aicad.kit_help`): `namespaces()`.
 NAMESPACES = (
     ("", "aicad", None),
-    ("mech", "aicad.kits.mech", "from aicad.kits import mech"),
-    ("fluid", "aicad.kits.fluid", "from aicad.kits import fluid"),
-    ("composite", "aicad.kits.composite", "from aicad.kits import composite"),
     ("parts", "aicad.parts", None),
     ("hole", "aicad.hole", "from aicad import hole"),
     ("thread", "aicad.thread", "from aicad import thread"),
-    ("fdm", "aicad.kits.fdm", "from aicad.kits import fdm"),
-    ("wood", "aicad.kits.wood", "from aicad.kits import wood"),
-    ("electronics", "aicad.kits.electronics", "from aicad.kits import electronics"),
     ("structure", "aicad.structure", None),
     ("cards", "aicad.cards", None),
 )
@@ -75,6 +71,12 @@ class HelpEntry(NamedTuple):
         return self.imports or f"from {self.module} import {self.name}"
 
 
+def namespaces() -> tuple:
+    """Every namespace a name is looked for in, in order: the core's (`NAMESPACES`), then each kit's
+    (`aicad.kit_help.kits`: its prefix, its module, its import line)."""
+    return (*NAMESPACES, *((h.prefix, h.module, h.imports) for h in kit_helps()))
+
+
 def _names(module) -> list[str]:
     """A namespace's exported names: its `__all__`, else its public names defined in it."""
     names = getattr(module, "__all__", None)
@@ -92,10 +94,10 @@ def _top_module(name: str) -> str:
 
 
 def exported(*, pure: bool = False) -> list[HelpEntry]:
-    """Every exported name, each namespace in `NAMESPACES` order, sorted within it. `pure`: without aicad's own
+    """Every exported name, each namespace in `namespaces()` order, sorted within it. `pure`: without aicad's own
     names whose modules load the kernel (`build`, `evaluate`, `Built`, ...)."""
     out = []
-    for alias, module_name, imports in NAMESPACES:
+    for alias, module_name, imports in namespaces():
         module = import_module(module_name)
         for name in sorted(_names(module), key=str.lower):
             if pure and not alias and _top_module(name).startswith(_KERNEL_MODULES):
@@ -125,7 +127,7 @@ def resolve(name: str) -> list[tuple[str, str, object]]:
     """`(shown, import line, object)` for each thing `name` names (several for a name two namespaces export for
     different things), else raises `UnknownNameError`."""
     wanted = name.strip().removeprefix("aicad.")
-    for alias, module_name, imports in NAMESPACES[1:]:  # a namespace's prefix, as written or by its module's path
+    for alias, module_name, imports in namespaces()[1:]:  # a namespace's prefix, as written or by its module's path
         for prefix in dict.fromkeys((alias, module_name.removeprefix("aicad."))):
             if wanted == prefix:
                 package, _, last = module_name.rpartition(".")

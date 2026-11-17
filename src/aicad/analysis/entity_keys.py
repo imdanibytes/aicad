@@ -26,6 +26,7 @@ class EntityKey:
 
 
 def PartKey(path: str) -> EntityKey:  # noqa: N802 - read as a key's kind
+    """A part's entity key by its path (`PartKey("router.x.driver")`; a pattern instance `"router.posts[3]"`)."""
     return EntityKey("part", path)
 
 

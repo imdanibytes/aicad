@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "rf"
+
+[[topic]]
+name = "rf"
+page = "aicad.kits.rf.help:rf_text"
+summary = "antennas: rf.PatchArray, rf.pattern (beams, steering, tapers), rf.beam_ok, rf.patch, rf.detune_ok"
+resource = "antennas: patch arrays, their patterns and resonance (the text of aicad help rf)"

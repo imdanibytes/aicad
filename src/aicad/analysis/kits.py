@@ -23,15 +23,16 @@ An `AnalysisKit` declares everything the core asks of a kit:
   build, which cannot raise them);
 - `materials`: the material properties it reads (`MaterialProperty`), given per material in `project.toml`'s
   `[materials.<name>]` beside `density`, with the kit's own table as the default (`material_property`);
-- `topic`: its help page (`aicad help <topic>`, the MCP resource `aicad://reference/<topic>`);
 - `tables`: how `aicad analyse` prints each of its facets (`Table`), and `asking`: how one asks for its analyses
   (a paragraph of `aicad help analyses`).
+
+A kit's help pages and names are not declared here: it ships them beside its code (`help.toml`, `aicad.kit_help`).
 
 Kernel functions are named as `"module:function"` strings, read on first use, so this registry and a kit's own
 declaration stay pure. The built-in kits are found, not listed (`builtin_kits.builtin_modules`: one file per kit),
 and imported on first read of the registry (`load_builtin`), or first `register` (so they always come first); any
 other kit registers itself on import (`register`), for a block (`registered`), or as a project's (`project.toml`'s
-`[project] kits`). A name, a code, a view, a topic, a table or a JSON list has one owner: `register` refuses a kit
+`[project] kits`). A name, a code, a view, a table or a JSON list has one owner: `register` refuses a kit
 that takes one from another kit or from the core.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -128,17 +129,6 @@ class MaterialProperty:
     example: str = "1.0"
 
 
-@dataclass(frozen=True)
-class Topic:
-    """A kit's help page: `name` (`aicad help <name>`, `aicad://reference/<name>`), `page` (`"module:function"`
-    giving its text), `summary` (its line in `aicad help`) and `resource` (the MCP resource's description)."""
-
-    name: str
-    page: str
-    summary: str
-    resource: str = ""
-
-
 def _named(cls) -> bool:
     if not isinstance(cls, type):
         return False
@@ -170,7 +160,6 @@ class AnalysisKit:
     readers: tuple = ()
     codes: tuple = ()
     materials: tuple = ()
-    topic: Topic | None = None
     tables: tuple = ()
     asking: str = ""
     plugin_names: tuple = field(init=False, default=())
@@ -237,20 +226,18 @@ def _owned(kit: AnalysisKit) -> dict:
     return {"facet": {f.name for f in kit.facets}, "view": {v.name for v in kit.views},
             "code": {c.code for c in kit.codes}, "plugin": set(kit.plugin_names),
             "material property": {m.name for m in kit.materials},
-            "topic": {kit.topic.name} if kit.topic else set(), "entity kind": set(kit.entities),
+            "entity kind": set(kit.entities),
             "shape": {s.name for s in kit.shapes}, "table": {t.facet for t in kit.tables},
             "JSON list": {s.json_key for s in kit.solvers if s.json_key}}
 
 
 def _core_clash(kit: AnalysisKit) -> str | None:
-    """Why `kit` takes a name the core has (a diagnostic code, a help topic, a shape), else None."""
-    from aicad import diagnostics, help_pages  # both read the registry at import
+    """Why `kit` takes a name the core has (a diagnostic code, a shape), else None."""
+    from aicad import diagnostics  # reads the registry at import
 
     taken = sorted({c.code for c in kit.codes} & diagnostics.core_codes())
     if taken:
         return f"its code {taken[0]!r} is the core's"
-    if kit.topic is not None and kit.topic.name in help_pages.core_topic_names():
-        return f"its topic {kit.topic.name!r} is the core's (aicad help {kit.topic.name})"
     core_shapes = {"scalar", "vec3"}
     taken = sorted({s.name for s in kit.shapes} & core_shapes)
     if taken:
@@ -480,11 +467,6 @@ def readers() -> tuple:
 def tables() -> dict:
     """facet -> its `Table`."""
     return {t.facet: t for k in kits() for t in k.tables}
-
-
-def topics() -> tuple:
-    """Every kit's help topic, in kit order."""
-    return tuple(k.topic for k in kits() if k.topic is not None)
 
 
 def material_properties() -> dict:

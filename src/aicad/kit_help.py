@@ -1,0 +1,218 @@
+"""Kit help (kit help spec, 2026-11-17): each kit ships its own help beside its code, as data, and `aicad help`,
+`aicad help <name>`, `aicad help --find` and the MCP resources read it. A kit added later is in every one of them
+with no edit to the core.
+
+The format: one TOML file per kit, `help.toml` in a kit package (`aicad/kits/rf/help.toml`) or `<module>.help.toml`
+beside a one-file kit (`aicad/kits/fdm.help.toml`):
+
+    format = 1                                # this format's version
+    prefix = "rf"                             # how a part file writes its names: rf.PatchArray (default: the
+                                              # module's last part)
+    imports = "from aicad.kits import rf"     # the import that gives the prefix (default: from <parent> import <last>)
+
+    [[topic]]                                 # none or several: `aicad help <name>`, aicad://reference/<name>
+    name = "rf"
+    page = "aicad.kits.rf.help:rf_text"       # "module:function" printing the page, inside the kit
+    summary = "antennas: rf.PatchArray, ..."  # its line in `aicad help`
+    resource = "antennas: ..."                # the MCP resource's description (default: the summary)
+
+Every name in the kit module's `__all__` is then a name page (`aicad help rf.PatchArray`) and searched by `--find`;
+the topics are spliced into `aicad help`'s index after `analyses`, by kit. The kits are found, not listed: every kit
+under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered analysis kit's
+module (`aicad.analysis.kits`, a project's own kit too) that has one. A file with a key this format does not have,
+a core prefix, a topic or prefix a kit before it took, or (by `aicad.help_pages.TOPICS`) a kit topic the core has, is
+refused: `KitHelpError` for a built-in kit; a project's kit's help is left out and `aicad help` names it (`REFUSED`),
+so one bad file never takes the help of every kit down.
+
+Pure Python: reads files; imports a kit only when its page or names are asked for."""
+import tomllib
+from dataclasses import dataclass
+from functools import lru_cache
+from importlib.util import find_spec
+from pathlib import Path
+
+from aicad.analysis.kits import kits as analysis_kits
+from aicad.errors import AicadError
+
+FORMAT = 1
+FILE = "help.toml"  # in a kit package
+SUFFIX = ".help.toml"  # beside a one-file kit: fdm.py, fdm.help.toml
+KITS = Path(__file__).parent / "kits"  # the built-in kits
+_KEYS = {"format", "prefix", "imports", "topic"}
+_TOPIC_KEYS = {"name", "page", "summary", "resource"}
+
+
+class KitHelpError(AicadError):
+    """A kit's help file that does not read (a key this format lacks, a page that is no "module:function"), or two
+    kits taking one topic or prefix."""
+
+
+@dataclass(frozen=True)
+class KitTopic:
+    """One topic a kit ships: `name` (`aicad help <name>`), `page` ("module:function"), `summary` (its index line),
+    `resource` (the MCP resource's description), `kit` (the kit's module)."""
+
+    name: str
+    page: str
+    summary: str
+    resource: str
+    kit: str
+
+
+@dataclass(frozen=True)
+class KitHelp:
+    """A kit's help file read: `module` (the kit: "aicad.kits.rf"), `prefix` ("rf"), `imports` (the import line),
+    `topics`, and `path` (the file)."""
+
+    module: str
+    prefix: str
+    imports: str
+    topics: tuple
+    path: Path
+
+
+def _text(value, what: str, path: Path) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise KitHelpError(f"{path}: {what} is non-empty text, got {value!r}")
+    return value.strip()
+
+
+def parse(text: str, module: str, path: Path = Path("help.toml")) -> KitHelp:
+    """A help file's text, for the kit `module`; raises `KitHelpError` naming what is wrong."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise KitHelpError(f"{path}: not TOML ({e})") from None
+    unknown = sorted(set(data) - _KEYS)
+    if unknown:
+        raise KitHelpError(f"{path}: {unknown[0]!r} is no kit help key (the keys: {', '.join(sorted(_KEYS))})")
+    if data.get("format", FORMAT) != FORMAT:
+        raise KitHelpError(f"{path}: format {data.get('format')!r}; this aicad reads format {FORMAT}")
+    package, _, last = module.rpartition(".")
+    prefix = _text(data.get("prefix", last), "prefix", path)
+    if not prefix.isidentifier():
+        raise KitHelpError(f"{path}: prefix is a Python name (rf), got {prefix!r}")
+    imports = _text(data.get("imports", f"from {package} import {last}" if package else f"import {last}"),
+                    "imports", path)
+    raw = data.get("topic", [])
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        raise KitHelpError(f"{path}: topic is a table array ([[topic]] name, page, summary)")
+    topics = []
+    for t in raw:
+        unknown = sorted(set(t) - _TOPIC_KEYS)
+        if unknown:
+            raise KitHelpError(f"{path}: {unknown[0]!r} is no topic key (the keys: {', '.join(sorted(_TOPIC_KEYS))})")
+        name = _text(t.get("name"), "a topic's name", path)
+        page = _text(t.get("page"), f"topic {name!r}'s page", path)
+        where, colon, function = page.partition(":")
+        if not colon or not function.isidentifier() or not all(p.isidentifier() for p in where.split(".")):
+            raise KitHelpError(f"{path}: topic {name!r}'s page is \"module:function\" (\"aicad.kits.rf.help:rf_text\"), "
+                               f"got {page!r}")
+        summary = _text(t.get("summary"), f"topic {name!r}'s summary", path)
+        resource = _text(t.get("resource", summary), f"topic {name!r}'s resource", path)
+        topics.append(KitTopic(name, page, summary, resource, module))
+    names = [t.name for t in topics]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise KitHelpError(f"{path}: two topics are named {twice[0]!r}")
+    return KitHelp(module, prefix, imports, tuple(topics), path)
+
+
+def help_file(module: str) -> Path | None:
+    """Where `module`'s help file is (`help.toml` in its package, `<name>.help.toml` beside a one-file module), or
+    None when it has none or is not found."""
+    try:
+        spec = find_spec(module)
+    except (ImportError, ValueError):
+        return None
+    if spec is None:
+        return None
+    if spec.submodule_search_locations:
+        for folder in spec.submodule_search_locations:
+            path = Path(folder) / FILE
+            if path.is_file():
+                return path
+        return None
+    if spec.origin is None or not spec.has_location:
+        return None
+    path = Path(spec.origin)
+    path = path.with_name(path.name.removesuffix(path.suffix) + SUFFIX)
+    return path if path.is_file() else None
+
+
+@lru_cache(maxsize=None)
+def _read(path: Path, module: str) -> KitHelp:
+    return parse(path.read_text(encoding="utf-8"), module, path)
+
+
+def read(module: str) -> KitHelp | None:
+    """`module`'s help (None when it ships none)."""
+    path = help_file(module)
+    return _read(path, module) if path is not None else None
+
+
+def builtin_modules() -> tuple:
+    """The built-in kits that ship help, by name: each `aicad/kits/<name>/help.toml` and `<name>.help.toml`."""
+    found = {}
+    for path in KITS.iterdir():
+        if path.is_dir() and (path / FILE).is_file() and (path / "__init__.py").is_file():
+            found[path.name] = f"aicad.kits.{path.name}"
+        elif path.name.endswith(SUFFIX) and (KITS / (path.name.removesuffix(SUFFIX) + ".py")).is_file():
+            found[path.name.removesuffix(SUFFIX)] = f"aicad.kits.{path.name.removesuffix(SUFFIX)}"
+    return tuple(found[name] for name in sorted(found))
+
+
+RESERVED = ("parts", "hole", "thread", "structure", "cards")  # the core's prefixes (`help_names.NAMESPACES`)
+REFUSED: dict = {}  # a project's kit module -> why its help is left out (`aicad help` says so)
+
+
+def builtin(module: str) -> bool:
+    return module.startswith("aicad.kits.")
+
+
+def _refuse(module: str, why: str) -> None:
+    """A built-in kit's bad help raises `KitHelpError` (a test catches it before a merge); a project's kit's is left
+    out, its reason kept in `REFUSED`, so one bad file never takes `aicad help` down."""
+    if builtin(module):
+        raise KitHelpError(why)
+    REFUSED[module] = why
+
+
+def kits() -> tuple:
+    """Every kit's help: the built-in kits by name, then each registered analysis kit (a project's) not among them.
+    A help file that does not read, or a kit taking a core prefix, or a prefix or topic a kit before it took, raises
+    `KitHelpError` for a built-in kit; a project's kit is left out instead (`REFUSED`). A core topic: see
+    `aicad.help_pages.TOPICS`."""
+    modules = list(builtin_modules())
+    modules += [k.module for k in analysis_kits() if k.module not in modules]
+    REFUSED.clear()
+    out, prefixes, topics = [], {}, {}
+    for module in modules:
+        try:
+            h = read(module)
+        except KitHelpError as e:
+            _refuse(module, str(e))
+            continue
+        if h is None:
+            continue
+        why = (f"{h.path}: prefix {h.prefix!r} is the core's ({h.prefix}.<name>)" if h.prefix in RESERVED else
+               f"{h.path}: prefix {h.prefix!r} is {prefixes[h.prefix]}'s too" if h.prefix in prefixes else
+               next((f"{h.path}: topic {t.name!r} is {topics[t.name]}'s too" for t in h.topics if t.name in topics),
+                    None))
+        if why is not None:
+            _refuse(module, why)
+            continue
+        prefixes[h.prefix] = module
+        topics.update({t.name: module for t in h.topics})
+        out.append(h)
+    return tuple(out)
+
+
+def topics() -> tuple:
+    """Every kit's topics, kit by kit (`kits()` order), each in its file's order."""
+    return tuple(t for h in kits() for t in h.topics)
+
+
+def of(module: str) -> KitHelp | None:
+    """The help of the kit `module` (or of the kit a module is part of: "aicad.kits.rf.patch"), else None."""
+    return next((h for h in kits() if module == h.module or module.startswith(h.module + ".")), None)

@@ -2,6 +2,8 @@
 
 - Every entry `search` gives for a query of words holds each word (a row aside: lookup's rules find those), and an
   entry asked for by its own id is that entry.
+- Versions sort by their numbers, a release after its pre-releases; an archive and a tree hash are their files' bytes
+  alone, whatever order they were written in.
 - The project source marks a class a part exactly when a chain of bases within the files reaches Part, Assembly
   or a part class aicad exports, whatever order the classes are written in.
 
@@ -55,3 +57,45 @@ def test_a_class_is_a_part_exactly_when_its_bases_reach_one(tmp_path_factory, ba
     known = frozenset({"Nema"})
     found = {node.name for _, node, _, _ in scan.classes(root, known)}
     assert found == expected
+
+
+# --- phase 2: the remote index ---------------------------------------------------------------------------------------
+
+from aicad.library import remote  # noqa: E402
+
+numbers = st.lists(st.integers(min_value=0, max_value=30), min_size=1, max_size=4)
+
+
+@given(numbers, numbers, st.sampled_from(["", "rc1", "a2"]), st.sampled_from(["", "rc1", "a2"]))
+def test_versions_sort_by_their_numbers_then_a_release_after_its_pre_releases(a, b, ta, tb):
+    va, vb = ".".join(map(str, a)) + ta, ".".join(map(str, b)) + tb
+    pad = lambda n: tuple(n) + (0,) * (4 - len(n))  # noqa: E731
+    if pad(a) != pad(b):
+        assert (remote.version_key(va) < remote.version_key(vb)) == (pad(a) < pad(b))
+    elif ta != tb and "" in (ta, tb):
+        assert (remote.version_key(va) > remote.version_key(vb)) == (ta == "")
+
+
+files = st.dictionaries(st.from_regex(r"[a-z]{1,6}\.py", fullmatch=True), st.binary(max_size=200), min_size=1,
+                        max_size=5)
+
+
+@settings(deadline=None, max_examples=30)
+@given(files, st.randoms())
+def test_an_archive_and_a_tree_are_their_files_alone(tmp_path_factory, content, rnd):
+    """The same files, written in any order, give the same archive bytes and tree hash; a changed byte changes both."""
+    hashes = []
+    for _ in range(2):
+        folder = tmp_path_factory.mktemp("pkg") / "pkg"
+        folder.mkdir()
+        names = list(content)
+        rnd.shuffle(names)
+        for name in names:
+            (folder / name).write_bytes(content[name])
+        hashes.append((remote.archive(folder), remote.tree_hash(folder)))
+    assert hashes[0] == hashes[1]
+    name = sorted(content)[0]
+    (folder / name).write_bytes(content[name] + b"!")
+    assert remote.archive(folder) != hashes[0][0] and remote.tree_hash(folder) != hashes[0][1]
+    unpacked = remote.unpack(hashes[0][0], tmp_path_factory.mktemp("out"), "pkg")
+    assert remote.tree_hash(unpacked) == hashes[0][1]

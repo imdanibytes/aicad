@@ -30,6 +30,7 @@ import re
 import textwrap
 from pathlib import Path
 
+from aicad.catalog_replies import entry_lines, manage_lines, parts_lines, sources_lines
 from aicad.diagnostics import ERROR, WARNING, display_source, partial_text, range_text
 from aicad.profile import find_root
 from aicad.core.wording import count_text as _count
@@ -954,11 +955,15 @@ def catalog_text(out: dict) -> list[str]:
         if out.get("cards") else []
     if "entry" in out:
         return entry_lines(out["entry"])
+    if "manage" in out:
+        return manage_lines(out["manage"])
     if "sources" in out and "kinds" not in out:
         return sources_lines(out["sources"])
     if out.get("query") is None and "kinds" in out:
         return kinds_lines(out["kinds"]) + (sources_lines(out["sources"])[:1] if out.get("sources") else [])
     parts = parts_lines(out.get("parts") or [])
+    if not out["items"] and parts and "nearest" not in out:  # a query of the remote or local parts alone
+        return parts + cards
     if not out["items"]:  # no row: where a miss leads, then the parts catalog's entries the query finds
         return [f"no catalog item matches {out['query']!r}", *miss_lines(out, bool(cards)), *parts, *cards]
     lines = []
@@ -1005,57 +1010,6 @@ def catalog_text(out: dict) -> list[str]:
     for kind in dict.fromkeys(i["kind"] for i in out["items"]):  # D1: the bought-in kinds' own-part lines
         lines += CUSTOM_BY_KIND.get(kind, [])
     return lines + parts + cards
-
-
-PARTS_SHOWN = 12  # the parts catalog's entries a catalog reply lists; --json has them all
-
-
-def _entry_head(e: dict) -> str:
-    where = "your project" if e["origin"] == "local" else e["source"]
-    version = f" {e['version']}" if e.get("version") else ""
-    return f"{e['kind']} {e['name']}{version} ({e['origin']}: {where})"
-
-
-def parts_lines(parts: list[dict]) -> list[str]:
-    """The parts catalog's entries a query finds (`aicad.library`): a line each, its kind, name, origin, summary and
-    the line that uses it; the first `PARTS_SHOWN`, then how many more."""
-    if not parts:
-        return []
-    lines = [f"parts catalog: {len(parts)} entr{'y' if len(parts) == 1 else 'ies'} (aicad catalog --show NAME for "
-             "one's params)"]
-    for e in parts[:PARTS_SHOWN]:
-        summary = f"  {e['summary']}" if e.get("summary") else ""
-        lines.append(f"  {_entry_head(e)}{summary}  use: {e['use']}"[:196])
-    if len(parts) > PARTS_SHOWN:
-        lines.append(f"  ... {len(parts) - PARTS_SHOWN} more (--json lists them all)")
-    return lines
-
-
-def entry_lines(e: dict) -> list[str]:
-    """`aicad catalog --show NAME`: one entry, its summary, params with their defaults, file and the line that uses
-    it."""
-    lines = [_entry_head(e), f"  id: {e['id']}"]
-    if e.get("summary"):
-        lines.append(f"  {e['summary']}")
-    if e.get("params"):
-        lines.append("  params: " + ", ".join(f"{n}={v}" for n, v in e["params"]))
-    if e.get("file"):
-        lines.append(f"  file: {e['file']}")
-    lines.append(f"  use: {e['use']}")
-    if e["kind"] in ("part", "assembly"):
-        lines.append(f"  or: library.get({e['id']!r}) (from aicad import library)")
-    return lines
-
-
-def sources_lines(sources: list[dict]) -> list[str]:
-    """`aicad catalog --sources`: the parts catalog's sources, each with its origin and count."""
-    total = sum(s["count"] for s in sources)
-    lines = [f"parts catalog: {total} entries from {len(sources)} sources: "
-             + ", ".join(f"{s['name']} {s['count']}" for s in sources)
-             + " (aicad catalog --sources; --origin builtin|local narrows a query)"]
-    width = max(len(s["name"]) for s in sources)
-    lines += [f"  {s['name']:<{width}}  {s['origin']:<7}  {s['count']:>4}  {s['summary']}" for s in sources]
-    return lines
 
 
 # --- spec cards --------------------------------------------------------------------------

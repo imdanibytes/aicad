@@ -1,7 +1,7 @@
 """The analysis kit contract (analysis layer spec §2.8): a new analysis plugs in as one self-contained kit, with no
 edits to core files. `tests/analysis/toy_kit.py` is such a kit, registered here for a block: a facet with a fallback
 writer and its own backbone view, a plugin a user asks for, a deferred check with its own diagnostic code, a help
-topic, a material property, an `aicad analyse` table and JSON list, and a solve cached by the facet store. Every one
+topic (from `toy_kit.help.toml` beside it, `aicad.kit_help`), a material property, an `aicad analyse` table and JSON list, and a solve cached by the facet store. Every one
 of them reaches the core's commands through the registry alone; nothing in `src/aicad` names it."""
 import json
 from pathlib import Path
@@ -81,7 +81,7 @@ def test_a_kit_that_takes_another_kits_name_is_refused(kit):
         kits.register(replace(kit, name="toy2"))
     with pytest.raises(facets.AnalysisError, match="its code 'too-hot'"):
         kits.register(replace(kit, name="toy3", facets=(), fallbacks=(), plugins=(), views=(), materials=(),
-                              topic=None, codes=(kits.Code("too-hot", "a copy"),)))
+                              codes=(kits.Code("too-hot", "a copy"),)))
 
 
 def test_help_pages_come_from_the_registry(kit, capsys):
@@ -191,7 +191,6 @@ def _bare(**fields):
 @pytest.mark.parametrize("make, why", [
     (lambda: _bare(name="thermal"), "the name is the aicad.kits.thermal kit's"),
     (lambda: _bare(codes=(kits.Code("unused-allow", "x"),)), "its code 'unused-allow' is the core's"),
-    (lambda: _bare(topic=kits.Topic("project", "m:f", "x")), "its topic 'project' is the core's"),
     (lambda: _bare(tables=(kits.Table("temperature"),)), "its table 'temperature' is the thermal kit's"),
     (lambda: _bare(facets=(facets.Facet("f", ("sonar_head",), "1"),)), "per 'sonar_head', which no kit gives"),
     (lambda: _bare(facets=(facets.Facet("f", ("part",), "1", shape="grid"),)), "the shape 'grid'"),

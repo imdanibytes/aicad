@@ -18,7 +18,7 @@ from typing import ClassVar
 
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError, Facet, Reader
-from aicad.analysis.kits import AnalysisKit, Code, KitView, MaterialProperty, Solver, Table, Topic
+from aicad.analysis.kits import AnalysisKit, Code, KitView, MaterialProperty, Solver, Table
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import FAIL, PASS, Declaration, Input, Measured
 from aicad.core.declaration import check_part, short_name
@@ -192,7 +192,6 @@ KIT = AnalysisKit(
     codes=(Code("too-loud", "toy.quiet_ok: a part over its limit across its band"),),
     materials=(MaterialProperty("damping", "1", "how much a material damps", _damping, f"{__name__}:damping_of",
                                 "0.5"),),
-    topic=Topic("toy", f"{__name__}:toy_text", "a toy kit: loudness, toy.noise, toy.quiet_ok"),
     tables=(Table("loudness", cell=lambda v, band: f"{v:.0f} dB" + ("" if band is None else
                                                                     f" ({band[0]:.0f}..{band[1]:.0f})")),),
     asking="A toy noise is yielded from checks(): yield toy.noise(extra=10).",

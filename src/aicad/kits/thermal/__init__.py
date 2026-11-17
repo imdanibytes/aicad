@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.analysis.facets import Reader
-from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, Topic, register
+from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, register
 from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
@@ -255,11 +255,6 @@ KIT = register(AnalysisKit(
     materials=(MaterialProperty("conductivity", "W/(m·K)", "its thermal conductivity: thermal.network's Biot number "
                                 "caveat and which joint family a contact is (metal over 10, polymer under 1)",
                                 _conductivity, "aicad.kits.thermal.thermal_data:conductivity_of", "0.2"),),
-    topic=Topic("thermal", "aicad.kits.thermal.help:thermal_text",
-                "heat and temperature: thermal.source, thermal.network (lumped, with bands), thermal.temps_ok, aicad "
-                "analyse",
-                "heat and temperature: thermal.source, thermal.network with its bands, thermal.temps_ok, aicad "
-                "analyse (the text of aicad help thermal)"),
     tables=(Table("temperature", hide_zero=False),),
     asking="A thermal network is yielded from checks(): yield thermal.network(ambient=30), with thermal.source(part, "
            "W) for a heat the circuits do not give and thermal.temps_ok(part, below=) to hold a part under a limit "

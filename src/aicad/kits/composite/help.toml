@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "composite"
+
+[[topic]]
+name = "composite"
+page = "aicad.kits.composite.help:composite_text"
+summary = "filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue"
+resource = "filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue (the text of aicad help composite)"

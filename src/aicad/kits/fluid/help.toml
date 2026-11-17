@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "fluid"
+
+[[topic]]
+name = "fluid"
+page = "aicad.kits.fluid.help:fluid_text"
+summary = "sealed passages and pressure: O-ring glands, fluid.passages_ok and walls, springs, pipe threads"
+resource = "sealed passages and pressure: O-ring glands, fluid.passages_ok and walls, springs, pipe threads (the text of aicad help fluid)"

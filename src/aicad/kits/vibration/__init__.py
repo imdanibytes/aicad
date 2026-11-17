@@ -31,7 +31,6 @@ from aicad.analysis.kits import (
     Code,
     Solver,
     Table,
-    Topic,
     register,
     solver_for,
 )
@@ -280,10 +279,6 @@ KIT = register(AnalysisKit(
                            "(aicad help vibration)"),),
     readers=(Reader("vibration.mode_ok", (f"first_mode[{KIND}]",), "the lumped first mode over at_least="),),
     codes=(Code("mode-too-low", "vibration.mode_ok: the first mode under its floor"),),
-    topic=Topic("vibration", "aicad.kits.vibration.vibration_help:vibration_text",
-                "an assembly's first mode as a facet: vibration.modes, vibration.mode_ok, aicad analyse",
-                "an assembly's first mode: vibration.modes from a stiffness loop, vibration.mode_ok (the text of "
-                "aicad help vibration)"),
     tables=(Table("first_mode", hide_zero=False, cell=_cell),),
     asking="A first mode is yielded from checks() beside the stiffness check it reads: yield "
            "vibration.modes(of=arm), and vibration.mode_ok(at_least=30 * Hz) to hold it over a floor (aicad help "

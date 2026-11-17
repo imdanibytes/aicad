@@ -1,0 +1,224 @@
+"""Kit help (kit help spec, 2026-11-17): every kit ships its own help beside its code (`help.toml`), and `aicad help`,
+`aicad help <name>`, `aicad help --find` and the MCP resources read it, so the core names no kit.
+
+- Every kit under `aicad.kits` that exports names ships a help file; so does every registered analysis kit.
+- Every kit export (classes too) has a name page, `aicad help <prefix>.<Name>`, with a docstring, and `--find` holds
+  it (the after-probe's misses: `rf.PatchArray`, `thermal.enclosure`).
+- The core's topic list and namespaces hold no kit; the kits' topics are in the index and served as resources.
+- A help file with a key the format lacks, a page that is no "module:function", or a topic or prefix two kits take is
+  refused, naming the file.
+- The thermal topic says what thermal.enclosure models (it used to say an enclosure's air was not modelled)."""
+import inspect
+import pkgutil
+import re
+from importlib import import_module
+from pathlib import Path
+
+import pytest
+
+from aicad import kit_help
+from aicad.kit_help import KitHelpError, parse
+
+
+def _kit_modules() -> list:
+    import aicad.kits
+
+    out = []
+    for info in pkgutil.iter_modules(aicad.kits.__path__):
+        module = import_module(f"aicad.kits.{info.name}")
+        if not info.name.startswith("_") and getattr(module, "__all__", None):
+            out.append(module.__name__)
+    return out
+
+
+def test_every_kit_that_exports_names_ships_help():
+    missing = [m for m in _kit_modules() if kit_help.read(m) is None]
+    assert not missing, f"kits without a help file (help.toml, or <kit>.help.toml beside a one-file kit): {missing}"
+    from aicad.analysis.kits import kits
+
+    unhelped = [k.module for k in kits() if k.module.startswith("aicad.kits.") and kit_help.read(k.module) is None]
+    assert not unhelped, f"analysis kits without a help file: {unhelped}"
+    assert {h.module for h in kit_help.kits()} >= set(_kit_modules())
+
+
+def _exports():
+    for h in kit_help.kits():
+        for name in import_module(h.module).__all__:
+            yield h, name
+
+
+def test_every_kit_export_has_a_name_page_with_a_docstring():
+    from aicad.help_names import name_text, resolve
+
+    undocumented, unresolved = [], []
+    for h, name in _exports():
+        shown = f"{h.prefix}.{name}"
+        try:
+            [(got, importing, obj)] = resolve(shown)
+        except Exception as e:  # noqa: BLE001 - collected and reported together
+            unresolved.append(f"{shown}: {e}")
+            continue
+        assert got == shown and importing == h.imports
+        if (inspect.isclass(obj) or inspect.isfunction(obj)) and "(no docstring)" in name_text(shown):
+            undocumented.append(shown)
+    assert not unresolved, unresolved
+    assert not undocumented, f"kit exports with no docstring (their help page is empty): {undocumented}"
+
+
+@pytest.mark.parametrize("name, header", [
+    ("rf.PatchArray", "rf.PatchArray  (from aicad.kits import rf)"),
+    ("PatchArray", "rf.PatchArray  (from aicad.kits import rf)"),
+    ("thermal.enclosure", "thermal.enclosure  (from aicad.kits import thermal)"),
+    ("growth.gap_hot_ok", "growth.gap_hot_ok  (from aicad.kits import growth)"),
+    ("cabinet.Door", "cabinet.Door  (from aicad.kits import cabinet)"),
+    ("mech.Swing", "mech.Swing  (from aicad.kits import mech)"),
+    ("weld.Weight", "weld.Weight  (from aicad.kits import weld)"),
+])
+def test_help_of_a_kit_name(name, header, capsys):
+    from aicad.cli import main
+
+    assert main(["help", name]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == header
+
+
+def test_find_holds_every_kit_class_and_function():
+    """Each kit class and function is a page `--find` searches: its own, or the one of the name that gives the same
+    object first (`controller_ok` is aicad's own too; `fluid.xring` is `fluid.x_ring`)."""
+    from aicad.help_find import corpus, find
+    from aicad.help_names import exported, value_of
+
+    labels = {d.label for d in corpus()}
+    covered = {id(value_of(e)) for e in exported(pure=True) if f"help {e.shown}" in labels}
+    missing = [f"{h.prefix}.{n}" for h, n in _exports()
+               if (inspect.isclass(o := getattr(import_module(h.module), n)) or inspect.isfunction(o))
+               and id(o) not in covered]
+    assert not missing, missing
+    for words, label in ((["PatchArray"], "help rf.PatchArray"), (["thermal.enclosure"], "help thermal.enclosure")):
+        hits = find(words)["hits"]
+        assert label in [hit["source"] for hit in hits[:5]], (words, [hit["source"] for hit in hits])
+
+
+def test_the_core_lists_no_kit():
+    from aicad import help_pages, help_names
+
+    core = [e for e in help_pages._CORE_TOPICS if e is not help_pages._KIT_TOPICS]
+    assert not [name for name, page, _ in core if page.startswith("aicad.kits.")]
+    assert not [m for _, m, _ in help_names.NAMESPACES if m.startswith("aicad.kits")]
+    source = Path(import_module("aicad.mcp_server").__file__).read_text(encoding="utf-8")
+    assert not re.findall(r"^from aicad\.kits", source, re.M)
+
+
+def test_kit_topics_are_in_the_index_after_analyses():
+    from aicad.help_pages import help_index_text, topic_names, topic_text
+
+    names = topic_names()
+    kit_names = [t.name for t in kit_help.topics()]
+    assert {"gears", "belts", "cutting", "controller", "tip", "fluid", "composite", "fdm", "flex", "thermal", "rf",
+            "growth", "vibration", "brand", "cabinet"} <= set(kit_names)
+    at = names.index("analyses") + 1
+    assert list(names[at:at + len(kit_names)]) == kit_names
+    index = help_index_text()
+    for t in kit_help.topics():
+        assert f"  {t.name}" in index and t.summary in index
+        assert t.page.startswith(t.kit), f"{t.name}'s page {t.page} is outside its kit {t.kit}"
+        assert topic_text(t.name).strip()
+
+
+def test_the_thermal_topic_says_what_an_enclosure_models():
+    from aicad.help_pages import topic_text
+
+    page = " ".join(topic_text("thermal").split())
+    assert "thermal.enclosure(inside, walls=, flow=, convection=, name=)" in page
+    assert "inside air and conduction along a long part are not modelled" not in page
+    assert "thermal.enclosure" in next(t.summary for t in kit_help.topics() if t.name == "thermal")
+
+
+def test_a_kit_outside_aicad_ships_its_help_the_same_way(tmp_path, monkeypatch):
+    """A project's kit: its module and help file on the path, registered; its names and topic need no core edit."""
+    from aicad.analysis import kits
+    from aicad.help_names import name_text
+    from aicad.help_pages import help_index_text, topic_text
+
+    (tmp_path / "sonar_kit.py").write_text(
+        '"""A sonar kit."""\n__all__ = ["Ping", "sonar_text"]\n\n\nclass Ping:\n    """One ping."""\n\n\n'
+        'def sonar_text():\n    """Its page."""\n    return "aicad help sonar: pings"\n', encoding="utf-8")
+    (tmp_path / "sonar_kit.help.toml").write_text(
+        'format = 1\nprefix = "sonar"\nimports = "import sonar_kit as sonar"\n\n[[topic]]\nname = "sonar"\n'
+        'page = "sonar_kit:sonar_text"\nsummary = "pings and echoes"\n', encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with kits.registered(kits.AnalysisKit(name="sonar", module="sonar_kit")):
+        assert name_text("sonar.Ping").splitlines()[0] == "sonar.Ping  (import sonar_kit as sonar)"
+        assert topic_text("sonar") == "aicad help sonar: pings"
+        assert "  sonar " in help_index_text() and "pings and echoes" in help_index_text()
+
+
+@pytest.mark.parametrize("text, why", [
+    ('prefix = "x"\npages = 1\n', "'pages' is no kit help key"),
+    ("format = 2\n", "format 2; this aicad reads format 1"),
+    ('prefix = "a-b"\n', "prefix is a Python name"),
+    ('[[topic]]\nname = "t"\npage = "nocolon"\nsummary = "s"\n', "page is \"module:function\""),
+    ('[[topic]]\nname = "t"\npage = "m:f"\n', "topic 't''s summary is non-empty text"),
+    ('[[topic]]\nname = "t"\npage = "m:f"\nsummary = "s"\nwhen = 1\n', "'when' is no topic key"),
+    ('[[topic]]\nname = "t"\npage = "m:f"\nsummary = "s"\n[[topic]]\nname = "t"\npage = "m:g"\nsummary = "s"\n',
+     "two topics are named 't'"),
+    ("prefix = \n", "not TOML"),
+])
+def test_a_bad_help_file_is_refused(text, why):
+    with pytest.raises(KitHelpError) as e:
+        parse(text, "aicad.kits.x", Path("x/help.toml"))
+    assert why in str(e.value) and "x/help.toml" in str(e.value)
+
+
+def test_defaults_are_the_modules_own_spelling():
+    got = parse("", "aicad.kits.rf", Path("help.toml"))
+    assert (got.prefix, got.imports, got.topics) == ("rf", "from aicad.kits import rf", ())
+
+
+def test_a_projects_bad_help_is_left_out_and_named(tmp_path, monkeypatch):
+    """A project's kit whose help file does not read, or takes a core topic or prefix or another kit's, is left out
+    (named under `aicad help`); every other kit's help stays."""
+    from aicad.analysis import kits
+    from aicad.help_names import name_text
+    from aicad.help_pages import help_index_text, topic_names
+
+    (tmp_path / "dup_kit.py").write_text('"""x"""\n__all__ = []\n', encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for body, why in (('prefix = "dup"\n[[topic]]\nname = "rf"\npage = "dup_kit:f"\nsummary = "s"\n',
+                       "topic 'rf' is aicad.kits.rf's too"),
+                      ('prefix = "dup"\n[[topic]]\nname = "project"\npage = "dup_kit:f"\nsummary = "s"\n',
+                       "topic 'project' is the core's"),
+                      ('prefix = "rf"\n', "prefix 'rf' is aicad.kits.rf's too"),
+                      ('prefix = "hole"\n', "prefix 'hole' is the core's"),
+                      ('prefix = "dup"\npages = 1\n', "'pages' is no kit help key")):
+        (tmp_path / "dup_kit.help.toml").write_text(body, encoding="utf-8")
+        kit_help._read.cache_clear()
+        with kits.registered(kits.AnalysisKit(name="dup", module="dup_kit")):
+            names = topic_names()
+            index = help_index_text()
+            assert why in index, (why, index[-400:])
+            assert "rf" in names and "project" in names and names.count("rf") == 1
+            assert name_text("rf.PatchArray").startswith("rf.PatchArray  (from aicad.kits import rf)")
+    kit_help._read.cache_clear()
+
+
+def test_a_builtin_kits_bad_help_raises(monkeypatch):
+    real = kit_help.read
+
+    def bad(module):
+        if module == "aicad.kits.rf":
+            raise KitHelpError("rf/help.toml: broken")
+        return real(module)
+
+    monkeypatch.setattr(kit_help, "read", bad)
+    with pytest.raises(KitHelpError, match="broken"):
+        kit_help.kits()
+
+
+@pytest.mark.parametrize("name, header", [
+    ("Spindle", "Spindle  (from aicad.parts import Spindle)"),  # parts re-exports the CNC kit's: as examples import it
+    ("Swing", "mech.Swing  (from aicad.kits import mech)"),
+])
+def test_a_bare_name_reads_the_core_first(name, header):
+    from aicad.help_names import name_text
+
+    assert name_text(name).splitlines()[0] == header

@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "cabinet"
+
+[[topic]]
+name = "cabinet"
+page = "aicad.kits.cabinet.help:cabinet_text"
+summary = "sheet-metal cabinets: cabinet.shell, door, window, entry, vent; sealed_ok, entries_ok, vents_ok"
+resource = "the cabinet kit: a sheet-metal shell with a door, window, cable entries and vents, and the checks that hold it closed (the text of aicad help cabinet)"

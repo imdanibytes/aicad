@@ -1,0 +1,15 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "mech"
+
+[[topic]]
+name = "gears"
+page = "aicad.kits.mech:gears_text"
+summary = "the gear kit: layers, conventions, checks and fixes"
+resource = "the gear kit (aicad.kits.mech): the layers, conventions, checks and fixes (the text of aicad help gears)"
+
+[[topic]]
+name = "belts"
+page = "aicad.kits.mech:belts_text"
+summary = "GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"
+resource = "GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, drives, sag and lifts (the text of aicad help belts)"

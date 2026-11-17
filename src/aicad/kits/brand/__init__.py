@@ -22,7 +22,7 @@ as data (`Brand`), and a check that holds a product to it (`style_ok`). Register
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.analysis.kits import AnalysisKit, Code, Topic, register
+from aicad.analysis.kits import AnalysisKit, Code, register
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.colour import ColourError, parse
 from aicad.core.declaration import check_part
@@ -333,10 +333,6 @@ KIT = register(AnalysisKit(
     name="brand", module=__name__,
     summary="a product's design language as data (palette, bends, reveals, show faces, windows) and a check of it",
     codes=CODES,
-    topic=Topic("brand", "aicad.kits.brand.help:brand_text",
-                "a product's look as data: brand.Brand, brand.GRAPHITE, brand.style_ok (palette, show-face "
-                "fasteners, reveals, bend radius, window share)",
-                "brand.Brand, brand.GRAPHITE and brand.style_ok (the text of aicad help brand)"),
 ))
 
 __all__ = [

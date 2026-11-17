@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "brand"
+
+[[topic]]
+name = "brand"
+page = "aicad.kits.brand.help:brand_text"
+summary = "a product's look as data: brand.Brand, brand.GRAPHITE, brand.style_ok (palette, show-face fasteners, reveals, bend radius, window share)"
+resource = "brand.Brand, brand.GRAPHITE and brand.style_ok (the text of aicad help brand)"

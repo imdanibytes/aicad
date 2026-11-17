@@ -1,6 +1,6 @@
 """`aicad help analyses` (analysis layer spec §2.7, §2.8): the facet registry, the plugins and their reads and writes,
 the checks that read facets, the kits and how each asks for its analyses, and how a kit is added. Made from the
-registry (`aicad.analysis.kits`: every kit's facets, fallbacks, plugins, readers, codes and topic), so the page and the
+registry (`aicad.analysis.kits`: every kit's facets, fallbacks, plugins, readers, codes; its topic from its help file), so the page and the
 code are one list (tests/analysis/test_p1_help.py).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -9,6 +9,7 @@ import textwrap
 from aicad.analysis.facets import FACETS, READERS
 from aicad.analysis.kits import kits, tables
 from aicad.analysis.plugin import read_name
+from aicad.kit_help import of as help_of
 
 
 def _wrap(text: str, indent: str = "  ") -> list:
@@ -18,6 +19,12 @@ def _wrap(text: str, indent: str = "  ") -> list:
 def _plugin_line(p) -> str:
     reads = ", ".join(read_name(r) for r in p.reads) or "nothing"
     return f"{p.name} (v{p.version}): reads {reads}; writes {', '.join(p.writes)}"
+
+
+def _topic(kit) -> str | None:
+    """The first help topic `kit` ships (`aicad.kit_help`), else None."""
+    found = help_of(kit.module)
+    return found.topics[0].name if found is not None and found.topics else None
 
 
 def analyses_text() -> str:
@@ -48,7 +55,7 @@ def analyses_text() -> str:
             lines.append(f"  {_plugin_line(cls)} (a fallback)")
     for k in every:
         for cls in k.plugins:
-            where = f"; aicad help {k.topic.name}" if k.topic is not None else ""
+            where = f"; aicad help {_topic(k)}" if _topic(k) else ""
             lines.append(f"  {_plugin_line(cls)} (asked for: yield {cls.name}(...){where})")
     lines += ["", "Checks that read facets:"]
     for r in READERS:
@@ -56,7 +63,7 @@ def analyses_text() -> str:
         lines += _wrap(r.how, "    ")
     lines += ["", "Kits (each one package registering an AnalysisKit; aicad help <topic> where it has one):"]
     for k in every:
-        topic = f" (aicad help {k.topic.name})" if k.topic is not None else ""
+        topic = f" (aicad help {_topic(k)})" if _topic(k) else ""
         lines += _wrap(f"{k.name}{topic}: {k.summary}" + (
             f"; codes {', '.join(c.code for c in k.codes)}" if k.codes else "") + (
             f"; [materials.<name>] {', '.join(m.name for m in k.materials)}" if k.materials else ""))
@@ -69,7 +76,8 @@ def analyses_text() -> str:
     lines += [""] + _wrap(
         "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers an AnalysisKit(name=, "
         "module=__name__, facets=, shapes=, entities=, fallbacks=, plugins=, views=, solvers=, readers=, codes=, "
-        "materials=, topic=, tables=, asking=) with aicad.analysis.kits.register; its kernel side under "
+        "materials=, tables=, asking=) with aicad.analysis.kits.register, and ships its help beside it (help.toml: its "
+        "names' prefix and its topics, aicad.kit_help); its kernel side under "
         "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds one file of its own, "
         "aicad/analysis/builtin/<name>.kit, naming its module; a project's kit is listed in project.toml's [project] "
         "kits. A Solver's plugin is made by the kit and solved by the core, with the plugins of the analyses of the "

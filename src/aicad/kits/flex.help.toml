@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "flex"
+
+[[topic]]
+name = "flex"
+page = "aicad.kits.flex:flex_text"
+summary = "the flexure kit: one-piece compliant mechanisms, leaves that bend, poses, stress, fatigue and print checks"
+resource = "flexures: flex.Mechanism's bodies, leaves, drive and jaws, flex.make at a pose, and the six flex checks (the text of aicad help flex)"

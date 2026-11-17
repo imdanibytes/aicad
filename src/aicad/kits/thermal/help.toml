@@ -1,0 +1,9 @@
+# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "thermal"
+
+[[topic]]
+name = "thermal"
+page = "aicad.kits.thermal.help:thermal_text"
+summary = "heat and temperature: thermal.source, thermal.network (with bands), thermal.enclosure (a box's air), thermal.temps_ok"
+resource = "heat and temperature: thermal.source, thermal.network with its bands, thermal.enclosure's inside air, thermal.temps_ok, aicad analyse (the text of aicad help thermal)"

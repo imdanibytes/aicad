@@ -1,0 +1,8 @@
+# the toy kit's help (aicad.kit_help): a kit outside aicad ships its help beside its module the same way
+format = 1
+prefix = "toy"
+
+[[topic]]
+name = "toy"
+page = "tests.analysis.toy_kit:toy_text"
+summary = "a toy kit: loudness, toy.noise, toy.quiet_ok"

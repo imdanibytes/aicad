@@ -1,6 +1,6 @@
 """Analysis kits fuzz (analysis layer spec §2.8): the registry's invariants on random kits.
 
-- One name, one kit: registering a random sequence of kits (facets, codes, plugins, views, topics drawn from small
+- One name, one kit: registering a random sequence of kits (facets, codes, plugins, views drawn from small
   pools, so they collide) succeeds exactly where no name is another registered kit's, and a refusal changes nothing.
 - Registering is undone by unregistering: the facets, the codes `allow()` takes, the analysis codes and the kits are
   what they were.
@@ -45,8 +45,7 @@ def kit_specs(draw, i: int):
         facets=tuple(Facet(n, ("part",), "1") for n in draw(st.sets(st.sampled_from(POOL), max_size=2))),
         codes=tuple(kits.Code(c, "fuzz") for c in draw(st.sets(st.sampled_from(CODES), max_size=2))),
         plugins=tuple(_plugin(n) for n in draw(st.sets(st.sampled_from(("p.a", "p.b", "p.c")), max_size=1))),
-        views=tuple(kits.KitView(n, "m:f") for n in draw(st.sets(st.sampled_from(("v_a", "v_b")), max_size=1))),
-        topic=draw(st.sampled_from([None, kits.Topic("fz-topic", "m:f", "fuzz")])))
+        views=tuple(kits.KitView(n, "m:f") for n in draw(st.sets(st.sampled_from(("v_a", "v_b")), max_size=1))))
 
 
 def _state() -> tuple:
@@ -57,8 +56,7 @@ def _state() -> tuple:
 
 def _names(kit) -> set:
     return {*(("facet", f.name) for f in kit.facets), *(("code", c.code) for c in kit.codes),
-            *(("plugin", n) for n in kit.plugin_names), *(("view", v.name) for v in kit.views),
-            *(("topic", t.name) for t in [kit.topic] if t is not None)}
+            *(("plugin", n) for n in kit.plugin_names), *(("view", v.name) for v in kit.views)}
 
 
 @given(st.data())

@@ -86,9 +86,13 @@ def test_router_heat_table(project):
 
 
 def test_driver_bay_temperatures(project):
-    out = _analyse(project, "variants/thermal_router.py")
+    from threadpoolctl import threadpool_limits
+
+    with threadpool_limits(1):  # one BLAS thread, as under -n: its CPU seconds are seconds of work on any machine
+        out = _analyse(project, "variants/thermal_router.py")
     assert not out.errors, out.errors
-    assert out.seconds <= 10.0, f"aicad analyse took {out.seconds:.1f}s on the router (budget 10s)"
+    # CPU, not wall time: waiting for a busy machine's CPU is not counted (the full parallel run failed it)
+    assert out.cpu <= 10.0, f"aicad analyse took {out.cpu:.1f}s of CPU on the router (budget 10s)"
     assert [r.status for r in out.results] == ["pass"] * 4, [(r.name, r.message) for r in out.results]
     [(scope, temps)] = out.of("temperature")
     got = {}

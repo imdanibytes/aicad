@@ -4,9 +4,11 @@ drive is a loop that does not hold (`bad-load`, naming the drive to declare); th
 reads a band at each end, X and Y straddling the stated 0.1mm at 30N and Z passing, as the hand budget expects; a
 missing target is refused naming the research's derived cases."""
 import shutil
+import time
 from pathlib import Path
 
 import pytest
+from threadpoolctl import threadpool_limits
 
 from aicad import N, build_file, mm
 from aicad.core.graph import ModelError
@@ -144,18 +146,35 @@ __main_part__ = TipRouter
 '''
 
 
-SOLVES = {}  # R3 Task 5: the section solves the router fixture's build ran, and R3 Task 4's plate condensations
-# (`kernel.plates.spent`): a cold store's cost, none when warm
+SOLVES = {}  # R3 Task 5: the CPU seconds of the section solves the router fixture's build ran, and of R3 Task 4's
+# plate condensations (`kernel.plates.spent`): a cold store's cost, none when warm (the suite's store is shared by
+# its workers, so whether they run here depends on the others); and the CPU seconds of the tip check itself
+CPU = {}
 
 
 @pytest.fixture(scope="module")
 def router(project):
     from aicad.kernel import plates, warping
+    from aicad.kernel.measure import run
 
     (project / "parts" / "tiprouter.py").write_text(TIP)
-    before = warping.spent["seconds"] + plates.spent["seconds"]
-    result = build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
-    SOLVES["seconds"] = warping.spent["seconds"] + plates.spent["seconds"] - before
+    declared = run._run_declared
+
+    def timed(node, decl, *args, **kwargs):  # the check's CPU, which waiting for a busy machine's CPU does not count
+        start = time.process_time()
+        try:
+            return declared(node, decl, *args, **kwargs)
+        finally:
+            CPU[decl.label] = CPU.get(decl.label, 0.0) + time.process_time() - start
+
+    before = warping.spent["cpu"] + plates.spent["cpu"]
+    run._run_declared = timed
+    try:  # one BLAS thread, as under `-n` (tests/conftest.py): CPU seconds, not threads x seconds, on any machine
+        with threadpool_limits(1):
+            result = build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
+    finally:
+        run._run_declared = declared
+    SOLVES["cpu"] = warping.spent["cpu"] + plates.spent["cpu"] - before
     return result
 
 
@@ -195,6 +214,7 @@ def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):
     loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while this fixture's
     loop slices (the suite's store is a fresh one, tests/conftest.py; none once warm). The figures R3 Task 5 measured
     were the example router's two checks', not this fixture's: about 57s for 111 solves at A/400. R3 Task 4's review:
-    less its plates' condensations too, a cold store's alike."""
+    less its plates' condensations too, a cold store's alike. Timed in CPU seconds with one BLAS thread (about 25s
+    on a 4-CPU cloud box): its wall time also counted waiting for a CPU, and in the full parallel run it failed."""
     c = _tip(router)
-    assert c.seconds - SOLVES["seconds"] < 30, (c.seconds, SOLVES)
+    assert CPU[c.name] - SOLVES["cpu"] < 30, (CPU, SOLVES)

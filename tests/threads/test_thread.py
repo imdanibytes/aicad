@@ -68,9 +68,9 @@ def test_twenty_turns_build_in_under_2s():
     evaluate(Screw(length=3 * mm))  # warm the kernel's imports
     times = []
     for _ in range(2):
-        start = time.perf_counter()
+        start = time.process_time()
         built = evaluate(Rod())
-        times.append(time.perf_counter() - start)
+        times.append(time.process_time() - start)
         assert is_valid(built.body.shape)
         if times[-1] < 2.0:
             break

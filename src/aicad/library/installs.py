@@ -306,8 +306,10 @@ def entries(root: Path | None) -> list[CatalogEntry]:
     return out
 
 
-def _module_name(source: str, package: str, version: str) -> str:
-    return "aicad_catalog_" + "_".join(re.sub(r"\W", "_", x) for x in (source, package, version))
+def _module_name(source: str, package: str, version: str, tree: str) -> str:
+    """The installed package's module name: its source, name and version, and its files' tree hash, so a process that
+    loaded one project's `acme/brackets@1.0.0` never hands it to another project whose `acme` serves other files."""
+    return "aicad_catalog_" + "_".join(re.sub(r"\W", "_", x) for x in (source, package, version, tree[:12]))
 
 
 def load(root: Path, entry: CatalogEntry, version: str | None):
@@ -328,7 +330,7 @@ def load(root: Path, entry: CatalogEntry, version: str | None):
     if not folder.is_dir() or remote.tree_hash(folder) != row["tree"]:
         raise CatalogPinError(f"{entry.id} {version}: its files are missing or changed since install: aicad catalog "
                        f"--install {source}/{package}@{version} unpacks them again")
-    name = _module_name(source, package, version)
+    name = _module_name(source, package, version, row["tree"])
     if name not in sys.modules:
         spec = importlib.util.spec_from_file_location(name, folder / "__init__.py",
                                                       submodule_search_locations=[str(folder)])

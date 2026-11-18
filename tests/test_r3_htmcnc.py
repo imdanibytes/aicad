@@ -61,10 +61,10 @@ TIP, POINTS, PUSH, X_TIP_70 = sens.TIP, sens.POINTS, sens.PUSH, sens.X_TIP_70
 def run(tmp_path_factory):
     """One build, every check: its result and the loops its tip_ok cases built and solved, by axis."""
     root = Path(shutil.copytree(HTMCNC, tmp_path_factory.mktemp("h") / "htmcnc", ignore=IGNORE))
-    t = time.perf_counter()
+    t = time.process_time()
     with sens.captured() as cases:
         result = build_file("parts/htmcnc.py", root=root)
-    print(f"\nHTMCNC build, every check: {time.perf_counter() - t:.1f}s")
+    print(f"\nHTMCNC build, every check: {time.process_time() - t:.1f}s")
     assert set(cases) == {"x", "y", "z"}, sorted(cases)
     return result, cases
 

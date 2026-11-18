@@ -10,15 +10,22 @@ def without_deprecated(diagnostics):
 
 
 def example_lib(root):
-    """A context with example `root` on `sys.path` and its own `lib` package importable: every example names its
-    helpers' package `lib`, so the `lib` modules loaded before are set aside and, on leaving, the ones loaded inside
-    are dropped and those restored (W5: a router recorded in-process left its `lib` behind, and the plotter's
-    `import lib.axis` in the same worker then failed)."""
+    """A context with example `root` on `sys.path` and its own top-level packages (`lib`, `parts`, `variants`)
+    importable: every example names its helpers' package `lib` and its parts' `parts`, so the modules of those names
+    loaded before are set aside and, on leaving, the ones loaded inside are dropped and those restored. A test that
+    imports an example's modules any other way leaves them in `sys.modules` for every later test of its worker (W5:
+    a router recorded in-process left its `lib` behind, and the plotter's `import lib.axis` in the same worker then
+    failed; a collection-time `import parts.enclosed` made a later build's `from parts.router import ZStage` load the
+    repository's file, not its copy's)."""
     import sys
     from contextlib import contextmanager
 
+    from aicad.project import _top_names
+
+    tops = _top_names(root)
+
     def ours(k):
-        return k == "lib" or k.startswith("lib.")
+        return k.partition(".")[0] in tops
 
     @contextmanager
     def context():

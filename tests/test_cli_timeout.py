@@ -443,13 +443,13 @@ def test_sigint_to_the_parent_alone_is_forwarded(project):
     proc = _popen(project, "build", "parts/sleep_hang.py", "--timeout", "600")
     try:
         _started(proc, project)
-        start = time.monotonic()
         os.kill(proc.pid, signal.SIGINT)
         _, err = proc.communicate(timeout=30)
     finally:
         _kill_group(proc)
     assert proc.returncode == -signal.SIGINT
-    assert time.monotonic() - start < 2  # stopped by the forwarded SIGINT, not killed after the grace
+    # stopped by the forwarded SIGINT, not killed after the grace: the kill would have printed "did not stop" (a
+    # wall-clock bound here only measured how loaded the machine was)
     assert err.rstrip().endswith("KeyboardInterrupt") and "interrupted; the kernel did not stop" not in err
     assert "time.sleep(0.1)" in err
     _assert_gone(project)

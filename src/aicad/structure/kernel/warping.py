@@ -59,7 +59,8 @@ AREA_MATCH = 2e-2  # x the face's area: how far the polygon's area may stray fro
 RULE = "aicad-warping-1"  # aicad's own part of the key: bump it when the polygon or the normalisation changes
 
 _memo: dict = {}  # key -> the canonical solve's (j, cw, scx, scy, elements): identical stations share one lookup
-spent = {"solves": 0, "seconds": 0.0}  # this process's solves (store misses) and their wall time: a cold store's cost
+spent = {"solves": 0, "seconds": 0.0, "cpu": 0.0}  # this process's solves (store misses), their wall and CPU time: a
+# cold store's cost
 
 
 class SolveFailed(Exception):
@@ -262,10 +263,11 @@ def _lookup(canonical) -> tuple:
         if got is not None and all(k in got for k in ("j", "cw", "scx", "scy", "elements")):
             hit = (float(got["j"]), float(got["cw"]), float(got["scx"]), float(got["scy"]), int(got["elements"]))
         else:
-            t = time.perf_counter()
+            t, c = time.perf_counter(), time.process_time()
             hit = _solve(canonical)
             spent["solves"] += 1
             spent["seconds"] += time.perf_counter() - t
+            spent["cpu"] += time.process_time() - c
             j, cw, scx, scy, n = hit
             solve_store.put("sections", key, {"j": j, "cw": cw, "scx": scx, "scy": scy, "elements": n})
         _memo[key] = hit

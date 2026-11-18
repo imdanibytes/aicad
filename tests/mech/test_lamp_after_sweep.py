@@ -72,9 +72,9 @@ def test_the_lamps_both_arm_sweep(lamp_root, monkeypatch):
     from aicad import build_file
 
     monkeypatch.setenv("AICAD_CHECK_WORKERS", "1")
-    start = time.perf_counter()
+    start = time.process_time()
     [c] = build_file("parts/lamp.py", root=lamp_root, only=["sweep both arms"]).checks
-    took = time.perf_counter() - start
+    took = time.process_time() - start
     assert c.name == "sweep both arms"
     assert c.passed, c.message
     assert "13 lines" in c.message, c.message

@@ -69,7 +69,7 @@ def _version() -> str:
 
 
 VERSION = _version()
-spent = {"condensations": 0, "seconds": 0.0}  # this process's condensations (store misses) and their wall time
+spent = {"condensations": 0, "seconds": 0.0, "cpu": 0.0}  # this process's condensations (store misses), wall and CPU
 
 
 class KernelPlateError(sp.PlateError):
@@ -519,12 +519,13 @@ def plate_member(b, attach: list, e: float, nu: float, name: str = "") -> PlateM
     else:
         import time
 
-        t0 = time.perf_counter()
+        t0, c0 = time.perf_counter(), time.process_time()
         plate = geom.plate(e, nu)
         hi = sp.condense(plate, patches, "stiff")
         lo = hi if not hi.rigid else sp.condense(plate, patches, "soft")
         spent["condensations"] += 1 + (lo is not hi)
         spent["seconds"] += time.perf_counter() - t0
+        spent["cpu"] += time.process_time() - c0
         stiff, soft, rigid, capped, t_max, stored = hi.K, lo.K, hi.rigid, hi.capped, hi.t_max, False
         solve_store.put("plates", key, {"stiff": stiff, "soft": soft, "rigid": np.array(rigid, int),
                                         "capped": capped, "t_max": t_max})

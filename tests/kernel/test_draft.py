@@ -601,9 +601,9 @@ def test_forty_split_pieces_drafted_in_time():
             self.draft = Draft(self.split.below, 1 * deg, neutral=self.mid)
 
     p = Gon()
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(p)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 5, elapsed
     assert is_valid(built.body.shape)
     assert len(built.faces(p.draft.faces)) == 40

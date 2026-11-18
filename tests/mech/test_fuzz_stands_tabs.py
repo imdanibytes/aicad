@@ -5,8 +5,6 @@ falls as its wall thickens (a pin narrower than its bore); and on a built lever 
 tab's e1 (its top over the hole) grows; Table 3.9's pin plate (`eye_plate`) never asks more of a thicker plate, and
 on the lever the pin's ratio never rises as the tab's a or t grows.
 `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
-import sys
-from pathlib import Path
 
 import pytest
 from hypothesis import assume, given, settings
@@ -21,9 +19,7 @@ from aicad.kits.mech.stands import (
     tube_shear,
 )
 from aicad.profile import Profile
-
-sys.path.insert(0, str(Path(__file__).parent))
-from test_stands import Lever
+from tests.mech.test_stands import Lever
 
 E = st.floats(5, 60)
 T = st.floats(1, 20)

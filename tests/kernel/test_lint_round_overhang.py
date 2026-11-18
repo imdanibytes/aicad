@@ -297,9 +297,9 @@ class HoleRow(Part):
 
 def test_forty_round_tops_lint_in_bounded_time():
     built = evaluate(HoleRow())
-    start = time.perf_counter()
+    start = time.process_time()
     diags = [d for d in lint(built, fdm()) if d.code == "potential-overhang"]
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert len(diags) == 40 and all("round top 8mm across" in d.message for d in diags)
     assert elapsed < 5.0, elapsed
 
@@ -533,9 +533,9 @@ class HoleWall(Part):
 def _lint_time(built) -> tuple[float, list]:
     best, diags = math.inf, []
     for _ in range(3):
-        start = time.perf_counter()
+        start = time.process_time()
         diags = [d for d in lint(built, fdm()) if d.code == "potential-overhang"]
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.process_time() - start)
     return best, diags
 
 

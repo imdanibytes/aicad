@@ -52,7 +52,8 @@ class Analysed:
     """What `analyse` found: `results` (the analyses' and readers' `CheckResult`s), `facets` (name -> FacetValue on
     the root: each kit's `model`), `scoped` (each solver declaration's `Scoped` solve), `errors` (the build's error
     diagnostics), `warnings` the warnings of the passing checks that warn, each with its `allow()` applied, `root`
-    the root part's path, `seconds` the analysis's wall time (the build's left out)."""
+    the root part's path, `seconds` the analysis's wall time and `cpu` its CPU time (this process's, all threads; the
+    build's left out)."""
 
     root: str = ""
     results: list = field(default_factory=list)
@@ -61,6 +62,7 @@ class Analysed:
     scoped: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     seconds: float = 0.0
+    cpu: float = 0.0
     schedule: list = field(default_factory=list)
     replayed: list = field(default_factory=list)  # P4: the plugins replayed from the facet store, once per solve asked
     solved: list = field(default_factory=list)  # and those solved (and stored)
@@ -91,7 +93,7 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
     out = Analysed(errors=[d for d in result.diagnostics if d.level == "error" and d.suppressed_reason is None])
     if result.built is None:
         return out
-    started = time.perf_counter()
+    started, cpu = time.perf_counter(), time.process_time()
     built, profile = result.built, result.profile
     out.root = built.part.path
     facets = _store(cache, profile)  # P4: each plugin replayed where the store holds its key
@@ -122,6 +124,7 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
         facets.after_run()
     out.warnings = _apply_allows(built.part, _check_warnings(out.results), report_unused=False)
     out.seconds = time.perf_counter() - started
+    out.cpu = time.process_time() - cpu
     return out
 
 

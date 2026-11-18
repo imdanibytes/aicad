@@ -183,21 +183,29 @@ def test_vents_that_leave_room_for_both_walls_still_build():
         evaluate(vented)
 
 
-def test_explaining_a_shell_on_a_body_of_many_faces_keeps_to_its_budget():
+def test_explaining_a_shell_on_a_body_of_many_faces_keeps_to_its_budget(monkeypatch):
     """Spec §5.5: the colliding-walls search stops after `explain._BUDGET`
-    (2s), so explaining a shell refusal on a body of many faces (30 slots,
-    156 faces: the full search takes longer) still returns promptly. The
-    bound is generous for a loaded or throttled machine."""
-    import time
-
+    (point, other face) pairs, a count, not seconds: the same body is
+    searched as far, and explained the same, however loaded the machine is.
+    The full search of this body (30 slots, 156 faces) fits the budget; with
+    a budget of one face's pairs, it tests that face and stops."""
     part = box("base", 200, 50, 30)
     for i in range(30):
         part = cut(part, box("slot", 3, 3, 10, at=(5 + 6.5 * i, -1, 10)), "slot")
-    start = time.monotonic()
-    cause = explain.explain_shell(part, 2, [key.face for key in part.ref("base", "top")])
-    elapsed = time.monotonic() - start
-    assert elapsed < explain._BUDGET + 8, elapsed
+    openings = [key.face for key in part.ref("base", "top")]
+    tested = []
+    facing = explain._facing
+    monkeypatch.setattr(explain, "_facing", lambda q, n, c, others, t: tested.append(len(others)) or facing(q, n, c,
+                                                                                                         others, t))
+    cause = explain.explain_shell(part, 2, openings)
     assert cause is not None and "collide" in cause, cause
+    full = sum(tested)
+    assert 0 < full <= explain._BUDGET + max(tested) * 4 * 4, full
+    assert explain.explain_shell(part, 2, openings) == cause  # the same answer every time
+    tested.clear()
+    monkeypatch.setattr(explain, "_BUDGET", 1)
+    explain.explain_shell(part, 2, openings)
+    assert 0 < sum(tested) < full / 10, (sum(tested), full)
 
 
 def test_an_opening_too_narrow_for_the_walls_says_so():

@@ -469,9 +469,9 @@ def test_a_40_instance_tapered_pattern_is_fast(cut):
                              2 * mm, taper=10 * deg, cut=cut)
 
     p = Many()
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(p)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert p.f.count == 40
     assert all(len(built.faces(p.f[i].side["+u"])) == 1 for i in range(40))
     assert elapsed < 5.0, f"{elapsed:.2f}s"

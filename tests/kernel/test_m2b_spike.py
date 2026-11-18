@@ -1117,12 +1117,12 @@ def test_split_and_draft_forty_faces_in_time():
     import time
     g = _forty_gon()
     sides = [(f"g.side[{i}]", resolve(g.table, Tag("g", "side", key=i))) for i in range(40)]
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     s = faceops.split_faces(g, sides, Frame((0.0, 0.0, 10.0), X, Y, Z), "split")
-    t1 = time.perf_counter()
+    t1 = time.process_time()
     below = [(f"split.below[g.side[{i}]]", resolve(s.table, Tag("split", "below", Tag("g", "side", key=i)))) for i in range(40)]
     d = faceops.draft(s, below, 2, Frame((0.0, 0.0, 10.0), X, Y, Z), "taper")
-    t2 = time.perf_counter()
+    t2 = time.process_time()
     assert len(faces(s, "split", "below")) == 40 and len(faces(d, "taper", "faces")) == 40
     apothem = 20 * math.cos(math.pi / 40)
     section = lambda s_: 40 * (apothem - s_) ** 2 * math.tan(math.pi / 40)  # noqa: E731

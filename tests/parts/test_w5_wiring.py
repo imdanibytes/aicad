@@ -343,9 +343,9 @@ def test_the_router_passes_wiring_ok_as_landed(monkeypatch):
     import time
 
     router = _example(monkeypatch, "router", "Router", "router.py")
-    start = time.perf_counter()
+    start = time.process_time()
     got = results(router)
-    assert time.perf_counter() - start < 1.0
+    assert time.process_time() - start < 1.0
     assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
     # fix batch 3: the governor's M- its own net; fab gaps 2026-11-07: the fan's feed, the neutral's two returns and
     # its one net

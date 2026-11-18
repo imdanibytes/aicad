@@ -238,10 +238,13 @@ def explain_shell(target, thickness: float, openings=()) -> str | None:
 _NARROW = 1.05
 
 # Points sampled per face (a grid of N x N over its UV bounds, those inside
-# it kept) by the shell causes, and how long `_colliding_walls` may look (s;
-# spec §5.5).
+# it kept) by the shell causes, and how much `_colliding_walls` may look at
+# (spec §5.5): a count of the (sampled point, other face) pairs it tests, not
+# seconds, so the same body is always searched as far and explained the same
+# on a loaded machine as on an idle one (400,000 is about 2s on a 4-CPU box:
+# all of a 156-face body with 30 slots, which needs 370,000).
 _GRID = 4
-_BUDGET = 2.0
+_BUDGET = 400_000
 
 
 def _text(p) -> str:
@@ -388,9 +391,8 @@ def _colliding_walls(target, thickness: float, openings) -> str | None:
     a face across a small chamfer at 90deg, whose walls only meet at a
     corner) is where they collide. The closest such point is named, with
     the two faces and the material between them (the sampled point's
-    distance to the other face)."""
-    import time
-
+    distance to the other face). The search stops once it has tested
+    `_BUDGET` (point, other face) pairs."""
     from OCP.BRep import BRep_Builder
     from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
     from OCP.TopAbs import TopAbs_VERTEX
@@ -398,13 +400,13 @@ def _colliding_walls(target, thickness: float, openings) -> str | None:
 
     from aicad.kernel.faces import vertices_of
 
-    start = time.monotonic()
+    work = 0
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_VERTEX, TopAbs_FACE, ancestors)
     faces = [f for f in faces_of(target.shape) if not _is(f, openings)]
     worst = None  # (distance, point, face, others)
     for face in faces:
-        if time.monotonic() - start > _BUDGET:
+        if work >= _BUDGET:
             break
         touching = ShapeMap()
         for vertex in vertices_of(face):
@@ -417,7 +419,9 @@ def _colliding_walls(target, thickness: float, openings) -> str | None:
         builder.MakeCompound(compound)
         for other in others:
             builder.Add(compound, other)
-        for p, n in _inside_points(face, _GRID):
+        points = list(_inside_points(face, _GRID))
+        work += len(points) * len(others)
+        for p, n in points:
             q = tuple(p[k] - thickness * n[k] for k in range(3))
             hit = _facing(q, n, compound, others, thickness)
             if hit is not None and (worst is None or hit[0] < worst[0] - _TOL):

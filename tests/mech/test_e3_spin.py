@@ -79,10 +79,10 @@ class Fan(Assembly):
 
 
 def _turns(**attrs):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     result = build(type("F", (Fan,), attrs)())
     [c] = [c for c in result.checks if c.name.startswith("turns")]
-    return c, time.perf_counter() - t0
+    return c, time.process_time() - t0
 
 
 def test_a_wheel_clear_of_its_cup_passes_by_its_envelope():

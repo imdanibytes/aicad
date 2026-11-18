@@ -11,6 +11,7 @@
 import inspect
 import pkgutil
 import re
+import sys
 from importlib import import_module
 from pathlib import Path
 
@@ -146,10 +147,13 @@ def test_a_kit_outside_aicad_ships_its_help_the_same_way(tmp_path, monkeypatch):
         'format = 1\nprefix = "sonar"\nimports = "import sonar_kit as sonar"\n\n[[topic]]\nname = "sonar"\n'
         'page = "sonar_kit:sonar_text"\nsummary = "pings and echoes"\n', encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
-    with kits.registered(kits.AnalysisKit(name="sonar", module="sonar_kit")):
-        assert name_text("sonar.Ping").splitlines()[0] == "sonar.Ping  (import sonar_kit as sonar)"
-        assert topic_text("sonar") == "aicad help sonar: pings"
-        assert "  sonar " in help_index_text() and "pings and echoes" in help_index_text()
+    try:
+        with kits.registered(kits.AnalysisKit(name="sonar", module="sonar_kit")):
+            assert name_text("sonar.Ping").splitlines()[0] == "sonar.Ping  (import sonar_kit as sonar)"
+            assert topic_text("sonar") == "aicad help sonar: pings"
+            assert "  sonar " in help_index_text() and "pings and echoes" in help_index_text()
+    finally:
+        sys.modules.pop("sonar_kit", None)  # imported from this test's tmp dir: the next test's would be its own
 
 
 @pytest.mark.parametrize("text, why", [

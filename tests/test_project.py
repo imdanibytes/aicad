@@ -122,6 +122,43 @@ def test_a_helper_module_marked_none_has_no_main_part(tmp_path):
     assert load_part_class("parts/shared.py:Beta", root=root).__name__ == "Beta"  # a named class still builds
 
 
+def test_a_module_imported_another_way_never_shadows_the_projects_own(tmp_path, monkeypatch):
+    """A `lib` (or `parts`) package the process imported some other way (a script's `sys.path.insert` and `import
+    lib.dims`, another copy of the project, a test module's collection-time import) is set aside when a project with
+    its own `lib` loads: `from lib.dims import W` reads the project's file, fresh, whatever ran before in the
+    process. The full suite's router builds read the repository's `parts/router.py` in place of their copy's when a
+    test module had imported it at collection, and `tip_ok`'s cache saw "no stored body"."""
+    other = tmp_path / "other" / "lib"
+    other.mkdir(parents=True)
+    (other / "__init__.py").write_text("")
+    (other / "dims.py").write_text("W = 1\n")
+    root = tmp_path / "proj"
+    (root / "parts").mkdir(parents=True)
+    (root / "lib").mkdir()
+    (root / "project.toml").write_text("")
+    (root / "lib" / "__init__.py").write_text("")
+    (root / "lib" / "dims.py").write_text("W = 7\n")
+    (root / "parts" / "a.py").write_text(textwrap.dedent("""\
+        from aicad import Box, Part, mm
+        from lib.dims import W
+
+        class A(Part):
+            WIDTH = W
+
+            def build(self):
+                self.body = Box(W * mm, 1 * mm, 1 * mm)
+    """))
+    monkeypatch.syspath_prepend(str(other.parent))
+    import lib.dims
+
+    assert lib.dims.W == 1 and sys.modules["lib.dims"] is lib.dims
+    for _ in range(2):  # and again, with the first build's modules in place
+        result = build_file("parts/a.py", root=root)
+        assert result.ok, result.diagnostics
+        assert type(result.built.part).WIDTH == 7
+        assert sys.modules["lib.dims"].__file__ == str(root / "lib" / "dims.py")
+
+
 def test_no_part():
     with pytest.raises(AicadError) as exc:
         load_part_class("parts/none.py", root=ERRORS)

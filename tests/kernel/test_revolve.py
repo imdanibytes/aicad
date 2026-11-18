@@ -910,9 +910,9 @@ def _row(n, cut):
 def test_a_40_instance_revolve_pattern_is_fast(cut):
     import time
 
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(_row(40, cut))
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert is_valid(built.body.shape)
     assert_all_faces_tagged(built.body)
     assert elapsed < 10, elapsed

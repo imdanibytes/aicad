@@ -264,9 +264,9 @@ def _grid_part(cut: bool):
 @pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
 def test_a_10_by_10_grid_is_fast(cut):
     p = _grid_part(cut)
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(p)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert p.f.count == 100
     assert all(len(built.faces(p.f[i].side)) == 1 for i in range(100))
     assert elapsed < 2.0, f"{elapsed:.2f}s"
@@ -294,8 +294,8 @@ def test_shapes_of_reads_an_occt_list_without_the_slow_python_iterator():
     for lst in lists:
         got, want = shapes_of(lst), list(lst)
         assert len(got) == len(want) and all(x.IsSame(y) for x, y in zip(got, want))
-    start = time.perf_counter()
+    start = time.process_time()
     for _ in range(200):
         for lst in lists[:-1]:
             shapes_of(lst)
-    assert (time.perf_counter() - start) / (200 * (len(lists) - 1)) < 1e-4
+    assert (time.process_time() - start) / (200 * (len(lists) - 1)) < 1e-4

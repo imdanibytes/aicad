@@ -428,9 +428,9 @@ class Comb(Assembly):
 
 
 def test_a_forty_instance_pattern_tool_holds_under_a_time_bound():
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(Comb())
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert vol(built.children["side"].body.shape) == pytest.approx(400 * 50 * 20 - 40 * 4 * 5 * 20, rel=REL)
     assert elapsed < 20, elapsed
 

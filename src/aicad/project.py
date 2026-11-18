@@ -219,12 +219,50 @@ class _ProjectFinder(importlib.abc.MetaPathFinder):
         return spec
 
 
+def _top_names(root: Path) -> set[str]:
+    """The names `root` serves at its top level: its `*.py` modules and its folders (packages, namespace ones too)."""
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return set()
+    names = set()
+    for entry in entries:
+        if entry.name.startswith((".", "__")):
+            continue
+        if entry.is_dir() and entry.name.isidentifier():
+            names.add(entry.name)
+        elif entry.name.endswith(".py") and entry.name[:-3].isidentifier():
+            names.add(entry.name[:-3])
+    return names
+
+
+def _evict_shadows(root: Path) -> None:
+    """Drop from `sys.modules` each module named as one of `root`'s top-level names (`parts`, `lib.stage`) that this
+    loader did not import: one imported some other way (a script's `sys.path.insert` and `import lib.x`, another
+    copy of the project) would otherwise answer `from lib.stage import ...` in place of `root`'s own file, unhashed,
+    so the build's source paths and its cache keys would depend on what the process imported before it. aicad, the
+    standard library and installed packages are kept, as `_purge` keeps them."""
+    tops = _top_names(root)
+    if not tops:
+        return
+    protected = _protected()
+    for name in [n for n in sys.modules if n.partition(".")[0] in tops]:
+        module = sys.modules.get(name)
+        if module is None or hasattr(module, "__aicad_sha256__"):
+            continue
+        files = _module_files(module)
+        if files and not any(_under(f, protected) for f in files):
+            del sys.modules[name]
+
+
 @contextmanager
 def _project_imports(root: Path):
     """While active, `root` is importable (first on `sys.path`) and its
     modules are loaded fresh. On entry, every module an earlier load
-    imported is purged."""
+    imported is purged, and so is any module that would shadow one of
+    `root`'s (`_evict_shadows`)."""
     _purge()
+    _evict_shadows(root)
     importlib.invalidate_caches()
     finder = _ProjectFinder(root)
     sys.path.insert(0, str(root))

@@ -529,9 +529,9 @@ def test_45_separate_holes_stay_fast_and_exact(depth):
     import time
 
     b = base_box()
-    start = time.perf_counter()
+    start = time.process_time()
     h = holes(b, top_frame(b), 1, _grid(9, 5, 3), "h", depth=depth)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 1.0, f"45 holes took {elapsed:.2f}s"
     assert volume(h.shape) == pytest.approx(6000 - 45 * math.pi * (depth or 10), rel=1e-9)
     assert len(h.ref("h", "wall")) == 45

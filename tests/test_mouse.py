@@ -6,11 +6,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-
-from aicad import build_file
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
-from aicad.kernel.measure_expr import measure
+
+from aicad import build_file
 
 MOUSE = Path(__file__).parent.parent / "examples" / "mouse"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -81,7 +80,6 @@ def test_the_base_is_screwed_to_the_shells_bosses(result):
 def test_the_shell_runs_through_its_profiles_with_no_seam(result):
     """The skin's outside is one face (no fillet, no seam between pieces), and every profile point the cuts left
     standing lies on the shell (0.05mm: the network's crossing tolerance)."""
-    import sys
 
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -89,11 +87,10 @@ def test_the_shell_runs_through_its_profiles_with_no_seam(result):
 
     shell = result.built.children["shell"]
     assert len(shell.faces(shell.part.body.side)) == 1
-    sys.path.insert(0, str(MOUSE / "parts"))
-    try:
+    from tests.helpers import example_lib
+
+    with example_lib(MOUSE / "parts"):
         import mouse
-    finally:
-        sys.path.pop(0)
     near = 0
     for profile in mouse.profiles():
         for p in profile:

@@ -90,10 +90,10 @@ def test_the_end_frame_is_turned_by_the_twist():
 
 def test_a_herringbone_is_one_sweep_with_no_face_at_its_middle():
     """Fix round 1: one MakePipeShell with a two-edge spine and auxiliary helix, no boolean: fast and seamless."""
-    t = time.perf_counter()
+    t = time.process_time()
     p = Herringbone()
     built = evaluate(p)
-    assert time.perf_counter() - t < 2.0
+    assert time.process_time() - t < 2.0
     shape = built.body.shape
     assert is_valid(shape) and len(solids_of(shape)) == 1
     assert volume(shape) == pytest.approx(_area() * 8, rel=1e-4)

@@ -67,16 +67,16 @@ def _slit_skin():
 def test_classifying_a_point_costs_tens_of_lines():
     shape = _slit_skin()
     points = [gp_Pnt(10 + k, 5, 10) for k in range(POINTS)]
-    start = time.perf_counter()
+    start = time.process_time()
     states = [BRepClass3d_SolidClassifier(shape, p, 1e-6).State() for p in points]
-    classify = (time.perf_counter() - start) / POINTS
+    classify = (time.process_time() - start) / POINTS
     assert states == [TopAbs_IN] * POINTS
     rays = IntCurvesFace_ShapeIntersector()
     rays.Load(shape, 1e-6)
-    start = time.perf_counter()
+    start = time.process_time()
     for p in points:
         rays.Perform(gp_Lin(p, gp_Dir(0.3, 0.5, 0.8)), -1e9, 1e9)
-    ray = (time.perf_counter() - start) / POINTS
+    ray = (time.process_time() - start) / POINTS
     if classify < 5 * ray:
         pytest.fail(_fixed(f"a point classified in {classify * 1e3:.2g}ms, a line in {ray * 1e3:.2g}ms"))
     assert classify > 10 * ray

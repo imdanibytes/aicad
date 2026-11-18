@@ -595,13 +595,13 @@ def test_a_long_path_is_checked_quickly():
     of 40 teeth) and 40 fillets stay well under a second."""
     import time
 
-    start = time.perf_counter()
+    start = time.process_time()
     path = Sketch.path()
     for i in range(40):
         path = path.line_to(P(3 * i + 1, 0)).line_to(P(3 * i + 1, 10)).fillet(0.2 * mm).line_to(P(3 * i + 3, 10))
     s = path.line_to(P(120, -5)).line_to(P(0, -5)).close()
     assert len(s.keys) == 40 * 3 + 40 + 3
-    assert time.perf_counter() - start < 2.0
+    assert time.process_time() - start < 2.0
 
 
 def test_float_noisy_ends_still_merge_across_the_mirror_line():

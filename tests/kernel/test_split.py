@@ -767,9 +767,9 @@ def test_forty_sides_split_and_fused_in_time():
             self.cap = Box(10 * mm, 10 * mm, 5 * mm).on(self.prism.end)
 
     p = Gon()
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(p)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 5, elapsed
     assert len(built.faces(p.split.below)) == 40
     assert len(built.faces(p.split.above)) == 40

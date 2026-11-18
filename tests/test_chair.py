@@ -132,10 +132,10 @@ def test_it_builds_folded(root):
 
 
 def test_the_strut_is_synthesised_and_moves_well(result):
-    import sys
+    from tests.helpers import example_lib
 
-    sys.path.insert(0, str(CHAIR / "parts"))
-    import chair
+    with example_lib(CHAIR / "parts"):
+        import chair
 
     assert chair.C == chair.STRUT.best.a1 and chair.D == chair.STRUT.best.b1
     assert chair.STRUT.best.transmission > 30.5  # the hand script's, which this replaces

@@ -102,11 +102,8 @@ def test_the_cradle_follows_the_cutters_grip_in_the_collet(project):
     plate, cutter = short.built.part.z.plate, short.built.part.z.cutter
     assert cutter.stickout.value == pytest.approx(48.5, abs=1e-9) and cutter.insert.value == 15
     assert plate.cradle_x.value == pytest.approx(3.0, abs=1e-9)
-    import sys
+    from tests.helpers import example_lib
 
-    sys.path.insert(0, str(project))
-    try:
+    with example_lib(project):
         from lib.router_parts import cradle_x
-    finally:
-        sys.path.remove(str(project))
     assert cradle_x(C3D_201, 15 * mm).value == pytest.approx(3.0) and cradle_x(cutter).value == pytest.approx(3.0)

@@ -50,9 +50,9 @@ def _grid(cut: bool, nominal: bool = False):
 
 
 def _timed(part) -> tuple:
-    start = time.perf_counter()
+    start = time.process_time()
     built = evaluate(part)
-    return built, time.perf_counter() - start
+    return built, time.process_time() - start
 
 
 def _spy(monkeypatch):

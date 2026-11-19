@@ -81,6 +81,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.kit import Kit, register
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.core.boolean import opposite_faces as _opposite
 
@@ -1092,3 +1093,8 @@ from .wood_common import (  # noqa: F401  (moved; old paths kept)
 from .wood_tenons import (  # noqa: F401  (moved; old paths kept)
     Peg, Wedge, _Drawbore, _apart, _clip, _peg_trim, _wedge_trim, mortise_tenon, tenons_meet,
 )
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
+KIT = register(Kit(
+    name="wood", module=__name__,
+    summary="solid-wood joinery: box and carcass joints, tenons, dovetails, grain and seasonal movement"))

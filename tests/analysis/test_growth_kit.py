@@ -370,4 +370,4 @@ def test_the_kit_takes_no_core_edit():
     named = [p for p in src.rglob("*.py") if kit not in p.parents and any(w in p.read_text(encoding="utf-8")
                                                                          for w in words)]
     assert not named, named
-    assert (src / "analysis" / "builtin" / "growth.kit").read_text(encoding="utf-8").strip() == "aicad.kits.growth"
+    assert (src / "builtin_kits" / "growth.kit").read_text(encoding="utf-8").strip() == "aicad.kits.growth"

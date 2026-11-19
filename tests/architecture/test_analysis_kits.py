@@ -1,12 +1,12 @@
 """Analysis kits out of the core (analysis layer spec §2.8), as an import graph: no core module imports an analysis
-kit, and no kit imports another. The kits are the registry's (`aicad.analysis.kits.kits()`), wherever they live: a kit
+kit, and no kit imports another. The kits are the registry's (`aicad.kit.kits()`, those with an analysis section), wherever they live: a kit
 in `aicad.kits.<name>`, in `aicad.structure.modes` or anywhere else is covered, its package's modules with it, and a
 new kit edits nothing here. The `declared` kit is the core's own facets (temperature, modulus), which the core reads.
 
 An import counts in every spelling: `import a.b`, `from a import b` (the submodule `a.b` too), a relative import, an
 import inside a function, and an `import_module("a.b")` or `__import__("a.b")` with a literal name. The core's one
-way to a kit is the registry: `aicad.analysis.builtin_kits` finds the built-in kits' modules by name (one file each under
-`aicad/analysis/builtin/`), `kits.load_builtin` imports them, and kernel functions are named as `"module:function"`
+way to a kit is the registry: `aicad.kit` finds the built-in kits' modules by name (one file each under
+`aicad/builtin_kits/`), `load_builtin` imports them, and kernel functions are named as `"module:function"`
 strings a kit gives."""
 import ast
 
@@ -16,10 +16,11 @@ from tests.architecture import source
 
 
 def _registry() -> dict:
-    """kit name -> its module, every registered kit's but the core's own `declared` one."""
-    from aicad.analysis.kits import kits
+    """kit name -> its module, every registered kit with an analysis section but the core's own `declared` one."""
+    from aicad.analysis.kits import has_analysis
+    from aicad.kit import kits
 
-    return {k.name: k.module for k in kits() if k.name != "declared"}
+    return {k.name: k.module for k in kits() if k.name != "declared" and has_analysis(k)}
 
 
 def _kit_of(module: str, kits: dict) -> str | None:

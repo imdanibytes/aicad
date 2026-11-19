@@ -247,6 +247,7 @@ their hole tables and drawings call each half out with its fit, "bored with cap 
 whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kit import Kit, register
 from aicad.kits.mech import belt_checks
 from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
@@ -288,3 +289,8 @@ __all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
            "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/mech.kit`
+KIT = register(Kit(
+    name="mech", module=__name__,
+    summary="mechanisms: gears, belts, screws, springs, linkages, slides, fits and the statics of a pose"))

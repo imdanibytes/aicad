@@ -5,7 +5,7 @@ hole, through the door or a gland it does not fit; a fan with no outlet) and pas
 import pytest
 
 from aicad import Angle, Assembly, Box, Datum, Part, build, deg, mm, no_interference
-from aicad.analysis import kits
+from aicad import kit as registry
 from aicad.kits import cabinet
 from aicad.parts import Cable
 from aicad.profile import Profile
@@ -73,7 +73,7 @@ def _checks(spec, **kw) -> dict:
 
 
 def test_the_kit_is_registered_with_its_topic_and_codes():
-    kit = next(k for k in kits.kits() if k.name == "cabinet")
+    kit = next(k for k in registry.kits() if k.name == "cabinet")
     from aicad.kit_help import of
 
     assert kit.module == "aicad.kits.cabinet" and not kit.facets

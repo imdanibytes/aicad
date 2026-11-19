@@ -664,7 +664,7 @@ def _read_toml(path: Path, filename: str) -> dict:
 
 def _project_kits(raw, root: Path, filename: str) -> None:
     """`[project] kits = ["noise_kit"]`: the project's own analysis kits (spec §2.8), modules found from the project's
-    folder, each registering its `AnalysisKit` on import; imported before `[materials]` is read, so their material
+    folder, each registering its `Kit` on import (its requirements loaded with it); imported before `[materials]` is read, so their material
     properties parse there as the built-in kits' do."""
     if raw is None:
         return

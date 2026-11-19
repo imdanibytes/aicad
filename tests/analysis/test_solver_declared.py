@@ -7,10 +7,11 @@ from typing import ClassVar
 import pytest
 
 from aicad import Assembly, Box, Part, build, mm
-from aicad.analysis import kits
+from aicad import kit as registry
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import Facet
-from aicad.analysis.kits import AnalysisKit, Solver
+from aicad.analysis.kits import Solver
+from aicad.kit import Kit
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import PASS, Declaration, Measured
 from aicad.errors import caller_source
@@ -71,7 +72,7 @@ def measure_other(node, decl, call):
     return _result(node, decl, PASS, "fine")
 
 
-KIT = AnalysisKit(
+KIT = Kit(
     name="sd", module=__name__, summary="a solver whose maker reads its checks()",
     facets=(Facet("sd_count", ("part",), "1", means="how many sd.other_ok its checks() yield"),),
     plugins=(Count,),
@@ -99,7 +100,7 @@ class Rig(Assembly):
 @pytest.fixture
 def kit():
     SEEN.clear()
-    with kits.registered(KIT):
+    with registry.registered(KIT):
         yield
 
 

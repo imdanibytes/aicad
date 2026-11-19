@@ -3,9 +3,10 @@ and every kit export (`parts`).
 
 - `rows`: every row `aicad.catalog_search.all_items` gives (the bolts, bearings, motors, cables, ... aicad has long had).
 - `parts`: each `Part` class in the `__all__` of `aicad`, `aicad.parts` and every kit module (each module in
-  `aicad.kits`, and every registered analysis kit's, wherever it lives), with its params and their defaults; and each
-  catalogue row a kit exports that `all_items` does not hold (an UPPERCASE name whose value is a frozen dataclass with
-  a `name`: the cabinet kit's `GLAND_M16`). A new kit is found here by its exports alone: nothing to register.
+  `aicad.kits`, and every registered kit's, wherever it lives: its `Kit.parts` module, else its own), with its params
+  and their defaults; and each catalogue row a kit exports that `all_items` does not hold (an UPPERCASE name whose
+  value is a frozen dataclass with a `name`: the cabinet kit's `GLAND_M16`). A kit under `aicad.kits` is found here
+  by its exports alone; any other by its registered `Kit`.
 
 Both are read once a process (`cached`). Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -15,11 +16,11 @@ from functools import cache
 from importlib import import_module
 
 import aicad.kits as kits_package
-from aicad.analysis.kits import kits
 from aicad.catalog import import_name
 from aicad.catalog_search import all_items
 from aicad.core.part import Assembly, Part
 from aicad.core.units import value_text
+from aicad.kit import kits
 from aicad.library.entry import CatalogEntry, first_line
 
 Entry = CatalogEntry
@@ -55,11 +56,12 @@ def rows(root=None) -> list[Entry]:
 
 def kit_modules() -> list[str]:
     """Every kit module: each module in `aicad.kits` (a package or a one-file kit, not its `_` private modules), then
-    each registered analysis kit's module not among them."""
+    each registered kit's (`aicad.kit`: its `parts` module, else its own) not among them."""
     out = [f"aicad.kits.{m.name}" for m in pkgutil.iter_modules(kits_package.__path__) if not m.name.startswith("_")]
     for kit in kits():
-        if kit.module not in out and kit.name != "declared":
-            out.append(kit.module)
+        module = kit.parts or kit.module
+        if module not in out and kit.name != "declared":
+            out.append(module)
     return out
 
 
@@ -98,7 +100,7 @@ def _parts() -> tuple:
                 seen.add(id(value))
                 out.append((class_entry(value, module, attr), value))
             elif (attr.isupper() and dataclasses.is_dataclass(value) and not isinstance(value, type)
-                  and type(value).__name__ != "AnalysisKit"
+                  and type(value).__name__ != "Kit"
                   and isinstance(_own(value, "name"), str) and id(value) not in held
                   and id(value) not in seen and module.startswith("aicad.kits")):
                 seen.add(id(value))

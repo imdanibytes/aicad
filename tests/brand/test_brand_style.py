@@ -199,7 +199,7 @@ def test_style_ok_refuses_what_is_not_a_product_or_a_brand():
 
 
 def test_the_kit_is_built_in_with_its_help_and_codes(capsys):
-    from aicad.analysis.kits import kits
+    from aicad.kit import kits
     from aicad.cli import main
     from aicad.diagnostics import allowable, analysis_codes
     from aicad.help_pages import help_index_text, topic_names, topic_text

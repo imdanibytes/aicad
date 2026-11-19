@@ -20,6 +20,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
 from aicad.core.units import mm, require, value_text
 from aicad.errors import caller_source
+from aicad.kit import Kit, register
 from aicad.kits import KitJoint
 from aicad.core.part_fields import optional
 
@@ -807,3 +808,8 @@ def fdm_text() -> str:
         "  test data exists: its capacity is the screws' and the bearing's only (labelled so). A seam is where a",
         "  split base's load path breaks: split it away from the belt loop's highest moment, or bridge it with ribs.",
     ])
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fdm.kit`
+KIT = register(Kit(
+    name="fdm", module=__name__,
+    summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams"))

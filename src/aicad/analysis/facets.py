@@ -16,9 +16,9 @@ from aicad.core.units import is_number
 from aicad.errors import AicadError
 
 # the entity kinds the core gives (a part's, its ports', a cable's) and those kept for kits to come; a kit adds its
-# own (`AnalysisKit.entities`), so the kinds are these and every registered kit's
+# own (`Kit.entities`), so the kinds are these and every registered kit's
 CORE_KINDS = ("part", "port", "cable", "member", "coordinate")
-KINDS = CORE_KINDS  # the old name: the core's alone (a kit's are in `AnalysisKit.entities`)
+KINDS = CORE_KINDS  # the old name: the core's alone (a kit's are in `Kit.entities`)
 MAPPINGS = ("consistent", "conservative")
 
 
@@ -33,7 +33,7 @@ class AnalysisError(AicadError):
 class Shape:
     """What one value of a facet is (spec §2.8): `dims` () a number, (3,) a vec3, (n, m) an n-by-m grid (a pattern
     over (θ, φ)), as nested tuples of floats. One type for every shape: it checks a value and a band, flattens a value
-    for the facet store and its tolerance, and prints a table's cell. A kit may register its own (`AnalysisKit.shapes`,
+    for the facet store and its tolerance, and prints a table's cell. A kit may register its own (`Kit.shapes`,
     a subclass whose `cell` says more)."""
 
     name: str
@@ -169,12 +169,12 @@ class Reader:
 
 
 class _Facets(dict):
-    """`FACETS`: name -> `Facet`, every registered kit's (`aicad.analysis.kits`), the built-in kits read in on first
+    """`FACETS`: name -> `Facet`, every registered kit's (`aicad.kit`), the built-in kits read in on first
     use. A dict, so a test adds a facet of its own for a block (`monkeypatch.setitem(FACETS, ...)`)."""
 
     def _ready(self):
-        if not _LOADED[0]:  # set by `kits.load_builtin` once every built-in kit has registered
-            from aicad.analysis.kits import load_builtin
+        if not _LOADED[0]:  # set by `aicad.kit.load_builtin` once every built-in kit has registered
+            from aicad.kit import load_builtin
 
             load_builtin()
 

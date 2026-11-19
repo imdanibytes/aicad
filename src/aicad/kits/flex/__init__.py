@@ -123,6 +123,7 @@ from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
 from aicad.core.units import MPa, N, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.kit import Kit, register
 from aicad.structure import flexure as fx
 
 __all__ = ["FlexDesign", "FlexCheck", "Mechanism", "checks", "design_of", "flex_text", "make", "pieces", "probes"]
@@ -1157,3 +1158,8 @@ def flex_text() -> str:
         "Warnings: flex-fatigue (no S-N data, or past it), flex-layers (a leaf lying flat or not whole lines),",
         "flex-root (a sharp root).",
     ])
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/flex.kit`
+KIT = register(Kit(
+    name="flex", module=__name__,
+    summary="one-piece compliant mechanisms: leaves that bend, poses, stress, fatigue and print checks"))

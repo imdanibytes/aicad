@@ -38,6 +38,7 @@ from aicad.core.features import Extrude
 from aicad.core.graph import ModelError
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, mm
+from aicad.kit import Kit, register
 
 __all__ = ["Plug"]
 
@@ -110,3 +111,8 @@ class Plug(Tool):
         if 2 * p >= w:  # the roof closes: a full point
             top = [(0 * mm, h / 2 + p)]
         return Sketch.polygon(points=[(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), *top, (-w / 2, h / 2)])
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/electronics.kit`
+KIT = register(Kit(
+    name="electronics", module=__name__,
+    summary="a cable plug's clearance envelope (Plug), a Tool a case is cut with"))

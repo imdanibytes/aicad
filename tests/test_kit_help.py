@@ -35,7 +35,7 @@ def _kit_modules() -> list:
 def test_every_kit_that_exports_names_ships_help():
     missing = [m for m in _kit_modules() if kit_help.read(m) is None]
     assert not missing, f"kits without a help file (help.toml, or <kit>.help.toml beside a one-file kit): {missing}"
-    from aicad.analysis.kits import kits
+    from aicad.kit import kits
 
     unhelped = [k.module for k in kits() if k.module.startswith("aicad.kits.") and kit_help.read(k.module) is None]
     assert not unhelped, f"analysis kits without a help file: {unhelped}"
@@ -136,7 +136,7 @@ def test_the_thermal_topic_says_what_an_enclosure_models():
 
 def test_a_kit_outside_aicad_ships_its_help_the_same_way(tmp_path, monkeypatch):
     """A project's kit: its module and help file on the path, registered; its names and topic need no core edit."""
-    from aicad.analysis import kits
+    from aicad import kit as registry
     from aicad.help_names import name_text
     from aicad.help_pages import help_index_text, topic_text
 
@@ -148,7 +148,7 @@ def test_a_kit_outside_aicad_ships_its_help_the_same_way(tmp_path, monkeypatch):
         'page = "sonar_kit:sonar_text"\nsummary = "pings and echoes"\n', encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
-        with kits.registered(kits.AnalysisKit(name="sonar", module="sonar_kit")):
+        with registry.registered(registry.Kit(name="sonar", module="sonar_kit")):
             assert name_text("sonar.Ping").splitlines()[0] == "sonar.Ping  (import sonar_kit as sonar)"
             assert topic_text("sonar") == "aicad help sonar: pings"
             assert "  sonar " in help_index_text() and "pings and echoes" in help_index_text()
@@ -181,7 +181,7 @@ def test_defaults_are_the_modules_own_spelling():
 def test_a_projects_bad_help_is_left_out_and_named(tmp_path, monkeypatch):
     """A project's kit whose help file does not read, or takes a core topic or prefix or another kit's, is left out
     (named under `aicad help`); every other kit's help stays."""
-    from aicad.analysis import kits
+    from aicad import kit as registry
     from aicad.help_names import name_text
     from aicad.help_pages import help_index_text, topic_names
 
@@ -196,7 +196,7 @@ def test_a_projects_bad_help_is_left_out_and_named(tmp_path, monkeypatch):
                       ('prefix = "dup"\npages = 1\n', "'pages' is no kit help key")):
         (tmp_path / "dup_kit.help.toml").write_text(body, encoding="utf-8")
         kit_help._read.cache_clear()
-        with kits.registered(kits.AnalysisKit(name="dup", module="dup_kit")):
+        with registry.registered(registry.Kit(name="dup", module="dup_kit")):
             names = topic_names()
             index = help_index_text()
             assert why in index, (why, index[-400:])

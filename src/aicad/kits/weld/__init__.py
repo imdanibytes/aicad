@@ -105,6 +105,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.spine import Spine, cross, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.kit import Kit, register
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.processes.tube.tube_rules import VENT
 from aicad.core.vec import dot as _dot
@@ -234,6 +235,11 @@ class Tube(Part):
     bend: float = 0.0
     ovals: tuple = ()
     butt: tuple = ()
+
+    def wall_stations(self) -> list:
+        """`[(at, wall), ...]` (mm) along its centreline (`butt_stations`): how a kit that reads tubes by their trait
+        (`mech.stands`' slings and links) reads a butted tube's wall without importing this kit."""
+        return butt_stations(self)
 
     def build(self):
         r = self.od / 2
@@ -1176,3 +1182,8 @@ from aicad.kits.weld.weld_frame import (  # the frame checks, which read this mo
     pedalling,
     tube_frame,
 )
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/weld.kit`
+KIT = register(Kit(
+    name="weld", module=__name__, requires=("mech",),
+    summary="welded tube frames: tubes cut from stock, coped and fillet-welded, and their frame checks"))

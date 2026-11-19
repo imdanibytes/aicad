@@ -14,7 +14,8 @@ from typing import ClassVar
 
 from aicad.analysis.entity_keys import EntityKey, PortKey
 from aicad.analysis.facets import Facet
-from aicad.analysis.kits import AnalysisKit, KitView, Solver
+from aicad.analysis.kits import KitView, Solver
+from aicad.kit import Kit
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import PASS, Declaration, Measured
 from aicad.errors import caller_source
@@ -94,7 +95,7 @@ def measure_pattern(node, decl, call):
     return _result(node, decl, PASS, f"{len(top)} antennas: {said}", inputs=tuple(grids.assumed))
 
 
-KIT = AnalysisKit(
+KIT = Kit(
     name="sk_rf", module=__name__, summary="an RF-shaped skeleton: each antenna's pattern over (θ, φ)",
     entities={"sk_antenna": f"{__name__}:antennas"},
     facets=(Facet("sk_pattern", ("sk_antenna",), "dB", shape=("array", (THETA, PHI)), means="an antenna's grid"),),

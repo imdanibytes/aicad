@@ -1,14 +1,15 @@
 """`aicad help analyses` (analysis layer spec §2.7, §2.8): the facet registry, the plugins and their reads and writes,
 the checks that read facets, the kits and how each asks for its analyses, and how a kit is added. Made from the
-registry (`aicad.analysis.kits`: every kit's facets, fallbacks, plugins, readers, codes; its topic from its help file), so the page and the
+registry (`aicad.kit`, the analysis section `aicad.analysis.kits`: every kit's facets, fallbacks, plugins, readers, codes; its topic from its help file), so the page and the
 code are one list (tests/analysis/test_p1_help.py).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
 from aicad.analysis.facets import FACETS, READERS
-from aicad.analysis.kits import kits, tables
+from aicad.analysis.kits import has_analysis, tables
 from aicad.analysis.plugin import read_name
+from aicad.kit import kits
 from aicad.kit_help import of as help_of
 
 
@@ -29,7 +30,7 @@ def _topic(kit) -> str | None:
 
 def analyses_text() -> str:
     """The page."""
-    every = kits()
+    every = [k for k in kits() if has_analysis(k)]
     lines = [
         "aicad help analyses: facets, the plugins that write them, and the checks that read them",
         "",
@@ -61,12 +62,12 @@ def analyses_text() -> str:
     for r in READERS:
         lines.append(f"  {r.check}: {', '.join(r.facets)}")
         lines += _wrap(r.how, "    ")
-    lines += ["", "Kits (each one package registering an AnalysisKit; aicad help <topic> where it has one):"]
+    lines += ["", "Kits that analyse (each one package registering a Kit; aicad help <topic> where it has one):"]
     for k in every:
         topic = f" (aicad help {_topic(k)})" if _topic(k) else ""
         lines += _wrap(f"{k.name}{topic}: {k.summary}" + (
             f"; codes {', '.join(c.code for c in k.codes)}" if k.codes else "") + (
-            f"; [materials.<name>] {', '.join(m.name for m in k.materials)}" if k.materials else ""))
+            f"; [materials.<name>] {', '.join(m.name for m in k.properties)}" if k.properties else ""))
     asking = " ".join(k.asking for k in every if k.asking)
     lines += [""] + _wrap(f"Asking for an analysis: {asking} Analyses are deferred: aicad analyse FILE [--facet "
                           f"{','.join(tables())}] [--why PATH] runs them and prints each facet as a "
@@ -74,14 +75,15 @@ def analyses_text() -> str:
                           f"function that declared them). Without one every check reads the numbers it always read: "
                           f"declare service_temp = 50 (°C) on a part's class, or cables_ok(self, ambient=40).", "")
     lines += [""] + _wrap(
-        "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers an AnalysisKit(name=, "
-        "module=__name__, facets=, shapes=, entities=, fallbacks=, plugins=, views=, solvers=, readers=, codes=, "
-        "materials=, tables=, asking=) with aicad.analysis.kits.register, and ships its help beside it (help.toml: its "
-        "names' prefix and its topics, aicad.kit_help); its kernel side under "
+        "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers a Kit(name=, "
+        "module=__name__, summary=, requires=, facets=, shapes=, entities=, fallbacks=, plugins=, views=, solvers=, "
+        "readers=, codes=, properties=, tables=, asking=) with aicad.kit.register, and ships its help beside it "
+        "(help.toml: its names' prefix and its topics, aicad.kit_help); its kernel side under "
         "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds one file of its own, "
-        "aicad/analysis/builtin/<name>.kit, naming its module; a project's kit is listed in project.toml's [project] "
-        "kits. A Solver's plugin is made by the kit and solved by the core, with the plugins of the analyses of the "
-        "same checks() whose facets it reads, by name: a kit never imports another. A check reads any facet with "
+        "aicad/builtin_kits/<name>.kit, naming its module; an installed package names it in the aicad.kits entry-point "
+        "group; a project's kit is listed in project.toml's [project] kits. requires= names the kits it builds on, "
+        "loaded first. A Solver's plugin is made by the kit and solved by the core, with the plugins of the analyses of the "
+        "same checks() whose facets it reads, by name: a kit never imports another to compose. A check reads any facet with "
         "aicad.analysis.kernel.backbone_reader.facet(part or port, name) and says so with "
         "Declaration.facet_reads() -> ((facet, part or None), ...).") + [""]
     return "\n".join(lines)

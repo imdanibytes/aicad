@@ -26,14 +26,8 @@ from typing import ClassVar
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import (
-    AnalysisKit,
-    Code,
-    Solver,
-    Table,
-    register,
-    solver_for,
-)
+from aicad.analysis.kits import Code, Solver, Table, solver_for
+from aicad.kit import Kit, register
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Declaration, Input, Measured
 from aicad.core.graph import ModelError
@@ -264,7 +258,7 @@ def _cell(value, band) -> str:
     return f"{value:.3g}Hz ({band[0]:.3g} to {band[1]:.3g})"
 
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="vibration", module=__name__,
     summary="an assembly's first mode from a stiffness check's loop (R3's lumped model), reading modulus by facet",
     entities={KIND: f"{_KERNEL}:structures"},

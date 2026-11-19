@@ -47,6 +47,7 @@ from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.errors import caller_source
+from aicad.kit import Kit, register
 from aicad.kits import check_call
 
 __all__ = ["GAP_LEAST", "ROLL_WIDTH", "SLIT", "STITCH", "Panel", "panel", "pattern", "sleeve"]
@@ -263,3 +264,8 @@ def roll_length(cut: tuple, roll: float) -> float | None:
     if lo <= roll + 1e-9:
         return hi
     return None
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/sewn.kit`
+KIT = register(Kit(
+    name="sewn", module=__name__, requires=("weld",),
+    summary="sewn textiles: fabric panels cut from a roll, hemmed or sewn into a sleeve round a rail"))

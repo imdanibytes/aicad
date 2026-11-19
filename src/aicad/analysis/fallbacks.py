@@ -1,5 +1,5 @@
 """The core's facets and their fallback writers (analysis layer spec §2.2, §2.6), registered as the `declared` kit
-(`aicad.analysis.kits`, `builtin_kits.CORE`, the first kit loaded): `temperature` and `modulus`, which aicad's own
+(`aicad.kit`, `aicad.kit.CORE`, the first kit loaded): `temperature` and `modulus`, which aicad's own
 checks read, and what each is when no requested analysis writes it, the numbers aicad read before the layer existed, so
 every result stays identical. Each fallback is a plugin like any other, reading no facet: `temperature` from a part's
 `service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `modulus` from
@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import AnalysisKit, KitView, register
+from aicad.analysis.kits import KitView
+from aicad.kit import Kit, register
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
 
@@ -64,7 +65,7 @@ class DeclaredModulus:
 
 FALLBACKS = {"declared.temperature": DeclaredTemperature, "declared.modulus": DeclaredModulus}
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="declared", module=__name__,
     summary="the core's facets: a part's or a cable's temperature and a part's modulus, as aicad always read them",
     facets=(

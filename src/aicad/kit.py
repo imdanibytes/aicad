@@ -1,0 +1,346 @@
+"""Kits (open core spec §4.2): one declaration per kit, `Kit`, and the one registry of them, so a kit plugs in as one
+self-contained package and the core iterates the registry, never naming a kit.
+
+A kit's module ends with its declaration, registered on import:
+
+    KIT = register(Kit(name="cnc", module=__name__, summary="...", requires=("mech",)))
+
+- `name`, `module` (its package: where its code lives, which the core never imports) and `summary`;
+- `requires`: the kits it builds on (the kits whose packages it imports: tests/architecture/test_kit_requires.py);
+- `parts`: the module the catalog reads its part classes from (`aicad.library.builtin`), when not `module` itself;
+- the analysis section, flat: `facets`, `shapes`, `entities`, `fallbacks`, `plugins`, `stored`, `views`, `model`,
+  `solvers`, `readers`, `codes`, `properties` (the material properties it reads), `tables` and `asking`, each
+  checked and merged by its handler, `aicad.analysis.kits` (its module docstring says what each declares).
+
+Sections for processes, settings, material data and traits join in later steps (the spec's O2-O5), each with a handler
+of its own in `SECTIONS`: `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by
+kind), `core_clash(kit)` (a name the core has), `refs(kit, every)` (its names of other kits' things), `added`,
+`dropped`, `ordered(kits)`, `changed()` and `loaded()`; `error`, the error class it refuses with.
+
+Discovery: the built-in kits are found, not listed: `CORE` (the core's own facets, the `declared` kit) first, then one
+file per kit, `aicad/builtin_kits/<name>.kit`, holding its module's name on one line; then every installed
+package's `aicad.kits` entry point (`<name> = "<module>"`); a project's kits are listed in `project.toml`'s
+`[project] kits`. `load_builtin` imports them on first read of the registry (or the first `register` of any other kit, so they always
+come first). Order: by requirement, then by file name (the core's first, entry points after the files), then in
+registration order. A requirement missing is refused by name ("kit 'cnc' needs 'mech', which is not registered"), and
+a cycle with its path; a kit registered after the built-in ones gets its requirement loaded by name first (a built-in
+file's or an entry point's). A name (a kit's, or one a section owns) has one kit: `register` refuses a clash, naming
+both.
+
+Kernel functions are named as `"module:function"` strings (`function`), read on first use, so this registry and a
+kit's declaration stay pure: never imports OCP, `aicad.kernel` or a kit."""
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from importlib import import_module
+from pathlib import Path
+
+from aicad.errors import AicadError
+
+CORE = "aicad.analysis.fallbacks"  # the core's own kit, `declared`: temperature and modulus, the first loaded
+FOLDER = Path(__file__).parent / "builtin_kits"
+SUFFIX = ".kit"
+GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
+SECTIONS = ("aicad.analysis.kits",)  # each section's handler module
+
+KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
+_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None}
+
+
+class KitError(AicadError):
+    """A kit refused: a malformed declaration, a name another kit has, a requirement missing or a cycle, a built-in
+    file or entry point that registers no kit of its name (`bad-kit`)."""
+
+    code = "bad-kit"
+
+
+@dataclass(frozen=True)
+class Kit:
+    """One kit (the module docstring lists what each field declares). `plugin_names`: its fallbacks' and plugins'
+    names, made from them."""
+
+    name: str
+    module: str
+    summary: str = ""
+    requires: tuple = ()
+    parts: str | None = None
+    # the analysis section (`aicad.analysis.kits`)
+    facets: tuple = ()
+    shapes: tuple = ()
+    entities: dict = field(default_factory=dict, hash=False)
+    fallbacks: tuple = ()
+    plugins: tuple = ()
+    stored: bool = True
+    views: tuple = ()
+    model: str | None = None
+    solvers: tuple = ()
+    readers: tuple = ()
+    codes: tuple = ()
+    properties: tuple = ()
+    tables: tuple = ()
+    asking: str = ""
+    plugin_names: tuple = field(init=False, default=())
+
+    def __post_init__(self):
+        if not isinstance(self.name, str) or not self.name or not isinstance(self.module, str) or not self.module:
+            raise KitError(f"kit {self.name!r}: name and module are non-empty strings")
+        if not isinstance(self.requires, tuple) or not all(isinstance(r, str) and r for r in self.requires):
+            raise KitError(f"kit {self.name!r}: requires is a tuple of kit names, got {self.requires!r}")
+        if self.name in self.requires:
+            raise KitError(f"kit {self.name!r} requires itself")
+        if self.parts is not None and (not isinstance(self.parts, str) or not self.parts):
+            raise KitError(f"kit {self.name!r}: parts is a module's name or None, got {self.parts!r}")
+        for section in _sections():
+            bad = section.invalid(self)
+            if bad is not None:
+                raise section.error(f"kit {self.name!r}: {bad}")
+        object.__setattr__(self, "plugin_names", tuple(p.name for p in (*self.fallbacks, *self.plugins)))
+
+
+def _sections() -> tuple:
+    return tuple(import_module(s) for s in SECTIONS)
+
+
+# --- discovery -----------------------------------------------------------------------------------------------------
+
+
+def builtin_files() -> dict:
+    """kit name -> its module, one per `builtin_kits/<name>.kit` file, in the files' name order (read once)."""
+    if _STATE["found"] is None:
+        found = {}
+        for path in sorted(FOLDER.glob(f"*{SUFFIX}")):
+            module = path.read_text(encoding="utf-8").strip()
+            if module:
+                found[path.name.removesuffix(SUFFIX)] = module
+        _STATE["found"] = found
+    return _STATE["found"]
+
+
+def builtin_modules() -> tuple:
+    """`CORE`, then every module a built-in file names, in the files' name order."""
+    return (CORE, *dict.fromkeys(builtin_files().values()))
+
+
+def entry_kits() -> dict:
+    """kit name -> its module, each installed package's `aicad.kits` entry point (`<name> = "<module>"`, or
+    `"<module>:<attr>"`, its module read), by name; read when the built-in kits load."""
+    if _STATE["entries"] is None:
+        import importlib.metadata
+
+        found = {}
+        for ep in sorted(importlib.metadata.entry_points(group=GROUP), key=lambda e: e.name):
+            found.setdefault(ep.name, ep.value.partition(":")[0].strip())
+        _STATE["entries"] = found
+    return _STATE["entries"]
+
+
+def _find(name: str) -> str | None:
+    """The module that registers the kit `name`: a built-in file's, else an entry point's, else None."""
+    return builtin_files().get(name) or entry_kits().get(name)
+
+
+def _rank(kit: Kit) -> int:
+    order = builtin_modules()
+    if kit.module in order:
+        return order.index(kit.module)
+    entries = list(entry_kits().values()) if _STATE["entries"] is not None else []
+    return len(order) + (entries.index(kit.module) if kit.module in entries else len(entries))
+
+
+# --- registering ---------------------------------------------------------------------------------------------------
+
+
+def _clash(kit: Kit) -> tuple | None:
+    """`(section, why)` where `kit` takes a name another kit or the core has, else None."""
+    for section in _sections():
+        mine = section.owned(kit)
+        for other in KITS.values():
+            if other.name == kit.name:
+                continue
+            theirs = section.owned(other)
+            for what in mine:
+                both = sorted(mine[what] & theirs.get(what, set()))
+                if both:
+                    return section, f"its {what} {both[0]!r} is the {other.name} kit's ({other.module})"
+        why = section.core_clash(kit)
+        if why is not None:
+            return section, why
+    return None
+
+
+def _refs(kit: Kit, every: dict) -> None:
+    for section in _sections():
+        why = section.refs(kit, every)
+        if why is not None:
+            raise section.error(f"kit {kit.name!r} ({kit.module}): {why}")
+
+
+def cycle(graph: dict) -> list | None:
+    """A cycle of `graph` (name -> the names it requires), as its path (`["a", "b", "a"]`), else None."""
+    state: dict = {}
+
+    def visit(name, path):
+        state[name] = 1
+        for req in graph.get(name, ()):
+            if state.get(req) == 1:
+                return [*path[path.index(req):], req]
+            if req in graph and req not in state:
+                found = visit(req, [*path, req])
+                if found:
+                    return found
+        state[name] = 2
+        return None
+
+    for name in sorted(graph):
+        if name not in state:
+            found = visit(name, [name])
+            if found:
+                return found
+    return None
+
+
+def _requirements(kit: Kit) -> None:
+    """Load what `kit` requires (a built-in file's or an entry point's kit, by name), and refuse a requirement that is
+    still missing, or a cycle."""
+    pending = _STATE["pending"]
+    pending.append(kit.name)
+    try:
+        for req in kit.requires:
+            if req in KITS:
+                continue
+            if req in pending:
+                path = [*pending[pending.index(req):], req]
+                raise KitError(f"kit {kit.name!r}: its requirements make a cycle ({' -> '.join(path)})")
+            module = _find(req)
+            if module is not None:
+                import_module(module)
+            if req not in KITS:
+                raise KitError(f"kit {kit.name!r} needs {req!r}, which is not registered (no built-in kit, entry "
+                               f"point or registered kit has that name)")
+    finally:
+        pending.pop()
+    graph = {k.name: k.requires for k in KITS.values()}
+    graph[kit.name] = kit.requires
+    found = cycle(graph)
+    if found is not None and kit.name in found:
+        raise KitError(f"kit {kit.name!r}: its requirements make a cycle ({' -> '.join(found)})")
+
+
+def register(kit: Kit) -> Kit:
+    """Add `kit` to the registry (again, from the same module: replaced, as a module reloaded), its sections merged by
+    their handlers; the built-in kits are loaded first. Refused where it takes a name another kit or the core has,
+    names a thing no kit gives, or misses a requirement (loaded by name first) or closes a cycle. Returns it, so a
+    kit module writes `KIT = register(Kit(...))`."""
+    if not isinstance(kit, Kit):
+        raise KitError(f"register() takes a Kit, got {type(kit).__name__}")
+    early = not _STATE["loaded"] and (_STATE["loading"] or kit.module in builtin_modules())
+    if not early:
+        load_builtin()  # early registration: the built-in kits first (a no-op while they load)
+    old = KITS.get(kit.name)
+    if old is not None and old.module != kit.module:
+        raise KitError(f"kit {kit.name!r} ({kit.module}): the name is the {old.module} kit's; a name has one kit")
+    clash = _clash(kit)
+    if clash is not None:
+        section, why = clash
+        raise section.error(f"kit {kit.name!r} ({kit.module}): {why}; a name has one kit")
+    if not early:
+        _requirements(kit)
+        _refs(kit, {**KITS, kit.name: kit})
+    if old is not None:
+        for section in _sections():
+            section.dropped(old)
+    for section in _sections():
+        section.added(kit)
+    KITS[kit.name] = kit
+    _order()
+    return kit
+
+
+def unregister(name: str) -> None:
+    """Take the kit `name` out of the registry, with what its sections added."""
+    kit = KITS.pop(name, None)
+    for section in _sections():
+        if kit is not None:
+            section.dropped(kit)
+        section.changed()
+
+
+@contextmanager
+def registered(kit: Kit):
+    """`kit` registered for the block (a test's own kit), then taken out again."""
+    register(kit)
+    try:
+        yield kit
+    finally:
+        unregister(kit.name)
+
+
+def _order() -> None:
+    """Keep `KITS` in load order whatever order the kits were imported in: each after what it requires, else by rank
+    (the core's, the built-in files', the entry points'), else in registration order."""
+    waiting = sorted(KITS.values(), key=_rank)  # stable: registration order among equals
+    done, ranked = set(), []
+    while waiting:
+        i = next((i for i, k in enumerate(waiting) if all(r in done or r not in KITS for r in k.requires)), 0)
+        kit = waiting.pop(i)
+        ranked.append(kit)
+        done.add(kit.name)
+    KITS.clear()
+    KITS.update((k.name, k) for k in ranked)
+    for section in _sections():
+        section.ordered(ranked)
+        section.changed()
+
+
+def _imported(name: str, module: str, where: str) -> None:
+    import_module(module)
+    if name not in KITS:
+        raise KitError(f"{where} names the kit {name!r} ({module}), but its module registers no kit of that name")
+
+
+def load_builtin() -> None:
+    """Import every built-in kit once (each registers itself on import), then every entry point's, then check each
+    kit's requirements (a cycle refused) and what it names of the others. Marked loaded only when every one has; one
+    that fails leaves it unloaded (the next read tries again) and raises. A call while they load does nothing."""
+    if _STATE["loaded"] or _STATE["loading"]:
+        return
+    _STATE["loading"] = True
+    try:
+        import_module(CORE)
+        for name, module in builtin_files().items():
+            _imported(name, module, f"aicad/builtin_kits/{name}{SUFFIX}")
+        for name, module in entry_kits().items():
+            if name not in KITS:
+                _imported(name, module, f"the {GROUP} entry point {name!r}")
+        for kit in list(KITS.values()):
+            missing = [r for r in kit.requires if r not in KITS]
+            if missing:
+                raise KitError(f"kit {kit.name!r} needs {missing[0]!r}, which is not registered")
+        found = cycle({k.name: k.requires for k in KITS.values()})
+        if found is not None:
+            raise KitError(f"kit {found[0]!r}: its requirements make a cycle ({' -> '.join(found)})")
+        _order()
+        for kit in list(KITS.values()):
+            _refs(kit, KITS)
+        _STATE["loaded"] = True
+        for section in _sections():
+            section.loaded()
+    finally:
+        _STATE["loading"] = False
+
+
+def kits() -> tuple:
+    """Every registered kit, in load order."""
+    load_builtin()
+    return tuple(KITS.values())
+
+
+def modules() -> dict:
+    """kit name -> its module (a package's submodules are the kit's too): what the core never imports."""
+    return {k.name: k.module for k in kits()}
+
+
+def function(name: str) -> Callable:
+    """A `"module:function"` name's function, imported on first use."""
+    module, attr = name.split(":")
+    return getattr(import_module(module), attr)

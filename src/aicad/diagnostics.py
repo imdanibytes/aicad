@@ -142,7 +142,7 @@ def analysis_codes() -> frozenset:
 
 def core_codes() -> frozenset:
     """Every code the core itself names (allowable, the pack's, info notes, advisories, internal faults, stopping
-    errors): what no analysis kit may take (`aicad.analysis.kits.register`)."""
+    errors): what no kit may take (`aicad.kit.register`)."""
     return frozenset({*_CORE_ALLOWABLE, *PACK_CODES, *ALLOWABLE_ERRORS, *STOPPING, *INFO_NOTES, *ADVISORY, *INTERNAL})
 
 
@@ -214,6 +214,8 @@ STOPPING = frozenset({
     # it did not declare, a facet nothing writes, a plugin breaking its own declaration, a coupling group that did not
     # converge (P7)
     "facet-two-writers", "analysis-loop", "undeclared-read", "missing-input", "bad-analysis", "analysis-unconverged",
+    # a kit refused (`aicad.kit`): a malformed declaration, a name another kit has, a requirement missing, a cycle
+    "bad-kit",
     # a build's --only or --skip prefix that starts no check's name (`aicad.checks.CheckFilter`): no check runs
     "unknown-check",
     # simulation mode (`aicad.sim`): a malformed probe or sweep range

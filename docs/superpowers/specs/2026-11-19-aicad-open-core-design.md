@@ -1,0 +1,220 @@
+# Open core: aicad as general-purpose engineering (design)
+
+**Date:** 2026-11-19. **Status:** approved by Daniel (2026-11-19 00:08, "i think this is good"); O1 next.
+**Thread:** "Open aicad's core for general-purpose engineering". **OCCT block:** 730-739.
+**Read against:** master 57253c1, fact-checked by an independent review. The review copy is the Claude Doc
+https://claude.ai/artifact/4bUQ8waFAYRBRU3f5ysHCD; this file is the source of truth from here on.
+**Gap analysis that led here:** https://claude.ai/artifact/BpWZkUJpPFQ2zGqq8BnsbJ (Daniel, 2026-11-18: "the idea is to
+make this general purpose modeling, not a cnc maker", then "general-purpose engineering").
+
+## 1. Goal
+
+aicad should engineer any kind of object: geometry, analysis, verification and fabrication. Today a new **kind of
+check** plugs in as a kit with no core edits (thermal, growth, rf, vibration, cabinet, brand). But a new **way of making
+things**, a new **material property**, a new **part role** or a new **project setting** still means editing the core.
+The core also still holds one domain's vocabulary: a CNC machine's parts and traits.
+
+This milestone makes the core a small, domain-free engine. Every domain (printing, machining, wood, sheet metal,
+mechanisms, CNC) becomes a kit that declares what it adds through one contract.
+
+**Done means:**
+
+1. A test kit adds a process (with a feature, a lint, a drawing note and a settings section), a material, a material
+   property, a part trait and a catalog part, and it lands with **zero core edits**. That test kit uses every hook a
+   real process uses, not just the easy ones.
+2. Every example's outputs are identical before and after: build results, the whole fab pack (BOM, hole tables, CAM
+   notes, drawings), STEP colours and help text.
+3. A word ratchet (extending `tests/architecture/test_cnc_out_of_core.py`) shows no domain vocabulary or process names
+   in the core.
+
+**Not in scope:** new engineering capability, such as solid FEA or STEP import. Those come next and build on this.
+Behaviour stays as it is. Only where things live and how they are declared changes.
+
+**No shims, no deprecations** (Daniel, 2026-11-19: "it's a personal project rn, we can do whatever we want. no need for
+deprecations"). Each move updates every caller, example and test in the same step and deletes the old path.
+
+## 2. What is closed today
+
+| Seam | Today | Problem |
+|---|---|---|
+| Processes | `process.PROCESSES` is a fixed 16. Adding one edits `process.py`, `lints.py` (all 77 lint infos live there), `profile.py` (its settings reader) and `diagnostics.py` (allowable error codes). | A resin printer, a concrete pour or a PCB fab can't be added from a kit. |
+| Process packages wired in by name | Sheet, rib and draft features are declared in `core/` and applied in `kernel/feature_apply.py:1347-1358`. `drawing/kernel/drawing.py:302,409-415` imports the tube, cast, gear and timber drawing notes; `drawing_flat.py:24-26` the sheet unfold. `kernel/fab_bom.py:375` reads timber nails. `_build.py:54-55` calls cnc and wood lint internals. `hole/kernel/hole_edge.py:261,482,529,624` uses cnc lints' private helpers. `profile.py:459,1049,1145` imports cnc, wood and cut validators. | The registry looks open, but a real process needs a dozen core edits. |
+| Hand-kept lists | `diagnostics.py:100-125` lists weld, framing, flex and wood codes. `kernel/fab_export.py:158` `KIT_PACKS` names the CNC kit. `kernel/xcaf.py:71` colours `"self"` as cnc. `replies.py:1127` and `fab/cam.py:57` branch on process names (`cam.py` tests `"sla"`, not a process). | Every new kit edits these. |
+| Process defaults | The project default process is already `none` and every example names its own. But `hole/spec.py:305` and `thread/spec.py:392,396,440` default to `process="fdm"` and are called without one (361 calls in tests, `cards/arca.py:10`). The mech kit reads the *project's* process instead of the part's (`kits/mech/spec.py:479`, `parts.py:495`, `rack.py:191`, `worm.py:384`, `planetary.py:398`): a latent bug. | Printing is still the silent assumption in holes and threads. |
+| Settings | `Profile` is one flat dataclass of 57 fields; each process's reader and validators are in `profile.py`; 86 call sites read the flat names, the core included (`profile.cnc_tolerance` in `fab_export.py:631,715` and drawings). | A kit can't own its `[section]`. |
+| Materials | `process.MATERIALS`: 74 names, density only. About 25 files hold other material-keyed data: `structure.data` `PRINTED`/`METAL` (typed objects read by 15 `mechanical_of` callers and 14 `isinstance` checks), `supply.py:24-26`, sheet, wood, timber, `flex_rules.py`, fluid, cabinet, cnc, weld, mech, composite, thermal, growth, and `MaterialProperty` for kit keys. | No one place answers "what is this material". Values repeat. |
+| Pseudo-materials | 19 effective densities (`stepper_motor`, `spindle_*`, `extrusion_*`, `servo`, ...). The `extrusion_*` names also key 6063's stiffness (`structure/data.py:279-291`). | Part masses posing as materials. |
+| Traits | `traits.TRAITS`, a closed 31, many machine roles. | A kit's parts can't declare a role the checks understand. |
+| Catalog | `aicad.parts`: about 29 real modules (steppers, drag chains, a CNC board, tires, LEGO among the fasteners) and 27 "moved to" shims. | The core is still partly a machine-parts shop. |
+| Electrics and cables | `aicad.electrics` (9.8k lines), `aicad.cables` (13.1k), `core/power.py`, `core/pins.py`; the core imports electrics in 32 files. Inputs default to grbl's pull-up (`electrics/circuits.py:36-43`). | Deeply woven in (4.7). |
+| Flexible bodies | Drag chains re-solved in five core sweep modules (`kernel/chains.py`). | Should be one hook. |
+
+Already open: analysis kits (`AnalysisKit`, `analysis/builtin/<kit>.kit` files, `[project] kits`), kit help
+(`help.toml`), the catalog's discovery of kit part classes, `MaterialProperty`. This design generalises those.
+
+## 3. Precedents
+
+- FreeCAD 1.0 materials (remembered, not read: the wiki refuses automated fetches): property sets are named models,
+  physical or appearance, with stable ids; a material declares the models it implements and can inherit; FEM asks for a
+  model.
+- yapCAD's material schema (https://yapcad.readthedocs.io/en/latest/_sources/material_schema_spec.md.txt, read):
+  `{value, unit}` properties, typed provenance (standard, vendor, tested, custom), `extends:`, process setpoints in a
+  `manufacturing` block; temperature-dependent and anisotropic values only planned.
+- pytest/pluggy and Python entry points: one plugin contract, discovered from installed packages, conflicts caught at
+  registration.
+
+aicad takes models, inheritance and provenance; keeps its own bands and per-process data.
+
+## 4. Design
+
+### 4.1 The core, defined
+
+The core is what every object needs, whatever its domain: geometry, the kernel and OpenCascade work; parts,
+assemblies, ports, joints and references; units; the registries and contracts here; the check, lint and diagnostic
+machinery; the analysis backbone and facet store; the generic engineering every domain shares (the frame and plate
+solvers, `holds_ok`, `stiffness_ok`, sweeps and clearances, mass properties); joining every process uses (holes,
+threads, fasteners, fits); outputs (build, render, drawing, export, the fab pack's shell); the agent surface (CLI, MCP,
+help, the catalog engine). Everything else is a kit. Rule of thumb: **if a bracket wouldn't need it, it isn't core.**
+
+### 4.2 One kit contract
+
+`AnalysisKit` becomes `Kit`, one declaration per kit with optional sections:
+
+```python
+KIT = Kit(
+    name="wood",
+    requires=("mech",),                # kits it builds on
+    processes=(WOOD, TIMBER, BOARD),   # Process entries with their hooks (4.3)
+    settings=(WoodSettings,),          # [wood] in project.toml (4.4)
+    properties=(SHRINK_T, SHRINK_R),   # material properties it owns (4.5)
+    material_data=(WHITE_OAK, ...),    # materials it adds or values it gives (4.5)
+    traits=(),                         # part roles it adds (4.6)
+    parts="aicad.kits.wood.parts",     # catalog part classes
+    analysis=None,                     # today's AnalysisKit fields
+)
+```
+
+- **Ownership:** every name (process, settings section, property, a material's value for a property, trait, code,
+  facet, feature) has one owner; registration refuses a clash and names both owners.
+- **Names:** today's `AnalysisKit.materials` holds `MaterialProperty` objects; in `Kit` that field is `properties`.
+  `AnalysisKit` goes: the existing kits are rewritten as `Kit` in O1.
+- **Discovery:** `builtin/<kit>.kit` files and `[project] kits` as today, plus an `aicad.kits` entry-point group for
+  installed packages.
+- **Laziness:** kernel functions stay `"module:function"` strings.
+- **Dependencies.** Kits already import each other (cnc, fluid, composite -> mech; sewn -> weld); the only cycle,
+  mech -> cnc, is E7's old-name shims. A `Kit` declares `requires=`: the registry loads requirements first, refuses a
+  missing one by name ("cnc needs mech") and a cycle; a project listing a kit gets its requirements; an installed kit
+  package states them as Python package dependencies; an architecture test fails when a kit imports a kit it doesn't
+  declare. Analyses stay loosely coupled through facet names (thermal and growth need not require each other).
+
+### 4.3 Processes
+
+`Process` keeps its 16 fields and gains the hooks real processes use; each replaces a by-name import or branch:
+
+| Hook | Replaces |
+|---|---|
+| `lints`: lint infos and allowable error codes | its rows in `lints.py`, `diagnostics.py`'s hand lists |
+| `features`: feature classes with their apply functions | sheet features in `core/sheet.py`, `Rib`, `Draft`, `Layup` wired in `feature_apply.py` |
+| `drawing`: notes for a part's sheet, and an extra view (a flat pattern) | the tube, cast, gear, timber and sheet imports in `drawing/` |
+| `bom`: rows or words it adds | timber nails in `fab_bom.py` |
+| `build`: a wrapper round a build (a cache it stores, parts held flat) | the cnc and wood calls in `_build.py` |
+| `holes`, `threads`: allowance, teardrop and roof, modelled or cosmetic, clearance | the `"fdm"` branches in `hole/` and `thread/` |
+| `plate`: whether `hole-edge` reads its parts as plates | `hole_edge.PLATE_PROCESSES` |
+| `pack`: its fab-pack folder (today `fab_module`) and kit packs | `fab_export.KIT_PACKS` |
+| `settings`: its settings class (4.4) | flat `Profile` fields and readers |
+
+Shared lint helpers move to `kernel/lint_common.py`. `process` becomes a required keyword on the hole and thread
+methods that default to FDM; the mech kit reads `process_of(part)`; the anonymous material stays PLA's density. The 16
+processes are declared by their kits (FDM and SLS in `kits.fdm`, the rest from `aicad.processes.*`, which become kit
+packages). The core keeps only `none`.
+
+### 4.4 Settings
+
+A kit declares a settings class per `project.toml` section: typed fields with defaults, units, validators and help.
+`Profile` keeps `[project]`, `[fits]`, `[drawing]`, `[materials]` and holds the rest as `profile.settings("cnc")`. All
+86 callers move to the new spelling in the same step and the flat names are deleted. `aicad help project` is generated
+from the declarations.
+
+### 4.5 Materials
+
+Callers read typed objects (`Printed`, `Metal`), and printed data is per material and process (coupons along and
+across layers), not a bulk value a process transforms. So: a registry first, a richer model later.
+
+Phase one (this milestone): `Property` (name, unit, meaning, owner; the core owns density, E, G, Poisson's ratio,
+yield, ultimate strength, elongation, expansion, conductivity, specific heat, resistivity, max service temperature;
+kits own the rest; today's `MaterialProperty` promoted). `Material` (name, family, optional `extends=`, sourced values
+with optional bands). Per-process data: a value for (material, process), which is how `PRINTED` is expressed.
+`mechanical_of` keeps returning the same `Printed`/`Metal` objects, built from the registry. Models: named property
+sets a check requires (`elastic`, `strength`, `thermal`, `expansion`); a material lacking one is refused naming the
+missing property and the `project.toml` lines that would add it. Contributions owned per (material, property).
+`[materials.<name>]` takes any declared property and `extends=`. The ~25 files' material data move into owning kits,
+values unchanged.
+
+After this milestone: reconciling disagreeing values in its own commit against frozen goldens; directional and
+temperature-dependent values when a check needs them (solid FEA will); bought parts carrying their own mass in place of
+the pseudo-materials (keeping `extrusion_*` until frame members have a real mass and 6063 a stiffness of its own).
+
+### 4.6 Traits
+
+`Trait` becomes a registry kits add to. The core keeps `seal`, `spring`, `foot`, `section`, `cable`, `belt` and the
+flexible body. Machine roles (`rail`, `carriage`, `ball-screw`, `ball-nut`, `screw-support`, `drive`, `cutter`,
+`tool-holder`, `cable-carrier`, `slotted`, `slot-nut`) move to `mech` and `cnc`. A generic check needing a kit's role
+asks the registry by capability ("any trait declaring `guide`").
+
+### 4.7 Catalog, flexible bodies, electrics
+
+- Catalog: `aicad.parts` keeps fasteners, inserts, pins, washers and nuts. Motion parts to `kits.mech`, CNC and frame
+  parts to `kits.cnc`, tires to the tire kit, LEGO to its example. Old import paths deleted.
+- Flexible bodies: one core hook, "re-solve this part at each sweep pose", for belts, cables, sheaths and drag chains;
+  drag chains move to the cnc kit.
+- Electrics deferred: electrics and cables are 23k lines the core imports in 32 files, and ports carry `power=`,
+  `pins=`, `isolated=`, `common=`. This milestone moves only the device and mains catalogues and the grbl pull-up
+  default into kits. Where electrics and cables live is decided with milestone B (designed boards).
+
+### 4.8 Help and docs
+
+`aicad help` lists core topics first, then kits grouped by kit. The hand-edited lists (diagnostic codes, MCP
+resources, the kit-contract test's list, the examples list) are generated from the registry.
+
+### 4.9 Kits we could make
+
+Toy kit (O1 to O5, in the tests, never in `src`): `pottery`, hand-formed clay fired in a kiln: a `clay` process with a
+`[pottery]` section (firing shrinkage), a min-wall lint, a `Glaze` feature, a kiln drawing note, a `stoneware`
+material with a fired-strength property, a `kiln-shelf` trait, one catalog part (a kiln shelf post). It grows a
+section at each step.
+
+Real kits after O6, one thread each: resin printing (the O6 after-probe), folded packaging (first pick: furthest from
+anything aicad does), laser-cut sheet goods, injection moulding, concrete and formwork, ceramics for real, PCB
+fabrication (leads into milestone B), optics.
+
+### 4.10 Engineering kits
+
+Analysis kits, as thermal, growth, rf and vibration: solid stress (FEA), more heat-transfer models (conduction,
+radiation, forced air, warm-up), aerodynamics (drag by shape, panel method, CFD as an external solver), fluid networks,
+dynamics (only on Daniel's say), tolerance stack-ups, fatigue and life, magnetics, acoustics, cost.
+
+What they need from the contract: two models of the same physics (one writer per scope already; add running both and
+comparing); a core mesh view on the backbone; a kit's own heavy dependencies, refused by name when missing; fields as
+well as numbers, drawable by `render --field`; a stated validity range, refused outside it. First pick: solid FEA
+(linear static, then first modes); a small aerodynamics kit second.
+
+## 5. Steps
+
+Each step merges on its own with the affected tests green and every golden identical.
+
+| Step | What | Done when |
+|---|---|---|
+| O1 | Goldens of every example (build JSON, the whole fab pack, drawings, STEP colours, help). The `Kit` contract (sections, ownership, `requires=`, entry points). Existing kits rewritten as `Kit`; old shims removed. The toy-kit meta test, skipped per section until it lands. | Goldens recorded; every kit registers as `Kit`; no shim modules left. |
+| O2 | Process hooks; shared lint helpers to `lint_common`; the 16 processes declared by their kits; hand-kept lists generated. | Toy kit adds a process with a feature, lint and drawing note; no process name in the core outside its kit. |
+| O3 | Settings classes, every caller moved; `process` required on hole and thread methods; mech reads the part's process. | Toy kit adds a settings section; no flat setting names remain; the `"fdm"` ratchet is 0 in the core. |
+| O4 | Materials phase one. | Toy kit adds a property and a material; goldens identical. |
+| O5 | Traits registry, catalog split, flexible-body hook, electrics catalogues out. | Toy kit adds a trait; the CNC-word ratchet's catalog allowances are gone. |
+| O6 | Help regrouped, roadmap rewritten (router back-cast retired as north star, a set of reference objects across classes), after-probe. | A fresh agent adds a resin-printing kit and builds a part with it, no core edit; cost recorded. |
+
+## 6. Risks
+
+- Hooks that look complete but aren't: the toy kit exercises every hook; the after-probe adds a real process.
+- Churn against parallel threads: O2 to O5 run one at a time with no other core-touching thread open.
+- No shims, no deprecations: each move updates every caller and deletes the old path.
+- Over-generalising: the contract only gets fields an existing kit needs today.
+- Test time: registry steps select most of the suite (about an hour on the cloud box).

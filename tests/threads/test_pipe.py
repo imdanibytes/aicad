@@ -4,8 +4,8 @@ deviation)."""
 import pytest
 
 from aicad import hole, thread
-from aicad.kernel.drawing_auto import thread_designation
-from aicad.kernel.thread_checks import class_clearance
+from aicad.drawing.kernel.drawing_auto import thread_designation
+from aicad.thread.kernel.thread_checks import class_clearance
 
 
 def test_g3_4():

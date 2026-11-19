@@ -458,7 +458,7 @@ def test_a_lead_screw_on_two_supported_ends_reads_its_critical_speed():
 
 def test_a_stronger_coupler_of_the_same_kind_comes_first():
     """T8 M5: a slit mount over its 1N·m is told the slit od 25 (2N·m), not the cheaper-rated jaw (1.8N·m)."""
-    from aicad.kernel.sizing import _stronger_coupler
+    from aicad.kits.mech.kernel.sizing_measured import _stronger_coupler
     from aicad.parts.data import COUPLERS
 
     slit20 = next(c for c in COUPLERS if c.style == "slit" and c.d2.value == 8 and c.od.value == 20)
@@ -914,7 +914,7 @@ def test_an_sfu1610_at_speed_is_told_the_speed_that_passes_not_itself():
 def test_the_critical_speed_fixes_are_the_axis_own():
     """Audit I5: a fixed-fixed mounting was offered to a fixed-fixed axis (and to a ball screw, which has one fixed
     end): the span that passes is named, fixed-fixed only for a lead screw not already so."""
-    from aicad.kernel.sizing import _critical_fixes
+    from aicad.kits.mech.kernel.sizing_measured import _critical_fixes
 
     lead = mech.LeadScrewPair(LeadStand().record().screw)
     assert "fixed-fixed" not in _critical_fixes(lead, "fixed-fixed", 9.0, 600.0, 3000.0)

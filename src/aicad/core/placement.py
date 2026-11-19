@@ -1,6 +1,6 @@
 """Placement (spec §3.3): where a sketch, a placed feature or (from Task 7)
 a child part is built. Pure Python: this records intent;
-`aicad.kernel.evaluate.placement_frame` computes the frame.
+`aicad.kernel.feature_apply.placement_frame` computes the frame.
 
 - `.on(ref, offset=(u, v), lift=h, turn=a)`: built in `ref`'s frame (one
   planar face by its nominal frame, a datum, a datum pattern's instance or

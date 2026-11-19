@@ -9,7 +9,8 @@ from aicad import W, Assembly, build, evaluate, joint, mm
 from aicad.core.units import N, Quantity, g, m, s
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import volume_props
-from aicad.parts import EndMill, PartError, Spindle, tool_data as td
+from aicad.parts import EndMill, PartError, Spindle
+from aicad.kits.cnc import tool_data as td
 from aicad.process import MATERIALS, material_of
 from aicad.profile import Profile
 

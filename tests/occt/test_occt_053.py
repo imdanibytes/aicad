@@ -25,7 +25,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-053 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
-         "src/aicad/kernel/sections.py:_core and region (a holed face read loop by loop first) and the catalog entry")
+         "src/aicad/structure/kernel/sections_solved.py:_core and region (a holed face read loop by loop first) and the catalog entry")
 
 
 def _face():

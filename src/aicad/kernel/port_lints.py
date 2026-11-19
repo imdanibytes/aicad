@@ -29,8 +29,8 @@ from aicad.core.directions import direction_name
 from aicad.core.graph import FeatureInstance
 from aicad.core.part import Part
 from aicad.core.part import Port
-from aicad.core.part import _made_at
-from aicad.core.part import relative_name
+from aicad.core.part_class import _made_at
+from aicad.core.part_class import relative_name
 from aicad.core.units import Bound
 from aicad.core.units import Quantity
 from aicad.core.vec import dot as _dot
@@ -50,9 +50,9 @@ from aicad.kernel.faces import volume_props
 from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, _tight_bounds, _to_local, _unit, _walk
 from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.nondestructive import nd_fuse
-from aicad.kernel.ops import _done
-from aicad.kernel.ops import _kernel_errors
-from aicad.kernel.ops import _noise
+from aicad.kernel.op_guards import _done
+from aicad.kernel.op_guards import _kernel_errors
+from aicad.kernel.op_guards import _noise
 from aicad.process import PROCESSES
 from aicad.process import print_direction_of
 from aicad.process import process_of

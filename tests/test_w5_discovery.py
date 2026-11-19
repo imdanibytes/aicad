@@ -15,10 +15,10 @@ from aicad.cli import main
 from aicad.guides import code_blocks
 from aicad.help_find import find
 from aicad.help_pages import TOPICS, api_text, help_index_text, topic_text
-from aicad.parts import wiring_help as wh
-from aicad.parts.landing import landings
-from aicad.parts.nets import Nets, nets, node_label
-from aicad.parts.wiring import RULES, measure
+from aicad.electrics import wiring_help as wh
+from aicad.electrics.landing import landings
+from aicad.electrics.nets import Nets, nets, node_label
+from aicad.electrics.wiring_ok import RULES, measure
 
 REPO = Path(__file__).parent.parent
 GUIDE = REPO / "docs" / "guide" / "electrics.md"
@@ -66,7 +66,7 @@ def test_the_page_says_each_rule_code_and_output():
 
 
 def test_the_pages_numbers_are_the_codes():
-    from aicad.parts.wiring import LED_DROP
+    from aicad.electrics.wiring_ok import LED_DROP
 
     level = wh.opto()
     assert (level.low.value, level.volts.value, level.typical.value) == (4.0, 5.0, 0.010)
@@ -167,7 +167,7 @@ def test_the_example_builds_with_every_check_passing(bay):
 def test_the_guides_bay_gets_its_wiring_md_and_bom_wiring_rows_from_the_fab_pack(tmp_path):
     """Fix batch 4 (I6, I5): the guide points the bay at the fab pack, which writes wiring.md wherever a cable lands a
     pin, its terminals said not read with no cables_ok, and buys the step cable's bridge's link wire in the BOM."""
-    from aicad.fab.wiring import NO_TERMINALS
+    from aicad.electrics.wiring_tables import NO_TERMINALS
     from aicad.kernel.export import export
 
     result = build(_machine(wh.EXAMPLE)(), deferred=True)

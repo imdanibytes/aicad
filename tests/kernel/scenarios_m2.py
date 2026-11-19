@@ -18,7 +18,9 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 
 from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal, solids_of, volume
 from aicad.kernel.frames import Frame
-from aicad.kernel.ops import box, cut, cylinder, extrude, fillet, fuse, shell
+from aicad.kernel.ops import cylinder, extrude, fuse
+from aicad.kernel.blend_ops import fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.sketch import sketch_face
 from aicad.refs.faceset import ReferenceCardinalityError
 from aicad.refs.tags import Tag

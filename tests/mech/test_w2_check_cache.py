@@ -235,7 +235,7 @@ def test_a_cables_rules_name_every_cable_they_read():
     """`CableRule.alongside`: the cables through its clips (the bundle), riding its chains (the layout) and joined to
     it through junctions, so the check cache keys each (or measures the rule every build when one is declared above
     the checking assembly)."""
-    from aicad.parts.cable_checks import alongside, cables_ok
+    from aicad.cables.ok import alongside, cables_ok
     from tests.mech.test_w1_cable_rules import Rig
     from tests.mech.test_w2_bundle import Shared
 

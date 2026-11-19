@@ -10,7 +10,7 @@ from aicad.kits.cnc import tip_data as _td
 from aicad.kits.cnc import tool_springs as _ts
 from aicad.structure.stiffness_help import WIDTH, _wrapped  # noqa: F401  (the page's width, its wrapping)
 
-TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
+TIP_EXAMPLE = ("yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
 # The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them; the router's
 # with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (the
@@ -82,11 +82,11 @@ _CUTTING = (
     "    A bad rpm, a depth over the flutes, a width over the cutter's or a kc under 0 is refused, naming the fix.",
     "    cut.peak: the largest instant force (one flute in a slot π x F̄t), on one effective tooth when fz is under",
     "    twice the runout (runout=, else the spindle's own, else the R1 research's 30µm, assumed: Rubeo and",
-    "    Schmitz); the cutter deflects with it, a frame with the mean: mech.tip_ok(..., load=30*N, cut=cut).",
+    "    Schmitz); the cutter deflects with it, a frame with the mean: cnc.tip_ok(..., load=30*N, cut=cut).",
     "  Design points: 10N finishing, 25 to 30N wood roughing with 1/4in tools, 50N aggressive (Sienci's stiffness",
     "    rating commentary, typical: aicad.kits.cnc.cutting.DESIGN_POINTS).",
     "  State it where it acts: drives(..., force=30*N) on each axis, or Load(self.cutter.tip, (0*N, 30*N, 0*N)).",
-    "  How far the tip gives under it: mech.tip_ok(self.cutter.tip, self.spoil, load=cut, within=0.1*mm, by=[x, y,",
+    "  How far the tip gives under it: cnc.tip_ok(self.cutter.tip, self.spoil, load=cut, within=0.1*mm, by=[x, y,",
     "    z]), the cutter banded from a stepped rod to its whole stickout; Spindle(..., stiffness=) when measured (no",
     "    maker publishes it: left out, its break-even is printed): aicad help tip.",
     "    The cutter and its feed set the cutter's term: examples/router chose the Onsrud 63-620 (ONSRUD_63_620, one",
@@ -111,7 +111,7 @@ def tip_text() -> str:
     fixes = [f"    {cls}: {fix}; test: {test}" for cls, (fix, test) in FIXES.items()]
     sample = [f"    {line}" for line in SAMPLE]
     return "\n".join(_wrapped([
-        "aicad tip: a machine tool's tip under its cut, mech.tip_ok (the CNC kit: aicad.kits.cnc.tip_ok)",
+        "aicad tip: a machine tool's tip under its cut, cnc.tip_ok (the CNC kit: aicad.kits.cnc.tip_ok)",
         "",
         "tip_ok is structure.stiffness_ok at a machine's tool tip: it holds the cutter's tip against the work under a",
         "stated cut, and adds the tool at its point: the cutter read at its cut's peak, the spindle's nose, a dial's",
@@ -119,7 +119,7 @@ def tip_text() -> str:
         "sections, the bands, the report's lines, the first mode and the coupon are the same for both: aicad help",
         "stiffness. This page is the tool's part, worked through the router's own build.",
         "",
-        "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,",
+        "cnc.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,",
         "            name=None)",
         "  tip: a tool's tip port (self.x.cutter.tip), or a dial at the collet: tip=<head>.nut (self.x.spindle.nut,",
         "  the spindle's nose still read between its body and the nut); work: the part the work is held on",
@@ -137,7 +137,7 @@ def tip_text() -> str:
         "  one at its lowest (the router's x, y, z = self.x.travel, self.y.travel, self.x.ztravel);",
         "  at: one position instead. torque: the screws' torque where no screw_fits(torque=) in the same checks()",
         "  states it (a face-to-face joint closed below decompression is rigid).",
-        "  measured: a dial test of the built machine, mech.Dial(along=\"x\", moved=0.06*mm, force=50*N,",
+        "  measured: a dial test of the built machine, cnc.Dial(along=\"x\", moved=0.06*mm, force=50*N,",
         "  resolution=0.01*mm, at=None) or a list, one a direction (at: one of the check's poses, a slide's to() or",
         "  its label; None the first). The joint terms' stiffness (face-to-face, bracket and bounded joints, less",
         "  what is given) is fitted by one factor so the band's centre reads the dial there, every other term at its",
@@ -209,7 +209,7 @@ def tip_text() -> str:
         "large enough to move the tip at least twice the dial's division; push once first to take up the play, zero "
         "the dial, push, read and release, three times, one way only (a push both ways adds the play, which the fit "
         "would count as joint give), the mean the reading. Then:",
-        "    mech.tip_ok(..., measured=[mech.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm, "
+        "    cnc.tip_ok(..., measured=[cnc.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm, "
         "at=self.x.travel.to(0*mm))])",
         "  The fit scales the joint terms (face-to-face, bracket and bounded joints, less what Bracket(stiffness=) "
         "gives) by one factor s so the band's centre reads the dial, every other term at its centre: the research puts "

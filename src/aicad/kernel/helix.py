@@ -22,6 +22,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 
 from aicad.kernel import ops
+from aicad.kernel import op_guards
 from aicad.kernel.explain import bounds
 from aicad.kernel.faces import FaceKey, faces_of, is_valid, shells_of, solids_of, volume_props
 from aicad.kernel.frames import Frame
@@ -223,9 +224,9 @@ def _combine(body: TaggedShape | None, tool: TaggedShape, feature, cut: bool, ex
         return tool, vt
 
     def sound(before, tool_shape, after, feature_, what, pave=None):
-        ops._require_within(before, tool_shape, after, feature_, what)
+        op_guards._require_within(before, tool_shape, after, feature_, what)
 
-    result = ops.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
+    result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
     return result, expected if expected is not None else _material(body, tool, cut, feature)
 
 
@@ -237,7 +238,7 @@ def _check(body: TaggedShape | None, tool: TaggedShape, result: TaggedShape, cut
     exact body volumes (`EXACT_EPS`, 1e-10 of the body: 1e-7mm3 on a 1000mm3 part, against a tolerance of 1% of
     the tooth; OCCT-029's default accuracy would not do)."""
     tol = VOLUME_TOL * (expected if expected is not None else vt)
-    swept = ops._guard_volume(tool.shape)
+    swept = op_guards._guard_volume(tool.shape)
     if abs(swept - vt) > VOLUME_TOL * vt:
         raise KernelOpError(feature, f"volume guard: the swept tool is {swept:.4g}mm3, its profile sweeps "
                                      f"{vt:.4g}mm3 (Pappus)")
@@ -252,7 +253,7 @@ def _check(body: TaggedShape | None, tool: TaggedShape, result: TaggedShape, cut
     before = volume_props(body.shape, exact=True).Mass()
     after = volume_props(result.shape, exact=True).Mass()
     change = before - after if cut else after - before
-    if material <= ops._noise(vt) and abs(change) <= tol:
+    if material <= op_guards._noise(vt) and abs(change) <= tol:
         what = ("cuts nothing: the swept tooth and the body share no material" if cut else
                 "adds nothing: the swept tooth lies inside the body")
         raise KernelOpError(feature, f"helical sweep {what} (the body changed by {change:.3g}mm3, the material "
@@ -289,7 +290,7 @@ def join(body: TaggedShape | None, feature, build, *, cut: bool, vt: float,
                 raise
             failures.append((per_turn, err))
             continue
-        ops._note_tool(feature, None, tool.shape)
+        op_guards._note_tool(feature, None, tool.shape)
         return result
     last = failures[-1][1]
     if last.code in ("invalid-solid", "no-effect"):

@@ -10,7 +10,7 @@ from aicad import M4, Assembly, Box, Holes, Part, attach, deg, drill, hole, mm
 from aicad.actions import ACTIONS, run, validate
 from aicad.cli import main
 from aicad.kernel.evaluate import evaluate, port_frame
-from aicad.kernel.hole_checks import hole_axes
+from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.project import build_file
 from aicad.replies import inspect_text
 

@@ -12,11 +12,11 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm, no_interference, xyz
-from aicad.kernel.cables import solve_cable
+from aicad.cables.kernel.solve import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_VH, Cable, Clip, ClipError, cables_ok
-from aicad.parts import clip_rules as clr
+from aicad.cables import clip_rules as clr
 
 R = 2.75  # the CF9_4X05's radius
 AXIS = 4.7 + R  # its axis over the base on an HT_MB4A: H + D/2
@@ -187,7 +187,7 @@ def test_a_mount_is_keyed_by_its_shapes_exact_values():
     differ never share a cut key."""
     from types import SimpleNamespace
 
-    from aicad.kernel.clips import mount_key
+    from aicad.cables.kernel.clip_bodies import mount_key
 
     clip_ = SimpleNamespace(spec=SimpleNamespace(name="TIE_SLOT"), fix=None, tie=SimpleNamespace(name="HT_T50R"))
     keys = []
@@ -635,7 +635,7 @@ def test_the_allow_that_silences_a_wide_mount_roof_is_on_its_mount_not_its_clip(
 def test_shared_bundle_is_the_cables_through_both_clips():
     """T7 I3, Decision 18: a span between two catalogue clips is shared by the cables through both (sp and z, 16mm,
     when y joins at b only); one cable through both shares nothing; a span to a bare stop is no bundle's."""
-    from aicad.parts.cables import shared_bundle
+    from aicad.cables.cable import shared_bundle
 
     from tests.mech.test_w2_bundle import Joining
 
@@ -665,7 +665,7 @@ def test_a_sweep_leaves_out_a_tie_slot_and_keeps_a_drawn_clip():
     """T7 I3: `_units` and `_leaves` (a sweep's units) drop a printed tie slot (no body: its slots are its host's) and
     keep a clip with one (HT_MB4A); `sits_on` counts a clip's host among the parts its cable stop sits on."""
     from aicad.kits.mech.checks import _leaves, _units
-    from aicad.parts.cable_checks import sits_on
+    from aicad.cables.ok import sits_on
 
     class Both(Assembly):
         def build(self):

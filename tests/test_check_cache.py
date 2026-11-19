@@ -21,7 +21,8 @@ import aicad.kernel.measure as measure
 from aicad import M3, M4, mm
 from aicad.cache import BuildCache
 from aicad.check_cache import CheckStore, _Context, _canon
-from aicad.checks import MinWall, ScrewFits, ThreadsMate
+from aicad.checks import MinWall, ThreadsMate
+from aicad.hole.screw_fits import ScrewFits
 from aicad.profile import Profile
 from aicad.project import build_file
 from aicad.verdicts import dump_check, load_check

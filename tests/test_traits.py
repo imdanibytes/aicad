@@ -35,6 +35,34 @@ def _catalogue_classes() -> dict:
     modules += [f"aicad.kits.mech.{m.name}" for m in pkgutil.iter_modules(mech_pkg.__path__)]
     modules += [f"aicad.kits.fluid.{m.name}" for m in pkgutil.iter_modules(fluid_pkg.__path__)]
     modules += ["aicad.kits.weld"]  # the welded Tube (trait "tube")
+    # the catalogue's classes that live in the cables and electrics domains and the CNC kit (once read as aicad.parts.*)
+    modules += ["aicad.cables.cable",
+                "aicad.cables.catalogue",
+                "aicad.cables.clip_catalogue",
+                "aicad.cables.clip_rules",
+                "aicad.cables.clips",
+                "aicad.cables.crossing_path",
+                "aicad.cables.ok",
+                "aicad.cables.path",
+                "aicad.cables.rules",
+                "aicad.cables.sheaths",
+                "aicad.electrics.ampacity",
+                "aicad.electrics.circuits",
+                "aicad.electrics.device_catalogue",
+                "aicad.electrics.devices",
+                "aicad.electrics.elec_help",
+                "aicad.electrics.electrics_ok",
+                "aicad.electrics.landing",
+                "aicad.electrics.links",
+                "aicad.electrics.mains",
+                "aicad.electrics.mains_catalogue",
+                "aicad.electrics.nets",
+                "aicad.electrics.wiring_help",
+                "aicad.electrics.wiring_ok",
+                "aicad.kits.cnc.controller",
+                "aicad.kits.cnc.cutting",
+                "aicad.kits.cnc.tool_data",
+                "aicad.kits.cnc.tools"]
     for name_ in modules:
         mod = importlib.import_module(name_)
         for name, cls in inspect.getmembers(mod, inspect.isclass):
@@ -143,7 +171,7 @@ SUBSETS = st.frozensets(st.sampled_from(sorted(TRAITS)), max_size=4)
 
 @given(SUBSETS)
 def test_fuzz_tip_kind(t):
-    from aicad.kits.mech.kernel.tip_tool import tool_kind  # E6: a tip's loop kinds (the generic ones and "tool")
+    from aicad.kits.cnc.kernel.tip_tool import tool_kind  # E6: a tip's loop kinds (the generic ones and "tool")
 
     assert tool_kind(_part(t)) == _tip_reference(t)
 

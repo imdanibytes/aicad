@@ -1,4 +1,4 @@
-"""W5 Task 3 (spec §3, §4; criterion 1): the nets (`aicad.parts.nets`) and `wiring_ok`'s rules on the bed's small
+"""W5 Task 3 (spec §3, §4; criterion 1): the nets (`aicad.electrics.nets`) and `wiring_ok`'s rules on the bed's small
 machines (`tests/parts/w5_bed.py`): each passes as wired, and each seeded fault fails naming its fix: a swapped phase
 (A+ and B+ on one winding), a reversed feed (+ on GND), a 3-core cable on a four-pin landing, a floating single-ended
 input, two outputs on a net, an over-voltage opto; a reversed winding passes with `winding-reversed`; an unpublished
@@ -12,10 +12,10 @@ from aicad.check_run import CheckRun, running
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.kernel.measure import landings_for, nets_for
-from aicad.kernel.wiring import measure_wiring
+from aicad.electrics.kernel.wiring_measured import measure_wiring
 from aicad.parts import Cable, wiring_ok
-from aicad.parts.nets import nets, node_label
-from aicad.parts.wiring import RULES, WiringRule, measure
+from aicad.electrics.nets import nets, node_label
+from aicad.electrics.wiring_ok import RULES, WiringRule, measure
 from tests.parts import w5_bed as bed
 
 SWAPPED = {1: ("A+", "A+"), 2: ("A-", "B+"), 3: ("B+", "A-"), 4: ("B-", "B-")}
@@ -113,7 +113,7 @@ def test_the_inlets_neutral_is_w4s_single_line_said_not_failed():
 
 
 def test_firmware_lists_each_landed_controller_pin_and_its_gaps(monkeypatch):
-    import aicad.parts.wiring as w
+    import aicad.electrics.wiring_ok as w
 
     assert "wiring_ok(firmware, bed)" not in results(bed.step())  # a plain part: no Board, no firmware rule
     monkeypatch.setattr(w, "_is_board", lambda port: type(getattr(port, "owner", None)).__name__ == "Controller")
@@ -446,7 +446,7 @@ def test_an_ac_loads_open_neutral_is_said_as_w4s_single_line():
 
 
 def test_a_declared_core_the_cable_lacks_names_a_bigger_cable():
-    from aicad.parts.cables import WiringError
+    from aicad.cables.cable import WiringError
 
     def build(self):
         self.psu = bed.supply(0)

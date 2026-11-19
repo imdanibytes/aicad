@@ -724,7 +724,8 @@ def crossing_rule(node, decl, f):
     passes; a crossing that can't be laid fails, naming both cables, where (and at which pose), why and the fix; a
     cable in its `over=` crossed at no pose read warns `cable-over-unused`."""
     from aicad.checks import FAIL, PASS
-    from aicad.cables.kernel.measured import CLEAR_POSES, pose_text
+    from aicad.cables.kernel.measured import CLEAR_POSES
+    from aicad.cables.kernel.cable_lengths import pose_text
     from aicad.kernel.units import rel
 
     cable = decl.cable

@@ -98,7 +98,7 @@ def test_the_report_text():
 
 def test_edges_that_work_alone_but_not_all_together_are_named_as_a_group():
     from aicad.kernel.faces import edges_of_keys
-    from aicad.kernel.ops import box
+    from aicad.kernel.op_guards import box
 
     plate = box("plate", 40, 30, 3)
     edges = edges_of_keys(plate.ref("plate", "top"))
@@ -137,7 +137,7 @@ def test_a_cap_that_finds_no_edge_says_how_many_it_left(tmp_path, monkeypatch):
 
 def plate_top():
     from aicad.kernel.faces import edges_of_keys
-    from aicad.kernel.ops import box
+    from aicad.kernel.op_guards import box
 
     plate = box("plate", 40, 30, 3)
     return plate, edges_of_keys(plate.ref("plate", "top"))
@@ -166,7 +166,7 @@ def test_an_invalid_result_keeps_its_reason(monkeypatch):
     for module in (op_guards, blend_ops):
         monkeypatch.setattr(module, "is_valid", lambda shape: False)
     with pytest.raises(KernelOpError) as exc:
-        ops.fillet(plate, edges, 1.0, "round")
+        blend_ops.fillet(plate, edges, 1.0, "round")
     message = exc.value.message
     assert message.startswith("fillet r=1mm failed on 4 of 4 edges: "), message
     assert "; result is not a valid solid; no size down to 0.01mm works on all 4" in message, message
@@ -182,7 +182,7 @@ def test_a_failure_after_the_build_does_not_blame_the_edges(monkeypatch):
     plate, edges = plate_top()
     monkeypatch.setattr(blend_ops, "_edge_faces", broken)
     with pytest.raises(KernelOpError) as exc:
-        ops.fillet(plate, edges, 1.0, "round")
+        blend_ops.fillet(plate, edges, 1.0, "round")
     err = exc.value
     assert err.edges.ops == 1 and not err.edges.failing and err.edges.works is None
     assert err.message == ("fillet r=1mm failed; it builds on all 4 edges when retried, so the edges are not at "

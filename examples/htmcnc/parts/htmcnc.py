@@ -65,9 +65,9 @@ import dataclasses
 
 from aicad import *
 from aicad.core.part import PartPattern
-from aicad.kits import mech
-from aicad.parts import (HGR15, BallNut, BallScrew, Bracket, Carriage, EndSupport, Extrusion, Rail, Spindle, TNut,
-                         frame_data, tool_data)
+from aicad.kits import cnc, mech
+from aicad.parts import HGR15, BallNut, BallScrew, Bracket, Carriage, EndSupport, Extrusion, Rail, Spindle, TNut, frame_data
+from aicad.kits.cnc import tool_data
 
 from lib.htmcnc_parts import (HOLD_YS, Z_BOTTOM, Bench, FrontJaw, Jaw, Pin, XAdapter, XAdapterBF, XNutBracket, XPlate,
                               YAdapter, YAdapterBF, YCarriagePlate, YNutBracket, ZPlate)
@@ -280,11 +280,11 @@ class HTMCNC(Assembly):
         yield from self.screws()
         park = (self.y.to(0 * mm), self.x.to(0 * mm), self.z.to(PARK_Z))
         # ASSUMPTIONS §8: each tip case at the pin's end, within the author's own reading
-        yield mech.tip_ok(self.pin.tip, self.bench, load=(50 * N, 0 * N, 0 * N), within=0.10 * mm, at=[park],
+        yield cnc.tip_ok(self.pin.tip, self.bench, load=(50 * N, 0 * N, 0 * N), within=0.10 * mm, at=[park],
                           name="tip_ok x")
-        yield mech.tip_ok(self.pin.tip, self.bench, load=(0 * N, 50 * N, 0 * N), within=0.10 * mm, at=[park],
+        yield cnc.tip_ok(self.pin.tip, self.bench, load=(0 * N, 50 * N, 0 * N), within=0.10 * mm, at=[park],
                           name="tip_ok y")
-        yield mech.tip_ok(self.pin.tip, self.bench, load=(0 * N, 0 * N, 70 * N), within=0.17 * mm, at=[park],
+        yield cnc.tip_ok(self.pin.tip, self.bench, load=(0 * N, 0 * N, 70 * N), within=0.17 * mm, at=[park],
                           name="tip_ok z")
 
     def screws(self):

@@ -1,7 +1,8 @@
 import pytest
 
 from aicad.kernel.faces import area, centroid, is_planar, is_valid, plane_normal
-from aicad.kernel.ops import box, cylinder
+from aicad.kernel.ops import cylinder
+from aicad.kernel.op_guards import box
 
 BOX_ROLES = {
     "top": (0, 0, 1), "bottom": (0, 0, -1),

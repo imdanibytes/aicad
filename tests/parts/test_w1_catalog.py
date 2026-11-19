@@ -6,10 +6,10 @@ is inside its outside, a Nema lead of your own named by the route that works."""
 import pytest
 
 from aicad import Box, Datum, Part, evaluate, mm
-from aicad.catalog import lookup
+from aicad.catalog_search import lookup
 from aicad.kernel.faces import bounds, volume
-from aicad.parts import (CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable,
-                         cable_data as cd, frame_data as fd, terminal)
+from aicad.parts import CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable, frame_data as fd, terminal
+from aicad.cables import catalogue as cd
 
 RESEARCH = [  # the spec's table (the research's): od mm, g/m, k moving, the chain radius it needs
     ("CF9_3X014", 4.0, 15, 5, 20), ("CF9_INI_4X034", 5.0, 31, 5, 25), ("CF9_4X05", 5.5, 36, 5, 27.5),

@@ -13,11 +13,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.cables import lane_radius, ring
-from aicad.kernel.sheath_checks import splits
-from aicad.kernel.sheaths import same_pieces
-from aicad.parts import clip_rules as clr
-from aicad.parts.cable_path import PathLine, reversed_piece
+from aicad.cables.kernel.solve import lane_radius, ring
+from aicad.cables.kernel.sheath_measured import splits
+from aicad.cables.kernel.sheath_bodies import same_pieces
+from aicad.cables import clip_rules as clr
+from aicad.cables.path import PathLine, reversed_piece
 
 ods = st.lists(st.floats(2, 20), min_size=2, max_size=8)
 
@@ -68,7 +68,7 @@ def test_every_split_covers_its_members_once(ds, window):
 
 @given(st.lists(st.tuples(st.floats(2, 20), st.floats(5, 300)), min_size=2, max_size=6))
 def test_a_sheath_weighs_its_members_g_per_m(members):
-    from aicad.parts.sheaths import density
+    from aicad.cables.sheaths import density
 
     D = clr.bundle_d([d for d, _ in members])
     rho = density([d for d, _ in members], [g for _, g in members])

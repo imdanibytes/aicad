@@ -18,8 +18,8 @@ from aicad.errors import AicadError
 from aicad.hole import HoleError
 from aicad.parts.data import PartError
 from aicad.parts.drive_data import MKS_DLC32, BoardPort
-from aicad.parts.elec import switch_geometry
-from aicad.parts.elec_data import SwitchSpec
+from aicad.electrics.devices import switch_geometry
+from aicad.electrics.device_catalogue import SwitchSpec
 
 SCREWS = (M2, M2_5, M3, M4)
 

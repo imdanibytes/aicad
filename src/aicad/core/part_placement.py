@@ -159,6 +159,7 @@ class PartPlacement:
         (not `child`'s own). A child's face, datum or origin, or anything
         deeper, is `encapsulation` (spec §3.2)."""
         from aicad.core.datums import Datum, DatumRef, Origin, _shown
+        from aicad.core.part_joints import _param_note
 
         placement = child._placement
         ref, source = placement.ref, placement.source
@@ -187,7 +188,8 @@ class PartPlacement:
                 raise ModelError(f"{what}: assign that datum to self.<name> first", path=child.path,
                                  code="unassigned-feature", source=source)
             if owner is not self:
-                if isinstance(datum, Origin) and owner._owner is self and (port := _part._origin_port(owner)) is not None:
+                if isinstance(datum, Origin) and owner._owner is self \
+                        and (port := part_class._origin_port(owner)) is not None:
                     # `self.b.on(self.a.origin)`: the port `a` declared on its origin
                     object.__setattr__(child, "_placement", dataclasses.replace(placement, ref=port))
                     return self._check_placement(child)
@@ -227,8 +229,9 @@ class PartPlacement:
                                      path=child.path, source=source)
         raise ModelError(
             f"{child.path}.on() needs a datum, the owner's origin or a child's port like self.left.shelf, "
-            f"got {_shown(ref)}{_part._param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
+            f"got {_shown(ref)}{_param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
         )
 
 
 import aicad.core.part as _part  # noqa: E402  (last: the Part module imports this one while it loads)
+from aicad.core import part_class  # noqa: E402  (beside it)

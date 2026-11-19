@@ -111,7 +111,7 @@ def _machined(part, profile) -> bool:
 
 def _rounds(kid: str, leaf, profile) -> list[_Round]:
     """Every cylindrical face of `leaf` (world), classified."""
-    from aicad.core.part import allow_covers
+    from aicad.core.part_joints import allow_covers
     from aicad.kernel.faces import FaceKey
 
     body = leaf.body

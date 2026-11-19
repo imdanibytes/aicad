@@ -12,7 +12,9 @@ model with a length, a count and a source, read from the connection graph and ne
   washers row."""
 from dataclasses import dataclass, field
 
+from aicad.checks import _CHECKING, Reach
 from aicad.fab.gaps import FabGap
+from aicad.hole.screw_fits import ScrewFits
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import walk as _walk
 from aicad.core.part_fields import optional
@@ -312,7 +314,6 @@ def _derive(root, s, profile) -> _Derived:
 def declarations(root) -> tuple[list, list]:
     """`(screw_fits, empties)`: every node's `ScrewFits` and its `Reach` declarations with `empty=` (no check runs:
     `kernel.measure._declare`, under `_CHECKING` as a build declares them), each with its node."""
-    from aicad.checks import _CHECKING, Reach, ScrewFits
     from aicad.kernel.measure import _declare
 
     fits, empties = [], []

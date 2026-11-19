@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 import aicad.structure.frame as fr
-from aicad.structure.frame import Linear, Unsolved, solve
+from aicad.structure.frame import Unsolved, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_conditioning import outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_drive_per_load import crit, verdicts
 from tests.structure.test_fuzz_r2_linear import _rot, slender, tip_loads

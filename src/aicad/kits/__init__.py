@@ -81,7 +81,8 @@ def part_of(assembly: Assembly, part: object, call: str, which: str, source: str
     sub-assembly exported up to one (`self.wall.sole`, after the wall's `self.port("sole", self.sole)`): a wall panel
     framed as its own assembly and nailed to the floor. Refused (`bad-feature-args`): anything else, or an export
     missing on the way (naming the `port()` calls to add)."""
-    from aicad.core.part import _below_of, export_gap, export_hint, export_target
+    from aicad.core.part import _below_of, export_gap, export_target
+    from aicad.core.part_class import export_hint
 
     target = export_target(part)
     if isinstance(target, PartPattern) or not isinstance(target, Part):
@@ -165,7 +166,7 @@ def role_of(part: Part) -> str:
 def permanent_pairs(assembly: Assembly) -> list:
     """`(a, b)` child names of each pair `assembly`'s kit calls joined for good: a glued wood joint
     (`aicad.kits.wood.joints_of`), a weld (`aicad.kits.weld.joints_of`, the branch and each part it is welded onto) or
-    plies wound on a part (`aicad.kits.composite.joints_of`). A build order may take such parts off together
+    plies wound on a part (`aicad.kits.composite.joints.joints_of`). A build order may take such parts off together
     (`aicad.kernel.build_order.glue_ups`)."""
     from aicad.kits import weld, wood
     from aicad.kits.composite.joints import joints_of as wound

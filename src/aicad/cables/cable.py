@@ -465,7 +465,7 @@ def _same(p, q) -> bool:
 def is_socket(port) -> bool:
     """W3 (Decision 9): whether `port`'s hardware is a `Socket` (a device's block or header): it takes any number of
     cables, in either sense, and is never a junction."""
-    from aicad.electrics.device_catalogue import Socket
+    from aicad.electrics.device_sockets import Socket
 
     return isinstance(port.hardware, Socket)
 

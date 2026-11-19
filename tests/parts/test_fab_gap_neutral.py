@@ -5,12 +5,12 @@ import pytest
 
 from aicad import A, Pin, Power, V, mm
 from aicad.checks import PASS
-from aicad.parts.cables import CableError
+from aicad.cables.cable import CableError
 from aicad.parts import Cable, Splice, wiring_ok
-from aicad.parts.circuits import circuits
-from aicad.parts.landing import NEUTRAL_DECLARED, Landings
-from aicad.parts.nets import nets
-from aicad.parts.wiring import measure
+from aicad.electrics.circuits import circuits
+from aicad.electrics.landing import NEUTRAL_DECLARED, Landings
+from aicad.electrics.nets import nets
+from aicad.electrics.wiring_ok import measure
 from tests.parts.w5_bed import FIX, _machine, device
 
 

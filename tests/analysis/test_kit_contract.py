@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from aicad import Assembly, Box, Part, build, mm
+from aicad import kit as registry
 from aicad.analysis import facets
 from aicad.analysis import kits
 from aicad.analysis import store as fs
@@ -47,7 +48,7 @@ class Rig(Assembly):
 def kit():
     """The toy kit registered (the facet store keeps a registered kit's solves, keyed on its source too)."""
     fs.reset_counts()
-    with kits.registered(toy_kit.KIT) as registered:
+    with registry.registered(toy_kit.KIT) as registered:
         yield registered
     fs.reset_counts()
 
@@ -62,13 +63,13 @@ def test_the_registry_takes_the_kit_and_lets_it_go(kit):
 
     assert "too-loud" in allowable() and "too-loud" in analysis_codes()
     assert kits.material_property("damping", "pla") == (0.5, "toy: every material damps by half", False)
-    assert list(kits.KITS)[-1] == "toy"  # after the built-in kits, whatever order they were imported in
+    assert list(registry.KITS)[-1] == "toy"  # after the built-in kits, whatever order they were imported in
 
 
 def test_a_kit_is_gone_once_its_block_ends():
-    with kits.registered(toy_kit.KIT):
+    with registry.registered(toy_kit.KIT):
         pass
-    assert "loudness" not in facets.FACETS and "toy" not in kits.KITS
+    assert "loudness" not in facets.FACETS and "toy" not in registry.KITS
     from aicad.diagnostics import allowable
 
     assert "too-loud" not in allowable()
@@ -78,9 +79,9 @@ def test_a_kit_that_takes_another_kits_name_is_refused(kit):
     from dataclasses import replace
 
     with pytest.raises(facets.AnalysisError, match="its facet 'loudness' is the toy kit's"):
-        kits.register(replace(kit, name="toy2"))
+        registry.register(replace(kit, name="toy2"))
     with pytest.raises(facets.AnalysisError, match="its code 'too-hot'"):
-        kits.register(replace(kit, name="toy3", facets=(), fallbacks=(), plugins=(), views=(), materials=(),
+        registry.register(replace(kit, name="toy3", facets=(), fallbacks=(), plugins=(), views=(), properties=(),
                               codes=(kits.Code("too-hot", "a copy"),)))
 
 
@@ -185,11 +186,17 @@ def test_nothing_in_the_core_names_the_toy():
 
 
 def _bare(**fields):
-    return kits.AnalysisKit(name=fields.pop("name", "bare"), module=fields.pop("module", "tests.bare"), **fields)
+    return registry.Kit(name=fields.pop("name", "bare"), module=fields.pop("module", "tests.bare"), **fields)
+
+
+def test_a_kit_that_takes_another_kits_name_is_refused_by_the_registry():
+    registry.load_builtin()
+    with pytest.raises(registry.KitError, match="the name is the aicad.kits.thermal kit's"):
+        registry.register(_bare(name="thermal"))
+    assert registry.KITS["thermal"].module == "aicad.kits.thermal"
 
 
 @pytest.mark.parametrize("make, why", [
-    (lambda: _bare(name="thermal"), "the name is the aicad.kits.thermal kit's"),
     (lambda: _bare(codes=(kits.Code("unused-allow", "x"),)), "its code 'unused-allow' is the core's"),
     (lambda: _bare(tables=(kits.Table("temperature"),)), "its table 'temperature' is the thermal kit's"),
     (lambda: _bare(facets=(facets.Facet("f", ("sonar_head",), "1"),)), "per 'sonar_head', which no kit gives"),
@@ -200,10 +207,10 @@ def _bare(**fields):
                                                    json_key="networks"),)), "its JSON list 'networks'"),
 ])
 def test_a_kit_that_takes_a_name_of_the_core_or_another_kit_is_refused(make, why):
-    kits.load_builtin()
+    registry.load_builtin()
     with pytest.raises(facets.AnalysisError, match=why.replace("(", r"\(").replace(")", r"\)")):
-        kits.register(make())
-    assert "bare" not in kits.KITS and "b2" not in kits.KITS
+        registry.register(make())
+    assert "bare" not in registry.KITS and "b2" not in registry.KITS
 
 
 @pytest.mark.parametrize("fields, why", [
@@ -223,18 +230,16 @@ def test_a_kit_that_is_wrong_on_its_own_is_refused(fields, why):
 
 
 def test_a_failed_load_is_not_marked_loaded_and_the_next_read_tries_again(monkeypatch):
-    from aicad.analysis import builtin_kits
-
-    kits.load_builtin()
-    monkeypatch.setitem(kits._STATE, "loaded", False)
+    registry.load_builtin()
+    monkeypatch.setitem(registry._STATE, "loaded", False)
     monkeypatch.setattr(facets, "_LOADED", [False])
-    monkeypatch.setattr(builtin_kits, "_FOUND", [(builtin_kits.CORE, "tests.analysis.no_such_kit")])
-    with pytest.raises(ModuleNotFoundError):
-        kits.load_builtin()
-    assert not kits._STATE["loaded"] and not kits._STATE["loading"] and not facets._LOADED[0]
-    monkeypatch.setattr(builtin_kits, "_FOUND", [])
-    kits.load_builtin()
-    assert kits._STATE["loaded"] and facets._LOADED[0]
+    monkeypatch.setitem(registry._STATE, "found", {"nothing": "tests.analysis.no_such_kit"})
+    with pytest.raises(registry.KitError, match=r"builtin_kits/nothing.kit names the kit 'nothing'.*ModuleNotFoundError"):
+        registry.load_builtin()
+    assert not registry._STATE["loaded"] and not registry._STATE["loading"] and not facets._LOADED[0]
+    monkeypatch.setitem(registry._STATE, "found", None)
+    registry.load_builtin()
+    assert registry._STATE["loaded"] and facets._LOADED[0]
 
 
 def test_a_kit_registered_before_the_registry_is_read_comes_after_the_built_in_ones():
@@ -242,15 +247,14 @@ def test_a_kit_registered_before_the_registry_is_read_comes_after_the_built_in_o
     import subprocess
     import sys
 
-    code = ("from aicad.analysis import kits\nfrom tests.analysis import toy_kit\nkits.register(toy_kit.KIT)\n"
-            "print(list(kits.KITS))\nprint([kits.KITS[k].module for k in kits.KITS])")
+    code = ("from aicad import kit as registry\nfrom tests.analysis import toy_kit\nregistry.register(toy_kit.KIT)\n"
+            "print(list(registry.KITS))\nprint([registry.KITS[k].module for k in registry.KITS])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).resolve().parents[2])
     names, modules = (eval(line) for line in out.stdout.split("\n")[:2])  # noqa: S307 - our own print of two lists
-    from aicad.analysis import builtin_kits
-
-    # every built-in kit first, in its files' order (whatever other kits are built in), the toy kit last
-    assert modules[:-1] == list(builtin_kits.builtin_modules()) and names[0] == "declared" and names[-1] == "toy"
+    # every built-in kit first (each after what it requires, else in its files' order), the toy kit last
+    assert set(modules[:-1]) == set(registry.builtin_modules()) and names[0] == "declared" and names[-1] == "toy"
+    assert names.index("mech") < names.index("cnc") and names.index("weld") < names.index("sewn")
     assert {"electrics", "thermal"} <= set(names)
 
 
@@ -261,17 +265,19 @@ def test_a_reloaded_kit_keeps_its_declarations_solved(kit):
     made = toy.noise()
     importlib.reload(toy_kit)
     try:
-        kits.register(toy_kit.KIT)  # the reloaded module's kit, the same name and module: replaced
+        registry.register(toy_kit.KIT)  # the reloaded module's kit, the same name and module: replaced
         assert type(made) is not toy_kit.NoiseAnalysis and kits.solver_for(made) is toy_kit.KIT.solvers[0]
     finally:
-        kits.register(kit)
+        registry.register(kit)
 
 
 def test_built_in_kits_are_found_one_file_each():
-    from aicad.analysis import builtin_kits
-
-    files = sorted(builtin_kits.FOLDER.glob("*.kit"))
+    files = sorted(registry.FOLDER.glob("*.kit"))
     # the core's kit first, then one module per file in the files' name order: a new kit adds a file, no list
-    assert builtin_kits.builtin_modules() == ("aicad.analysis.fallbacks",
-                                              *[p.read_text(encoding="utf-8").strip() for p in files])
-    assert {"electrics_facets.kit", "thermal.kit"} <= {p.name for p in files}
+    assert registry.builtin_modules() == ("aicad.analysis.fallbacks",
+                                          *[p.read_text(encoding="utf-8").strip() for p in files])
+    assert {"electrics.kit", "thermal.kit", "mech.kit"} <= {p.name for p in files}
+    # each file is named for the kit its module registers
+    registry.load_builtin()
+    assert {p.name.removesuffix(".kit"): p.read_text(encoding="utf-8").strip() for p in files} == {
+        k.name: k.module for k in registry.kits() if k.name != "declared"}

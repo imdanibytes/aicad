@@ -1,4 +1,4 @@
-"""General tolerances, ISO fits and their text (M9 spec §11), from the catalog's tables (`aicad.catalog.tolerances`).
+"""General tolerances, ISO fits and their text (M9 spec §11), from the catalog's tables (`aicad.core.iso286_tables`).
 
 - `general(cls, size)`: ISO 2768-1's ± for a linear dimension (`"ISO 2768-m"` or `"m"`), None where the standard
   has no value; `general_angle(cls, leg)` the angular ± in degrees by the shorter leg.

@@ -7,8 +7,8 @@ import pytest
 from aicad import A, Assembly, V, W, mm
 from aicad.errors import AicadError
 from aicad.parts import Board, Cable, LimitSwitch
-from aicad.parts.cables import end_sense
-from aicad.parts.circuits import SIGNAL_AMPS, circuits
+from aicad.cables.cable import end_sense
+from aicad.electrics.circuits import SIGNAL_AMPS, circuits
 from aicad.parts.drive_data import MKS_DLC32
 from tests.w3_fixtures import Junction, Load, Pass, Src, motor_on
 
@@ -191,7 +191,7 @@ def test_a_w1_cable_with_no_power_keeps_its_rules():
 
 
 def test_cable_current_reads_the_walk_first():
-    from aicad.kernel.cable_checks import _current, cable_current
+    from aicad.cables.kernel.cable_lengths import _current, cable_current
 
     star = Star()
     star.record()
@@ -203,7 +203,7 @@ def test_cable_current_reads_the_walk_first():
 
 
 def test_cable_current_on_no_circuit_is_w1s():
-    from aicad.kernel.cable_checks import cable_current
+    from aicad.cables.kernel.cable_lengths import cable_current
     from tests.w3_fixtures import w1_motor_to_tray
 
     a = w1_motor_to_tray()
@@ -212,7 +212,7 @@ def test_cable_current_on_no_circuit_is_w1s():
 
 
 def test_cable_current_raises_a_refused_circuit():
-    from aicad.kernel.cable_checks import cable_current
+    from aicad.cables.kernel.cable_lengths import cable_current
 
     class Two(Assembly):
         def build(self):
@@ -271,7 +271,7 @@ class Unfigured(Assembly):
 def test_a_pass_through_over_a_load_with_no_figure_draws_no_figure():
     """I2: the feed's current is not known (None, naming the load), never a found 0A; cable_current keeps the walk's
     reason (M1) and the current rule says it."""
-    from aicad.kernel.cable_checks import _current, cable_current
+    from aicad.cables.kernel.cable_lengths import _current, cable_current
 
     a = Unfigured()
     c = _rec(a)
@@ -340,7 +340,7 @@ def test_the_refusal_texts_read():
 
 def test_the_pull_up_is_a_derived_figure():
     """M2: grbl's wiki is firmware documentation, the 5mA derived from it: typical, its note saying so."""
-    from aicad.parts.circuits import GRBL_PULL_UP
+    from aicad.electrics.circuits import GRBL_PULL_UP
 
     assert GRBL_PULL_UP.kind == "typical" and GRBL_PULL_UP.note.startswith("derived:")
 
@@ -349,7 +349,7 @@ def test_a_feeds_current_rule_names_its_motor_cable():
     """I1: a feed's current depends on its driver's motor circuit; cables_ok's current and resistance rules name
     those cables (CableRule.circuit), so the check cache keys them (tests/test_w3_current.py builds it twice)."""
     from aicad.parts import cables_ok
-    from aicad.parts.cable_checks import circuit_cables
+    from aicad.cables.ok import circuit_cables
 
     a = Unfigured()
     a.record()

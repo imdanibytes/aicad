@@ -11,12 +11,13 @@ from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.spine import Spine
 from aicad.kernel import blend_ops, faceops, helix, op_guards, ops, spines, sweeps
-from aicad.kernel.evaluate import _is_derived, evaluate
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.feature_apply import _is_derived
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import (
-    DERIVED_ROLES, box, chamfer, compound, cut, cylinder, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
-)
+from aicad.kernel.ops import DERIVED_ROLES, compound, cylinder, extrude, extrude_cut, fuse, holes, moved
+from aicad.kernel.blend_ops import chamfer, fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.sketch import sketch_face
 from aicad.refs.tags import Tag
 

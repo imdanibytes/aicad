@@ -12,8 +12,8 @@ def growth_text() -> str:
     lines = [
         "aicad help growth: free thermal expansion and clearances checked hot (the analysis layer, step P5)",
         "",
-        "    from aicad import thermal, mm",
-        "    from aicad.kits import growth",
+        "    from aicad import mm",
+        "    from aicad.kits import growth, thermal",
         "    def checks(self):",
         "        yield thermal.network(ambient=30)                  # optional: the parts' temperatures solved",
         "        yield growth.free(anchor=self.frame)               # strain[part], shift[port] from the frame",

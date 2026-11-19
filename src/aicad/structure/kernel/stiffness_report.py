@@ -1,4 +1,4 @@
-"""A stiffness check's report (`structure.stiffness_ok`, `mech.tip_ok`; R2 spec §4 "What it reports", "The verdict"):
+"""A stiffness check's report (`structure.stiffness_ok`, `cnc.tip_ok`; R2 spec §4 "What it reports", "The verdict"):
 per load direction, at its worst pose, in ISO 230-1's terms: the direct compliance as a band with its centre, the
 cross compliance, the target with its inputs (beside the reference figures, where the check's `Voice` has them: a
 tip's routers); the terms ranked by their share of the work at the centre (the top five printed, every one in the
@@ -22,8 +22,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.structure.kernel.stiffness_measured import (LoopRefused, _um, along_words, band_of, end_of, free_at,
-                                                       loop_readings, solve_pose, solved)
+from aicad.structure.kernel.stiffness_measured import (
+    LoopRefused, _um, along_words, band_of, free_at, loop_readings, solve_pose,
+)
+from aicad.structure.kernel.stiffness_loops import end_of, solved
 from aicad.structure.stiffness import GENERIC
 from aicad.structure import springs as sp
 from aicad.structure import stiffness_data as td
@@ -170,7 +172,7 @@ def _mass_points(node, decl, loop, profile, k: int) -> list:
     from the spec's "nearest node of its own", kept as the conservative reading: on the router it reads the mode lower
     than the nearest node does (R3 Task 7's probe: X 20.1 against 21.3Hz with the machine hung from its work)."""
     from aicad.kernel.mass import mass_inertia
-    from aicad.structure.kernel.stiffness_measured import _moves, _shift
+    from aicad.structure.kernel.stiffness_loops import _moves, _shift
     from aicad.structure.modes import MassPoint
 
     names = list(node.children)
@@ -235,7 +237,7 @@ def _ground(node, decl, loop, k: int) -> tuple[list, str]:
     from aicad.kernel.connections import graph
     from aicad.kernel.faces import bounds
     from aicad.structure.kernel.feet_measured import STAND_TOL
-    from aicad.structure.kernel.stiffness_measured import _moves, _unit
+    from aicad.structure.kernel.stiffness_loops import _moves, _unit
 
     voice = decl.voice
     every = _feet(node)

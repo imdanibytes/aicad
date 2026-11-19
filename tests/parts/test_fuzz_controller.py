@@ -5,8 +5,8 @@ any of the stroke; `$23`'s bits are the axes that home toward negative; every li
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.fab import controller as fc
-from aicad.parts import controller as ct
+from aicad.kits.cnc import controller_tables as fc
+from aicad.kits.cnc import controller as ct
 
 MICRO = st.sampled_from([1, 2, 4, 5, 8, 10, 16, 20, 25, 32, 40, 50, 64, 100, 128, 256])
 POS = st.floats(min_value=0.1, max_value=2000, allow_nan=False, allow_infinity=False)

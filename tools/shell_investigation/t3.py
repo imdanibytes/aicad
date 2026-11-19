@@ -1,5 +1,6 @@
 from common import *
-from aicad.kernel.ops import box, chamfer, fillet
+from aicad.kernel.blend_ops import chamfer, fillet
+from aicad.kernel.op_guards import box
 from aicad.kernel.faces import shared_edges, edges_of_keys, vertices_of
 from OCP.TopAbs import TopAbs_VERTEX, TopAbs_EDGE
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AM

@@ -98,7 +98,8 @@ def test_held_is_the_chain_with_that_mass_held():
 def test_held_is_the_frame_with_that_node_fixed():
     """A cantilever of three beams, masses carried from nodes 2 and 3: conditioning on unit loads at node 1's six dofs
     reads exactly the frame solved with node 1 fixed as well (one reduction, not two)."""
-    from aicad.structure.frame import Beam, BeamFrame, Linear
+    from aicad.structure.frame import Beam, BeamFrame
+    from aicad.structure.frame_linear import Linear
     from aicad.structure.modes import held
 
     f = BeamFrame()

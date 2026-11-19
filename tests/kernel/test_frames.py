@@ -3,7 +3,8 @@ import pytest
 from aicad.errors import AicadError
 from aicad.kernel.faces import plane_normal
 from aicad.kernel.frames import face_frame
-from aicad.kernel.ops import box, cylinder
+from aicad.kernel.ops import cylinder
+from aicad.kernel.op_guards import box
 
 EXPECTED = {  # role: (u, v, n)
     "top": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),

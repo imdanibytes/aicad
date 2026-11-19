@@ -197,7 +197,7 @@ def test_a_changed_service_temp_checks_holds_again(tmp_path, monkeypatch):
     """The cached verdicts (`aicad.verdicts`) are keyed by the root's key, whose class state holds every class's
     `service_temp`: an ancestor's change misses, so holds is measured again at the new temperature (E1 Task 1's
     review: `service_temp` keyed where holds reads it)."""
-    import aicad.kernel.structure as structure
+    import aicad.structure.kernel.structure_measured as structure
     from aicad.cache import BuildCache
     from aicad.project import build_file
 

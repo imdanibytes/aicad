@@ -4,7 +4,8 @@ import pytest
 
 from aicad.core.features import Box, Shell
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import centroid, plane_normal

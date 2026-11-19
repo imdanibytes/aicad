@@ -55,7 +55,8 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
-from aicad.kernel.ops import CONE_MIN_DR, _kernel_errors, _primitive_cone, _prism, _require_positive, _shape_or_raise
+from aicad.kernel.ops import CONE_MIN_DR, _primitive_cone, _prism
+from aicad.kernel.op_guards import _kernel_errors, _require_positive, _shape_or_raise
 from aicad.kernel.sketch import (  # noqa: F401  (closing_depth, check_sections: sweeps' public names for them)
     SketchFace, check_sections, closing_depth, sketch_face,
 )

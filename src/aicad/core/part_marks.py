@@ -14,7 +14,7 @@ from aicad.errors import caller_source
 
 if TYPE_CHECKING:
     from aicad.cards import Role, Spec
-    from aicad.core.part import Follows, ScopedAllow
+    from aicad.core.part_class import Follows, ScopedAllow
 
 
 class PartMarks:
@@ -79,8 +79,9 @@ class PartMarks:
                 )
             self._check_allow_target(code, on, source)
             # an identical allow (the same code on the same thing, even through a fresh ref) replaces the earlier
-            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and _part.same_target(a.on, on))]
-            self._scoped_allows.append(_part.ScopedAllow(code, reason.strip(), on, source))
+            self._scoped_allows[:] = [a for a in self._scoped_allows
+                                      if not (a.code == code and part_class.same_target(a.on, on))]
+            self._scoped_allows.append(part_class.ScopedAllow(code, reason.strip(), on, source))
             return
         self._allows[code] = reason.strip()
         self._allow_sources[code] = source
@@ -138,7 +139,8 @@ class PartMarks:
         self._check_allow_target("fit", on, source)
         # a later declaration of the same case replaces: one tube carries a shaft class (its outside) and a hole's
         shaft = cls.strip()[:1].islower()
-        self._fits[:] = [f for f in self._fits if not (_part.same_target(f[0], on) and f[1][:1].islower() == shaft)]
+        self._fits[:] = [f for f in self._fits
+                         if not (part_class.same_target(f[0], on) and f[1][:1].islower() == shaft)]
         self._fits.append((on, cls.strip(), wanted, source))
 
     @property
@@ -225,7 +227,7 @@ class PartMarks:
                 raise ModelError(f"mould_{kind}() names this part's own features, instances or faces, not a part",
                                  path=self.path, code="bad-allow", source=source)
             self._check_allow_target(kind, target, source)
-            self._actions.append(_part.Action(kind, target, name.strip(), source, **kw))
+            self._actions.append(part_class.Action(kind, target, name.strip(), source, **kw))
 
     @property
     def actions(self) -> list:
@@ -236,7 +238,9 @@ class PartMarks:
         """`allow(on=on)` names a feature, an instance, a face ref or a port of this part, or a part below it (a
         child, or a part deeper down: a kit sub-assembly's own part, whose build() the caller cannot edit):
         `bad-allow` otherwise."""
-        owner = _part._allow_owner(on)
+        from aicad.core.part_joints import _allow_owner
+
+        owner = _allow_owner(on)
         if owner is self:
             return
         if isinstance(on, _part.Part):
@@ -258,7 +262,8 @@ class PartMarks:
         whole = (f", or allow it on that whole child from here: self.allow('{code}', on=self.{child._name}, "
                  "reason=...)") if child is not None and child._name else ""
         raise ModelError(
-            f"allow('{code}', on={_part._allow_text(on)}): {_part._allow_text(on)} is not of {self.path}; an allow on= narrows "
+            f"allow('{code}', on={part_class._allow_text(on)}): {part_class._allow_text(on)} is not of {self.path}; "
+            f"an allow on= narrows "
             f"to this part's own features, faces and ports: put it in the build() of the part that owns it "
             f"({owner.path}){whole}",
             path=self.path, code="bad-allow", source=source,
@@ -302,13 +307,14 @@ class PartMarks:
             raise bad(f"{spec}: required role(s) not bound: {listed}; bind them, as in self.follows(spec, "
                       f"{missing[0].name}=...)")
         ordered = {role.name: roles[role.name] for role in spec.roles if role.name in roles}
-        record = _part.Follows(spec, ordered, source)
+        record = part_class.Follows(spec, ordered, source)
         self._follows.append(record)
         return record
 
     def _check_follows_binding(self, spec: "Spec", role: "Role", value: object, bad: Callable) -> None:
         """`value` for `role` of `spec`: the right kind of thing, and this part's to bind: `bad-follows` otherwise."""
         from aicad.core.features import Holes  # features imports this module
+        from aicad.core.part_joints import _allow_owner
 
         name, kind = role.name, role.kind
         takes = {
@@ -332,7 +338,7 @@ class PartMarks:
                 return
             raise bad(f"{spec}: role '{name}' got {_part._what(value)} ({value.path}), which is neither {self.path} nor "
                       f"one of its children; a part role takes this part or a direct child")
-        owner = _part._allow_owner(value)
+        owner = _allow_owner(value)
         if owner is None:
             raise bad(f"{spec}: role '{name}' got {_part._what(value)}, which no part owns yet; assign it to self.<name> "
                       f"first")
@@ -369,3 +375,4 @@ class PartMarks:
 
 
 import aicad.core.part as _part  # noqa: E402  (last: the Part module imports this one while it loads)
+from aicad.core import part_class  # noqa: E402  (beside it)

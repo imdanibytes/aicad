@@ -117,10 +117,9 @@ from aicad.kernel.faces import bounds, faces_of
 from aicad.refs.faceset import FaceSet
 from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
-from .render_scene import (  # noqa: F401  (moved; old paths kept)
-    ANGULAR, BAD_ARGS_CODE, DEFLECTION, HATCH, HIGHLIGHT, PALETTE, PLANES, SHARE_MESHES, SOFT_ANGLE, _Face,
-    _Scene, _body_colour, _edge_segments, _find, _half_space, _highlight, _label, _locations, _mesh,
-    _nearest_faces, _placed, _print_bodies, _scene, _section_args, _triangles, _turned, _union_bounds,
+from .render_scene import (
+    BAD_ARGS_CODE, HIGHLIGHT, _Scene, _find, _highlight, _locations, _nearest_faces, _print_bodies, _scene,
+    _section_args, _union_bounds,
 )
 
 # --- look ---------------------------------------------------------------------------------------

@@ -128,7 +128,7 @@ def row_for(bom, path: str):
 
 def _meshed(bodies) -> list:
     """Each body's shape copied (its triangulation dropped) and meshed at `MESH_OF` of the bodies' diagonal."""
-    from aicad.kernel.render import _union_bounds
+    from aicad.kernel.render_scene import _union_bounds
 
     shapes = [body.shape for _, body in bodies]
     box = _union_bounds(shapes)
@@ -212,7 +212,8 @@ def zbuffer(shapes, box, k: float):
     pixel `PIXEL / k` model mm, each pixel the index of the shape it shows (-1 none); `(x0, y1)` the box's upper
     left in view coordinates."""
     from aicad.kernel.faces import faces_of
-    from aicad.kernel.render import _rasterise, _triangles
+    from aicad.kernel.render import _rasterise
+    from aicad.kernel.render_scene import _triangles
 
     right, up, toward = view_axes(*VIEWS["iso"])
     pixel = max(PIXEL / k, max(box[2] - box[0], box[3] - box[1]) / MAX_PIXELS)

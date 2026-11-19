@@ -18,8 +18,8 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
 from aicad.parts import CLIPS, FERRULE_15, JST_XH, Cable, Clip, TieSpec, cables_ok
-from aicad.parts.cable_checks import ClipRule
-from aicad.parts.clip_rules import FIXED
+from aicad.cables.ok import ClipRule
+from aicad.cables.clip_rules import FIXED
 
 from tests.mech.test_w2_spans import _names_a_fix, offered, paste_clips, paste_vias
 
@@ -203,7 +203,7 @@ def test_every_offered_span_clip_passes_every_rule_when_pasted(row, fix_i, host,
     spec = CLIPS[row]
     fixes = _fixes(spec)
     fix = fixes[fix_i % len(fixes)]
-    from aicad.parts import clip_rules as clr
+    from aicad.cables import clip_rules as clr
 
     D = clr.bundle_d([float(od) for od in ods])
     Host = _long_host(*host, t, w, temp, clr.clip_axis(spec, D))

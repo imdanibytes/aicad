@@ -477,7 +477,7 @@ def _face_triangles(shape):
     """`(vertices, triangles)` of each meshed face of `shape`, outward wound.
     The renderer (numpy, Pillow) is imported only here: an STL or STEP export
     never loads it."""
-    from aicad.kernel.render import _triangles
+    from aicad.kernel.render_scene import _triangles
 
     return [t for t in (_triangles(f) for f in faces_of(shape)) if t is not None]
 

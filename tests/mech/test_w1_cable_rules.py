@@ -200,7 +200,7 @@ def test_the_length_record_gives_the_step_its_refinement_reached(monkeypatch):
     change of word, and the budget cut to 1,000 solves: it stops at 0.25mm, and the record and the line say so."""
     import numpy as np
 
-    from aicad.parts import cable_path
+    from aicad.cables import path as cable_path
 
     monkeypatch.setattr(cable_path, "_differ", lambda r0, r1: np.ones(len(r0.t1), dtype=bool))
     monkeypatch.setattr(cable_path, "REFINE_MAX", 1000)

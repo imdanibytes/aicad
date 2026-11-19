@@ -8,7 +8,7 @@
 import pytest
 
 from aicad.parts import CABLES
-from aicad.parts import cable_rules as cr
+from aicad.cables import rules as cr
 
 
 def test_the_sag_of_slack_between_two_still_clips():

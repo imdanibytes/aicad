@@ -75,9 +75,9 @@ def _rel(obj, root: Path):
 
 def _controller(result) -> dict:
     """What the fab pack writes of the controller (`kernel.fab_export.export_fab`), without the rest of the pack."""
-    from aicad.electrics import controller_tables as fc
-    from aicad.electrics.controller_ok import FIRMWARES
-    from aicad.electrics.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
+    from aicad.kits.cnc import controller_tables as fc
+    from aicad.kits.cnc.controller import FIRMWARES
+    from aicad.kits.cnc.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
     from aicad.electrics.kernel.fab_electrics import seek_only_gaps
     from aicad.kernel.fab_export import _notes, kit_packs
 

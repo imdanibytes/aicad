@@ -52,7 +52,7 @@ def crash_in_fillet_build():
     _CrashingFilletBuilder.Build = staticmethod(functools.partial(ctypes._string_at, 0, -1))
     blend_ops.BRepFilletAPI_MakeFillet = _CrashingFilletBuilder  # fillet builds in blend_ops
     note("fillet")
-    ops.fillet(SimpleNamespace(shape=None), [object()], 1.0, "fillet0")
+    blend_ops.fillet(SimpleNamespace(shape=None), [object()], 1.0, "fillet0")
 
 
 def add(a, b):

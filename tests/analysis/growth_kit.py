@@ -16,7 +16,8 @@ from typing import ClassVar
 
 from aicad.analysis.entity_keys import PartKey, PortKey
 from aicad.analysis.facets import AnalysisError, Facet
-from aicad.analysis.kits import AnalysisKit, Code, KitView, MaterialProperty, Solver
+from aicad.analysis.kits import Code, KitView, MaterialProperty, Solver
+from aicad.kit import Kit
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import FAIL, PASS, Declaration, Measured
 from aicad.errors import caller_source
@@ -164,7 +165,7 @@ def _expansion(raw) -> float:
     return float(raw)
 
 
-KIT = AnalysisKit(
+KIT = Kit(
     name="sk_growth", module=__name__, summary="a growth-shaped skeleton: ports shifted by their part's temperature",
     facets=(Facet("sk_shift", ("port",), "mm", shape="vec3", means="a port's shift"),),
     plugins=(Growth,),
@@ -172,7 +173,7 @@ KIT = AnalysisKit(
     solvers=(Solver(GrowAnalysis, f"{__name__}:grow_plugin", writes=("sk_shift",), plugins=("sk_growth.grow",),
                     tables=("sk_shift",), kind="port", json_key="sk_growths"),),
     codes=(Code("sk-hot-gap", "sk_growth.gap_hot_ok: a gap under its limit hot"),),
-    materials=(MaterialProperty("sk_expansion", "1/K", "a skeleton's expansion", _expansion,
+    properties=(MaterialProperty("sk_expansion", "1/K", "a skeleton's expansion", _expansion,
                                 f"{__name__}:expansion_of", "23e-6"),),
 )
 

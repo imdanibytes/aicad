@@ -27,9 +27,9 @@ import pytest
 
 from aicad import M5, Assembly, N, build, deg, joint, mm, screw_fits
 from aicad.core.graph import ModelError
-from aicad.kernel import tip
-from aicad.kernel import tip_calibrate as tc
-from aicad.kits import mech
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.kits.mech.kernel import tip_calibrate as tc
+from aicad.kits import cnc, mech
 from aicad.parts import Bracket, Extrusion, TNut
 from aicad.parts import frame_data as fd
 from aicad.structure import springs
@@ -69,7 +69,7 @@ class Corner(Assembly):
         for br, na, nb in self.legs:
             yield screw_fits(M5, 10 * mm, through=br.holes_a, into=na.thread)
             yield screw_fits(M5, 10 * mm, through=br.holes_b, into=nb.thread)
-        yield mech.tip_ok(self.beam.end, self.post, load=FORCE * N if self.load is None else self.load, within=1 * mm,
+        yield cnc.tip_ok(self.beam.end, self.post, load=FORCE * N if self.load is None else self.load, within=1 * mm,
                           measured=self.measured)
 
 
@@ -132,7 +132,7 @@ def all_given():
 def model(captured, axis: str, s: float) -> float:
     """The tip's motion (mm) along `axis` at the check's load with the loop's joints scaled by `s`, every other term at
     its centre, the kernel's own solve: the machine whose dial is read."""
-    from aicad.kernel.tip_report import _dir
+    from aicad.structure.kernel.stiffness_report import _dir
 
     node, loop, decl = captured
     c = "xyz".index(axis)
@@ -142,7 +142,7 @@ def model(captured, axis: str, s: float) -> float:
 
 
 def dial(axis, moved, resolution, at=None):
-    return mech.Dial(along=axis, moved=moved * mm, force=FORCE * N, resolution=resolution * mm, at=at)
+    return cnc.Dial(along=axis, moved=moved * mm, force=FORCE * N, resolution=resolution * mm, at=at)
 
 
 @pytest.mark.parametrize("axis, s", [("z", 0.5), ("z", 1.7), ("y", 2.6), ("x", 0.35)])
@@ -161,7 +161,7 @@ def test_a_loop_whose_joints_are_scaled_by_s_recovers_s(captured, axis, s):
 
 def _normal(d):
     """A Dial as `tip_ok` keeps it (its quantities checked, its pose read)."""
-    from aicad.kits.mech.tip import _measured
+    from aicad.kits.cnc.tip import _measured
 
     return _measured(d, (("x", (1.0, 0, 0), FORCE), ("y", (0, 1.0, 0), FORCE), ("z", (0, 0, 1.0), FORCE)), None)[0]
 
@@ -376,7 +376,7 @@ def test_a_coarse_dial_or_a_stray_direction_is_bad_check_args():
 
     def refused(measured):
         with pytest.raises(ModelError) as exc:
-            mech.tip_ok(block.rail, block, load=30 * N, within=0.1 * mm, measured=measured)
+            cnc.tip_ok(block.rail, block, load=30 * N, within=0.1 * mm, measured=measured)
         assert exc.value.code == "bad-check-args"
         return exc.value.message
 
@@ -384,7 +384,7 @@ def test_a_coarse_dial_or_a_stray_direction_is_bad_check_args():
     assert "(its resolution is over half its reading): a finer dial (0.001*mm), or a larger force" in m, m
     assert "one of the directions this check loads (x, y, z)" in refused(dial("w", 0.06, 0.01))
     assert "two dials along x" in refused([dial("x", 0.06, 0.01), dial("x", 0.05, 0.01)])
-    assert "a mech.Dial or a list of them" in refused(0.06 * mm)
+    assert "a cnc.Dial or a list of them" in refused(0.06 * mm)
     assert "moved= is over 0" in refused(dial("y", 0.0, 0.01))
 
 
@@ -399,7 +399,7 @@ def test_a_pose_that_is_none_of_the_checks_is_bad_check_args(captured):
 
 DIAL_STAGE = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from lib.stage import Stage
 
 
@@ -407,8 +407,8 @@ class DialStage(Stage):
     """One axis, its dial at the slide's to() (a tuple of them, as at= takes a pose)."""
 
     def checks(self):
-        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide],
-                          measured=mech.Dial(along="x", moved=0.01 * mm, force=30 * N, resolution=0.001 * mm,
+        yield cnc.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide],
+                          measured=cnc.Dial(along="x", moved=0.01 * mm, force=30 * N, resolution=0.001 * mm,
                                              at=(self.slide.to(AT * mm),)))
 
 
@@ -438,7 +438,7 @@ def test_a_stages_dial_at_a_slides_to_names_its_pose(tmp_path_factory, at, words
 
 NUT_Z = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from dataclasses import replace
 from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle, spindle
 from parts.router import COLLET, NOSE, ZStage
@@ -465,11 +465,11 @@ class NutZ(ZStage):
         self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
 
     def checks(self):
-        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
-        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="outside",
-                          measured=mech.Dial(along="y", moved=0.05 * mm, force=30 * N, resolution=0.001 * mm))
-        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="inside",
-                          measured=mech.Dial(along="y", moved=0.0012 * mm, force=30 * N, resolution=0.0001 * mm))
+        yield cnc.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
+        yield cnc.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="outside",
+                          measured=cnc.Dial(along="y", moved=0.05 * mm, force=30 * N, resolution=0.001 * mm))
+        yield cnc.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="inside",
+                          measured=cnc.Dial(along="y", moved=0.0012 * mm, force=30 * N, resolution=0.0001 * mm))
 
 
 class StiffNutZ(NutZ):
@@ -478,7 +478,7 @@ class StiffNutZ(NutZ):
     stiff = 2 * N / um
 
     def checks(self):
-        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
+        yield cnc.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
 
 
 class ShaftNutZ(StiffNutZ):

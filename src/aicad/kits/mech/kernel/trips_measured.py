@@ -206,7 +206,7 @@ def _vec(n, k: float):
 
 def speeds(decl, declared) -> tuple:
     """`(speed mm/s, accel mm/s², speed's source, accel's source)` (Decision 23): `speed=`/`accel=`; else, with
-    `seek_only`, its controller's homing seek (`trips_ok(homing=)`, grbl's 500mm/min by default); else the `drives` declared on the slide in the same checks(); a figure still
+    `seek_only`, its controller's homing seek (`trips_ok(homing=)`, cnc.GRBL's 500mm/min); else the `drives` declared on the slide in the same checks(); a figure still
     missing is refused (`bad-check-args`), naming `speed=self.x.speed, accel=self.x.accel`."""
     drives = next((d for d in declared if type(d).__name__ == "Drives"
                    and (getattr(d, "slide", None) is decl.slide or getattr(d, "load", None) is decl.slide)), None)

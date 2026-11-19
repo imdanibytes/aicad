@@ -6,7 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Part, build, mm, xyz
-from aicad.kernel.clip_reach import clip_screw_reach
+from aicad.cables.kernel.clip_reach import clip_screw_reach
 from aicad.parts import Clip
 from tests.test_fab_clip_reach import Base
 

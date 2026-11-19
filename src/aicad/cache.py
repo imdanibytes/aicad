@@ -133,7 +133,8 @@ from pathlib import Path, PurePath
 
 from aicad import store_gc
 from aicad.core.graph import Node
-from aicad.core.part import Part, class_state
+from aicad.core.part import Part
+from aicad.core.part_class import class_state
 from aicad.core.stack import Stack
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
@@ -178,7 +179,7 @@ def _version(dist: str) -> str:
 UNKEYED = ("skills/", "guides/", "_dirs.py",
            "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
-           "fab/help.py", "fab_help.py", "render_help.py", "drawing/help.py",
+           "fab_help.py", "render_help.py", "drawing/help.py",
            "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py", "store_gc.py")
 
 

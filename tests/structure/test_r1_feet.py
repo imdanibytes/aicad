@@ -200,7 +200,7 @@ def test_a_foot_of_your_own_with_no_source_is_declared():
 
 
 def test_feet_are_named_in_their_numbers_order():
-    from aicad.kernel.feet import _in_order
+    from aicad.structure.kernel.feet_measured import _in_order
 
     assert sorted(["m.feet[10]", "m.feet[2]", "m.base", "m.feet[1]"], key=_in_order) == \
         ["m.base", "m.feet[1]", "m.feet[2]", "m.feet[10]"]

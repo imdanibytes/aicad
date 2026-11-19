@@ -47,13 +47,13 @@ checks the area: `aicad help cutting`. examples/router is a whole router built f
 How far the tip gives under the cut: state the tolerance the work needs and the force the axes are driven against,
 and check the cutter's tip against the spoilboard over the three axes (x, y, z its three `mech.Slide`s):
 
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
 
 To read the cutter at its cut's peak while the loop stays at the design force (a frame whose modes sit under tooth
 passing responds to the mean), pass the cut beside the force; its runout decides the effective teeth:
 
         cut = cutting_force("hardwood", self.x.cutter, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, spindle=self.x.spindle)
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
 
 It reads each direction as a band and passes, fails, or straddles naming the smallest set of terms whose stiff
 ends settle it (`decides:`), each with its fix and a test. A fail names its top term; a straddle follows
@@ -70,7 +70,7 @@ Its plates are read as plates: a flat plate on the loop is a Ritz superelement, 
 grip (three or more screws off one line rigid at their centres, to their mean), so a part meant to be a stiff plate
 is drawn flat with parallel faces, its ribs and bosses parts of their own; an angle (the router's foot brackets) keeps
 R2's far wider band and says "not a superelement" and why. Once the machine is built, a dial at the tip says where
-in its band it sits: `measured=[mech.Dial(along="x", moved=0.06*mm, force=50*N, resolution=0.01*mm)]` on the same
+in its band it sits: `measured=[cnc.Dial(along="x", moved=0.06*mm, force=50*N, resolution=0.01*mm)]` on the same
 check scales the joints by one factor to the reading. A refusal, `calibration-out-of-range`, means the model misses
 a term (its message lists the omitted terms and what a dial reads that the model doesn't): add the term or check
 the test, never move the reading. A measured bracket coupon goes on the bracket, `Bracket("HBLFSN5",

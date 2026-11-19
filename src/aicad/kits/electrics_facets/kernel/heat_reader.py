@@ -22,7 +22,7 @@ subtree (`aicad.analysis.kernel.subtree.Subtree`), each a `KitView` of the kit, 
 backbone itself (`analysis_backbone`, `built_nodes`) is the core's, `aicad.analysis.kernel.subtree`."""
 from aicad.analysis.entity_keys import CableKey, PartKey
 from aicad.analysis.kernel.backbone_reader import _root as _root_part
-from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes  # noqa: F401 - the old path's names
+from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.records import Stated
 from aicad.cables import rules as cr

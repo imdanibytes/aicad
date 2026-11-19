@@ -38,15 +38,8 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import (
-    AnalysisKit,
-    Code,
-    KitView,
-    MaterialProperty,
-    Solver,
-    Table,
-    register,
-)
+from aicad.analysis.kits import Code, KitView, MaterialProperty, Solver, Table
+from aicad.kit import Kit, register
 from aicad.checks import Declaration, Measured
 from aicad.core.datums import Datum
 from aicad.core.declaration import check_part, short_name
@@ -507,7 +500,7 @@ def _db_cell(value, band) -> str:
 
 _KERNEL = "aicad.kits.rf.kernel.rf_reader"
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="rf", module=__name__,
     summary="antennas: a planar patch array's far field (element x array factor, steering, tapers) and its patches' "
             "resonance warmed and strained",
@@ -538,7 +531,7 @@ KIT = register(AnalysisKit(
            Code("rf-grating-lobe", "rf.pattern: a grating lobe in visible space (spacing over λ/(1 + |sin θ₀|))"),
            Code("rf-detuned", "rf.detune_ok: the patches' resonance outside its limit across its band"),
            Code("rf-detune-band", "rf.detune_ok: the resonance's band straddles the limit")),
-    materials=(MaterialProperty("permittivity", "", "its relative permittivity εr (a substrate's design Dk): rf.patch "
+    properties=(MaterialProperty("permittivity", "", "its relative permittivity εr (a substrate's design Dk): rf.patch "
                                 "and the patch's size", parse_permittivity, "aicad.kits.rf.patch:permittivity_of",
                                 "3.55"),
                MaterialProperty("permittivity_tc", "1/K", "its permittivity's temperature coefficient (TCDk): "

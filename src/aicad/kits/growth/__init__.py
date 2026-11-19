@@ -25,7 +25,8 @@ run them. The kit imports no other kit: it reads `temperature` by name. Its kern
 from dataclasses import dataclass
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, register, solver_for
+from aicad.analysis.kits import Code, MaterialProperty, Solver, Table, solver_for
+from aicad.kit import Kit, register
 from aicad.checks import Declaration, Measured, _face_name
 from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
@@ -156,7 +157,7 @@ def _micro(value, band) -> str:
     return said if band is None else f"{said} ({band[0] * 1e6:.1f} to {band[1] * 1e6:.1f})"
 
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="growth", module=__name__,
     summary="free thermal expansion from an anchor: each part's strain, each port's shift; clearances checked hot",
     facets=(Facet("strain", ("part",), "m/m", fallback=None,
@@ -174,7 +175,7 @@ KIT = register(AnalysisKit(
     codes=(Code("hot-gap", "growth.gap_hot_ok: a gap under its limit once grown, across its band"),
            Code("hot-gap-band", "growth.gap_hot_ok: a hot gap's band that straddles its limit (the assumed figures "
                                 "decide it)")),
-    materials=(MaterialProperty("expansion", "1/K", "its linear thermal expansion α: growth.free's strain and shifts",
+    properties=(MaterialProperty("expansion", "1/K", "its linear thermal expansion α: growth.free's strain and shifts",
                                 parse_expansion, "aicad.kits.growth.growth_data:expansion_of", "23e-6"),),
     tables=(Table("shift"), Table("strain", cell=_micro)),
     asking="Free thermal growth is yielded from checks(): yield growth.free(anchor=self.frame) (from aicad.kits import "

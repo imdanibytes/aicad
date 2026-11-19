@@ -16,8 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, W, build, mm, thermal
+from aicad import Assembly, Box, Datum, Part, W, build, mm
+from aicad.kits import thermal
 from aicad.analysis import kits
+from aicad import kit as registry
 from aicad.analysis import store as fs
 from aicad.analysis.entity_keys import EntityKey, PortKey
 from aicad.cache import BuildCache
@@ -32,7 +34,7 @@ HERE = Path(__file__).parent
 @pytest.fixture
 def skeletons():
     fs.reset_counts()
-    with kits.registered(growth_kit.KIT), kits.registered(rf_kit.KIT), kits.registered(vib_kit.KIT):
+    with registry.registered(growth_kit.KIT), registry.registered(rf_kit.KIT), registry.registered(vib_kit.KIT):
         yield
     fs.reset_counts()
 
@@ -121,7 +123,7 @@ def test_a_projects_own_kit_is_registered_before_its_materials_are_read(tmp_path
     """`[project] kits`: the project's kit module, imported from its folder, so its material key parses."""
     from aicad.profile import load_profile
 
-    (tmp_path / "my_growth.py").write_text("from aicad.analysis.kits import register\n"
+    (tmp_path / "my_growth.py").write_text("from aicad.kit import register\n"
                                            "from tests.analysis.growth_kit import KIT\n\nregister(KIT)\n")
     (tmp_path / "project.toml").write_text('[project]\nkits = ["my_growth"]\n\n[materials.aluminium_6061]\n'
                                            'sk_expansion = 2e-5\n')
@@ -129,7 +131,7 @@ def test_a_projects_own_kit_is_registered_before_its_materials_are_read(tmp_path
         profile = load_profile(tmp_path / "project.toml")
         assert profile.material_props == {"aluminium_6061": {"sk_expansion": 2e-5}}
     finally:
-        kits.unregister("sk_growth")
+        registry.unregister("sk_growth")
         sys.modules.pop("my_growth", None)
     (tmp_path / "project.toml").write_text('[project]\nkits = ["no_such_kit"]\n')
     from aicad.profile import ProfileError

@@ -31,10 +31,10 @@ from aicad.drawing import sheet as sheets
 from aicad.drawing.dimension import CalloutMark, LabelMark
 from aicad.drawing.model import Arc, Poly, Seg, Text
 from aicad.drawing.place import _crosses, _natural, _seg_circle, seg_hits, text_box
-from aicad.kernel import drawing as kdrawing
-from aicad.kernel.drawing import find_made, part_drawing
+from aicad.drawing.kernel import drawing as kdrawing
+from aicad.drawing.kernel.drawing import find_made, part_drawing
 from aicad.kernel.fab_bom import bom_build
-from aicad.kernel.fab_holes import hole_rows
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 from aicad.parts import Clip
 

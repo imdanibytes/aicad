@@ -155,7 +155,7 @@ def measure_controller(node, decl, declared):
         on_slide = [t for t in trips if t.slide is slide]
         if not on_slide:
             fails.append(f"{L} ({short_name(slide.part)}'s slide) has no mech.trips_ok: soft limits need the axis homed, "
-                         f"so give it a limit switch and mech.trips_ok(switch, slide, \"low\" or \"high\")")
+                         f"so give it a limit switch and mech.trips_ok(switch, slide, \"low\" or \"high\", homing=cnc.GRBL)")
             continue
         limit = board._ports.get(f"{letter}{ct.LIMIT_PORT}")
 

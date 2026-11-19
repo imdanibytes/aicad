@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from aicad import build_file
-from aicad.kernel import tip, tip_report
-from aicad.kits.mech.kernel import tip_tool  # E6: the tool's holder is the tool end's
+from aicad.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
+from aicad.structure.kernel import stiffness_loops
+from aicad.kits.cnc.kernel import tip_tool  # E6: the tool's holder is the tool end's
 from aicad.kits.mech.belt import Belt
 from aicad.structure.frame import IllConditioned
 from tests.mech.test_r2_tip_shared import IGNORE, ROUTER, SHARED
@@ -84,7 +85,8 @@ def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypat
     """m6: a screw-driven loop (its slide named) with an open belt clamped to its bed, which no slide of the check
     carries, is read; clamped to the plate the slide carries, refused; with no slide named, a belt on a part of the
     loop that can slide (a carriage, the plate it holds) is refused, on the bed not."""
-    from aicad.kernel import covers, loads
+    from aicad.kernel import loads
+    from aicad.kits.mech.kernel import covers_measured as covers
 
     bed, plate, slide = object(), object(), object()
     owners = {"bed": bed, "plate": plate}
@@ -97,10 +99,10 @@ def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypat
     monkeypatch.setattr(loads, "units_of", lambda n, part: [k for k, v in owners.items() if v is part])
     monkeypatch.setattr(covers, "_carried", lambda part, s, top: part is plate and s is slide)
     loop = {"bed", "plate"}
-    assert tip._belted(node("bed"), loop, [slide]) is None  # the m6 false refusal: a belt on the frame
-    assert tip._belted(node("plate"), loop, [slide]) == ("belt", "plate")
-    assert tip._belted(node("plate"), loop, (), moving={"plate"}) == ("belt", "plate")
-    assert tip._belted(node("bed"), loop, (), moving={"plate"}) is None
+    assert stiffness_loops._belted(node("bed"), loop, [slide]) is None  # the m6 false refusal: a belt on the frame
+    assert stiffness_loops._belted(node("plate"), loop, [slide]) == ("belt", "plate")
+    assert stiffness_loops._belted(node("plate"), loop, (), moving={"plate"}) == ("belt", "plate")
+    assert stiffness_loops._belted(node("bed"), loop, (), moving={"plate"}) is None
 
 
 def test_a_bounded_joint_whose_own_member_has_no_beams_takes_the_loops_softest_member():
@@ -120,11 +122,11 @@ def test_a_bounded_joint_whose_own_member_has_no_beams_takes_the_loops_softest_m
     joint = SimpleNamespace(a="empty", b="block", pattern="single", frame=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
                                                                           (0.0, 0.0, 1.0)),
                             screws=[SimpleNamespace(screw=SimpleNamespace(name="M5"))], held=lambda bound: (0, 1, 2))
-    band = tip._bounded(joint, members, SimpleNamespace(nodes=nodes))
+    band = stiffness_loops._bounded(joint, members, SimpleNamespace(nodes=nodes))
     assert all(0 < k < float("inf") for k in band.soft[3:]), band.soft
     assert "the loop's softest member" in band.model and "pinned at its soft end" not in band.model, band.model
     joint.a = "bar"  # its own member scales every row: read over it
-    own = tip._bounded(joint, members, SimpleNamespace(nodes=nodes))
+    own = stiffness_loops._bounded(joint, members, SimpleNamespace(nodes=nodes))
     assert all(0 < k < float("inf") for k in own.soft[3:]) and "the loop's softest" not in own.model, own.model
 
 

@@ -12,8 +12,8 @@ from aicad.fab.bom import bom_csv, bom_md
 from aicad.kernel import feature_apply
 from aicad.kernel.fab_bom import bom_rows
 from aicad.kernel.tagged import KernelOpError
-from aicad.parts import clip_rules as clr
-from aicad.parts.clip_data import CLIPS
+from aicad.cables import clip_rules as clr
+from aicad.cables.clip_catalogue import CLIPS
 
 # --- the batch's fallback ----------------------------------------------------------------------------------------
 
@@ -144,7 +144,7 @@ def test_a_bad_colour_stops_the_build_at_its_class():
 
 
 def test_the_render_draws_a_parts_colour_and_the_palette_otherwise():
-    from aicad.kernel.render import PALETTE, _body_colour
+    from aicad.kernel.render_scene import PALETTE, _body_colour
 
     assert _body_colour(SimpleNamespace(part=Red()), 3) == (255, 0, 0)
     assert _body_colour(SimpleNamespace(part=Plain()), 3) == PALETTE[3]

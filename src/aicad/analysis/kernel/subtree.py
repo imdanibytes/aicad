@@ -1,5 +1,5 @@
 """The analysis backbone of an evaluated subtree (analysis layer spec §2.1, §2.8): its entities (the core's `part`s,
-each part's own `port`s and its `cable`s, and every registered kit's kinds, `AnalysisKit.entities`, each read from
+each part's own `port`s and its `cable`s, and every registered kit's kinds, `Kit.entities`, each read from
 the subtree's `Subtree`), `leaf` (the leaf parts: no children, not a tool, each `(True, "")`), and every registered
 kit's views (`aicad.analysis.kits.KitView`: the core's `service_temp` and `modulus` among them), each a lazy
 attribute its kit's kernel reader gives from the `Subtree`.
@@ -10,6 +10,7 @@ read to make a key), the rest by their values."""
 from dataclasses import dataclass, field
 
 from aicad.analysis import kits
+from aicad.kit import function
 from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
@@ -60,7 +61,7 @@ class Subtree:
 def _kit_entities(kind: str, read: str, sub: Subtree) -> list:
     """A kit's entities of `kind` (`read`, its `"module:function"` of the subtree -> keys), each an `EntityKey` of
     that kind."""
-    got = list(kits.function(read)(sub))
+    got = list(function(read)(sub))
     bad = [k for k in got if not isinstance(k, EntityKey) or k.kind != kind]
     if bad:
         raise AnalysisError(f"{read} gave {bad[0]!r} among the {kind!r} entities: EntityKey({kind!r}, path) each",
@@ -85,7 +86,7 @@ def analysis_backbone(node, profile) -> Backbone:
         entities[kind] = _kit_entities(kind, read, sub)
 
     def reader(view):
-        return lambda: kits.function(view.reader)(sub)
+        return lambda: function(view.reader)(sub)
 
     providers = {"leaf": lambda: ({k: (True, "") for k in sub.leaves}, {})}
     digests = {}

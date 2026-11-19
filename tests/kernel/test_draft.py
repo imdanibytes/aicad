@@ -19,7 +19,8 @@ from OCP.BRep import BRep_Tool
 from aicad import (
     Assembly, Box, Cylinder, Datum, Draft, Extrude, Fillet, Holes, Length, Part, Shell, Sketch, Split, deg, mm,
 )
-from aicad.kernel.evaluate import _is_tilted, evaluate
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.feature_apply import _is_tilted
 from aicad.kernel.faces import area, edges_of, faces_of, is_valid, solids_of, vertices_of, volume
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import ReferenceDiagnostic
@@ -710,7 +711,7 @@ def test_a_plate_fused_across_a_split_face_names_the_split_as_the_cause():
 def test_the_shell_guard_compares_curved_pieces_as_surfaces():
     """Two pieces of a split cylinder side lie on one cylinder; a piece and
     a face of another cylinder (another radius) do not."""
-    from aicad.kernel.ops import _one_surface
+    from aicad.kernel.blend_ops import _one_surface
 
     class Tube(Part):
         def build(self):

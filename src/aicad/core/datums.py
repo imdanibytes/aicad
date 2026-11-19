@@ -23,7 +23,8 @@ from aicad.core.directions import DIRECTIONS, Vec, direction
 from aicad.core.features import _face_refs
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
-from aicad.core.part import Assembly, Port, _origin_port, _recording
+from aicad.core.part import Assembly, Port, _recording
+from aicad.core.part_class import _origin_port
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.core.vec import cross as _cross

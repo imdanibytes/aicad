@@ -21,7 +21,7 @@ from aicad.checks import CheckResult
 from aicad.diagnostics import Diagnostic
 from aicad.kernel.export import FORMATS, export, mesh_tolerance
 from aicad.kernel.faces import faces_of, solids_of, volume
-from aicad.kernel.render import _triangles
+from aicad.kernel.render_scene import _triangles
 from aicad.profile import Profile
 
 NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"

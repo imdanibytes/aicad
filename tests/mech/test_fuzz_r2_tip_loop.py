@@ -3,7 +3,7 @@ the work, on any small graph (checked against every simple path, enumerated)."""
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.tip import blocks_between
+from aicad.structure.kernel.stiffness_loops import blocks_between
 
 V = list("abcdefg")
 

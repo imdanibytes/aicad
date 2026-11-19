@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import Linear, Unsolved, _spd_solve, solve
+from aicad.structure.frame import Unsolved, _spd_solve, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_springs import _frame
 
 P = 30.0

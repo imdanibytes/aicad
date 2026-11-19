@@ -34,7 +34,7 @@ It lives outside parts/: `aicad test` builds parts/, and this one fails by desig
 """
 from aicad import *
 from aicad import hole
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import (MGN12, BallNut, BallScrew, Board, Bracket, Carriage, Coupler, DragChain, EndSupport, Extrusion,
                          Foot, Nema, Rail, TNut, screw_data)
 
@@ -302,7 +302,7 @@ class WeakRouter(Router):
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
         # the router's wood check (R2 fix G1): its 30N, its cutter read at its cut's peak at the router's feed
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, within=0.1 * mm, by=[x, y, z],
                           cut=tip_cut(self.end_mill, "hardwood", self.fz, self.x.spindle))
         # the left bracket's leg b into the left upright (the right one's is WeakX's)
         yield screw_fits(M5, 16 * mm, through=self.x.br_l.holes_b, into=self.left.beam_tap)

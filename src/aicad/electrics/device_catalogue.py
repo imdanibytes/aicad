@@ -29,11 +29,8 @@ from aicad.cables import catalogue as cd
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import pin_source  # W5 (drive_data never imports this module)
 from aicad.core.units import is_number as _num_ok
-from .device_sockets import (  # noqa: F401  (moved; old paths kept)
-    BLOCKMASTER, DEGSON, DEVICE_SCREW, HQ_KF301, JST_PH_HEADER_SRC, JST_VH_HEADER_SRC, LEADSHINE_BLOCK,
-    MINIFIT_HEADER_SRC, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, PHOENIX_PT25, PHOENIX_UT25, SOCKETS,
-    Socket, WAGO_221, WAGO_221_5, _socket, socket,
-)
+from .device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
+from .device_sockets import Socket, socket  # noqa: F401  (the catalogue's names, `__all__`: aicad.parts sells them)
 
 # --- sources --------------------------------------------------------------------------------------------------------
 

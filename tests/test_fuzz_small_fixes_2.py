@@ -21,13 +21,14 @@ def test_every_length_unit_reads_as_its_mm(number, unit, spaced):
 @given(st.floats(1.0, 1e12), st.floats(1.0, 1e12), st.floats(0.0, 1e7))
 def test_a_cuts_noise_is_bounded_by_the_tool_and_the_target(tool, target, change):
     from aicad.kernel import ops
+    from aicad.kernel import op_guards
 
-    body = ops.box("b", 1, 1, target).shape  # a 1 x 1 x target box: its volume is `target`
-    gone = ops._no_effect("cut", change, tool, body)
-    assert gone == (change <= ops._noise(min(tool, ops._guard_volume(body))))
-    if change > ops._noise(tool):
+    body = op_guards.box("b", 1, 1, target).shape  # a 1 x 1 x target box: its volume is `target`
+    gone = op_guards._no_effect("cut", change, tool, body)
+    assert gone == (change <= op_guards._noise(min(tool, op_guards._guard_volume(body))))
+    if change > op_guards._noise(tool):
         assert not gone  # never stricter than the tool's noise alone
-    assert ops._no_effect("fuse", change, tool, body) == (change <= ops._noise(tool))
+    assert op_guards._no_effect("fuse", change, tool, body) == (change <= op_guards._noise(tool))
 
 
 @given(st.dictionaries(st.sampled_from(["T 100", "T 75", "T 50"]), st.integers(1, 30), min_size=1))

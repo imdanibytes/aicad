@@ -1,4 +1,4 @@
-"""P2's kernel reader (`aicad.kernel.heat_reader`) on built circuits: a pass-through's loss is (1 − η)/η × its
+"""P2's kernel reader (`aicad.kits.electrics_facets.kernel.heat_reader`) on built circuits: a pass-through's loss is (1 − η)/η × its
 output, its output every load's draw; a load on that output with no figure makes the loss unknown (`missing-input` naming the
 load), never a loss of the loads that have one alone. And `thermal.source` is read from the whole model, so an
 enclosing assembly states a sub-assembly's part's heat."""
@@ -6,7 +6,8 @@ import math
 
 import pytest
 
-from aicad import A, Assembly, Box, Datum, Part, Power, V, W, mm, thermal
+from aicad import A, Assembly, Box, Datum, Part, Power, V, W, mm
+from aicad.kits import thermal
 from aicad.parts import Cable
 from tests.w3_fixtures import BLOCK, FIXTURE, Load, Src
 
@@ -50,7 +51,7 @@ def _heat(part):
     from aicad import build
     from aicad.check_run import CheckRun, running
     from aicad.kernel.mass import MassReader
-    from aicad.kernel.heat_reader import heat_of
+    from aicad.kits.electrics_facets.kernel.heat_reader import heat_of
 
     result = build(part, checks=False)
     assert result.built is not None, result.diagnostics

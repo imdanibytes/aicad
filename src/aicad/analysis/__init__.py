@@ -3,8 +3,8 @@ that declare the facets they read and write, run in dependency order on one back
 where a loop is declared `Coupled`. Not a blackboard: the order comes from the declarations, never from what fired
 first, so a result is the same whatever order analyses are listed in.
 
-- `kits`: the registry of analysis kits (`AnalysisKit`, `register`): each kit declares its facets, plugins, views,
-  solvers, readers, codes, material properties, help topic and tables, and the core iterates it (spec §2.8).
+- `kits`: a kit's analysis section (`aicad.kit.Kit`'s facets, plugins, views, solvers, readers, codes, material
+  properties and tables), checked and merged by its handler, and what the core reads of it (spec §2.8).
 - `facets`: `Facet`, `FACETS` (every kit's), the checks that read them (`READERS`); `AnalysisError`.
 - `entity_keys`: `PartKey`, `PortKey`, `CableKey`, `MemberKey`, `CoordKey` (each an `EntityKey`).
 - `plugin`: the `Plugin` protocol, `Coupled`, `FacetValue`, `FacetView` (`undeclared-read`).
@@ -24,7 +24,6 @@ _NAMES = {
     **dict.fromkeys(("FALLBACKS", "DeclaredModulus", "DeclaredTemperature"), "fallbacks"),
     **dict.fromkeys(("Coupled", "FacetValue", "FacetView", "Plugin"), "plugin"),
     **dict.fromkeys(("Schedule", "run", "schedule"), "scheduler"),
-    **dict.fromkeys(("AnalysisKit", "register"), "kits"),
 }
 
 __all__ = sorted(_NAMES)

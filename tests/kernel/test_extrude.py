@@ -6,7 +6,8 @@ import pytest
 
 from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, deg, mm
 from aicad.core.graph import ModelError
-from aicad.kernel.evaluate import _is_derived, evaluate
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.feature_apply import _is_derived
 from aicad.kernel.faces import centroid, faces_of, is_planar, plane_normal, volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.tagged import KernelOpError

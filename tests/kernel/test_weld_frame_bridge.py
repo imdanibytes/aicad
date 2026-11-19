@@ -4,11 +4,12 @@ import math
 
 import pytest
 
-from aicad import Assembly, Hz, N, mm, tube_rules
+from aicad import Assembly, Hz, N, mm
+from aicad.processes.tube import tube_rules
 from aicad.core.graph import ModelError
 from aicad.kits import weld
 from aicad.kits.mech.stands import buckling
-from aicad.kits.weld_frame import GRAVITY, _own_weight, tube_frame
+from aicad.kits.weld.weld_frame import GRAVITY, _own_weight, tube_frame
 from aicad.profile import Profile, using
 
 S355 = Profile(process="none", material="steel_s355")

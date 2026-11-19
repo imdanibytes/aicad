@@ -7,9 +7,9 @@ from hypothesis import strategies as st
 
 from aicad import A, Pin, Power, V, mm
 from aicad.parts import Cable, Splice
-from aicad.parts.circuits import circuits
-from aicad.parts.landing import NEUTRAL_DECLARED, Landings
-from aicad.parts.nets import nets
+from aicad.electrics.circuits import circuits
+from aicad.electrics.landing import NEUTRAL_DECLARED, Landings
+from aicad.electrics.nets import nets
 from tests.parts.w5_bed import FIX, _machine, device
 
 

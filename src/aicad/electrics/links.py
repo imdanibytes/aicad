@@ -176,7 +176,7 @@ def socket_for(sock, term, mm2, amps, count, maker: bool = False) -> object | No
     """The catalogue socket (never a device's own block) that takes `term` on a core of `mm2`, is rated for `amps`
     (when given) and takes `count` conductors (when given): the smallest pitch; None when none does. `maker=True` (a
     `rated` gap's fix) takes only a socket rated by its maker."""
-    from aicad.electrics.device_catalogue import SOCKETS
+    from aicad.electrics.device_sockets import SOCKETS
 
     found = [s for s in SOCKETS.values() if s is not sock and not s.device and s._why(term, mm2) is None
              and (amps is None or (s.rating is not None and s.rating >= amps - EPS))

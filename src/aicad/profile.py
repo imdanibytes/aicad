@@ -143,7 +143,7 @@ class Profile:
     # wide or narrower. A round underside is exempt only when it reaches the
     # plate (its lowest steep point within the first layer) and its steep
     # part lies within its radius of the plate; anything off the plate or
-    # higher is flagged at any width (`aicad.kernel.lint.overhangs`).
+    # higher is flagged at any width (`aicad.kernel.print_lints.overhangs`).
     # `layer_height` (> 0, at most the nozzle) is also the overhang lint's
     # plate: a flat face within the first layer is skipped.
     max_round_top: Quantity = 5 * mm
@@ -664,7 +664,7 @@ def _read_toml(path: Path, filename: str) -> dict:
 
 def _project_kits(raw, root: Path, filename: str) -> None:
     """`[project] kits = ["noise_kit"]`: the project's own analysis kits (spec §2.8), modules found from the project's
-    folder, each registering its `AnalysisKit` on import; imported before `[materials]` is read, so their material
+    folder, each registering its `Kit` on import (its requirements loaded with it); imported before `[materials]` is read, so their material
     properties parse there as the built-in kits' do."""
     if raw is None:
         return

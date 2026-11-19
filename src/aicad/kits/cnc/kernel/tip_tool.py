@@ -1,4 +1,4 @@
-"""`tip_ok`'s tool end (engine spec §2.6, E6): what `mech.tip_ok` adds to the generic stiffness loop
+"""`tip_ok`'s tool end (engine spec §2.6, E6): what `cnc.tip_ok` adds to the generic stiffness loop
 (`aicad.structure.kernel.stiffness_loops`, `structure.stiffness_ok`) at a machine's tool tip. The cutter is a part of
 its own on the loop ("tool"), held by its spindle (the block it is jointed to); its tip is a node of its own, joined
 to the spindle by the cutter's spring, read at its cut's peak (`_peaked`); the spindle's nose a spring at its nut

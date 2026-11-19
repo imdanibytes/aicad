@@ -10,10 +10,10 @@ from aicad import A, V, mm
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.power import Power, PowerError
-from aicad.kernel.electrics import measure_rule
+from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.parts import electrics_ok
-from aicad.parts.circuits import circuits
-from aicad.parts.electrics import estop_ok
+from aicad.electrics.circuits import circuits
+from aicad.electrics.electrics_ok import estop_ok
 
 from tests.w4_fixtures import Mains
 
@@ -176,7 +176,7 @@ def test_catalogue_panel_at_115v_overloads_its_inlet_fuse():
 
 
 def test_cable_pe_refusals():
-    from aicad.parts.cables import CableError
+    from aicad.cables.cable import CableError
 
     class Bad(Panel):
         cord = "CF9_4X05"  # no green-yellow core
@@ -191,7 +191,7 @@ def test_part_refusals():
 
     with pytest.raises(PartError, match="over its own"):
         IecInlet(fuse="LF218_T10A", spec=__import__("dataclasses").replace(
-            __import__("aicad.parts.mains_data", fromlist=["inlet"]).inlet(), amps=6.0)).record()
+            __import__("aicad.electrics.mains_catalogue", fromlist=["inlet"]).inlet(), amps=6.0)).record()
     with pytest.raises(PartError, match="rating"):
         IecInlet(mains=400 * V).record()
 
@@ -257,7 +257,7 @@ def test_a_cord_through_a_gland_sits_on_it(tmp_path):
 
 
 def test_the_fab_pack_lists_a_cabled_mains_side_once_not_each_input(tmp_path):
-    from aicad.kernel.fab_electrics import MAINS_CABLED, electrics_gaps
+    from aicad.electrics.kernel.fab_electrics import MAINS_CABLED, electrics_gaps
     from aicad.project import build_file
 
     root = tmp_path / "p"

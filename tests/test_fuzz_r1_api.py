@@ -23,11 +23,9 @@ from aicad import M4, N, build, feet_ok, mm, s, xyz
 from aicad.core.units import _DIMS, Quantity
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.parts import (BallNut, BallScrew, Bracket, Coupler, DragChain, EndMill, EndSupport, Extrusion, Nema,
-                         Spindle, TNut, ball_nut, ball_screw, bracket, collet, coupler, cutting_force, data, drag_chain,
-                         drive_data, end_mill, end_support, extrusion, frame_data, nema, screw_data, spindle, t_nut,
-                         tool_data)
-from aicad.parts.cutting import CUT_MATERIALS
+from aicad.parts import BallNut, BallScrew, Bracket, Coupler, DragChain, EndMill, EndSupport, Extrusion, Nema, Spindle, TNut, ball_nut, ball_screw, bracket, collet, coupler, cutting_force, data, drag_chain, drive_data, end_mill, end_support, extrusion, frame_data, nema, screw_data, spindle, t_nut
+from aicad.kits.cnc import tool_data
+from aicad.kits.cnc.cutting import CUT_MATERIALS
 from tests.kernel import fuzz_isolation
 from tests.mech.test_r1_drives import Axis
 from tests.mech.test_r1_turns import Mill

@@ -9,10 +9,10 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad import Assembly, build, mm
-from aicad import framing_rules as rules
+from aicad.processes.timber import framing_rules as rules
 from aicad.cards import timber
 from aicad.kernel.faces import solids_of, volume
-from aicad.kernel.framing import skew_lines
+from aicad.processes.timber.kernel.framing_measured import skew_lines
 from aicad.kits import framing
 
 SECTIONS = [timber.metric(47, 75), timber.metric(47, 100), timber.metric(38, 89), timber.metric(47, 150)]

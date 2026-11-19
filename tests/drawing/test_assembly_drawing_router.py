@@ -10,7 +10,7 @@ import pytest
 from aicad.drawing.model import Arc, Seg, Text
 from aicad.drawing.pdf import write_pdf
 from aicad.drawing.png import write_png
-from aicad.kernel import drawing_assembly as da
+from aicad.drawing.kernel import drawing_assembly as da
 from aicad.project import build_file
 from tests.drawing.test_assembly_drawing import balloon_ids, table_rows
 

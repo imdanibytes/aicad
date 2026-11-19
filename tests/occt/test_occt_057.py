@@ -27,7 +27,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-057 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/kernel/sections.py:_core (a "
+FIXED = (f"OCCT-057 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/structure/kernel/sections_solved.py:_core (a "
          "holed face is read loop by loop first; the whole offset is refused at a pinch, with loops that touch, or "
          "off the exact offset area) and the catalog entry")
 

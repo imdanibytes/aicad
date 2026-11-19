@@ -25,7 +25,7 @@ import pytest
 pytestmark = pytest.mark.crash
 
 ENTRY = "OCCT-060"
-GUARD = ("src/aicad/kernel/sections.py:_loop_offset (a one-edge circle is offset exactly, `_disc`, never by "
+GUARD = ("src/aicad/structure/kernel/sections_solved.py:_loop_offset (a one-edge circle is offset exactly, `_disc`, never by "
          "OpenCascade; a loop is never laid turned over)")
 
 # On macOS route fatal signals straight to _exit(signum): the child exits with the signal's number instead of opening

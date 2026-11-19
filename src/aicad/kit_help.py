@@ -3,7 +3,7 @@
 with no edit to the core.
 
 The format: one TOML file per kit, `help.toml` in a kit package (`aicad/kits/rf/help.toml`) or `<module>.help.toml`
-beside a one-file kit (`aicad/kits/fdm.help.toml`):
+beside a one-file kit (a project's `my_kit.py` and `my_kit.help.toml`):
 
     format = 1                                # this format's version
     prefix = "rf"                             # how a part file writes its names: rf.PatchArray (default: the
@@ -18,8 +18,8 @@ beside a one-file kit (`aicad/kits/fdm.help.toml`):
 
 Every name in the kit module's `__all__` is then a name page (`aicad help rf.PatchArray`) and searched by `--find`;
 the topics are spliced into `aicad help`'s index after `analyses`, by kit. The kits are found, not listed: every kit
-under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered analysis kit's
-module (`aicad.analysis.kits`, a project's own kit too) that has one. A file with a key this format does not have,
+under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered kit's
+module (`aicad.kit`, a project's own kit too) that has one. A file with a key this format does not have,
 a core prefix, a topic or prefix a kit before it took, or (by `aicad.help_pages.TOPICS`) a kit topic the core has, is
 refused: `KitHelpError` for a built-in kit; a project's kit's help is left out and `aicad help` names it (`REFUSED`),
 so one bad file never takes the help of every kit down.
@@ -31,12 +31,12 @@ from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 
-from aicad.analysis.kits import kits as analysis_kits
 from aicad.errors import AicadError
+from aicad.kit import kits as registered_kits
 
 FORMAT = 1
 FILE = "help.toml"  # in a kit package
-SUFFIX = ".help.toml"  # beside a one-file kit: fdm.py, fdm.help.toml
+SUFFIX = ".help.toml"  # beside a one-file kit: my_kit.py, my_kit.help.toml
 KITS = Path(__file__).parent / "kits"  # the built-in kits
 _KEYS = {"format", "prefix", "imports", "topic"}
 _TOPIC_KEYS = {"name", "page", "summary", "resource"}
@@ -179,12 +179,12 @@ def _refuse(module: str, why: str) -> None:
 
 
 def kits() -> tuple:
-    """Every kit's help: the built-in kits by name, then each registered analysis kit (a project's) not among them.
+    """Every kit's help: the built-in kits by name, then each registered kit (a project's) not among them.
     A help file that does not read, or a kit taking a core prefix, or a prefix or topic a kit before it took, raises
     `KitHelpError` for a built-in kit; a project's kit is left out instead (`REFUSED`). A core topic: see
     `aicad.help_pages.TOPICS`."""
     modules = list(builtin_modules())
-    modules += [k.module for k in analysis_kits() if k.module not in modules]
+    modules += [k.module for k in registered_kits() if k.module not in modules]
     REFUSED.clear()
     out, prefixes, topics = [], {}, {}
     for module in modules:

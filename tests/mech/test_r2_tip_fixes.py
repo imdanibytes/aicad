@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from aicad import build_file
-from aicad.kernel import tip
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
 
 FIXES = STAGE.replace("__main_part__ = TipStage", '''
@@ -17,7 +18,7 @@ class Placed(Stage):
     """The stage built at mid-stroke, read at two poses of its own."""
 
     def checks(self):
-        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm,
+        yield cnc.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm,
                           at=[self.slide.to(-100 * mm), self.slide.to(100 * mm)])
 
 
@@ -38,7 +39,7 @@ class Preloaded(Assembly):
         self.plate = Plate(length=150 * mm, width=145 * mm, cs=100 * mm)
 
     def checks(self):
-        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=(0 * N, 0 * N, 1000 * N), within=1 * mm)
+        yield cnc.tip_ok(self.plate.flange_seat, self.bed, load=(0 * N, 0 * N, 1000 * N), within=1 * mm)
 
 
 __main_part__ = TipStage''')
@@ -103,7 +104,7 @@ def test_each_direction_reads_on_its_own_where_another_drives_a_free_motion(proj
     build_file("parts/tipfixes.py:Undriven", root=project, only=["tip_ok"])
     [(node, loop, decl)] = got
     sol = tip.solve_pose(node, loop, decl, 0)
-    assert not tip.solved(sol, 0) and tip.solved(sol, 1) and tip.solved(sol, 2)
+    assert not stiffness_loops.solved(sol, 0) and stiffness_loops.solved(sol, 1) and stiffness_loops.solved(sol, 2)
     assert abs(float(sol.u[1][loop.tip][1])) > 0
 
 
@@ -147,7 +148,7 @@ def _rod_axis(built_at: float, name: str = "carriage"):
     """A1's carriage in slide bores on two 8mm steel rods between end blocks on a base (`test_a1_sliding.Axis`), built
     at `built_at` along the rods, read at -60 and 0mm with 30N down on its top; the carriage's attribute `name`."""
     from aicad import Assembly, Datum, N, Pose, mm
-    from aicad.kits import mech
+    from aicad.kits import cnc, mech
     from aicad.parts import Rod
     from tests.structure.test_a1_sliding import Base, End, Floating, SlidCarriage
 
@@ -169,7 +170,7 @@ def _rod_axis(built_at: float, name: str = "carriage"):
                                     rides=[self.rods])
 
         def checks(self):
-            yield mech.tip_ok(getattr(self, name).pen, self.base, load=(0 * N, 0 * N, -30 * N), within=1 * mm,
+            yield cnc.tip_ok(getattr(self, name).pen, self.base, load=(0 * N, 0 * N, -30 * N), within=1 * mm,
                               at=[self.slide.to(-60 * mm), self.slide.to(0 * mm)])
 
     return RodAxis
@@ -209,9 +210,9 @@ def test_a_belt_driven_slide_on_the_loop_is_refused_naming_r3(tmp_path):
     source = Path(__file__).parents[2] / "examples" / "plotter_axis"
     root = Path(shutil.copytree(source, tmp_path / "axis", ignore=IGNORE))
     (root / "parts" / "tipaxis.py").write_text(
-        "from aicad import *\nfrom aicad.kits import mech\nfrom parts.axis import PlotterAxis\n\n\n"
+        "from aicad import *\nfrom aicad.kits import cnc, mech\nfrom parts.axis import PlotterAxis\n\n\n"
         "class TipAxis(PlotterAxis):\n    def checks(self):\n"
-        "        yield mech.tip_ok(self.servo.shaft, self.base, load=10 * N, within=0.5 * mm, by=[self.slide()])"
+        "        yield cnc.tip_ok(self.servo.shaft, self.base, load=10 * N, within=0.5 * mm, by=[self.slide()])"
         "\n\n\n__main_part__ = TipAxis\n")
     c = _tip(build_file("parts/tipaxis.py", root=root, only=["tip_ok"]))
     assert c.status == "fail" and c.code == "bad-load", c.message

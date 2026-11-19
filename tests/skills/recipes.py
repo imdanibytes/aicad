@@ -7,7 +7,7 @@ from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N
                    deg, hole, holds_ok, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import (B608, LM8UU, BallNut, BallScrew, Carriage, Coupler, EndSupport, Idler, LeadScrew, Nema, Pulley,
                          Rail, Rod, Servo, ServoHorn)
 
@@ -434,7 +434,7 @@ class BallScrewAxis(Assembly):
 # project file, written into a copy of the example and built there (the router's own allow covers its straddles).
 ROUTER_TIP = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc
 from aicad.parts import cutting_force
 from parts.router import Router
 
@@ -444,9 +444,9 @@ class RouterTip(Router):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
         cut = cutting_force("hardwood", self.x.cutter, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, spindle=self.x.spindle)
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
 
 
 __main_part__ = RouterTip

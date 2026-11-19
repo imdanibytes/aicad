@@ -13,8 +13,9 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad import framing_rules as rules
-from aicad.kernel import framing as kf
+from aicad.processes.timber import framing_rules as rules
+from aicad.processes.timber.kernel import framing_measured as kf
+from aicad.processes.timber.kernel import framing_spans
 
 diameters = st.sampled_from([2.65, 2.8, 3.1, 3.35, 3.75, 4.0, 4.5])
 
@@ -66,13 +67,13 @@ def test_reactions_are_linear_and_sum_to_the_loads(beam, interior, l1, l2):
     bs, length = _layout(beam, interior)
     assume(all(b - a > 50 for a, b in zip(bs, bs[1:])))
     (w1, p1), (w2, p2) = _points(l1, length), _points(l2, length)
-    r1, r2 = kf.reactions(bs, length, w1, p1), kf.reactions(bs, length, w2, p2)
-    both = kf.reactions(bs, length, w1 + w2, p1 + p2)
+    r1, r2 = framing_spans.reactions(bs, length, w1, p1), framing_spans.reactions(bs, length, w2, p2)
+    both = framing_spans.reactions(bs, length, w1 + w2, p1 + p2)
     total = (w1 + w2) * length + sum(p for p, _ in p1 + p2)
     assert sum(both.values()) == pytest.approx(total, rel=1e-9, abs=1e-6)
     for b in bs:
         assert both[b] == pytest.approx(r1[b] + r2[b], rel=1e-9, abs=1e-6)
-    twice = kf.reactions(bs, length, 2 * w1, [(2 * p, t) for p, t in p1])
+    twice = framing_spans.reactions(bs, length, 2 * w1, [(2 * p, t) for p, t in p1])
     for b in bs:
         assert twice[b] == pytest.approx(2 * r1[b], rel=1e-9, abs=1e-6)
 
@@ -81,9 +82,9 @@ def test_reactions_are_linear_and_sum_to_the_loads(beam, interior, l1, l2):
 def test_a_rafters_thrust_is_linear_in_its_loads(length, pitch, l1, l2):
     c, s = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
     (w1, p1), (w2, p2) = _points(l1, length), _points(l2, length)
-    h1 = kf.thrust(0.0, length, length, w1, p1, c, s)
-    h2 = kf.thrust(0.0, length, length, w2, p2, c, s)
-    assert kf.thrust(0.0, length, length, w1 + w2, p1 + p2, c, s) == pytest.approx(h1 + h2, rel=1e-9, abs=1e-6)
+    h1 = framing_spans.thrust(0.0, length, length, w1, p1, c, s)
+    h2 = framing_spans.thrust(0.0, length, length, w2, p2, c, s)
+    assert framing_spans.thrust(0.0, length, length, w1 + w2, p1 + p2, c, s) == pytest.approx(h1 + h2, rel=1e-9, abs=1e-6)
     assert h1 >= 0
 
 
@@ -92,7 +93,7 @@ def test_the_imposed_load_patterned_never_gives_a_bearing_less(beam, interior, l
     bs, length = _layout(beam, interior)
     assume(all(b - a > 50 for a, b in zip(bs, bs[1:])))
     w, p = _points(l1, length)
-    full, pattern = kf.reactions(bs, length, w, p), kf.pattern_reactions(bs, length, w, p)
+    full, pattern = framing_spans.reactions(bs, length, w, p), framing_spans.pattern_reactions(bs, length, w, p)
     for b in bs:
         assert pattern[b] >= full[b] - 1e-6 * (1 + abs(full[b]))
 
@@ -105,9 +106,9 @@ def test_a_rafters_thrust_reads_the_same_from_either_end_and_balances_about_its_
     c, s = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
     low, high = at[0] * length, at[1] * length
     w, p = _points(l1, length)
-    h = kf.thrust(low, high, length, w, p, c, s)
+    h = framing_spans.thrust(low, high, length, w, p, c, s)
     # the member reversed: its start at the top end, every distance measured from the other end
-    back = kf.thrust(length - low, length - high, length, w, [(q, length - t) for q, t in p], c, s)
+    back = framing_spans.thrust(length - low, length - high, length, w, [(q, length - t) for q, t in p], c, s)
     assert back == pytest.approx(h, rel=1e-9, abs=1e-6)
     # the lower bearing takes the whole vertical load V; about the top bearing, V's lever (high - low) cos less the
     # thrust's (high - low) sin balances the loads' (high - t) cos, the overhangs' loads included
@@ -119,7 +120,7 @@ def test_a_rafters_thrust_reads_the_same_from_either_end_and_balances_about_its_
 @given(beams, st.floats(0.01, 5), st.floats(1, 3), st.floats(1e9, 1e12))
 def test_an_overhangs_tip_drops_more_under_more_load(beam, w, k, ei):
     bs, length = _layout(beam, [])
-    for (t1, l1), (t2, l2) in zip(kf.tips(bs, length, w, [], ei), kf.tips(bs, length, k * w, [], ei)):
+    for (t1, l1), (t2, l2) in zip(framing_spans.tips(bs, length, w, [], ei), framing_spans.tips(bs, length, k * w, [], ei)):
         assert t1 >= 0 and l1 == l2 and t2 == pytest.approx(k * t1, rel=1e-9)
 
 

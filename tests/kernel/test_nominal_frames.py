@@ -4,13 +4,16 @@ never shift what is anchored to it. Derived faces fall back to the centroid."""
 import pytest
 
 from aicad.core.features import Box, Cylinder, Holes, Shell
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import mm
 from aicad.errors import AicadError
-from aicad.kernel.evaluate import _flat_frame, evaluate
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.feature_apply import _flat_frame
 from aicad.kernel.faces import bounds, centroid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
-from aicad.kernel.ops import box, extrude, moved
+from aicad.kernel.ops import extrude, moved
+from aicad.kernel.op_guards import box
 from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag
 

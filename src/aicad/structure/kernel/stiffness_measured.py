@@ -1,7 +1,7 @@
 """`structure.stiffness_ok` measured (engine spec §2.6; R2 spec §4, where it was `tip_ok`'s): the structural loop
 between a point and the ground, found in the connection graph; its pieces (sliced members, bought blocks as rigid
 bodies, the catalogue's springs, joints with their bands); its poses; its solves, one reduction for the whole check and
-a Cholesky per pose and band end. `mech.tip_ok` is the same loop with a tool at its point (its end,
+a Cholesky per pose and band end. `cnc.tip_ok` is the same loop with a tool at its point (its end,
 `aicad.kits.cnc.kernel.tip_tool`: the cutter, the spindle's nose, the cut's peak, a dial's calibration).
 
 **The loop.** The parts on some connection path between the point's part and the ground's: the blocks of the
@@ -37,14 +37,7 @@ import numpy as np
 from aicad.checks import FAIL
 from aicad.structure import springs as sp
 from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Spring
-from .stiffness_loops import (  # noqa: F401  (old paths kept: kernel.* aliases reach these)
-    _belted, _bored, _bounded, _box_reads_plate, _bracket_corner, _holder_of, _kind, _member_band, _plate, _reads,
-    _shape, _stubby, _undriven, _warping,
-)
-from .stiffness_loops import (  # noqa: F401  (moved; old paths kept)
-    CORNER_SPAN, Drive, Loop, LoopError, PointEnd, PoseSpring, SHEAR_CENTRE, SLID, SPREAD, STUBBY, TOUCH, Term, _moves,
-    _rounding, _shift, _torques, _unit, blocks_between, build_loop, end_of, loop_graph, poses_of, solved,
-)
+from .stiffness_loops import Loop, LoopError, PoseSpring, _rounding, build_loop, end_of
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")

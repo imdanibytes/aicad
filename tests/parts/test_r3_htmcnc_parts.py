@@ -9,7 +9,7 @@ from aicad import M5, Assembly, build, deg, joint, mm, no_interference, screw_fi
 from aicad.kernel.evaluate import port_frame
 from aicad.parts import Bracket, EndMill, Extrusion, PartError, Spindle, TNut
 from aicad.parts import frame_data as fd
-from aicad.parts import tool_data as td
+from aicad.kits.cnc import tool_data as td
 
 
 def test_the_2028_brackets_envelope_is_its_listings_and_its_unknowns_are_labelled():

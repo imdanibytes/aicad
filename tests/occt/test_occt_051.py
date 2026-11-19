@@ -23,7 +23,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-051 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
-         "src/aicad/kernel/cables.py:drawn (DRAW_TOL) and the catalog entry")
+         "src/aicad/cables/kernel/solve.py:drawn (DRAW_TOL) and the catalog entry")
 
 R = 2.75
 

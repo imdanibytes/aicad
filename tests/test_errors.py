@@ -8,7 +8,8 @@ import pytest
 import aicad
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import DuplicateNameError, ParamError, Part, mate
+from aicad.core.part import DuplicateNameError, ParamError, Part
+from aicad.core.part_joints import mate
 from aicad.core.units import UnitError, mm
 from aicad.errors import AicadError, UnknownRoleError
 from aicad.kernel.evaluate import evaluate

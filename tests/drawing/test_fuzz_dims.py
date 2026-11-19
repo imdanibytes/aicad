@@ -9,8 +9,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Dim, Part, build, deg, mm
-from aicad.kernel.drawing_dims import resolve_dims
-from aicad.kernel.drawing_views import VIEWS
+from aicad.drawing.kernel.drawing_dims import resolve_dims
+from aicad.drawing.kernel.drawing_views import VIEWS
 from aicad.kernel.measure_expr import measure
 from aicad.kernel.shop_frame import shop_frame
 

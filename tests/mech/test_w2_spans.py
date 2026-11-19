@@ -12,7 +12,8 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
 from aicad.core.part import export_target
 from aicad.kits import mech
-from aicad.parts import CLIPS, FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, CableError, Clip, cables_ok, clip_rules as clr
+from aicad.parts import CLIPS, FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, CableError, Clip, cables_ok
+from aicad.cables import clip_rules as clr
 
 AXIS = 4.7 + 4.5  # the CF10_4G15C's axis on an HT_MB4A over the base: H + d/2
 CLIP_LINE = re.compile(r'(self\.\w+ = Clip\(.*?\))(?: and (self\.port\("\w+", self\.\w+\)))?(?:, then|; then)')

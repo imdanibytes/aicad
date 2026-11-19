@@ -49,7 +49,8 @@ from pathlib import Path
 
 from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
 from aicad.core.graph import ModelError
-from aicad.core.part import Assembly, ParamError, Part, _recording, _snake
+from aicad.core.part import Assembly, ParamError, Part, _recording
+from aicad.core.part_class import _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source

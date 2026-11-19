@@ -186,9 +186,11 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     tool boxes and roles, and the drill's key (with a `cache`: over the assembly's key, the target's effective key,
     the name, spec, depth and side, and each mate's key and placement relative to the target), looked up and stored
     in `cache` as a cut's result is; `stats` lists the holes' path among `"hits"` or `"misses"`."""
-    from aicad.kernel.evaluate import _shared_tool_solids, on_feature, record_roles
+    from aicad.kernel.evaluate import _shared_tool_solids, on_feature
+    from aicad.kernel.feature_apply import record_roles
     from aicad.hole.kernel.holes import spec_holes
-    from aicad.kernel.ops import moved, tool_boxes
+    from aicad.kernel.ops import moved
+    from aicad.kernel.op_guards import tool_boxes
     from aicad.kernel.serialize import graph_paths, prune_frames
     from aicad.profile import active_profile
 

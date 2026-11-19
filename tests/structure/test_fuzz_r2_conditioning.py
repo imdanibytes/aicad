@@ -10,7 +10,8 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import IllConditioned, Linear, Unsolved, solve
+from aicad.structure.frame import IllConditioned, Unsolved, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_linear import _chain, _rot, frames, slender, tip_loads
 
 def outcomes_linear(f, fixed, loads, ks=None, A=None, kept=None, modes=False):

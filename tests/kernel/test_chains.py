@@ -6,7 +6,9 @@ import random
 import pytest
 
 from aicad.kernel.faces import edges_of_keys, is_valid
-from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
+from aicad.kernel.ops import cylinder, fuse
+from aicad.kernel.blend_ops import fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.refs.tags import Tag, between
 from tests.kernel.invariants import assert_all_faces_tagged, assert_planes_preserved, assert_volume
 

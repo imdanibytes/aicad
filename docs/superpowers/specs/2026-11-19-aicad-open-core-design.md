@@ -78,31 +78,37 @@ help, the catalog engine). Everything else is a kit. Rule of thumb: **if a brack
 
 ### 4.2 One kit contract
 
-`AnalysisKit` becomes `Kit`, one declaration per kit with optional sections:
+`AnalysisKit` becomes `Kit` (`aicad.kit`, a pure core module with the registry), one flat declaration per kit; each
+step adds its sections' fields, each checked and merged by a handler of its own (`aicad.kit.SECTIONS`; O1 has the
+analysis one, `aicad.analysis.kits`). Flat rather than grouped (`analysis=...`): one level shorter for an agent to
+write. As landed in O1, with the fields O2-O5 add commented:
 
 ```python
-KIT = Kit(
+KIT = register(Kit(
     name="wood",
-    requires=("mech",),                # kits it builds on
-    processes=(WOOD, TIMBER, BOARD),   # Process entries with their hooks (4.3)
-    settings=(WoodSettings,),          # [wood] in project.toml (4.4)
-    properties=(SHRINK_T, SHRINK_R),   # material properties it owns (4.5)
-    material_data=(WHITE_OAK, ...),    # materials it adds or values it gives (4.5)
-    traits=(),                         # part roles it adds (4.6)
-    parts="aicad.kits.wood.parts",     # catalog part classes
-    analysis=None,                     # today's AnalysisKit fields
-)
+    module=__name__,
+    summary="solid-wood joinery: ...",
+    requires=("mech",),                # kits it builds on (the kits whose packages it imports)
+    parts="aicad.kits.wood.parts",     # catalog part classes (None: the kit's own module)
+    # the analysis section (today's AnalysisKit fields, flat): facets, shapes, entities, fallbacks, plugins, stored,
+    # views, model, solvers, readers, codes, properties (was materials), tables, asking
+    # O2: processes=(WOOD, TIMBER, BOARD),   Process entries with their hooks (4.3)
+    # O3: settings=(WoodSettings,),          [wood] in project.toml (4.4)
+    # O4: material_data=(WHITE_OAK, ...),    materials it adds or values it gives (4.5); properties= its own (4.5)
+    # O5: traits=(),                         part roles it adds (4.6)
+))
 ```
 
-- **Ownership:** every name (process, settings section, property, a material's value for a property, trait, code,
-  facet, feature) has one owner; registration refuses a clash and names both owners.
+- **Ownership:** every name (a kit's, process, settings section, property, a material's value for a property, trait,
+  code, facet, feature) has one owner; registration refuses a clash and names both owners.
 - **Names:** today's `AnalysisKit.materials` holds `MaterialProperty` objects; in `Kit` that field is `properties`.
   `AnalysisKit` goes: the existing kits are rewritten as `Kit` in O1.
-- **Discovery:** `builtin/<kit>.kit` files and `[project] kits` as today, plus an `aicad.kits` entry-point group for
-  installed packages.
+- **Discovery:** `aicad/builtin_kits/<name>.kit` files (one per kit, named for it, holding its module's name),
+  `[project] kits` as today, plus an `aicad.kits` entry-point group for installed packages (`<name> = "<module>"`).
 - **Laziness:** kernel functions stay `"module:function"` strings.
-- **Dependencies.** Kits already import each other (cnc, fluid, composite -> mech; sewn -> weld); the only cycle,
-  mech -> cnc, is E7's old-name shims. A `Kit` declares `requires=`: the registry loads requirements first, refuses a
+- **Dependencies.** Kits already import each other (cnc, fluid, composite, weld -> mech; sewn -> weld); the cycles,
+  mech -> cnc (E7's old-name shims, gone in O1 T2) and mech -> weld (`mech.stands` reading tubes, now by their `tube`
+  trait), are gone. A `Kit` declares `requires=`: the registry loads requirements first, refuses a
   missing one by name ("cnc needs mech") and a cycle; a project listing a kit gets its requirements; an installed kit
   package states them as Python package dependencies; an architecture test fails when a kit imports a kit it doesn't
   declare. Analyses stay loosely coupled through facet names (thermal and growth need not require each other).

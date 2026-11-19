@@ -12,7 +12,7 @@ from aicad import Assembly, Box, Datum, Length, Part, build, evaluate, mm
 from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.parts import DragChain
-from aicad.parts.cables import Cable
+from aicad.cables.cable import Cable
 
 LIFT = 20 * mm  # the chain's tray's top
 
@@ -83,7 +83,7 @@ def test_a_cable_is_solved_once_its_assembly_is_placed(bench):
     """Spec §4: the junction's span into the moving bracket and the fixed bracket's to the clip are rigid (k_fixed,
     5·7 + 3.5 = 38.5mm: W2 spec §6, k·d + d/2); the chain section is the chain's length, 320mm; the body is a circle
     of its od along it all."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     part, built = bench
     solved = solve_cable(built, part.cable)
@@ -114,7 +114,7 @@ def test_the_chain_section_keeps_its_length_at_every_step(bench):
     are igus' S/2 + K in whole links (W1 fix batch 4, the final review's I3 (c): `chain_length` is the chain's own
     constant, so comparing it with 320 compared a constant with itself), from the moving bracket's place at that step
     to the fixed bracket's; the junction's span rides with the carriage."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
     from aicad.kernel.evaluate import port_frame
     from aicad.kernel.measure import _step_moves
 
@@ -203,7 +203,7 @@ def test_a_cable_turns_runs_into_is_told_where_to_add_a_clip_or_which_to_move():
 def test_a_cable_on_one_carriage_is_solved_once_and_moved(monkeypatch):
     """Spec §5: a cable whose ends one motion moves is moved whole, solved once for the stroke (the memo by its
     holders' relative translations), and a junction joins it to the chain's cable (the run goes on through it)."""
-    from aicad.kernel import cables
+    from aicad.cables.kernel import solve as cables
 
     class Riding(Bench):
         def build(self):

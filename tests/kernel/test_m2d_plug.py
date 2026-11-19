@@ -8,7 +8,8 @@ import json
 import pytest
 
 from aicad import USB_C, mm
-from aicad.catalog import Connector, lookup
+from aicad.catalog import Connector
+from aicad.catalog_search import lookup
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, volume_props
 from aicad.kits.electronics import Plug

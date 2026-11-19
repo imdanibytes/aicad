@@ -751,9 +751,3 @@ def _clips() -> tuple:
 def clips_text() -> str:
     """`aicad help clips` (W2; no trailing newline)."""
     return "\n".join(_clips())
-
-
-from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
-
-# a machine tool's head and cut (engine spec §2.7, E7): the CNC kit's page, read here under its old name
-__getattr__ = _moved_names(__name__, {"cutting_text": "aicad.kits.cnc.help"})

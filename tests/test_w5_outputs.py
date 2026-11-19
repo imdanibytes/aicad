@@ -11,10 +11,10 @@ from types import SimpleNamespace
 import pytest
 
 from aicad.core.units import Quantity
-from aicad.fab import controller as fc
-from aicad.fab.wiring import Index, harness_wires, parse_tables, wiring_md
-from aicad.kernel.cable_export import harness
-from aicad.parts.nets import nets, node_label
+from aicad.kits.cnc import controller_tables as fc
+from aicad.electrics.wiring_tables import Index, harness_wires, parse_tables, wiring_md
+from aicad.cables.kernel.harness import harness
+from aicad.electrics.nets import nets, node_label
 from tests.parts import w5_bed as bed
 
 ROUTER = Path(__file__).parent.parent / "examples" / "router"
@@ -235,7 +235,7 @@ def test_the_recorded_routers_pins_and_commissioning(recorded_router):
     """Fix batch 4 on the recorded router (its nets; the settings typed as `controller_ok` reads them): the stepping
     block (I2S_STATIC, the DM556T's 5μs direction setup), the shared disable said without a NO_PIN prefix, the
     governor's spindle output checked + to - with the spindle unplugged, the PE net by the bonding test."""
-    from aicad.kernel import fab_controller as fk
+    from aicad.kits.cnc.kernel import fab_controller as fk
 
     axes = tuple(fc.AxisSettings(L, 400.0, 6000.0, 1000.0, 300.0, 1.0, 0.0, True, 1.0, motor=f"router.{m}",
                                  driver=f"router.drv_{L}", microsteps=8, switch=f"router.{sw}")
@@ -262,7 +262,7 @@ def test_the_recorded_routers_wiring_rows_and_twin_ferrules(recorded_router):
     wiring.md's cable table names that twin ferrule at psu24.dc_out, not the record's single FERRULE_05; with no
     cables_ok the terminals are said not read; the BOM writes them as their own section, the json a group."""
     from aicad.fab.bom import Row, WIRING_GROUP, bom_json, bom_md
-    from aicad.fab.wiring import NO_TERMINALS, sundries
+    from aicad.electrics.wiring_tables import NO_TERMINALS, sundries
 
     found = nets(recorded_router)
     rows = sundries(found)
@@ -292,7 +292,7 @@ def test_the_recorded_routers_wiring_rows_and_twin_ferrules(recorded_router):
 def test_open_reason_says_why_a_pin_is_open():
     """Fix batch 4: one `open_reason` (parts.landing) for wiring.md and the diagram: the board's E optional by its
     pair, the DM556T's ENA open_ok by its sheet, the limit header's 5V offered, the switch's NO by its wiring."""
-    from aicad.parts.landing import open_reason
+    from aicad.electrics.landing import open_reason
 
     for asm, want in ((bed.step(), {("board", "x_step", "E"): "far_open", ("drv", "control", "ENA+"): "open_ok"}),
                       (bed.limit(), {("board", "limit", "5V"): "offered", ("sw", "contacts", "NO"): "contact"})):
@@ -337,7 +337,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
     """Criterion 4: no NO_PIN on a wired pin; X steps on I2SO.1, dirs on I2SO.2; the limits on the board's IO36,
     IO35, IO34, NC to GND on its own pull-up: no :low, no :pu; the drivers' ENA open, so the shared disable NO_PIN,
     said why; the i2so bus, and the spindle's PWM on gpio.32."""
-    from aicad.kernel import fab_controller as fk
+    from aicad.kits.cnc.kernel import fab_controller as fk
     from aicad.kernel.measure import nets_for
 
     result, _ = router
@@ -365,7 +365,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
 
 
 def test_the_routers_commissioning_list_matches_the_nets(router):
-    from aicad.kernel import fab_controller as fk
+    from aicad.kits.cnc.kernel import fab_controller as fk
     from aicad.kernel.measure import nets_for
 
     result, _ = router

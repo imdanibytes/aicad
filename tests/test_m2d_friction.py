@@ -41,7 +41,7 @@ def cube():
 
 
 def _hatched(view) -> int:
-    from aicad.kernel.render import HATCH
+    from aicad.kernel.render_scene import HATCH
 
     pixels = np.asarray(Image.open(BytesIO(view.png)).convert("RGB")).astype(int)
     return int(np.all(np.abs(pixels - np.array(HATCH)) <= 12, axis=2).sum())

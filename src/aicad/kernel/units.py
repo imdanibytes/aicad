@@ -16,7 +16,8 @@ import dataclasses
 
 from aicad.check_run import memo as run_memo
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import PartPattern, export_gap, export_hint
+from aicad.core.part import PartPattern, export_gap
+from aicad.core.part_class import export_hint
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import Built
 from aicad.traits import has

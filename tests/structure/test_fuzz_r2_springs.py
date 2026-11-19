@@ -6,7 +6,8 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import Beam, BeamFrame, Linear, Spring, Tie, solve
+from aicad.structure.frame import Beam, BeamFrame, Spring, Tie, solve
+from aicad.structure.frame_linear import Linear
 
 E, G = 69000.0, 26000.0
 KAPPA = 5 / 6

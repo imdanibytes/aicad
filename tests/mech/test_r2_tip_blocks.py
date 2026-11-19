@@ -3,8 +3,9 @@ _stubby`, `_bored`): a bore is no thinness, so a stubby nut block with a Ø20 bo
 block) stays a rigid block on the loop and is never sliced across its bore; a drilled plate's holes leave it its
 thickness, a plate still."""
 from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
-from aicad.kernel import tip
-from aicad.kits import mech
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
+from aicad.kits import cnc, mech
 from aicad.profile import Profile
 
 CORNERS = [xyz(x=x, y=y) for x in (-11 * mm, 11 * mm) for y in (-11 * mm, 11 * mm)]
@@ -55,7 +56,7 @@ class OnBase(Assembly):
         self.nut = self.block_cls()
 
     def checks(self):
-        yield mech.tip_ok(self.nut.pen, self.base, load=30 * N, within=0.1 * mm)
+        yield cnc.tip_ok(self.nut.pen, self.base, load=30 * N, within=0.1 * mm)
 
 
 class Parts(Assembly):
@@ -70,9 +71,9 @@ PROFILE = Profile(process="fdm", material="petg")
 
 def test_a_bored_nut_block_is_a_block_and_a_drilled_plate_a_plate():
     kids = build(Parts(), PROFILE).built.children
-    assert tip._bored(kids["bored"].local_body.shape) > 0.99 * 3.14159 * 10 ** 2 * 40
-    assert tip._stubby(kids["bored"]) and tip._stubby(kids["solid"])
-    assert not tip._stubby(kids["drilled"])
+    assert stiffness_loops._bored(kids["bored"].local_body.shape) > 0.99 * 3.14159 * 10 ** 2 * 40
+    assert stiffness_loops._stubby(kids["bored"]) and stiffness_loops._stubby(kids["solid"])
+    assert not stiffness_loops._stubby(kids["drilled"])
 
 
 def test_a_bored_nut_block_on_the_loop_stays_a_rigid_block():

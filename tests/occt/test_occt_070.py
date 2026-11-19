@@ -22,7 +22,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 ENTRY = "OCCT-070"
-GUARD = "src/aicad/kernel/drawing_views.py project: outline and visible lines are drawn alike, nothing reads the kind"
+GUARD = "src/aicad/drawing/kernel/drawing_views.py project: outline and visible lines are drawn alike, nothing reads the kind"
 
 
 def occt_version() -> str:

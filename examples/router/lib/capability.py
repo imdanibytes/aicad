@@ -13,7 +13,7 @@ router moves it. `capability()` records parts/router.py with `overrides` (`-o y.
 - The inside radius: 1.25 x the cutter's radius (`cnc_rules.CORNER_TOOL`, Hubs' worked example)."""
 import sys
 
-from aicad.cnc_rules import CORNER_TOOL
+from aicad.processes.cnc.cnc_rules import CORNER_TOOL
 from aicad.core.units import mm
 from aicad.project import recorded
 from aicad.supply import MARGINAL, OK, Capability, digest

@@ -396,7 +396,7 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
 from aicad import hole
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, DragChain, EndMill,
                          EndMillSpec, Foot, LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok,
                          clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
@@ -1102,16 +1102,16 @@ class Router(Enclosure, Assembly):
         # DC52's nose its limit: fab gaps 2026-11-08); the cutter at each
         # cut's peak at the router's feed (R2 fix B2): the docstring's "The cut" and "The tip"
         wood, aluminium = (tip_cut(self.end_mill, m, self.fz, self.x.spindle) for m in ("hardwood", "aluminium_6061"))
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=wood, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=wood, within=0.1 * mm, by=[x, y, z],
                           name="tip_ok wood")
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=9 * N, cut=aluminium, within=0.025 * mm,
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=9 * N, cut=aluminium, within=0.025 * mm,
                           by=[x, y, z], name="tip_ok aluminium")
         # W3 Task 11: the limit switches. X and Y are tripped by the homing seek only (grbl's 500mm/min, the
         # stage's accel): at the rapid the stopping distance runs past the hard stop, so soft limits keep rapids
         # off them; Z, head-on on the motor plate, takes the rapid (lib/stage.py's speed and accel)
-        yield mech.trips_ok(self.x_switch, x, "low", striker=self.x.dog, accel=self.x.accel, seek_only=True)
-        yield mech.trips_ok(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True)
-        yield mech.trips_ok(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel)
+        yield mech.trips_ok(self.x_switch, x, "low", striker=self.x.dog, accel=self.x.accel, seek_only=True, homing=cnc.GRBL)
+        yield mech.trips_ok(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True, homing=cnc.GRBL)
+        yield mech.trips_ok(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel, homing=cnc.GRBL)
         yield from cables_ok(self, by=[x, y, z])
         # W3 Task 11: rated="list", not "all": "all" fails on what no part here publishes (the motors' stock leads'
         # gauge, the drivers' and the DLC32's and the governor's own terminals, the governor's derating, the board's

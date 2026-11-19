@@ -132,7 +132,7 @@ def test_a_cables_motion_is_its_points_matched_across_a_change_of_pieces():
     points' jump, large and finite (fix batch 2: the "no bound" path it had was never reached). Two readings of
     different spans are no cable's: refused."""
     from aicad.kernel.measure import _cable_moved, _span_points
-    from aicad.parts.cable_path import PathLine, Way, span
+    from aicad.cables.path import PathLine, Way, span
 
     one = (np.array([[0.0, 0, 0], [10.0, 0, 0]]),)
     assert [list(m) for m in _cable_moved(((0,), (2,), one), ((0,), (2,), (one[0] + [0, 3, 4],)))] == [[5.0, 5.0]]

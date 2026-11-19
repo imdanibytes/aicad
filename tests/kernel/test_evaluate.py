@@ -4,7 +4,8 @@ import math
 import pytest
 
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import Length, mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import area, bounds, centroid, is_planar, is_valid, plane_normal, volume

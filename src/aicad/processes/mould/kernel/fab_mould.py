@@ -307,7 +307,7 @@ def below_surface(mould, lo, hi, shutoff: float, scale: float = 1.0):
 
 
 def _action_faces(node, act):
-    from aicad.core.part import allow_covers
+    from aicad.core.part_joints import allow_covers
 
     table = node.local_body.table.faces
     return [f for f in faces_of(node.local_body.shape)

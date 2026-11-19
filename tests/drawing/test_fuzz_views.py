@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.drawing.model import Seg, canonical
-from aicad.kernel.drawing_views import COINCIDE, _dedupe, _Grid
+from aicad.drawing.kernel.drawing_views import COINCIDE, _dedupe, _Grid
 
 LENGTH = 80
 

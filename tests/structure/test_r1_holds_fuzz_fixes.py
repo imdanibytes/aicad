@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, joint, mm
-from aicad.kernel import structure as kstruct
+from aicad.structure.kernel import structure_measured as kstruct
+from aicad.structure.kernel import structure_readings
 from aicad.parts import Extrusion
 from aicad.parts import frame_data as fd
 from aicad.profile import Profile
@@ -109,11 +110,11 @@ def test_l_over_ds_depth_is_not_a_rounding_moments():
     not the extent along that rounding's direction (a 66mm HFS5-2080's needs-fea came and went with its pose)."""
     sec = _square()
     axes = ((0, 0, 1), (1, 0, 0), (0, 1, 0))
-    _, depth, _ = kstruct._stress(sec, axes, (0.0, 500.0, 0.0, 0.0, 1e-9, 0.0))
+    _, depth, _ = structure_readings._stress(sec, axes, (0.0, 500.0, 0.0, 0.0, 1e-9, 0.0))
     assert depth == pytest.approx(80.0)
-    _, depth, _ = kstruct._stress(sec, axes, (0.0, 500.0, 0.0, 0.0, 0.0, 1e-9))
+    _, depth, _ = structure_readings._stress(sec, axes, (0.0, 500.0, 0.0, 0.0, 0.0, 1e-9))
     assert depth == pytest.approx(80.0)
-    _, bent, _ = kstruct._stress(sec, axes, (0.0, 500.0, 0.0, 0.0, 2e4, 0.0))  # a real moment: along its gradient
+    _, bent, _ = structure_readings._stress(sec, axes, (0.0, 500.0, 0.0, 0.0, 2e4, 0.0))  # a real moment: along its gradient
     assert bent in (pytest.approx(20.0), pytest.approx(80.0))
 
 

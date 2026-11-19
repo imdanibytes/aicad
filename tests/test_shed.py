@@ -77,7 +77,7 @@ def test_the_rafter_and_joist_spans(result):
 
 def test_the_timber_pack(result):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_timber import write_timber
+    from aicad.processes.timber.kernel.fab_timber import write_timber
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
@@ -137,7 +137,7 @@ def test_the_sheets_are_stock_and_nailed_down(result):
 
 def test_the_boards_pack(result, tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_boards import write_boards
+    from aicad.processes.board.kernel.fab_boards import write_boards
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
@@ -158,7 +158,7 @@ def test_the_boards_pack(result, tmp_path):
         if " x " in cells[3]:  # a sheet's row (not a total's): its yield a share of what it holds
             assert 0 < int(cells[7].rstrip("%")) <= 100, row
     # the timber pack no longer lists the sheets as not given
-    from aicad.kernel.fab_timber import write_timber
+    from aicad.processes.timber.kernel.fab_timber import write_timber
     timber, _ = write_timber(result.built, bom_build(result, profile), profile)
     assert "floor deck" not in timber.split("Not given")[1] and "`boards.md`" in timber
 

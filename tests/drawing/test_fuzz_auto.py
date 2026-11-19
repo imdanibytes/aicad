@@ -10,8 +10,8 @@ from hypothesis import strategies as st
 
 from aicad import M3, M4, Assembly, Box, Holes, Part, build, deg, hole, mm, xyz
 from aicad.drawing.lint import undimensioned
-from aicad.kernel.drawing_auto import auto_dims, cut_items, features
-from aicad.kernel.fab_holes import hole_rows
+from aicad.drawing.kernel.drawing_auto import auto_dims, cut_items, features
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 
 KINDS = ("clearance", "tapped", "plain", "counterbore")

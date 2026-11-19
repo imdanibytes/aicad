@@ -173,12 +173,12 @@ def test_a_part_that_is_no_antenna_is_refused():
 
 
 def test_help_rf_and_the_kits_listing():
-    from aicad.analysis import kits
+    from aicad import kit as registry
     from aicad.kits.rf.help import rf_text
 
     text = rf_text()
     for said in ("rf.PatchArray", "rf.pattern", "rf.beam_ok", "rf.patch", "rf.detune_ok", "ro4003c", "Ruze",
                  "grating lobe", "no mutual coupling" if "no mutual coupling" in text else "mutual coupling"):
         assert said in text, said
-    rf_kit = next(k for k in kits.kits() if k.name == "rf")
+    rf_kit = next(k for k in registry.kits() if k.name == "rf")
     assert {f.name for f in rf_kit.facets} == {"pattern", "gain", "beamwidth", "sidelobe", "pointing", "f_res"}

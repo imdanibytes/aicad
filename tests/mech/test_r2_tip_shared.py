@@ -13,15 +13,16 @@ import pytest
 
 from aicad import build_file
 from aicad.cache import BuildCache
-from aicad.kernel import tip
-from aicad.kits.mech.kernel import tip_loops  # where the loop's shapes are read
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
+from aicad.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 SHARED = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import C3D_201, EndMillSpec, cutting_force
 from parts.router import ZStage
 
@@ -33,11 +34,11 @@ class Z(ZStage):
         yield screw_fits(M5, 35 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a, torque=0.5 * N * m)
         wood = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm)
         metal = cutting_force("aluminium_6061", C3D_201, fz=0.02 * mm, ap=0.5 * mm, ae=3 * mm)
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=wood, within={within} * mm, by=[self.slide],
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=wood, within={within} * mm, by=[self.slide],
                           name="tip_a")
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=15 * N, cut=metal, within=0.025 * mm, by=[self.slide],
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=15 * N, cut=metal, within=0.025 * mm, by=[self.slide],
                           torque=0.8 * N * m, name="tip_b")
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=wood, within=0.1 * mm,
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=wood, within=0.1 * mm,
                           at=[self.slide.to(self.slide.lo * mm), self.slide.to(self.slide.hi * mm)], name="tip_c")
 
 
@@ -127,7 +128,7 @@ def test_a_check_that_replays_leaves_the_other_its_own_loop_reading_the_same(tmp
         assert _record(got[name]) == _record(fresh[name]), name
 
 
-TOOL_END = "aicad.kits.mech.kernel.tip_tool:ToolEnd"  # E6: `TipOk.end`, which a loop's key reads too
+TOOL_END = "aicad.kits.cnc.kernel.tip_tool:ToolEnd"  # E6: `TipOk.end`, which a loop's key reads too
 
 
 def test_the_key_is_exactly_what_the_geometry_reads():
@@ -140,14 +141,14 @@ def test_the_key_is_exactly_what_the_geometry_reads():
                     torque=None, within=0.1, end=TOOL_END)
         return SimpleNamespace(**{**base, **kw})
 
-    key = tip._reads(node, decl(), profile)[0]
+    key = stiffness_loops._reads(node, decl(), profile)[0]
     for same in (dict(loads=(("x", (1, 0, 0), 15.0),)), dict(peak=()), dict(torque=0.5), dict(within=0.025)):
-        assert tip._reads(node, decl(**same), profile)[0] == key, same
-    assert tip._reads(other, decl(), profile)[0] != key
-    assert tip._reads(node, decl(), object())[0] != key
+        assert stiffness_loops._reads(node, decl(**same), profile)[0] == key, same
+    assert stiffness_loops._reads(other, decl(), profile)[0] != key
+    assert stiffness_loops._reads(node, decl(), object())[0] != key
     # E6: a stiffness_ok on the same point reads another loop (no tool at its point): another key
     for differs in (dict(point=object()), dict(ground=object()), dict(slides=(s1, s2)), dict(slides=(), poses=(
             ("a", ((s1, 10.0),)),)), dict(end="aicad.structure.kernel.stiffness_loops:PointEnd")):
-        assert tip._reads(node, decl(**differs), profile)[0] != key, differs
-    assert tip._reads(node, decl(slides=(), poses=(("a", ((s1, 10.0),)),)), profile)[0] != \
-        tip._reads(node, decl(slides=(), poses=(("a", ((s1, 20.0),)),)), profile)[0]
+        assert stiffness_loops._reads(node, decl(**differs), profile)[0] != key, differs
+    assert stiffness_loops._reads(node, decl(slides=(), poses=(("a", ((s1, 10.0),)),)), profile)[0] != \
+        stiffness_loops._reads(node, decl(slides=(), poses=(("a", ((s1, 20.0),)),)), profile)[0]

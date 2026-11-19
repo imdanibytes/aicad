@@ -1,7 +1,7 @@
 """The catalog finds the drive's parts (G2b Task 2, spec §1, §9.3) and says how to place each."""
 import pytest
 
-from aicad.catalog import lookup
+from aicad.catalog_search import lookup
 from aicad.cli import main
 from aicad.process import MATERIALS
 

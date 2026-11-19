@@ -5,7 +5,7 @@ import numpy as np
 from hypothesis import given, settings, strategies as st
 
 from aicad import Assembly, Box, Holes, Part, build, mm, xyz
-from aicad.kernel.fab_holes import hole_rows
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 
 # 80 x 60 x 20, x and y centred, z 0 to 20; blind Ø3 x 5 holes on a 10mm grid per face, so none touch

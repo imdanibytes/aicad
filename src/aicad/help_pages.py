@@ -9,7 +9,7 @@ import textwrap
 from collections.abc import Sequence
 from importlib import import_module
 
-from aicad.analysis.kits import kits
+from aicad.kit import kits
 from aicad.kit_help import REFUSED as KIT_REFUSED, KitHelpError, builtin as builtin_kit, kits as kit_helps, of as kit_help_of, topics as kit_topics
 
 from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
@@ -275,7 +275,7 @@ def _kit_material_lines() -> list:
     it: its example value, what it means, its unit and its kit."""
     out = []
     for kit in kits():
-        for m in kit.materials:
+        for m in kit.properties:
             helped = kit_help_of(kit.module)
             where = f"aicad help {helped.topics[0].name}" if helped and helped.topics else f"the {kit.name} kit"
             out += textwrap.wrap(f"{m.name} = {m.example}  {m.means}, in {m.unit} ({where}); a built-in's own figure "
@@ -317,7 +317,7 @@ _PROJECT_LINES = (
     "    material of a part that sets none, a built-in (aicad help materials) or one of [materials.<name>]; mass()",
     "    weighs by its density, holds and screw_fits(load=) read its strength",
     "  kits = []  the default: none; the project's own analysis kits (like [\"noise_kit\"]), modules found from",
-    "    its folder, each registering an AnalysisKit on import (aicad help analyses), imported before [materials]",
+    "    its folder, each registering a Kit on import (aicad help analyses), imported before [materials]",
     "",
     "[fdm]  the printer, read on fdm parts unless a line says otherwise ([printer] is its old name: not both)",
     "  nozzle = \"0.4mm\"  the extrusion width: a printed section's solid perimeters are walls x nozzle (holds,",

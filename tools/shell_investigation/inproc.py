@@ -1,6 +1,6 @@
 from common import *
 from tests.kernel.test_fuzz_ops import REGRESSIONS, apply, planar_tags, consumed_tags
-from aicad.kernel.ops import box
+from aicad.kernel.op_guards import box
 from aicad.kernel.tagged import KernelOpError
 which = sys.argv[1:] or [n for n,(b,s) in REGRESSIONS.items() if any(x[0]=="shell" for x in s)]
 for name in which:

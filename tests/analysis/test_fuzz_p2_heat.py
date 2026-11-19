@@ -13,7 +13,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad.analysis import Backbone, CableKey, PartKey
-from aicad.analysis.electrics import electrics_fallbacks, through_loss
+from aicad.kits.electrics_facets import electrics_fallbacks, through_loss
 
 
 @st.composite

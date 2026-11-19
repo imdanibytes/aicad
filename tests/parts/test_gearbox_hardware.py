@@ -6,7 +6,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Cylinder, Holes, Part, build, hole, joint, mm, thread
-from aicad.catalog import lookup
+from aicad.catalog_search import lookup
 from aicad.core.graph import ModelError
 from aicad.kernel.fab_bom import bom_rows
 from aicad.kernel.measure_expr import measure

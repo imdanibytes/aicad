@@ -72,7 +72,7 @@ def test_an_mgn_zf_block_is_a_clearance_class_with_no_preload():
 def test_the_reference_classes_attribute_the_hobby_range_to_the_research_survey():
     """m7: "hobby routers measured 0.03 to 2.5" is the research's own survey, not Majda et al.'s (who give the 2 and
     30 N/µm classes)."""
-    from aicad.structure.tip_data import CLASSES
+    from aicad.kits.cnc.tip_data import CLASSES
 
     majda, hobby = CLASSES.split("; ")
     assert "Majda et al." in majda and "2 N/µm" in majda and "30" in majda

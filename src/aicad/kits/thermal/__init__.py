@@ -29,7 +29,8 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.analysis.facets import Reader
-from aicad.analysis.kits import AnalysisKit, Code, MaterialProperty, Solver, Table, register
+from aicad.analysis.kits import Code, MaterialProperty, Solver, Table
+from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
@@ -238,7 +239,7 @@ def _conductivity(raw) -> float:
 
 _KERNEL = "aicad.kits.thermal.kernel.thermal_reader"
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="thermal", module=__name__,
     summary="a steady-state lumped thermal network of an assembly's parts, with bands; parts held under a limit",
     plugins=(ThermalNetwork,),
@@ -252,7 +253,7 @@ KIT = register(AnalysisKit(
            Code("temperature-band", "thermal.temps_ok: a band that straddles the limit (the assumed figures decide "
                                     "it)"),
            Code("heat-stated-twice", "thermal.network: one part's heat stated by two thermal.source lines")),
-    materials=(MaterialProperty("conductivity", "W/(m·K)", "its thermal conductivity: thermal.network's Biot number "
+    properties=(MaterialProperty("conductivity", "W/(m·K)", "its thermal conductivity: thermal.network's Biot number "
                                 "caveat and which joint family a contact is (metal over 10, polymer under 1)",
                                 _conductivity, "aicad.kits.thermal.thermal_data:conductivity_of", "0.2"),),
     tables=(Table("temperature", hide_zero=False),),

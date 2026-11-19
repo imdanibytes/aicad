@@ -326,7 +326,7 @@ class Splice(Part):
     material = "nylon"  # assumed: a moulded body, weighed as a gland's
 
     def __init__(self, model: str = "WAGO_221_415", *, role: str = "N"):
-        from aicad.electrics.device_catalogue import socket
+        from aicad.electrics.device_sockets import socket
 
         found = socket(model)
         if found.poles is None or found.poles < 2:

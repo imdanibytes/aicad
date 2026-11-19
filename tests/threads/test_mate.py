@@ -105,7 +105,7 @@ def test_a_cosmetic_tapped_hole_has_no_thread_to_mate():
 
 
 def test_the_longest_clear_run_wraps_round_the_turn():
-    from aicad.kernel.thread_checks import _runs
+    from aicad.thread.kernel.thread_checks import _runs
 
     flags = [True, True, False, False, False, True]
     assert _runs(flags, True) == (3, 0)  # 5, 0, 1: its middle at 0
@@ -269,7 +269,7 @@ def test_a_machined_screw_mates_a_cosmetic_nut_by_class():
 
 
 def test_the_class_clearance_is_iso_965s_fundamental_deviation():
-    from aicad.kernel.thread_checks import class_clearance
+    from aicad.thread.kernel.thread_checks import class_clearance
 
     assert class_clearance(thread.metric("M6")) == ("6g", "6H", 0.026)  # 15 + 11·1
     s, n, c = class_clearance(thread.trapezoidal("Tr16x4"))

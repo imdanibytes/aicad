@@ -4,9 +4,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.parts.ampacity import rated_amps
-from aicad.parts.cable_data import CABLES, TERMINALS
-from aicad.parts.elec_data import SOCKETS
+from aicad.electrics.ampacity import rated_amps
+from aicad.cables.catalogue import CABLES, TERMINALS
+from aicad.electrics.device_sockets import SOCKETS
 
 specs = st.sampled_from(sorted(CABLES))
 ambient = st.floats(min_value=0, max_value=70, allow_nan=False)
@@ -49,7 +49,7 @@ def test_a_socket_holds_a_ferrule_exactly_when_its_size_fits(sname, fname):
 def test_a_spec_at_any_base_is_monotone_in_ambient_and_equals_its_table_at_the_base(base, amps, a, b):
     """Review m10: the fuzz only met `amps_base=30` rows. A table stated at `base` reads back as itself there."""
     from aicad import mm
-    from aicad.parts.cable_data import CableSpec
+    from aicad.cables.catalogue import CableSpec
 
     spec = CableSpec("FZ", 5 * mm, 4, k_moving=7.5, k_fixed=4, amps=amps, amps_base=base, source="fuzz")
     a1, a2 = sorted((a, b))

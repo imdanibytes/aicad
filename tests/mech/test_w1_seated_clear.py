@@ -534,8 +534,8 @@ def test_the_clear_grid_of_many_motions_is_thinned_to_its_corners_and_ends(count
 
     import numpy as np
 
-    from aicad.kernel import cable_checks
-    from aicad.parts.cable_path import Motion
+    from aicad.cables.kernel import measured as cable_checks
+    from aicad.cables.path import Motion
 
     decl = SimpleNamespace(motions=[Motion(-10.0, 10.0, 0.0)] * count)
     s = SimpleNamespace(motions=tuple(range(count)), steps=(1.0,) * count, worst_at=(10.0,) * count,

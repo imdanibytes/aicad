@@ -22,7 +22,8 @@ registered as the `cabinet` kit (`KIT`): no facets, its help topic and its codes
 The page is `aicad help cabinet` (`aicad.kits.cabinet.help`). Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.analysis.kits import AnalysisKit, Code, register
+from aicad.analysis.kits import Code
+from aicad.kit import Kit, register
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError
@@ -150,7 +151,7 @@ def vents_ok(shell, *, name: str | None = None) -> VentsOk:
     return VentsOk(_shell(shell, "cabinet.vents_ok", source), name=name, source=source)
 
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="cabinet", module=__name__,
     summary="sheet-metal cabinets: a door, a window, cable entries and vents, checked closed",
     codes=(Code("cabinet-open", "cabinet.sealed_ok: an opening of the shell not closed (a door or window gasket "

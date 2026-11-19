@@ -150,7 +150,7 @@ def test_the_turning_lint_accepts_milled_flats_by_itself():
 def test_the_drawing_calls_out_the_af_size_and_the_flats_length():
     from aicad.drawing.model import Text
     from aicad.drawing.lint import CODE
-    from aicad.kernel.drawing import part_drawing
+    from aicad.drawing.kernel.drawing import part_drawing
 
     r = build(round_with(lambda: WrenchFlats(36 * mm, 16 * mm, flats=6).at(0 * mm, 0 * mm, 4 * mm)), checks=False)
     sheet = part_drawing(r, "round", r.profile)[0]

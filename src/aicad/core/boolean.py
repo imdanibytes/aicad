@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 
 from aicad.core.directions import DIRECTIONS, direction
 from aicad.core.graph import EncapsulationError, Feature, ModelError, Ref
-from aicad.core.part import Assembly, Part, PartPattern, _class_source, _recording
+from aicad.core.part import Assembly, Part, PartPattern, _recording
+from aicad.core.part_class import _class_source
 from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
 

@@ -1,4 +1,4 @@
-"""R3 Task 4 (spec §1): Hypothesis properties of the plate superelement on a loop (`aicad.kernel.plates`). Random
+"""R3 Task 4 (spec §1): Hypothesis properties of the plate superelement on a loop (`aicad.structure.kernel.plate_measured`). Random
 rectangular plates (some with round through-holes, some with a pocket) held at random patches (screw groups of three
 or four, two-screw groups, screws driven in from an edge in the plate's plane, a carriage's screws, a rail's screws
 near a carriage, footprints, one over a bore so its ring grows), some nodes riding on another's patch (the same
@@ -14,8 +14,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.plates import PlateAttachment, plate_member
-from aicad.structure.frame import BeamFrame, Linear, Tie
+from aicad.structure.kernel.plate_measured import PlateAttachment, plate_member
+from aicad.structure.frame import BeamFrame, Tie
+from aicad.structure.frame_linear import Linear
 from aicad.structure.plates import PlateError
 
 

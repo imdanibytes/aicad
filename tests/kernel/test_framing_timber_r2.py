@@ -9,7 +9,7 @@ import math
 import pytest
 
 from aicad import Assembly, build, mm
-from aicad import framing_rules as rules
+from aicad.processes.timber import framing_rules as rules
 from aicad.cards import timber
 from aicad.kernel.faces import solids_of, volume
 from aicad.kits import framing
@@ -132,7 +132,7 @@ class Toe(Assembly):
 
 
 def test_a_skew_nail_is_a_line_through_both_members():
-    from aicad.kernel.framing import skew_lines
+    from aicad.processes.timber.kernel.framing_measured import skew_lines
 
     r = build(Toe())
     c = framing_checks(r)["n"]

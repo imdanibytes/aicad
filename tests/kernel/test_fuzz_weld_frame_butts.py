@@ -8,7 +8,7 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.kits import weld
-from aicad.kits.weld_frame import MERGE, _Run
+from aicad.kits.weld.weld_frame import MERGE, _Run
 
 
 @settings(deadline=None)

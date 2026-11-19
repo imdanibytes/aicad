@@ -2,9 +2,9 @@
 ambient, cores and grouping, each terminal's sections, the sockets and what they hold."""
 import pytest
 
-from aicad.parts.ampacity import AMBIENT_FACTORS, GROUPED_TWO, rated_amps
-from aicad.parts.cable_data import CABLES, TERMINALS, awg_mm2
-from aicad.parts.elec_data import SOCKETS, socket
+from aicad.electrics.ampacity import AMBIENT_FACTORS, GROUPED_TWO, rated_amps
+from aicad.cables.catalogue import CABLES, TERMINALS, awg_mm2
+from aicad.electrics.device_sockets import SOCKETS, socket
 
 
 def test_cf5_at_forty_is_the_researchs_ten_point_four():
@@ -70,27 +70,27 @@ def test_a_socket_says_what_it_holds_and_names_the_fix():
 
 
 def test_the_w1_notes_are_corrected_not_quietly_changed():
-    from aicad.parts import cable_data as cd
+    from aicad.cables import catalogue as cd
     assert "no current" in cd.PHOENIX_AI.note
     assert "20A" in cd.GX16_TYPICAL.note and TERMINALS["GX16"].rating == 5.0
     assert "archived" in cd.OZ_LEAD.note
 
 
 def test_more_iec_60228_sizes_join_the_resistance_table():
-    from aicad.parts.cable_rules import RESISTANCE
+    from aicad.cables.rules import RESISTANCE
     assert {0.14, 0.25, 0.34, 1.0, 2.5} <= set(RESISTANCE) and RESISTANCE[1.0] == 19.5
 
 
 def test_a_terminals_wire_is_validated_at_the_users_line():
     from aicad import mm
-    from aicad.parts.cable_data import Terminal
+    from aicad.cables.catalogue import Terminal
     from aicad.parts.data import PartError
     with pytest.raises(PartError, match=r"wire=\(0\.14, 1\.5\)"):
         Terminal("X", 10 * mm, wire=(2.0, 1.0))
 
 
 def test_the_socket_kind_is_found():
-    from aicad.catalog import lookup
+    from aicad.catalog_search import lookup
     names = {i.name for i in lookup("terminal block")}
     assert {"KF301_508", "PT_25"} <= names
     assert set(SOCKETS) <= {i.name for i in lookup("socket")}
@@ -104,7 +104,7 @@ def test_the_socket_kind_is_found():
 
 def _ring():
     from aicad import mm
-    from aicad.parts.cable_data import Terminal
+    from aicad.cables.catalogue import Terminal
     return Terminal("MY_RING", 10 * mm, form="ring", wire=(0.5, 2.5), source="a ring lug")
 
 
@@ -120,7 +120,7 @@ def test_a_housing_is_not_a_ring_lug_review_i1():
 
 def test_terminal_form_is_checked_and_inferred_from_per_core():
     from aicad import mm
-    from aicad.parts.cable_data import Terminal
+    from aicad.cables.catalogue import Terminal
     from aicad.parts.data import PartError
     assert [TERMINALS[n].form for n in ("JST_XH", "GX16", "FERRULE_05")] == ["housing", "housing", "ferrule"]
     assert Terminal("SLEEVE", 8 * mm, per_core=True, wire=(4.0, 4.0)).form == "ferrule"
@@ -131,7 +131,7 @@ def test_terminal_form_is_checked_and_inferred_from_per_core():
 
 def test_a_users_own_ferrule_is_a_ferrule_not_a_housing_review_m3():
     from aicad import mm
-    from aicad.parts.cable_data import Terminal
+    from aicad.cables.catalogue import Terminal
     sleeve = Terminal("MY_SLEEVE", 8 * mm, per_core=True, wire=(4.0, 4.0))
     assert socket("WAGO_221_413").holds(sleeve, 4.0) is None
     why = socket("KF301_508").holds(sleeve, 4.0)
@@ -169,7 +169,7 @@ def test_the_bare_core_refusal_lists_what_the_socket_takes_review_m5():
 
 def test_the_catalogues_import_lines_work_review_i4():
     import importlib
-    from aicad.catalog import all_items
+    from aicad.catalog_search import all_items
     parts = importlib.import_module("aicad.parts")
     for item in all_items():
         if getattr(item, "bought_in", False) and item.import_name:  # every module's, not only W3's (fix 5)
@@ -179,7 +179,7 @@ def test_the_catalogues_import_lines_work_review_i4():
 @pytest.mark.parametrize("base, ok", [(20, False), (29, False), (30, True), (45, True), (60, True), (61, False)])
 def test_amps_base_starts_where_kollmorgens_factors_do_review_i5(base, ok):
     from aicad import mm
-    from aicad.parts.cable_data import CableSpec
+    from aicad.cables.catalogue import CableSpec
     from aicad.parts.data import PartError
     make = lambda: CableSpec("X", 5 * mm, 4, k_moving=7.5, k_fixed=4, amps=20, amps_base=base, source="s")  # noqa: E731
     if ok:
@@ -192,7 +192,7 @@ def test_amps_base_starts_where_kollmorgens_factors_do_review_i5(base, ok):
 def test_amps_source_without_amps_is_refused_review_m6():
     from aicad import mm
     from aicad.cards import Source
-    from aicad.parts.cable_data import CableSpec
+    from aicad.cables.catalogue import CableSpec
     from aicad.parts.data import PartError
     with pytest.raises(PartError, match="amps_source"):
         CableSpec("X", 5 * mm, 4, k_moving=7.5, k_fixed=4, amps_source=Source("t", "s", "maker"), source="s")
@@ -211,7 +211,7 @@ def test_rated_amps_refuses_what_is_no_condition_review_m1(kw, field):
 
 def test_loaded_cores_is_explicit_on_the_g_rows_review_m2():
     from aicad import mm
-    from aicad.parts.cable_data import CableSpec
+    from aicad.cables.catalogue import CableSpec
     assert [CABLES[n].loaded_cores() for n in ("CF5_4G075", "CF130UL_4G05", "CF10_4G15C",
                                                 "LAPP_SERVO_FD796CP_4G15", "CF9_4X05")] == [3, 3, 3, 3, 4]
 
@@ -225,7 +225,7 @@ def test_loaded_cores_is_explicit_on_the_g_rows_review_m2():
 
 def test_socket_refusals_name_their_field_review_m10():
     from aicad.parts.data import PartError
-    from aicad.parts.elec_data import Socket
+    from aicad.electrics.device_sockets import Socket
     for kw, field in (({"takes": ("ferrul",)}, "takes"), ({"poles": 0}, "poles"), ({"rating": -1}, "rating"),
                       ({"wire": (2.0, 1.0)}, "wire"), ({"mate": "JST_XH"}, "mate"), ({"takes": ("mate",)}, "mate"),
                       ({"mate": 3, "takes": ("mate",)}, "mate")):
@@ -234,7 +234,7 @@ def test_socket_refusals_name_their_field_review_m10():
 
 
 def test_the_derived_resistance_note_names_lapp_t11_review_m7():
-    from aicad.parts import cable_rules
+    from aicad.cables import rules as cable_rules
     assert "LAPP T11" in cable_rules.IEC_60228.title
 
 
@@ -244,7 +244,7 @@ def test_a_lug_or_a_ferrule_goes_on_each_core():
     import pytest
 
     from aicad.core.units import mm
-    from aicad.parts.cable_data import Terminal
+    from aicad.cables.catalogue import Terminal
     from aicad.parts.data import PartError
 
     assert Terminal("M4_RING", 8 * mm, form="ring").per_core is True

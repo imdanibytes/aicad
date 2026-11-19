@@ -10,7 +10,7 @@ the scheduler, so a requested analysis replaces the fallback without the check c
 - `facet(entity, name, fallback)`: any facet of a part or a port, `(value, origin)`: what an analysis this run
   solves gives (`covering`), else the fallback's (the generic reader: a new kit's facet reaches the existing checks
   through it; `stiffness_ok`'s and `holds_ok`'s modulus is read so, `kernel.members.member_modulus`).
-- `service_temps(sub)`, `moduli(sub)`: the `declared` kit's views on a subtree (`AnalysisKit.views`), so any kit's
+- `service_temps(sub)`, `moduli(sub)`: the `declared` kit's views on a subtree (`Kit.views`), so any kit's
   solve reads the core's fallbacks without declaring them.
 
 Entities: every part of the tree by its path (`PartKey`), and each cable also as a `CableKey`."""

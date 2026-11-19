@@ -20,7 +20,7 @@ from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 
 from aicad import deg
-from aicad.kernel.linkage_checks import outline_size
+from aicad.kits.mech.kernel.linkage_checks import outline_size
 from aicad.kits import mech
 from aicad.kits.mech.holding import _opens
 from tests.mech.test_linkage import A, B, C, D, Block

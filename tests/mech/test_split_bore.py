@@ -70,7 +70,7 @@ def test_a_split_off_the_axis_fails_naming_how_far():
 
 def test_each_halfs_hole_table_row_and_callout_name_the_other(plummer):
     from aicad.drawing.callouts import hole_callouts
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
 
     for name, other in (("base", "cap"), ("cap", "base")):
@@ -86,7 +86,7 @@ def test_each_halfs_hole_table_row_and_callout_name_the_other(plummer):
 
 def test_the_drawing_calls_the_half_out_with_its_fit(plummer):
     from aicad.drawing.svg import write_svg
-    from aicad.kernel.drawing import part_drawing
+    from aicad.drawing.kernel.drawing import part_drawing
 
     sheet, _ = part_drawing(plummer, "plummer.cap", CNC)
     svg = write_svg(sheet)
@@ -155,7 +155,7 @@ def gearbox(off: float = 0.0):
 
 def test_a_bar_through_two_walls_reads_each_wall_as_its_own_half():
     """Review: the front and back seats of one part summed read 360deg and failed; each stretch is its own half."""
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
     from aicad.kernel.split_bores import stretches
 
@@ -178,7 +178,7 @@ def test_a_bar_through_two_walls_reads_each_wall_as_its_own_half():
 
 
 def _rows(r, name="base"):
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
 
     node = r.built.children[name]

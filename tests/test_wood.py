@@ -1,11 +1,11 @@
-"""Solid wood (the table): `aicad.wood_rules` (the year's moisture contents by the Wood Handbook's sorption model, a
+"""Solid wood (the table): `aicad.processes.wood.wood_rules` (the year's moisture contents by the Wood Handbook's sorption model, a
 board's movement across its grain, the stock a thickness is dressed from), the `[wood]` profile section, the `wood`
 process's lints, `wood.mortise_tenon` (built, and refused as a woodworker would) and `wood.checks` (a tenon's grain,
 a glue line across the grain). Oracles are closed forms written here."""
 import pytest
 
 from aicad import Assembly, Box, Length, Part, build, mm
-from aicad import wood_rules as rules
+from aicad.processes.wood import wood_rules as rules
 from aicad.errors import AicadError
 from aicad.kits import wood
 from aicad.profile import Profile, ProfileError, load_profile

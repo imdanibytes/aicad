@@ -15,7 +15,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 CACHED = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import C3D_201, EndMillSpec, cutting_force
 from parts.router import ZStage
 
@@ -26,7 +26,7 @@ class Z(ZStage):
     def extra_checks(self):
         yield screw_fits(M5, 35 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a, torque={torque} * N * m)
         cut = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout={runout} * mm)
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=cut, within=0.1 * mm, by=[self.slide],
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=cut, within=0.1 * mm, by=[self.slide],
                           name="tipc")
 
 

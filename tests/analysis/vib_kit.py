@@ -15,7 +15,8 @@ from typing import ClassVar
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import Facet
-from aicad.analysis.kits import AnalysisKit, Code, Solver
+from aicad.analysis.kits import Code, Solver
+from aicad.kit import Kit
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import FAIL, PASS, Declaration, Measured
 from aicad.errors import caller_source
@@ -158,7 +159,7 @@ def measure_f1(node, decl, call):
     return _result(node, decl, PASS, f"f1 {f1:.4f} Hz", f1, decl.at_least)
 
 
-KIT = AnalysisKit(
+KIT = Kit(
     name="sk_vib", module=__name__, summary="a vibration-shaped skeleton: an assembly's first mode",
     entities={"sk_structure": f"{__name__}:structures"},
     facets=(Facet("sk_f1", ("sk_structure",), "Hz", means="an assembly's first mode"),),

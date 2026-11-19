@@ -113,7 +113,7 @@ def test_a_size_that_is_not_a_whole_profile_name_is_refused(given):
 
 @pytest.mark.parametrize("size, name", [("2040", "HFS5-2040"), ("3060", "HFS6-3060"), ("2020", "HFS5-2020")])
 def test_the_catalog_finds_one_profile_by_its_size(size, name):
-    from aicad.catalog import lookup
+    from aicad.catalog_search import lookup
 
     found = [i for i in lookup(size) if isinstance(i, fd.ExtrusionSpec)]
     assert [i.name for i in found] == [name], [i.name for i in found]
@@ -255,7 +255,7 @@ def test_each_module_of_a_profile_is_tapped_at_its_bore(name, centres):
     """Audit I13: the end taps sat at the section's centre for every profile, where a 2040, 2080, 4040 or 3060 has no
     bore (Misumi drills one per module: "4-Ø4.2 corner holes on the 2040 and 4040"). One tap per module's bore, at
     each end."""
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     part = Extrusion(name, length=100 * mm)
     built = evaluate(part)

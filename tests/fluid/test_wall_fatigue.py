@@ -233,7 +233,7 @@ class Disc(Part):
 
 def test_a_concentric_bore_is_no_port_an_off_axis_hole_is():
     """Review fix 3: an annulus turned about its axis has two wires but no port; a hole off the axis is one."""
-    from aicad.kernel.fluid_checks import _Ported
+    from aicad.kits.fluid.kernel.fluid_checks import _Ported
 
     shape, faces = _flat_faces(Disc())
     assert len(faces) == 2 and not any(_Ported(shape)(f) for f in faces)

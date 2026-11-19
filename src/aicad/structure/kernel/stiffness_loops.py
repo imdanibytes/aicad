@@ -1,4 +1,4 @@
-"""A stiffness check's loop model (`structure.stiffness_ok`, `mech.tip_ok`): the drives and holders between a point
+"""A stiffness check's loop model (`structure.stiffness_ok`, `cnc.tip_ok`): the drives and holders between a point
 and the ground, each block's spring term and the shapes (plates, brackets, members) they are read from; what a kind of
 check adds at its point is its end's (`PointEnd`; `tip_ok`'s tool, `aicad.kits.cnc.kernel.tip_tool.ToolEnd`). Split
 out of `stiffness_measured`, which re-exports these names and solves the loop."""

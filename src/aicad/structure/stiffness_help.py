@@ -315,11 +315,3 @@ def _wrapped(lines: list) -> list:
         out += textwrap.wrap(line, WIDTH, subsequent_indent=indent, break_on_hyphens=False,
                              break_long_words=False) if len(line) > WIDTH else [line]
     return out
-
-
-from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
-
-# the router's worked figures and quoted report (engine spec §2.7, E7): the CNC kit's page's (`aicad help tip`), read
-# here under their old names
-__getattr__ = _moved_names(__name__, dict.fromkeys(
-    ("TIP_EXAMPLE", "WORKED", "SAMPLE", "MODE_SAMPLE", "PLATE_SAMPLE", "CROSS"), "aicad.kits.cnc.help"))

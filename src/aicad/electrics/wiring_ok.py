@@ -312,7 +312,7 @@ def measure(decl, nets) -> tuple:
 # ---- landed -----------------------------------------------------------------------------------------------------
 
 def _socket(port):
-    from aicad.electrics.device_catalogue import Socket
+    from aicad.electrics.device_sockets import Socket
 
     hw = getattr(port, "hardware", None)
     return hw if isinstance(hw, Socket) else None

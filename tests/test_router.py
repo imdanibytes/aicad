@@ -547,14 +547,14 @@ def test_every_cable_starts_and_ends_on_material(router):
     from OCP.gp import gp_Pnt
 
     from aicad.core.part import port_origin
-    from aicad.kernel.cables import stop_way
+    from aicad.cables.kernel.solve import stop_way
 
     top = router.built
     bodies = {b.part.path: b for b in _leaves(top)}
     cables = [v for part in (top.part, top.part.mains) for v in vars(part).values() if type(v).__name__ == "Cable"]
     assert len(cables) == 34, cables  # W3 Task 11: the electrics' 13 more; W4: the three cords and the box's eight
     # (fab gaps 2026-11-07: three more, the fan's feed and the neutral's two)
-    from aicad.parts.clips import clip_bundle, is_clip
+    from aicad.cables.clips import clip_bundle, is_clip
 
     for cable in cables:
         for stop in cable.stops:
@@ -666,7 +666,7 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     the Onsrud at 0.12mm a tooth, `FEED`: wood x3.05, aluminium x2.66, on the research's assumed 30µm.)"""
     from aicad import mm
     from aicad.parts import C3D_201, ONSRUD_63_620, cutting_force
-    from aicad.parts.tool_data import DC52_500W
+    from aicad.kits.cnc.tool_data import DC52_500W
 
     for cutter, fz in ((ONSRUD_63_620, 0.12), (C3D_201, 0.04)):
         cut = cutting_force("hardwood", cutter, fz=fz * mm, ap=2.5 * mm, ae=6.35 * mm, spindle=DC52_500W)

@@ -7,10 +7,11 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere
 from OCP.gp import gp_Pnt
 
 from aicad.kernel import render
+from aicad.kernel import render_scene
 
 
 def test_a_meshed_ball_carries_its_surface_normals():
-    mesh = render._mesh(BRepPrimAPI_MakeSphere(gp_Pnt(1, 2, 3), 10.0).Shape(), 0.05)
+    mesh = render_scene._mesh(BRepPrimAPI_MakeSphere(gp_Pnt(1, 2, 3), 10.0).Shape(), 0.05)
     radial = (mesh.nodes - np.array([1, 2, 3])) / 10.0
     assert len(mesh.normals) == len(mesh.nodes)
     assert np.allclose(np.linalg.norm(mesh.normals, axis=1), 1.0)
@@ -19,7 +20,7 @@ def test_a_meshed_ball_carries_its_surface_normals():
 
 def test_a_pixel_mixes_its_triangles_vertex_normals():
     n = np.array([[0.0, 0.0, 1.0], [0.0, 0.6, 0.8], [0.6, 0.0, 0.8]])
-    scene = render._Scene(np.zeros((3, 3)), np.array([[0, 1, 2]]), np.array([0]), [], np.zeros((0, 2, 3)), [],
+    scene = render_scene._Scene(np.zeros((3, 3)), np.array([[0, 1, 2]]), np.array([0]), [], np.zeros((0, 2, 3)), [],
                           normals=n)
     px, py, w = np.array([0.5, 10.5, 0.5]), np.array([0.5, 0.5, 10.5]), 20
     pix = np.array([0, 10, 10 * w, 3 * w + 3])  # the three corners' pixels, and one inside
@@ -31,7 +32,7 @@ def test_a_pixel_mixes_its_triangles_vertex_normals():
 
 
 def test_a_face_with_no_normals_shades_flat():
-    scene = render._Scene(np.zeros((3, 3)), np.array([[0, 1, 2]]), np.array([0]), [], np.zeros((0, 2, 3)), [],
+    scene = render_scene._Scene(np.zeros((3, 3)), np.array([[0, 1, 2]]), np.array([0]), [], np.zeros((0, 2, 3)), [],
                           normals=np.zeros((3, 3)))
     flat = np.array([[0.0, 0.0, 1.0]])
     got = render._smooth_normals(scene, np.zeros(1, dtype=int), np.array([0]), np.array([0.5, 10.5, 0.5]),

@@ -63,11 +63,13 @@ from aicad.kernel.measure.distance import (_Pieces, _Unit, _box_gap, _closest, _
 from aicad.kernel.measure.static import (FramesMeet, PlacedPairs, _bounding, _clearance, _faces_text, _gap, _overlap,
                                          _volume, _walk, face_at, frame_separation, plane_distance)
 from aicad.kernel.units import rel
-from aicad.kernel.measure.sweep import (FOLLOW_TOL, MOTION_SAFETY, REFINE, RigidSweep, SPAN_POINTS, SWEPT_MARGIN,
-                                        Sample, _BandBroken, _Bands, _Moves, _allowed, _by_path, _cable_moved,
-                                        _chain_bound, _followed, _leaf_keys, _motion_trsf, _mount_end, _mounted,
-                                        _placed_points, _probe, _refine, _rests, _second_reading, _span_points,
-                                        _step_moves, _swept_gap, _touched_end, follower_up, rides_hint, sweep_samples)
+from aicad.kernel.measure.sweep import (
+    FOLLOW_TOL, MOTION_SAFETY, REFINE, RigidSweep, SPAN_POINTS, Sample, _Moves, _by_path, _cable_moved, _chain_bound,
+    _followed, _leaf_keys, _motion_trsf, _mount_end, _mounted, _placed_points, _probe, _refine, _rests,
+    _second_reading, _span_points, _step_moves, _swept_gap, _touched_end, follower_up, rides_hint, sweep_samples,
+)
+from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _allowed
+from aicad.kernel.measure.sweep_bounds import SWEPT_MARGIN
 from aicad.kernel.measure.grid import grid_lines
 from aicad.kernel.measure.run import (_child, _declare, _exported, _home, _reported, _resolved, _run_declared,
                                       _run_part, name_fits, name_pair, name_stack, name_sweep, records_of, run_apart,

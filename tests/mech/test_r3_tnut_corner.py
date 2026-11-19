@@ -19,7 +19,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import M5, Assembly, Datum, N, build, deg, joint, mm, screw_fits
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import Bracket, Extrusion, TNut
 from aicad.parts import frame_data as fd
 
@@ -55,7 +55,7 @@ def _corner(two=False, names=("post", "beam"), tall=200.0):
             for br, na, nb in self.legs:
                 yield screw_fits(M5, 10 * mm, through=br.holes_a, into=na.thread)
                 yield screw_fits(M5, 10 * mm, through=br.holes_b, into=nb.thread)
-            yield mech.tip_ok(getattr(self, beam_name).end, getattr(self, post_name), load=10 * N, within=1 * mm)
+            yield cnc.tip_ok(getattr(self, beam_name).end, getattr(self, post_name), load=10 * N, within=1 * mm)
 
     return Corner()
 
@@ -133,7 +133,7 @@ def _graph(brackets):
 
 
 def _counts(brackets):
-    from aicad.kernel.tip import _bracket_corner
+    from aicad.structure.kernel.stiffness_loops import _bracket_corner
 
     node, groups, g, kinds = _graph(brackets)
     out = {}

@@ -11,7 +11,7 @@ from aicad import (M4, M5, Assembly, Box, Cut, Datum, Holes, Length, Part, Tool,
 from aicad.core.graph import AicadError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, volume_props
-from aicad.kernel.hole_checks import hole_axes
+from aicad.hole.kernel.hole_checks import hole_axes
 
 TOL = 1e-6
 SLAB = (300, 200, 10)  # the plate: x, y, thickness (its bottom at z 0)

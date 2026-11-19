@@ -250,7 +250,8 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
     """Fix batch 2 (sweeps re-review minor 5): the turn line read the room by solving the sampler's whole grid again
     (on a three-slide grid that can't turn over most of it, 19s twice); it now reads the poses the sampler found
     broken, and solves none."""
-    import aicad.kernel.cable_checks as kc
+    import aicad.cables.kernel.measured as kc
+    from aicad.cables.kernel import cable_lengths
 
     placed = []
 
@@ -258,7 +259,7 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
         placed.append(len(grid))
         return _place(way, moves, keys, ats, grid)
 
-    from aicad.parts.cable_path import _place
+    from aicad.cables.path import _place
 
     from aicad.cables.kernel import cable_lengths
 
@@ -267,7 +268,7 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
     turn = {c.name: c for c in build(Sided()).checks}["cables_ok(cside): turn"]
     assert not turn.passed and "no distance along that line gives one: turn carriage.j0's port (its n) toward " \
         "base.s" in turn.message, turn.message
-    assert placed and max(placed) <= kc.ROOM_POSES, placed  # the grid has 301 poses
+    assert placed and max(placed) <= cable_lengths.ROOM_POSES, placed  # the grid has 301 poses
 
 
 def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):
@@ -661,7 +662,7 @@ def test_a_motion_declared_above_the_cables_assembly_moving_a_part_below_it_is_r
 
 def test_a_pose_is_named_as_its_override():
     """Decision 21: `-o pos=...` (the root's own parameter), a slide given a plain number has none."""
-    from aicad.parts.cable_checks import override_of
+    from aicad.cables.ok import override_of
 
     rig = Rig()
     rig.record()
@@ -684,7 +685,7 @@ class Inner(Assembly):
 def test_a_pose_below_the_root_is_named_by_its_path_and_never_guessed():
     """Decision 21 below the root (`-o outer.inner.pos=`), and W1 fixes (task 5 minor): two parameters holding one
     shared object can't say which the slide reads; it named the last, now none (the slide's label is used)."""
-    from aicad.parts.cable_checks import override_of
+    from aicad.cables.ok import override_of
 
     class Outer(Assembly):
         def build(self):

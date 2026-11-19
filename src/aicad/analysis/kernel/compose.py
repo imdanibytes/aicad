@@ -17,8 +17,9 @@ subtree (`subtree.analysis_backbone`) of the declaration's plugin and every plug
 Kernel side: plugins are made on the evaluated subtree."""
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.subtree import analysis_backbone
-from aicad.analysis.kits import default_fallbacks, function, solver_for
+from aicad.analysis.kits import default_fallbacks, solver_for
 from aicad.analysis.plugin import read_name
+from aicad.kit import function
 
 
 def _label(decl) -> str:

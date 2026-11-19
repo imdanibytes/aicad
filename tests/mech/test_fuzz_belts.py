@@ -515,7 +515,7 @@ def test_belt_oks_wrap_rules_judge_any_wraps_in_any_order(wraps, width, spans, d
 
     from aicad import mm
     from aicad.checks import FAIL, PASS
-    from aicad.kernel import belt_checks as bc
+    from aicad.kits.mech.kernel import belt_measured as bc
     from aicad.kernel.belts import Solved
     from aicad.parts import drive_data as dd
 

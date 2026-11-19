@@ -16,7 +16,9 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.fingerprint import _face_description, _round, _round_all, _sort_key
 from aicad.kernel.frames import WORLD, Frame
-from aicad.kernel.ops import DERIVED_ROLES, box, cut, cylinder, extrude, extrude_cut, fillet, fuse, holes, shell
+from aicad.kernel.ops import DERIVED_ROLES, cylinder, extrude, extrude_cut, fuse, holes
+from aicad.kernel.blend_ops import fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.sketch import sketch_face as _sketch_face
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import resolve
@@ -483,7 +485,7 @@ def test_an_overhang_ceiling_has_a_nominal_frame_and_takes_a_placement():
 def test_placing_on_an_overhang_ceiling_through_evaluate_has_no_missing_frame():
     """The evaluator's anchor lookup (`_flat_frame`) takes the ceiling's
     nominal frame; it never raises `missing-frame` for it."""
-    from aicad.kernel.evaluate import _flat_frame
+    from aicad.kernel.feature_apply import _flat_frame
     from aicad.refs.faceset import resolve as resolve_ref
 
     class Ref:

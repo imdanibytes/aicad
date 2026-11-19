@@ -333,10 +333,10 @@ class ThermalNetwork:
                    Input("convection h", f"{self.h[0]:g} W/m²K ({self.h[1]:g} to {self.h[2]:g})", "typical",
                          self.h_source or "thermal.network(convection=)"),
                    Input("radiation", "linearised at the ambient: 4εσT³ per m²", "derived",
-                         "each part's emissivity band (aicad.analysis.thermal_data)"),
+                         "each part's emissivity band (aicad.kits.thermal.thermal_data)"),
                    Input("contact conductance", "h_c by the joint's materials: " + ", ".join(
                        f"{f} joints {lo:g} to {hi:g} W/m²K" for f, (lo, hi) in families(links).items())
-                       if families(links) else "no contacts", "typical", "aicad.analysis.thermal_data"),
+                       if families(links) else "no contacts", "typical", "aicad.kits.thermal.thermal_data"),
                    Input("band", BAND_COVERS, "derived", "thermal.network's corners (aicad help thermal)")]
         if biot:
             assumed.append(Input("not isothermal", ", ".join(biot), "derived",

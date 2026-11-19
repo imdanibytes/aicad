@@ -1,7 +1,6 @@
 """E7 (engine spec §2.7): the CNC layer lives in `aicad.kits.cnc`, out of the core. A ratchet on what is left:
 
-- code: outside the kit (and the old paths kept as its aliases, which `source.modules()` skips only where the whole
-  file is the alias shim), the words of a CNC machine's controller and head (grbl, FluidNC, a grbl `$NN` setting,
+- code: outside the kit, the words of a CNC machine's controller and head (grbl, FluidNC, a grbl `$NN` setting,
   spindle, collet, end mill, tip_ok, the EiBotBoard and the DLC32) in names and strings, docstrings and comments
   aside, per module. "cutter" is not counted: it is also a boolean's tool and a machined part's process
   word (the cnc lints, `[cnc] cutter`).
@@ -39,21 +38,20 @@ ALLOWED = {
     "aicad.electrics.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
                                                    "speed controller's spindle output"),
     "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
-    "aicad.electrics.elec_help": (16, "the electrics page's sources (grbl's wiring guide, pull-ups and pull-off)"),
+    "aicad.electrics.elec_help": (17, "the electrics page's sources (grbl's wiring guide, pull-ups and pull-off) and trips_ok's homing=cnc.GRBL"),
     "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
     "aicad.fab_help": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
     # the seams and the pages that point into the kit
     "aicad.mcp_server": (8, "the server's instructions pointing to the kit's resources"),
     "aicad.parts.help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
-    "aicad.kits.mech.trips": (6, "DEFAULT_HOMING (the kit's grbl) and the pull-off refusal's example"),
+    "aicad.kits.mech.trips": (4, "the homing and pull-off refusals' examples (homing=cnc.GRBL, grbl's $27)"),
     "aicad.kits.mech.checks": (1, "turns(allow=)'s refusal names the kit's EndMill as a part with a tip port"),
     "aicad.kits.mech.kernel.tip_calibrate": (8, "tip_ok(measured=)'s calibration, still in the mech kit's kernel: its refusals name tip_ok"),
-    "aicad.kits.weld_frame": (1, "a bicycle crank's spindle (the bottom bracket's), not a machine tool's"),
+    "aicad.kits.weld.weld_frame": (1, "a bicycle crank's spindle (the bottom bracket's), not a machine tool's"),
     # tip_ok named where the core's stiffness and frame words point to it (the frame's bands, a bracket's stiffness)
     "aicad.cli": (4, "--only/--skip's help: tip_ok its example of a declaring function"),
     "aicad.layout_help": (2, "the same --only example"),
-    "aicad.kits.mech": (2, "tip_ok and Dial served under their old names from the kit"),
     "aicad.kernel.connections": (1, "a bracket's stiffness is tip_ok's, its strength unrated"),
     "aicad.parts.frame_data": (4, "a profile's torsion constant banded by the stiffness check (named tip_ok)"),
     "aicad.structure.help": (2, "the structure page's plates and ill-conditioned frames, named for tip_ok"),
@@ -129,14 +127,3 @@ def test_the_core_help_topics_do_not_teach_through_the_router():
 def test_every_exception_says_why():
     assert all(why.strip() for _, why in [*ALLOWED.values(), *ROUTER.values()])
 
-
-def test_only_a_pure_alias_shim_is_skipped():
-    """A module with code of its own beside the alias line is counted like any other."""
-    import ast
-
-    from tests.architecture.source import is_alias
-
-    shim = '"""Moved."""\nimport sys\n\nfrom aicad.kits.cnc import tools as _moved\n\nsys.modules[__name__] = _moved\n'
-    assert is_alias(ast.parse(shim))
-    assert not is_alias(ast.parse(shim + "GRBL = 1\n"))
-    assert not is_alias(ast.parse("import sys\nGRBL = 1\nsys.modules[__name__] = _moved\n"))

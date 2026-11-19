@@ -1,4 +1,4 @@
-"""R3 plan Task 5's properties of the warping solve (`aicad.kernel.warping.solve_section`) on random polygons with
+"""R3 plan Task 5's properties of the warping solve (`aicad.structure.kernel.warping.solve_section`) on random polygons with
 holes (an outline notched at a corner, a rectangular hole and a round one anywhere inside it): J positive and under
 the polar moment (Saint-Venant's bound: only a circle's J is its polar moment), C_w not negative, and J and C_w
 invariant under a move and a mirror (the store's normalised key: the very same solve, or one a 1µm grid's snap
@@ -16,8 +16,8 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.kernel import warping
-from aicad.kernel.sections import props
+from aicad.structure.kernel import warping
+from aicad.structure.kernel.sections_solved import props
 
 Z = np.array([0.0, 0.0, 1.0])
 

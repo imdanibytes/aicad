@@ -1,5 +1,6 @@
 from common import *
-from aicad.kernel.ops import box, chamfer, shell, fillet
+from aicad.kernel.blend_ops import chamfer, shell, fillet
+from aicad.kernel.op_guards import box
 from aicad.kernel.faces import shared_edges
 from aicad.kernel.tagged import KernelOpError
 b = box("base", 20, 20, 20)

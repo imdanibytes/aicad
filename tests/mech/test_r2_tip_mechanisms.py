@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from aicad import build_file
-from aicad.kernel import tip
-from aicad.kernel.tip import Reading, band_of, free_at
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel.stiffness_measured import Reading, band_of, free_at
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
 
 TURNED = STAGE.replace("__main_part__ = TipStage", '''

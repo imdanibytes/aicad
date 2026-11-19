@@ -11,7 +11,7 @@ from aicad.kernel.faces import bounds, is_valid, solids_of
 from aicad.parts import (CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, Board, LimitSwitch, Nema, PowerSupply, Spindle,
                          SpeedController, StepperDriver)
 from aicad.parts.drive_data import EIBOTBOARD, MKS_DLC32, BoardPort
-from aicad.parts.elec_data import switch
+from aicad.electrics.device_catalogue import switch
 
 
 def _frame(built, name):

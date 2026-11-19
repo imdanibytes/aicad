@@ -148,8 +148,8 @@ def test_the_sewn_section_reads_and_refuses(tmp_path):
 
 def test_the_blank_and_the_fab_pack(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_sewn import pack
-    from aicad.kernel.sewn_lints import blank
+    from aicad.processes.sewn.kernel.fab_sewn import pack
+    from aicad.processes.sewn.kernel.sewn_lints import blank
 
     r = build(_seat(), STEEL)
     canvas = r.built.children["canvas"]

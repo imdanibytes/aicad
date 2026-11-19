@@ -70,7 +70,7 @@ TRAITS = {t.name: t for t in (
     Trait("teeth", "meshes with another toothed part: their overlap at the mesh is by design (parts-overlap leaves it "
           "out)", "", "Worm, WormWheel, RackPiece"),
     Trait("tube", "a welded tube cut from stock: its bore is its stock's, never a pocket (drawings); its copes and "
-          "templates (the weld fab pack)", "bore, centreline", "Tube"),
+          "templates (the weld fab pack)", "bore, centreline, wall_stations (with butt)", "Tube"),
     Trait("belt", "a timing belt round its pulleys: a flexible body solved after its owner, never a load-path member "
           "or a rigid block (holds, tip_ok, part states); its tension in sizing; cut to length", "spec (a belt spec)",
           "Belt"),

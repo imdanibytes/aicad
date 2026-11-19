@@ -1,7 +1,6 @@
 """Searching every catalogue: the catalog's own items (`aicad.catalog`) and the bought-in parts', cables', clips' and
 electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`). It sits above them all, so `aicad.catalog` stays a
-leaf that those packages build on (the design audit's layering); `aicad.catalog.all_items` and `.lookup` still
-name these. Pure Python: never imports OCP or `aicad.kernel`."""
+leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
 from aicad.catalog import FLAT_WORDS, ITEMS, import_name

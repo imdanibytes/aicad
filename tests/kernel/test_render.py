@@ -10,7 +10,8 @@ from PIL import Image
 
 from aicad import Box, Length, Part, build, mm
 from aicad.errors import AicadError
-from aicad.kernel.render import BACKGROUND, HATCH, RenderedView, render
+from aicad.kernel.render import BACKGROUND, RenderedView, render
+from aicad.kernel.render_scene import HATCH
 
 EXAMPLES = Path(__file__).parents[2] / "tests" / "fixtures" / "projects" / "examples_1d"
 WallBracket = runpy.run_path(str(EXAMPLES / "wall_bracket.py"))["WallBracket"]
@@ -425,7 +426,8 @@ def _post_sides(result):
     from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
     from aicad.kernel.faces import FaceKey, faces_of
-    from aicad.kernel.render import _bodies, _scene
+    from aicad.kernel.render import _bodies
+    from aicad.kernel.render_scene import _scene
 
     bodies = _bodies(result.built)
     body = bodies[0][1]

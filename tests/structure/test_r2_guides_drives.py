@@ -17,7 +17,8 @@ from aicad.parts import Carriage
 from aicad.parts.data import MGN12H
 from aicad.parts.screw_data import BF10, BK10, SFU1204
 from aicad.structure import springs as sp
-from aicad.structure.frame import BeamFrame, Linear, Spring, Tie
+from aicad.structure.frame import BeamFrame, Spring, Tie
+from aicad.structure.frame_linear import Linear
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")

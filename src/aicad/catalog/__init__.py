@@ -583,21 +583,11 @@ def import_name(item: object) -> str | None:
     return next((k for k, v in vars(data).items() if v is item and k.isupper()), None)
 
 
-def __getattr__(name: str):
-    """`all_items` and `lookup` search every catalogue, the bought-in parts' too, so they live above `aicad.parts`, in
-    `aicad.catalog_search` (the design audit's layering): their old names here still work."""
-    if name in ("all_items", "lookup"):
-        from importlib import import_module
-
-        return getattr(import_module("aicad.catalog_search"), name)
-    raise AttributeError(f"module 'aicad.catalog' has no attribute '{name}'")  # builtin-ok: the module protocol
-
-
 __all__ = [
     "D_SHAFT_6", "JACK_712A", "M3_FLAT", "M4_FLAT", "M5_FLAT", "M6_FLAT", "PANEL_M8", "PANEL_M12", "SHAFT_1_4",
     "BEARING_608", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290", "KEYSTONE_291",
     "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET",
     "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "M8", "M10", "M12", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
     "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "CatalogError", "Connector",
-    "Contact", "Insert", "PanelPart", "Shaft", "WoodScrew", "all_items", "clearance", "clearance_table", "counterbore", "fit", "import_name", "insert_hole", "lookup",
+    "Contact", "Insert", "PanelPart", "Shaft", "WoodScrew", "clearance", "clearance_table", "counterbore", "fit", "import_name", "insert_hole",
 ]

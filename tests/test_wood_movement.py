@@ -1,5 +1,5 @@
 """Solid wood's movement, round two (spec 2026-10-28 wood and timber round two, B): a board's cup
-(`aicad.wood_rules.cup`, the `wood-stock` info and the `wood-cup` warning, held flat by a `wood.movement_ok`), a glued
+(`aicad.processes.wood.wood_rules.cup`, the `wood-stock` info and the `wood-cup` warning, held flat by a `wood.movement_ok`), a glued
 tenon's movement across its glue line (`wood-tenon-width`), and `wood.movement_ok` in the board's thickness, against
 holders that move too. Oracles are closed forms written here from the Wood Handbook's ΔD = D·C·ΔMC."""
 import math
@@ -7,7 +7,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Extrude, Length, Part, Sketch, build, mm
-from aicad import wood_rules as rules
+from aicad.processes.wood import wood_rules as rules
 from aicad.errors import AicadError
 from aicad.kits import wood
 from aicad.profile import Profile

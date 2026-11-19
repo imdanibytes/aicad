@@ -61,7 +61,7 @@ class Footed(Assembly):
 
 @pytest.fixture(scope="module")
 def footed():
-    import aicad.kernel.structure as ks
+    import aicad.structure.kernel.structure_measured as ks
 
     readings = []
     real = ks.verdict

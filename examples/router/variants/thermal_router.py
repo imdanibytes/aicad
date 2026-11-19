@@ -17,7 +17,7 @@ stated here (each assumed, none from a datasheet this session could open):
 Its own checks are the thermal ones alone (the router's are `parts/router.py`'s); it lives outside parts/, as the weak
 router does."""
 from aicad import *
-from aicad import thermal
+from aicad.kits import thermal
 from parts.router import Router
 
 class ThermalRouter(Router):

@@ -1,5 +1,5 @@
 """The casting process (the vise example): `[cast]` in the profile, `Part.machined()`, the pull direction, and the four
-casting lints (`aicad.kernel.cast_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30, y ±20, z 0..20)
+casting lints (`aicad.processes.cast.kernel.cast_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30, y ±20, z 0..20)
 cast along +z unless stated."""
 import pytest
 
@@ -219,7 +219,7 @@ def test_a_cast_lint_is_allowed_on_its_feature():
 
 
 def test_the_drawing_names_what_is_machined():
-    from aicad.kernel.fab_cast import drawing_notes, machined_names
+    from aicad.processes.cast.kernel.fab_cast import drawing_notes, machined_names
 
     node = build(MachinedSides(), CAST).built
     assert sorted(machined_names(node)) == ["block.back", "block.front", "block.left", "block.right"]

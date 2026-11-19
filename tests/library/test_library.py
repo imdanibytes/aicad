@@ -86,7 +86,7 @@ def test_every_kit_part_class_and_kit_row_is_an_entry():
 
 
 def test_every_registered_analysis_kit_module_is_walked():
-    from aicad.analysis.kits import kits
+    from aicad.kit import kits
 
     walked = builtin.kit_modules()
     assert all(k.module in walked for k in kits() if k.name != "declared")

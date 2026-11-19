@@ -102,6 +102,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
+from aicad.traits import has as has_trait
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
 from aicad.kits.mech.spec import check_of
 from aicad.core.units import is_number as _number
@@ -208,9 +209,7 @@ def thinnest(t) -> float:
     """A tube's wall (mm) for a whole member: a butted tube's thinnest (its middle's), conservative: the section's
     area and modulus where it is least, which is where its stress is read against the yield, and the pin's bearing
     too; else its one wall."""
-    from aicad.kits.weld import butt_stations
-
-    return min(w for _, w in butt_stations(t)) if getattr(t, "butt", ()) else t.wall.value
+    return min(w for _, w in t.wall_stations()) if getattr(t, "butt", ()) else t.wall.value
 
 
 def _in_plane(tube) -> bool:
@@ -218,9 +217,7 @@ def _in_plane(tube) -> bool:
 
 
 def _rail(link, tube, what: str, source):
-    from aicad.kits.weld import Tube
-
-    if not isinstance(tube, Tube) or not _legs(tube):
+    if not has_trait(tube, "tube") or not _legs(tube):
         raise _bad(f"Sling {what} is a tube placed by weld.tube (self.seat.rail_l), got {value_text(tube)}", source)
     if tube is not link and getattr(tube, "owner", None) is not link:
         raise _bad(f"Sling {what} {short_name(tube)} is no tube of {short_name(link)}: a rail is one of its link's "
@@ -340,10 +337,8 @@ class LinkMember:
 
 
 def _tubes(link) -> list:
-    from aicad.kits.weld import Tube
-
-    return [link] if isinstance(link, Tube) else [c for c in getattr(link, "children", {}).values()
-                                                   if isinstance(c, Tube)]
+    return [link] if has_trait(link, "tube") else [c for c in getattr(link, "children", {}).values()
+                                                   if has_trait(c, "tube")]
 
 
 def members_of(link) -> list:
@@ -1196,7 +1191,6 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     reader = None if run is None else run.mass
     plates: dict = {}  # (id(pin), id(link)) -> [PinPlate]
     if reader is not None:
-        from aicad.kits.weld import Tube
         from aicad.process import named
 
         pin_plates = named("aicad.hole.kernel.hole_edge:pin_plates")  # the kernel's, by name: this layer never imports it
@@ -1206,7 +1200,7 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
                 continue
             u, v = linkage.pin_point(pin)
             for link in (pin.a, pin.b):
-                tubes = [p for top in linkage.members(link) for p in _parts_under(top) if isinstance(p, Tube)]
+                tubes = [p for top in linkage.members(link) for p in _parts_under(top) if has_trait(p, "tube")]
                 try:
                     plates[(id(pin), id(link))] = pin_plates(reader, linkage.members(link), linkage.frame,
                                                              linkage.origin, linkage.world(u, v), linkage.n, pin.d,

@@ -561,7 +561,7 @@ def test_the_pack_writes_gaps_from_the_root(pack):
 
 def test_the_readme_and_help_say_alike_rows_can_share_a_product_name(pack):
     """Review T11 m7: X's and Y's CF9_4X05 cables are two products named "C11 ...", the three leads "C08"."""
-    from aicad.fab.help import fab_text
+    from aicad.fab_help import fab_text
 
     out, _, _ = pack
     assert "separate products of one name" in (out / "README.md").read_text()

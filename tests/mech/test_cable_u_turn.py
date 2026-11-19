@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from aicad import Box, Datum, build, mm
 from aicad.parts import FERRULE_05
-from aicad.parts.cable_data import cable
+from aicad.cables.catalogue import cable
 from tests.mech.test_w1_cable_rules import Base, Carriage, Rig
 
 

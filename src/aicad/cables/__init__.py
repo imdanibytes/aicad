@@ -7,8 +7,7 @@
 `span_measured`, `clip_clear`, `clip_reach`), `shared` (what the cable and span rules both read) and `harness`
 (`aicad export --format cables`).
 
-The model modules are pure Python (never OCP or `aicad.kernel`); `aicad.cables.kernel` is the kernel side. The old
-paths (`aicad.parts.cables`, `aicad.kernel.clip_checks`, ...) are the same modules, kept so existing imports work."""
+The model modules are pure Python (never OCP or `aicad.kernel`); `aicad.cables.kernel` is the kernel side."""
 
 # The cable model sits on the parts catalogue (drive factors, clips, sheaths, terminals), and `aicad.parts` re-exports
 # the cable names: load the catalogue first, so either package can be imported first (the order they had as one).

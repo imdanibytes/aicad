@@ -310,7 +310,7 @@ def _tee_at_end(bent: bool, oval=None):
 
 
 def test_a_bent_tubes_end_is_coped_on_its_last_leg_as_a_straight_ones():
-    from aicad.kernel.welds import cope_ends, weld_lengths
+    from aicad.processes.tube.kernel.welds import cope_ends, weld_lengths
 
     straight, bent = _tee_at_end(False), _tee_at_end(True)
     for r in (straight, bent):
@@ -332,7 +332,7 @@ def test_a_bent_tube_reads_its_bend_and_its_square_start():
 
 
 def test_an_ovalised_end_keeps_its_girth_and_its_template_unrolls_round_it():
-    from aicad.kernel.welds import cope_ends, template
+    from aicad.processes.tube.kernel.welds import cope_ends, template
 
     oval = weld.Oval(14 * mm, length=20 * mm, blend=30 * mm, end="end")
     r = _tee_at_end(False, oval)

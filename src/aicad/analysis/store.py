@@ -147,7 +147,7 @@ def setup_of(plugin) -> list:
 def storable(plugin) -> bool:
     """Whether `plugin` is stored: one of aicad's own (`BUILTIN`) or of a registered kit's module (its source digest
     in the key, `kit_source`), that declares its backbone `views` (`plugin.declared_views`), and not a fallback of a
-    kit that keeps none (`AnalysisKit.stored`: the core's declared fallbacks, whose solve is the read its key would
+    kit that keeps none (`Kit.stored`: the core's declared fallbacks, whose solve is the read its key would
     make, so there is nothing to save)."""
     module = type(plugin).__module__ or ""
     kit = kit_of_plugin(plugin.name)

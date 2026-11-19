@@ -11,6 +11,7 @@ import pytest
 
 from aicad import Assembly, Hz, N, build, mm, structure
 from aicad.analysis import kits
+from aicad import kit as registry
 from aicad.analysis import store as fs
 from aicad.analysis.kernel.compose import solve
 from aicad.cache import BuildCache
@@ -94,7 +95,7 @@ def test_a_plain_build_runs_neither():
 
 @pytest.fixture
 def hot_kit():
-    with kits.registered(vib_kit.KIT):
+    with registry.registered(vib_kit.KIT):
         yield
 
 
@@ -242,7 +243,7 @@ def test_the_kit_is_built_in_with_its_help_and_table(capsys):
     from aicad.analysis.help import analyses_text
     from aicad.cli import main
 
-    assert "vibration" in {k.name for k in kits.kits()}
+    assert "vibration" in {k.name for k in registry.kits()}
     assert "mode-too-low" in {c.code for c in kits.codes()}
     assert "vibration.modes" in analyses_text()
     assert main(["help", "vibration"]) == 0 and "aicad help vibration" in capsys.readouterr().out

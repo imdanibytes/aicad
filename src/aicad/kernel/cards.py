@@ -35,7 +35,8 @@ from aicad.checks import FAIL, PASS, CheckResult
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.features import Hole, Holes
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Follows, Part, Port, _stage
+from aicad.core.part import Part, Port, _stage
+from aicad.core.part_class import Follows
 from aicad.core.units import _UNIT, Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text

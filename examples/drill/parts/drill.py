@@ -9,7 +9,7 @@ Intake:
 - Pieces and process: two halves, right (y >= 0) and left, each a two-plate injection moulding in ABS (assumed: the
   usual choice for a tool housing; glass-filled PA is the step up), pulled out along +y and -y from the parting plane
   y = 0. `project.toml`'s `[mould]` holds an ABS moulding's rules (min wall 1.1mm, draft 1deg, inside radius 1mm;
-  Protolabs and Fabcon, `aicad.mould_rules`).
+  Protolabs and Fabcon, `aicad.processes.mould.mould_rules`).
 - Plain, not fancy: no rubber overmould on the grip, no LED, no belt clip, no forward/reverse slider; five screws.
 
 Options considered:

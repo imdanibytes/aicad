@@ -5,8 +5,6 @@ Names are imported lazily (PEP 562), so `import aicad` and the pure layers
 use of `aicad.build`, `aicad.evaluate` or `aicad.Built` does."""
 from importlib import import_module
 
-from aicad.analysis.builtin_kits import TOP_LEVEL as _KITS  # analysis kits spelled `aicad.<name>` (spec §2.8)
-from aicad.core.deprecated import renamed as _renamed  # the names renamed in the audit's phase 5
 
 # name -> module it comes from
 _LAZY = {
@@ -74,9 +72,8 @@ __all__ = [
     "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "cables_ok", "centre_of_mass", "check", "clearance", "controller_ok", "electrics_ok", "estop_ok", "wiring_ok", "cards", "cm", "deg", "drill", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "grip_ok", "grips_ok", "hex_key", "holds_ok", "hole", "hypot", "inch",
     "insert_hole", "joint", "kN", "kPa", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "pitched", "polar", "probe", "psi", "reach", "read_project_file", "rpm", "s", "screw_fits", "smooth", "W", "screwdriver", "sim", "sqrt", "step_note", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
     "WrenchFlats", "spanner", "spanner_fits",  # wrench flats (hardware §4)
-    *_KITS,  # the analysis kits older than the registry, each its subpackage (spec §2.8)
 ]
-_SUBPACKAGES = ("cards", "hole", "sim", "thread", *_KITS)  # imported on first use: `aicad.cards.vesa`
+_SUBPACKAGES = ("cards", "hole", "sim", "thread")  # imported on first use: `aicad.cards.vesa`
 
 
 def __getattr__(name: str):
@@ -85,9 +82,6 @@ def __getattr__(name: str):
         return value
     module = _LAZY.get(name)
     if module is None:
-        new = _renamed("aicad", name)  # a check renamed in the audit's phase 5: `holds` is `holds_ok`
-        if new is not None:
-            return __getattr__(new)
         raise AttributeError(f"module 'aicad' has no attribute '{name}'")  # builtin-ok: a module __getattr__ raises it
     value = getattr(import_module(module), name)
     globals()[name] = value  # later lookups skip this hook

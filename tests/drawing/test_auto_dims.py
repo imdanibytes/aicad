@@ -31,9 +31,9 @@ from aicad.drawing import callouts
 from aicad.drawing.dimension import CalloutMark, LabelMark, OrdinateMark, dim_prims
 from aicad.drawing.model import Seg, Text
 from aicad.fab.tables import HoleCall
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_dims import _Shop
-from aicad.kernel.fab_holes import hole_rows
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_dims import _Shop
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.measure_expr import measure
 from aicad.kernel.shop_frame import shop_frame
 from aicad.parts import Clip

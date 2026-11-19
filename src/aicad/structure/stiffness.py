@@ -6,7 +6,7 @@ three-way verdict and the target it was judged against. Measured by `aicad.struc
 
 The loop is every part on some connection path between the point's part and the ground (the blocks of the connection
 graph between them): members sliced into beams (a flat plate a Ritz superelement), bought blocks rigid, screw groups,
-guides, drives, play and the first mode as `aicad help stiffness` gives them. `mech.tip_ok` is its machine-tool case:
+guides, drives, play and the first mode as `aicad help stiffness` gives them. `cnc.tip_ok` is its machine-tool case:
 the same loop with the cutter, the spindle's nose and the cut's peak added at the tip (`aicad.kits.cnc.tip`).
 
 A check's words are its `Voice`: the check's name, what its point and ground are called, the accuracy line and the
@@ -104,7 +104,7 @@ class StiffnessOk(Declaration):
 
     def depends_on(self, declared: list) -> list:
         """The `screw_fits(torque=)` of the same checks(): the joints' preloads (`stiffness_loops._torques`)."""
-        from aicad.checks import ScrewFits
+        from aicad.hole.screw_fits import ScrewFits
 
         return [d for d in declared if isinstance(d, ScrewFits) and d.torque is not None]
 

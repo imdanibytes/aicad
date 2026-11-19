@@ -6,7 +6,8 @@ from aicad import build, mm, s
 from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.parts.elec_data import switch
+from aicad.kits.cnc import GRBL
+from aicad.electrics.device_catalogue import switch
 from tests.w3_trips_bed import CONTACT, bed
 
 SEEK = dict(seek_only=True, accel=1000 * mm / s**2)  # grbl's 500mm/min seek on a 1000mm/s² axis
@@ -176,12 +177,12 @@ def test_the_mount_tolerance_depends_on_the_host():
 
 
 def test_speed_comes_from_drives_or_is_refused():
-    from aicad.kernel.trips import speeds
+    from aicad.kits.mech.kernel.trips_measured import speeds
     from aicad.kits.mech.sizing import Drives
 
     b = bed()
     b.record()
-    decl = mech.trips_ok(b.sw, b.slide, "high")
+    decl = mech.trips_ok(b.sw, b.slide, "high", homing=GRBL)
     sibling = Drives(slide=b.slide, speed=100 * mm / s, accel=1000 * mm / s**2)
     got = speeds(decl, [decl, sibling])
     assert got[0] == pytest.approx(100.0) and got[1] == pytest.approx(1000.0)
@@ -196,10 +197,10 @@ def test_trips_refusals():
     for args, words in (((b.base, b.slide, "high"), "LimitSwitch"), ((b.sw, b.slide, "top"), '"low" or "high"'),
                         ((b.sw, b.base, "high"), "mech.Slide")):
         with pytest.raises(AicadError) as err:
-            mech.trips_ok(*args)
+            mech.trips_ok(*args, homing=GRBL)
         assert words in err.value.message and err.value.code == "bad-check-args"
     with pytest.raises(AicadError) as err:
-        mech.trips_ok(b.sw, b.slide, "high", pull_off=0 * mm)
+        mech.trips_ok(b.sw, b.slide, "high", pull_off=0 * mm, homing=GRBL)
     assert "pull_off" in err.value.message
 
 
@@ -284,16 +285,16 @@ def test_turns_leaves_to_trips_only_its_own_strikers_on_its_own_slide():
     striker=self.dog, the carriage's pair with the lever is swept; a sweep that is no one slide's sweeps them all."""
     import dataclasses
 
-    from aicad.kernel.trips import _owner
+    from aicad.kits.mech.kernel.trips_measured import _owner
 
     b = bed(layout="dog", switch_name="D2HW_ROLLER")
     b.record()
     sweep = mech.turns_ok(b, b.slide)
-    owned_by = mech.trips_ok(b.sw, b.slide, "high", striker=[b.dog], **SEEK)
+    owned_by = mech.trips_ok(b.sw, b.slide, "high", striker=[b.dog], homing=GRBL, **SEEK)
     owned = {id(b.sw): [owned_by]}
     got = {type(p[0]).__name__: _owner(sweep, p, owned) for p in sweep.pressed}
     assert got["Dog"] is owned_by and got["Block"] is None, got  # the carriage (a Block) is swept
-    anyone = {id(b.sw): [mech.trips_ok(b.sw, b.slide, "high", **SEEK)]}
+    anyone = {id(b.sw): [mech.trips_ok(b.sw, b.slide, "high", homing=GRBL, **SEEK)]}
     assert all(_owner(sweep, p, anyone) is not None for p in sweep.pressed)
     gridded = dataclasses.replace(sweep, slide=None)  # a grid of several slides, or a motion that is no slide's
     assert all(_owner(gridded, p, anyone) is None for p in sweep.pressed)

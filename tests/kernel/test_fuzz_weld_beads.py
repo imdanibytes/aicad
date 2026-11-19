@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, build, mm
-from aicad import tube_rules as rules
+from aicad.processes.tube import tube_rules as rules
 from aicad.kernel.faces import solids_of, volume
 from aicad.kits import weld
 from aicad.profile import Profile

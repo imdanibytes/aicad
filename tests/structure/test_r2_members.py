@@ -12,7 +12,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
-from aicad.kernel.sections import region
+from aicad.structure.kernel.sections_solved import region
 from aicad.parts.frame_data import EXTRUSIONS
 from aicad.structure import member_bands as mb
 
@@ -164,7 +164,7 @@ def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt):
     (376.3, 282.9mm² net) was accepted under the old 0.2·t·P + 8t² band, 17% and 27% under the true crescent. The
     band on a holed face is now the face less t·P plus its corners' exact t² term, within 0.03·t·P + t²: refused,
     read loop by loop (R2 fix H1: a holed face is never offset whole, OCCT-059, so `_core` is not asked)."""
-    from aicad.kernel.sections import _loops_core, _offset_area
+    from aicad.structure.kernel.sections_solved import _loops_core, _offset_area
 
     made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc(20))
     made.Add(_disc(10, 5, 0, hole=True))
@@ -180,7 +180,7 @@ def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt):
 def test_the_offset_area_carries_each_corners_exact_t_squared_term():
     """A t-offset's area: A − t·P + t²·Σtan(φ/2) over its corners (φ each turn, + where the material is convex)
     plus half each curved edge's turning: a 40mm square (4t²), a disc (πt²), a square hole (−4t²), exact."""
-    from aicad.kernel.sections import _offset_area
+    from aicad.structure.kernel.sections_solved import _offset_area
 
     assert _offset_area(_rect(-20, 20, -20, 20), 3.0) == pytest.approx(34.0 ** 2)
     disc = BRepBuilderAPI_MakeFace(_disc(20), True).Face()
@@ -202,7 +202,7 @@ def test_a_slices_hole_loop_grows_in_the_loops_core():
     said). R2 fix C3: a round loop is grown exactly (`_disc`), never by OpenCascade (it segfaults on small circles laid
     turned over, OCCT-060, C2's retry for this case)."""
     from aicad.kernel.faces import faces_of
-    from aicad.kernel.sections import _loops_core
+    from aicad.structure.kernel.sections_solved import _loops_core
     from tests.structure.test_slicing import Tube, _shape
 
     plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 25), gp_Dir(0, 0, 1)), -1e3, 1e3, -1e3, 1e3).Face()

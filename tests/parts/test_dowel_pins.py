@@ -4,7 +4,7 @@ pilot, rule C over a wood screw's inch lengths, and the fab pack finding a screw
 import pytest
 
 from aicad import M5, WOOD_8, WOOD_8_PAN, Assembly, Box, Holes, Part, build, hole, mm, reach, xyz
-from aicad.catalog import lookup
+from aicad.catalog_search import lookup
 from aicad.hole.checks import WOOD_STOCK_MM, derived_length, min_engagement, size_name
 from aicad.parts import DOWEL_PINS, DowelPin, PartError, dowel_pin
 
@@ -65,7 +65,7 @@ class Plate(Part):
 
 def _callout(part_cls):
     from aicad.drawing.callouts import hole_callouts
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
 
     r = build(part_cls(), checks=False)

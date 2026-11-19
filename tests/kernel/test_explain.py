@@ -18,7 +18,9 @@ from aicad.core.units import Length, mm
 from aicad.diagnostics import format_result
 from aicad.kernel import explain
 from aicad.kernel.faces import edges_of_keys, shared_edges
-from aicad.kernel.ops import box, chamfer, cut, cylinder, fillet, fuse, shell
+from aicad.kernel.ops import cylinder, fuse
+from aicad.kernel.blend_ops import chamfer, fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.tagged import KernelOpError
 from aicad.project import build_file
 

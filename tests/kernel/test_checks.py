@@ -11,7 +11,8 @@ import pytest
 from aicad.checks import CheckResult, check, fits, max_overhang, min_wall, no_interference
 from aicad.core.features import Box, Shell
 from aicad.core.graph import EncapsulationError
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import Length, Quantity, deg, mm
 from aicad.errors import AicadError
 from aicad.kernel import measure

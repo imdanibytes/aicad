@@ -7,7 +7,7 @@ import pytest
 
 from aicad import M2, M2_5, M3, M4, M5, M6, Assembly, Box, Datum, Holes, Part, build, hole, mm, reach, screw_fits, xyz
 from aicad.catalog import UNC6_32
-from aicad.checks import screw_field_hint
+from aicad.hole.screw_fits import screw_field_hint
 from aicad.core.graph import ModelError
 from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
@@ -491,7 +491,7 @@ def _mounted(make, holes_name: str, axis: str):
     engages 1·d to 3·d (`fitting_length`, its grip from the hole's mouth less its counterbore to the plane), and
     reached."""
     from aicad.hole.checks import bearing_depth, fitting_length
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     built = evaluate(make())
     holes = getattr(built.part, holes_name)

@@ -128,7 +128,8 @@ def formless(node):
         return node.local_body, []
     from aicad.core.datums import Datum
     from aicad.kernel import evaluate as ev
-    from aicad.kernel.ops import tool_boxes
+    from aicad.kernel import feature_apply
+    from aicad.kernel.op_guards import tool_boxes
     from aicad.kernel.points import resolved_points
 
     body, datums, roles, forms = None, {}, {}, []
@@ -136,20 +137,21 @@ def formless(node):
     try:
         for feature in part.features:
             if isinstance(feature, Datum):
-                frames = ev.datum_frames(feature, lambda ref: ev._local_frame(body, datums, ref, feature, roles))
+                frames = ev.datum_frames(
+                    feature, lambda ref: feature_apply._local_frame(body, datums, ref, feature, roles))
                 datums.update(zip(((feature, i) for i in ev.datum_keys(feature)), frames))
             elif isinstance(feature, forming):
-                frame = ev._local_frame(body, datums, feature.face, feature, roles)
+                frame = feature_apply._local_frame(body, datums, feature.face, feature, roles)
                 forms.append((feature, frame))
                 if isinstance(feature, ExtrudedHoles):
                     from aicad.processes.sheet.kernel.sheet_features import pierce
 
                     body = pierce(body, frame, feature)
-                    ev.record_roles(roles, body, feature)
+                    feature_apply.record_roles(roles, body, feature)
             else:
-                body = ev._apply(feature, body, datums, roles, [], {})
-                body = ev.drop_tilted_frames(body, ev._is_draft_tag)
-                ev.record_roles(roles, body, feature)
+                body = feature_apply._apply(feature, body, datums, roles, [], {})
+                body = ev.drop_tilted_frames(body, feature_apply._is_draft_tag)
+                feature_apply.record_roles(roles, body, feature)
     except AicadError as err:
         raise NotASheet(f"the part does not build without its forms (louvres, embosses, collars), so its blank cannot "
                         f"be read: {err.message}") from err

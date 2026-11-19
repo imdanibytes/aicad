@@ -1,6 +1,6 @@
 from common import *
 from tests.kernel.test_fuzz_ops import REGRESSIONS, apply, planar_tags, consumed_tags
-from aicad.kernel.ops import box
+from aicad.kernel.op_guards import box
 from aicad.kernel.tagged import KernelOpError
 for name, ((w,d,h), steps) in REGRESSIONS.items():
     if not any(s[0]=="shell" for s in steps): continue

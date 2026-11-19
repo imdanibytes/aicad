@@ -12,8 +12,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad.drawing.decl import AXES, Section
-from aicad.kernel.drawing_dims import _Shop
-from aicad.kernel.drawing_section import own_text, to_shop
+from aicad.drawing.kernel.drawing_dims import _Shop
+from aicad.drawing.kernel.drawing_section import own_text, to_shop
 from aicad.kernel.shop_frame import ShopFrame
 
 

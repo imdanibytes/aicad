@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 from aicad import mm
-from aicad.kernel.plates import PlateAttachment
-from aicad.kernel.tip import _member_band, _warping
+from aicad.structure.kernel.plate_measured import PlateAttachment
+from aicad.structure.kernel.stiffness_loops import _member_band, _warping
 from aicad.parts import Extrusion
 from aicad.parts import frame_data as fd
 from aicad.structure import member_bands as mb

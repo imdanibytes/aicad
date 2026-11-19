@@ -8,7 +8,7 @@ import pytest
 
 from aicad import mm
 from aicad.parts import DragChain
-from aicad.parts.cable_path import (PathArc, PathLine, Motion, Way, chain_line, moved_span, reversed_piece, room, sample,
+from aicad.cables.path import (PathArc, PathLine, Motion, Way, chain_line, moved_span, reversed_piece, room, sample,
                                     solve, span)
 
 

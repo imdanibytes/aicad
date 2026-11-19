@@ -13,7 +13,8 @@ from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, HelicalSweep, Holes, Loft, Revolve, Split, Sweep
 from aicad.core.freeform import Skin
 from aicad.core.graph import Feature
-from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child, source_of
+from aicad.core.part import Joint, Part, Port, moved_child, source_of
+from aicad.core.part_class import Follows, _example
 from aicad.core.placement import Placement
 from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of

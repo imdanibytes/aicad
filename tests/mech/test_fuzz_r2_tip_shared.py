@@ -9,7 +9,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel import tip
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 
 _OBJECTS = [object() for _ in range(12)]  # what a declaration names, by identity
 
@@ -21,9 +22,9 @@ def test_two_checks_share_a_key_exactly_when_they_read_the_same(a, b, fa, fb, to
     agree; the check's own fields (its load, its cut's peak, its torque) never part the keys."""
     def reads(picks, force, torque_, peak_):
         node, profile, port, work, slide, at = picks
-        return tip._reads(_OBJECTS[node], SimpleNamespace(
+        return stiffness_loops._reads(_OBJECTS[node], SimpleNamespace(
             point=_OBJECTS[2 + port], ground=_OBJECTS[4 + work], slides=(_OBJECTS[6 + slide],),
-            end="aicad.kits.mech.kernel.tip_tool:ToolEnd",
+            end="aicad.kits.cnc.kernel.tip_tool:ToolEnd",
             poses=(("p", ((_OBJECTS[8], 10.0 * (1 + at)),)),), loads=(("x", (1, 0, 0), force),), peak=peak_,
             torque=torque_), _OBJECTS[10 + profile])[0]
 
@@ -77,10 +78,10 @@ def test_a_bore_is_filled_whole_on_any_axis_through_or_counterbored(w, d, h, axi
     if counterbored:
         shape = _cut(shape, _cylinder(big, depth * dims[axis] + 1, start, direction))
         want += math.pi * (big * big - r * r) * depth * dims[axis]
-    assert tip._bored(shape) == pytest.approx(want, rel=1e-6)
-    assert volume(shape) + tip._bored(shape) == pytest.approx(w * d * h, rel=1e-6)
+    assert stiffness_loops._bored(shape) == pytest.approx(want, rel=1e-6)
+    assert volume(shape) + stiffness_loops._bored(shape) == pytest.approx(w * d * h, rel=1e-6)
 
 
 @given(st.floats(2.0, 40.0), st.floats(2.0, 80.0))
 def test_a_turned_parts_own_outside_is_never_a_bore(r, length):
-    assert tip._bored(_cylinder(r, length, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))) == 0.0
+    assert stiffness_loops._bored(_cylinder(r, length, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))) == 0.0

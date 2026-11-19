@@ -18,6 +18,7 @@ import pytest
 from hypothesis import given, strategies as st
 
 from aicad.analysis import facets, kits
+from aicad import kit as registry
 from aicad.analysis import store as fs
 from aicad.analysis.facets import AnalysisError, Facet
 
@@ -40,7 +41,7 @@ def _plugin(name: str):
 
 @st.composite
 def kit_specs(draw, i: int):
-    return kits.AnalysisKit(
+    return registry.Kit(
         name=f"fz{i}", module=f"tests.fuzz.kit{i}",
         facets=tuple(Facet(n, ("part",), "1") for n in draw(st.sets(st.sampled_from(POOL), max_size=2))),
         codes=tuple(kits.Code(c, "fuzz") for c in draw(st.sets(st.sampled_from(CODES), max_size=2))),
@@ -51,7 +52,7 @@ def kit_specs(draw, i: int):
 def _state() -> tuple:
     from aicad.diagnostics import allowable, analysis_codes
 
-    return (list(kits.KITS), dict(facets.FACETS), allowable(), analysis_codes())
+    return (list(registry.KITS), dict(facets.FACETS), allowable(), analysis_codes())
 
 
 def _names(kit) -> set:
@@ -61,9 +62,9 @@ def _names(kit) -> set:
 
 @given(st.data())
 def test_one_name_one_kit_and_registering_is_undone(data):
-    kits.load_builtin()
+    registry.load_builtin()
     before = _state()
-    taken = set().union(*(_names(k) for k in kits.kits()))
+    taken = set().union(*(_names(k) for k in registry.kits()))
     done = []
     try:
         for i in range(data.draw(st.integers(1, 4))):
@@ -72,38 +73,38 @@ def test_one_name_one_kit_and_registering_is_undone(data):
             if clash:
                 state = _state()
                 with pytest.raises(AnalysisError, match="a name has one kit"):
-                    kits.register(kit)
+                    registry.register(kit)
                 assert _state() == state  # a refusal changes nothing
             else:
-                kits.register(kit)
+                registry.register(kit)
                 done.append(kit.name)
                 taken |= _names(kit)
                 assert all(facets.FACETS[f.name] is f for f in kit.facets)
-                assert list(kits.KITS)[-1] == kit.name  # after the built-in kits and those before it
+                assert list(registry.KITS)[-1] == kit.name  # after the built-in kits and those before it
     finally:
         for name in reversed(done):
-            kits.unregister(name)
+            registry.unregister(name)
     assert _state() == before
 
 
 @given(st.permutations(range(3)))
 def test_the_builtin_kits_keep_the_lists_order_whatever_order_they_register_in(order):
-    builtin = kits.kits()
-    want = (list(kits.KITS), list(facets.FACETS))
+    builtin = registry.kits()
+    want = (list(registry.KITS), list(facets.FACETS))
     for i in order:
-        kits.register(builtin[i % len(builtin)])
-    assert (list(kits.KITS), list(facets.FACETS)) == want
+        registry.register(builtin[i % len(builtin)])
+    assert (list(registry.KITS), list(facets.FACETS)) == want
 
 
 @given(st.sampled_from(POOL), st.sampled_from(CODES))
 def test_a_kit_registered_for_a_block_is_in_every_view_of_the_registry(facet, code):
-    kit = kits.AnalysisKit(name="fzb", module="tests.fuzz.block", facets=(Facet(facet, ("part",), "1"),),
+    kit = registry.Kit(name="fzb", module="tests.fuzz.block", facets=(Facet(facet, ("part",), "1"),),
                            codes=(kits.Code(code, "fuzz"),), tables=(kits.Table(facet),))
     from aicad.diagnostics import allowable, analysis_codes
 
-    with kits.registered(kit):
+    with registry.registered(kit):
         assert facets.facet_named(facet) is kit.facets[0] and code in allowable() and code in analysis_codes()
-        assert facet in kits.tables() and kits.modules()["fzb"] == "tests.fuzz.block"
+        assert facet in kits.tables() and registry.modules()["fzb"] == "tests.fuzz.block"
     assert facet not in facets.FACETS and code not in allowable() and facet not in kits.tables()
     with pytest.raises(AnalysisError):
         replace(kit, facets=("not a facet",))

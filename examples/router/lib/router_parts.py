@@ -6,7 +6,7 @@ from aicad import hole
 from aicad.cards import Source
 from aicad.core.units import Quantity
 from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
-from aicad.parts.elec_data import socket
+from aicad.electrics.device_sockets import socket
 
 from lib.mains_box import CASE_SCREWS
 from lib.stage import CARRIAGE_TOP, TOP, Plate, tap

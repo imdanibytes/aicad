@@ -129,7 +129,7 @@ def test_folds_fails_a_bundle_thicker_than_asked():
 
 
 def test_outline_size_of_a_turned_rectangle():
-    from aicad.kernel.linkage_checks import outline_size
+    from aicad.kits.mech.kernel.linkage_checks import outline_size
 
     t = math.radians(30)
     pts = [(x * math.cos(t) - y * math.sin(t), x * math.sin(t) + y * math.cos(t))

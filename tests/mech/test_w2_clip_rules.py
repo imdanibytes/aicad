@@ -14,7 +14,8 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
-from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip, cables_ok, clip_rules as clr
+from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.cables import clip_rules as clr
 
 CABLES = {"9": "CF10_4G15C", "7": "CF10_4X05C", "5.5": "CF9_4X05"}
 
@@ -186,7 +187,7 @@ def test_the_steady_load_is_read_from_the_spans_either_side():
     assert "against the 225N loop strength of HT_T50R" in hold.message and "the anchor's grip on base: not published, " \
         "assumed no stronger than the tie" in hold.message, hold.message
     load = {i.name: i.value for i in hold.inputs}["load"].value
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     result = build(type("Bench", (Bench,), {"ods": ("9",)})())
     solved = solve_cable(result.built, result.built.part.cable0)
@@ -208,8 +209,9 @@ def test_an_adhesive_outside_its_own_window_warns():
 def test_a_rows_provenance_in_the_mount_record():
     """T7 m1: a catalogue row is its maker's datasheet; aicad's own printed TIE_SLOT is derived (from Nelco's margin
     and the printed-hole allowance), naming its own source, never "datasheet"; a row of your own is given (typical)."""
-    from aicad.kernel.clip_checks import _row_source
-    from aicad.parts import CLIPS, ClipSpec, clip_data as cd
+    from aicad.cables.kernel.clip_measured import _row_source
+    from aicad.parts import CLIPS, ClipSpec
+    from aicad.cables import clip_catalogue as cd
 
     assert _row_source(CLIPS["HT_MB4A"]) == ("datasheet", "HellermannTyton MB series catalogue page")
     assert _row_source(CLIPS["TIE_SLOT"]) == ("derived", cd.AICAD_TIE_SLOT.title)
@@ -391,8 +393,8 @@ def test_the_next_fit_prefers_a_row_that_warns_nothing():
     first, HT_MB2's M3, is tapped short (short-engagement), so a row that warns nothing there is named instead."""
     from types import SimpleNamespace
 
-    from aicad.kernel.clip_checks import _next_fit
-    from aicad.parts.clip_data import CLIPS
+    from aicad.cables.kernel.clip_measured import _next_fit
+    from aicad.cables.clip_catalogue import CLIPS
 
     case = clr.ClipCase(process="cnc", wall=4.0, bundle=16.0, material="aluminium_6061")
     rows = clr.rows_for(case, not_=("HT_MB4",), prefer="screw_base", holding=True)
@@ -457,7 +459,8 @@ def test_a_blind_holes_mount_line_says_no_web():
 def test_one_service_temperature_rule_for_holds_and_a_clips_adhesive(monkeypatch):
     """T6 m1 (Decision 20): E1's holds and a clip's adhesive read one rule (`kernel.connections.service_temp`), each
     wording its why: a change to it reaches both."""
-    from aicad.kernel import connections, structure
+    from aicad.kernel import connections
+    from aicad.structure.kernel import structure_measured as structure
 
     monkeypatch.setattr(connections, "service_temp", lambda g, name, part, profile: (99.0, "stepper"))
     adhesive = _rules(row="HT_MB4A", fix="adhesive")["adhesive"]
@@ -560,7 +563,7 @@ def test_a_tie_whose_range_misses_the_bundle_fails_naming_a_tie_that_holds_it():
 def test_a_second_warning_code_is_marked_also_and_the_first_codes_allow_covers_it():
     """Fix D re-review m5 (batch F): `_warned` warns with the first code and marks each other code's line, so one
     allow() covering both is said and no cause is dropped unsaid."""
-    from aicad.kernel.clip_checks import _warned
+    from aicad.cables.kernel.clip_measured import _warned
 
     code, text = _warned(["fine"], [("clip-fit", "A"), ("clip-adhesive", "B"), ("clip-fit", "C")])
     assert code == "clip-fit"

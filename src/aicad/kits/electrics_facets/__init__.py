@@ -28,7 +28,8 @@ from typing import ClassVar
 
 from aicad.analysis.entity_keys import CableKey, PartKey
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import AnalysisKit, Solver, Table, KitView, register
+from aicad.analysis.kits import KitView, Solver, Table
+from aicad.kit import Kit, register
 from aicad.analysis.plugin import Coupled, FacetValue
 from aicad.checks import Declaration, Input, Measured
 from aicad.core.graph import ModelError
@@ -221,7 +222,7 @@ def electrics_fallbacks() -> dict:
 
 _KERNEL = "aicad.kits.electrics_facets.kernel.heat_reader"
 
-KIT = register(AnalysisKit(
+KIT = register(Kit(
     name="electrics", module=__name__,
     summary="current, resistance and heat from the W3 circuits, each its facet's fallback (no asking needed)",
     facets=(

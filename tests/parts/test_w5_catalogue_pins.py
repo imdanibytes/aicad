@@ -89,8 +89,8 @@ def test_every_catalogue_power_port_declares_sourced_pins_that_pass_check_pins(k
 
 @pytest.mark.parametrize("name", UNBUILT)
 def test_an_unbuilt_sensors_pins_pass_check_pins(name):
-    from aicad.parts.elec import _contact_power
-    from aicad.parts.elec_data import switch, switch_pins
+    from aicad.electrics.devices import _contact_power
+    from aicad.electrics.device_catalogue import switch, switch_pins
 
     pins = switch_pins(switch(name))
     assert pins and check_pins(pins, _contact_power(switch(name))) == pins
@@ -175,7 +175,7 @@ def test_switches_and_sensors_by_family():
                                                                               ("NC", "nc")]
     npn = _record(lambda: LimitSwitch("LJ12A3-4-Z-BX", wiring="no"))
     assert [(p.name, p.role) for p in npn.case.ports["contacts"].pins] == [("BN", "+"), ("BU", "-"), ("BK", "out")]
-    from aicad.parts.elec_data import switch, switch_pins
+    from aicad.electrics.device_catalogue import switch, switch_pins
     two = switch_pins(switch("E2E-X4MD1"))  # its solid is not drawn (no length)
     assert [(p.name, p.role) for p in two] == [("BN", "no"), ("BU", "com")]
     assert all(p.source.startswith("typical:") for p in two)
@@ -232,7 +232,7 @@ def test_a_board_port_refuses_pins_that_are_not_pins():
 def test_a_stock_leads_colours_agree_with_a_motor_port_whose_pins_are_named_by_colour(kind):
     """Where a motor's lead pins are named by colour, each colour's phase end is the one its stock lead's own row
     gives (`CableSpec.colors` with `pins`), so a lead landed by its own pins and one landed by the motor's agree."""
-    from aicad.parts import cable_data as cd
+    from aicad.cables import catalogue as cd
 
     motor = _record(MAKERS[kind])
     pins = motor.ports["lead"].pins

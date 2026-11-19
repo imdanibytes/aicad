@@ -7,7 +7,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Length, Part, build, deg, mm
-from aicad import wood_rules as rules
+from aicad.processes.wood import wood_rules as rules
 from aicad.kits import wood
 from aicad.profile import Profile
 
@@ -247,7 +247,7 @@ def test_a_drawbored_tenon_takes_a_peg_through_offset_holes():
 
 
 def test_a_routed_drawbored_joints_drawings_read_its_slot_its_peg_holes_and_rounds():
-    from aicad.kernel.drawing import part_drawing
+    from aicad.drawing.kernel.drawing import part_drawing
 
     result = build(_joined(routed=True, drawbore=10 * mm), OAK)
     leg = part_drawing(result, "joined.leg", OAK)[0]
@@ -388,7 +388,7 @@ def test_tenons_from_one_face_are_refused_mitred_or_shortened():
 def test_a_blank_too_small_for_its_peg_or_wedge_is_refused():
     from types import SimpleNamespace
 
-    from aicad.kits.wood import _Drawbore, _peg_trim, _wedge_trim
+    from aicad.kits.wood.wood_tenons import _Drawbore, _peg_trim, _wedge_trim
 
     tenon = SimpleNamespace(ins=0, sgn=-1, tk=1, wd=2, lo=(-34, -4, 0), hi=(34, 4, 75), end=-34.0, w=75.0, t=8.0,
                             length=500.0, entry=34.0)

@@ -176,13 +176,14 @@ toward the plane:
     yield mech.covers_ok(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])
 
 A limit switch at a slide's end (W3): `mech.trips_ok(self.x_switch, slide, "high", speed=100*mm/s,
-accel=1000*mm/s**2)` measures where it trips on the slide's scale (the actuator's depression along its contact
+accel=1000*mm/s**2, homing=cnc.GRBL)` (the controller's homing, the CNC kit's) measures where it trips on the slide's scale (the actuator's depression along its contact
 line), the hard stop past it (the stroke sweep), its trip tolerance (the host its screws go into), and holds the
 four rules: no false trip inside the travel, trips in time to stop before the hard stop, not crushed (a head-on
 lever within 90% of its overtravel; a roller on a dog's flat at least t + d long; a sensor within its assured gap),
 and the pull-off clears its release band. `turns` leaves the switch's actuator to it (its case stays checked):
 
-    yield mech.trips_ok(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel)
+    yield mech.trips_ok(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel,
+                        homing=cnc.GRBL)
 
 Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates an external pair to ISO
 6336 (pitting and each gear's root bending as safety factors; the forces at the mesh; `torque_b` and `speed_b` for
@@ -247,6 +248,7 @@ their hole tables and drawings call each half out with its fit, "bored with cap 
 whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kit import Kit, register
 from aicad.kits.mech import belt_checks
 from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
@@ -279,27 +281,17 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",
            "SpurGear", "Spin", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "tip_ok", "trips_ok", "Trips",
+           "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
            "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
 
-
-from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
-from aicad.core.deprecated import old_function as _old_function  # noqa: E402
-
-stands = _old_function(__name__, "stands", stands_ok)  # the module `stands` shares the old name
-trips = _old_function(__name__, "trips", trips_ok)  # the module `trips` shares the old name
-covers = _old_function(__name__, "covers", covers_ok)  # the module `covers` shares the old name
-
-from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
-
-# tip_ok and its Dial moved to the CNC kit (engine spec §2.7, E7: `aicad.kits.cnc.tip`), read here under their old
-# names; then the names renamed in the audit's phase 5 (`aicad.core.deprecated`)
-__getattr__ = _moved_names(__name__, dict.fromkeys(("Dial", "tip_ok"), "aicad.kits.cnc.tip"), then=_deprecated(__name__),
-                           modules=("tip",))
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/mech.kit`
+KIT = register(Kit(
+    name="mech", module=__name__,
+    summary="mechanisms: gears, belts, screws, springs, linkages, slides, fits and the statics of a pose"))

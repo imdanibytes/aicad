@@ -160,7 +160,7 @@ def test_reach_reaches_the_slots_heads():
 
 
 def test_the_hole_table_lists_a_slot_and_no_unlisted_hole():
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
 
     r = _plain(4.0)

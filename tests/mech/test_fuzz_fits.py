@@ -11,8 +11,8 @@
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.catalog import tolerances as tab
-from aicad.drawing.tolerance import limits
+from aicad.core import iso286_tables as tab
+from aicad.core.iso286 import limits
 from aicad.kits.mech import fits as F
 from aicad.kits.mech.rating import PARALLEL_KEYS
 

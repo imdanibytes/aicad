@@ -3,7 +3,7 @@ deferred analyses of a model run, and its facets printed as short tables.
 
 It builds the target without its checks (a cache hit after a build), then in one check run: every part's `checks()`
 declared, its analyses (each analysis kit's declarations, `Declaration.analysis`) measured, and the facets solved on
-the same backbone, so each is solved once. What it solves and prints is the registry's (`aicad.analysis.kits`): each
+the same backbone, so each is solved once. What it solves and prints is the registry's (`aicad.kit`, its analysis section `aicad.analysis.kits`): each
 kit's `model` (the facets every model has, needing no declaration, solved on the root), each `Solver` declaration's
 facets on its own assembly, each facet's `Table`. Nothing here names a kit.
 
@@ -18,13 +18,14 @@ from aicad.analysis.facets import FACETS, shape_of
 from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
 from aicad.analysis.kernel.subtree import built_nodes
-from aicad.analysis.kits import function, kits, solver_for, solvers, tables
+from aicad.analysis.kits import solver_for, solvers, tables
 from aicad.check_cache import CheckStore, _Identities
 from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
 from aicad.kernel.mass import MassReader
 from aicad.kernel.measure import aicad_errors_only
 from aicad.kernel.measure.run import _declared, _run_declared
+from aicad.kit import function, kits
 from aicad.profile import using
 from aicad.project import build_file, resolve_target
 

@@ -1,5 +1,5 @@
 """E6 (engine spec §2.6, §4 row E6): `structure.stiffness_ok(point, ground, load=, within=)`, the deflection at any point
-of a solved structure under a stated load, on the loop `mech.tip_ok` built for a tool tip (frames, plates, joints,
+of a solved structure under a stated load, on the loop `cnc.tip_ok` built for a tool tip (frames, plates, joints,
 guides, screws, play, bands, the first mode). `tip_ok` is its machine-tool case (tests/mech/test_e6_tip_golden.py holds
 its every result to master's).
 
@@ -82,7 +82,7 @@ def test_a_stiffer_bar_deflects_less_and_a_longer_one_more():
 def test_off_a_tool_it_reads_what_tip_ok_reads(monkeypatch):
     """A T-nut corner (a bracket's banded row on the loop, no cutter): every pose, band end and direction the same
     reading, and the same verdict and figures in the head lines (only the check's name and words differ)."""
-    from aicad.kernel import tip
+    from aicad.structure.kernel import stiffness_measured as tip
 
     got = []
     real = tip.solve_loop
@@ -174,7 +174,7 @@ def test_a_structures_words_name_no_firmware_and_its_end_is_the_librarys():
     from aicad.structure.stiffness import GENERIC, StiffnessOk
 
     assert "firmware" not in GENERIC.play_fix and "cut" not in GENERIC.play_fix
-    from aicad.kits.mech.tip import VOICE
+    from aicad.kits.cnc.tip import VOICE
 
     assert "firmware backlash compensation" in VOICE.play_fix  # tip_ok's words unchanged
 

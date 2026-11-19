@@ -4,7 +4,9 @@ import pytest
 
 from aicad.kernel import op_guards, ops
 from aicad.kernel.faces import edges_of_keys, exact_volume, faces_of, is_planar, volume
-from aicad.kernel.ops import _shape_or_raise, box, cut, cylinder, fillet, fuse
+from aicad.kernel.ops import cylinder, fuse
+from aicad.kernel.blend_ops import fillet
+from aicad.kernel.op_guards import _shape_or_raise, box, cut
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.tags import Tag, between
 
@@ -183,23 +185,23 @@ def test_a_result_that_lost_the_tool_is_feature_failed_before_no_effect():
     otherwise read as `no-effect`)."""
     base, boss = box("base", 10, 10, 10), box("boss", 2, 2, 2, at=(0, 0, 10))
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(base.shape, boss.shape, base.shape, "f", "fuse")
+        op_guards._require_sound(base.shape, boss.shape, base.shape, "f", "fuse")
     assert exc.value.code == "feature-failed"
     assert exc.value.message == "boolean fuse failed: the fuse lost part of the tool (8mm3 of 8mm3)"
     nick = box("nick", 2, 2, 2, at=(0, 0, 8))
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(base.shape, nick.shape, base.shape, "f", "cut")
+        op_guards._require_sound(base.shape, nick.shape, base.shape, "f", "cut")
     assert exc.value.code == "feature-failed"
     assert exc.value.message == "boolean cut failed: the cut left material inside the tool (8mm3 of 8mm3)"
     # a tool that would have had no effect, in a result that is wrong: feature-failed first
     inner = box("inner", 2, 2, 2, at=(4, 4, 4))
     hollowed = cut(base, inner, "hollow")
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(base.shape, inner.shape, hollowed.shape, "f", "fuse")
+        op_guards._require_sound(base.shape, inner.shape, hollowed.shape, "f", "fuse")
     assert exc.value.code == "feature-failed"
     clear = box("clear", 2, 2, 2, at=(0, 0, 12))
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(base.shape, clear.shape, fuse(base, box("post", 2, 2, 4, at=(0, 0, 10)), "post").shape,
+        op_guards._require_sound(base.shape, clear.shape, fuse(base, box("post", 2, 2, 4, at=(0, 0, 10)), "post").shape,
                            "f", "cut")
     assert exc.value.code == "feature-failed"
 

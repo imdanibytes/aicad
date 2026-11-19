@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from aicad import Assembly, build, check, g, kg, mass, mm
-from aicad import tube_rules as rules
+from aicad.processes.tube import tube_rules as rules
 from aicad.kernel.faces import solids_of, volume
 from aicad.kits import weld
 from aicad.profile import Profile
@@ -208,7 +208,7 @@ def test_a_down_tube_coped_onto_a_shell_and_a_seat_tube_gets_a_bead_on_each():
 
 def test_the_welds_pack_lists_each_beads_metal_and_each_bends_springback(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_welds import write_welds
+    from aicad.processes.tube.kernel.fab_welds import write_welds
 
     class Fork(Assembly):
         def build(self):
@@ -234,7 +234,7 @@ def test_a_bead_is_its_branchs_material_and_weighed_by_the_projects_density(tmp_
     project's [materials] entry gave no grams). A titanium branch's bead is titanium, weighed at its density."""
     from aicad.core.units import Quantity
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_welds import write_welds
+    from aicad.processes.tube.kernel.fab_welds import write_welds
 
     class Ti(weld.Tube):
         material = "ti_3al_2v"

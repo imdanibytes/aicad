@@ -124,9 +124,9 @@ def corner(load=10 * N, tool=False):
             yield screw_fits(M5, 10 * mm, through=self.br.holes_a, into=self.na.thread)
             yield screw_fits(M5, 10 * mm, through=self.br.holes_b, into=self.nb.thread)
             if tool:
-                from aicad.kits import mech
+                from aicad.kits import cnc
 
-                yield mech.tip_ok(self.beam.end, self.post, load=load, within=1 * mm)
+                yield cnc.tip_ok(self.beam.end, self.post, load=load, within=1 * mm)
             else:
                 yield structure.stiffness_ok(self.beam.end, self.post, load=load, within=1 * mm)
 

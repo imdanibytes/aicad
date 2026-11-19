@@ -32,8 +32,8 @@ from aicad.core.graph import PART_METHODS
 from aicad.drawing.model import Text
 from aicad.drawing.svg import write_svg
 from aicad.errors import AicadError
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_dims import declared, resolve_dims, run_drawing
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_dims import declared, resolve_dims, run_drawing
 from aicad.kernel.measure_expr import measure
 from aicad.kernel.shop_frame import shop_frame
 

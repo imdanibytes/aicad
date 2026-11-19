@@ -2,7 +2,6 @@
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import dataclasses
-import importlib
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -23,15 +22,11 @@ from aicad.core.part_marks import PartMarks
 from aicad.core.part_placement import PartPlacement
 from aicad.core.part_tree import PartTree
 from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
-from .part_class import (  # noqa: F401  (moved; old paths kept)
-    Action, CONTAINER_HINT, Facing, FlagSets, Follows, LOAD_WORDS, MATE_DEPRECATED, NodeList, PATTERN_OFFSET,
-    ScopedAllow, _CONTAINERS, _FAB_ATTRIBUTES, _KIND_NOUN, _PART_CHILDREN_REMOVED, _allow_text, _annotations,
-    _body_features, _by_name, _class_source, _example, _held_in, _held_privately, _is_kit_joint, _kind, _line_of,
-    _load, _made_at, _method_of, _origin_port, _plain_attribute, _snake, build_name, class_state, export_hint,
-    relative_name, same_target,
+from .part_class import (
+    CONTAINER_HINT, MATE_DEPRECATED, NodeList, _CONTAINERS, _FAB_ATTRIBUTES, _PART_CHILDREN_REMOVED, _annotations,
+    _body_features, _class_source, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
+    _method_of, _plain_attribute, _snake, build_name, class_state, export_hint,
 )
-import inspect  # noqa: F401  (old path kept)
-import re  # noqa: F401  (old path kept)
 
 if TYPE_CHECKING:
     pass
@@ -1305,20 +1300,10 @@ def _is_tool(value: object) -> bool:
     return isinstance(part, Part) and part.kind == "tool"
 
 
-# Names moved to `aicad.core.part_joints`, which builds on this module: served from there on first use, so
-# `from aicad.core.part import joint` keeps working.
-_MOVED = dict.fromkeys(("DRILL_SIDES", "Drill", "_allow_owner", "_bolt", "_drill_mates", "_hardware_text",
-                        "_joins_text", "_joint", "_joint_end", "_param_note", "_same_hardware", "allow_covers",
-                        "attach", "drill", "joint", "mate"), "aicad.core.part_joints")
-
-
 def __getattr__(name: str):
     # `BODY_FEATURES`, resolved on first use: `aicad.core.features` imports this module.
     if name == "BODY_FEATURES":
         return _body_features()
-    if name in _MOVED:
-        value = globals()[name] = getattr(importlib.import_module(_MOVED[name]), name)
-        return value
     raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError
 
 

@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Length, Part, build, deg, mm
-from aicad import wood_rules as rules
+from aicad.processes.wood import wood_rules as rules
 from aicad.kits import wood
 from aicad.profile import Profile
 

@@ -33,9 +33,9 @@ def router(tmp_path_factory):
 
 @pytest.mark.parametrize("part, id_, holes", [("left", "P18", 2), ("tray", "P20", 2)])
 def test_the_showcase_sheets_are_byte_stable(router, tmp_path, part, id_, holes):
-    from aicad.kernel.drawing import find_made, part_drawing
-    from aicad.kernel.drawing_export import write_drawings
-    from aicad.kernel.drawing_section import to_shop
+    from aicad.drawing.kernel.drawing import find_made, part_drawing
+    from aicad.drawing.kernel.drawing_export import write_drawings
+    from aicad.drawing.kernel.drawing_section import to_shop
     from aicad.kernel.shop_frame import shop_frame
 
     result, bom = router

@@ -14,14 +14,15 @@
   routers' reference figures; `aicad help tip`);
 - `controller_ok`: the motion controller's settings from the model, and the fab pack's `controller/` (grbl `$`
   settings, FluidNC's axes, commissioning; `aicad help controller`);
-- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`; grbl's by default).
+- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`: `GRBL` for grbl's defaults).
 
-Today's names stay: `aicad.parts.Spindle`, `aicad.parts.EndMill`, `aicad.parts.cutting_force`, `aicad.controller_ok`,
-`mech.tip_ok`, `mech.Dial` and every old module path are these. Pure Python: never imports OCP or `aicad.kernel`."""
+The catalogue sells the kit's parts too (`aicad.parts.Spindle`, `aicad.parts.EndMill`, `aicad.parts.cutting_force`), and
+`aicad.controller_ok` is the kit's. Pure Python: never imports OCP or `aicad.kernel`."""
 # the catalogue first: `aicad.parts` re-exports this kit's parts under their old names (Spindle, EndMill,
 # cutting_force), so a first import of the kit loads it before the kit's own modules ask it for their bases
 import aicad.parts  # noqa: F401, E402
-from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
+from aicad.kit import Kit, register  # noqa: E402
+from importlib import import_module  # noqa: E402
 
 # name -> the kit's module it is read from, on first use (PEP 562): `aicad.parts` loads the cutting head, never
 # tip_ok or the controller's measure
@@ -34,5 +35,19 @@ _NAMES = {
                      "collet", "end_mill", "spindle"), "aicad.kits.cnc.tool_data"),
     **dict.fromkeys(("EndMill", "Spindle"), "aicad.kits.cnc.tools"),
 }
-__getattr__ = _moved_names(__name__, _NAMES)
+
+
+def __getattr__(name: str):
+    """One of the kit's names, read from its own module on first use (PEP 562)."""
+    module = _NAMES.get(name)
+    if module is None:
+        raise AttributeError(f"module '{__name__}' has no attribute '{name}'")  # builtin-ok: the attribute protocol
+    value = globals()[name] = getattr(import_module(module), name)
+    return value
+
 __all__ = sorted(_NAMES)
+
+# the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cnc.kit`
+KIT = register(Kit(
+    name="cnc", module=__name__, requires=("mech",),
+    summary="a machine tool's head and controller: Spindle, EndMill, cutting_force, tip_ok, controller_ok, homing"))

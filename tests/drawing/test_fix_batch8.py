@@ -12,8 +12,8 @@ from aicad.drawing.dimension import LabelMark
 from aicad.drawing.lint import BODY_CODE, undimensioned_body
 from aicad.drawing.model import Arc, Seg, Text
 from aicad.drawing.place import APART, READ, _close_holes, _text_clashes, meets, place_marks, text_box
-from aicad.kernel.drawing import part_drawing, without_repeats
-from aicad.kernel.drawing_export import index_md
+from aicad.drawing.kernel.drawing import part_drawing, without_repeats
+from aicad.drawing.kernel.drawing_export import index_md
 
 # --- crowding counts in the search (fix 1) -------------------------------------------------------------------------
 

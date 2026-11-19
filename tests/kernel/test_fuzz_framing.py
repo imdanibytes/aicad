@@ -10,9 +10,10 @@ from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, build, mm
-from aicad import framing_rules as rules
+from aicad.processes.timber import framing_rules as rules
 from aicad.cards import timber
-from aicad.kernel.framing import area, fits, hull, inset
+from aicad.processes.timber.kernel.framing_measured import area, hull, inset
+from aicad.processes.timber.framing_rules import fits
 from aicad.kits import framing
 
 STOCK = [q.value for q in timber.metric(47, 100).stock_lengths]

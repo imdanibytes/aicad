@@ -5,7 +5,8 @@ import pytest
 
 from aicad.core.features import Box, Fillet, Holes, Shell
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import DuplicateNameError, ParamError, Part, mate
+from aicad.core.part import DuplicateNameError, ParamError, Part
+from aicad.core.part_joints import mate
 from aicad.core.units import Length, UnitError, deg, mm
 from aicad.refs.tags import Tag
 

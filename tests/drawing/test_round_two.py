@@ -26,10 +26,10 @@ from aicad import (
     mm,
     thread,
 )
-from aicad.drawing import tolerance
+from aicad.core import iso286 as tolerance
 from aicad.drawing.lint import BODY_CODE, CODE
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_auto import cut_items
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_auto import cut_items
 from aicad.kernel.shop_frame import shop_frame
 from aicad.kits import fluid
 
@@ -155,7 +155,7 @@ class Puck(Part):
 
 
 def test_a_round_tool_kept_as_its_box_is_read_round():
-    from aicad.kernel.drawing_regions import regions
+    from aicad.drawing.kernel.drawing_regions import regions
 
     r = build(Puck(), checks=False)
     node = r.built
@@ -267,7 +267,7 @@ def test_an_external_thread_is_called_out_and_drawn_cosmetic(spool):
 
 
 def test_the_cosmetic_body_draws_no_helix():
-    from aicad.kernel.drawing_views import cosmetic_body, project_views, shop_body, thread_sites
+    from aicad.drawing.kernel.drawing_views import cosmetic_body, project_views, shop_body, thread_sites
 
     r = build(Spool(), checks=False)
     node = r.built
@@ -280,7 +280,7 @@ def test_the_cosmetic_body_draws_no_helix():
 
 
 def test_a_turned_bore_is_no_unlisted_hole(spool):
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
 
     r, _ = spool
     node = r.built
@@ -314,7 +314,7 @@ def test_a_flat_patterns_holes_are_located():
     from shapely.geometry import Point, box
 
     from aicad.drawing.model import Seg, View2D
-    from aicad.kernel.drawing_flat import flat_dims
+    from aicad.drawing.kernel.drawing_flat import flat_dims
 
     view = View2D.of("flat", [Seg((0, 0), (100, 0)), Seg((100, 0), (100, 50)), Seg((100, 50), (0, 50)),
                               Seg((0, 50), (0, 0))])

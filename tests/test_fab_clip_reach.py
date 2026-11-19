@@ -2,7 +2,7 @@
 pack no longer lists every clip screw as "reached by hand": its key's envelope from the screw's head outward, cut
 against every other part, the cables and the clip itself left out; a part in the way is the one to fit after it."""
 from aicad import Assembly, Box, Part, build, mm, xyz
-from aicad.kernel.clip_reach import clip_screw_reach
+from aicad.cables.kernel.clip_reach import clip_screw_reach
 from aicad.parts import Clip
 
 

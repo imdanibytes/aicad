@@ -41,17 +41,8 @@ from aicad.checks import RigidSweep
 from aicad.core.part import Port, export_target
 from aicad.errors import AicadError
 from aicad.mechanism import Mech
-from aicad.kernel.render import (
-    BAD_ARGS_CODE,
-    FONT_SIZE,
-    MARGIN,
-    _bodies,
-    _camera,
-    _draw_view,
-    _scene,
-    check_args,
-    view_direction,
-)
+from aicad.kernel.render import FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, check_args, view_direction
+from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene
 from aicad.kernel.units import rel
 from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit

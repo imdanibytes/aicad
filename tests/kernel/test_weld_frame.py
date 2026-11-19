@@ -8,7 +8,7 @@ import pytest
 from aicad import Assembly, N, mm
 from aicad.core.graph import ModelError
 from aicad.kits import weld
-from aicad.kits.weld_frame import FAT
+from aicad.kits.weld.weld_frame import FAT
 from aicad.profile import Profile, using
 
 STEEL = Profile(process="none", material="steel_4130")

@@ -64,7 +64,7 @@ between the two tubes' surfaces along the weld, which a fillet weld fills: under
 fails, Dowswell / AWS D1.1), a tab's down its two sides; and `weld vents`: a tube both of whose ends are sealed by
 welds, with no hole into it, warns `weld-vent` (the air in it blows through the closing weld).
 
-**The frame's stiffness and strength** (`aicad.kits.weld_frame`). `weld.frame_checks(self, holds=, cases=,
+**The frame's stiffness and strength** (`aicad.kits.weld.weld_frame`). `weld.frame_checks(self, holds=, cases=,
 fatigue=, stiffness=)` reads the joints' tubes as a space frame of round beams welded rigidly
 (`aicad.structure.space_frame`, solved by `aicad.structure.frame`), holds it (`weld.Hold(at=, fix="xyz", on=None)`)
 and loads it (`weld.FrameLoad(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
@@ -1163,7 +1163,7 @@ def checks(assembly: Assembly) -> tuple:
     return tuple(out)
 
 
-from aicad.kits.weld_frame import (  # the frame checks, which read this module (imported last)
+from aicad.kits.weld.weld_frame import (  # the frame checks, which read this module (imported last)
     Buckling,
     Cycles,
     Deflection,

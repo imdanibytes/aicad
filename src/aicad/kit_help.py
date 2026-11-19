@@ -3,7 +3,7 @@
 with no edit to the core.
 
 The format: one TOML file per kit, `help.toml` in a kit package (`aicad/kits/rf/help.toml`) or `<module>.help.toml`
-beside a one-file kit (`aicad/kits/fdm.help.toml`):
+beside a one-file kit (a project's `my_kit.py` and `my_kit.help.toml`):
 
     format = 1                                # this format's version
     prefix = "rf"                             # how a part file writes its names: rf.PatchArray (default: the
@@ -36,7 +36,7 @@ from aicad.errors import AicadError
 
 FORMAT = 1
 FILE = "help.toml"  # in a kit package
-SUFFIX = ".help.toml"  # beside a one-file kit: fdm.py, fdm.help.toml
+SUFFIX = ".help.toml"  # beside a one-file kit: my_kit.py, my_kit.help.toml
 KITS = Path(__file__).parent / "kits"  # the built-in kits
 _KEYS = {"format", "prefix", "imports", "topic"}
 _TOPIC_KEYS = {"name", "page", "summary", "resource"}

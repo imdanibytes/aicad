@@ -69,9 +69,11 @@ SHARE_TOLERANCE = 1e-7
 
 def process_colours() -> dict:
     """Decision 15: machined steel blue, printed orange, bought grey (each process's `colour`, `aicad.process`), a
-    part made in-house (`"self"`) as a milled one, cables black: by process kind, as the registry stands."""
+    part made in-house (`"self"`) as the process that makes it (`Process.in_house`: a milled one; with none, a bought
+    one's), cables black: by process kind, as the registry stands."""
     every = processes()
-    return {**{kind: p.colour for kind, p in every.items()}, "self": every["cnc"].colour, "cable": "#202020"}
+    made = next((p for p in every.values() if p.in_house), every["none"])
+    return {**{kind: p.colour for kind, p in every.items()}, "self": made.colour, "cable": "#202020"}
 
 
 @dataclass(frozen=True)

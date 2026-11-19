@@ -17,7 +17,7 @@ box and mass and renders it; then, here:
   quantity (g) | None}`: `size`, `mass`, `parts` (the nodes of kind
   `"part"` that are pieces: assemblies and tools left out), `checks`
   (`{"passed", "total", "failed": [names]}`) and `lints` (code -> count of
-  the unsuppressed diagnostics whose code is a lint, `aicad.lints.LINTS`).
+  the unsuppressed diagnostics whose code is a lint, `aicad.lints.lints()`).
 - `differences(trees, numbers=None)`: what differs between the options'
   trees, one line each, in this order (`KINDS`): from
   `numbers`, the size or mass when they differ by more than 1%; parts
@@ -57,7 +57,7 @@ from pathlib import PurePath
 from typing import NamedTuple
 
 from aicad.errors import AicadError
-from aicad.lints import LINTS
+from aicad.lints import lints as lint_registry
 from aicad.replies import _num, fmt
 from aicad.core.graph import dict_nodes as _nodes
 
@@ -211,11 +211,11 @@ def numbers(reply: dict) -> dict:
     """The key numbers of one option (see the module docstring)."""
     result = reply["result"]
     tree = result.get("tree")
-    checks = result.get("checks") or []
+    checks, registry = result.get("checks") or [], lint_registry()
     lints = Counter(d["code"] for d in result.get("diagnostics") or ()
-                    if d["code"] in LINTS and d.get("suppressed_reason") is None)
+                    if d["code"] in registry and d.get("suppressed_reason") is None)
     allowed = sum(1 for d in result.get("diagnostics") or ()
-                  if d["code"] in LINTS and d.get("suppressed_reason") is not None)
+                  if d["code"] in registry and d.get("suppressed_reason") is not None)
     return {
         "size": reply.get("size"),
         "mass": reply.get("mass"),

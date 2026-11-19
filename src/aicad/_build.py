@@ -45,7 +45,7 @@ from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, source_of
 from aicad.core.part_class import same_target
 from aicad.core.part_joints import allow_covers
-from aicad.diagnostics import (ALLOWABLE_ERRORS, ERROR, allowable, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
+from aicad.diagnostics import (ERROR, allowable, allowable_errors, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
                                Diagnostic, display_source, format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
@@ -53,14 +53,12 @@ from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
 from aicad.kernel import overlaps
-from aicad.kits.machining.kernel import cnc_lints
-from aicad.kits.wood.kernel import wood_lints
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.kernel.cards import rule_names, run_follows
-from aicad.process import check_parts, process_of
+from aicad.process import check_parts, named, process_of, processes
 from aicad.profile import Profile, using
 from aicad.timing import span, timed
 from aicad.tree import evaluated_placements, part_tree
@@ -431,12 +429,16 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
+    afters = []  # what the processes' build hooks yielded: each called on the diagnostics after the checks
     from aicad.kernel import check_pool
 
     try:
         if check_pool.WORK.get() is None:  # a check worker measures its checks alone (`check_pool`): no lints
             _stage("lint", part)
-            with span("build.lint"), cnc_lints.storing(cache):  # X1 §5: each cnc part's findings beside its body
+            # each process's build hook round the lints (`Process.build`: X1 §5, each cnc part's findings beside its
+            # body in the cache)
+            with span("build.lint"), contextlib.ExitStack() as hooks:
+                afters = [a for a in (hooks.enter_context(named(h)(cache)) for h in _build_hooks()) if a is not None]
                 diagnostics = lint(built, profile)
     except Exception as err:
         linted = False
@@ -463,7 +465,8 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
                                 store=store, skipped=skipped, pairs=pairs, flat=flat, **extra)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
-            diagnostics = wood_lints.held_flat(diagnostics, flat)  # a board wood.movement_ok names is held flat
+            for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
+                diagnostics = after(diagnostics, flat)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if store is not None and stats is not None:
@@ -481,6 +484,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     skipped = sum(not chosen.wants(n, f) for n, f in zip(chose["names"], chose["functions"]))
     return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]),
                                                 tuple(chose["functions"]))
+
+
+def _build_hooks() -> list:
+    """Each process's build hook (`aicad.process.Process.build`), in the registry's order, each once."""
+    return list(dict.fromkeys(p.build for p in processes().values() if p.build is not None))
 
 
 def _check_store(cache, profile: Profile):
@@ -1308,10 +1316,10 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     scoped = _scoped_allows(root, parts)
     used: set[tuple[str, str]] = set()
     used_scoped: set[int] = set()
-    allowed, by_analyses = allowable(), analysis_codes()
+    allowed, by_analyses, errs = allowable(), analysis_codes(), allowable_errors()
 
     def reason_for(d: Diagnostic) -> str | None:
-        if d.code not in allowed or (d.level == ERROR and d.code not in ALLOWABLE_ERRORS):  # R2: a CNC lint's error
+        if d.code not in allowed or (d.level == ERROR and d.code not in errs):  # R2: a CNC lint's error
             return None
         if d.flags:
             for i, (_, a) in enumerate(scoped):

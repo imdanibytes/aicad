@@ -272,7 +272,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
 
 
 def pack(root, bom, out: Path, profile) -> tuple:
-    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.pack`): `(the text of
     `sheet.md`, None: none written; whether the pack's README lists it (a flat written); gaps)`."""
     made = [r for r in bom.rows if r.kind == "made"]
     files, text, gaps = write_sheets(root, made, bom.members, out, profile)

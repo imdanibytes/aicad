@@ -73,7 +73,7 @@ def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
 
 
 def pack(root, bom, out: Path, profile) -> tuple:
-    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.pack`): `(the text of
     `cut.md`, None: none written; whether the pack's README lists it (a profile written); gaps)`."""
     files, text, gaps = write_cut(root, bom, out, profile)
     return (text or None), bool(files), gaps

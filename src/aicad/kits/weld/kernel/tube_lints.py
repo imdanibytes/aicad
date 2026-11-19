@@ -230,7 +230,7 @@ CODES = ("tube-stock", "tube-bend")  # the process registry's interface (`aicad.
 
 
 def lint(code: str):
-    """`BODY_LINTS`' entry for `code`: the tube's stock (`tube-stock`), its bends on a bender (`tube-bend`)."""
+    """`kernel.lint.body_lints()`' entry for `code`: the tube's stock (`tube-stock`), its bends (`tube-bend`)."""
     return _bend if code == "tube-bend" else _stock
 
 

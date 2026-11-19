@@ -96,20 +96,7 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              # play alone is over its allowance, whose first mode (R3: the lumped model's) is under 30Hz, a torqued face-to-face
              # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
              "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips")
-_CORE_TAIL = (  # R2: the face a rail is screwed to
-             "rail-datum",
-             # the weld kit's checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
-             "weld-acute", "weld-vent",
-             # the framing kit's checks' warnings (`kernel.framing`): a nail out of the far side, a member a nail may
-             # split, a deep notch
-             "framing-nail-through", "framing-nail-split", "framing-notch",
-             # the flex kit's checks' warnings (`kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf
-             # lying flat or not whole extrusion lines thick, a leaf meeting its body with no root fillet
-             "flex-fatigue", "flex-layers", "flex-root",
-             # the wood kit's checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a
-             # glued tenon moving more than `wood_rules.GLUE_MOVE` across its glue line over the year
-             "wood-tenon", "wood-tenon-width",
-             # two parts sharing volume as built, made or bought (`kernel.overlaps`)
+_CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
              # an info where the derived length is short of its target or a declared one differs
@@ -134,36 +121,41 @@ def _process_lints(every: dict) -> tuple:
 
 
 def allowable() -> tuple:
-    """`ALLOWABLE`: every code `allow()` takes: the core's lints and checks', every process's body lints
-    (`aicad.process.processes()`), and each analysis kit's (P3, spec §2.8: `aicad.analysis.kits.Code`), read when
-    asked, so a kit registered later is in it."""
-    return tuple(dict.fromkeys((*_CORE_HEAD, *_process_lints(processes()), *_CORE_TAIL,
+    """Every code `allow()` takes: the core's lints and checks'; every process's body lints and the other lints its
+    kit brings (`aicad.process.processes()`: their `lints`, their `lint_infos`' codes: the cnc kit's `rail-datum`);
+    each kit's checks' warnings (`Kit.warnings`: a weld's acute dihedral); and each analysis kit's (P3, spec §2.8:
+    `aicad.analysis.kits.Code`); read when asked, so a kit registered later is in it."""
+    from aicad.kit import kits
+
+    every = processes()
+    return tuple(dict.fromkeys((*_CORE_HEAD, *_process_lints(every), *(i.code for p in every.values()
+                                                                       for i in p.lint_infos),
+                                *(c for k in kits() for c in k.warnings), *_CORE_TAIL,
                                 *(c.code for c in kit_codes()))))
 
 
+def allowable_errors() -> frozenset:
+    """R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
+    `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed):
+    each process's `errors` (the CNC lints' Hubs feasible lines, a gear's shoulder in its cutter's way, a profile-cut
+    part's face off its profile)."""
+    return frozenset(c for p in processes().values() for c in p.errors)
+
+
 def analysis_codes() -> frozenset:
-    """`ANALYSIS_CODES`: the codes only an analysis raises (an analysis kit's), run by `aicad analyse` or `--only
+    """The codes only an analysis raises (an analysis kit's), run by `aicad analyse` or `--only
     <kind>`: a build leaves an allow of one unjudged (never `unused-allow`)."""
     return kit_analysis_codes()
 
 
 def core_codes() -> frozenset:
-    """Every code the core itself names (allowable, the pack's, info notes, advisories, internal faults, stopping
-    errors): what no kit may take (`aicad.kit.register`)."""
-    # the processes' lints as registered so far (`PROCESSES`), read without loading the kits: this runs while a kit
-    # registers
-    return frozenset({*_CORE_ALLOWABLE, *_process_lints(PROCESSES), *PACK_CODES, *ALLOWABLE_ERRORS, *STOPPING,
-                      *INFO_NOTES, *ADVISORY, *INTERNAL})
+    """Every code the core itself names (its allowable codes and lints, the pack's, info notes, advisories, internal
+    faults, stopping errors): what no kit may take (`aicad.kit.register`). A kit's process lints and warnings are the
+    kit's (`aicad.process_kits`), not the core's: the core's own process, `none`, has only `hole-edge`."""
+    from aicad.lints import CORE as core_lints
 
-
-def __getattr__(name: str):
-    if name == "ALLOWABLE":
-        return allowable()
-    if name == "ANALYSIS_CODES":
-        return analysis_codes()
-    if name == "SCOPABLE":
-        return scopable()
-    raise AttributeError(f"module 'aicad.diagnostics' has no attribute '{name}'")  # builtin-ok: the attribute protocol
+    return frozenset({*_CORE_ALLOWABLE, *core_lints, *PROCESSES["none"].lints, *PACK_CODES, *STOPPING, *INFO_NOTES,
+                      *ADVISORY, *INTERNAL})
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port. The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -181,20 +173,12 @@ _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
 
 
 def scopable() -> tuple:
-    """`SCOPABLE`: the core's scopable codes and, between them, each process's lints that flag a feature (and its
+    """The core's scopable codes and, between them, each process's lints that flag a feature (and its
     faces): `aicad.process.Process.scopable`, as the registry stands."""
     return (*_SCOPABLE_HEAD,
             *dict.fromkeys(c for p in processes().values() for c in p.scopable if c not in ("thin-wall",
                                                                                             "potential-overhang")),
             *_SCOPABLE_TAIL)
-# R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
-# `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
-ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
-                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
-                              # a gear's shoulder in its cutter's way (`aicad.kits.machining.kernel.gear_lints`)
-                              "gear-runout",
-                              # plan rev 2 item 10: a profile-cut part's face off its profile, machined after
-                              "cut-profile"})
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

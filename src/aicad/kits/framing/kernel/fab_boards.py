@@ -154,7 +154,7 @@ def write_boards(root, bom, out: Path | None, profile) -> tuple[str, list, list]
 
 
 def pack(root, bom, out: Path, profile) -> tuple:
-    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.pack`): `(the text of
     `boards.md`, None: none written; whether the pack's README lists it; gaps)`."""
     text, _, gaps = write_boards(root, bom, out, profile)
     return (text or None), bool(text), gaps

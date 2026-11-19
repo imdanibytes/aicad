@@ -345,9 +345,9 @@ def test_every_w3_code_is_in_the_diagnostics_the_spec_the_page_and_the_guide():
 
 
 def test_the_codes_the_checks_return_are_the_specs(sources):
-    from aicad.diagnostics import ALLOWABLE, STOPPING
+    from aicad.diagnostics import allowable, STOPPING
 
-    assert {"limit-no", "driver-current", "cable-current"} <= set(ALLOWABLE)
+    assert {"limit-no", "driver-current", "cable-current"} <= set(allowable())
     assert "cable-fit" in STOPPING and "bad-power" in STOPPING
 
 

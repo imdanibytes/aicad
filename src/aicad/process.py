@@ -66,7 +66,7 @@ from dataclasses import dataclass
 
 from aicad.core.units import Quantity
 from aicad.errors import AicadError, _plain
-from aicad.kit import load_builtin
+from aicad.kit import load_builtin, loading
 from aicad.core.part_fields import optional
 
 
@@ -76,20 +76,36 @@ class Process:
 
     - `settings`: its `project.toml` section (None: it has none), read by `aicad.profile`.
     - `lints`: the codes of the body lints its parts get, in the order they run; `lints_module` the kernel module
-      that implements its own (`CODES`, and `lint(code)`, a body lint: `aicad.kernel.lint.BODY_LINTS`).
+      that implements its own (`CODES`, and `lint(code)`, the part's findings of that code, which
+      `aicad.kernel.lint.body_lints` runs; `TREE_LINTS`, code -> `(built, profile) -> diagnostics`, its lints over the
+      whole tree, run once by `aicad.kernel.lint.lint`; `HOLE_EDGE`, true where its `findings(node, profile)` holds the
+      part's `hole-edge` findings too, stored with its own: `aicad.hole.kernel.hole_edge.findings`).
+    - `lint_infos`: the `aicad.lints.LintInfo` of each lint it brings (its body lints and its tree lints: what each
+      measures and its fix, `aicad help lints`), merged into `aicad.lints.lints()` by the kit's section
+      (`aicad.process_kits`); its codes are the kit's (no other kit may take one), and allowable
+      (`aicad.diagnostics.allowable()`).
     - `machined`: whether its parts are cut on a machine (a STEP in the shop frame, a hole table, a drawing; `machined`
       below); None: only a part whose own `shop = "self"` is (a bought part's process, `none`).
-    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.cables.clip_rules`).
+    - `in_house`: the process a part of no process (`none`) whose own `shop = "self"` is made by (the router's
+      spoilboard, cut on the machine: `cnc`): its colour in the assembly STEP (`aicad.kernel.xcaf`) and what its
+      supply needs (`aicad.kernel.supply_needs`).
+    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.cables.clip_rules`; a CAM row's
+      slicing note, `aicad.fab.cam`).
+    - `plate`: whether the `hole-edge` lint reads its parts as plates: a round hole cut through a plate that no `Holes`
+      feature lists is read against the plate's outline (`aicad.hole.kernel.hole_edge`).
     - `part_file`: the fab pack's `parts/` file for a part not machined: `"stl"` (printed, in its print pose, with a
       3MF), `"step"`, None (no file and no made row: `part_file_of`).
     - `own_axes`: its parts have no shop frame: a STEP and a blank in the part's own axes (a moulded part, as its mould
       is drawn).
-    - `fab_module`: the kernel module that writes the fab pack's own folder for its parts (`INDEX`, `README`, `pack`:
-      `aicad.kernel.fab_export`), None: none.
+    - `pack`: the kernel module that writes the fab pack's own folder for its parts (`INDEX`, `README`, `pack`:
+      `aicad.kernel.fab_export`), None: none. (A kit's own folder, not a process's, is the kit's `packs`:
+      `aicad.process_kits`.)
     - `tolerance`: whether its drawings' title block carries the general tolerance, `[cnc] tolerance`.
     - `colour`: its parts' colour in the assembly STEP (sRGB hex, `aicad.kernel.xcaf`).
     - `scopable`: the codes of `lints` that flag a feature, so `allow(code, on=)` narrows them (`aicad.diagnostics`'
-      `SCOPABLE`); every code of `lints` is allowable (`ALLOWABLE`).
+      `scopable()`); every code of `lints` is allowable (`allowable()`). `errors`: the codes of its lints whose
+      findings may be errors, which fail the build until allowed (`aicad.diagnostics.allowable_errors()`: the CNC
+      lints' feasible lines); every other error stops the build.
     - `blank`: `"module:function"` that words a made part's blank in the BOM (`kernel.fab_bom._blank`): called as
       `(node, frame, text, material, profile)` with the size `text` read in its shop `frame` (None: in its own axes),
       it returns the whole text (a turned part's bar, a sheet part's flat); None: the size alone. `unframed` how a part
@@ -97,25 +113,58 @@ class Process:
     - `part_check`: `"module:function"` called as `(part, profile)` on each part of the process before a build
       (`check_parts`), raising `bad-profile` for its process's own class settings (a mould, a board's grain).
     - `places`: the decimals its drawings print sizes to: a sawn or planed part to the millimetre, sheet metal to
-      0.1mm, a machined part to 0.001mm (`kernel.drawing_auto.places_of`)."""
+      0.1mm, a machined part to 0.001mm (`kernel.drawing_auto.places_of`).
+    - `features`: the feature classes its kit adds, each `("module:Class", "module:function")`: the class, and the
+      kernel function that applies one, called as `(feature, body, datums, roles)` (`aicad.kernel.feature_apply`; its
+      helpers `face_set`, `local_frame` read the refs) and returning the new body. A class that subclasses a core
+      feature and is applied as it (a `Rib`, an `Extrude`) needs no entry. A feature class may also say how the core
+      reads the faces it makes: `DERIVED_ROLES`, the roles of its faces that are derived (no nominal frame:
+      `aicad.kernel.feature_apply`), and `KEEP_ENDS`, the roles whose faces' end edges a coplanar merge keeps
+      (`aicad.kernel.ops`: a flange's leg and bend).
+    - `drawing`: `"module:function"` called as `(root, node, parent, bom, profile)` for each part of the process on its
+      drawing (`aicad.drawing.kernel.drawing`), giving `(notes, covered)`: the notes its sheet carries (a tube's stock
+      and copes, a casting's machined faces, a gear's teeth, a timber member's cut), and the feature paths they give
+      (the `undimensioned-feature` lint asks nothing of them, and they are not dimensioned).
+    - `view`: `"module:function"` called as `(node, profile)` for each part of the process on its drawing, giving an
+      extra view (a sheet part's flat pattern): None for none, a note (text) where it has none to draw, else
+      `(key, View2D, dims)`, `dims(view, first, places)` its automatic dimensions `(records, marks, notes)`.
+    - `exports`: the `aicad export --format` formats it writes, each `(format, "module:function")`, the function
+      called as `(result, part=, out_dir=, profile=, each=)` and returning the reply (`aicad.kernel.export`: `flat`,
+      each sheet part's flat pattern).
+    - `bom`: `"module:function"` called as `(root, profile)` giving the rows its parts add to the BOM's `hardware`
+      (`aicad.kernel.fab_bom`: timber's nails).
+    - `build`: `"module:function"`, a context manager called as `(cache)` round a build's lints
+      (`aicad._build`: the CNC findings stored beside their bodies in the build cache); what it yields, when not
+      None, is called as `(diagnostics, flat)` after the build's checks and returns the diagnostics (a board that
+      `wood.movement_ok` names is held flat: its `wood-cup` dropped)."""
 
     kind: str
     description: str
     settings: str | None
     lints: tuple[str, ...] = ()
     lints_module: str | None = None
+    lint_infos: tuple = ()
     machined: bool | None = False
+    in_house: bool = False
     printed: bool = False
+    plate: bool = False
     part_file: str | None = None
     own_axes: bool = False
-    fab_module: str | None = None
+    pack: str | None = None
     tolerance: bool = False
     colour: str = "#9A9A9A"  # grey, a bought part's (decision 15: machined blue, printed orange, bought grey)
     scopable: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
     blank: str | None = None
     unframed: str = "printed"
     part_check: str | None = None
     places: int = 3  # the decimals its drawings print sizes to (drawings, round two: timber and wood 0, sheet 1)
+    features: tuple = ()
+    drawing: str | None = None
+    view: str | None = None
+    exports: tuple = ()
+    bom: str | None = None
+    build: str | None = None
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
@@ -136,9 +185,12 @@ def processes() -> dict:
 
 def known(kind: object) -> bool:
     """Whether `kind` is a process: one already registered (the core's `none` among them) answers without loading the
-    kits, so a `Profile` made while a kit's module imports (a class default read off the active profile) loads none;
-    any other is looked up in `processes()`."""
-    return isinstance(kind, str) and (kind in PROCESSES or kind in processes())
+    kits. While the built-in kits load (a `Profile` made as a kit's module imports: a class default read off the active
+    profile) the registry is not whole, so any other string is let through, not refused: a part's process is checked
+    against the whole registry when it is built (`process_of`). Otherwise it is looked up in `processes()`."""
+    if not isinstance(kind, str):
+        return False
+    return kind in PROCESSES or loading() or kind in processes()
 
 
 # Built-in materials: name -> density in g/cm³ (typical values).

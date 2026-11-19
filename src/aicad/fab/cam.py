@@ -10,6 +10,8 @@ import csv
 import io
 from collections import Counter
 
+from aicad.process import is_printed
+
 CAM_FILE = "cam.md"
 CAM_CSV = "cam.csv"
 CAM_COLUMNS = ("id", "designation", "qty", "process", "material", "blank", "model", "2d", "holes", "setups",
@@ -54,7 +56,7 @@ def cam_rows(made, tables: dict, files, yield_of=None) -> list[dict]:
             notes.append("tapped holes are modelled at their tap drill: tap them to the hole table")
         if flat:
             notes.append("cut the flat, then bend as sheet.md's bend table")
-        if r.process in ("fdm", "sla", "sls"):
+        if is_printed(r.process):
             notes.append("slice the STL or 3MF")
         yield_ = yield_of(r.material) if yield_of is not None else ""
         out.append({

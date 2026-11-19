@@ -7,10 +7,10 @@ ORANGE = "#E8892B"  # decision 15: printed orange
 
 FDM = Process("fdm", "FDM 3D printing (fused filament)", "fdm",
               ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge"),
-              printed=True, part_file="stl", colour=ORANGE,
+              printed=True, plate=True, part_file="stl", colour=ORANGE,
               scopable=("thin-wall", "potential-overhang", "hole-edge"))
 
-SLS = Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",), printed=True,
+SLS = Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",), printed=True, plate=True,
               part_file="stl", colour=ORANGE, scopable=("hole-edge",))
 
 PROCESSES = (FDM, SLS,)  # the kit's `processes`, in this order

@@ -176,7 +176,7 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
 
 
 def pack(root, bom, out: Path, profile) -> tuple:
-    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.pack`): `(the text of
     `castings.md`, None: none written; whether the pack's README lists it; gaps)`."""
     made = [r for r in bom.rows if r.kind == "made"]
     files, text, gaps = write_castings(root, made, bom.members, out, profile)

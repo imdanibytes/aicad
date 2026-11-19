@@ -19,6 +19,7 @@ grain along its declared `grain` axis or its longest (`aicad.kits.wood.wood_rule
 
 A part of a material aicad has no movement for (not in `SPECIES`) is named as such in `wood-stock`; an engineered
 sheet (plywood, MDF) is read as a sheet: its thickness and outline, no quarter and no movement."""
+from contextlib import contextmanager
 import math
 
 from OCP.Bnd import Bnd_Box
@@ -251,7 +252,7 @@ def findings(part, shape, profile) -> list[Diagnostic]:
 
 
 def lint(code: str):
-    """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node and profile)."""
+    """`kernel.lint.body_lints()`' entry for `code`: the part's findings of that code (`findings`, once a node)."""
     def run(shape, part, names, sources, profile):
         node = getattr(sources, "node", None)
         memo = None if node is None else node.__dict__.get("_wood_findings")
@@ -272,6 +273,12 @@ def blank(node, frame, text: str, material: str, profile) -> str:
         return text
     d = describe(node.part, node.local_body.shape, profile)
     return text + f", {what_text(d)}, grain along {d['length']:.4g}, {stock_text(d)} (wood.md)"
+
+
+@contextmanager
+def building(cache):
+    """The wood process's build hook (`aicad.process.Process.build`): `held_flat`, called after the build's checks."""
+    yield held_flat
 
 
 def held_flat(diagnostics: list, boards) -> list:

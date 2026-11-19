@@ -199,8 +199,9 @@ class HoleSpec(HoleSpecBase):
         active one): on FDM each segment plus its allowance; under any other process the nominal sizes. A tapped
         hole is modelled on FDM and wherever `modelled=True` (`_resolve_modelled`), and `modelled=False` on FDM is
         refused (`bad-hole`)."""
-        if not isinstance(process, str) or process not in processes():
-            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(processes())})",
+        kinds = processes()
+        if not isinstance(process, str) or process not in kinds:
+            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})",
                             source=caller_source())
         p = profile if profile is not None else active_profile()
         fdm = process == "fdm"

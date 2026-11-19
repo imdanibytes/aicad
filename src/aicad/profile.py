@@ -365,7 +365,6 @@ def _sections() -> tuple:
             "drawing", "fits", "materials", "material", "cache", "catalog")
 
 
-
 _CACHE_KEYS = ("max_size",)
 _CATALOG_KEYS = ("local",)  # the parts catalog's (`aicad.library`): the folders its project source reads
 _MATERIAL_KEYS = ("density",)
@@ -1287,7 +1286,6 @@ def _process_sections() -> tuple:
 def _process_readers() -> dict:
     """Each process section's reader, by section, in the registry's order ([fdm]'s is read on its own)."""
     return {s: _READERS[s] for s in _process_sections() if s != "fdm"}
-
 
 
 def _parse_safety(raw: object, filename: str, key: str) -> tuple:

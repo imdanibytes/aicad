@@ -111,7 +111,7 @@ CODES = ("timber-stock", "timber-length")  # the process registry's interface (`
 
 
 def lint(code: str):
-    """`BODY_LINTS`' entry for `code`."""
+    """`kernel.lint.body_lints()`' entry for `code`."""
     return {"timber-stock": _stock, "timber-length": _length}[code]
 
 

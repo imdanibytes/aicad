@@ -1,7 +1,7 @@
 """The CNC lints (R2 spec §6), on each `cnc` part's body as modelled (`local_body`), its findings graded by
 `aicad.kits.machining.cnc_rules` (warn below Hubs' recommended line, error below its feasible one; a shop of "self" errs at the
-recommended line): `processes()["cnc"].lints` names them and `kernel.lint.BODY_LINTS` runs each, reading the part's
-findings made once (`findings`).
+recommended line): `processes()["cnc"].lints` names them and `kernel.lint.body_lints()` runs each, reading the part's
+findings made once (`findings`). `rail-datum` reads the whole tree (`TREE_LINTS`, run once by `kernel.lint.lint`).
 
 **From features** (exact: aicad drilled every hole from its spec), per `Holes` feature, its worst hole named and the
 count of its holes that fail:
@@ -16,7 +16,7 @@ count of its holes that fail:
 - `cnc-thread`: a tapped thread under M6, an info (Hubs recommends M6 or larger; M1 feasible).
 
 Each finding points at the feature's line and flags its faces, so `allow(code, on=self.taps, reason=...)` scopes it;
-an error finding fails the build until allowed (`aicad.diagnostics.ALLOWABLE_ERRORS`).
+an error finding fails the build until allowed (`aicad.diagnostics.allowable_errors()`, the CNC process's `errors`).
 
 **Stored** (X1 §5): a build with a cache (`_build` lints inside `storing(cache)`) keeps each node's findings, the
 feature and the B-rep ones alike, beside its body under `findings_key` and replays them on a hit: the router paid
@@ -36,8 +36,12 @@ import math
 from contextlib import contextmanager
 
 from aicad.kits.machining import cnc_rules as rules
-from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
+from aicad.diagnostics import INFO, Diagnostic
 from aicad.kernel.common import findings_lint
+from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature_faces as _feature_faces
+from aicad.core.vec import dot as _dot
+from aicad.process import process_of
+from aicad.traits import has
 from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
 from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at
@@ -48,8 +52,6 @@ BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-und
               "cnc-acute-edge")
 CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
-SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: their pockets are milled
-LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 
 
 FORMAT = 3  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes
@@ -184,24 +186,6 @@ def _replay(node, data: bytes) -> list[Diagnostic] | None:
         return out
     except Exception:  # builtin-ok: an entry that does not read is a miss
         return None
-
-
-def _diag(level: str, code: str, part, message: str, source, faces, **kw) -> Diagnostic:
-    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line); its location
-    as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them and a replay stores them."""
-    if kw.get("location") is not None:
-        kw["location"] = tuple(float(c) for c in kw["location"])
-    d = Diagnostic(LEVELS[level], code, part.path, message,
-                   source=source(*faces) if faces else part._source,
-                   flags=source.flags(*faces) if faces and hasattr(source, "flags") else frozenset(), **kw)
-    made = _FACES.get()
-    if made is not None:
-        made.append((d, tuple(faces)))
-    return d
-
-
-def _feature_faces(table, feature) -> list:
-    return [key.face for key, tags in table.items() if any(t.feature is feature for t in tags)]
 
 
 def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None:
@@ -532,7 +516,7 @@ def _listed(faces, names, path: str, most: int = 3) -> str:
 
 
 def lint(code: str):
-    """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
+    """`kernel.lint.body_lints()`' entry for `code`: the part's findings of that code (`findings`, once per node)."""
     return findings_lint(findings, code)
 
 
@@ -545,3 +529,44 @@ def blank(node, frame, text: str, material: str, profile) -> str:
     how, plate = stock_for(round(frame.size[2], 2) + 0.0)
     return text + ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else
                           f"{how} {plate:g}mm")
+
+
+def rail_datums(built, profile) -> list[Diagnostic]:
+    """R2 `rail-datum` (info): in each assembly, each cnc child's planes an `aicad.parts.Rail` child stands on, flush
+    (`kernel.connections.contacts`): skim them flat to Hiwin's 0.05mm per 200mm, halved where two rails stand on one
+    plane. At the part's line, its world point the contact's centre."""
+    from aicad.kernel.connections import contacts
+
+    out = []
+    for node in _walk(built):
+        rails = [(k, c) for k, c in node.children.items() if has(c.part, "rail") and c.solids()]
+        if not rails:
+            continue
+        for kid in node.children.values():
+            if kid.local_body is None or has(kid.part, "rail") or kid.part.kind == "tool":
+                continue
+            if process_of(kid.part, profile).value != "cnc":
+                continue
+            planes: dict = {}
+            for name, rail in rails:
+                for c in contacts(rail, kid):
+                    key = (tuple(round(x, 6) + 0.0 for x in c.normal), round(_dot(c.normal, c.centre), 4))
+                    planes.setdefault(key, []).append((name, c))
+            for found in planes.values():
+                names = sorted({name for name, _ in found})
+                two = len(names) > 1
+                flat = rules.RAIL_FLAT.value / (2 if two else 1)
+                why = "two rails on one plane: halved" if two else "Z0/ZF preload; halve it for Z1"
+                out.append(Diagnostic(
+                    INFO, "rail-datum", kid.part.path,
+                    f"{kid.part.path}: {' and '.join(names)} stand on one of its planes: skim it flat to {flat:g}mm "
+                    f"per {rules.RAIL_SPAN.value:g}mm ({rules.HIWIN_MG.title}: {why}), a datum face on the drawing, "
+                    f"skimmed after roughing",
+                    source=kid.part._source, measured="rail face", expected=f"flat to {flat:g}mm per 200mm",
+                    location=found[0][1].centre))
+    return out
+
+
+# the CNC lints over the whole tree, each run once (`aicad.kernel.lint.lint`): a rail's datum face
+TREE_LINTS = {"rail-datum": rail_datums}
+HOLE_EDGE = True  # `findings` holds the part's hole-edge findings too, stored with the CNC ones (`hole_edge.findings`)

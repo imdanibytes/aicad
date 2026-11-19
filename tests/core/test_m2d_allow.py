@@ -218,9 +218,9 @@ def test_unused_port_flags_its_port_so_an_allow_on_it_covers_it():
 
 @pytest.mark.parametrize("code", ["exceeds-build-volume", "fragile-reference", "uncacheable-part", "draft-reduces"])
 def test_on_is_refused_for_a_code_that_flags_nothing(code):
-    from aicad.diagnostics import SCOPABLE
+    from aicad.diagnostics import scopable
 
-    assert code not in SCOPABLE
+    assert code not in scopable()
 
     class Lone(Part):
         def build(self):
@@ -235,10 +235,10 @@ def test_on_is_refused_for_a_code_that_flags_nothing(code):
 
 
 def test_the_scopable_codes_are_the_lints_that_flag():
-    from aicad.diagnostics import ALLOWABLE, SCOPABLE
+    from aicad.diagnostics import allowable, scopable
 
-    assert set(SCOPABLE) <= set(ALLOWABLE)
-    assert set(SCOPABLE) == {"thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
+    assert set(scopable()) <= set(allowable())
+    assert set(scopable()) == {"thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
                              "load-across-layers", "opening-too-small", "load-unsupported",
                              "load-unstated", "internal-void",
                              # R2 Task 10: the CNC lints flag their feature's faces

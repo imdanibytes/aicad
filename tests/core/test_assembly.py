@@ -7,7 +7,7 @@ import aicad
 from aicad import Box, Datum, Part, deg, fits, mm
 from aicad.core.graph import EncapsulationError, ModelError, ReservedNameError
 from aicad.core.part import BODY_FEATURES, Assembly
-from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING, WARNING
+from aicad.diagnostics import ADVISORY, allowable, STOPPING, WARNING
 from aicad.project import load_part_class
 
 
@@ -153,7 +153,7 @@ def test_a_nested_deprecated_part_reports_at_its_own_path():
 
 
 def test_deprecated_is_advisory_and_cannot_be_allowed():
-    assert "deprecated" in ADVISORY and "deprecated" not in ALLOWABLE
+    assert "deprecated" in ADVISORY and "deprecated" not in allowable()
 
     class Allowing(Part):
         def build(self):

@@ -106,7 +106,7 @@ def _size(shape, part, names, sources, profile) -> list[Diagnostic]:
 
 
 def lint(code: str):
-    """`BODY_LINTS`' entry for `code`."""
+    """`kernel.lint.body_lints()`' entry for `code`."""
     return {"board-stock": _stock, "board-size": _size}[code]
 
 

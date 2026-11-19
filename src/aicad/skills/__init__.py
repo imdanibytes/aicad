@@ -406,16 +406,16 @@ def read_skill(folder: str | os.PathLike) -> Skill:
 def _check_match_values(folder: Path, match: Match) -> None:
     """The strict check of `[match]`'s values: a typo
     never matches, so each `lints` value must be a registered lint
-    (`aicad.lints.LINTS`) or a hint (`HINTS`) and each `hardware` value a
+    (`aicad.lints.lints()`) or a hint (`HINTS`) and each `hardware` value a
     hardware kind or item name of the catalog (`bolt`, `M3`)."""
     from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, WoodScrew
     from aicad.catalog_search import all_items  # pure, as this module
-    from aicad.lints import LINTS
+    from aicad.lints import lints
 
-    unknown = [code for code in match.lints if code not in LINTS and code not in HINTS]
+    unknown = [code for code in match.lints if code not in lints() and code not in HINTS]
     if unknown:
         raise SkillError(f"{MATCH_FILE} [match] lints names {', '.join(unknown)}, not a lint (lints: "
-                         f"{', '.join([*LINTS, *HINTS])})", path=str(folder))
+                         f"{', '.join([*lints(), *HINTS])})", path=str(folder))
     kinds = list(dict.fromkeys([cls.kind for cls in (Bolt, Insert, Bearing, Connector, Contact, WoodScrew)]
                                + [i.kind for i in all_items()]))
     names = [item.name for item in all_items()]

@@ -1,6 +1,6 @@
 """The process registry (`aicad.process.processes()`): each process is wired through its one entry. Its settings section
 is read by `aicad.profile`, its body lints come from its `lints_module`, its machined and printed flags decide
-`machined()`, `is_printed()` and the fab pack's part file (`part_file_of`), its `fab_module` writes the pack's own
+`machined()`, `is_printed()` and the fab pack's part file (`part_file_of`), its `pack` writes the pack's own
 folder, its `tolerance` the drawing's general tolerance, its `colour` the assembly STEP's, its `lints` and `scopable`
 the allowable codes, its `blank` the BOM's blank words and its `part_check` its class settings. These tests hold every
 place that reads the registry to it, and pin what each process was before the registry (no behaviour change)."""
@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Part
-from aicad.lints import LINTS, processes_of
+from aicad.lints import lints, processes_of
 from aicad.process import is_printed, machined, part_file_of, processes
 from aicad.profile import _CHECKS, Profile, _process_readers, _sections
 
@@ -18,7 +18,7 @@ KINDS = tuple(processes())
 
 
 def test_the_registry_pins_each_process_as_it_was_wired():
-    flags = {k: (p.machined, p.printed, p.part_file, p.tolerance, p.fab_module) for k, p in processes().items()}
+    flags = {k: (p.machined, p.printed, p.part_file, p.tolerance, p.pack) for k, p in processes().items()}
     assert [k for k, p in processes().items() if p.own_axes] == ["mould"]  # its STEP and blank in its own axes
     assert flags == {
         "fdm": (False, True, "stl", False, None),
@@ -53,7 +53,7 @@ def test_each_lints_module_implements_its_process_lints():
         assert set(module.CODES) <= own, kind  # a turned part runs the cnc drilled-hole lints too
         for code in module.CODES:
             assert callable(module.lint(code)) and body_lints()[code] is not None
-        assert all(processes_of(LINTS[code]) is None or kind in processes_of(LINTS[code]) for code in p.lints), kind
+        assert all(processes_of(lints()[code]) is None or kind in processes_of(lints()[code]) for code in p.lints), kind
 
 
 def test_each_settings_section_has_a_reader_and_is_a_section():
@@ -65,11 +65,11 @@ def test_each_settings_section_has_a_reader_and_is_a_section():
     assert set(_CHECKS) <= set(_process_readers())
 
 
-def test_each_fab_module_has_the_pack_interface():
+def test_each_process_pack_has_the_pack_interface():
     for kind, p in processes().items():
-        if p.fab_module is None:
+        if p.pack is None:
             continue
-        module = importlib.import_module(p.fab_module)
+        module = importlib.import_module(p.pack)
         assert isinstance(module.INDEX, str) and module.INDEX.endswith(".md"), kind
         assert module.README and all(len(row) == 2 for row in module.README), kind
         assert callable(module.pack), kind
@@ -108,13 +108,13 @@ def test_machined_and_the_part_file_follow_the_registry(kind, shop):
 def test_the_allowable_and_scopable_lints_come_from_the_registry():
     """Registry leftovers (2026-10-28): `diagnostics.ALLOWABLE` holds every process's lints and `SCOPABLE` each
     process's `scopable`, read off `PROCESSES`; a process's scopable lints are its own."""
-    from aicad.diagnostics import ALLOWABLE, SCOPABLE
+    from aicad.diagnostics import allowable, scopable
 
-    assert len(ALLOWABLE) == len(set(ALLOWABLE))
+    assert len(allowable()) == len(set(allowable()))
     for kind, p in processes().items():
-        assert set(p.lints) <= set(ALLOWABLE), kind
-        assert set(p.scopable) <= set(p.lints) and set(p.scopable) <= set(SCOPABLE), kind
-    assert "cnc-setups" not in SCOPABLE and "sheet-unfold" not in SCOPABLE  # the whole part's
+        assert set(p.lints) <= set(allowable()), kind
+        assert set(p.scopable) <= set(p.lints) and set(p.scopable) <= set(scopable()), kind
+    assert "cnc-setups" not in scopable() and "sheet-unfold" not in scopable()  # the whole part's
 
 
 def test_every_registry_hook_names_a_function():
@@ -137,11 +137,11 @@ def test_the_processes_of_plan_rev_2_item_10():
                                                            "aicad.kits.cut.kernel.cut_lints:blank")
     assert cut.lints == ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge")
     assert cut.scopable == ("cut-profile", "cut-small-hole", "hole-edge")
-    assert LINTS["cut-profile"].level == "error" and LINTS["cut-stock"].level == "info"
+    assert lints()["cut-profile"].level == "error" and lints()["cut-stock"].level == "info"
     # sewn textile (`sewn`): its `[sewn]` section, its two lints (neither flags a feature: the pattern is the whole
     # panel's) and hole-edge, a made row from its STEP and its BOM blank, and `sewn.md` and `sewn/`
     sewn = processes()["sewn"]
     assert (sewn.settings, sewn.lints_module, sewn.blank) == ("sewn", "aicad.kits.sewn.kernel.sewn_lints",
                                                               "aicad.kits.sewn.kernel.sewn_lints:blank")
     assert sewn.lints == ("sewn-stock", "sewn-width", "hole-edge") and sewn.scopable == ("hole-edge",)
-    assert LINTS["sewn-stock"].level == "info" and LINTS["sewn-width"].level == "warning"
+    assert lints()["sewn-stock"].level == "info" and lints()["sewn-width"].level == "warning"

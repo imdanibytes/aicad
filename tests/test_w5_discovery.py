@@ -235,10 +235,10 @@ def test_the_skills_say_wiring_ok_where_they_cover_cables_and_electrics():
 
 
 def test_every_w5_code_is_in_the_diagnostics_and_the_spec():
-    from aicad.diagnostics import ALLOWABLE, STOPPING
+    from aicad.diagnostics import allowable, STOPPING
 
     spec = SPEC.read_text(encoding="utf-8")
-    assert {"bad-pin", "bad-wiring"} <= STOPPING and "winding-reversed" in ALLOWABLE
+    assert {"bad-pin", "bad-wiring"} <= STOPPING and "winding-reversed" in allowable()
     for code in ("bad-pin", "bad-wiring", "winding-reversed"):
         assert re.search(rf"^- `{code}` \((error|warning).*W5", spec, re.M), code
     line = next(x for x in spec.splitlines() if x.startswith("- `bad-check-args`"))

@@ -23,8 +23,8 @@ class PartMarks:
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
         reason and do not fail the build. A reason is required. Only the
-        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot,
-        but a CNC lint's error can (R2: `ALLOWABLE_ERRORS`; it fails the build
+        lints (`aicad.diagnostics.allowable()`) can be allowed: errors that stop the build cannot,
+        but a CNC lint's error can (R2: `allowable_errors()`; it fails the build
         until allowed).
         An allow that suppresses nothing in a build is reported there as an
         info `unused-allow` at this line.

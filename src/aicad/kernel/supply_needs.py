@@ -1,7 +1,7 @@
 """A built design's needs (`aicad.supply.Need`): one per like made part, as the fab pack's BOM groups them, with its
 process, material and blank in its shop frame (`shop_frame`; a part with no shop frame, printed or moulded, its box in
 its own axes). A bought part (process `none`) is not a need: the chain ends at the market. A bought part machined in
-place (`shop = "self"`: the router's spoilboard) needs a cnc.
+place (`shop = "self"`: the router's spoilboard) needs its in-house process (`Process.in_house`: a cnc).
 
 Kernel: it reads the evaluated build."""
 from aicad.supply import Need
@@ -15,13 +15,14 @@ def needs_of(result, design: str) -> list[Need]:
     from aicad.process import machined, material_of, process_of, processes
 
     profile, root = result.profile, result.built
+    in_house = next((k for k, p in processes().items() if p.in_house), "none")  # what a part of shop "self" is made by
     groups: list = []
     for node, _ in _leaves(root):
         process = process_of(node.part, profile).value
         made = machined(node.part, profile)
         if process == "none" and not made:
             continue
-        process = "cnc" if process == "none" else process  # a bought blank cut on the machine (shop = "self")
+        process = in_house if process == "none" else process  # a bought blank cut on the machine (shop = "self")
         material = str(material_of(node.part, profile).value or "")
         for g in groups:
             if (g[0], g[1]) == (process, material) and _same_body(g[2][0], node):

@@ -1162,4 +1162,7 @@ def flex_text() -> str:
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/flex.kit`
 KIT = register(Kit(
     name="flex", module=__name__,
-    summary="one-piece compliant mechanisms: leaves that bend, poses, stress, fatigue and print checks"))
+    summary="one-piece compliant mechanisms: leaves that bend, poses, stress, fatigue and print checks",
+    # its checks' warnings (`kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf lying flat or not
+    # whole extrusion lines thick, a leaf meeting its body with no root fillet
+    warnings=("flex-fatigue", "flex-layers", "flex-root")))

@@ -131,9 +131,9 @@ def _num(x: float) -> str:
 
 
 def _process(process: object, source: str | None) -> str:
-    if not isinstance(process, str) or process not in processes():
-        raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(processes())})",
-                          source=source)
+    kinds = processes()
+    if not isinstance(process, str) or process not in kinds:
+        raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})", source=source)
     return process
 
 

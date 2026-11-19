@@ -89,7 +89,7 @@ def findings(node, profile) -> list[Diagnostic]:
 
 
 def lint(code: str):
-    """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
+    """`kernel.lint.body_lints()`' entry for `code`: the part's findings of that code (`findings`, once per node)."""
     return findings_lint(findings, code)
 
 

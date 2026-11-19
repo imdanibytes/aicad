@@ -674,9 +674,9 @@ def test_a_pocket_exactly_four_times_its_width_passes():
 def test_a_cut_through_the_part_is_said_to_be_unread_not_halved():
     """F2 m3: "from both faces it halves the reach" doesn't hold where half is still over 4 x (a 3mm slot through
     40mm is 6.7 x from each face): said as a limitation."""
-    from aicad.lints import LINTS
+    from aicad.lints import lints
 
-    text = LINTS["cnc-pocket-depth"].measures
+    text = lints()["cnc-pocket-depth"].measures
     assert "halves the reach" not in text and "not read" in text, text
     assert "halves the reach" not in B.__doc__ and "not depth-checked" in B.__doc__
 

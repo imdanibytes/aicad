@@ -153,16 +153,17 @@ def _screw_ids(bom) -> dict:
     return out
 
 
-# the kits' own folders in the pack (engine spec §2.7): each module's `pack_of(result)` is None or a pack with
-# `settled` (the switches whose settings it writes), `note(note)`, `write(folder, write)`, `gaps()` and `row`
-KIT_PACKS = ("aicad.kits.cnc.kernel.fab_controller",)  # the CNC kit's controller/ (a passing controller_ok)
-
-
 def kit_packs(result) -> list:
-    """The kits' packs `result` has (`KIT_PACKS`), in order."""
+    """The kits' own folders in the pack `result` has (engine spec §2.7; each kit's `packs`, `aicad.process_kits`:
+    the CNC kit's controller/, from a passing controller_ok), in the kits' order: each module's `pack_of(result)` that
+    is not None, a pack with `settled` (the switches whose settings it writes), `note(note)`, `write(folder, write)`,
+    `gaps()` and `row`."""
     from importlib import import_module
 
-    return [p for p in (import_module(m).pack_of(result) for m in KIT_PACKS) if p is not None]
+    from aicad.kit import kits
+
+    modules = dict.fromkeys(m for k in kits() for m in k.packs)
+    return [p for p in (import_module(m).pack_of(result) for m in modules) if p is not None]
 
 
 def _notes(result, packs=()) -> dict:
@@ -488,15 +489,15 @@ def _explode_notes(view, root_path: str) -> list:
             + [f"- overlap not checked: {short(a)} / {short(b)}" for a, b in view.overlaps_unchecked])
 
 
-def process_fab_modules() -> list:
-    """The kernel modules that write each process's own folder of the pack (`aicad.process.Process.fab_module`: `INDEX`,
+def process_packs() -> list:
+    """The kernel modules that write each process's own folder of the pack (`aicad.process.Process.pack`: `INDEX`,
     `README`, `pack(root, bom, out, profile)`), in the registry's order, each once."""
     import importlib
 
     from aicad.process import processes
 
-    return list(dict.fromkeys(importlib.import_module(p.fab_module) for p in processes().values()
-                              if p.fab_module is not None))
+    return list(dict.fromkeys(importlib.import_module(p.pack) for p in processes().values()
+                              if p.pack is not None))
 
 
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
@@ -531,8 +532,8 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "how it was landed (matched or declared) and the rule; its bridges, spares and the pins "
                               "left open; then per part each pin with what lands there and where it comes from")]
                if has_wiring else []),
-             *process_rows,  # each process's own folder (`Process.fab_module`'s `README`), where it wrote one
-             *kit_rows,  # each kit's own folder (`KIT_PACKS`: the CNC kit's controller/)
+             *process_rows,  # each process's own folder (`Process.pack`'s `README`), where it wrote one
+             *kit_rows,  # each kit's own folder (`Kit.packs`: the CNC kit's controller/)
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
@@ -638,11 +639,11 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
-        # each process's own folder (`Process.fab_module`, in the registry's order): the castings' as-cast STEPs and
+        # each process's own folder (`Process.pack`, in the registry's order): the castings' as-cast STEPs and
         # castings.md (`kernel.fab_cast`), the welded tubes' cut list, cope templates and weld schedule
         # (`kernel.fab_welds`), the sheet-metal parts' flat patterns and sheet.md (`kernel.fab_sheet`)
         process_rows, process_gaps = [], []
-        for module in process_fab_modules():
+        for module in process_packs():
             text, listed, got = module.pack(root, bom, tmp, profile)
             if text is not None:
                 _write(tmp / module.INDEX, text.encode())

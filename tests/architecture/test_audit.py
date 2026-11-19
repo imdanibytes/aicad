@@ -108,7 +108,7 @@ def test_each_process_lives_in_one_package():
     mods = s.modules()
     bad = []
     for kind, p in processes().items():
-        named = {p.lints_module, p.fab_module, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
+        named = {p.lints_module, p.pack, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
         if f"aicad.{kind}_rules" in mods:
             named.add(f"aicad.{kind}_rules")
         named.discard(None)

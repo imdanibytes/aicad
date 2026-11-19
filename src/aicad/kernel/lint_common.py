@@ -13,17 +13,16 @@ from aicad.core.boolean import cuts_of
 from aicad.core.part_class import FlagSets
 from aicad.core.part import Part
 from aicad.core.part import Port
-from aicad.core.vec import dot as _dot
 from aicad.diagnostics import Diagnostic
 from aicad.diagnostics import INFO
 from aicad.diagnostics import INFO_NOTES
 from aicad.diagnostics import WARNING
+from aicad.diagnostics import ERROR
+from aicad.run_context import cnc_findings_faces
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import FaceKey
-from aicad.process import process_of
-from aicad.profile import Profile
 from aicad.refs.tags import Tag
 from aicad.refs.tags import face_label
 from aicad.traits import has
@@ -39,43 +38,6 @@ _EPS = 1e-6  # mm: float noise; separations, overlaps and length excesses below 
 
 
 _OPPOSITE_BINS = 1e4  # normals are grouped after rounding to 1e-4
-
-
-def _rail_datums(built: Built, profile: Profile) -> list[Diagnostic]:
-    """R2 `rail-datum` (info): in each assembly, each cnc child's planes an `aicad.parts.Rail` child stands on, flush
-    (`kernel.connections.contacts`): skim them flat to Hiwin's 0.05mm per 200mm, halved where two rails stand on one
-    plane. At the part's line, its world point the contact's centre."""
-    from aicad.kits.machining import cnc_rules as rules
-    from aicad.kernel.connections import contacts
-
-    out = []
-    for node in _walk(built):
-        rails = [(k, c) for k, c in node.children.items() if has(c.part, "rail") and c.solids()]
-        if not rails:
-            continue
-        for kid in node.children.values():
-            if kid.local_body is None or has(kid.part, "rail") or kid.part.kind == "tool":
-                continue
-            if process_of(kid.part, profile).value != "cnc":
-                continue
-            planes: dict = {}
-            for name, rail in rails:
-                for c in contacts(rail, kid):
-                    key = (tuple(round(x, 6) + 0.0 for x in c.normal), round(_dot(c.normal, c.centre), 4))
-                    planes.setdefault(key, []).append((name, c))
-            for found in planes.values():
-                names = sorted({name for name, _ in found})
-                two = len(names) > 1
-                flat = rules.RAIL_FLAT.value / (2 if two else 1)
-                why = "two rails on one plane: halved" if two else "Z0/ZF preload; halve it for Z1"
-                out.append(Diagnostic(
-                    INFO, "rail-datum", kid.part.path,
-                    f"{kid.part.path}: {' and '.join(names)} stand on one of its planes: skim it flat to {flat:g}mm "
-                    f"per {rules.RAIL_SPAN.value:g}mm ({rules.HIWIN_MG.title}: {why}), a datum face on the drawing, "
-                    f"skimmed after roughing",
-                    source=kid.part._source, measured="rail face", expected=f"flat to {flat:g}mm per 200mm",
-                    location=found[0][1].centre))
-    return out
 
 
 def _evaluation_notes(built: Built) -> list[Diagnostic]:
@@ -259,6 +221,32 @@ def _flags_of(source, *faces) -> frozenset:
 
 def _diag(level: str, code: str, part: Part, message: str, source: str | None = None, **kw) -> Diagnostic:
     return Diagnostic(level, code, part.path, message, source=source or part._source, **kw)
+
+
+# the hole lints' shared pieces (the CNC lints and `hole-edge`): what is no drilled bore, a finding read off faces
+SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: their pockets are milled
+LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
+
+
+def face_diag(level: str, code: str, part, message: str, source, faces, **kw) -> Diagnostic:
+    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line); its location
+    as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them and a replay stores them. Inside a
+    process's stored findings (`aicad.run_context.cnc_findings_faces` set: the CNC lints'), it is recorded with its
+    faces, so it can be stored and replayed."""
+    if kw.get("location") is not None:
+        kw["location"] = tuple(float(c) for c in kw["location"])
+    d = Diagnostic(LEVELS[level], code, part.path, message,
+                   source=source(*faces) if faces else part._source,
+                   flags=source.flags(*faces) if faces and hasattr(source, "flags") else frozenset(), **kw)
+    made = cnc_findings_faces.get()
+    if made is not None:
+        made.append((d, tuple(faces)))
+    return d
+
+
+def feature_faces(table, feature) -> list:
+    """The faces of a body's tag `table` that `feature` made."""
+    return [key.face for key, tags in table.items() if any(t.feature is feature for t in tags)]
 
 
 def _unit(a) -> Vec:

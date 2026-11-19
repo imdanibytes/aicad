@@ -29,19 +29,15 @@ ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
     "aicad": (("cnc", "mould"), "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split); Mould "
                                 "and Parting from the mould kit (O2 T3)"),
-    "aicad._build": (("machining", "mech", "wood"), "the mech-import hint reads a part file's imports of aicad.kits.mech; "
-                     "the cnc and wood calls round a build (O2 T3: Process.build)"),
-    "aicad.kernel.fab_export": (("cnc",), "KIT_PACKS names the cnc kit's controller/ pack (O2: a kit's pack section)"),
+    "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech"),
     "aicad.actions": (("sheet",), _BY_NAME),
     "aicad.cables.clip_rules": (("machining",), "a clip's printed host's tap relief reads the cnc rules (O3)"),
     "aicad.drawing.kernel.drawing": (("cast", "framing", "machining", "weld"), _BY_NAME),
     "aicad.drawing.kernel.drawing_flat": (("sheet",), _BY_NAME),
-    "aicad.hole.kernel.hole_edge": (("machining",), "the cnc lints' helpers (O2 T3: kernel/lint_common.py)"),
     "aicad.kernel.cnc_brep": (("machining",), "the cnc rules' holder and pocket depth (O2 T3: kernel/lint_common.py)"),
     "aicad.kernel.export": (("sheet",), _BY_NAME),
     "aicad.kernel.fab_bom": (("framing",), _BY_NAME),
     "aicad.kernel.feature_apply": (("sheet",), _BY_NAME),
-    "aicad.kernel.lint_common": (("machining",), _BY_NAME),
     "aicad.process": (("machining",), "shop_of reads the cnc rules' shop check (O3: [cnc] settings in their kit)"),
     "aicad.profile": (("cut", "machining", "wood"), "the process sections' readers (O3: settings in their kits)"),
     "aicad.supply": (("machining",), "the supply's materials read the cnc rules' metals and woods (O3)"),

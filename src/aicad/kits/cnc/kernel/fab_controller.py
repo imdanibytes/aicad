@@ -385,7 +385,7 @@ def _motor_lead(port) -> bool:
     return port.name == "lead" and has(getattr(port, "owner", None), "motor", "tool-holder")
 
 
-# ---- the fab pack's `controller/` (a kit pack: `kernel.fab_export.KIT_PACKS`) --------------------------------------
+# ---- the fab pack's `controller/` (a kit pack: the cnc kit's `packs`) --------------------------------------
 
 README_ROW = ("controller/", "the controller's settings from controller_ok: grbl's `$` settings "
                              "(`grbl-settings.txt`), FluidNC's `axes:` block with the board's pins as the "
@@ -395,9 +395,9 @@ README_ROW = ("controller/", "the controller's settings from controller_ok: grbl
 
 class ControllerPack:
     """The fab pack's `controller/` for a model with a passing `controller_ok` (`pack_of`), as the pack reads a kit's
-    folder (`kernel.fab_export.KIT_PACKS`): `settled` the switches whose settings it writes, `note` a seek_only
-    switch's build-order note pointing at them, `write` its files (the board's pins read as the cables land on them,
-    W5), `gaps` the lines its files leave to the builder, `row` its README line."""
+    folder (the cnc kit's `packs`, `kernel.fab_export.kit_packs`): `settled` the switches whose settings it writes,
+    `note` a seek_only switch's build-order note pointing at them, `write` its files (the board's pins read as the
+    cables land on them, W5), `gaps` the lines its files leave to the builder, `row` its README line."""
 
     row = README_ROW
 

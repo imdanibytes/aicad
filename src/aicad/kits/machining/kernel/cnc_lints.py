@@ -35,6 +35,7 @@ import json
 import math
 from contextlib import contextmanager
 
+from aicad import reach_rules as reach
 from aicad.kits.machining import cnc_rules as rules
 from aicad.diagnostics import INFO, Diagnostic
 from aicad.kernel.common import findings_lint
@@ -260,7 +261,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
                           f"{rules.HOLE_DEPTH.value:g} x" if level == "info" else "")
                 out.append(_diag(level, "cnc-hole-depth", part,
                                  f"{h.path}: {_count(worse, n)} drilled {depth:.1f}mm deep ({how}) at {at}, "
-                                 f"{ratio:.1f} x its diameter ({rules.HUBS.title}: {rules.HOLE_DEPTH.value:g} x "
+                                 f"{ratio:.1f} x its diameter ({reach.HUBS.title}: {rules.HOLE_DEPTH.value:g} x "
                                  f"recommended, {rules.HOLE_DEPTH_TYPICAL.value:g} x typical, "
                                  f"{rules.HOLE_DEPTH_MAX.value:g} x feasible){selfish}; fix: a shallower hole, a "
                                  f"larger diameter, or drill it from both faces; or allow('cnc-hole-depth', "
@@ -271,7 +272,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
             out.append(_diag("info", "cnc-hole-depth", part,
                              f"{h.path}: {unread} of its {n + unread} holes not read: a through hole with no material "
                              f"beside its bore ({SIDE:g}mm out from its wall: at an edge, or in a thin web), so its "
-                             f"depth over its diameter is unmeasured; check it by hand against {rules.HUBS.title}'s "
+                             f"depth over its diameter is unmeasured; check it by hand against {reach.HUBS.title}'s "
                              f"{rules.HOLE_DEPTH.value:g} x recommended, or allow('cnc-hole-depth', on={name}, "
                              f"reason=...)", source, faces, measured="not read",
                              expected=f"<= {rules.HOLE_DEPTH.value:g} x D"))
@@ -279,7 +280,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
         if d < rules.SMALL_HOLE.value - 1e-9:
             level = rules.graded(True, False, shop)
             out.append(_diag(level, "cnc-small-hole", part,
-                             f"{h.path}: Ø{d:g}mm, under {rules.HUBS.title}'s recommended {rules.SMALL_HOLE} (no "
+                             f"{h.path}: Ø{d:g}mm, under {reach.HUBS.title}'s recommended {rules.SMALL_HOLE} (no "
                              f"feasible line published){selfish}; fix: a larger hole, or allow('cnc-small-hole', "
                              f"on={name}, reason=...)", source, faces, measured=f"{d:g}mm",
                              expected=f">= {rules.SMALL_HOLE}", location=read[0][0].point if read else None))
@@ -313,7 +314,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
         # cnc-thread: an info under M6
         if major < rules.THREAD_MIN.value - 1e-9:
             out.append(_diag("info", "cnc-thread", part,
-                             f"{h.path}: {thread_name} tapped ({n} holes); {rules.HUBS.title} recommends "
+                             f"{h.path}: {thread_name} tapped ({n} holes); {reach.HUBS.title} recommends "
                              f"M{rules.THREAD_MIN.value:g} or larger (M1 feasible): a small tap breaks more easily; "
                              f"an M{rules.THREAD_MIN.value:g} where the part allows it, or a thread insert",
                              source, faces, measured=thread_name, expected=f">= M{rules.THREAD_MIN.value:g}",
@@ -403,11 +404,11 @@ def brep_findings(node, profile) -> list[Diagnostic]:
         many = f" ({len(group)} corners)" if len(group) > 1 else ""
         side = (f" (cut along {brep.AXIS_NAMES[via[0]]} as a floor's edge instead, along {brep.AXIS_NAMES[via[0]]} it "
                 f"needs {via[1]:.1f}mm of reach in a {via[2]:.2f}mm opening: {via[1] / via[2]:.1f} x, over "
-                f"{rules.HUBS.title}'s {rules.POCKET_DEPTH.value:g} x)") if via else ""
+                f"{reach.HUBS.title}'s {reach.POCKET_DEPTH.value:g} x)") if via else ""
         what = (f"a sharp inside corner along {axis}, {h:.1f}mm deep{many}: no cutter leaves r = 0 (with no dog-bone "
                 f"or T-bone relief, {rules.HUBS_CORNERS.title}){side}" if r <= 1e-9 else
                 f"an inside corner r{r:g} along {axis}, {h:.1f}mm deep{many}: under {need:.2f}mm (a third of its "
-                f"depth, {rules.HUBS.title}{tool}){selfish}")
+                f"depth, {reach.HUBS.title}{tool}){selfish}")
         out.append(_diag(level, "cnc-inside-corner", part,
                          f"{faces_text(faces)}: {what}; fix: round it to r ≥ {need:.2f}mm (a fillet, or a rounded "
                          f"sketch corner), or, where the cavity is narrower than {2 * need:.2f}mm, round its end fully "
@@ -436,10 +437,10 @@ def brep_findings(node, profile) -> list[Diagnostic]:
         level = rules.graded(True, False, shop)
         out.append(_diag(level, "cnc-pocket-depth", part,
                          f"{names(f.face)}: a pocket {depth:.1f}mm deep along {brep.AXIS_NAMES[k]} and {width:.2f}mm "
-                         f"wide ({how}): {depth / width:.1f} x its width{others}, over {rules.HUBS.title}'s "
-                         f"{rules.POCKET_DEPTH.value:g} x{selfish}; fix: a shallower pocket, or wider where it is "
+                         f"wide ({how}): {depth / width:.1f} x its width{others}, over {reach.HUBS.title}'s "
+                         f"{reach.POCKET_DEPTH.value:g} x{selfish}; fix: a shallower pocket, or wider where it is "
                          f"narrowest; or allow('cnc-pocket-depth', on=..., reason=...)", source, [f.face],
-                         measured=f"{depth / width:.1f} x width", expected=f"<= {rules.POCKET_DEPTH.value:g} x width",
+                         measured=f"{depth / width:.1f} x width", expected=f"<= {reach.POCKET_DEPTH.value:g} x width",
                          location=_at(brep, f)))
     # cnc-thin-wall
     recommended, feasible = rules.WALLS[column]
@@ -455,7 +456,7 @@ def brep_findings(node, profile) -> list[Diagnostic]:
             level = "error"
         tapped = f" (a tapped hole at its thread's major diameter: {grown:.2f}mm off the drill's)" if grown > 0 else ""
         out.append(_diag(level, "cnc-thin-wall", part,
-                         f"{faces_text([fa.face, fb.face])}: a {t:.3f}mm wall{tapped}, under {rules.HUBS.title}'s "
+                         f"{faces_text([fa.face, fb.face])}: a {t:.3f}mm wall{tapped}, under {reach.HUBS.title}'s "
                          f"{recommended} recommended ({feasible} feasible) in {column_text}{selfish}; fix: move them "
                          f"apart, or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)", source,
                          [fa.face, fb.face], measured=f"{t:.3f}mm", expected=f">= {recommended}",

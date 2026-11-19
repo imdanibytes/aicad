@@ -1,5 +1,6 @@
 """The CNC lints read from the B-rep (R2 spec §6 as amended by the feasibility study's items 24–28), on one `cnc`
-part's body as modelled (local coordinates), graded by `aicad.kits.machining.cnc_rules`. Setup directions are the part's six local
+part's body as modelled (local coordinates), graded by `aicad.kits.machining.cnc_rules` (a pocket's depth and a
+holder's reach by `aicad.reach_rules`). Setup directions are the part's six local
 axes (the machining STEP is in the part's own axes).
 
 - **Reach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
@@ -36,7 +37,7 @@ axes (the machining STEP is in the part's own axes).
   or smooth edges (`_own_walls`; a wall rising beside the cavity, an upright the slot is cut against, counts: the
   holder stays above it; a leg of a plan-L, U or T outline rising from below the slot's level faces the floor across
   the outside air but bounds no part of the slot, F2 I1), then on up through each step above that a holder
-  (`cnc_rules.HOLDER`, Ø16, aicad's choice) centred over the floor does not fit in, to the top of the walls that stop
+  (`aicad.reach_rules.HOLDER`, Ø16, aicad's choice) centred over the floor does not fit in, to the top of the walls that stop
   it (`_blocked_to`): a stepped pocket's narrow slot is as deep as the tool reaches through the steps, a groove in a
   wide pocket's floor only its own depth, a slot on a part with something tall elsewhere (a bracket's upright, a boss)
   only its own, and one 2mm from a wall as deep as the wall's top, not a taller tower further off. A floor that is
@@ -90,7 +91,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common, nd_cut
-from aicad.kits.machining.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
+from aicad.reach_rules import HOLDER as _HOLDER, POCKET_DEPTH
 from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, ray_inside
 from aicad.kernel.common import bnd_box as _box
 
@@ -102,7 +103,7 @@ COS = 0.9999  # a direction this close to another is it (0.8deg)
 CONE_TOL = 1e-4
 BIG = 1e4
 POCKET_RATIO = POCKET_DEPTH.value  # Hubs' 4 x: a pocket deeper than this x its width
-HOLDER = _HOLDER.value  # mm: a step at least this wide a holder enters (`cnc_rules.HOLDER`)
+HOLDER = _HOLDER.value  # mm: a step at least this wide a holder enters (`aicad.reach_rules.HOLDER`)
 
 
 def _v(p) -> np.ndarray:
@@ -1007,7 +1008,7 @@ def _rim(body: CncBody, f: _Face, k: int, walls, top: float, level: float) -> fl
 
 
 def _blocked_to(air, walls, frame, points, dd) -> float | None:
-    """Where a holder (`cnc_rules.HOLDER` across) centred over the floor's `points` gets into the section `air`: None
+    """Where a holder (`aicad.reach_rules.HOLDER` across) centred over the floor's `points` gets into the section `air`: None
     when it fits over one of them (at least half of it from every wall there), else the lowest, over the points, of
     the top of the walls within half of it of each (F2 I1: a wall that stops it, never one elsewhere in the section,
     such as a tower 50mm off)."""
@@ -1066,7 +1067,7 @@ def pocket_width(body: CncBody, f: _Face, k: int, h0: float, top: float, limit: 
 
 
 def pockets(body: CncBody) -> list:
-    """`[(face record, axis, depth, width, how, cavity)]`: each floor whose pocket is deeper than `cnc_rules`' ratio
+    """`[(face record, axis, depth, width, how, cavity)]`: each floor whose pocket is deeper than `aicad.reach_rules`' ratio
     times its width, read along the better axis: a floor that is also a wall reached along a setup axis it lies along
     (the blind end of a slot open at its side) is skipped when that axis machines it within the ratio (its adjacent
     floor there passes, or it runs through along that axis)."""

@@ -56,10 +56,15 @@ def _off_axis(p, origin, d) -> tuple[float, float]:
     return math.sqrt(max(0.0, _dot(w, w) - t * t)), t
 
 
-def brep_holes(shape) -> list[BrepHole]:
+def brep_holes(shape, whole: bool = True) -> list[BrepHole]:
     """The holes in `shape`'s B-rep: its concave cylinder and cone faces that span at least half a turn (a fillet or
     a boss is not a hole) and, at some radius, a whole turn between them (W4: a slot's end is not), grouped coaxially (parallel within 1e-6, axes within 0.01mm) and contiguously (touching
-    along the axis within 0.01mm), so a counterbore, its bore and its cone are one hole."""
+    along the axis within 0.01mm), so a counterbore, its bore and its cone are one hole.
+
+    `whole=False` (O2 T1) also keeps the bores a cut leaves open, a concave face of any part of a turn: a hole that
+    breaks out of a face by design (a key channel, a nut pocket into a trench), a half-bore of a split clamp, a
+    slot's round ends. Only a reader that matches a declared hole's axis and diameter should ask for them: a concave
+    fillet is one too."""
     classifier = BRepClass3d_SolidClassifier(shape)
     found = []
     for f in faces_of(shape):
@@ -68,7 +73,7 @@ def brep_holes(shape) -> list[BrepHole]:
         if kind not in (GeomAbs_Cylinder, GeomAbs_Cone):
             continue
         u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
-        if u1 - u0 < math.pi - 1e-6:
+        if whole and u1 - u0 < math.pi - 1e-6:
             continue
         axis = s.Cylinder().Axis() if kind == GeomAbs_Cylinder else s.Cone().Axis()
         o, d = axis.Location(), axis.Direction()
@@ -108,7 +113,7 @@ def brep_holes(shape) -> list[BrepHole]:
         else:
             groups.append({"origin": h["origin"], "dir": h["dir"], "faces": [h], "lo": h["lo"], "hi": h["hi"]})
     return [BrepHole(g["origin"], g["dir"], g["lo"], g["hi"], tuple(sorted({round(f["r"], 3) for f in g["faces"]})),
-                     len(g["faces"])) for g in groups if _closes(g["faces"])]
+                     len(g["faces"])) for g in groups if not whole or _closes(g["faces"])]
 
 
 def _closes(faces) -> bool:

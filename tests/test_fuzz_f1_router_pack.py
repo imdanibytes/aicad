@@ -109,26 +109,54 @@ def _hole_cases():
     return cases
 
 
-@given(st.data())
-def test_any_hole_rows_mouth_lies_on_an_axis_of_its_feature(data):
-    from aicad.core.features import Holes
+@functools.cache
+def _brep(path: str, whole: bool) -> list:
+    """The B-rep holes of the part at `path` (`brep_holes`; `whole=False`: with the bores its cuts leave open)."""
     from aicad.hole.kernel.fab_holes import brep_holes
+
+    return brep_holes(_pack()[3][path].local_body.shape, whole=whole)
+
+
+def _check_hole_row(ident: str, path: str, i: int) -> None:
+    """Hole row `i` of BOM row `ident` (the part at `path`), mapped back by the part's frame: on a hole axis of its
+    B-rep and of its own feature within `ON_AXIS`, and written to the table's CSV to 0.001mm.
+
+    O2 T1: a hole its cut leaves open is no whole hole of the B-rep (`brep_holes`, W4): a bore that breaks out of a
+    face by design (the motor plates' key channel, the Z bed's nut pockets), a split clamp's half-bore, a slotted
+    hole (its centre is on no cylinder's axis; its round ends are). Such a row must still be on a concave face of the
+    B-rep of the row's own diameter, parallel to the row's face normal, its axis through the mouth, or for a slot
+    through each round end (the mouth half the free length either way along the row's slot axis)."""
+    from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import hole_axes
 
     out, _, rows, nodes, tables = _pack()
-    ident, path, i = data.draw(st.sampled_from(_hole_cases()))
     row = next(r for r in rows if r["id"] == ident)
     hole = tables[path][i]
     rot, shift = np.array(row["frame"]["rotation"]), np.array(row["frame"]["shift"])
     local = rot.T @ (np.array([hole.x, hole.y, hole.z]) - shift)  # the pack's frame, read back from bom.json
     node = nodes[path]
 
-    def off(origin, d):
-        w = local - np.asarray(origin, float)
+    def off(origin, d, p=local):
+        w = p - np.asarray(origin, float)
         d = np.asarray(d, float) / np.linalg.norm(d)
         return math.sqrt(max(0.0, float(w @ w) - float(w @ d) ** 2))
 
-    assert min(off(h.origin, h.dir) for h in brep_holes(node.local_body.shape)) <= ON_AXIS, (path, hole)
+    def shop_axis(name: str) -> np.ndarray:  # "+Y", "-Y" or "Y": that shop-frame axis in the part's own axes
+        e = np.zeros(3)
+        e["XYZ".index(name[-1])] = -1.0 if name[0] == "-" else 1.0
+        return rot.T @ e
+
+    if min(off(h.origin, h.dir) for h in _brep(path, True)) > ON_AXIS:  # an open hole
+        call = hole.call
+        if call.slot is not None:
+            width, free, along = call.slot
+            mouths, r = [local + k * free / 2 * shop_axis(along) for k in (-1, 1)], width / 2
+        else:
+            mouths, r = [local], call.d / 2
+        normal = shop_axis(hole.face)
+        for m in mouths:
+            assert any(off(h.origin, h.dir, m) <= ON_AXIS and abs(abs(float(normal @ np.asarray(h.dir))) - 1) < 1e-6
+                       and round(r, 3) in h.radii for h in _brep(path, False)), (path, hole, m)
     name = hole.feature.split("[")[0].split(" ")[0]
     feature = next((f for f in node.part.features if isinstance(f, Holes) and f.name == name), None)
     if feature is not None:  # a clip's mount is no feature: its B-rep hole above is its axis
@@ -138,6 +166,17 @@ def test_any_hole_rows_mouth_lies_on_an_axis_of_its_feature(data):
     written = list(csv.DictReader((out / "holes" / f"{Path(row['file']).stem}.csv").open()))[i]
     assert written["hole"] == hole.hole and written["feature"] == hole.feature
     assert all(abs(float(written[k]) - getattr(hole, k)) <= 5e-4 + 1e-9 for k in "xyz"), (written, hole)
+
+
+@given(st.data())
+def test_any_hole_rows_mouth_lies_on_an_axis_of_its_feature(data):
+    _check_hole_row(*data.draw(st.sampled_from(_hole_cases())))
+
+
+def test_every_hole_rows_mouth_lies_on_an_axis_of_its_feature():
+    """O2 T1: every row, not a draw: the 12 open holes of the router's 504 rows hid behind the random draw."""
+    for case in _hole_cases():
+        _check_hole_row(*case)
 
 
 def _steps():

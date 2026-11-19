@@ -165,14 +165,14 @@ def test_a_render_of_a_coloured_part_is_that_colour():
 
 
 def test_the_step_carries_a_parts_colour_else_its_processs(tmp_path):
-    from aicad.kernel.xcaf import COLOURS, read_back, write_xcaf
+    from aicad.kernel.xcaf import process_colours, read_back, write_xcaf
 
     r = build(Painted(), checks=False)
     path = tmp_path / "painted.step"
     write_xcaf(r.built, None, path, r.profile)
-    colours = sorted({n.colour for n in read_back(path).walk() if n.colour is not None})
-    assert colours == ["#0000FF", "#00FF00", "#FF0000"], colours
-    assert COLOURS["cnc"] not in colours
+    found = sorted({n.colour for n in read_back(path).walk() if n.colour is not None})
+    assert found == ["#0000FF", "#00FF00", "#FF0000"], found
+    assert process_colours()["cnc"] not in found
 
 
 # --- the BOM: bought materials, colours, moulded and SLS parts ---------------------------------------------------

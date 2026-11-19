@@ -5,7 +5,7 @@ are hobbed or shaped. Its teeth are read off the body (`gear-teeth`), a shoulder
 import pytest
 
 from aicad import Cylinder, Datum, Extrude, Part, Sketch, build, deg, mm, sqrt
-from aicad.processes.gear import gear_rules as rules
+from aicad.kits.machining import gear_rules as rules
 from aicad.kits import mech
 from aicad.profile import Profile
 
@@ -139,7 +139,7 @@ def test_a_gear_part_with_no_teeth_says_so_and_a_hexagon_is_no_gear():
 
 def test_the_bom_and_the_drawing_say_how_the_teeth_are_cut(wheel):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.processes.gear.kernel.gear_lints import drawing_notes
+    from aicad.kits.machining.kernel.gear_lints import drawing_notes
     from aicad.drawing.kernel.drawing import fields, find_made
 
     bom = bom_build(wheel, GEAR)

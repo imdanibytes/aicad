@@ -493,9 +493,9 @@ def process_fab_modules() -> list:
     `README`, `pack(root, bom, out, profile)`), in the registry's order, each once."""
     import importlib
 
-    from aicad.process import PROCESSES
+    from aicad.process import processes
 
-    return list(dict.fromkeys(importlib.import_module(p.fab_module) for p in PROCESSES.values()
+    return list(dict.fromkeys(importlib.import_module(p.fab_module) for p in processes().values()
                               if p.fab_module is not None))
 
 

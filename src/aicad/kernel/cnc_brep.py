@@ -1,5 +1,5 @@
 """The CNC lints read from the B-rep (R2 spec §6 as amended by the feasibility study's items 24–28), on one `cnc`
-part's body as modelled (local coordinates), graded by `aicad.processes.cnc.cnc_rules`. Setup directions are the part's six local
+part's body as modelled (local coordinates), graded by `aicad.kits.machining.cnc_rules`. Setup directions are the part's six local
 axes (the machining STEP is in the part's own axes).
 
 - **Reach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
@@ -90,7 +90,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common, nd_cut
-from aicad.processes.cnc.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
+from aicad.kits.machining.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
 from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, ray_inside
 from aicad.kernel.common import bnd_box as _box
 

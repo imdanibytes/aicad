@@ -8,8 +8,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Extrude, Holes, Part, Sketch, build, mm
-from aicad.processes.cut import cut_rules as rules
-from aicad.processes.cut.kernel.cut_lints import describe
+from aicad.kits.cut import cut_rules as rules
+from aicad.kits.cut.kernel.cut_lints import describe
 from aicad.profile import Profile
 
 

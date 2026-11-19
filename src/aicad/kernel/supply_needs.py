@@ -12,7 +12,7 @@ def needs_of(result, design: str) -> list[Need]:
     from aicad.kernel.export import _same_body
     from aicad.kernel.fab_bom import _leaves, _short
     from aicad.kernel.shop_frame import _box_corners, shop_frame
-    from aicad.process import PROCESSES, machined, material_of, process_of
+    from aicad.process import machined, material_of, process_of, processes
 
     profile, root = result.profile, result.built
     groups: list = []
@@ -32,7 +32,7 @@ def needs_of(result, design: str) -> list[Need]:
     out = []
     for process, material, nodes in groups:
         first = nodes[0]
-        if PROCESSES[process].printed or PROCESSES[process].own_axes:
+        if processes()[process].printed or processes()[process].own_axes:
             pts = _box_corners(first.local_body.shape)
             size = sorted((max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)), reverse=True)
         else:

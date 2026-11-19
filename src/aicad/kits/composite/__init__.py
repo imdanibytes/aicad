@@ -23,6 +23,7 @@ off together).
 `aicad help composite` is the page."""
 from aicad.core.units import Quantity
 from aicad.kit import Kit, register
+from aicad.kits.composite.composite_process import PROCESSES
 from aicad.kits.composite.analysis import VesselCylinder, State, bridging, netting
 from aicad.kits.composite.dome import Dome
 from aicad.kits.composite.joints import wound
@@ -54,5 +55,6 @@ __all__ = [
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/composite.kit`
 KIT = register(Kit(
-    name="composite", module=__name__, requires=("mech",),
-    summary="filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue"))
+    name="composite", module=__name__, requires=("machining", "mech"),
+    summary="filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue",
+    processes=PROCESSES))

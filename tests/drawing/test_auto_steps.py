@@ -154,7 +154,7 @@ class Tray(Part):
 
 
 def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_ordinates():
-    from aicad.processes.sheet.kernel.sheet_lints import flat_of
+    from aicad.kits.sheet.kernel.sheet_lints import flat_of
 
     r = build(Tray(), SHEET, checks=False)
     sheet, _ = part_drawing(r, "tray", r.profile)
@@ -172,7 +172,7 @@ def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_or
     # drawings, round two: the hole is located on the flat too, along both edges
     assert sorted(x["edge"] for x in sheet.auto if x["view"] == FLAT and x.get("what") == "hole") == ["bottom", "left"]
     assert all(x.get("placed") == "drawn" for x in sheet.auto if x["view"] == FLAT)
-    from aicad.processes.sheet.kernel.fab_sheet import bend_note
+    from aicad.kits.sheet.kernel.fab_sheet import bend_note
 
     texts = [p.text for p in view.prims if isinstance(p, Text)]
     assert sorted(t for t in texts if t.startswith(("UP", "DOWN"))) == sorted(bend_note(b) for b in flat.bends)

@@ -12,12 +12,12 @@ from shapely import affinity
 from shapely.geometry import Polygon, box
 
 from aicad import Corner, Extrude, Flange, Jog, Part, Sketch, build, deg, mm
-from aicad.processes.sheet.kernel.bend_order import _hits, _Model, plan
+from aicad.kits.sheet.kernel.bend_order import _hits, _Model, plan
 from aicad.kernel.nest import NestItem, nest
-from aicad.processes.sheet.kernel.sheet_lints import flat_of
-from aicad.processes.sheet.kernel.unfold import NotASheet
+from aicad.kits.sheet.kernel.sheet_lints import flat_of
+from aicad.kits.sheet.kernel.unfold import NotASheet
 from aicad.profile import Profile
-from aicad.processes.sheet.sheet_rules import developed, din_k_factor
+from aicad.kits.sheet.sheet_rules import developed, din_k_factor
 
 SHEET = Profile(process="sheet", material="steel")
 BUILDS = max(6, settings.default.max_examples // 3)  # the geometric cases build a part each

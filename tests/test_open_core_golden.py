@@ -128,11 +128,11 @@ def _parts(result) -> dict:
     from aicad.colour import parse as parse_colour
     from aicad.kernel.faces import volume_props
     from aicad.kernel.mass import nodes
-    from aicad.kernel.xcaf import COLOURS, _process
+    from aicad.kernel.xcaf import _process, process_colours
     from aicad.process import material_of
 
     profile = result.profile
-    out = {}
+    out, hues = {}, process_colours()
     for n in nodes(result.built):
         row = {}
         if n.body is not None:
@@ -145,7 +145,7 @@ def _parts(result) -> dict:
                 row["mass_g"] = _num(grams)
                 painted = colour_of(n.part)
                 row["colour"] = (parse_colour(painted)[1] if painted is not None
-                                 else COLOURS.get(_process(n.part, profile), COLOURS["none"]))
+                                 else hues.get(_process(n.part, profile), hues["none"]))
         out[n.part.path] = row
     return out
 

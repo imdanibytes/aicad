@@ -2,8 +2,8 @@
 one of its faces. Round two (spec 2026-10-28): `Corner` closes the corner two flanges leave, `Hem` folds an edge back
 flat, `Jog` steps a leg, `Flange(outline=)` draws a leg's outline, and the forming tools `Embosses`, `ExtrudedHoles`
 and `Perforation`. A sheet is an ordinary body: a base `Extrude` (or `Box`) as thick as the sheet, with flanges fused
-on and holes and cuts made through it as anywhere else. The kernel builds them (`aicad.processes.sheet.kernel.sheet_features`); the flat
-pattern is unfolded from the body (`aicad.processes.sheet.kernel.unfold`). Constructors only record intent and check units.
+on and holes and cuts made through it as anywhere else. The kernel builds them (`aicad.kits.sheet.kernel.sheet_features`); the flat
+pattern is unfolded from the body (`aicad.kits.sheet.kernel.unfold`). Constructors only record intent and check units.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.features import _face_refs, _hole_offset
@@ -124,7 +124,7 @@ class Louvres(Feature):
     as its face's v runs). The hood is the sheet's thickness, closed at its two ends; the sheet under it is open.
 
     Faces: `hood` (every hood's faces) and `slot` (the opening's walls). A louvre is a form: the flat pattern
-    (`aicad.processes.sheet.kernel.unfold`) leaves it out of the blank and marks its lance line and outline instead."""
+    (`aicad.kits.sheet.kernel.unfold`) leaves it out of the blank and marks its lance line and outline instead."""
 
     ROLES = ("hood", "slot")
 

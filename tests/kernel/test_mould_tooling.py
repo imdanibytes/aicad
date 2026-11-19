@@ -1,6 +1,6 @@
 """Mould tooling (plan item 8): `Parting` (flat and stepped), faces read by their place against the parting surface,
 slides, lifters and core pins, `mould-sink` and `mould-rib`, `[mould]`'s shrinkage, sink and shutoff, and the mould's
-pieces cut by the fab pack (`aicad.processes.mould.kernel.fab_mould`), on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30,
+pieces cut by the fab pack (`aicad.kits.mould.kernel.fab_mould`), on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30,
 y ±20, z 0..20) drafted 2deg in a two-plate mould along +z, and plates 60 x 40 x 2 (z 0..2) with a rib or a boss."""
 import math
 
@@ -8,8 +8,8 @@ import pytest
 
 from aicad import Box, Datum, Extrude, Holes, Mould, Part, Parting, Rib, Shell, Sketch, build, deg, mm
 from aicad.errors import AicadError
-from aicad.processes.mould.kernel import fab_mould
-from aicad.processes.mould.mould import lifter_stroke, lifter_way
+from aicad.kits.mould.kernel import fab_mould
+from aicad.kits.mould.mould import lifter_stroke, lifter_way
 from aicad.profile import Profile, load_profile
 
 ABS = Profile(process="mould", material="abs", mould_draft=1 * deg)

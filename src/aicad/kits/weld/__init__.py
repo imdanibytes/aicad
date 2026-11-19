@@ -30,7 +30,7 @@ list for both ends. The bore is the ellipse a wall in from each axis (its wall w
 cope at a bent tube's end is read on its end leg, which must hold the cope (the copes and templates as on a straight
 tube); an ovalised end's template unrolls round the ellipse. The `tube-bend` lint reads each bend on a rotary-draw
 bender (its D of bend against a standard die, the mandrel its wall factor wants) and its springback, the overbend
-and the die to set, which `welds.md` lists per bend (`aicad.processes.tube.tube_rules.springback`).
+and the die to set, which `welds.md` lists per bend (`aicad.kits.weld.tube_rules.springback`).
 
 **Butted tubes.** `butt=weld.Butt(middle, length=, taper=)` thins the tube's middle to `middle`, its ends (the butts,
 `wall=`) held for `length` (one length, or `(start, end)`; 0 at an end: single-butted) and tapered to the middle over
@@ -58,7 +58,7 @@ ranges a 4130 butted set's tubes fall in (`tube_rules.BUTTED_TUBE`); the mass is
   outside as a profile cut square through the plate (a `TabFit`), so a laser-cut tab (`process = "cut"`) stays one;
   the weld runs down both sides.
 
-**Checks.** `weld.checks(self)` declares one check per joint (`aicad.processes.tube.kernel.welds`): the tube (or tab) touches what it
+**Checks.** `weld.checks(self)` declares one check per joint (`aicad.kits.weld.kernel.welds`): the tube (or tab) touches what it
 is welded to and leaves no stub past it; a cope's weld length and its smallest and largest dihedral angle (the angle
 between the two tubes' surfaces along the weld, which a fillet weld fills: under 30deg warns `weld-acute`, under 15deg
 fails, Dowswell / AWS D1.1), a tab's down its two sides; and `weld vents`: a tube both of whose ends are sealed by
@@ -106,8 +106,9 @@ from aicad.core.spine import Spine, cross, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
+from aicad.kits.weld.weld_process import PROCESSES
 from aicad.kits import KitJoint, check_call, role_of
-from aicad.processes.tube.tube_rules import VENT
+from aicad.kits.weld.tube_rules import VENT
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.core.part_fields import optional
@@ -1111,10 +1112,10 @@ def tab(tab: Part, *, onto: Part, normal=(0, 0, 1), reason: str | None = None) -
 
 @dataclasses.dataclass(frozen=True)
 class WeldJoint(Declaration):
-    """One weld kit joint of the checking assembly (`aicad.processes.tube.kernel.welds.run_joint`): `kind` ("cope", "slot",
+    """One weld kit joint of the checking assembly (`aicad.kits.weld.kernel.welds.run_joint`): `kind` ("cope", "slot",
     "socket"), the `branch` tube, the parts it is welded `onto`, and the kit call's `call` name."""
 
-    measured_by = Measured("aicad.processes.tube.kernel.welds:run_joint")
+    measured_by = Measured("aicad.kits.weld.kernel.welds:run_joint")
 
     kind: str = "cope"
     branch: object = None
@@ -1129,10 +1130,10 @@ class WeldJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class WeldVents(Declaration):
-    """`weld vents` (`aicad.processes.tube.kernel.welds.run_vents`): every tube of the checking assembly's weld joints has a way
+    """`weld vents` (`aicad.kits.weld.kernel.welds.run_vents`): every tube of the checking assembly's weld joints has a way
     out for its air: an end no joint seals, a hole into it, or a vent a cope drilled."""
 
-    measured_by = Measured("aicad.processes.tube.kernel.welds:run_vents")
+    measured_by = Measured("aicad.kits.weld.kernel.welds:run_vents")
 
     joints: tuple = ()  # `(kind, branch, onto parts, vent)` of each joint
 
@@ -1186,4 +1187,5 @@ from aicad.kits.weld.weld_frame import (  # the frame checks, which read this mo
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/weld.kit`
 KIT = register(Kit(
     name="weld", module=__name__, requires=("mech",),
-    summary="welded tube frames: tubes cut from stock, coped and fillet-welded, and their frame checks"))
+    summary="welded tube frames: tubes cut from stock, coped and fillet-welded, and their frame checks",
+    processes=PROCESSES))

@@ -508,7 +508,7 @@ def test_a_sharp_corner_too_narrow_to_round_names_a_full_round_end():
 
 def test_stock_past_30mm_is_cast_plate_on_gleichs_grid():
     """T11 m4: Gleich's C250 runs 35, 40, 50, 60, 70 and 80mm (the research)."""
-    from aicad.processes.cnc import cnc_rules
+    from aicad.kits.machining import cnc_rules
 
     assert cnc_rules.stock_for(32.0) == ("faced from cast plate", 35.0)
     assert cnc_rules.stock_for(40.0) == ("cast plate", 40.0)

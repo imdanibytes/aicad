@@ -1346,7 +1346,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Wrap):
         return _apply_wrap(feature, body, roles, notes)
     if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
-        from aicad.processes.sheet.kernel import sheet_features as sheet
+        from aicad.kits.sheet.kernel import sheet_features as sheet
 
         if body is None:
             raise ModelError(f"needs an existing sheet to {'bend' if isinstance(feature, Flange) else 'press'} "
@@ -1357,7 +1357,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
                                 _nonempty(_face(body, feature.toward, feature, roles)), feature)
         return sheet.louvres(body, _local_frame(body, datums, feature.face, feature, roles), feature)
     if isinstance(feature, (Corner, Embosses, ExtrudedHoles, Perforation)):  # sheet metal, round two
-        from aicad.processes.sheet.kernel import sheet_features as sheet
+        from aicad.kits.sheet.kernel import sheet_features as sheet
 
         if body is None:
             raise ModelError("needs an existing sheet", path=feature.path, code="needs-body", source=feature._source)

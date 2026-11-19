@@ -23,7 +23,7 @@ from aicad.cache import BuildCache
 from aicad.core.part_class import FlagSets
 from aicad.core.units import Quantity
 from aicad.diagnostics import Diagnostic
-from aicad.processes.cnc.kernel import cnc_lints
+from aicad.kits.machining.kernel import cnc_lints
 from aicad.profile import Profile, recording_reads
 
 CNC = Profile(process="cnc", material="aluminium_6061")

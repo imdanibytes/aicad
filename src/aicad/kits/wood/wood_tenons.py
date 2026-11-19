@@ -14,7 +14,7 @@ from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.core.vec import cross as _cross
 from .wood_common import _AXES, _EPS, _axis, _clearance, _dedupe, _grain, _p, _q, _sign, _square
-from aicad.processes.wood import wood_rules as rules
+from aicad.kits.wood import wood_rules as rules
 
 
 def _u(axis: int, sign: float = 1.0) -> tuple:

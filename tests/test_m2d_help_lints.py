@@ -4,7 +4,7 @@ same text byte for byte."""
 import pytest
 
 from aicad.cli import main
-from aicad.lints import LINTS, lints_text
+from aicad.lints import LINTS, lints_text, processes_of
 
 # the twelve lints: M2d's first eight, load-unsupported (M2d Task 6, round 2 revisions), load-unstated (after the
 # proof loop), internal-void (the final review) and the mech kit's load-path (D1 Task 7)
@@ -54,7 +54,7 @@ def test_aicad_help_lints_prints_the_registry(capsys):
     assert set(LINTS) == set(EIGHT)
     for code in EIGHT:
         info = LINTS[code]
-        processes = ", ".join(info.processes) if info.processes else "every process"
+        processes = ", ".join(processes_of(info)) if processes_of(info) else "every process"
         assert f"{code}  {info.level}  {processes}" in out
         assert f"measures: {info.measures}" in out and f"fix: {info.fix}" in out
 

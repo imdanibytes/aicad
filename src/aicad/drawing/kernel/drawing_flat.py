@@ -21,9 +21,9 @@ def _num(x: float, places: int = 3) -> str:
 
 def flat_view(node, profile):
     """`(View2D, flat)` of `node`'s flat pattern, or `(None, note)` when it does not unfold."""
-    from aicad.processes.sheet.kernel.fab_sheet import flat_view as view_of
-    from aicad.processes.sheet.kernel.sheet_lints import flat_of
-    from aicad.processes.sheet.kernel.unfold import NotASheet
+    from aicad.kits.sheet.kernel.fab_sheet import flat_view as view_of
+    from aicad.kits.sheet.kernel.sheet_lints import flat_of
+    from aicad.kits.sheet.kernel.unfold import NotASheet
 
     flat = flat_of(node, profile)
     if isinstance(flat, NotASheet):

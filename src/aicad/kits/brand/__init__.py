@@ -339,7 +339,7 @@ CODES = (
 )
 
 KIT = register(Kit(
-    name="brand", module=__name__,
+    name="brand", module=__name__, requires=("sheet",),
     summary="a product's design language as data (palette, bends, reveals, show faces, windows) and a check of it",
     codes=CODES,
 ))

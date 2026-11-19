@@ -9,7 +9,7 @@ import pytest
 from aicad import Assembly, Box, Part, Pose, build, deg, mm
 from aicad.kernel import xcaf
 from aicad.kernel.export import ExportFailed
-from aicad.kernel.xcaf import COLOURS, read_back, write_xcaf
+from aicad.kernel.xcaf import process_colours, read_back, write_xcaf
 
 
 class Block(Part):
@@ -78,7 +78,7 @@ def test_colours_by_process_read_back_in_srgb(top, tmp_path):
     path = tmp_path / "top.step"
     write_xcaf(top.built, _names(top), path, top.profile)
     by = {n.product: n.colour for n in read_back(path).walk() if n.colour is not None}
-    assert by["P01 Block"] == COLOURS["cnc"] and by["B01 CUBE8"] == COLOURS["none"], by
+    assert by["P01 Block"] == process_colours()["cnc"] and by["B01 CUBE8"] == process_colours()["none"], by
 
 
 def test_a_compounds_colour_is_read_from_its_solids(tmp_path):
@@ -107,7 +107,7 @@ def test_a_compounds_colour_is_read_from_its_solids(tmp_path):
     builder.Add(compound, BRepPrimAPI_MakeBox(10, 10, 10).Shape())
     builder.Add(compound, BRepPrimAPI_MakeBox(gp_Pnt(20, 0, 0), 5, 5, 5).Shape())
     top, product = shapes.NewShape(), shapes.AddShape(compound, False, False)
-    colours.SetColor(product, Quantity_Color(*xcaf._rgb(COLOURS["cable"]), Quantity_TOC_sRGB), XCAFDoc_ColorGen)
+    colours.SetColor(product, Quantity_Color(*xcaf._rgb(xcaf.process_colours()["cable"]), Quantity_TOC_sRGB), XCAFDoc_ColorGen)
     shapes.AddComponent(top, product, TopLoc_Location())
     shapes.UpdateAssemblies()
     path = tmp_path / "c.step"
@@ -124,8 +124,8 @@ def test_a_compounds_colour_is_read_from_its_solids(tmp_path):
     shapes2.GetReferredShape_s(components.Value(1), ref)
     shape = shapes2.GetShape_s(ref)
     assert xcaf._colour_of(colours2, shape) is None  # OCCT-067: not on the compound
-    assert xcaf._colour_leaves(colours2, shape) == COLOURS["cable"]
-    assert read_back(path).children[0].colour == COLOURS["cable"]
+    assert xcaf._colour_leaves(colours2, shape) == xcaf.process_colours()["cable"]
+    assert read_back(path).children[0].colour == xcaf.process_colours()["cable"]
 
 
 SCRIPT = textwrap.dedent("""

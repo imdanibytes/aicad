@@ -1,6 +1,6 @@
 """The sewn kit (the folding chair's canvas): fabric panels cut from a roll and sewn, their edges hemmed or sewn into a
-sleeve round a rail; the sewn lints (`aicad.processes.sewn.kernel.sewn_lints`) and the fab pack's `sewn.md` and 1:1 cut patterns
-(`aicad.processes.sewn.kernel.fab_sewn`) read them.
+sleeve round a rail; the sewn lints (`aicad.kits.sewn.kernel.sewn_lints`) and the fab pack's `sewn.md` and 1:1 cut patterns
+(`aicad.kits.sewn.kernel.fab_sewn`) read them.
 
     from aicad.kits import sewn, weld
 
@@ -48,6 +48,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
+from aicad.kits.sewn.sewn_process import PROCESSES
 from aicad.kits import check_call
 
 __all__ = ["GAP_LEAST", "ROLL_WIDTH", "SLIT", "STITCH", "Panel", "panel", "pattern", "sleeve"]
@@ -268,4 +269,5 @@ def roll_length(cut: tuple, roll: float) -> float | None:
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/sewn.kit`
 KIT = register(Kit(
     name="sewn", module=__name__, requires=("weld",),
-    summary="sewn textiles: fabric panels cut from a roll, hemmed or sewn into a sleeve round a rail"))
+    summary="sewn textiles: fabric panels cut from a roll, hemmed or sewn into a sleeve round a rail",
+    processes=PROCESSES))

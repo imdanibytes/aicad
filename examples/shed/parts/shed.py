@@ -80,7 +80,7 @@ import math
 from aicad import Angle, Assembly, Length, build_order, deg, kPa, m, mm, step_note
 from aicad.cards import timber
 from aicad.kits import framing
-from aicad.processes.timber import framing_rules
+from aicad.kits.framing import framing_rules
 
 BEARER = JOIST = RAFTER = timber.metric(47, 100)
 STUD = timber.metric(47, 75)

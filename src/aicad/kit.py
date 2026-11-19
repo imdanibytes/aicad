@@ -12,8 +12,11 @@ A kit's module ends with its declaration, registered on import:
   `solvers`, `readers`, `codes`, `properties` (the material properties it reads), `tables` and `asking`, each
   checked and merged by its handler, `aicad.analysis.kits` (its module docstring says what each declares).
 
-Sections for processes, settings, material data and traits join in later steps (the spec's O2-O5), each with a handler
-of its own in `SECTIONS`: `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by
+- the process section: `processes`, its manufacturing processes (`aicad.process.Process`, one kit per kind), merged
+  into the process registry by its handler, `aicad.process_kits`.
+
+Sections for settings, material data and traits join in later steps (the spec's O3-O5), each with a handler of its own
+in `SECTIONS`: `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by
 kind), `core_clash(kit)` (a name the core has), `refs(kit, every)` (its names of other kits' things), `added`,
 `dropped`, `ordered(kits)`, `changed()` and `loaded()`; `error`, the error class it refuses with.
 
@@ -42,7 +45,7 @@ CORE = "aicad.analysis.fallbacks"  # the core's own kit, `declared`: temperature
 FOLDER = Path(__file__).parent / "builtin_kits"
 SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
-SECTIONS = ("aicad.analysis.kits",)  # each section's handler module
+SECTIONS = ("aicad.analysis.kits", "aicad.process_kits")  # each section's handler module
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
@@ -81,6 +84,8 @@ class Kit:
     properties: tuple = ()
     tables: tuple = ()
     asking: str = ""
+    # the process section (`aicad.process_kits`)
+    processes: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

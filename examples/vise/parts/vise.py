@@ -7,7 +7,7 @@ Intake:
   on the ways, the slot, the jaw seats and the base, with their holes drilled and tapped. The rest is steel, turned
   or milled (assumed): the Tr16x4 screw, the jaw plates, the keeper, the collar and the handle.
 - Casting rules: `[cast]`'s defaults (min wall 4mm, draft 1deg, inside fillet 3mm, allowance 3mm, pulled along +z;
-  assumed: typical grey-iron figures, sources in `aicad.processes.cast.cast_rules`). Every cast wall here is drafted 1.5deg.
+  assumed: typical grey-iron figures, sources in `aicad.kits.cast.cast_rules`). Every cast wall here is drafted 1.5deg.
 - Plain, not fancy: no swivel base and no anvil (assumed).
 - Fixings: four M10 bench bolts through the base flange; M6 countersunk screws hold the jaw plates; M6 cap screws hold
   the keeper.

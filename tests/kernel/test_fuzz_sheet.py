@@ -9,9 +9,9 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Extrude, Flange, Part, Sketch, build, deg, mm
-from aicad.processes.sheet.kernel.sheet_lints import flat_of
+from aicad.kits.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import Profile
-from aicad.processes.sheet.sheet_rules import developed, din_k_factor
+from aicad.kits.sheet.sheet_rules import developed, din_k_factor
 
 SHEET = Profile(process="sheet", material="steel")
 

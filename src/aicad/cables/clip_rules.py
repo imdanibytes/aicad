@@ -355,7 +355,7 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                          thread=(wall + nut_h, None, f"through the {wall:g}mm sheet and its {nut_h:g}mm nut "
                                                      f"(ISO 4032)"),
                          screw=name, engagement=None)
-        from aicad.processes.cnc.cnc_rules import WALLS, tap_relief_needed
+        from aicad.kits.machining.cnc_rules import WALLS, tap_relief_needed
 
         drill = d - pitch
         depth = min(TAP_DEPTH.value * d, wall)

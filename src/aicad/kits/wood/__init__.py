@@ -43,7 +43,7 @@ the kernel knows: the kit gives the meeting a maker (`Meeting.made`,
 returns the solids or a frame as tuples, and the kernel builds them. Each
 maker reads the layout its joint's rule checked.
 
-**Grain and movement** (the table example; `aicad.processes.wood.wood_rules`): a `wood`
+**Grain and movement** (the table example; `aicad.kits.wood.wood_rules`): a `wood`
 part's grain runs along its `grain` axis (else its longest), sawn `sawn`;
 `wood.seasonal(material, size)` is how far a size across the grain shrinks
 and swells over the project's `[wood]` year, to size a slot or a gap with.
@@ -55,7 +55,7 @@ across its glue line (over 1mm warns `wood-tenon-width`: twin tenons); and
 `wood.movement_ok(top, held_by=[...], moves_with=[...])` moves the board
 through its year, across its width and in its thickness, against every part
 that holds it, each solid-wood holder moving too about its own fixed line
-(`aicad.processes.wood.kernel.wood_checks`): a slot, a groove or a button's gap too short
+(`aicad.kits.wood.kernel.wood_checks`): a slot, a groove or a button's gap too short
 fails, and so does a button whose tongue leaves its groove. A flatsawn board
 cups (`wood-cup` over 1mm, unless a `wood.movement_ok` names it: held flat).
 
@@ -82,6 +82,7 @@ from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
+from aicad.kits.wood.wood_process import PROCESSES
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.core.boolean import opposite_faces as _opposite
 
@@ -644,7 +645,7 @@ class _Tails:
 def _dovetail_layout(info: RegionInfo, tails: Part, pins: str, count: int | None, run: float, half_blind: bool,
                      lap: float | None) -> "_Tails | str":
     """The layout of a dovetail at the corner `info` describes (the tails board `a`), or why it is refused."""
-    from aicad.processes.wood import wood_rules as rules
+    from aicad.kits.wood import wood_rules as rules
 
     a = tails.name
     ia, ib = _axis(info.a_rest[0]), _axis(info.b_rest[0])
@@ -812,7 +813,7 @@ def dovetail(tails: Part, pins: Part, *, count: int | None = None, slope=None, h
     for one); a tails board whose grain does not run toward the joint (its tails would be short grain); a lap under
     3mm or over half the pins board. Refused (`bad-feature-args`): a count under 1, a slope that is not a ratio, a
     lap without `half_blind`, a negative clearance."""
-    from aicad.processes.wood import wood_rules as rules
+    from aicad.kits.wood import wood_rules as rules
 
     source = caller_source()
     check_call("wood.dovetail", tails, pins, reason, source)
@@ -879,12 +880,12 @@ class Movement:
 def seasonal(material: str, size: Quantity, *, sawn: str = "flat", across: str = "width") -> Movement:
     """How far `size` (a width, or a distance from a board's fixed line) of `material`, sawn `sawn` ("flat",
     "quarter", "rift"), across its `"width"` or its `"thickness"`, shrinks and swells over the project's `[wood]` year
-    (`aicad.processes.wood.wood_rules`: the Wood Handbook's coefficients and its sorption model). Size a slot, a groove or a gap with
+    (`aicad.kits.wood.wood_rules`: the Wood Handbook's coefficients and its sorption model). Size a slot, a groove or a gap with
     it in `build()`; `wood.movement_ok` checks the result as modelled.
 
         grow = wood.seasonal("white_oak", 330 * mm, sawn="quarter")   # a breadboard peg 330mm from the middle
         self.slot = Extrude(Sketch.slot(peg + grow.total, peg, along="v").on(...), cut=True)"""
-    from aicad.processes.wood import wood_rules as rules
+    from aicad.kits.wood import wood_rules as rules
     from aicad.profile import active_profile
 
     source = caller_source()
@@ -955,10 +956,10 @@ _GLUED = ("wood.finger_joint", "wood.rebate", "wood.dado", "wood.mitre", "wood.m
 
 @dataclasses.dataclass(frozen=True)
 class WoodJoint(Declaration):
-    """One glued wood kit joint of the checking assembly (`aicad.processes.wood.kernel.wood_checks.run_joint`): its `call` name,
+    """One glued wood kit joint of the checking assembly (`aicad.kits.wood.kernel.wood_checks.run_joint`): its `call` name,
     `kind` (`"wood.mortise_tenon"` ...), its parts `a` and `b`, and its `meeting` node."""
 
-    measured_by = Measured("aicad.processes.wood.kernel.wood_checks:run_joint")
+    measured_by = Measured("aicad.kits.wood.kernel.wood_checks:run_joint")
 
     call: str = ""
     kind: str = ""
@@ -978,11 +979,11 @@ class WoodJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class WoodMovement(Declaration):
-    """`wood.movement_ok` (`aicad.processes.wood.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
+    """`wood.movement_ok` (`aicad.kits.wood.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
     `moves_with` carried with it; `fixed_at` the part on its fixed line across its width (None: its middle); `bite`
     (mm). Naming a board here holds it flat: its `wood-cup` warning is dropped."""
 
-    measured_by = Measured("aicad.processes.wood.kernel.wood_checks:run_movement")
+    measured_by = Measured("aicad.kits.wood.kernel.wood_checks:run_movement")
 
     board: object = None
     held_by: tuple = ()
@@ -1009,7 +1010,7 @@ def joints_of(assembly: Assembly) -> list:
 def checks(assembly: Assembly) -> tuple:
     """A `WoodJoint` check for each glued wood kit joint `assembly` made (`finger_joint`, `rebate`, `dado`, `mitre`,
     `dovetail`, and `mortise_tenon` unless `glued=False`): no glue line wider than 100mm across one part's grain and
-    along the other's (`aicad.processes.wood.wood_rules.CROSS_GRAIN`); a tenon's grain along the tenon, its length (read as cut where
+    along the other's (`aicad.kits.wood.wood_rules.CROSS_GRAIN`); a tenon's grain along the tenon, its length (read as cut where
     `wood.tenons_meet` cut it), and no other tenon in the same leg colliding with it or within 0.5mm of it
     (`wood_rules.TENON_GAP`: the fix is `wood.tenons_meet`); a dovetail's layout, named. In the assembly's `checks()`:
     `yield from wood.checks(self)`."""
@@ -1045,7 +1046,7 @@ def checks(assembly: Assembly) -> tuple:
 @declares
 def movement_ok(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = None, bite: Quantity = 3 * mm,
              name: str | None = None) -> WoodMovement:
-    """A check that solid-wood `board` (a table top) can move through its year (`aicad.processes.wood.wood_rules`: the `[wood]`
+    """A check that solid-wood `board` (a table top) can move through its year (`aicad.kits.wood.wood_rules`: the `[wood]`
     humidity range, its species and how it was sawn) against every part that holds it, `held_by` (the aprons, the
     breadboard ends, the pegs through its tongue), carrying `moves_with` (the buttons screwed to it):
 
@@ -1062,7 +1063,7 @@ def movement_ok(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = 
     Nothing may run into a holder (a tongue in its groove, a top over a button's tongue); a carried part reaching
     into a holder (a button's tongue in its groove) must keep `bite` in it, where it enters, through the year. Each
     fixing that blocks it fails, with how far it must move and how far it can
-    (`aicad.processes.wood.kernel.wood_checks.run_movement`). Naming the board here holds it flat: its `wood-cup` warning is
+    (`aicad.kits.wood.kernel.wood_checks.run_movement`). Naming the board here holds it flat: its `wood-cup` warning is
     dropped."""
     source = caller_source()
     if not isinstance(board, Part) or isinstance(board, PartPattern):
@@ -1093,4 +1094,5 @@ from .wood_tenons import Peg, Wedge, mortise_tenon, tenons_meet  # noqa: F401  (
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
 KIT = register(Kit(
     name="wood", module=__name__,
-    summary="solid-wood joinery: box and carcass joints, tenons, dovetails, grain and seasonal movement"))
+    summary="solid-wood joinery: box and carcass joints, tenons, dovetails, grain and seasonal movement",
+    processes=PROCESSES))

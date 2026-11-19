@@ -341,7 +341,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
     # sets one, then to the project default (`[project]` in project.toml).
-    process: str | None = None  # one of `aicad.process.PROCESSES`
+    process: str | None = None  # one of `aicad.process.processes()`
     material: str | None = None  # a built-in material or a `[materials.<name>]`
     # L1: the build direction in the part's own axes, as [fdm] print_direction; None defers to the nearest
     # ancestor, then the profile

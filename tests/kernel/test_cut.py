@@ -10,7 +10,7 @@ import pytest
 
 from aicad import Assembly, Chamfer, Extrude, Flange, Holes, Part, Sketch, build, mm
 from aicad.errors import AicadError
-from aicad.process import PROCESSES
+from aicad.process import processes
 from aicad.profile import Profile, load_profile
 
 CUT = Profile(process="cut", material="steel")
@@ -60,15 +60,15 @@ def _codes(result, code):
 
 
 def test_the_registry_entry():
-    p = PROCESSES["cut"]
+    p = processes()["cut"]
     assert p.settings == "cut" and p.lints == ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
                                                "hole-edge")
     assert p.scopable == ("cut-profile", "cut-small-hole", "hole-edge")
-    assert (p.machined, p.printed, p.part_file, p.fab_module) == (False, False, "step", "aicad.processes.cut.kernel.fab_cut")
+    assert (p.machined, p.printed, p.part_file, p.fab_module) == (False, False, "step", "aicad.kits.cut.kernel.fab_cut")
 
 
 def test_a_profile_reads_its_plate_cut_length_and_pierces():
-    from aicad.processes.cut.kernel.cut_lints import describe
+    from aicad.kits.cut.kernel.cut_lints import describe
 
     r = build(Plate(), CUT)
     assert not _codes(r, "cut-profile") and not _codes(r, "cut-thickness")
@@ -140,8 +140,8 @@ def test_the_cut_section_reads_and_refuses(tmp_path):
 
 
 def test_the_blank_and_the_rules():
-    from aicad.processes.cut import cut_rules as rules
-    from aicad.processes.cut.kernel.cut_lints import blank
+    from aicad.kits.cut import cut_rules as rules
+    from aicad.kits.cut.kernel.cut_lints import blank
 
     r = build(Plate(), CUT)
     assert blank(r.built, object(), "80 x 40 x 5 mm", "steel", CUT) == "80 x 40 mm profile from 5mm plate, laser cut " \
@@ -160,7 +160,7 @@ class Two(Assembly):
 
 def test_the_fab_pack_writes_cut_md_and_a_dxf_per_row(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.processes.cut.kernel.fab_cut import pack
+    from aicad.kits.cut.kernel.fab_cut import pack
 
     profile = CUT
     r = build(Two(), profile)

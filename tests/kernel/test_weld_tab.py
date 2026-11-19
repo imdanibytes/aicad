@@ -118,7 +118,7 @@ def test_refusals():
 
 def test_the_schedule_lists_the_tab(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.processes.tube.kernel.fab_welds import write_welds
+    from aicad.kits.weld.kernel.fab_welds import write_welds
 
     r = build(_frame(), STEEL)
     files, text, _ = write_welds(r.built, bom_build(r, STEEL), tmp_path, STEEL)

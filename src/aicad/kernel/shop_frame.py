@@ -133,7 +133,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
     `.3mf` (`_stl`, `_3mf`, print pose as `--each`). The short path is the path below the root
     (`y.bed`). Tree order."""
     from aicad.kernel.export import _3mf, _stl, _step, _with_bodies, _write, print_pose
-    from aicad.process import PROCESSES, part_file_of, print_direction_of, process_of
+    from aicad.process import part_file_of, print_direction_of, process_of, processes
 
     out = Path(out)
     written, seen = [], set()
@@ -147,7 +147,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
         ext = part_file_of(node.part, profile)
         if ext == "step":
             # a moulded part has no shop frame: its STEP is in its own axes, as its mould is drawn
-            own_axes = PROCESSES[process_of(node.part, profile).value].own_axes
+            own_axes = processes()[process_of(node.part, profile).value].own_axes
             moved = node.local_body.shape if own_axes else BRepBuilderAPI_Transform(
                 node.local_body.shape, shop_frame(node, profile).trsf(), True).Shape()
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"

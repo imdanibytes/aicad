@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
 from aicad.errors import AicadError, caller_source
-from aicad.process import PROCESSES
+from aicad.process import processes
 from aicad.profile import Profile, active_profile
 
 
@@ -199,8 +199,8 @@ class HoleSpec(HoleSpecBase):
         active one): on FDM each segment plus its allowance; under any other process the nominal sizes. A tapped
         hole is modelled on FDM and wherever `modelled=True` (`_resolve_modelled`), and `modelled=False` on FDM is
         refused (`bad-hole`)."""
-        if not isinstance(process, str) or process not in PROCESSES:
-            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(PROCESSES)})",
+        if not isinstance(process, str) or process not in processes():
+            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(processes())})",
                             source=caller_source())
         p = profile if profile is not None else active_profile()
         fdm = process == "fdm"

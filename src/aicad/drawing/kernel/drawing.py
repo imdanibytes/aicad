@@ -81,7 +81,7 @@ from aicad.drawing.kernel.drawing_views import (
     view_annotations,
     view_axes,
 )
-from aicad.process import PROCESSES
+from aicad.process import processes
 from aicad.traits import has
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
@@ -172,7 +172,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "tolerance": profile.cnc_tolerance if PROCESSES[row.process].tolerance else "",
+        "tolerance": profile.cnc_tolerance if processes()[row.process].tolerance else "",
         "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }
@@ -299,7 +299,7 @@ def _cause(what: str):
 def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, details, views, sheet, scale,
              projection, band):
     from aicad.hole.kernel.fab_holes import hole_rows
-    from aicad.processes.tube.kernel.fab_welds import drawing_notes as tube_notes_of
+    from aicad.kits.weld.kernel.fab_welds import drawing_notes as tube_notes_of
 
     where = node.part.path
     threads = thread_sites(node, frame)  # its external threads, drawn cosmetic (ISO 6410-1)
@@ -406,13 +406,13 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
     covers = [declared_covers(rec, rows, cuts[0], mounts, others) for rec in dims]  # the lint's
 
-    from aicad.processes.cast.kernel.fab_cast import drawing_notes as _cast_notes
+    from aicad.kits.cast.kernel.fab_cast import drawing_notes as _cast_notes
 
-    from aicad.processes.gear.kernel.gear_lints import drawing_notes as _gear_notes
+    from aicad.kits.machining.kernel.gear_lints import drawing_notes as _gear_notes
 
     # a cast part: what is machined, and the rest as cast; a gear part: how its teeth are cut
     cast_notes = [*_cast_notes(node, profile), *_gear_notes(node, profile)]
-    from aicad.processes.timber.kernel.fab_timber import drawing_notes as _timber_notes
+    from aicad.kits.framing.kernel.fab_timber import drawing_notes as _timber_notes
 
     timber_notes, marked = _timber_notes(result.built, node, parent, bom, profile)  # a timber member: its cut list line
     tube_notes, templated = tube_notes + timber_notes, templated | marked

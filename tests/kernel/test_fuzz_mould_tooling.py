@@ -6,7 +6,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Extrude, Mould, Part, Parting, Shell, Sketch, build, deg, mm
-from aicad.processes.mould.kernel import fab_mould
+from aicad.kits.mould.kernel import fab_mould
 from aicad.profile import Profile
 
 ABS = Profile(process="mould", material="abs", mould_draft=1 * deg)

@@ -71,7 +71,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
     added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
-    `aicad.processes.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
+    `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
     facets = None if store is None else facet_store_for(store.cache, store.facet_base,

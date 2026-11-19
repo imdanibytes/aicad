@@ -258,7 +258,7 @@ def pin_plates(reader, parts, frame, origin, point, normal, d: float, skip=()) -
 def findings(node, profile) -> list[Diagnostic]:
     """`node`'s `hole-edge` findings: a cnc part's among its CNC findings (`cnc_lints.findings`, so stored beside its
     body in a build cache and replayed on a hit, as they are), any other part's made once per node and profile."""
-    from aicad.processes.cnc.kernel import cnc_lints as cnc
+    from aicad.kits.machining.kernel import cnc_lints as cnc
     from aicad.process import process_of
 
     if process_of(node.part, profile).value == "cnc":
@@ -479,7 +479,7 @@ def _cylinders(table, holes):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cylinder
 
-    from aicad.processes.cnc.kernel.cnc_lints import _feature_faces
+    from aicad.kits.machining.kernel.cnc_lints import _feature_faces
 
     out = []
     for face in _feature_faces(table, holes):
@@ -526,7 +526,7 @@ def _resolved(spec, process: str, profile):
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
-    from aicad.processes.cnc.kernel.cnc_lints import SKIPPED, _diag, _feature_faces
+    from aicad.kits.machining.kernel.cnc_lints import SKIPPED, _diag, _feature_faces
     from aicad.hole.kernel.hole_checks import _outline, hole_axes
     from aicad.hole.kernel.holes import HoleOutline
     from aicad.kernel.lint_common import _face_sources
@@ -621,7 +621,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     than `EDGE_D` x its own diameter d0 (EN 1993-1-8 Table 3.3's e1, e2 >= 1.2 d0), the least distance round it at
     the plate's mid-depth (no load direction is known here: `mech.stands_ok` reads a pin's along its force)."""
     from aicad.core.features import Holes
-    from aicad.processes.cnc.kernel.cnc_lints import _diag, _feature_faces
+    from aicad.kits.machining.kernel.cnc_lints import _diag, _feature_faces
     from aicad.hole.kernel.holes import HoleOutline
     from aicad.kernel.lint_common import _face_sources
 

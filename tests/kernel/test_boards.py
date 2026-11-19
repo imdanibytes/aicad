@@ -8,7 +8,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Part, build, mm
-from aicad.processes.board import board_rules as rules
+from aicad.kits.framing import board_rules as rules
 from aicad.cards import timber
 from aicad.kits import framing
 
@@ -173,7 +173,7 @@ def test_a_raked_sheet_builds_to_its_outline_and_its_opening():
 
     r = build(Gable())
     assert r.built is not None and not [d for d in r.diagnostics if d.level == "error"]
-    from aicad.processes.board.kernel.fab_boards import board_nodes
+    from aicad.kits.framing.kernel.fab_boards import board_nodes
     from aicad.kernel.faces import volume
     from aicad.profile import Profile
 
@@ -290,7 +290,7 @@ def test_nail_row_counts_and_edges():
 
 def test_the_boards_pack(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.processes.board.kernel.fab_boards import pack, write_boards
+    from aicad.kits.framing.kernel.fab_boards import pack, write_boards
     from aicad.profile import Profile
 
     r, profile = deck(), Profile()

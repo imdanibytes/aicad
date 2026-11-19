@@ -20,8 +20,8 @@ import pytest
 from aicad import USB_C, Assembly, Box, Cut, Datum, Extrude, Holes, Part, Sketch, build, joint, mm
 from aicad.diagnostics import ALLOWABLE
 from aicad.kits.electronics import Plug
-from aicad.lints import LINTS
-from aicad.process import PROCESSES
+from aicad.lints import LINTS, processes_of
+from aicad.process import processes
 from aicad.profile import Profile
 
 
@@ -420,9 +420,9 @@ def test_the_host_board_is_never_counted():
 
 
 def test_each_registered_lint_matches_its_implementation():
-    from aicad.kernel.lint import BODY_LINTS, IMPLEMENTED
+    from aicad.kernel.lint import body_lints, implemented
 
-    assert set(LINTS) == set(IMPLEMENTED)
+    assert set(LINTS) == set(implemented())
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
             "load-unstated", "internal-void", "load-path",  # load-path: the mech kit's (D1 Task 7)
@@ -465,12 +465,12 @@ def test_each_registered_lint_matches_its_implementation():
             "sheet-clinch", "mould-boss-sink"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
-        body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
-        if code in BODY_LINTS:
-            assert info.processes == body
+        body = tuple(kind for kind, process in processes().items() if code in process.lints)
+        if code in body_lints():
+            assert processes_of(info) == body
         else:
             assert not body
-        assert info.processes == IMPLEMENTED[code]
+        assert processes_of(info) == implemented()[code]
         assert info.origin == ("kits.mech" if code == "load-path" else "core")
         assert info.measures and info.fix
     # every lint can be allowed; the other allowable codes are not lints

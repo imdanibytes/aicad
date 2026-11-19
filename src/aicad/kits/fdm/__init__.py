@@ -21,6 +21,7 @@ from aicad.core.part import Assembly, Part
 from aicad.core.units import mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
+from aicad.kits.fdm.fdm_process import PROCESSES
 from aicad.kits import KitJoint
 from aicad.core.part_fields import optional
 
@@ -812,4 +813,5 @@ def fdm_text() -> str:
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fdm.kit`
 KIT = register(Kit(
     name="fdm", module=__name__,
-    summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams"))
+    summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams",
+    processes=PROCESSES))

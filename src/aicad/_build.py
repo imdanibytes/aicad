@@ -53,8 +53,8 @@ from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
 from aicad.kernel import overlaps
-from aicad.processes.cnc.kernel import cnc_lints
-from aicad.processes.wood.kernel import wood_lints
+from aicad.kits.machining.kernel import cnc_lints
+from aicad.kits.wood.kernel import wood_lints
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint

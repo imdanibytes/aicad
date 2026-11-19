@@ -10,7 +10,7 @@ from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Datum, Extrude, Part, Sketch, build, mm
-from aicad.processes.wood import wood_rules as rules
+from aicad.kits.wood import wood_rules as rules
 from aicad.kits import wood
 from aicad.profile import Profile
 

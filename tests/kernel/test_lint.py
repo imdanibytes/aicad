@@ -500,10 +500,10 @@ def test_unused_port_fires_under_every_process():
 
 
 def test_every_process_lint_has_a_body_lint():
-    from aicad.kernel.lint import BODY_LINTS
-    from aicad.process import PROCESSES
+    from aicad.kernel.lint import body_lints
+    from aicad.process import processes
 
-    assert {code for p in PROCESSES.values() for code in p.lints} == set(BODY_LINTS)
+    assert {code for p in processes().values() for code in p.lints} == set(body_lints())
 
 
 # --- unused-port counts joints, .on() and assembly datums (M2a) ----------------------------------------

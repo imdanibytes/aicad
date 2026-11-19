@@ -62,7 +62,6 @@ class Footed(Assembly):
 @pytest.fixture(scope="module")
 def footed():
     import aicad.structure.kernel.structure_measured as ks
-    from aicad.structure.kernel import structure_readings
 
     readings = []
     real = ks.verdict
@@ -108,7 +107,7 @@ def test_a_joints_screws_and_its_tab_are_reported_each_in_its_worst_reading(monk
     from aicad.structure.joints import ScrewRating
     from aicad.structure.kernel import structure_readings as ks  # where the joints are rated
 
-    real = structure_readings._rate_joint
+    real = ks._rate_joint
 
     def rated(*args, **kw):
         out = real(*args, **kw)

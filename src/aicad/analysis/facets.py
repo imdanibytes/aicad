@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from aicad.core.units import is_number
 from aicad.errors import AicadError
+from aicad.kit import load_builtin
 
 # the entity kinds the core gives (a part's, its ports', a cable's) and those kept for kits to come; a kit adds its
 # own (`Kit.entities`), so the kinds are these and every registered kit's
@@ -174,8 +175,6 @@ class _Facets(dict):
 
     def _ready(self):
         if not _LOADED[0]:  # set by `aicad.kit.load_builtin` once every built-in kit has registered
-            from aicad.kit import load_builtin
-
             load_builtin()
 
     def __getitem__(self, key):

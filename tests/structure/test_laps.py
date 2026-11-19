@@ -50,7 +50,6 @@ class Seam(Assembly):
 @pytest.fixture(scope="module")
 def seam():
     import aicad.structure.kernel.structure_measured as ks
-    from aicad.structure import frame
 
     readings = []
     real = ks.verdict
@@ -189,7 +188,7 @@ def test_contacts_that_did_not_settle_are_said(monkeypatch):
     # out of passes, the frame solver reports the state reached (Solution.converged False): holds says so
     from aicad.structure.kernel import structure_readings as ks  # where the frame is solved
 
-    real = frame.solve
+    real = ks.solve
     monkeypatch.setattr(ks, "solve", lambda frame, fixed, loads, **kw: real(frame, fixed, loads, passes=0))
     result = build(Seam(), Profile(process="fdm", material="petg", infill=0.99))  # not the fixture's: measured afresh
     [c] = [c for c in result.checks if c.name.startswith("holds")]

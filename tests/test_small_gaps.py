@@ -144,7 +144,7 @@ def test_a_bad_colour_stops_the_build_at_its_class():
 
 
 def test_the_render_draws_a_parts_colour_and_the_palette_otherwise():
-    from aicad.kernel.render import PALETTE, _body_colour
+    from aicad.kernel.render_scene import PALETTE, _body_colour
 
     assert _body_colour(SimpleNamespace(part=Red()), 3) == (255, 0, 0)
     assert _body_colour(SimpleNamespace(part=Plain()), 3) == PALETTE[3]

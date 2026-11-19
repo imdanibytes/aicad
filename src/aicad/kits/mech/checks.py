@@ -56,8 +56,8 @@ import math
 from aicad.checks import (Composed, PartDistance, RigidSweep, Roll, Shift, Spin, Swept, check_part, short_name,
                           sum_shifts)
 from aicad.core.graph import ModelError
-from aicad.core.part import (Part, PartPattern, Port, build_name, export_gap, export_hint, export_name, export_target,
-                             one_level, port_origin)
+from aicad.core.part import Part, PartPattern, Port, export_gap, export_name, export_target, one_level, port_origin
+from aicad.core.part_class import build_name, export_hint
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import ADDRESSING, caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion

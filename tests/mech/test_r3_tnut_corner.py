@@ -133,7 +133,7 @@ def _graph(brackets):
 
 
 def _counts(brackets):
-    from aicad.structure.kernel.stiffness_measured import _bracket_corner
+    from aicad.structure.kernel.stiffness_loops import _bracket_corner
 
     node, groups, g, kinds = _graph(brackets)
     out = {}

@@ -1,7 +1,7 @@
 import random, sys
 sys.path.insert(0, "/Users/danibytes/workspace/aicad")
 from tests.kernel.test_fuzz_ops import apply
-from aicad.kernel.ops import box
+from aicad.kernel.op_guards import box
 from aicad.kernel.tagged import KernelOpError
 seed, start, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 rng = random.Random(seed)

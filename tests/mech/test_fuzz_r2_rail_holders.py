@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.kernel.stiffness_measured import _holder_of
+from aicad.structure.kernel.stiffness_loops import _holder_of
 from aicad.parts import TNut
 
 

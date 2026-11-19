@@ -41,7 +41,7 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
-from aicad.kernel.ops import _kernel_errors, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
 from aicad.kernel.ruled_draft import _require_drafted, ruled_along, ruled_draft
 from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
 from aicad.refs.faceset import FaceSet

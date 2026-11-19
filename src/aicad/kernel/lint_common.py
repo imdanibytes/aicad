@@ -10,7 +10,7 @@ from OCP.gp import gp_Dir
 from OCP.gp import gp_Pnt
 from OCP.gp import gp_Trsf
 from aicad.core.boolean import cuts_of
-from aicad.core.part import FlagSets
+from aicad.core.part_class import FlagSets
 from aicad.core.part import Part
 from aicad.core.part import Port
 from aicad.core.vec import dot as _dot

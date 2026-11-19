@@ -26,13 +26,10 @@ from aicad.cables.kernel import posed
 from aicad.cables.path import Motion, Way, _place, _posed, sample
 from aicad.traits import has
 from aicad.cables.kernel.shared import piece_box as _piece_box
-from .cable_lengths import (  # noqa: F401  (moved; old paths kept)
-    Facts, ROOM_POSES, U_TURN, _broken, _current, _drop, _end_words, _grouping, _joined, _kind, _length, _life,
-    _mm, _motors, _no_length, _resistance, _row, _slack, _source, _turned, _u_turns, cable_current, clamp_spans,
-    end_terms, extreme_pose, given_length, lane_bound, length_terms, marks, pose_text, slack_places, slacked,
-    span_lanes,
+from .cable_lengths import (
+    Facts, _broken, _current, _kind, _length, _life, _mm, _no_length, _resistance, _slack, _source, _u_turns,
+    clamp_spans, end_terms, extreme_pose, lane_bound, pose_text,
 )
-from aicad.cables.path import room  # noqa: F401  (old path kept)
 
 
 def _moved_by(motion, part) -> bool:

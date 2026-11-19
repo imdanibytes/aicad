@@ -209,7 +209,7 @@ def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
 
     from aicad import A, Assembly, Power
     from aicad.electrics.circuits import SIGNAL_RULE
-    from aicad.cables.kernel.measured import cable_current
+    from aicad.cables.kernel.cable_lengths import cable_current
     from aicad.parts import Cable, LimitSwitch
 
     class Input(Part):

@@ -39,7 +39,7 @@ def test_the_turn_lines_half_diameter_is_the_radiuss_own(sided):
 def test_a_moving_spans_slack_is_said_in_it():
     """T4 m7: a span the slide moves its ends apart takes 5% of its worst, stowed in it ("on its span 0 ... (its
     ends move apart)"); here it is the cable's one span, so 5% of its free."""
-    from aicad.cables.kernel.measured import _mm
+    from aicad.cables.kernel.cable_lengths import _mm
 
     rules, _ = _rules(cables=(), side="CF9_4X05")
     length = rules["cside:length"]

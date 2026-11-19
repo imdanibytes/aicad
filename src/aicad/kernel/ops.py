@@ -32,22 +32,12 @@ from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable
-from .op_guards import (  # noqa: F401  (moved; old paths kept)
-    ABS_NOISE, BOUNDS_GAP, GUARD_EPS, TOOL_NOISE, Vec, _box, _builder_status, _common_volume, _cut_volume, _done,
-    _earlier_meeting, _explained, _guard_volume, _instance_effects, _intersected, _kernel_errors, _measured,
-    _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
-    _require_within, _retried, _shape_or_raise, _signed_volume, _tool_volumes, box, cut, tool_boxes,
+from .op_guards import (
+    Vec, _box, _common_volume, _done, _earlier_meeting, _explained, _guard_volume, _instance_effects, _intersected,
+    _kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
+    _require_within, _shape_or_raise, _tool_volumes, cut,
 )
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet  # noqa: F401  (old path kept)
-from aicad.refs.tags import between  # noqa: F401  (old path kept)
-from aicad.kernel.faces import plane_normal  # noqa: F401  (old path kept)
-from aicad.kernel import edge_retry  # noqa: F401  (old path kept)
-from .blend_ops import (  # noqa: F401  (moved; old paths kept)
-    LOOSE_EDGE, SHELL_TOL, SMOOTH_ANGLE, SMOOTH_THICKNESS, TRIM_TOL, _PIECE_ROLES, _beyond, _blend_tags,
-    _edge_faces, _explain_chamfer, _explain_fillet, _inner_frames, _join_shell, _one_surface,
-    _require_apart_shells, _require_tight, _require_unfolded, _require_whole_faces, _rolled_pairs, _shells,
-    _smooth_shell, _trim_to_openings, _xyz, chamfer, fillet, shell,
-)
+from .blend_ops import _PIECE_ROLES
 
 
 # The roles of *derived* faces, by the op that makes them: faces an op

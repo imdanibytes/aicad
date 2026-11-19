@@ -1,6 +1,7 @@
 from common import *
 import re, collections, time
 from aicad.kernel import ops
+from aicad.kernel import blend_ops
 from aicad.kernel.tagged import TaggedShape, KernelOpError
 from aicad.kernel.faces import FaceKey
 from aicad.refs.tags import TagTable, Tag
@@ -15,7 +16,7 @@ for cap in sys.argv[1:]:
         table = TagTable(faces={FaceKey(f): frozenset({Tag("base", f"f{i+1}")}) for i, f in enumerate(faces)})
         t0 = time.time()
         try:
-            ops.shell(TaggedShape(s, table), FaceSet(Tag("base", "open"), tuple(FaceKey(faces[i-1]) for i in r["open"]), None), r["t"], "shell1")
+            blend_ops.shell(TaggedShape(s, table), FaceSet(Tag("base", "open"), tuple(FaceKey(faces[i-1]) for i in r["open"]), None), r["t"], "shell1")
             c["BUILT now"] += 1; print("BUILT NOW", cap, r["id"], r["msg"][:150]); continue
         except KernelOpError as e:
             msg = str(e); st = getattr(e, "builder_status", None)

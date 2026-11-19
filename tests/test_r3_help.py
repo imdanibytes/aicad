@@ -110,6 +110,7 @@ def test_the_pages_kernel_figures_are_the_kernels():
     from aicad.structure.kernel import plate_measured as kp
     from aicad.kernel import solve_store
     from aicad.structure.kernel import stiffness_measured as tip, warping
+    from aicad.structure.kernel import stiffness_loops
     from aicad.structure import plates as sp
     from aicad.kits.cnc.tip_data import CALIBRATION
 
@@ -118,7 +119,7 @@ def test_the_pages_kernel_figures_are_the_kernels():
     assert f"its thickness is at most {kp.RATIO:g})" in text
     assert f"a degree-{sp.DEGREE} Legendre basis" in text and f"a boss capped at {sp.CAP:g}·t" in text
     assert f"a largest triangle of A/{warping.MESH}" in text
-    assert f"more than {tip.SHEAR_CENTRE:.0%} of its depth off its centroid" in text
+    assert f"more than {stiffness_loops.SHEAR_CENTRE:.0%} of its depth off its centroid" in text
     assert all(f"{kind}/" in text for kind in solve_store.KINDS)
     assert f"no factor in {CALIBRATION[0]:g} to {CALIBRATION[1]:g}x" in text
 

@@ -12,20 +12,10 @@ from aicad.cli import main
 from aicad.core.units import A, V
 from aicad.parts.data import PartError
 from aicad.electrics.device_catalogue import (
-    CONTROLLERS,
-    DRIVERS,
-    SOCKETS,
-    SUPPLIES,
-    SWITCHES,
-    ControllerSpec,
-    DriverSpec,
-    SupplySpec,
-    SwitchSpec,
-    controller,
-    driver,
-    supply,
-    switch,
+    CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, controller, driver,
+    supply, switch,
 )
+from aicad.electrics.device_sockets import SOCKETS
 from aicad.kits.cnc.tool_data import SPINDLES, spindle
 
 ROWS = [*SWITCHES.values(), *SUPPLIES.values(), *DRIVERS.values(), *CONTROLLERS.values()]

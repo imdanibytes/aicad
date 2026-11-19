@@ -193,7 +193,7 @@ def own_text(sec: Section, at: float | None = None) -> str:
 def section(shape, sec: Section, *, angle: float = 45.0, path: str | None = None) -> SectionView:
     """`sec` of `shape` (in its shop frame; `sec` turned into it by `to_shop`, or given in it): the module
     docstring's `SectionView`."""
-    from aicad.kernel.render import _half_space
+    from aicad.kernel.render_scene import _half_space
 
     try:
         direction, up, seen, along, look, normal = section_axes(sec.plane, sec.view)

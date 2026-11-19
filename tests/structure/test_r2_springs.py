@@ -169,7 +169,7 @@ def test_the_locked_loads_control_moves():
 def test_a_spinning_part_is_named_by_its_turning():
     """`_free_part` counts a node's turning at half its member's length: a screw spinning about its own axis (its
     nodes on the axis do not move) outranks a part moving by rounding."""
-    from aicad.structure.kernel.structure_measured import _free_motion, _free_part
+    from aicad.structure.kernel.structure_readings import _free_motion, _free_part
 
     mode = np.zeros((4, 6))
     mode[0, :3] = (1e-9, 0, 0)  # the rail: rounding

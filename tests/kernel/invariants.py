@@ -659,9 +659,10 @@ def assert_tight(before, after, what: str):
     stands further off its vertices or faces (measured, `tighten.edge_gap`,
     so a flag too small is caught too)."""
     from aicad.kernel import ops, tighten
+    from aicad.kernel import blend_ops
     from aicad.kernel.faces import edges_of
 
-    limit = max(ops.LOOSE_EDGE, *max_tolerances(before.shape))
+    limit = max(blend_ops.LOOSE_EDGE, *max_tolerances(before.shape))
     edge, vertex = max_tolerances(after.shape)
     assert edge <= limit and vertex <= limit, f"{what}: an edge {edge:.3g}mm or vertex {vertex:.3g}mm loose"
     had, gap = (max((tighten.edge_gap(s, e, faces) for e in edges_of(s)), default=0.0)

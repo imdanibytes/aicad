@@ -13,6 +13,7 @@ import pytest
 from aicad import build_file
 from aicad.structure.kernel import plate_measured as kp
 from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from aicad.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
 from aicad.structure import plates as sp
 from aicad.structure.frame import BeamFrame, Tie
@@ -184,7 +185,7 @@ def test_a_refusal_falls_back_and_a_broken_invariant_does_not(router, monkeypatc
         raise kp.KernelPlateError("patch 1 lies outside the plate: why")
 
     monkeypatch.setattr(kp, "plate_member", refuse)
-    assert tip._plate(b, data, (0.0, 1.0), axis, 69000.0, sources, "left") == \
+    assert stiffness_loops._plate(b, data, (0.0, 1.0), axis, 69000.0, sources, "left") == \
         (None, "patch 1 lies outside the plate: why")
 
     def broken(*a, **k):
@@ -192,7 +193,7 @@ def test_a_refusal_falls_back_and_a_broken_invariant_does_not(router, monkeypatc
 
     monkeypatch.setattr(kp, "plate_member", broken)
     with pytest.raises(sp.PlateInvariant):
-        tip._plate(b, data, (0.0, 1.0), axis, 69000.0, sources, "left")
+        stiffness_loops._plate(b, data, (0.0, 1.0), axis, 69000.0, sources, "left")
 
 
 def test_the_box_and_the_slices_read_the_routers_members_alike(tmp_path_factory, monkeypatch):
@@ -209,7 +210,7 @@ def test_the_box_and_the_slices_read_the_routers_members_alike(tmp_path_factory,
         except sp.PlateError:
             return None, ""
         if getattr(type(b.part), "catalog_section", None) is None:
-            box[u] = tip._box_reads_plate(b, n, t, axis)[0]
+            box[u] = stiffness_loops._box_reads_plate(b, n, t, axis)[0]
         return None, ""
 
     real = tip_loops._shape

@@ -174,7 +174,7 @@ def test_render_print_draws_the_part_in_its_pose(project):
 
 
 def test_render_print_poses_the_body_as_export_does(project):
-    from aicad.kernel.render import _print_bodies
+    from aicad.kernel.render_scene import _print_bodies
     from aicad.project import build_file
 
     result = build_file("parts/case.py")

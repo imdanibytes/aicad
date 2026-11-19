@@ -4,7 +4,7 @@ import pytest
 
 from aicad.electrics.ampacity import AMBIENT_FACTORS, GROUPED_TWO, rated_amps
 from aicad.cables.catalogue import CABLES, TERMINALS, awg_mm2
-from aicad.electrics.device_catalogue import SOCKETS, socket
+from aicad.electrics.device_sockets import SOCKETS, socket
 
 
 def test_cf5_at_forty_is_the_researchs_ten_point_four():
@@ -225,7 +225,7 @@ def test_loaded_cores_is_explicit_on_the_g_rows_review_m2():
 
 def test_socket_refusals_name_their_field_review_m10():
     from aicad.parts.data import PartError
-    from aicad.electrics.device_catalogue import Socket
+    from aicad.electrics.device_sockets import Socket
     for kw, field in (({"takes": ("ferrul",)}, "takes"), ({"poles": 0}, "poles"), ({"rating": -1}, "rating"),
                       ({"wire": (2.0, 1.0)}, "wire"), ({"mate": "JST_XH"}, "mate"), ({"takes": ("mate",)}, "mate"),
                       ({"mate": 3, "takes": ("mate",)}, "mate")):

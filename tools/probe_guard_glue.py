@@ -56,8 +56,9 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel import ops
+from aicad.kernel import op_guards
 
-V = ops._guard_volume
+V = op_guards._guard_volume
 
 
 class Skip(Exception):
@@ -102,7 +103,7 @@ def transformed(shape, trsf):
 
 
 def bounds(shape):
-    return ops._box(shape, optimal=True)
+    return op_guards._box(shape, optimal=True)
 
 
 def inside(shape, p):
@@ -266,8 +267,8 @@ def patch_box(rng, region, s):
 
 
 def noise_for(tool, material):
-    effect_noise = ops._noise(V(tool))
-    return ops._noise(material) if material > effect_noise else effect_noise
+    effect_noise = op_guards._noise(V(tool))
+    return op_guards._noise(material) if material > effect_noise else effect_noise
 
 
 def cut_setup(rng, mode=None):
@@ -277,7 +278,7 @@ def cut_setup(rng, mode=None):
     TB = common(B, T)
     material = V(TB)
     noise = noise_for(T, material)
-    if material <= ops._noise(V(T)):
+    if material <= op_guards._noise(V(T)):
         raise Skip("tool misses body")
     R = cut(B, T)
     return dict(body=bk, H=H, mode=mode, tool=info), B, T, layer, TB, R, noise
@@ -378,7 +379,7 @@ def fuse_setup(rng):
     info, T, layer = make_tool(rng, bk, H, "boss")
     A = cut(T, B)
     material = V(A)
-    if material <= ops._noise(V(T)):
+    if material <= op_guards._noise(V(T)):
         raise Skip("tool adds nothing")
     noise = noise_for(T, material)
     R = fuse(B, T)

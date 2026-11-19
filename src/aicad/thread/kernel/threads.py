@@ -11,6 +11,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.errors import AicadError
 from aicad.kernel import helix, ops
+from aicad.kernel import op_guards
 from aicad.kernel.faces import FaceKey, faces_of, volume_props
 from aicad.kernel.frames import Frame
 from aicad.kernel.sketch import sketch_face
@@ -140,7 +141,7 @@ def bevel(body: TaggedShape, feature, frame: Frame, form: ThreadForm, *, on_body
     depth = form.crest_r - form.root_r + 0.05
     for at, direction, proud in ((0.0, 1.0, 0.0 if on_body else 0.5), (feature.length, -1.0, 0.5)):
         ring = _cone_ring(frame, at, direction, form.root_r - 0.05, form.crest_r, depth, proud)
-        body = ops.cut(body, _tagged(ring, Tag(feature, "bevel")), feature)
+        body = op_guards.cut(body, _tagged(ring, Tag(feature, "bevel")), feature)
     return body
 
 
@@ -154,7 +155,7 @@ def _countersink(result: TaggedShape, feature, frame: Frame, form: ThreadForm, a
     origin = tuple(o + (at - 0.5 * direction) * c for o, c in zip(frame.origin, frame.n))
     cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(*origin), gp_Dir(*n)), mouth + 0.5, form.root_r - 0.05,
                                 depth + 0.5).Shape()
-    return ops.cut(result, _tagged(cone, Tag(feature, "seat", index=index)), feature)
+    return op_guards.cut(result, _tagged(cone, Tag(feature, "seat", index=index)), feature)
 
 
 def tapped_threads(result: TaggedShape, feature, form: ThreadForm, holes: list) -> TaggedShape:

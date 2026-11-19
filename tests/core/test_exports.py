@@ -5,7 +5,8 @@ import pytest
 from aicad import Assembly, Box, Part, build, joint, mm
 from aicad.checks import check_part
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import DuplicateNameError, export_gap, export_hint, export_target, port_origin
+from aicad.core.part import DuplicateNameError, export_gap, export_target, port_origin
+from aicad.core.part_class import export_hint
 from aicad.kits import mech
 from aicad.profile import Profile
 

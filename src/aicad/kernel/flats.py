@@ -21,7 +21,7 @@ from aicad.core.flats import LEAST_FLAT, nearest
 from aicad.kernel.faces import FaceKey, faces_of, is_planar, plane_normal, volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.nondestructive import nd_common, nd_cut
-from aicad.kernel.ops import _note_tool, cut
+from aicad.kernel.op_guards import _note_tool, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import np_unit as _unit

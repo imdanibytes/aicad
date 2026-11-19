@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 
 from aicad.electrics.ampacity import rated_amps
 from aicad.cables.catalogue import CABLES, TERMINALS
-from aicad.electrics.device_catalogue import SOCKETS
+from aicad.electrics.device_sockets import SOCKETS
 
 specs = st.sampled_from(sorted(CABLES))
 ambient = st.floats(min_value=0, max_value=70, allow_nan=False)

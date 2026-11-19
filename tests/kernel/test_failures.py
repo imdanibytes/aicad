@@ -4,7 +4,9 @@ found."""
 import pytest
 
 from aicad.kernel.faces import edges_of, edges_of_keys, is_valid
-from aicad.kernel.ops import box, cut, cylinder, fillet, shell
+from aicad.kernel.ops import cylinder
+from aicad.kernel.blend_ops import fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.tagged import KernelOpError
 
 
@@ -107,7 +109,8 @@ class ShapeOp:
 
 
 def test_checked_result_must_be_a_single_solid():
-    from aicad.kernel.ops import _shape_or_raise, compound
+    from aicad.kernel.ops import compound
+    from aicad.kernel.op_guards import _shape_or_raise
 
     two = compound([box("a", 10, 10, 10), box("b", 10, 10, 10, at=(20, 0, 0))]).shape
     with pytest.raises(KernelOpError, match=r"^f: result is not a single solid \(2 solids\)$") as exc:
@@ -116,7 +119,8 @@ def test_checked_result_must_be_a_single_solid():
 
 
 def test_checked_result_may_be_a_compound_of_one_solid():
-    from aicad.kernel.ops import _shape_or_raise, compound
+    from aicad.kernel.ops import compound
+    from aicad.kernel.op_guards import _shape_or_raise
 
     one = compound([box("a", 10, 10, 10)]).shape
     assert _shape_or_raise(ShapeOp(one), "f", "op failed", build=False) is one

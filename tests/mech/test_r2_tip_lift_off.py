@@ -12,6 +12,7 @@ import pytest
 
 from aicad import build_file
 from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from aicad.structure import springs as sp
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
@@ -22,8 +23,8 @@ def _springs(groups):
     """Guide springs (a term per group) and one drive spring between them."""
     out = []
     for g, n in enumerate(groups):
-        out += [tip.PoseSpring(0, 1, (), None, f"g{g}", extra={"carriage": f"c{g}{i}"}) for i in range(n)]
-    out.append(tip.PoseSpring(0, 1, (), None, "drive", extra={"drive": None}))
+        out += [stiffness_loops.PoseSpring(0, 1, (), None, f"g{g}", extra={"carriage": f"c{g}{i}"}) for i in range(n)]
+    out.append(stiffness_loops.PoseSpring(0, 1, (), None, "drive", extra={"drive": None}))
     return out
 
 

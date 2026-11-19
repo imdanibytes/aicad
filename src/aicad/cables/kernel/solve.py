@@ -601,7 +601,8 @@ def gate(built: Built, cable) -> None:
     each end's, clip's and external clamp's part (`port.owner`, so a frame port forwarded level by level passes, as
     A1's ports do) and each chain must be the cable's assembly's own child, or exported up to one. `bad-cable`, at the
     cable's line."""
-    from aicad.core.part import build_name, export_gap, export_hint
+    from aicad.core.part import export_gap
+    from aicad.core.part_class import build_name, export_hint
 
     top = cable.owner
     for target in (*(p.owner for p in cable.stops), *cable.chains):

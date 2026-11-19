@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.structure.kernel.plate_measured import PlateAttachment
-from aicad.structure.kernel.stiffness_measured import _member_band, _warping
+from aicad.structure.kernel.stiffness_loops import _member_band, _warping
 from aicad.parts import EXTRUSIONS, Extrusion
 from aicad.structure import member_bands as mb
 

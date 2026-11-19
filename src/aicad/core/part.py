@@ -22,15 +22,11 @@ from aicad.core.part_marks import PartMarks
 from aicad.core.part_placement import PartPlacement
 from aicad.core.part_tree import PartTree
 from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
-from .part_class import (  # noqa: F401  (moved; old paths kept)
-    Action, CONTAINER_HINT, Facing, FlagSets, Follows, LOAD_WORDS, MATE_DEPRECATED, NodeList, PATTERN_OFFSET,
-    ScopedAllow, _CONTAINERS, _FAB_ATTRIBUTES, _KIND_NOUN, _PART_CHILDREN_REMOVED, _allow_text, _annotations,
-    _body_features, _by_name, _class_source, _example, _held_in, _held_privately, _is_kit_joint, _kind, _line_of,
-    _load, _made_at, _method_of, _origin_port, _plain_attribute, _snake, build_name, class_state, export_hint,
-    relative_name, same_target,
+from .part_class import (
+    CONTAINER_HINT, MATE_DEPRECATED, NodeList, _CONTAINERS, _FAB_ATTRIBUTES, _PART_CHILDREN_REMOVED, _annotations,
+    _body_features, _class_source, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
+    _method_of, _plain_attribute, _snake, build_name, class_state, export_hint,
 )
-import inspect  # noqa: F401  (old path kept)
-import re  # noqa: F401  (old path kept)
 
 if TYPE_CHECKING:
     pass

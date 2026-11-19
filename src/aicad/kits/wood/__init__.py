@@ -1087,12 +1087,8 @@ def movement_ok(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = 
     return WoodMovement(board, held, carried, fixed_at, b, name=name, source=source)
 
 
-from .wood_common import (  # noqa: F401  (moved; old paths kept)
-    _AXES, _EPS, _axis, _clearance, _dedupe, _grain, _p, _q, _sign, _square,
-)
-from .wood_tenons import (  # noqa: F401  (moved; old paths kept)
-    Peg, Wedge, _Drawbore, _apart, _clip, _peg_trim, _wedge_trim, mortise_tenon, tenons_meet,
-)
+from .wood_common import _AXES, _EPS, _axis, _clearance, _dedupe, _grain, _p, _q, _sign, _square
+from .wood_tenons import Peg, Wedge, mortise_tenon, tenons_meet  # noqa: F401  (the kit's names, kept in its modules)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
 KIT = register(Kit(

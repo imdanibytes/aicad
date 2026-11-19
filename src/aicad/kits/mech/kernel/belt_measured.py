@@ -401,7 +401,8 @@ def _frame(solved, belt, node, profile, declared, reader) -> tuple:
     frame's slack moves the belt's tension by more than Gates' minimum running tension (T_min·L/EA,
     `drive_data.stroke_limit`, the spans rule's limit)."""
     from aicad.kernel.belts import open_length
-    from aicad.structure.kernel.structure_measured import _mm, _n, belt_frame
+    from aicad.structure.kernel.structure_measured import _n, belt_frame
+    from aicad.structure.kernel.structure_readings import _mm
     from aicad.structure import data as sd
 
     T = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value

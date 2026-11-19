@@ -21,6 +21,7 @@ from aicad import (Angle, Box, Cylinder, Datum, Draft, Extrude, Fillet, Length, 
                    build_file, deg, mm)
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel import ops
+from aicad.kernel import blend_ops
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import assert_tight, max_tolerances, shell_wall_disagreements
@@ -361,4 +362,4 @@ def test_the_fixture_projects_shells_are_tight(project, target):
             bodies.append(built.local_body)
     assert bodies
     for body in bodies:
-        assert max(max_tolerances(body.shape)) <= ops.LOOSE_EDGE
+        assert max(max_tolerances(body.shape)) <= blend_ops.LOOSE_EDGE

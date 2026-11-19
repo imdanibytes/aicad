@@ -26,7 +26,9 @@ from OCP.gp import gp_Pnt, gp_Vec
 from aicad.kernel import faceops, sweeps
 from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, shared_edges, solids_of
 from aicad.kernel.frames import Frame
-from aicad.kernel.ops import box, cut, cylinder, extrude, fillet, fuse, shell
+from aicad.kernel.ops import cylinder, extrude, fuse
+from aicad.kernel.blend_ops import fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import ReferenceCardinalityError, resolve

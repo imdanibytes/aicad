@@ -20,7 +20,7 @@ from hypothesis import strategies as st
 
 from aicad import M3, M4, Assembly, Box, Cut, Cylinder, Extrude, Holes, Part, Sketch, Tool, build, hole, mm
 from aicad.cache import BuildCache
-from aicad.core.part import FlagSets
+from aicad.core.part_class import FlagSets
 from aicad.core.units import Quantity
 from aicad.diagnostics import Diagnostic
 from aicad.processes.cnc.kernel import cnc_lints

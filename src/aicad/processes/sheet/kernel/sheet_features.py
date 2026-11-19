@@ -25,7 +25,8 @@ from OCP.gp import gp_Pnt, gp_Vec
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, vertices_of, volume
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.nondestructive import nd_common
-from aicad.kernel.ops import _tagged_tool, cut, fuse
+from aicad.kernel.ops import _tagged_tool, fuse
+from aicad.kernel.op_guards import cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import np_unit as _unit

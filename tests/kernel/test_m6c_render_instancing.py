@@ -28,6 +28,7 @@ from aicad import (
 )
 from aicad.cache import BuildCache
 from aicad.kernel import render as R
+from aicad.kernel import render_scene
 from aicad.kernel import render_scene as S  # the scene meshes the bodies
 from aicad.parts import Cable
 from tests.reach.test_cables_reach import Post
@@ -162,10 +163,10 @@ def _scenes(result, monkeypatch, highlighted=frozenset(), labels=True):
     bodies = result.built.bodies()
     calls = _counting(monkeypatch)
     monkeypatch.setattr(S, "SHARE_MESHES", True)
-    shared = R._scene(bodies, set(highlighted), None, labels)
+    shared = render_scene._scene(bodies, set(highlighted), None, labels)
     made = len(calls)
     monkeypatch.setattr(S, "SHARE_MESHES", False)
-    return shared, R._scene(bodies, set(highlighted), None, labels), made
+    return shared, render_scene._scene(bodies, set(highlighted), None, labels), made
 
 
 def _same_scene(a, b) -> None:

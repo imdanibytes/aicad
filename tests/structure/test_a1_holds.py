@@ -376,7 +376,7 @@ def test_ties_within_float_noise_keep_their_order():
 
     import numpy as np
 
-    from aicad.structure.kernel.structure_measured import _more, _turned
+    from aicad.structure.kernel.structure_readings import _more, _turned
 
     u = np.zeros((6, 6))
     u[3, 5], u[5, 5] = 0.01, 0.01 * (1 + 1e-8)  # two joints turned alike, the second by a hair more

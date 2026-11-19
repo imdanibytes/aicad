@@ -31,7 +31,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of, smooth_edges
 from aicad.kernel.history import shapes_of
-from aicad.kernel.ops import _box, _shape_or_raise
+from aicad.kernel.op_guards import _box, _shape_or_raise
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import face_label
 from aicad.timing import timed

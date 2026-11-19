@@ -8,7 +8,9 @@ from dataclasses import dataclass
 import pytest
 
 from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal
-from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
+from aicad.kernel.ops import cylinder, fuse
+from aicad.kernel.blend_ops import fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.refs.faceset import ReferenceCardinalityError
 from aicad.refs.tags import Tag, between
 

@@ -8,7 +8,8 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError, is_below
-from aicad.core.part import Assembly, build_name, port_origin
+from aicad.core.part import Assembly, port_origin
+from aicad.core.part_class import build_name
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 

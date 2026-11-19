@@ -27,7 +27,7 @@ class PartTree:
         used_at = self.__dict__.get("_recorded_at")
         used = f" (it was used at {used_at})" if used_at else ""
         if name in self._param_specs:
-            hint = f"set it when constructing, e.g. {type(self).__name__}({name}={_part._example(value)})"
+            hint = f"set it when constructing, e.g. {type(self).__name__}({name}={part_class._example(value)})"
         else:
             hint = f"set it before anything uses {self.path}"
         return ModelError(
@@ -66,12 +66,12 @@ class PartTree:
         if name in self.__dict__ or name in self._param_specs or name in self._ports:
             raise _part.DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
         for i, item in enumerate(items):
-            if _part._is_kit_joint(item):
+            if part_class._is_kit_joint(item):
                 self._assign_kit(f"{name}[{i}]", item)  # its nodes `<name>[i]_<role>`, as `<name>_<role>` alone
             else:
                 object.__setattr__(item, "_listed", True)
                 setattr(self, f"{name}[{i}]", item)
-        object.__setattr__(self, name, _part.NodeList(items))
+        object.__setattr__(self, name, part_class.NodeList(items))
 
     def _assign_kit(self, name: str, joint) -> None:
         """`self.fl = wood.finger_joint(...)` (spec M2d §2): register each
@@ -189,9 +189,9 @@ class PartTree:
             raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
                              f"got {value_text(name)}", path=self.path, code="bad-feature-args", source=source)
         if isinstance(node, (list, tuple)) and not node and name not in self.__dict__ and name not in self._ports:
-            object.__setattr__(self, name, _part.NodeList())  # a list that came out empty: nothing to register
+            object.__setattr__(self, name, part_class.NodeList())  # a list that came out empty: nothing to register
             return self.__dict__[name]
-        if not isinstance(node, (Feature, _part.Part, _part.PartPattern)) and not _part._is_kit_joint(node) \
+        if not isinstance(node, (Feature, _part.Part, _part.PartPattern)) and not part_class._is_kit_joint(node) \
                 and not (isinstance(node, (list, tuple)) and _part._listed_nodes(node)):
             raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern, kit "
                              f"call or a list of new parts and kit calls, got {type(node).__name__}", path=self.path,
@@ -218,8 +218,9 @@ class PartTree:
             raise ModelError(f"{self.path}.facing() at= is a point in its own axes, xyz(x=..., y=...), got "
                              f"{value_text(at)}", path=self.path, code="bad-feature-args", source=source)
         n = unit(direction, f"{self.path}.facing() direction", source)
-        facing = _part.Facing(self, n, at, source)
+        facing = part_class.Facing(self, n, at, source)
         return _part.Port(self, str(facing), facing, kind="face")
 
 
 import aicad.core.part as _part  # noqa: E402  (last: the Part module imports this one while it loads)
+from aicad.core import part_class  # noqa: E402  (beside it)

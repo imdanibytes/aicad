@@ -92,7 +92,8 @@ def at(node, loop, decl, unit, point, d, scale):
     rigidly to P (u + θ × (P − node)), at each band end: `((stiff, centre, soft) mm scaled, the node's distance mm)`.
     Reciprocity holds for a linear loop: it assumes the jaws' contacts (and every other contact on the loop) keep
     their state, closed or open, under both loadings, the push at P and the tip's."""
-    from aicad.structure.kernel.stiffness_measured import solve_pose, solved
+    from aicad.structure.kernel.stiffness_measured import solve_pose
+    from aicad.structure.kernel.stiffness_loops import solved
 
     p, d, along = np.asarray(point, float), np.asarray(d, float), np.asarray(decl.loads[0][1], float)
     assert abs(abs(float(d @ along)) - 1) < 1e-9, (d, along)   # a push along the case's own axis, either way

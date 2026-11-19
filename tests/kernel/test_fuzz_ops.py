@@ -17,7 +17,9 @@ from hypothesis import strategies as st
 from aicad.kernel import faceops, sweeps
 from aicad.kernel.faces import bounds, centroid, edges_of, edges_of_keys, exact_volume, faces_of, is_planar, is_valid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
-from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
+from aicad.kernel.ops import cylinder, extrude, extrude_cut, fuse, moved
+from aicad.kernel.blend_ops import chamfer, fillet, shell
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, drop_tilted_frames
 from aicad.refs.tags import Tag
@@ -761,7 +763,7 @@ def test_a_shell_that_seals_off_a_void_is_refused():
     shells, apart from each other; the shell is refused, naming the void.
     A 0.5mm wall leaves the neck open, and builds."""
     from aicad.kernel.faces import solids_of
-    from aicad.kernel.ops import _shells
+    from aicad.kernel.blend_ops import _shells
 
     body = _dumbbell()
     with pytest.raises(KernelOpError, match=r"shell thickness=1.5mm failed: OCCT left a sealed void near \(16\.\d+, 5, 5\) "
@@ -801,7 +803,7 @@ def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
     outcomes, require_tight = [], blend_ops._require_tight
 
     def watched(before, after, feature, head):
-        loose = bool(tighten.loose_edges(after, ops.LOOSE_EDGE))
+        loose = bool(tighten.loose_edges(after, blend_ops.LOOSE_EDGE))
         require_tight(before, after, feature, head)
         outcomes.append((feature, loose))
 
@@ -871,6 +873,7 @@ def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
     from OCP.TopExp import TopExp
 
     from aicad.kernel import ops, tighten
+    from aicad.kernel import blend_ops
 
     part = box("base", 10, 10, 10)
     for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
@@ -882,13 +885,13 @@ def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
     raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
     raw.Build()
     shape = raw.Shape()
-    (edge,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    (edge,) = tighten.loose_edges(shape, blend_ops.LOOSE_EDGE)
     vertex = TopExp.LastVertex_s(edge)
     moved_to = BRep_Tool.Pnt_s(vertex).Translated(gp_Vec(0, 0, 0.2))
     BRep_Builder().UpdateVertex(vertex, moved_to, BRep_Tool.Tolerance_s(vertex))
     with pytest.raises(KernelOpError, match=r"shell failed: OCCT left an edge near \(3\.52, 6\.55, 0\) 0\.307mm loose "
                                             r".*cannot be tightened \(a vertex is 0\.2mm off its curve\)") as exc:
-        ops._require_tight(part.shape, shape, "shell2", "shell failed")
+        blend_ops._require_tight(part.shape, shape, "shell2", "shell failed")
     assert exc.value.code == "feature-failed"
 
 
@@ -905,6 +908,7 @@ def test_a_loose_edge_whose_vertex_lies_past_its_tolerance_is_not_stretched_to_i
     from OCP.TopExp import TopExp
 
     from aicad.kernel import ops, tighten
+    from aicad.kernel import blend_ops
 
     part = box("base", 10, 10, 10)
     for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
@@ -916,14 +920,14 @@ def test_a_loose_edge_whose_vertex_lies_past_its_tolerance_is_not_stretched_to_i
     raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
     raw.Build()
     shape = raw.Shape()
-    (edge,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    (edge,) = tighten.loose_edges(shape, blend_ops.LOOSE_EDGE)
     curve = BRepAdaptor_Curve(edge)
     d = curve.DN(curve.LastParameter(), 1)
     d.Normalize()
     vertex = TopExp.LastVertex_s(edge)
     BRep_Builder().UpdateVertex(vertex, BRep_Tool.Pnt_s(vertex).Translated(d.Multiplied(1.0)),
                                 BRep_Tool.Tolerance_s(vertex))
-    why = tighten.tighten_loose_edges(part.shape, shape, ops.LOOSE_EDGE)
+    why = tighten.tighten_loose_edges(part.shape, shape, blend_ops.LOOSE_EDGE)
     assert why is not None and re.fullmatch(
         r"its end vertex lies 1\.\d+mm along its curve from the curve's end, more than its 0\.3\d+mm tolerance covers",
         why), why
@@ -943,6 +947,7 @@ def test_tightening_never_loosens_what_the_input_already_had(monkeypatch):
     from OCP.TopAbs import TopAbs_EDGE
 
     from aicad.kernel import ops, tighten
+    from aicad.kernel import blend_ops
 
     part = box("base", 10, 10, 10)
     for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
@@ -956,7 +961,7 @@ def test_tightening_never_loosens_what_the_input_already_had(monkeypatch):
     shape = raw.Shape()
     # this shell's faces around the loose edge are all new; to stand for an input that shares one of
     # their edges, `before` is such an edge (one not on the loose edge's vertices)
-    (loose,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    (loose,) = tighten.loose_edges(shape, blend_ops.LOOSE_EDGE)
     ends = [TopExp.FirstVertex_s(loose), TopExp.LastVertex_s(loose)]
     around = tighten.faces_of_edges(shape).FindFromKey(loose)
     edge = next(e for f in around for e in edges_of(f)
@@ -973,7 +978,7 @@ def test_tightening_never_loosens_what_the_input_already_had(monkeypatch):
             ShapeFix_ShapeTolerance().SetTolerance(around, 0.05, TopAbs_EDGE)  # every edge, the input's too
 
     monkeypatch.setattr(tighten, "BRepLib", Loosening)
-    assert tighten.tighten_loose_edges(edge, shape, ops.LOOSE_EDGE) == (
+    assert tighten.tighten_loose_edges(edge, shape, blend_ops.LOOSE_EDGE) == (
         "tightening it would loosen an edge or vertex the solid being shelled already had")
     assert BRep_Tool.Tolerance_s(edge) == was
 
@@ -1195,7 +1200,7 @@ def test_the_cover_slack_counts_only_gaps_within_modelling_tolerance():
     now it fails outright, naming the gap. A gap within modelling
     tolerance (seed 6's 3e-7mm) still allows for its measurement noise.
     The limit is the build tolerance, `ops.SHELL_TOL`."""
-    from aicad.kernel.ops import SHELL_TOL
+    from aicad.kernel.blend_ops import SHELL_TOL
     from tests.kernel.invariants import GAP_SLACK_LIMIT, wire_gaps
 
     source = Tag("base", "top")

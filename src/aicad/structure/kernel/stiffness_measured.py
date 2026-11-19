@@ -37,14 +37,7 @@ import numpy as np
 from aicad.checks import FAIL
 from aicad.structure import springs as sp
 from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Spring
-from .stiffness_loops import (  # noqa: F401  (old paths kept: kernel.* aliases reach these)
-    _belted, _bored, _bounded, _box_reads_plate, _bracket_corner, _holder_of, _kind, _member_band, _plate, _reads,
-    _shape, _stubby, _undriven, _warping,
-)
-from .stiffness_loops import (  # noqa: F401  (moved; old paths kept)
-    CORNER_SPAN, Drive, Loop, LoopError, PointEnd, PoseSpring, SHEAR_CENTRE, SLID, SPREAD, STUBBY, TOUCH, Term, _moves,
-    _rounding, _shift, _torques, _unit, blocks_between, build_loop, end_of, loop_graph, poses_of, solved,
-)
+from .stiffness_loops import Loop, LoopError, PoseSpring, _rounding, build_loop, end_of
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")

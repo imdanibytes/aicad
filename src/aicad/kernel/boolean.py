@@ -37,7 +37,8 @@ from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
 from aicad.kernel.frames import Frame
-from aicad.kernel.ops import _cut, _done, _guard_volume, _kernel_errors, _noise, moved
+from aicad.kernel.ops import _cut, moved
+from aicad.kernel.op_guards import _done, _guard_volume, _kernel_errors, _noise
 from aicad.kernel.serialize import prune_frames, share_local, shared_local
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape

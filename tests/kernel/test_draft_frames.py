@@ -21,7 +21,8 @@ from OCP.BRep import BRep_Tool
 
 from aicad import Box, Datum, Draft, Extrude, Part, Sketch, Split, deg, mm
 from aicad.cache import BuildCache
-from aicad.kernel.evaluate import _is_tilted, evaluate
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.feature_apply import _is_tilted
 from aicad.kernel.faces import vertices_of
 from aicad.refs.faceset import ReferenceDiagnostic
 from aicad.refs.tags import Tag

@@ -149,7 +149,7 @@ def _with_margin(result, root):
     from aicad.analysis.kernel.stored import facet_store_for
     from aicad.check_cache import CheckStore, _Identities
     from aicad.check_run import CheckRun, running
-    from aicad.kits.electrics_facets.kernel.heat_reader import analysis_backbone
+    from aicad.analysis.kernel.subtree import analysis_backbone
     from aicad.kernel.mass import MassReader
     from aicad.kits.thermal.kernel.thermal_reader import _plugin, scope_attributes
     from aicad.profile import using

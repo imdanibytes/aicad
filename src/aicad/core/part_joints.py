@@ -12,9 +12,10 @@ from aicad.core.graph import (
     reserved_name_error,
 )
 from aicad.core.part import (
-    _KIND_NOUN, PATTERN_OFFSET, Assembly, DuplicateNameError, Facing, FlagSets, Joint, Part, PartPattern, Port,
-    _below_of, _origin_port, _recording, _what, export_target, moved_child, port_origin, relative_name,
+    Assembly, DuplicateNameError, Joint, Part, PartPattern, Port, _below_of, _recording, _what, export_target,
+    moved_child, port_origin,
 )
+from aicad.core.part_class import _KIND_NOUN, PATTERN_OFFSET, Facing, FlagSets, _origin_port, relative_name
 from aicad.core.hole_base import HoleSpecBase
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PartPoint

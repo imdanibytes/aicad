@@ -10,7 +10,7 @@ import pytest
 
 from aicad import Assembly, Box, Holes, Part, build, mm
 from aicad.cards import Role, Source, Sourced, Spec
-from aicad.core.part import Follows
+from aicad.core.part_class import Follows
 from aicad.errors import AicadError
 
 HERE = str(Path(__file__).resolve())

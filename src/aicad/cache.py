@@ -133,7 +133,8 @@ from pathlib import Path, PurePath
 
 from aicad import store_gc
 from aicad.core.graph import Node
-from aicad.core.part import Part, class_state
+from aicad.core.part import Part
+from aicad.core.part_class import class_state
 from aicad.core.stack import Stack
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError

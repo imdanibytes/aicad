@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 
 from aicad import N, mm
 from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from aicad.kits.cnc.kernel import tip_tool  # E6: the cutter at its peak is the tool end's
 from aicad.parts import END_MILLS, EndMill
 from aicad.kits.cnc.cutting import AXIAL, RADIAL, cutting_force
@@ -73,7 +74,7 @@ def test_the_cutter_at_its_peak_is_its_own_spring_divided_by_the_factors(name, s
 def test_a_group_lifts_off_under_a_load_as_under_its_opposite_and_never_pushed_both_ways(groups, end):
     springs, forces = [], []
     for g, radial in enumerate(groups):
-        springs += [tip.PoseSpring(0, 1, (), None, f"g{g}", extra={"carriage": f"c{g}{i}"}) for i in range(len(radial))]
+        springs += [stiffness_loops.PoseSpring(0, 1, (), None, f"g{g}", extra={"carriage": f"c{g}{i}"}) for i in range(len(radial))]
         forces += radial
     def sol(fs):
         return SimpleNamespace(modes=[None], spring_forces=[[np.array([0.0, f, 0, 0, 0, 0]) for f in fs]])

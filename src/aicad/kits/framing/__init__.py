@@ -949,7 +949,7 @@ class NailJoint(Declaration):
 class CutJoint(Declaration):
     """One `framing.notch` or `framing.trim` of the checking assembly (`aicad.processes.timber.kernel.framing_measured.run_cut`)."""
 
-    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_cut")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_spans:run_cut")
 
     kind: str = "notch"
     a: object = None
@@ -1027,7 +1027,7 @@ class Span(Declaration):
     `imposed` area loads (stresses: kPa) over `spacing` (each member's share of the surface), `imposed` on plan
     (snow) or along the member (`on_plan=False`: a floor's)."""
 
-    measured_by = Measured("aicad.processes.timber.kernel.framing_measured:run_span")
+    measured_by = Measured("aicad.processes.timber.kernel.framing_spans:run_span")
 
     member: object = None
     supports: tuple = ()

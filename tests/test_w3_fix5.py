@@ -23,8 +23,11 @@ from aicad.parts import LimitSwitch, Nema, PowerSupply, SpeedController, Stepper
 from aicad.parts.data import PartError
 from aicad.parts.drive_data import MKS_DLC32, BoardPort
 from aicad.electrics.devices import SwitchCase, switch_geometry
-from aicad.electrics.device_catalogue import (BOX_MASS, D2F_MOUNT, DRIVER_EARS, OWN_CASE, SOCKETS, ControllerSpec, DriverSpec,
-                                   SwitchSpec, case_top, controller, driver, socket, switch)
+from aicad.electrics.device_catalogue import (
+    BOX_MASS, D2F_MOUNT, DRIVER_EARS, OWN_CASE, ControllerSpec, DriverSpec, SwitchSpec, case_top, controller, driver,
+    switch,
+)
+from aicad.electrics.device_sockets import SOCKETS, socket
 
 
 def _frame(built, name):

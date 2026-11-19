@@ -13,7 +13,8 @@ from hypothesis import strategies as st
 from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, deg, mm, polar
 from aicad.core.graph import ModelError, Ref, SelectorRef
 from aicad.core.part_joints import mate
-from aicad.kernel.evaluate import concrete_ref, evaluate
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.feature_apply import concrete_ref
 from aicad.kernel.faces import centroid, is_planar, plane_normal, volume
 from aicad.refs.faceset import ReferenceDiagnostic
 

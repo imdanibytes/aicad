@@ -4,7 +4,7 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.kernel.stiffness_measured import PoseSpring
+from aicad.structure.kernel.stiffness_loops import PoseSpring
 from aicad.structure.kernel.stiffness_report import _contributions
 from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_springs import _frame

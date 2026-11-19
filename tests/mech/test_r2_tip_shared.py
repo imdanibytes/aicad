@@ -14,6 +14,7 @@ import pytest
 from aicad import build_file
 from aicad.cache import BuildCache
 from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from aicad.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
@@ -140,14 +141,14 @@ def test_the_key_is_exactly_what_the_geometry_reads():
                     torque=None, within=0.1, end=TOOL_END)
         return SimpleNamespace(**{**base, **kw})
 
-    key = tip._reads(node, decl(), profile)[0]
+    key = stiffness_loops._reads(node, decl(), profile)[0]
     for same in (dict(loads=(("x", (1, 0, 0), 15.0),)), dict(peak=()), dict(torque=0.5), dict(within=0.025)):
-        assert tip._reads(node, decl(**same), profile)[0] == key, same
-    assert tip._reads(other, decl(), profile)[0] != key
-    assert tip._reads(node, decl(), object())[0] != key
+        assert stiffness_loops._reads(node, decl(**same), profile)[0] == key, same
+    assert stiffness_loops._reads(other, decl(), profile)[0] != key
+    assert stiffness_loops._reads(node, decl(), object())[0] != key
     # E6: a stiffness_ok on the same point reads another loop (no tool at its point): another key
     for differs in (dict(point=object()), dict(ground=object()), dict(slides=(s1, s2)), dict(slides=(), poses=(
             ("a", ((s1, 10.0),)),)), dict(end="aicad.structure.kernel.stiffness_loops:PointEnd")):
-        assert tip._reads(node, decl(**differs), profile)[0] != key, differs
-    assert tip._reads(node, decl(slides=(), poses=(("a", ((s1, 10.0),)),)), profile)[0] != \
-        tip._reads(node, decl(slides=(), poses=(("a", ((s1, 20.0),)),)), profile)[0]
+        assert stiffness_loops._reads(node, decl(**differs), profile)[0] != key, differs
+    assert stiffness_loops._reads(node, decl(slides=(), poses=(("a", ((s1, 10.0),)),)), profile)[0] != \
+        stiffness_loops._reads(node, decl(slides=(), poses=(("a", ((s1, 20.0),)),)), profile)[0]

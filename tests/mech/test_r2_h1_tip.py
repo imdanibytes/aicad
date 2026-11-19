@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from aicad import build_file
 from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from tests.mech.test_r2_tip_loop import IGNORE
 
 
@@ -27,15 +28,15 @@ def test_the_loops_moving_parts_are_found_by_role():
         adj[b].add(a)
     link = lambda a, b: links[frozenset((a, b))]  # noqa: E731
     loop = set(adj)
-    assert tip._undriven(adj, loop, [("car", "rail")], link) == set()  # the screw drive spans the guide
+    assert stiffness_loops._undriven(adj, loop, [("car", "rail")], link) == set()  # the screw drive spans the guide
     undriven = {u: adj[u] - ({"bed"} if u == "plate" else {"plate"} if u == "bed" else set()) for u in adj}
-    assert tip._undriven(undriven, loop, [("car", "rail")], link) == loop  # no drive: the carriage side slides
+    assert stiffness_loops._undriven(undriven, loop, [("car", "rail")], link) == loop  # no drive: the carriage side slides
     # the plotter's: a rod held in the frame, a linear bearing on it pressed into a printed carriage
     links = {frozenset(("base", "rod")): _link(), frozenset(("rod", "lm8uu")): _link(slides=[1]),
              frozenset(("lm8uu", "carriage")): _link()}
     adj = {"base": {"rod"}, "rod": {"base", "lm8uu"}, "lm8uu": {"rod", "carriage"}, "carriage": {"lm8uu"}}
-    assert tip._undriven(adj, set(adj), [], lambda a, b: links[frozenset((a, b))]) == set(adj)
-    assert tip._undriven({}, set(), [], None) == set()
+    assert stiffness_loops._undriven(adj, set(adj), [], lambda a, b: links[frozenset((a, b))]) == set(adj)
+    assert stiffness_loops._undriven({}, set(), [], None) == set()
 
 
 def test_a_belt_driven_slide_with_no_slides_named_is_refused_naming_r3(tmp_path):

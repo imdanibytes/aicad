@@ -477,7 +477,7 @@ def test_every_link_rated_passes_rated_all():
     maker's (W3 fix batch 16: basis="maker"). The fixture's own block, rated by the fixture's text, is a gap like a
     conductor rated from a public table (fix batch 12, the Task 10 review's Minor 1); a draw with no basis is one
     too (fix batch 16, the final review's I3)."""
-    from aicad.electrics.device_catalogue import SOCKETS
+    from aicad.electrics.device_sockets import SOCKETS
 
     status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"], basis="maker"),
                                   "electrics_ok(rated, supplied)", rated="all")
@@ -497,7 +497,7 @@ def test_a_catalogue_housing_or_socket_rated_from_a_public_table_is_counted():
     """JST XH (Digi-Key's table), Micro-Fit 3.0 (RS's) and the KF301 block (a distributor's) are rated, but not by
     their makers: each is a `rated` gap, as a LAPP cable's VDE row is, and each fix names one its maker rates."""
     from aicad.cables.catalogue import terminal as _t
-    from aicad.electrics.device_catalogue import SOCKETS
+    from aicad.electrics.device_sockets import SOCKETS
 
     class Public(Assembly):
         def build(self):

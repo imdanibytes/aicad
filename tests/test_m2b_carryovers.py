@@ -18,7 +18,8 @@ from aicad import Angle, Box, Datum, Extrude, Loft, Part, Sketch, build, build_f
 from aicad.cli import main
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.measure_expr import measure
-from aicad.kernel.render import _label, render
+from aicad.kernel.render import render
+from aicad.kernel.render_scene import _label
 from aicad.refs.tags import face_label
 
 SCENE = Path(__file__).parent / "fixtures" / "projects" / "m2b_scene"

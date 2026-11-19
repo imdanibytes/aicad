@@ -5,7 +5,7 @@ from hypothesis import given, strategies as st
 
 from aicad import Assembly, Box, Length, Part, attach, build, deg, mm, xyz
 from aicad.core.graph import AicadError, ModelError
-from aicad.core.part import NodeList
+from aicad.core.part_class import NodeList
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds
 from aicad.project import Overrides

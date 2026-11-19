@@ -4,6 +4,7 @@ import random, collections, hashlib, re
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeSphere
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from aicad.kernel import ops
+from aicad.kernel import blend_ops
 from aicad.kernel.tagged import TaggedShape, KernelOpError
 from aicad.kernel.history import FaceKey
 from aicad.kernel.faces import area, centroid
@@ -23,7 +24,7 @@ def load(r):
 def outcome(r):
     t, o = load(r)
     try:
-        res = ops.shell(t, o, r["t"], "shell1")
+        res = blend_ops.shell(t, o, r["t"], "shell1")
     except KernelOpError as e:
         return ("refused", e.code, re.sub(r"\(-?[\d.]+, -?[\d.]+, -?[\d.]+\)", "(..)", str(e))[:160])
     except Exception as e:

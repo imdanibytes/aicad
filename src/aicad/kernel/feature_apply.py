@@ -18,9 +18,11 @@ from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, plane
 from aicad.kernel.frames import WORLD, Frame, face_frame
 from aicad.kernel.points import hole_offsets, uv_of
 from aicad.kernel.ops import (
-    DERIVED_ROLES, _ceiling, _cut_tool, _instance_named, _kernel_errors, _note_tool, _overlapping_groups, chamfer,
-    compound, cut as cut_body, extrude, extrude_cut, fillet, fuse, holes, loft_cut, revolve_cut, shell, sweep_cut,
+    DERIVED_ROLES, _ceiling, _cut_tool, _instance_named, _overlapping_groups, compound, extrude, extrude_cut, fuse,
+    holes, loft_cut, revolve_cut, sweep_cut,
 )
+from aicad.kernel.blend_ops import chamfer, fillet, shell
+from aicad.kernel.op_guards import _kernel_errors, _note_tool, cut as cut_body
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape, is_stale

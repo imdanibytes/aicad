@@ -12,6 +12,7 @@ from aicad import Assembly, build, kN, kPa, mm
 from aicad.processes.timber import framing_rules as rules
 from aicad.cards import timber
 from aicad.processes.timber.kernel import framing_measured as kf
+from aicad.processes.timber.kernel import framing_spans
 from aicad.kits import framing
 
 S = timber.metric(47, 100)
@@ -83,29 +84,29 @@ def test_k_mod_and_the_racking_panel():
 
 def test_a_beam_with_a_point_load_by_hand():
     bs, w, p, ei = [0.0, 1000.0], 1.0, [(1000.0, 500.0)], 1e10
-    r = kf.reactions(bs, 1000.0, w, p)
+    r = framing_spans.reactions(bs, 1000.0, w, p)
     assert r[0.0] == pytest.approx(1000) and r[1000.0] == pytest.approx(1000)
-    m, where = kf.bending(bs, 1000.0, w, p)
+    m, where = framing_spans.bending(bs, 1000.0, w, p)
     assert m == pytest.approx(1000 ** 2 / 8 + 1000 * 1000 / 4) and where == 1000
-    assert kf.shear(bs, 1000.0, w, p) == pytest.approx(1000)
-    (sag, span), = kf.sags(bs, w, p, ei)
+    assert framing_spans.shear(bs, 1000.0, w, p) == pytest.approx(1000)
+    (sag, span), = framing_spans.sags(bs, w, p, ei)
     assert sag == pytest.approx(5 * 1000 ** 4 / (384 * ei) + 1000 * 1000 ** 3 / (48 * ei)) and span == 1000
 
 
 def test_an_overhang_by_hand():
     # bearings at 200 and 1000 of a 1000 member, 1 N/mm: the right reaction (800^2 - 200^2)/2/800 = 375, the left 625
-    r = kf.reactions([200.0, 1000.0], 1000.0, 1.0, [])
+    r = framing_spans.reactions([200.0, 1000.0], 1000.0, 1.0, [])
     assert r[200.0] == pytest.approx(625) and r[1000.0] == pytest.approx(375)
-    assert kf.bending([200.0, 1000.0], 1000.0, 1.0, []) == (pytest.approx(80000), 800)  # the bay's, over 200^2/2
-    assert kf.bending([200.0, 1000.0], 1000.0, 0.0, [(100.0, 0.0)]) == (pytest.approx(20000), "overhang")
-    assert kf.shear([200.0, 1000.0], 1000.0, 1.0, []) == pytest.approx(425)  # just right of 200: 625 - 200
+    assert framing_spans.bending([200.0, 1000.0], 1000.0, 1.0, []) == (pytest.approx(80000), 800)  # the bay's, over 200^2/2
+    assert framing_spans.bending([200.0, 1000.0], 1000.0, 0.0, [(100.0, 0.0)]) == (pytest.approx(20000), "overhang")
+    assert framing_spans.shear([200.0, 1000.0], 1000.0, 1.0, []) == pytest.approx(425)  # just right of 200: 625 - 200
 
 
 def test_a_rafter_pairs_thrust_by_hand():
     # a 1000mm rafter at 30deg on bearings at its ends, 1 N/mm vertical: H = (1 x cos30 x 1000^2 / 2) / (1000 sin30)
     c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
-    assert kf.thrust(0.0, 1000.0, 1000.0, 1.0, [], c, s) == pytest.approx(500 * c / s)
-    assert kf.thrust(0.0, 1000.0, 1000.0, 0.0, [(100.0, 500.0)], c, s) == pytest.approx(100 * 500 * c / (1000 * s))
+    assert framing_spans.thrust(0.0, 1000.0, 1000.0, 1.0, [], c, s) == pytest.approx(500 * c / s)
+    assert framing_spans.thrust(0.0, 1000.0, 1000.0, 0.0, [(100.0, 500.0)], c, s) == pytest.approx(100 * 500 * c / (1000 * s))
 
 
 # --- framing.span_ok(point=), framing.reaction and the notch at a support ---------------------------------------------
@@ -170,7 +171,7 @@ def test_a_reaction_is_a_point_load_read_from_another_span():
     # R = w (1023.5 - 525) ... = w x (1050 x (1023.5 - 525)) / 986.75
     own = 47 * 100 * 370e-9 * 9.81
     share = 1050 * (1023.5 - 525) / 986.75
-    assert kf.reactions([36.75, 1023.5], 1050.0, 1.0, [])[36.75] == pytest.approx(share)
+    assert framing_spans.reactions([36.75, 1023.5], 1050.0, 1.0, [])[36.75] == pytest.approx(share)
     assert f"{(1.35 * own + 1.5 * 0.6) * share / 1000:.2f}kN at 474mm" in lower.message, lower.message
 
 
@@ -193,25 +194,25 @@ def test_point_load_refusals():
 
 def test_a_continuous_beam_by_hand():
     # two equal 1000mm bays, 1 N/mm: the middle bearing's moment -wL^2/8, the reactions 3/8, 10/8 and 3/8 of wL
-    two = kf.continuous([0.0, 1000.0, 2000.0], 2000.0, [(1.0, 0.0, 2000.0)], [])
+    two = framing_spans.continuous([0.0, 1000.0, 2000.0], 2000.0, [(1.0, 0.0, 2000.0)], [])
     assert two["M"][1] == pytest.approx(-125000)
-    assert kf.reactions([0.0, 1000.0, 2000.0], 2000.0, 1.0, []) == pytest.approx({0.0: 375, 1000.0: 1250, 2000.0: 375})
+    assert framing_spans.reactions([0.0, 1000.0, 2000.0], 2000.0, 1.0, []) == pytest.approx({0.0: 375, 1000.0: 1250, 2000.0: 375})
     # three equal bays: 0.4, 1.1, 1.1, 0.4 wL
-    assert list(kf.reactions([0.0, 1e3, 2e3, 3e3], 3e3, 1.0, []).values()) == pytest.approx([400, 1100, 1100, 400])
+    assert list(framing_spans.reactions([0.0, 1e3, 2e3, 3e3], 3e3, 1.0, []).values()) == pytest.approx([400, 1100, 1100, 400])
     # P at the middle of the first of two bays: M_1 = -3PL/32, so R = 13/32, 22/32, -3/32 of P
-    r = kf.reactions([0.0, 1000.0, 2000.0], 2000.0, 0.0, [(1000.0, 500.0)])
+    r = framing_spans.reactions([0.0, 1000.0, 2000.0], 2000.0, 0.0, [(1000.0, 500.0)])
     assert list(r.values()) == pytest.approx([406.25, 687.5, -93.75])
     # the imposed load patterned: an end bearing's most with its own bay loaded alone, 7/16 wL
-    assert kf.pattern_reactions([0.0, 1000.0, 2000.0], 2000.0, 1.0, [])[0.0] == pytest.approx(437.5)
+    assert framing_spans.pattern_reactions([0.0, 1000.0, 2000.0], 2000.0, 1.0, [])[0.0] == pytest.approx(437.5)
     # bending: the hogging over the middle bearing wL^2/8 equals each bay's own sagging; shear 5/8 wL beside it
-    assert kf.bending([0.0, 1000.0, 2000.0], 2000.0, 1.0, [])[0] == pytest.approx(125000)
-    assert kf.shear([0.0, 1000.0, 2000.0], 2000.0, 1.0, []) == pytest.approx(625)
+    assert framing_spans.bending([0.0, 1000.0, 2000.0], 2000.0, 1.0, [])[0] == pytest.approx(125000)
+    assert framing_spans.shear([0.0, 1000.0, 2000.0], 2000.0, 1.0, []) == pytest.approx(625)
 
 
 def test_an_overhangs_tip_by_hand():
     # bearings at 200 and 1000, 1 N/mm, EI 1e10: the 200mm overhang's own w a^4 / 8EI, plus its bearing's turn as
     # the 800mm bay bends under its moment w a^2 / 2 alone (M L / 3EI) times a; its limit 2 x 200 / 300
-    (tip, twice), = kf.tips([200.0, 1000.0], 1000.0, 1.0, [], 1e10)
+    (tip, twice), = framing_spans.tips([200.0, 1000.0], 1000.0, 1.0, [], 1e10)
     assert tip == pytest.approx((200 ** 4 / 8 + 20000 * 800 / 3 * 200) / 1e10) and twice == 400
 
 

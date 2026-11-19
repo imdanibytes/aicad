@@ -19,9 +19,11 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.units import fresh, rel
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _own_message, _result, _unit_of, _units
 from aicad.kernel.measure.distance import _extrema, _midpoint, _node_axis, _pairs, _unit
-from aicad.kernel.measure.sweep import (_BandBroken, _Bands, _broken, _cable_hint, _cable_moved, _cable_points,
-                                        MOTION_SAFETY, _motion_trsf, _pair_units, REFINE, _rolled_chains, Sample,
-                                        _step_moves, _sweep_with_bands)
+from aicad.kernel.measure.sweep import (
+    _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_chains, Sample,
+    _step_moves, _sweep_with_bands,
+)
+from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _pair_units
 from aicad.kernel.measure import sweep  # its `_second_reading`, read through the module: one to patch
 from aicad.core.wording import and_list as _listed_names
 

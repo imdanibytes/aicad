@@ -1,7 +1,7 @@
 from common import *
 import collections, random, hashlib
 from tests.kernel.test_fuzz_ops import REGRESSIONS, apply, planar_tags
-from aicad.kernel.ops import box
+from aicad.kernel.op_guards import box
 from aicad.kernel.faces import area, centroid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeSphere
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse

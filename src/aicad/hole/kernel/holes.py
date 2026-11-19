@@ -29,7 +29,8 @@ from aicad.hole.spec import TEARDROP_CLIP, TEARDROP_WITHIN, HoleError, ResolvedS
 from aicad.kernel.faces import bounds
 from aicad.kernel.frames import Frame
 from aicad.kernel.points import hole_offsets
-from aicad.kernel.ops import _ceiling, _fuse_tools, _note_tool, _overlapping_groups, _prism, compound, cut
+from aicad.kernel.ops import _ceiling, _fuse_tools, _overlapping_groups, _prism, compound
+from aicad.kernel.op_guards import _note_tool, cut
 from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape

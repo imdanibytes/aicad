@@ -329,12 +329,13 @@ def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, h
     result's: same-domain faces on a torus or a B-spline, 25s a row of glyphs on the tire's sidewall, where this is
     one boolean of the tool against the body and two volumes."""
     from aicad.kernel import ops  # noqa: PLC0415
+    from aicad.kernel import op_guards
     from aicad.kernel.helix import _material  # noqa: PLC0415
 
     def sound(before, tool_shape, after, feature_, what, pave=None):
-        ops._require_within(before, tool_shape, after, feature_, what)
+        op_guards._require_within(before, tool_shape, after, feature_, what)
 
-    result = ops.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
+    result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
     material = _material(body, tool, cut, feature)
     vt = volume_props(tool.shape, exact=True).Mass()
     change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()

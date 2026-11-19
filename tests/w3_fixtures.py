@@ -6,7 +6,7 @@ catalogue's parts are tested with their rows."""
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
 from aicad.parts import Cable, Nema
 from aicad.cables.catalogue import FERRULE_05, JST_XH, terminal
-from aicad.electrics.device_catalogue import Socket
+from aicad.electrics.device_sockets import Socket
 
 FIXTURE = "aicad's W3 test fixture"
 

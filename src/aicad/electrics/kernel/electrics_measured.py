@@ -496,7 +496,7 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
     power-circuit cables were read; then each load counted at a draw not read from its maker (its
     `Load.basis` typical, assumed or declared: a share of its feeds, a recalled figure, your own bare amps=). `node` is the checking node the names are below. `rated` reads it; the fab pack's
     `GAPS.md` does too (Decision 31)."""
-    from aicad.cables.kernel.measured import _grouping, cable_current
+    from aicad.cables.kernel.cable_lengths import _grouping, cable_current
     from aicad.kernel.measure import circuits_for
     from aicad.cables.ok import cables_below
     from aicad.electrics.links import links
@@ -574,7 +574,7 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
     """`(what, its fix)` for each link of a cable below `machine` whose fit nobody read (a terminal with no wire range,
     a core with no published section, a junction's mate), on a power or a signal circuit, but those `unrated` already
     names (the fab pack's `GAPS.md`, one line each; `node` the checking node the names are below)."""
-    from aicad.cables.kernel.measured import _grouping, cable_current
+    from aicad.cables.kernel.cable_lengths import _grouping, cable_current
     from aicad.kernel.measure import circuits_for
     from aicad.cables.ok import cables_below
     from aicad.electrics.links import links

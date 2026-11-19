@@ -12,7 +12,7 @@ from threadpoolctl import threadpool_limits
 
 from aicad import N, build_file, mm
 from aicad.core.graph import ModelError
-from aicad.structure.kernel.stiffness_measured import blocks_between
+from aicad.structure.kernel.stiffness_loops import blocks_between
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")

@@ -23,36 +23,12 @@ from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes
 from aicad.electrics.device_catalogue import (
-    BOX_TERMINALS,
-    CASE_TOPS,
-    DM556_OUTLINE,
-    MW_LRS50_CURVE,
-    MW_LRS50_HOLES,
-    MW_LRS350_CURVE,
-    MW_LRS350_HOLES,
-    MW_LRS600_CURVE,
-    MW_LRS600_HOLES,
-    MW_RSP500_CURVE,
-    MW_RSP500_HOLES,
-    MW_SE600_CURVE,
-    MW_SE600_HOLES,
-    OWN_CASE,
-    ControllerSpec,
-    DriverSpec,
-    SupplySpec,
-    SwitchSpec,
-    case_post,
-    case_top,
-    controller,
-    controller_pins,
-    driver,
-    driver_pins,
-    socket,
-    supply,
-    supply_pins,
-    switch,
-    switch_pins,
+    BOX_TERMINALS, CASE_TOPS, DM556_OUTLINE, MW_LRS50_CURVE, MW_LRS50_HOLES, MW_LRS350_CURVE, MW_LRS350_HOLES,
+    MW_LRS600_CURVE, MW_LRS600_HOLES, MW_RSP500_CURVE, MW_RSP500_HOLES, MW_SE600_CURVE, MW_SE600_HOLES, OWN_CASE,
+    ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, case_post, case_top, controller, controller_pins, driver,
+    driver_pins, supply, supply_pins, switch, switch_pins,
 )
+from aicad.electrics.device_sockets import socket
 
 _SCREWS = {"M2": M2, "M3": M3, "M4": M4}
 

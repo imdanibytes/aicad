@@ -191,7 +191,7 @@ def test_a_w1_cable_with_no_power_keeps_its_rules():
 
 
 def test_cable_current_reads_the_walk_first():
-    from aicad.cables.kernel.measured import _current, cable_current
+    from aicad.cables.kernel.cable_lengths import _current, cable_current
 
     star = Star()
     star.record()
@@ -203,7 +203,7 @@ def test_cable_current_reads_the_walk_first():
 
 
 def test_cable_current_on_no_circuit_is_w1s():
-    from aicad.cables.kernel.measured import cable_current
+    from aicad.cables.kernel.cable_lengths import cable_current
     from tests.w3_fixtures import w1_motor_to_tray
 
     a = w1_motor_to_tray()
@@ -212,7 +212,7 @@ def test_cable_current_on_no_circuit_is_w1s():
 
 
 def test_cable_current_raises_a_refused_circuit():
-    from aicad.cables.kernel.measured import cable_current
+    from aicad.cables.kernel.cable_lengths import cable_current
 
     class Two(Assembly):
         def build(self):
@@ -271,7 +271,7 @@ class Unfigured(Assembly):
 def test_a_pass_through_over_a_load_with_no_figure_draws_no_figure():
     """I2: the feed's current is not known (None, naming the load), never a found 0A; cable_current keeps the walk's
     reason (M1) and the current rule says it."""
-    from aicad.cables.kernel.measured import _current, cable_current
+    from aicad.cables.kernel.cable_lengths import _current, cable_current
 
     a = Unfigured()
     c = _rec(a)

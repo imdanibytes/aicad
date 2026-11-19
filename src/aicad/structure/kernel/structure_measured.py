@@ -18,14 +18,7 @@ from aicad.structure import data as d
 from aicad.structure.frame import IllConditioned
 from aicad.traits import has
 from aicad.core.units import newtons_record as _n
-from .structure_readings import (  # noqa: F401  (old paths kept: kernel.* aliases reach these)
-    _free_motion, _free_part, _metal_allowable, _rate_joint, _turned,
-)
-from .structure_readings import (  # noqa: F401  (moved; old paths kept)
-    Case, JointReading, NOISE, Path, READ, _Reading, Station, _along_layers, _cases, _mm, _more, _readings, _stress,
-    _supports,
-)
-from aicad.structure.frame import solve  # noqa: F401  (old path kept)
+from .structure_readings import Path, _along_layers, _cases, _mm, _more, _readings, _supports
 
 
 # a worst member under this share of its allowable carries nothing: a vacuous pass (probe FINDINGS quick fix 11: the

@@ -405,7 +405,7 @@ def test_a_humped_bundle_span_lanes_its_ramps_turn():
     """W2's outer-lane allowance, (D - d)/2 a radian, reads a humped span's turn as drawn: its ramps' arcs in."""
     from dataclasses import replace
 
-    from aicad.cables.kernel.measured import span_lanes
+    from aicad.cables.kernel.cable_lengths import span_lanes
 
     result = build(SheathOver())
     root = result.built.part

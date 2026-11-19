@@ -22,7 +22,8 @@ from aicad.kernel import feature_apply
 from aicad.kernel import op_guards, ops
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import exact_volume
-from aicad.kernel.ops import box, compound, cut, fuse
+from aicad.kernel.ops import compound, fuse
+from aicad.kernel.op_guards import box, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
@@ -116,7 +117,7 @@ def test_a_cut_instance_touching_the_body_is_no_effect_in_a_batch(size, at):
     tools = [first, _instance(1, 4, 4, 3, at=(10, 10, 3))]
     result = cut(base, compound(tools), "pat")  # as `extrude_cut` does a batch
     with pytest.raises(KernelOpError) as batched:
-        ops._require_each_effect(result, base.shape, tools, "pat", "cut")
+        op_guards._require_each_effect(result, base.shape, tools, "pat", "cut")
     assert batched.value.code == "no-effect"
     assert batched.value.path == "pat[0]"
     assert "does not reach the body" in batched.value.message
@@ -173,11 +174,11 @@ def test_a_membrane_left_across_a_through_cut_is_refused():
     plate = box("plate", 1000, 1000, 1)
     tool = box("tool", 500, 500, length, at=(250, 250, 1 - length))
     good = BRepAlgoAPI_Cut(plate.shape, tool.shape).Shape()
-    ops._require_sound(plate.shape, tool.shape, good, "f", "cut")
+    op_guards._require_sound(plate.shape, tool.shape, good, "f", "cut")
     film = box("film", 500, 500, 0.0014, at=(250, 250, 0.5))
     bad = BRepAlgoAPI_Fuse(good, film.shape).Shape()
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(plate.shape, tool.shape, bad, "f", "cut")
+        op_guards._require_sound(plate.shape, tool.shape, bad, "f", "cut")
     assert exc.value.code == "feature-failed"
     assert "the cut left material inside the tool (350mm3 of" in exc.value.message
 
@@ -189,10 +190,10 @@ def test_a_void_in_what_a_fuse_adds_is_refused():
     body = box("body", 1000, 1000, 1000)
     tool = box("tool", 500, 500, 1000, at=(250, 250, 1))
     good = BRepAlgoAPI_Fuse(body.shape, tool.shape).Shape()
-    ops._require_sound(body.shape, tool.shape, good, "f", "fuse")
+    op_guards._require_sound(body.shape, tool.shape, good, "f", "fuse")
     bad = BRepAlgoAPI_Cut(good, box("void", 0.9, 0.9, 0.9, at=(500, 500, 1000.05)).shape).Shape()
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(body.shape, tool.shape, bad, "f", "fuse")
+        op_guards._require_sound(body.shape, tool.shape, bad, "f", "fuse")
     assert exc.value.code == "feature-failed"
     assert "the fuse lost part of the tool (0.729mm3 of" in exc.value.message
 
@@ -205,7 +206,7 @@ def test_a_tool_that_has_no_effect_is_checked_at_the_tools_scale():
     inner = box("inner", 2, 2, 2, at=(4, 4, 4))  # 8mm3: noise 8e-6mm3
     dent = BRepAlgoAPI_Cut(body.shape, box("dent", 0.01, 0.01, 0.01, at=(5, 5, 5)).shape).Shape()  # 1e-6mm3
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(body.shape, inner.shape, dent, "f", "fuse")
+        op_guards._require_sound(body.shape, inner.shape, dent, "f", "fuse")
     assert exc.value.code == "no-effect"
 
 
@@ -233,8 +234,8 @@ def test_a_huge_cutting_tool_that_misses_is_still_no_effect():
 def test_a_fuse_keeps_the_tools_noise():
     """Only a cut is bounded by the target: a fuse's effect stays judged
     against its tool."""
-    assert ops._no_effect("fuse", 100.0, 1e12, box("b", 1, 1, 1).shape)
-    assert not ops._no_effect("cut", 100.0, 1e12, box("b", 3000, 47, 100).shape)
+    assert op_guards._no_effect("fuse", 100.0, 1e12, box("b", 1, 1, 1).shape)
+    assert not op_guards._no_effect("cut", 100.0, 1e12, box("b", 3000, 47, 100).shape)
 
 
 # --- 4. nothing gained outside the body and the tool ---------------------------------------------
@@ -243,7 +244,7 @@ def test_a_fuse_keeps_the_tools_noise():
 def _with_blob(monkeypatch, at):
     """`_shape_or_raise` of the next boolean returns its result with a
     0.5mm cube fused on at `at`: a gain away from the body and the tool."""
-    real = ops._shape_or_raise
+    real = op_guards._shape_or_raise
 
     def stub(op, *args, **kwargs):
         shape = real(op, *args, **kwargs)
@@ -272,7 +273,7 @@ def test_a_cut_result_must_lie_within_the_body():
     bad = BRepAlgoAPI_Fuse(BRepAlgoAPI_Cut(body.shape, tool.shape).Shape(),
                            box("blob", 0.5, 0.5, 0.5, at=(6, 0, 10)).shape).Shape()
     with pytest.raises(KernelOpError) as exc:
-        ops._require_sound(body.shape, tool.shape, bad, "f", "cut")
+        op_guards._require_sound(body.shape, tool.shape, bad, "f", "cut")
     assert "reaches 0.5mm outside the body" in exc.value.message
 
 
@@ -360,7 +361,7 @@ def test_the_noise_is_1e_6_of_the_tool(op, ratio, effect):
     a 20mm cube: its effect is h / (2 + h) of it, exactly on these boxes.
     Under 1e-6 of the tool it had no effect; over, it builds (`TOOL_NOISE`,
     not a tighter 1e-13, which built both)."""
-    assert ops.TOOL_NOISE == 1e-6
+    assert op_guards.TOOL_NOISE == 1e-6
     h = 2 * ratio / (1 - ratio)
     base = box("base", 20, 20, 20)
     tool = box("t", 4, 4, 2 + h, at=(2, 2, 20 - 2 if op is fuse else 20 - h))
@@ -380,7 +381,7 @@ def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise
     noise): a guard reading is never a sizeable part of the noise."""
     from tests.kernel.test_ops_hardening import _drafted_d_shape
 
-    assert ops.GUARD_EPS == 1e-7
+    assert op_guards.GUARD_EPS == 1e-7
     body = _drafted_d_shape(1)
     s = 2.0
     worst = 0.0
@@ -388,8 +389,8 @@ def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise
         t = box("t", s, s, s, at=(x - s / 2, y - s / 2, z - s / 2)).shape
         for part in (BRepAlgoAPI_Cut(t, body.shape).Shape(), BRepAlgoAPI_Common(body.shape, t).Shape()):
             assert 0.05 * s ** 3 < exact_volume(part) < 0.95 * s ** 3
-            worst = max(worst, abs(ops._guard_volume(part) - exact_volume(part)) / s ** 3)
-    assert worst < 0.1 * ops.TOOL_NOISE
+            worst = max(worst, abs(op_guards._guard_volume(part) - exact_volume(part)) / s ** 3)
+    assert worst < 0.1 * op_guards.TOOL_NOISE
 
 
 def test_a_glued_common_reads_zero_where_shapes_cross():
@@ -414,5 +415,5 @@ def test_a_glued_common_reads_zero_where_shapes_cross():
     glued.Build()
 
     assert glued.IsDone()
-    assert ops._guard_volume(glued.Shape()) == 0
-    assert ops._guard_volume(BRepAlgoAPI_Common(plate.shape, tool.shape).Shape()) == pytest.approx(4000)
+    assert op_guards._guard_volume(glued.Shape()) == 0
+    assert op_guards._guard_volume(BRepAlgoAPI_Common(plate.shape, tool.shape).Shape()) == pytest.approx(4000)

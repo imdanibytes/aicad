@@ -174,7 +174,7 @@ def test_a_shared_u_turn_carries_the_outer_lane():
     for name, d in (("sp", 9.0), ("z", 7.0)):
         lanes = {i.name: i.value for i in rules[f"cables_ok({name}): length"].inputs}["lanes"].value
         assert lanes == pytest.approx((D - d) / 2 * (4 + math.pi)), name
-    from aicad.cables.kernel.measured import span_lanes
+    from aicad.cables.kernel.cable_lengths import span_lanes
 
     assert span_lanes(root.z, u) == pytest.approx(delta * (2 + math.pi))  # the U-turn's own share
     assert u.length + span_lanes(root.z, u) >= outer.length  # never short: 9.0mm over its outer lane

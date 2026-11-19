@@ -251,6 +251,7 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
     (on a three-slide grid that can't turn over most of it, 19s twice); it now reads the poses the sampler found
     broken, and solves none."""
     import aicad.cables.kernel.measured as kc
+    from aicad.cables.kernel import cable_lengths
 
     placed = []
 
@@ -267,7 +268,7 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
     turn = {c.name: c for c in build(Sided()).checks}["cables_ok(cside): turn"]
     assert not turn.passed and "no distance along that line gives one: turn carriage.j0's port (its n) toward " \
         "base.s" in turn.message, turn.message
-    assert placed and max(placed) <= kc.ROOM_POSES, placed  # the grid has 301 poses
+    assert placed and max(placed) <= cable_lengths.ROOM_POSES, placed  # the grid has 301 poses
 
 
 def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):

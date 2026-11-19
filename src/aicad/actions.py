@@ -415,7 +415,8 @@ def _query(result, params) -> dict:
 
 def _render(result, params) -> dict:
     from aicad.kernel.query import part_node
-    from aicad.kernel.render import BAD_ARGS_CODE, check_args, render
+    from aicad.kernel.render import check_args, render
+    from aicad.kernel.render_scene import BAD_ARGS_CODE
     from aicad.paths import UnknownPathError
 
     part = params["part"]
@@ -484,7 +485,7 @@ def _animate(result, params) -> dict:
     """`render(animate=)`: each view's GIF over the named motions' ranges (`kernel.animate`); no other render
     argument but `views`, `size` and `frames` combines with it."""
     from aicad.kernel.animate import FRAMES, animate
-    from aicad.kernel.render import BAD_ARGS_CODE
+    from aicad.kernel.render_scene import BAD_ARGS_CODE
 
     for key in ("part", "highlight", "section", "explode"):
         if params.get(key) is not None:

@@ -42,7 +42,8 @@ from pathlib import Path
 
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
-from aicad.core.part import Part, Port, _overrides, _stage, same_target, source_of
+from aicad.core.part import Part, Port, _overrides, _stage, source_of
+from aicad.core.part_class import same_target
 from aicad.core.part_joints import allow_covers
 from aicad.diagnostics import (ALLOWABLE_ERRORS, ERROR, allowable, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
                                Diagnostic, display_source, format_result, sort_diagnostics)

@@ -1,5 +1,6 @@
 from common import *
-from aicad.kernel.ops import box, chamfer, fillet
+from aicad.kernel.blend_ops import chamfer, fillet
+from aicad.kernel.op_guards import box
 from aicad.kernel.faces import shared_edges, edges_of_keys
 b = box("base", 30, 30, 30)
 for d in (0.3, 0.75, 1.5, 3):

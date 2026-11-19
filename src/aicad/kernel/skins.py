@@ -30,7 +30,7 @@ from OCP.collections import HArray1_double, HArray1_gp_Pnt
 from OCP.gp import gp_Pnt
 
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.kernel.ops import _kernel_errors, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
 from aicad.kernel.sweeps import _Names
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag

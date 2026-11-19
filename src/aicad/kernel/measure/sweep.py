@@ -31,11 +31,9 @@ from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, 
 from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
-from .sweep_bounds import (  # noqa: F401  (B1's helpers moved; old paths kept)
-    SWEPT_MARGIN, _box_gaps, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale)
+from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale
 from .sweep_bounds import band_spine_gap as _spine_gap, planar_frame as _planar_frame
-from .sweep_bands import (  # noqa: F401  (moved; old paths kept)
-    STROKE_BELT_FIX, TRAY_LIFT, _BandBroken, band_scale, _Bands, _allowed, _pair_units, _trayed, _turned, _within)
+from .sweep_bands import TRAY_LIFT, _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 
 
 @dataclass(frozen=True)

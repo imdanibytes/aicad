@@ -6,7 +6,8 @@ from aicad import Assembly, Box, Cylinder, Extrude, Part, Pose, Sketch, deg, mm
 from aicad.core.graph import ModelError
 from aicad.core.placement import axis_frame
 from aicad.errors import AicadError
-from aicad.kernel.evaluate import cut_direction, cut_direction_of, evaluate, port_frame
+from aicad.kernel.evaluate import cut_direction_of, evaluate, port_frame
+from aicad.kernel.feature_apply import cut_direction
 from aicad.kernel.faces import bounds
 from aicad.parts import Nema, Rod, Servo
 

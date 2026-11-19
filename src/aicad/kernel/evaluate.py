@@ -24,7 +24,8 @@ from aicad.core.features import (
 )
 from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Facing, Joint, Part, Port, moved_child, port_origin, relative_name
+from aicad.core.part import Assembly, Joint, Part, Port, moved_child, port_origin
+from aicad.core.part_class import Facing, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import is_planar, pierced_at
 from aicad.kernel.frames import (
@@ -32,9 +33,8 @@ from aicad.kernel.frames import (
     spacing_text, turn_fits, turn_text, turns_text,
 )
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
-from aicad.kernel.ops import (
-    compound, moved, tool_boxes,
-)
+from aicad.kernel.ops import compound, moved
+from aicad.kernel.op_guards import tool_boxes
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames
@@ -48,28 +48,10 @@ from aicad.tree import _q, joint_record, placement_record
 from aicad.traits import has
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import sub as _sub
-from .feature_apply import (  # noqa: F401  (moved; old paths kept)
-    BATCH_PATTERNS, GUIDE_STATIONS, WRAP_STRETCH, _DERIVED_OPS, _OPPOSITE, _angle, _apply, _apply_batch,
-    _apply_extrude, _apply_helical, _apply_loft, _apply_revolve, _apply_sweep, _apply_thread, _apply_wrap,
-    _choose, _derived_op, _face, _first_line, _flat_frame, _flat_frame_on, _fuse_batch, _is_derived,
-    _is_draft_tag, _is_tilted, _local_frame, _nonempty, _note_fallback, _piece_at_nominal, _placed_frames,
-    _role_name, _shared_params, _shown, _sketch_face, _sketch_face_of, _unplaced, _why_no_face, concrete_ref,
-    cut_direction, placement_frame, record_roles,
+from .feature_apply import (
+    _apply, _choose, _flat_frame, _is_draft_tag, _local_frame, _shown, _unplaced, _why_no_face, concrete_ref,
+    cut_direction, record_roles,
 )
-from aicad.kernel.faces import bounds  # noqa: F401  (old path kept)
-from aicad.kernel.faces import centroid  # noqa: F401  (old path kept)
-from aicad.kernel.ops import chamfer  # noqa: F401  (old path kept)
-from aicad.kernel.ops import cut as cut_body  # noqa: F401  (old path kept)
-from aicad.kernel.ops import extrude  # noqa: F401  (old path kept)
-from aicad.kernel.ops import extrude_cut  # noqa: F401  (old path kept)
-from aicad.kernel.ops import fillet  # noqa: F401  (old path kept)
-from aicad.kernel.ops import fuse  # noqa: F401  (old path kept)
-from aicad.kernel.ops import loft_cut  # noqa: F401  (old path kept)
-from aicad.kernel.ops import revolve_cut  # noqa: F401  (old path kept)
-from aicad.kernel.ops import shell  # noqa: F401  (old path kept)
-from aicad.kernel.ops import sweep_cut  # noqa: F401  (old path kept)
-from aicad.kernel import sweeps  # noqa: F401  (old path kept)
-import time  # noqa: F401  (old path kept)
 from aicad.run_context import on_part, on_feature
 
 

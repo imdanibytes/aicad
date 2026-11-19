@@ -9,6 +9,7 @@ import pytest
 
 from aicad import build_file
 from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
 
 FIXES = STAGE.replace("__main_part__ = TipStage", '''
@@ -103,7 +104,7 @@ def test_each_direction_reads_on_its_own_where_another_drives_a_free_motion(proj
     build_file("parts/tipfixes.py:Undriven", root=project, only=["tip_ok"])
     [(node, loop, decl)] = got
     sol = tip.solve_pose(node, loop, decl, 0)
-    assert not tip.solved(sol, 0) and tip.solved(sol, 1) and tip.solved(sol, 2)
+    assert not stiffness_loops.solved(sol, 0) and stiffness_loops.solved(sol, 1) and stiffness_loops.solved(sol, 2)
     assert abs(float(sol.u[1][loop.tip][1])) > 0
 
 

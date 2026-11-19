@@ -21,7 +21,7 @@ The catalogue sells the kit's parts too (`aicad.parts.Spindle`, `aicad.parts.End
 # the catalogue first: `aicad.parts` re-exports this kit's parts under their old names (Spindle, EndMill,
 # cutting_force), so a first import of the kit loads it before the kit's own modules ask it for their bases
 import aicad.parts  # noqa: F401, E402
-from aicad.kit import Kit, register
+from aicad.kit import Kit, register  # noqa: E402
 from importlib import import_module  # noqa: E402
 
 # name -> the kit's module it is read from, on first use (PEP 562): `aicad.parts` loads the cutting head, never

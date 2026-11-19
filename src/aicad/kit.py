@@ -309,9 +309,8 @@ def load_builtin() -> None:
         import_module(CORE)
         for name, module in builtin_files().items():
             _imported(name, module, f"aicad/builtin_kits/{name}{SUFFIX}")
-        for name, module in entry_kits().items():
-            if name not in KITS:
-                _imported(name, module, f"the {GROUP} entry point {name!r}")
+        for name, module in entry_kits().items():  # one taking a built-in kit's name is refused by `register`
+            _imported(name, module, f"the {GROUP} entry point {name!r}")
         for kit in list(KITS.values()):
             missing = [r for r in kit.requires if r not in KITS]
             if missing:

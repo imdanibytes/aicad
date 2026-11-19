@@ -28,7 +28,8 @@ def modules(tmp_path, monkeypatch):
     yield write
     for module, name in written.items():
         sys.modules.pop(module, None)
-        registry.unregister(name)
+        if name in registry.KITS and registry.KITS[name].module == module:
+            registry.unregister(name)
 
 
 def test_a_missing_requirement_is_refused_naming_both():
@@ -127,3 +128,13 @@ def test_an_entry_point_that_registers_no_kit_of_its_name_is_refused(modules, mo
     with pytest.raises(KitError, match="entry point 'kiln' names the kit 'kiln'"):
         registry.load_builtin()
     assert not registry._STATE["loaded"]
+
+
+def test_an_entry_point_taking_a_built_in_kits_name_is_refused(modules, monkeypatch):
+    registry.load_builtin()
+    monkeypatch.setitem(registry._STATE, "loaded", False)
+    monkeypatch.setattr(facets, "_LOADED", [False])
+    monkeypatch.setitem(registry._STATE, "entries", {"mech": modules("fake_mech", "mech")})
+    with pytest.raises(KitError, match="the name is the aicad.kits.mech kit's"):
+        registry.load_builtin()
+    assert registry.KITS["mech"].module == "aicad.kits.mech"

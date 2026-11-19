@@ -139,7 +139,8 @@ def test_the_project_passes_aicad_test(replies, slug):
     for part in reply["parts"]:
         result = part["result"]
         where = (slug, part["target"])
-        # R2: a CNC lint's error can be allowed (ALLOWABLE_ERRORS, the build stays ok): only an unallowed one fails
+        # R2: a CNC lint's error can be allowed (`diagnostics.allowable_errors()`, the build stays ok): only an
+        # unallowed one fails
         assert not [d for d in result["diagnostics"] if d["level"] == "error" and not d.get("suppressed_reason")], \
             (where, result["diagnostics"])
         assert not [d for d in result["diagnostics"] if d["code"] == "deprecated"], (where, result["diagnostics"])

@@ -106,7 +106,7 @@ def test_machined_and_the_part_file_follow_the_registry(kind, shop):
 
 
 def test_the_allowable_and_scopable_lints_come_from_the_registry():
-    """Registry leftovers (2026-10-28): `diagnostics.ALLOWABLE` holds every process's lints and `SCOPABLE` each
+    """Registry leftovers (2026-10-28): `diagnostics.allowable()` holds every process's lints and `scopable()` each
     process's `scopable`, read off `PROCESSES`; a process's scopable lints are its own."""
     from aicad.diagnostics import allowable, scopable
 

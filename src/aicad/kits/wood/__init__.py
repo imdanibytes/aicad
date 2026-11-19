@@ -82,7 +82,6 @@ from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits.wood.wood_process import PROCESSES
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.core.boolean import opposite_faces as _opposite
 
@@ -1090,6 +1089,8 @@ def movement_ok(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = 
 
 from .wood_common import _AXES, _EPS, _axis, _clearance, _dedupe, _grain, _p, _q, _sign, _square
 from .wood_tenons import Peg, Wedge, mortise_tenon, tenons_meet  # noqa: F401  (the kit's names, kept in its modules)
+
+from aicad.kits.wood.wood_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
 KIT = register(Kit(

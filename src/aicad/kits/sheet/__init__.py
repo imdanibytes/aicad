@@ -13,5 +13,6 @@ __all__: list = []
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/sheet.kit`
 KIT = register(Kit(
     name="sheet", module=__name__,
-    summary="sheet metal: the sheet process (cut flat, bent on a press brake), its flat patterns, lints, bend order and the fab pack's sheet/",
+    summary=("sheet metal: the sheet process (cut flat, bent on a press brake), its flat patterns, lints, bend "
+             "order and the fab pack's sheet/"),
     processes=PROCESSES))

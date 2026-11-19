@@ -137,7 +137,6 @@ from aicad.core.spine import cross, square_to
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits.framing.framing_process import PROCESSES
 from aicad.kits.framing.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 from aicad.core.vec import dot as _dot
@@ -1380,6 +1379,8 @@ def racking_ok(wall, *, wind: Quantity, face, shared: int = 2, duration: str = "
                          f"least 1, got {value_text(shared)}", code="bad-check-args", source=source)
     _duration(duration, service, "framing.racking_ok", source)
     return Racking(wall, wind, faces, shared, duration, service, name=name, source=source)
+
+from aicad.kits.framing.framing_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/framing.kit`
 KIT = register(Kit(

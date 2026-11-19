@@ -106,7 +106,6 @@ from aicad.core.spine import Spine, cross, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits.weld.weld_process import PROCESSES
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.kits.weld.tube_rules import VENT
 from aicad.core.vec import dot as _dot
@@ -1183,6 +1182,8 @@ from aicad.kits.weld.weld_frame import (  # the frame checks, which read this mo
     pedalling,
     tube_frame,
 )
+
+from aicad.kits.weld.weld_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/weld.kit`
 KIT = register(Kit(

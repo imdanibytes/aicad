@@ -12,5 +12,6 @@ __all__: list = []
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/mould.kit`
 KIT = register(Kit(
     name="mould", module=__name__, requires=("cast",),
-    summary="moulding: the mould process (rubber or plastic moulded in a mould's pieces), Mould and Parting, its lints and the fab pack's mould/",
+    summary=("moulding: the mould process (rubber or plastic moulded in a mould's pieces), Mould and Parting, its "
+             "lints and the fab pack's mould/"),
     processes=PROCESSES))

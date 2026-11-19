@@ -14,5 +14,6 @@ __all__: list = []
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/machining.kit`
 KIT = register(Kit(
     name="machining", module=__name__, requires=("mech",),
-    summary="machining: the cnc, turn and gear processes (milled, turned on a lathe, a gear's teeth cut), their lints and blanks",
+    summary=("machining: the cnc, turn and gear processes (milled, turned on a lathe, a gear's teeth cut), their "
+             "lints and blanks"),
     processes=PROCESSES))

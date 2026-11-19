@@ -48,7 +48,6 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits.sewn.sewn_process import PROCESSES
 from aicad.kits import check_call
 
 __all__ = ["GAP_LEAST", "ROLL_WIDTH", "SLIT", "STITCH", "Panel", "panel", "pattern", "sleeve"]
@@ -265,6 +264,8 @@ def roll_length(cut: tuple, roll: float) -> float | None:
     if lo <= roll + 1e-9:
         return hi
     return None
+
+from aicad.kits.sewn.sewn_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/sewn.kit`
 KIT = register(Kit(

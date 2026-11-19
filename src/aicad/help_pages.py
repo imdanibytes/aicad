@@ -142,7 +142,8 @@ _SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.cards", "aic
 
 
 def api_text() -> str:
-    """aicad's exported names by area (`from aicad import ...`), then each subpackage's own (`__all__`)."""
+    """aicad's exported names by area (`from aicad import ...`), then each subpackage's own (`__all__`, those with
+    any)."""
     import aicad
 
     groups: dict[str, list[str]] = {}
@@ -159,7 +160,9 @@ def api_text() -> str:
         lines += [f"{area}: {', '.join(names)}", *notes.get(area, ())]
     lines.append("")
     for sub in (*_SUBPACKAGES, *(h.module for h in kit_helps())):
-        lines.append(f"{sub}: {', '.join(sorted(getattr(import_module(sub), '__all__', ()), key=str.lower))}")
+        names = sorted(getattr(import_module(sub), '__all__', ()), key=str.lower)
+        if names:  # a kit that exports no names (a process kit: its processes only) has no line
+            lines.append(f"{sub}: {', '.join(names)}")
     lines += ["", *_SAME_NAMES]
     return "\n".join(lines)
 

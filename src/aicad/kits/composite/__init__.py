@@ -23,7 +23,6 @@ off together).
 `aicad help composite` is the page."""
 from aicad.core.units import Quantity
 from aicad.kit import Kit, register
-from aicad.kits.composite.composite_process import PROCESSES
 from aicad.kits.composite.analysis import VesselCylinder, State, bridging, netting
 from aicad.kits.composite.dome import Dome
 from aicad.kits.composite.joints import wound
@@ -52,6 +51,8 @@ __all__ = [
            "netting",
            "wound",
 ]
+
+from aicad.kits.composite.composite_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/composite.kit`
 KIT = register(Kit(

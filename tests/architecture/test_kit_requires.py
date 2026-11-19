@@ -10,11 +10,13 @@ The kits are the registry's (`aicad.kit.kits()`), wherever they live: a kit in `
 The `declared` kit is the core's own facets (temperature, modulus), which the core reads.
 
 An import counts in every spelling: `import a.b`, `from a import b` (the submodule `a.b` too), a relative import, an
-import inside a function, and an `import_module("a.b")` or `__import__("a.b")` with a literal name. The core's one
+import inside a function, an `import_module("a.b")` or `__import__("a.b")` with a literal name, and a string that is a
+module's name or a `"module:attr"` (a lazy name, a measurer, a pack), docstrings aside. The core's one
 way to a kit is the registry: `aicad.kit` finds the built-in kits' modules by name (one file each under
 `aicad/builtin_kits/`), `load_builtin` imports them, and kernel functions are named as `"module:function"` strings a
 kit gives."""
 import ast
+import re
 
 import pytest
 
@@ -24,6 +26,10 @@ from tests.architecture import source
 _PROCESS = "a process's lints, measures or pack read its kit's parts (O2 moves the process into its kit)"
 _MECH = "the core's engineering reads the mech kit's drives, belts, slides and gears (to move behind traits, O5)"
 ALLOWED = {
+    # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
+    "aicad": (("cnc",), "the top-level lazy name controller_ok, read from the cnc kit (O5's catalog split)"),
+    "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech (O2: kit hooks)"),
+    "aicad.kernel.fab_export": (("cnc",), "KIT_PACKS names the cnc kit's controller/ pack (O2: a kit's pack section)"),
     "aicad.cables.cable": (("mech",), _MECH),
     "aicad.cables.ok": (("mech",), _MECH),
     "aicad.catalog_search": (("cnc",), "the catalogue's rows, the cnc kit's tools among them (O5's catalog split)"),
@@ -60,7 +66,8 @@ ALLOWED = {
     "aicad.processes.tube.kernel.welds": (("weld",), _PROCESS),
     "aicad.processes.wood.kernel.wood_checks": (("wood",), _PROCESS),
     "aicad.structure.holds": (("fdm", "mech"), "holds_ok reads print splits' seams and drives"),
-    "aicad.structure.kernel.stiffness_loops": (("mech",), _MECH),
+    "aicad.structure.kernel.stiffness_loops": (("cnc", "mech"), "the mech kit's slides; ENDS names the cnc kit's "
+                                               "ToolEnd, the stiffness ends a measure reads (O5)"),
     "aicad.structure.kernel.structure_measured": (("mech",), _MECH),
     "aicad.structure.kernel.structure_readings": (("mech",), _MECH),
     "aicad.structure.stiffness": (("mech",), _MECH),
@@ -86,11 +93,32 @@ def _kit_of(module: str, kits: dict) -> str | None:
     return None
 
 
+# a string that is a module's name, or a `"module:attr"` (a kernel function, a measurer, a section's handler)
+NAMED = re.compile(r"aicad(?:\.\w+)+(?::\w+)?")
+
+
+def _docstrings(tree) -> set:
+    """The ids of the docstring constants of `tree` (its module's, classes' and functions')."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                out.add(id(first.value))
+    return out
+
+
 def imported(m) -> set:
-    """Every module `m` imports, in any spelling (the module docstring's)."""
+    """Every module `m` imports, in any spelling (the module docstring's), and every module a string of it names
+    (`"aicad.kits.cnc.homing"`, `"aicad.kits.cnc.homing:GRBL"`, docstrings aside): a name the code reads by is a
+    dependency as much as an import."""
     is_package = m.path.name == "__init__.py"
     out = set()
+    docs = _docstrings(m.tree)
     for node in ast.walk(m.tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs \
+                and NAMED.fullmatch(node.value.strip()):
+            out.add(node.value.strip().partition(":")[0])
         if isinstance(node, ast.Import):
             out.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -181,10 +209,19 @@ def _module(text: str, name: str = "aicad.somewhere.core"):
     "def f():\n    from aicad.kits.thermal.kernel.thermal_reader import measure_temps",  # inside a function
     "from importlib import import_module\nimport_module('aicad.kits.electrics_facets.kernel.heat_reader')",
     "__import__('aicad.kits.thermal.thermal_network')",  # a module inside a kit's package
+    "RUN = 'aicad.kits.thermal.kernel.thermal_reader:network_of'",  # a "module:attr" read on first use
+    "PACKS = ('aicad.kits.thermal',)",  # a module's name
 ])
 def test_every_spelling_of_an_import_is_caught(text):
     kits = _registry()
     assert any(_kit_of(name, kits) for name in imported(_module(text))), text
+
+
+def test_a_docstring_or_a_sentence_naming_a_kit_is_no_dependency():
+    kits = _registry()
+    text = ('"""Reads `aicad.kits.thermal`."""\ndef f():\n    """aicad.kits.thermal.kernel:run"""\n'
+            '    return "see aicad.kits.thermal for more"')
+    assert not [n for n in imported(_module(text)) if _kit_of(n, kits)]
 
 
 def test_a_kit_anywhere_is_covered():

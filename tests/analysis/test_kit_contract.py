@@ -234,7 +234,7 @@ def test_a_failed_load_is_not_marked_loaded_and_the_next_read_tries_again(monkey
     monkeypatch.setitem(registry._STATE, "loaded", False)
     monkeypatch.setattr(facets, "_LOADED", [False])
     monkeypatch.setitem(registry._STATE, "found", {"nothing": "tests.analysis.no_such_kit"})
-    with pytest.raises(ModuleNotFoundError):
+    with pytest.raises(registry.KitError, match=r"builtin_kits/nothing.kit names the kit 'nothing'.*ModuleNotFoundError"):
         registry.load_builtin()
     assert not registry._STATE["loaded"] and not registry._STATE["loading"] and not facets._LOADED[0]
     monkeypatch.setitem(registry._STATE, "found", None)

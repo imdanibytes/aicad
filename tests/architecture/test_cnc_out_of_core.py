@@ -38,14 +38,14 @@ ALLOWED = {
     "aicad.electrics.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
                                                    "speed controller's spindle output"),
     "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
-    "aicad.electrics.elec_help": (16, "the electrics page's sources (grbl's wiring guide, pull-ups and pull-off)"),
+    "aicad.electrics.elec_help": (17, "the electrics page's sources (grbl's wiring guide, pull-ups and pull-off) and trips_ok's homing=cnc.GRBL"),
     "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
     "aicad.fab_help": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
     # the seams and the pages that point into the kit
     "aicad.mcp_server": (8, "the server's instructions pointing to the kit's resources"),
     "aicad.parts.help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
-    "aicad.kits.mech.trips": (4, "DEFAULT_HOMING (the kit's grbl) and the pull-off refusal's example"),
+    "aicad.kits.mech.trips": (4, "the homing and pull-off refusals' examples (homing=cnc.GRBL, grbl's $27)"),
     "aicad.kits.mech.checks": (1, "turns(allow=)'s refusal names the kit's EndMill as a part with a tip port"),
     "aicad.kits.mech.kernel.tip_calibrate": (8, "tip_ok(measured=)'s calibration, still in the mech kit's kernel: its refusals name tip_ok"),
     "aicad.kits.weld.weld_frame": (1, "a bicycle crank's spindle (the bottom bracket's), not a machine tool's"),

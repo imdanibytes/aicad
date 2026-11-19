@@ -26,10 +26,10 @@ def modules(tmp_path, monkeypatch):
         return module
 
     yield write
-    for module, name in written.items():
+    for module in written:
         sys.modules.pop(module, None)
-        if name in registry.KITS and registry.KITS[name].module == module:
-            registry.unregister(name)
+    registry.unregister(*(name for module, name in written.items()
+                          if name in registry.KITS and registry.KITS[name].module == module))
 
 
 def test_a_missing_requirement_is_refused_naming_both():
@@ -128,6 +128,109 @@ def test_an_entry_point_that_registers_no_kit_of_its_name_is_refused(modules, mo
     with pytest.raises(KitError, match="entry point 'kiln' names the kit 'kiln'"):
         registry.load_builtin()
     assert not registry._STATE["loaded"]
+
+
+def _entry_points(monkeypatch, eps):
+    """`importlib.metadata.entry_points` giving `eps`, the entry points read afresh on the next load."""
+    import importlib.metadata
+
+    monkeypatch.setattr(importlib.metadata, "entry_points",
+                        lambda group=None: [e for e in eps if group in (None, e.group)])
+    monkeypatch.setitem(registry._STATE, "loaded", False)
+    monkeypatch.setitem(registry._STATE, "entries", None)
+    monkeypatch.setitem(registry._STATE, "dists", {})
+    monkeypatch.setattr(facets, "_LOADED", [False])
+
+
+def _ep(name, value, dist=None):
+    """An entry point of the group, from the distribution `dist` (its name) or none."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(name=name, value=value, group=registry.GROUP,
+                           dist=SimpleNamespace(name=dist) if dist else None)
+
+
+def test_an_entry_point_whose_module_is_missing_is_refused_naming_its_package(monkeypatch):
+    """A broken installed kit: every read of the registry refuses it by its package, never a bare import error."""
+    registry.load_builtin()
+    before = list(registry.KITS)
+    _entry_points(monkeypatch, [_ep("kiln", "no_such_kiln_module", dist="aicad-kiln")])
+    for _ in range(2):  # the next read tries again, and fails the same way
+        with pytest.raises(KitError) as err:
+            registry.kits()
+        assert "entry point 'kiln' of the package aicad-kiln" in err.value.message, err.value.message
+        assert "ModuleNotFoundError" in err.value.message and "no_such_kiln_module" in err.value.message
+        assert isinstance(err.value.__cause__, ModuleNotFoundError)
+        assert not registry._STATE["loaded"] and list(registry.KITS) == before
+
+
+def test_a_kit_module_failing_after_it_registers_leaves_no_kit_behind(modules, monkeypatch, tmp_path):
+    registry.load_builtin()
+    module = modules("kiln_half", "kiln")
+    path = tmp_path / f"{module}.py"
+    path.write_text(path.read_text(encoding="utf-8") + "raise RuntimeError('half written')\n", encoding="utf-8")
+    _entry_points(monkeypatch, [_ep("kiln", module, dist="aicad-kiln")])
+    for _ in range(2):
+        with pytest.raises(KitError, match="fails to import: RuntimeError: half written"):
+            registry.load_builtin()
+        assert "kiln" not in registry.KITS and module not in sys.modules
+
+
+def test_one_entry_point_name_from_two_packages_is_refused_naming_both(monkeypatch):
+    registry.load_builtin()
+    _entry_points(monkeypatch, [_ep("kiln", "kiln_a", dist="aicad-kiln"), _ep("kiln", "kiln_b", dist="kiln-fork")])
+    with pytest.raises(KitError) as err:
+        registry.load_builtin()
+    msg = err.value.message
+    assert "'kiln' is given twice" in msg and "kiln_a" in msg and "kiln_b" in msg, msg
+    assert "aicad-kiln" in msg and "kiln-fork" in msg, msg
+
+
+def test_an_entry_point_whose_kit_comes_from_another_module_is_refused(modules, monkeypatch, tmp_path):
+    """The entry point names a module that imports the real kit module, which registers the kit: the kit's module
+    is not the one the entry point names."""
+    registry.load_builtin()
+    real = modules("kiln_real", "kiln")
+    (tmp_path / "kiln_front.py").write_text(f"import {real}\n", encoding="utf-8")
+    monkeypatch.delitem(sys.modules, "kiln_front", raising=False)
+    _entry_points(monkeypatch, [_ep("kiln", "kiln_front")])
+    try:
+        with pytest.raises(KitError, match="names the kit 'kiln' \\(kiln_front\\), but its module registers the kit "
+                                           "of kiln_real"):
+            registry.load_builtin()
+    finally:
+        sys.modules.pop("kiln_front", None)
+
+
+def test_registered_over_a_kit_of_its_module_puts_the_old_one_back():
+    registry.load_builtin()
+    old = Kit(name="kiln", module="tests.kiln", summary="old")
+    with registry.registered(old):
+        with registry.registered(Kit(name="kiln", module="tests.kiln", summary="new")):
+            assert registry.KITS["kiln"].summary == "new"
+        assert registry.KITS["kiln"] is old
+    assert "kiln" not in registry.KITS
+
+
+def test_unregistering_a_kit_another_requires_is_refused():
+    registry.load_builtin()
+    with registry.registered(Kit(name="kiln", module="tests.kiln")):
+        with registry.registered(Kit(name="glaze", module="tests.glaze", requires=("kiln",))):
+            with pytest.raises(KitError, match="kit 'kiln' cannot be unregistered: the kit 'glaze'"):
+                registry.unregister("kiln")
+            assert "kiln" in registry.KITS and "glaze" in registry.KITS
+            with pytest.raises(KitError, match="kit 'mech' cannot be unregistered: the kit 'cnc'"):
+                registry.unregister("mech")  # a built-in kit the cnc kit requires
+        assert "mech" in registry.KITS and "kiln" in registry.KITS
+    assert "kiln" not in registry.KITS
+
+
+def test_kits_that_require_each_other_unregister_together():
+    registry.load_builtin()
+    registry.register(Kit(name="kiln", module="tests.kiln"))
+    registry.register(Kit(name="glaze", module="tests.glaze", requires=("kiln",)))
+    registry.unregister("kiln", "glaze")
+    assert "kiln" not in registry.KITS and "glaze" not in registry.KITS
 
 
 def test_an_entry_point_taking_a_built_in_kits_name_is_refused(modules, monkeypatch):

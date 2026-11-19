@@ -11,8 +11,8 @@ file:
   `aicad analyse`'s table (`loudness`, its own cell) and its JSON list (`noises`).
 
 Not registered on import, so it never leaks into another test: `tests/analysis/test_kit_contract.py` registers it for
-a block (`aicad.analysis.kits.registered`). A built-in kit would call `register` at its module's end and add one file,
-`aicad/analysis/builtin/<name>.kit`, naming its module."""
+a block (`aicad.kit.registered`). A built-in kit would call `register` at its module's end and add one file,
+`aicad/builtin_kits/<name>.kit`, naming its module."""
 from dataclasses import dataclass
 from typing import ClassVar
 

@@ -176,13 +176,14 @@ toward the plane:
     yield mech.covers_ok(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])
 
 A limit switch at a slide's end (W3): `mech.trips_ok(self.x_switch, slide, "high", speed=100*mm/s,
-accel=1000*mm/s**2)` measures where it trips on the slide's scale (the actuator's depression along its contact
+accel=1000*mm/s**2, homing=cnc.GRBL)` (the controller's homing, the CNC kit's) measures where it trips on the slide's scale (the actuator's depression along its contact
 line), the hard stop past it (the stroke sweep), its trip tolerance (the host its screws go into), and holds the
 four rules: no false trip inside the travel, trips in time to stop before the hard stop, not crushed (a head-on
 lever within 90% of its overtravel; a roller on a dog's flat at least t + d long; a sensor within its assured gap),
 and the pull-off clears its release band. `turns` leaves the switch's actuator to it (its case stays checked):
 
-    yield mech.trips_ok(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel)
+    yield mech.trips_ok(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel,
+                        homing=cnc.GRBL)
 
 Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates an external pair to ISO
 6336 (pitting and each gear's root bending as safety factors; the forces at the mesh; `torque_b` and `speed_b` for

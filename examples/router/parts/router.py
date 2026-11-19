@@ -1109,9 +1109,9 @@ class Router(Enclosure, Assembly):
         # W3 Task 11: the limit switches. X and Y are tripped by the homing seek only (grbl's 500mm/min, the
         # stage's accel): at the rapid the stopping distance runs past the hard stop, so soft limits keep rapids
         # off them; Z, head-on on the motor plate, takes the rapid (lib/stage.py's speed and accel)
-        yield mech.trips_ok(self.x_switch, x, "low", striker=self.x.dog, accel=self.x.accel, seek_only=True)
-        yield mech.trips_ok(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True)
-        yield mech.trips_ok(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel)
+        yield mech.trips_ok(self.x_switch, x, "low", striker=self.x.dog, accel=self.x.accel, seek_only=True, homing=cnc.GRBL)
+        yield mech.trips_ok(self.y_switch, y, "high", striker=self.y.dog, accel=self.y.accel, seek_only=True, homing=cnc.GRBL)
+        yield mech.trips_ok(self.x.z_switch, z, "high", speed=self.x.z.speed, accel=self.x.z.accel, homing=cnc.GRBL)
         yield from cables_ok(self, by=[x, y, z])
         # W3 Task 11: rated="list", not "all": "all" fails on what no part here publishes (the motors' stock leads'
         # gauge, the drivers' and the DLC32's and the governor's own terminals, the governor's derating, the board's

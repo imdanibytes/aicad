@@ -51,8 +51,7 @@ def test_a_kit_registers_exactly_when_its_requirements_are_there(graph, order):
                 assert ok
             assert _respects(list(registry.KITS))
     finally:
-        for name in NAMES:
-            registry.unregister(name)
+        registry.unregister(*NAMES)
 
 
 def _reach(graph: dict, root: str):
@@ -107,7 +106,7 @@ def test_installed_kits_load_by_name_or_are_refused_for_a_missing_one_or_a_cycle
             sys.path.remove(folder)
             for n in NAMES:
                 sys.modules.pop(module[n], None)
-                registry.unregister(n)
+            registry.unregister(*NAMES)
 
 
 @given(codes=st.lists(st.sets(st.sampled_from(("fzr-a", "fzr-b", "fzr-c")), max_size=2), min_size=2, max_size=4))

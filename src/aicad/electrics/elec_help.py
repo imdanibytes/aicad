@@ -229,8 +229,9 @@ def electrics_text() -> str:
             "build-order.md: set it to trip that far past the travel's end, checked with a meter.", "  "),
         "",
         HEADINGS[4],
-        *_p("yield mech.trips_ok(self.switch, self.slide, \"high\", speed=100*mm/s, accel=1000*mm/s**2): the switch (a "
-            "LimitSwitch child), the mech.Slide (or a stage's exported travel), the end (\"low\" or \"high\"), and "
+        *_p("yield mech.trips_ok(self.switch, self.slide, \"high\", speed=100*mm/s, accel=1000*mm/s**2, "
+            "homing=cnc.GRBL): the switch (a LimitSwitch child), the mech.Slide (or a stage's exported travel), the end "
+            "(\"low\" or \"high\"), the controller's homing (a cnc.Homing: its seek and pull-off), and "
             "four rules, each measured, none declared (Limit switches and homing.md, \"four inequalities per switch\"). "
             "With s the slide's position toward the end, t the trip tolerance, d = v²/2a the stopping distance at the "
             "fastest speed that can reach the switch:", "  "),

@@ -129,14 +129,14 @@ The supply's AC input is `Power.into(..., ac=True)`: recorded "not checked: main
 
 ## 5. `mech.trips_ok`
 
-`mech.trips_ok(switch, slide, end)` holds a limit switch to four rules at the slide's end (Limit switches and homing.md, "four inequalities per switch"), each measured, none declared. With `s` the slide's position toward `end` (`"low"` or `"high"`), `t` the trip tolerance and `d = v²/2a` the stopping distance at the fastest speed that can reach the switch:
+`mech.trips_ok(switch, slide, end, homing=)` holds a limit switch (`homing` the controller's, a `cnc.Homing`: `cnc.GRBL` for grbl's defaults) to four rules at the slide's end (Limit switches and homing.md, "four inequalities per switch"), each measured, none declared. With `s` the slide's position toward `end` (`"low"` or `"high"`), `t` the trip tolerance and `d = v²/2a` the stopping distance at the fastest speed that can reach the switch:
 
 ```python
 """A carriage with a dog, a roller-lever switch over it: mech.trips_ok at the axis's rapid."""
 import math
 
 from aicad import M3, Assembly, Box, Datum, Extrude, Holes, Part, Sketch, hole, mm, s, xyz
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import LimitSwitch
 
 RAMP, DOG_H, PRESS = 30.0, 5.0, 2.2  # the ramp's angle (deg), the dog's height over the carriage, the depression on its flat
@@ -204,7 +204,8 @@ class Axis(Assembly):
         self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, 100 * mm), carried=[self.dog])
 
     def checks(self):
-        yield mech.trips_ok(self.switch, self.slide, "high", speed=100 * mm / s, accel=1000 * mm / s**2)
+        yield mech.trips_ok(self.switch, self.slide, "high", speed=100 * mm / s, accel=1000 * mm / s**2,
+                            homing=cnc.GRBL)
 
 __main_part__ = Axis
 ```

@@ -292,11 +292,14 @@ class Bed(Assembly):
 
 class Checked(Bed):
     """A `Bed` whose checks() yield `trips(sw, slide, "high", **trips_kw)` ("low" when `mirror`; none when
-    `with_trips` is False) and `turns` over the slide when `turns` is True."""
+    `with_trips` is False; its `homing` grbl's, `cnc.GRBL`, unless given) and `turns` over the slide when `turns` is
+    True."""
 
     def __init__(self, trips_kw=None, turns=False, with_trips=True, **params):
+        from aicad.kits.cnc import GRBL
+
         super().__init__(**params)
-        self.trips_kw, self.with_turns, self.with_trips = dict(trips_kw or {}), turns, with_trips
+        self.trips_kw, self.with_turns, self.with_trips = {"homing": GRBL, **(trips_kw or {})}, turns, with_trips
 
     def checks(self):
         if self.with_trips:

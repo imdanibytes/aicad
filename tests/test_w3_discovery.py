@@ -17,6 +17,7 @@ from aicad.guides import code_blocks
 from aicad.help_find import find
 from aicad.help_pages import TOPICS, help_index_text, topic_text
 from aicad.kits import mech
+from aicad.kits.cnc import GRBL
 from aicad.parts import Cable, electrics_ok
 from aicad.electrics import elec_help as eh
 from aicad.electrics.circuits import circuits
@@ -403,6 +404,8 @@ def _machine_with_power():
 
 
 def _trips_args(*args, **kw):
+    kw.setdefault("homing", GRBL)
+
     def make():
         b = bed()
         b.record()
@@ -461,7 +464,7 @@ def test_a_missing_speed_is_refused_naming_where_it_comes_from():
     b = bed()
     b.record()
     with pytest.raises(AicadError) as err:
-        speeds(mech.trips_ok(b.sw, b.slide, "high"), [])
+        speeds(mech.trips_ok(b.sw, b.slide, "high", homing=GRBL), [])
     assert err.value.code == "bad-check-args"
     assert "speed=self.x.speed, accel=self.x.accel" in err.value.message and "seek_only=True" in err.value.message
 
@@ -489,7 +492,7 @@ def test_the_skills_say_where_a_switch_and_the_power_parts_go():
     mechanisms = (SKILLS / "building-mechanisms" / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert len(mechanisms) <= 130  # E7: rewritten for mechanisms in general (W3: 130, a decide-first row, a sounds-like row)
     text = _flat("\n".join(mechanisms))
-    assert "mech.trips_ok(switch, slide, \"high\", speed=, accel=)" in text
+    assert "mech.trips_ok(switch, slide, \"high\", speed=, accel=, homing=cnc.GRBL)" in text
     assert "`turns` leaves its actuator to it" in text and "aicad help electrics" in text
     housing = (SKILLS / "housing-electronics" / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert len(housing) == 130  # a line in, a line out

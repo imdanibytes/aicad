@@ -143,7 +143,7 @@ class Profile:
     # wide or narrower. A round underside is exempt only when it reaches the
     # plate (its lowest steep point within the first layer) and its steep
     # part lies within its radius of the plate; anything off the plate or
-    # higher is flagged at any width (`aicad.kernel.lint.overhangs`).
+    # higher is flagged at any width (`aicad.kernel.print_lints.overhangs`).
     # `layer_height` (> 0, at most the nozzle) is also the overhang lint's
     # plate: a flat face within the first layer is skipped.
     max_round_top: Quantity = 5 * mm

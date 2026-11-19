@@ -713,7 +713,7 @@ def measure_screw_fits(node: Built, decl, profile) -> HoleOutcome:
 def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
     """`measure_screw_fits`'s measure, before a through part's `grip_note`."""
     through, group = decl.through, _group(decl.into)
-    into = group[0]  # the group's kind: one spec and depth (`aicad.checks._one_kind`)
+    into = group[0]  # the group's kind: one spec and depth (`aicad.hole.screw_fits._one_kind`)
     t_built = _holder(node, through, "through", decl)
     i_holes = []
     for holes in group:  # several parts' holes, each pair by position

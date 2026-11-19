@@ -1,5 +1,5 @@
 """E7 (engine spec §2.7): the CNC layer lives in `aicad.kits.cnc`, its old paths gone (open core O1); a limit switch's
-homing is its controller's (`mech.trips_ok(..., homing=)`, grbl's by default); an input may state its own pull-up
+homing is its controller's (`mech.trips_ok(..., homing=)`, required: `cnc.GRBL` for grbl's); an input may state its own pull-up
 (`Power.signal("in", amps=)`); a part of your own takes a cable exit or a DC motor's polarity by its traits."""
 import importlib
 from pathlib import Path
@@ -58,8 +58,12 @@ def _trips(result):
     return {i.name: i for i in check.inputs}, check
 
 
-def test_a_switch_is_read_against_grbls_homing_by_default():
-    got, check = _trips(build(bed(**SEEK)))
+def test_a_switch_is_read_against_the_homing_it_names_and_refused_naming_none():
+    """mech knows no controller (open core O1): a switch names its homing, `cnc.GRBL` for grbl's defaults."""
+    [check] = [c for c in build(bed(homing=None, **SEEK)).checks if "trips" in c.name]
+    assert check.status == "fail" and check.code == "bad-check-args" and "homing=cnc.GRBL" in check.message, \
+        check.message
+    got, check = _trips(build(bed(homing=GRBL, **SEEK)))
     assert check.status == "pass", check.message
     assert got["pull_off"].value.value == pytest.approx(1.0) and "grbl's $27" in got["pull_off"].source
     assert got["d"].value.value == pytest.approx((500 / 60) ** 2 / 2000, abs=1e-4)

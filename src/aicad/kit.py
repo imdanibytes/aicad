@@ -29,6 +29,7 @@ both.
 
 Kernel functions are named as `"module:function"` strings (`function`), read on first use, so this registry and a
 kit's declaration stay pure: never imports OCP, `aicad.kernel` or a kit."""
+import sys
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -44,12 +45,13 @@ GROUP = "aicad.kits"  # the entry-point group an installed kit package names its
 SECTIONS = ("aicad.analysis.kits",)  # each section's handler module
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
-_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None}
+_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
 
 
 class KitError(AicadError):
     """A kit refused: a malformed declaration, a name another kit has, a requirement missing or a cycle, a built-in
-    file or entry point that registers no kit of its name (`bad-kit`)."""
+    file or entry point whose module fails to import or registers no kit of its name, one entry-point name given by
+    two packages, a kit unregistered from under another that requires it (`bad-kit`)."""
 
     code = "bad-kit"
 
@@ -123,15 +125,27 @@ def builtin_modules() -> tuple:
 
 def entry_kits() -> dict:
     """kit name -> its module, each installed package's `aicad.kits` entry point (`<name> = "<module>"`, or
-    `"<module>:<attr>"`, its module read), by name; read when the built-in kits load."""
+    `"<module>:<attr>"`, its module read), by name; read when the built-in kits load. Two packages giving one name
+    two modules are refused, naming both (a name has one kit)."""
     if _STATE["entries"] is None:
         import importlib.metadata
 
-        found = {}
+        found, dists = {}, {}
         for ep in sorted(importlib.metadata.entry_points(group=GROUP), key=lambda e: e.name):
-            found.setdefault(ep.name, ep.value.partition(":")[0].strip())
+            module, dist = ep.value.partition(":")[0].strip(), _dist(ep)
+            if ep.name in found and found[ep.name] != module:
+                raise KitError(f"the {GROUP} entry point {ep.name!r} is given twice: {module} ({dist}) and "
+                               f"{found[ep.name]} ({dists[ep.name]}); a name has one kit, so uninstall one")
+            found.setdefault(ep.name, module)
+            dists.setdefault(ep.name, dist)
+        _STATE["dists"] = dists
         _STATE["entries"] = found
     return _STATE["entries"]
+
+
+def _dist(ep) -> str:
+    """The distribution an entry point comes from, said ("an unknown package" where it has none)."""
+    return f"the package {ep.dist.name}" if ep.dist is not None and ep.dist.name else "an unknown package"
 
 
 def _find(name: str) -> str | None:
@@ -213,7 +227,8 @@ def _requirements(kit: Kit) -> None:
                 raise KitError(f"kit {kit.name!r}: its requirements make a cycle ({' -> '.join(path)})")
             module = _find(req)
             if module is not None:
-                import_module(module)
+                where = (f"aicad/builtin_kits/{req}{SUFFIX}" if req in builtin_files() else _entry_where(req))
+                _imported(req, module, where)
             if req not in KITS:
                 raise KitError(f"kit {kit.name!r} needs {req!r}, which is not registered (no built-in kit, entry "
                                f"point or registered kit has that name)")
@@ -256,23 +271,39 @@ def register(kit: Kit) -> Kit:
     return kit
 
 
-def unregister(name: str) -> None:
-    """Take the kit `name` out of the registry, with what its sections added."""
-    kit = KITS.pop(name, None)
-    for section in _sections():
+def unregister(*names: str) -> None:
+    """Take the kits `names` out of the registry together, with what their sections added (a name not registered is
+    passed over). Refused, changing nothing, where a kit that stays requires one of them: it would be left
+    registered without its requirement, which `register` never allows."""
+    gone = set(names)
+    for other in KITS.values():
+        needs = sorted(gone & set(other.requires)) if other.name not in gone else []
+        if needs:
+            raise KitError(f"kit {needs[0]!r} cannot be unregistered: the kit {other.name!r} ({other.module}) "
+                           f"requires it (unregister them together)")
+    for name in names:
+        kit = KITS.pop(name, None)
         if kit is not None:
-            section.dropped(kit)
+            for section in _sections():
+                section.dropped(kit)
+    for section in _sections():
         section.changed()
 
 
 @contextmanager
 def registered(kit: Kit):
-    """`kit` registered for the block (a test's own kit), then taken out again."""
+    """`kit` registered for the block (a test's own kit), then taken out again; where its name was registered already
+    (from the same module: a reload), that kit is registered again after."""
+    load_builtin()
+    old = KITS.get(kit.name)
     register(kit)
     try:
         yield kit
     finally:
-        unregister(kit.name)
+        if old is not None:
+            register(old)
+        else:
+            unregister(kit.name)
 
 
 def _order() -> None:
@@ -293,9 +324,34 @@ def _order() -> None:
 
 
 def _imported(name: str, module: str, where: str) -> None:
-    import_module(module)
+    """Import `module`, which `where` (a built-in file, an entry point) says registers the kit `name`. A module that
+    fails to import is refused naming `where`, with its error, and what it registered before failing is taken out
+    again (the next read imports it afresh, failing the same way); so is one that registers no kit of that name, or
+    one from another module."""
+    before = set(KITS)
+    try:
+        import_module(module)
+    except Exception as err:  # builtin-ok: whatever an installed kit's module raises is its package's to fix
+        # a kit registered by a module whose import then failed (Python drops the module, so the next import runs it
+        # again and registers it again): taken out, so no kit stays without its module
+        stray = [k for k, kit in KITS.items() if k not in before and kit.module not in sys.modules]
+        if stray:
+            unregister(*stray)
+        if isinstance(err, AicadError):
+            raise
+        raise KitError(f"{where} names the kit {name!r} ({module}), but its module fails to import: "
+                       f"{type(err).__name__}: {err}") from err
     if name not in KITS:
         raise KitError(f"{where} names the kit {name!r} ({module}), but its module registers no kit of that name")
+    if KITS[name].module != module:
+        raise KitError(f"{where} names the kit {name!r} ({module}), but its module registers the kit of "
+                       f"{KITS[name].module}; a kit's module is the one that names it")
+
+
+def _entry_where(name: str) -> str:
+    """An entry point, said: its name and the package it comes from."""
+    dist = _STATE["dists"].get(name)
+    return f"the {GROUP} entry point {name!r}" + (f" of {dist}" if dist else "")
 
 
 def load_builtin() -> None:
@@ -310,7 +366,7 @@ def load_builtin() -> None:
         for name, module in builtin_files().items():
             _imported(name, module, f"aicad/builtin_kits/{name}{SUFFIX}")
         for name, module in entry_kits().items():  # one taking a built-in kit's name is refused by `register`
-            _imported(name, module, f"the {GROUP} entry point {name!r}")
+            _imported(name, module, _entry_where(name))
         for kit in list(KITS.values()):
             missing = [r for r in kit.requires if r not in KITS]
             if missing:

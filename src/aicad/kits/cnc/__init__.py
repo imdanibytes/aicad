@@ -14,7 +14,7 @@
   routers' reference figures; `aicad help tip`);
 - `controller_ok`: the motion controller's settings from the model, and the fab pack's `controller/` (grbl `$`
   settings, FluidNC's axes, commissioning; `aicad help controller`);
-- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`; grbl's by default).
+- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`: `GRBL` for grbl's defaults).
 
 The catalogue sells the kit's parts too (`aicad.parts.Spindle`, `aicad.parts.EndMill`, `aicad.parts.cutting_force`), and
 `aicad.controller_ok` is the kit's. Pure Python: never imports OCP or `aicad.kernel`."""

@@ -166,7 +166,7 @@ def role_of(part: Part) -> str:
 def permanent_pairs(assembly: Assembly) -> list:
     """`(a, b)` child names of each pair `assembly`'s kit calls joined for good: a glued wood joint
     (`aicad.kits.wood.joints_of`), a weld (`aicad.kits.weld.joints_of`, the branch and each part it is welded onto) or
-    plies wound on a part (`aicad.kits.composite.joints_of`). A build order may take such parts off together
+    plies wound on a part (`aicad.kits.composite.joints.joints_of`). A build order may take such parts off together
     (`aicad.kernel.build_order.glue_ups`)."""
     from aicad.kits import weld, wood
     from aicad.kits.composite.joints import joints_of as wound

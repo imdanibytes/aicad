@@ -947,7 +947,7 @@ class NailJoint(Declaration):
 
 @dataclasses.dataclass(frozen=True)
 class CutJoint(Declaration):
-    """One `framing.notch` or `framing.trim` of the checking assembly (`aicad.processes.timber.kernel.framing_measured.run_cut`)."""
+    """One `framing.notch` or `framing.trim` of the checking assembly (`aicad.processes.timber.kernel.framing_spans.run_cut`)."""
 
     measured_by = Measured("aicad.processes.timber.kernel.framing_spans:run_cut")
 
@@ -1023,7 +1023,7 @@ def checks(assembly: Assembly) -> tuple:
 
 @dataclasses.dataclass(frozen=True)
 class Span(Declaration):
-    """`framing.span_ok` (`aicad.processes.timber.kernel.framing_measured.run_span`): `member` as a beam on `supports`, carrying `dead` and
+    """`framing.span_ok` (`aicad.processes.timber.kernel.framing_spans.run_span`): `member` as a beam on `supports`, carrying `dead` and
     `imposed` area loads (stresses: kPa) over `spacing` (each member's share of the surface), `imposed` on plan
     (snow) or along the member (`on_plan=False`: a floor's)."""
 
@@ -1095,7 +1095,7 @@ def _span_decl(span, call: str, source) -> Span:
 def reaction(span: Span, *, at) -> TimberLoad:
     """The reaction (vertical, characteristic dead and imposed) that the beam `span` checks (a `framing.span_ok`
     declaration) puts on `at`, one of its supports, read from the model when the check that uses it runs: the member
-    continuous over its bearings (`aicad.processes.timber.kernel.framing_measured.continuous`, the three-moment equation), its dead load on
+    continuous over its bearings (`aicad.processes.timber.kernel.framing_spans.continuous`, the three-moment equation), its dead load on
     every bay and its imposed load patterned where it adds to this reaction. A sloped member on two supports with
     `ridge="board"` (the default: one of a rafter pair leaning on each other) puts its whole vertical load on its
     lower support, as `framing.thrust` reads it, and none on the top, which refuses; with `ridge="beam"` both take

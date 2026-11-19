@@ -1,7 +1,7 @@
 """A motion controller's homing as a limit switch's check reads it (`mech.trips_ok(..., homing=)`, engine spec §2.7):
 the speed its homing seek runs at, its pull-off, where they come from, and the words a switch's record uses for the
-settings that hold them. `GRBL` is grbl 1.1's defaults (FluidNC's pull-off is the same), the homing a switch is read
-against when its check names none. Pure Python: never imports OCP or `aicad.kernel`."""
+settings that hold them. `GRBL` is grbl 1.1's defaults (FluidNC's pull-off is the same), `homing=cnc.GRBL` for a
+switch on a grbl machine. Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
 from aicad.cards._core import Source

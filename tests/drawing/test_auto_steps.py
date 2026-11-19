@@ -7,7 +7,8 @@ import re
 
 import pytest
 
-from aicad import Auto, Box, Cylinder, Extrude, Flange, Holes, Part, Sketch, Thread, build, mm, thread, xyz
+from aicad import Auto, Box, Cylinder, Extrude, Holes, Part, Sketch, Thread, build, mm, thread, xyz
+from aicad.kits.sheet import Flange
 from aicad.drawing.lint import BODY_CODE, CODE
 from aicad.drawing.model import Seg, Text
 from aicad.drawing.kernel.drawing import part_drawing

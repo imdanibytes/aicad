@@ -94,7 +94,7 @@ def lint(code: str):
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.core.sheet import Corner, ExtrudedHoles, Flange, Hem, Jog
+    from aicad.kits.sheet.features import Corner, ExtrudedHoles, Flange, Hem, Jog
     from aicad.kits.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
 
@@ -354,7 +354,7 @@ def _open_area(part) -> str:
     """A perforation's share of `sheet-blank`: its holes and the open share of its field."""
     import math
 
-    from aicad.core.sheet import Perforation
+    from aicad.kits.sheet.features import Perforation
 
     out = []
     for f in part.features:

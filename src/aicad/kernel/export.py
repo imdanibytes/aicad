@@ -87,6 +87,7 @@ from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, volume_props
 from aicad.kernel.query import part_node
+from aicad.process import export_hooks, named, print_direction_of, process_of
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
 from aicad.kernel.common import compound as _compound
@@ -149,13 +150,9 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.cables.kernel.harness import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
-        if isinstance(fmt, str) and fmt.lower() == "flat":  # the PC case: each sheet part's flat pattern
-            from aicad.kits.sheet.kernel.fab_sheet import export_flat
-
-            if each:
-                raise AicadError("--format flat writes one flat per sheet part already: drop --each",
-                                 code=BAD_ARGS_CODE)
-            return export_flat(result, part=part, out_dir=out_dir, profile=profile)
+        kit = export_hooks().get(fmt.lower()) if isinstance(fmt, str) else None
+        if kit is not None:  # a process's own format (`Process.exports`: the sheet kit's flat patterns)
+            return named(kit)(result, part=part, out_dir=out_dir, profile=profile, each=each)
         if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build
             from aicad.kernel.fab_export import export_fab
 
@@ -382,8 +379,6 @@ def _made(found: list, profile) -> tuple[list, list[dict]]:
     making process (fdm, sls, cnc), a piece of effective process `"none"` (a board, a motor: bought in) is not a
     print file and is left out, `{"part", "process", "why"}`; when none has one (a project with no process), every
     piece is written, as before."""
-    from aicad.process import process_of
-
     kinds = [process_of(built.part, profile).value for _, _, built in found]
     if all(kind == "none" for kind in kinds):
         return found, []
@@ -411,8 +406,6 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
     machined (cnc) piece as its STEP in its own axes at `<out_dir>/machine/<path>.step` (`_machined`); a
     bought-in piece beside made ones skipped (`_made`). Each piece is posed along its own print direction
     (L1: `print_direction_of`)."""
-    from aicad.process import print_direction_of, process_of
-
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
     found = pieces(node)
     if not found:

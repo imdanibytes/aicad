@@ -3,7 +3,8 @@
 and sized by the fab pack as into a tap, its nut or standoff a bought BOM row."""
 import pytest
 
-from aicad import M3, Assembly, Extrude, Flange, Holes, Part, Sketch, build, hole, mm, xyz
+from aicad import M3, Assembly, Extrude, Holes, Part, Sketch, build, hole, mm, xyz
+from aicad.kits.sheet import Flange
 from aicad.catalog import CatalogError
 from aicad.catalog_search import lookup
 from aicad.hole.checks import min_engagement

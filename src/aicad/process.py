@@ -589,6 +589,12 @@ def part_file_of(part, profile) -> str | None:
     return "step" if machined(part, profile) else processes()[process_of(part, profile).value].part_file
 
 
+def export_hooks() -> dict:
+    """`format -> "module:function"`: the `aicad export --format` formats the processes write beyond the core's
+    (`Process.exports`: the sheet kit's `flat`), in the registry's order."""
+    return {fmt: hook for p in processes().values() for fmt, hook in p.exports}
+
+
 def named(hook: str):
     """The function a registry entry's `"module:function"` names."""
     import importlib

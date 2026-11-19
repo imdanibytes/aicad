@@ -14,6 +14,7 @@ import aicad
 from aicad import reference
 from aicad.cli import main
 from aicad.core.graph import Feature
+from aicad.kits import mould, sheet
 
 FEATURES_GUIDE = Path(__file__).parent.parent / "docs" / "guide" / "features.md"
 
@@ -53,6 +54,8 @@ def test_every_public_feature_and_sketch_is_listed():
               and issubclass(getattr(aicad, name), Feature) and name != "Datum"]
     for name in public:
         assert re.search(rf"^  {name}\(", text, re.MULTILINE), name
+    for name, _ in reference.kit_features():  # a kit's: mould.Rib, sheet.Flange
+        assert re.search(rf"^  {re.escape(name)}\(", text, re.MULTILINE), name
     sketches = [name for name, v in vars(aicad.Sketch).items() if isinstance(v, classmethod) and not name.startswith("_")]
     for name in sketches:
         assert f"  Sketch.{name}(" in text, name
@@ -102,17 +105,17 @@ def test_help_features_lists_the_m2b_features(capsys):
     herringbone since)."""
     assert main(["help", "features"]) == 0
     text = capsys.readouterr().out
-    assert reference.FEATURES == (aicad.Extrude, aicad.Box, aicad.Cylinder, aicad.Rib, aicad.Revolve, aicad.Loft,
+    assert reference.FEATURES == (aicad.Extrude, aicad.Box, aicad.Cylinder, aicad.Revolve, aicad.Loft,
                                   aicad.Sweep, aicad.Skin, aicad.HelicalSweep, aicad.Thread, aicad.Holes, aicad.Fillet,
-                                  aicad.Chamfer,
-                                  aicad.Shell, aicad.Split, aicad.Draft, aicad.Wrap, aicad.Flange, aicad.Louvres, aicad.Corner,
-                                  aicad.Hem, aicad.Jog, aicad.Embosses, aicad.ExtrudedHoles, aicad.Perforation,
-                                  aicad.WrenchFlats)
+                                  aicad.Chamfer, aicad.Shell, aicad.Split, aicad.Draft, aicad.Wrap, aicad.WrenchFlats)
+    assert reference.kit_features() == (("mould.Rib", mould.Rib), *((f"sheet.{c.__name__}", c) for c in (
+        sheet.Flange, sheet.Louvres, sheet.Corner, sheet.Hem, sheet.Jog, sheet.Embosses, sheet.ExtrudedHoles,
+        sheet.Perforation)))
     extrude = _block(text, "Extrude(")
     assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False, until=None, offset=0*mm)"
     assert "taper > 0 narrows toward end" in extrude
-    rib = _block(text, "Rib(")
-    assert rib.splitlines()[0].strip() == "Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)"
+    rib = _block(text, "mould.Rib(")
+    assert rib.splitlines()[0].strip() == "mould.Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)"
     assert "roles  start, end, side[key]" in rib and "Sketch.stroke" in rib
     revolve = _block(text, "Revolve(")
     assert revolve.splitlines()[0].strip() == 'Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)'

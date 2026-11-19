@@ -1,4 +1,4 @@
-"""The sheet-metal features' geometry (`aicad.core.sheet`): a `Flange`'s bend and leg, fused to the sheet off one of
+"""The sheet-metal features' geometry (`aicad.kits.sheet.features`): a `Flange`'s bend and leg, fused to the sheet off one of
 its edge faces, and `Louvres`' hoods, pressed out of a face (spec 2026-10-27 §1, §2).
 
 **A flange** is built in its edge's own frame: `n` the edge face's outward normal (the way the flange leaves), `d`
@@ -11,7 +11,10 @@ corner, a leg folded back into the sheet.
 
 **A louvre** is a triangular hood, `width` across and rising from its hinge to `height` at its open edge, `length`
 long, shelled to the sheet's thickness with its two ends closed, fused on the face; the sheet under it is cut open
-between the ends. Each louvre is placed by its `at` offset in the face's frame (nominal, as a `Holes`' is)."""
+between the ends. Each louvre is placed by its `at` offset in the face's frame (nominal, as a `Holes`' is).
+
+`apply` is the sheet process's `features` hook (`aicad.process.Process.features`): the kernel applies each of the
+kit's features by it (`aicad.kernel.feature_apply`)."""
 import math
 
 import numpy as np
@@ -30,6 +33,9 @@ from aicad.kernel.op_guards import cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import np_unit as _unit
+from aicad.kernel.feature_apply import face_set, local_frame
+from aicad.core.graph import ModelError
+from aicad.kits.sheet.features import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Louvres, Perforation
 
 TOL = 1e-4  # mm: a face this near a plane lies on it
 CLASH = 1e-3  # mm³: a flange sharing more volume than this with the sheet runs into it
@@ -110,8 +116,6 @@ def leg_of(feature, t: float, r: float) -> float:
 def radius_of(feature, t: float) -> float:
     """A flange's inside radius: its own, else `[sheet] radius` (read when it recorded), else the thickness; a closed
     `Hem`'s `HEM_CLOSED` x the thickness."""
-    from aicad.core.sheet import Hem
-
     if isinstance(feature, Hem) and feature.closed:
         return Hem.HEM_CLOSED * t
     return feature.radius if feature.radius is not None else t
@@ -132,8 +136,6 @@ def rise_of(feature, t: float, r: float) -> float:
 def segments_of(feature, t: float, r: float) -> list[tuple[float, float, str]]:
     """`(signed angle in deg, the leg past the bend, the leg's role)` of each bend of `feature`, in order: a flange's
     one bend toward `toward` (its leg the flange's own); a `Jog`'s bend toward it with its rise, then back."""
-    from aicad.core.sheet import Jog
-
     if isinstance(feature, Jog):
         return [(feature.angle, rise_of(feature, t, r), "rise"), (-feature.angle, feature.length, "leg")]
     return [(feature.angle, leg_of(feature, t, r), "leg")]
@@ -569,7 +571,7 @@ def _run_on(side_face, toward_n, toward_p, keep_n, keep_p, keep_off: float, size
 
 
 def corner(body: TaggedShape, feature) -> TaggedShape:
-    """`body` with `feature`'s corner closed (`aicad.core.sheet.Corner`): each flange's leg run on past its end toward
+    """`body` with `feature`'s corner closed (`aicad.kits.sheet.features.Corner`): each flange's leg run on past its end toward
     the other, the bends left at their edges; `relief` a round relief at the corner."""
     from aicad.kernel.faces import bounds
 
@@ -864,3 +866,23 @@ def perforation(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
         sides[FaceKey(f)] = frozenset() if is_planar(f) else frozenset({Tag(feature, "wall")})
     body = cut(body, TaggedShape(window, TagTable({FaceKey(f): frozenset() for f in faces_of(window)})), feature)
     return fuse(body, TaggedShape(slab, TagTable(sides)), feature)
+
+
+def apply(feature, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """`body` after one of the sheet kit's features (the sheet process's `features` hook): a `Flange` (a `Hem`, a
+    `Jog`) bent off its edge face, `Louvres`, `Embosses`, `ExtrudedHoles` or a `Perforation` pressed into a face's
+    frame, a `Corner` closed; each needs the sheet it is made on (`needs-body`)."""
+    if body is None:
+        what = ("" if not isinstance(feature, (Flange, Louvres)) else
+                f" to {'bend' if isinstance(feature, Flange) else 'press'} "
+                f"{feature.edge if isinstance(feature, Flange) else feature.face}")
+        raise ModelError(f"needs an existing sheet{what}", path=feature.path, code="needs-body",
+                         source=feature._source)
+    if isinstance(feature, Flange):
+        return flange(body, face_set(body, feature.edge, feature, roles), face_set(body, feature.toward, feature,
+                                                                                    roles), feature)
+    if isinstance(feature, Corner):
+        return corner(body, feature)
+    frame = local_frame(body, datums, feature.face, feature, roles)
+    op = {Louvres: louvres, Embosses: embosses, ExtrudedHoles: extruded_holes, Perforation: perforation}
+    return op[type(feature)](body, frame, feature)

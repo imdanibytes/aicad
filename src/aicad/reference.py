@@ -21,12 +21,10 @@ import inspect
 from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
 from aicad.core.features import (
-    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Rib, Shell, Split, Sweep,
-    Wrap,
+    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap,
 )
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
-from aicad.core.sheet import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Louvres, Perforation
 from aicad.core.graph import Feature
 from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
@@ -34,12 +32,35 @@ from aicad.core.units import Quantity, mm
 from aicad.paths import _derived_roles
 from aicad.thread.feature import Thread
 
-# The public features, in the order the reference lists them (`tests/test_reference.py` checks
-# that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Rib, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
-                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, Flange, Louvres, Corner,
-                                        Hem, Jog, Embosses, ExtrudedHoles, Perforation,
-                                        WrenchFlats)
+# The core's public features, in the order the reference lists them (`tests/test_reference.py` checks
+# that every feature `aicad` exports is here); a kit's follow (`kit_features`).
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, WrenchFlats)
+
+
+def kit_features() -> tuple:
+    """`(name, class)` of each feature a kit exports, as a part file writes it (`sheet.Flange`, `mould.Rib`): the
+    kits' in their help's order (`aicad.kit_help.kits()`), each kit's in its `__all__`'s. Its note is the class's
+    `REFERENCE`, if it has one."""
+    from importlib import import_module
+
+    from aicad.kit_help import kits
+
+    out = []
+    for h in kits():
+        module = import_module(h.module)
+        for name in module.__all__:
+            obj = getattr(module, name)
+            if isinstance(obj, type) and issubclass(obj, Feature):
+                out.append((f"{h.prefix}.{name}", obj))
+    return tuple(out)
+
+
+def _features() -> list:
+    """`(name, class, note)` of every feature the reference lists: the core's, then the kits'."""
+    return [*((cls.__name__, cls, METHODS.get(cls)) for cls in FEATURES),
+            *((name, cls, vars(cls).get("REFERENCE")) for name, cls in kit_features())]
+
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -49,36 +70,12 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
-    Flange: ("sheet metal (process = \"sheet\", aicad help project's [sheet]): bends a leg off an edge face "
-             "(an Extrude's side[\"+u\"], a flange's end) toward a face of the sheet; height= the outside height (up "
-             "to 90deg), or length the leg past the bend, or outline= a Sketch of the leg in its own frame (origin at the "
-             "root's middle on its inner face, u along the edge, v along the leg: a tapered tab, a notched leg); "
-             "side[\"-u\"] and side[\"+u\"] are its ends; a flange that "
-             "runs into the sheet is feature-failed; on a bent sheet give a hole or cut depth= the thickness, or it "
-             "goes on through the far wall"),
-    Louvres: ("lanced louvres pressed out of a planar face of the sheet, at= positions as Holes, the hood open "
-              "toward opening (+u, -u, +v, -v in the face's frame)"),
     WrenchFlats: ("af: the width across flats, one of ISO 272's (or a size ISO 3318 makes a spanner for); flats=2 "
                   "(two opposite) or 6 (a hex); cut across the round about the placement's n (.on(face), .at(x, y, z), "
                   "unplaced the owner's origin along +z), length along +n, the first flat facing +u turned angle; an af "
                   "not under the diameter there, or leaving a flat under af/4, is refused with the sizes that fit; the "
                   "turning lint accepts it by itself (milled); the drawing calls out AF <af>; spanner(af) is its "
                   "open-end spanner, spanner_fits(flats) checks the flats take its jaw"),
-    Corner: ("closes the corner two flanges leave: Corner(self.front, self.left, kind=\"overlap\", gap=0.2*mm) runs "
-             "the first's leg on to the second's outside face and the second's to gap short of the first's inside "
-             "(kind=\"mitre\": both cut on the plane between their outer faces); the bends stop at their edges, "
-             "so the square corner relief stays open; relief=d also cuts a round relief at the corner"),
-    Hem: ("a 180deg flange folded flat onto the sheet: Hem(self.base.side[\"+u\"], 6*mm, toward=self.base.end) "
-          "is closed (flattened), gap= opens it; the sheet-hem lint reads its leg and gap"),
-    Jog: ("a step in a leg: Jog(edge, 20*mm, toward=..., offset=5*mm) bends toward toward, rises, bends back, and "
-          "runs on 20mm parallel to the sheet and 5mm from it (face to face); its rise faces are rise"),
-    Embosses: ("bosses pressed out of a planar face (a form, left out of the blank): d= round or size=(l, w), height "
-               "out of the face (negative: into it), walls at angle (60deg), at= as Holes; faces top, wall"),
-    ExtrudedHoles: ("collars drawn out of a planar face round holes of inside diameter d, height from the face: a "
-                    "thread formed in thin sheet; the blank's pre-pierced hole is cut on the flat (sheet-form reads "
-                    "its flanging ratio); faces collar, wall"),
-    Perforation: ("a field of round holes, d at pitch, staggered (60deg) or square, over size=(l, w) centred at at= "
-                  "on a planar face, every hole whole inside it; built at scale (thousands of holes); faces wall"),
     Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
               "twist turns the section right-handed about n over depth (at most 360deg, an add, no taper): exact "
               "helicoid sides, a helical gear's teeth; end's frame turns with it, so .on(x.end) continues the section; "
@@ -99,10 +96,6 @@ METHODS = {
               "until=\"all\" through everything on its axis; a blind depth that runs out of its wall into more "
               "material is the warning cut-second-wall; "
               "a tapered spline outline gets ruled sides (smooth) or a drafted sweep (with corners; no holes yet)"),
-    Rib: ("a moulding's stiffener: an Extrude (an add) of a Sketch.stroke, an open polyline drawn its thickness "
-          "wide, to depth or until= the faces it meets (until=\"next\": the wall above it); taper > 0 drafts its sides "
-          "narrower toward end; thickness is the stroke's width, which the moulding lints read against the wall it "
-          "stands on: Rib(Sketch.stroke([(0*mm, 0*mm), (40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg)"),
     Fillet: ("continuity=\"G2\" (curvature continuous, a moulding's or a casting's smooth rim) in place of the "
              "rolling ball's G1, whose curvature jumps 1/r at each edge: each round face between two kept faces is "
              "rebuilt as one B-spline blend; it must close its loop (a rim all round, edges_between=(body.end, "
@@ -306,7 +299,7 @@ _KEY_NOTES = {
                 "harmonic (1 or more) to amplitude: Sketch.fourier(30*mm, cos={3: 4*mm}, sin={5: 1.5*mm})"),
     "stroke": ("right0 … and left0 … (the sides of segment i, on that hand walking from the first point to the "
                "last), cap0 (the end at the first point), cap1 (at the last): an open polyline drawn width wide, square "
-               "ends, mitred corners (none turning over 150deg); a Rib's footprint: Rib(Sketch.stroke([(0*mm, 0*mm), "
+               "ends, mitred corners (none turning over 150deg); a Rib's footprint: mould.Rib(Sketch.stroke([(0*mm, 0*mm), "
                "(40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg)"),
     "text": ("none: Sketch.text(\"AICAD\", 8*mm, font=\"sans-bold\") (fonts sans-bold, sans, serif, mono: DejaVu) is "
              "one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, "
@@ -467,16 +460,16 @@ def features_text() -> str:
     `aicad://reference/features`): no trailing newline."""
     lines = ["aicad features: arguments, roles (paths: part.feature.role), aliases, sketch keys and frames", "",
              "Features"]
-    for cls in FEATURES:
-        head = _signature(cls.__init__, cls.__name__)
+    for name, cls, note in _features():
+        head = _signature(cls.__init__, name)
         lines.append(f"  {head}" + (f"  = {SHORTHANDS[cls]}" if cls in SHORTHANDS else ""))
         lines.append(f"    roles  {', '.join(_roles(cls))}")
         aliases = _aliases(cls)
         if aliases:
             lines.append(f"    aliases  {', '.join(f'{a} -> {c}' for a, c in aliases)}")
         lines += [f"    derived  {d}" for d in _derived(cls)]
-        if cls in METHODS:
-            lines.append(f"    {METHODS[cls]}")
+        if note:
+            lines.append(f"    {note}")
     lines += [
         "  every feature: .face(direction) is its one role facing +x ... -z or (x, y, z) in the part's axes "
         "(within 45deg); a pattern's [i] is one instance, .role every instance's",
@@ -639,8 +632,8 @@ def features_markdown() -> str:
         "tests/test_reference.py checks it -->", "",
         "| feature | roles | aliases |", "|---|---|---|",
     ]
-    for cls in FEATURES:
-        head = _signature(cls.__init__, cls.__name__)
+    for name, cls, _ in _features():
+        head = _signature(cls.__init__, name)
         roles = ", ".join(_code(r) for r in _roles(cls))
         roles += "".join(f"; `{d.split(' -> ')[1]}` from `{d.split(' -> ')[0]}`" for d in _derived(cls))
         aliases = ", ".join(f"`{a}` = `{c}`" for a, c in _aliases(cls))

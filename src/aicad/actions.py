@@ -853,7 +853,7 @@ def _compare(params, cache) -> dict:
     one scale (`render(fit=...)`, the largest size along each axis of any
     option); then write the sheet to `<out>/compare/` (`out` defaults to
     the first option's `<root>/out`): each render as `<name>-iso.png`, the
-    renders side by side as `compare.png` (`aicad.kits.sheet.kernel.compare_sheet`)
+    renders side by side as `compare.png` (`aicad.kernel.compare_sheet`)
     and the table and differences as `compare.md`.
 
     A failed build is a row (`status` `"FAILED"`, its `errors`, and no
@@ -868,7 +868,7 @@ def _compare(params, cache) -> dict:
     build and its render, so the CLI's time limit bounds each one."""
     from aicad.cache import BuildCache
     from aicad.compare import difference_groups, numbers, options_from, overrides_of, sheet_markdown
-    from aicad.kits.sheet.kernel.compare_sheet import compose
+    from aicad.kernel.compare_sheet import compose
     from aicad.project import build_file, resolve_target
 
     options = options_from(params["options"])

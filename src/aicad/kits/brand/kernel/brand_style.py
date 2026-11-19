@@ -40,7 +40,7 @@ from aicad.checks import FAIL, PASS, CheckResult, Input, short_name
 from aicad.colour import colour_of, rgb
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import PartPattern, Port
-from aicad.core.sheet import Hem
+from aicad.kits.sheet.features import Hem
 from aicad.kernel.common import compound
 from aicad.kernel.connections import Graph
 from aicad.kernel.fab_screws import head_at

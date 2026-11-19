@@ -6,7 +6,8 @@ import math
 
 import pytest
 
-from aicad import Box, Datum, Extrude, Holes, Mould, Part, Parting, Rib, Shell, Sketch, build, deg, mm
+from aicad import Box, Datum, Extrude, Holes, Part, Shell, Sketch, build, deg, mm
+from aicad.kits.mould import Mould, Parting, Rib
 from aicad.errors import AicadError
 from aicad.kits.mould.kernel import fab_mould
 from aicad.kits.mould.mould import lifter_stroke, lifter_way

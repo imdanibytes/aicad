@@ -572,6 +572,21 @@ def cmd_render(args) -> int:
     return _finish(args, result, out, root, lines)
 
 
+EXPORT_FORMATS = ("stl", "3mf", "step", "cables", "fab")  # the core's; a process adds its own (`Process.exports`)
+
+
+def _export_format(value: str) -> str:
+    """`--format`'s value: one of the core's formats or a process's (`aicad.process.export_hooks`, read only when the
+    command runs: the registry loads the kits), refused as argparse refuses a choice."""
+    from aicad.process import export_hooks
+
+    every = (*EXPORT_FORMATS, *export_hooks())
+    if value not in every:
+        raise argparse.ArgumentTypeError(f"invalid choice: {value!r} (choose from "
+                                         f"{', '.join(repr(c) for c in every)})")
+    return value
+
+
 def cmd_export(args) -> int:
     built = _build(args, "export", format=args.format, part=args.part,
                    out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each, checks=args.checks)
@@ -1205,8 +1220,8 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
               "fab pack", [builds, limit, writes])
-    cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables", "fab", "flat"),
-                     help="step: an assembly's is structured, a product per part class and an instance per "
+    cmd.add_argument("--format", required=True, type=_export_format, metavar="{" + ",".join(EXPORT_FORMATS) + ",...}",
+                     help="a kit's process adds its own (aicad help <kit>). step: an assembly's is structured, a product per part class and an instance per "
                      "placement (a part's is flat). cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "
                      "<root>.power.tsv where the model has a supply, <root>.wiring.md where its cables land on pins, from cables_ok's and electrics_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
                      "one file per made part in its shop frame, the assembly STEP, hole tables, cut list and "

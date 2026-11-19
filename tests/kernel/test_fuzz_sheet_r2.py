@@ -11,7 +11,8 @@ from hypothesis import strategies as st
 from shapely import affinity
 from shapely.geometry import Polygon, box
 
-from aicad import Corner, Extrude, Flange, Jog, Part, Sketch, build, deg, mm
+from aicad import Extrude, Part, Sketch, build, deg, mm
+from aicad.kits.sheet import Corner, Flange, Jog
 from aicad.kits.sheet.kernel.bend_order import _hits, _Model, plan
 from aicad.kernel.nest import NestItem, nest
 from aicad.kits.sheet.kernel.sheet_lints import flat_of

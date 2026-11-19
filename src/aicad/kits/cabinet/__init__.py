@@ -152,7 +152,7 @@ def vents_ok(shell, *, name: str | None = None) -> VentsOk:
 
 
 KIT = register(Kit(
-    name="cabinet", module=__name__,
+    name="cabinet", module=__name__, requires=("sheet",),
     summary="sheet-metal cabinets: a door, a window, cable entries and vents, checked closed",
     codes=(Code("cabinet-open", "cabinet.sealed_ok: an opening of the shell not closed (a door or window gasket "
                                 "missing or out of its range, a gland with no cable, a vent with no filter, a "

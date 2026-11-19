@@ -61,6 +61,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kits.cast.kernel.cast_lints import _corners, _walls, cored_test, machined_test
 from aicad.kernel.faces import FaceKey
 from aicad.kits.mould.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
+from aicad.kits.mould.rib import Rib
 from aicad.kernel.common import findings_lint
 from aicad.traits import has
 from aicad.kernel.cnc_brep import first_sample as _point
@@ -709,10 +710,6 @@ def _junctions(node, body, moulded_ids, brep) -> list:
 
 def _rib_test(node):
     """`face -> the Rib feature that made it, or None`."""
-    try:
-        from aicad.core.features import Rib
-    except ImportError:  # pragma: no cover
-        return lambda face: None
     table = node.local_body.table.faces
 
     def of(face):

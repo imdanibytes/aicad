@@ -120,7 +120,7 @@ def formless(node):
     """`(TaggedShape, [(form feature, frame)])`: `node`'s body with its forms left out (`Louvres`, `Embosses`, and
     `ExtrudedHoles`, whose pre-pierced holes are cut in their place: `kernel.sheet.pierce`), and each one's face frame
     (as the timeline reached it). A part with none is its own body."""
-    from aicad.core.sheet import Embosses, ExtrudedHoles, Louvres
+    from aicad.kits.sheet.features import Embosses, ExtrudedHoles, Louvres
 
     part = node.part
     forming = (Louvres, Embosses, ExtrudedHoles)
@@ -270,7 +270,7 @@ def _thickness(shape, fixed) -> float:
 
 
 def _flange_of(tags):
-    from aicad.core.sheet import Flange
+    from aicad.kits.sheet.features import Flange
 
     for tag in tags or ():
         if isinstance(tag.feature, Flange) and tag.role == "bend":
@@ -621,7 +621,7 @@ def _form_shapes(feature, frame, t: float) -> list:
     """`(centre, z, outline corners (3D), lance (two indices into them) or None, a point on the sheet under it, kind)`
     of each form of `feature` on the face `frame` is on: a louvre's box and slit, an emboss's base (a circle as a
     polygon, or its rectangle), a collar's outside circle."""
-    from aicad.core.sheet import Embosses, Louvres
+    from aicad.kits.sheet.features import Embosses, Louvres
     from aicad.kits.sheet.kernel.sheet_features import _louvre_frame, _offsets, collar_sizes
 
     out = []

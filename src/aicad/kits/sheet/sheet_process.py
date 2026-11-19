@@ -119,6 +119,11 @@ SHEET = Process("sheet", "sheet metal: cut flat (laser or punch), bent on a pres
                 scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                           "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-clinch", "sheet-corner",
                           "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force", "hole-edge"),
-                blank="aicad.kits.sheet.kernel.sheet_lints:blank", places=1)
+                blank="aicad.kits.sheet.kernel.sheet_lints:blank", places=1,
+                # its features, each built by `sheet_features.apply` (a Hem and a Jog as the Flange they are)
+                features=tuple((f"aicad.kits.sheet.features:{name}", "aicad.kits.sheet.kernel.sheet_features:apply")
+                               for name in ("Flange", "Louvres", "Corner", "Embosses", "ExtrudedHoles",
+                                            "Perforation")),
+                exports=(("flat", "aicad.kits.sheet.kernel.fab_sheet:export_flat"),))  # aicad export --format flat
 
 PROCESSES = (SHEET,)  # the kit's `processes`, in this order

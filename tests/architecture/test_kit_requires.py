@@ -27,14 +27,10 @@ _BY_NAME = "imports a process's module by name (O2 T3: a Process hook in its pla
 _MECH = "the core's engineering reads the mech kit's drives, belts, slides and gears (to move behind traits, O5)"
 ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
-    "aicad": (("cnc", "mould"), "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split); Mould "
-                                "and Parting from the mould kit (O2 T3)"),
+    "aicad": (("cnc",), "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
     "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech"),
-    "aicad.actions": (("sheet",), _BY_NAME),
     "aicad.cables.clip_rules": (("machining",), "a clip's printed host's tap relief reads the cnc rules (O3)"),
     "aicad.kernel.cnc_brep": (("machining",), "the cnc rules' holder and pocket depth (O2 T3: kernel/lint_common.py)"),
-    "aicad.kernel.export": (("sheet",), _BY_NAME),
-    "aicad.kernel.feature_apply": (("sheet",), _BY_NAME),
     "aicad.process": (("machining",), "shop_of reads the cnc rules' shop check (O3: [cnc] settings in their kit)"),
     "aicad.profile": (("cut", "machining", "wood"), "the process sections' readers (O3: settings in their kits)"),
     "aicad.supply": (("machining",), "the supply's materials read the cnc rules' metals and woods (O3)"),

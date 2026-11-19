@@ -26,7 +26,7 @@ in across the drivers' terminals; it leaves through the brushes and the vents in
 never meets the table (the router's turns over the three axes reads it)."""
 from aicad import *
 from aicad import hole
-
+from aicad.kits import sheet
 from lib.stage import tap
 
 DCOVER_X = (171 * mm, 228 * mm)      # its walls' outer faces (world x): 1mm past the table's edge, short of the upright
@@ -75,21 +75,21 @@ class DriverCover(Part):
         self.top = Extrude(Sketch.rect(x1 - x0 - 2 * bend, y1 - y0 - 2 * bend).on(self.plane, offset=xyz(x=cx, y=cy)),
                            DCOVER_T)
         h = DCOVER_TOP - DCOVER_FOOT
-        self.left_wall = Flange(self.top.side["-u"], height=h, toward=self.top.start)
-        self.right_wall = Flange(self.top.side["+u"], height=h, toward=self.top.start)
-        self.front_wall = Flange(self.top.side["-v"], height=h, toward=self.top.start)
-        self.back_wall = Flange(self.top.side["+v"], height=h, toward=self.top.start)
-        self.corner_fl = Corner(self.front_wall, self.left_wall)
-        self.corner_fr = Corner(self.front_wall, self.right_wall)
-        self.corner_bl = Corner(self.back_wall, self.left_wall)
-        self.corner_br = Corner(self.back_wall, self.right_wall)
+        self.left_wall = sheet.Flange(self.top.side["-u"], height=h, toward=self.top.start)
+        self.right_wall = sheet.Flange(self.top.side["+u"], height=h, toward=self.top.start)
+        self.front_wall = sheet.Flange(self.top.side["-v"], height=h, toward=self.top.start)
+        self.back_wall = sheet.Flange(self.top.side["+v"], height=h, toward=self.top.start)
+        self.corner_fl = sheet.Corner(self.front_wall, self.left_wall)
+        self.corner_fr = sheet.Corner(self.front_wall, self.right_wall)
+        self.corner_bl = sheet.Corner(self.back_wall, self.left_wall)
+        self.corner_br = sheet.Corner(self.back_wall, self.right_wall)
 
         def on_top(x, y):
             return (x - cx, y - cy)
 
         self.posts = Holes(hole.clearance(M4), at=[on_top(x, y) for x, y in DPOSTS]).through(self.top.end)
         for name, ((vx, vy), size) in TOP_VENTS.items():
-            setattr(self, name, Perforation(self.top.end, VENT_D, VENT_PITCH, size=size, at=on_top(vx, vy)))
+            setattr(self, name, sheet.Perforation(self.top.end, VENT_D, VENT_PITCH, size=size, at=on_top(vx, vy)))
         # the right wall's field, facing +x, on its outer face's plane
         mid_z = (DCOVER_TOP + DCOVER_FOOT) / 2
         self.right_face = Datum.frame(at=(x1, cy, mid_z), normal="+x")

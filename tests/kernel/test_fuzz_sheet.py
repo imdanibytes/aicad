@@ -8,7 +8,8 @@ import math
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Extrude, Flange, Part, Sketch, build, deg, mm
+from aicad import Extrude, Part, Sketch, build, deg, mm
+from aicad.kits.sheet import Flange
 from aicad.kits.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import Profile
 from aicad.kits.sheet.sheet_rules import developed, din_k_factor

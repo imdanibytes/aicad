@@ -53,7 +53,6 @@ from aicad import (
     Extrude,
     Fillet,
     Holes,
-    Mould,
     Part,
     Shell,
     Sketch,
@@ -62,6 +61,7 @@ from aicad import (
     hole,
     no_interference,
 )
+from aicad.kits.mould import Mould
 from aicad.parts import PT_K30
 
 WIDTH = 23.0  # the half's depth from the parting plane (the housing is 46mm wide)

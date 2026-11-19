@@ -8,8 +8,8 @@ import math
 import pytest
 from shapely.geometry import box
 
-from aicad import (Corner, Embosses, Extrude, ExtrudedHoles, Flange, Hem, Jog, Part, Perforation, Sketch, build,
-                   mm)
+from aicad import Extrude, Part, Sketch, build, mm
+from aicad.kits.sheet import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Perforation
 from aicad.core.units import kN
 from aicad.kits.sheet.kernel.bend_order import plan
 from aicad.kits.sheet.kernel.sheet_features import collar_sizes

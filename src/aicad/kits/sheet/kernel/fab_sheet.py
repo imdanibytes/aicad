@@ -279,14 +279,17 @@ def pack(root, bom, out: Path, profile) -> tuple:
     return (text if files or gaps else None), bool(files), gaps
 
 
-def export_flat(result, part=None, out_dir=None, profile=None) -> dict:
-    """`aicad export FILE --format flat`: each sheet part's flat under `<out>/flat/` (`<part>.dxf`, `.svg`) and
-    `flat.md`; the reply is export's, `{"format": "flat", "files": [...]}`."""
+def export_flat(result, part=None, out_dir=None, profile=None, each: bool = False) -> dict:
+    """`aicad export FILE --format flat` (the sheet process's `exports`, `aicad.process.Process.exports`): each sheet
+    part's flat under `<out>/flat/` (`<part>.dxf`, `.svg`) and `flat.md`; the reply is export's, `{"format": "flat",
+    "files": [...]}`. `each` is refused: it writes one flat per sheet part already."""
     from aicad.kernel.export import _write, blocked, out_root
     from aicad.kits.sheet.kernel.sheet_lints import flat_of, plan_of
     from aicad.kits.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
 
+    if each:
+        raise AicadError("--format flat writes one flat per sheet part already: drop --each", code="bad-export-args")
     blocked(result)
     profile = profile if profile is not None else result.profile
     node = result.built

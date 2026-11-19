@@ -12,7 +12,6 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
 | `Box(dx, dy, dz)` | `start`, `end`, `side[+u]`, `side[-u]`, `side[+v]`, `side[-v]` | `top` = `end`, `bottom` = `start`, `front` = `side[-v]`, `back` = `side[+v]`, `left` = `side[-u]`, `right` = `side[+u]` |
 | `Cylinder(r, h)` | `start`, `end`, `side` | `top` = `end`, `bottom` = `start` |
-| `Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Sweep(profile, along, *, up=None, sections=(), guide=None, scale="uniform", cut=False)` | `start`, `end`, `side[key]` |  |
@@ -26,15 +25,16 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |
 | `Draft(faces, angle, neutral)` | `faces` |  |
 | `Wrap(sketch, onto, depth, *, cut=False, at=(0*mm, 0*mm), taper=0*deg, turn=0*deg)` | `top`, `side` |  |
-| `Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
-| `Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |
-| `Corner(a, b, *, kind="overlap", gap=0.2*mm, relief=None)` | `faces`, `relief` |  |
-| `Hem(edge, length, *, toward, gap=0*mm)` | `inner`, `outer`, `end`, `bend`, `side` |  |
-| `Jog(edge, length, *, toward, offset, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None)` | `inner`, `outer`, `end`, `bend`, `side`, `rise` |  |
-| `Embosses(face, height, *, d=None, size=None, at=None, angle=60*deg, radius=None)` | `top`, `wall` |  |
-| `ExtrudedHoles(face, d, height, *, at=None)` | `collar`, `wall` |  |
-| `Perforation(face, d, pitch, *, size, at=(0*mm, 0*mm), pattern="staggered", margin=0*mm)` | `wall` |  |
 | `WrenchFlats(af, length, *, flats=2, angle=0*deg)` | `flat`, `shoulder` |  |
+| `mould.Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
+| `sheet.Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
+| `sheet.Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |
+| `sheet.Corner(a, b, *, kind="overlap", gap=0.2*mm, relief=None)` | `faces`, `relief` |  |
+| `sheet.Hem(edge, length, *, toward, gap=0*mm)` | `inner`, `outer`, `end`, `bend`, `side` |  |
+| `sheet.Jog(edge, length, *, toward, offset, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None)` | `inner`, `outer`, `end`, `bend`, `side`, `rise` |  |
+| `sheet.Embosses(face, height, *, d=None, size=None, at=None, angle=60*deg, radius=None)` | `top`, `wall` |  |
+| `sheet.ExtrudedHoles(face, d, height, *, at=None)` | `collar`, `wall` |  |
+| `sheet.Perforation(face, d, pitch, *, size, at=(0*mm, 0*mm), pattern="staggered", margin=0*mm)` | `wall` |  |
 
 Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every instance's.
 
@@ -78,7 +78,7 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | `Sketch.circle(r)` | none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm) |
 | `Sketch.slot(length, width, *, along="u")` | +u, -u, +v, -v (the round ends ±u, the flats ±v); length is end to end and runs along u; along="v" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along="v") |
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
-| `Sketch.stroke(points, width)` | right0 … and left0 … (the sides of segment i, on that hand walking from the first point to the last), cap0 (the end at the first point), cap1 (at the last): an open polyline drawn width wide, square ends, mitred corners (none turning over 150deg); a Rib's footprint: Rib(Sketch.stroke([(0*mm, 0*mm), (40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg) |
+| `Sketch.stroke(points, width)` | right0 … and left0 … (the sides of segment i, on that hand walking from the first point to the last), cap0 (the end at the first point), cap1 (at the last): an open polyline drawn width wide, square ends, mitred corners (none turning over 150deg); a Rib's footprint: mould.Rib(Sketch.stroke([(0*mm, 0*mm), (40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg) |
 | `Sketch.text(text, size, *, font="sans-bold")` | none: Sketch.text("AICAD", 8*mm, font="sans-bold") (fonts sans-bold, sans, serif, mono: DejaVu) is one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's outline: OCCT-200) |
 | `Sketch.ellipse(du, dv)` | none (its one side is side); du across along u, dv along v, centred on the sketch origin: Sketch.ellipse(32*mm, 22*mm), a Sweep's or Loft's oval section |
 | `Sketch.spline(points)` | none (its one side is side): one closed periodic spline through the points, smooth all round (no corner where it closes), e.g. Sketch.spline([(0, 0), (20*mm, 4*mm), (24*mm, 18*mm), (2*mm, 14*mm)]); Sketch.polar(lambda t: r) and Sketch.fourier(r0, cos={n: a}, sin={n: b}) are splines through a radius formula's points (a lobed knob, a cam, a star) |

@@ -8,7 +8,8 @@ import math
 
 import pytest
 
-from aicad import Assembly, Chamfer, Extrude, Flange, Holes, Part, Sketch, build, mm
+from aicad import Assembly, Chamfer, Extrude, Holes, Part, Sketch, build, mm
+from aicad.kits.sheet import Flange
 from aicad.errors import AicadError
 from aicad.process import processes
 from aicad.profile import Profile, load_profile

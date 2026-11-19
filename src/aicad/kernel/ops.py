@@ -7,6 +7,7 @@ import dataclasses
 import math
 from collections.abc import Hashable
 from contextlib import contextmanager
+from functools import lru_cache
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
@@ -70,12 +71,6 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "skin_cut": frozenset({"side", "start", "end"}),  # a cut Skin's pocket (organic shapes), as a sweep cut's
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
-    "louvres": frozenset({"hood", "slot"}),  # the PC case: each louvre's hood and the opening under it
-    # sheet metal, round two: a corner's run-ons and relief; bosses; collars and their bores; a perforation's holes
-    "corner": frozenset({"faces", "relief"}),
-    "embosses": frozenset({"top", "wall"}),
-    "extruded_holes": frozenset({"collar", "wall"}),
-    "perforation": frozenset({"wall"}),
     "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
     "flats": frozenset({"flat", "shoulder"}),  # wrench flats: every flat, and where they stop in material
@@ -935,7 +930,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         merging_table = propagate(table, copier, merging, feature)
         unify = ShapeUpgrade_UnifySameDomain(merging, True, True, True)
         # a split face's pieces never merge back; nor a flange's end with the sheet's edge it lies in
-        for edge in [*_kept_edges(merging_table, merging), *_flange_end_edges(merging_table, merging)]:
+        for edge in [*_kept_edges(merging_table, merging), *_end_edges(merging_table, merging)]:
             unify.KeepShape(edge)
         try:
             unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
@@ -1011,14 +1006,23 @@ def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
     return kept
 
 
-def _flange_end_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
-    """The edges of `shape` a coplanar merge must keep for sheet metal (the PC case): each edge between a face
-    carrying a `Flange`'s `side` or `bend` tag (its ends: the leg's strip, the bend's sector) and a face that does
-    not carry it. A flange's end lies in the plane of the sheet's edge beside it (a base's side), and merged, that
-    edge face would reach up the flange: the next flange bent off it would read the wrong strip."""
-    from aicad.core.sheet import Flange
+@lru_cache(maxsize=None)
+def _class_roles(kind: type, name: str) -> frozenset:
+    """The roles a feature class names under `name` (`DERIVED_ROLES`, `KEEP_ENDS`: `aicad.process.Process.features`),
+    read up its bases (a `Hem` is a `Flange`); none for a class that names none."""
+    for cls in kind.__mro__:
+        if name in vars(cls):
+            return vars(cls)[name]
+    return frozenset()
 
-    ends = {key: {t for t in tags if t.role in ("side", "bend") and isinstance(t.feature, Flange)}
+
+def _end_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
+    """The edges of `shape` a coplanar merge must keep for a kit's feature that names `KEEP_ENDS` (the sheet kit's
+    `Flange`: its `side` and `bend`, the leg's strip and the bend's sector): each edge between a face carrying one of
+    those tags and a face that does not carry it. A flange's end lies in the plane of the sheet's edge beside it (a
+    base's side), and merged, that edge face would reach up the flange: the next flange bent off it would read the
+    wrong strip."""
+    ends = {key: {t for t in tags if t.role in _class_roles(type(t.feature), "KEEP_ENDS")}
             for key, tags in table.faces.items()}
     ends = {key: tags for key, tags in ends.items() if tags}
     if not ends:

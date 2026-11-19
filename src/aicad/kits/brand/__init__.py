@@ -20,6 +20,7 @@ as data (`Brand`), and a check that holds a product to it (`style_ok`). Register
   part and the fix (the kit's kernel side, `aicad.kits.brand.kernel.brand_style`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import sys
 from dataclasses import dataclass, field
 
 from aicad.analysis.kits import Code
@@ -181,6 +182,13 @@ def _is_face(value) -> bool:
     return isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], str) and isinstance(value[1], tuple)
 
 
+def _here() -> str:
+    """`file.py:LINE` of the caller: a brand declared in aicad itself is its own line, whichever module imports it
+    first (`caller_source` would name that importer: a test file, or importlib)."""
+    frame = sys._getframe(1)
+    return f"{frame.f_code.co_filename}:{frame.f_lineno}"
+
+
 GRAPHITE = Brand(
     "aicad Works Graphite",
     palette={"shell": "graphite #2E3135", "door": "chalk #E8E6E1", "fascia": "chalk #E8E6E1",
@@ -189,7 +197,7 @@ GRAPHITE = Brand(
     # 109 C), not the standards' own: neither gives an sRGB value
     safety=("safety red #C8102E", "safety yellow #FFD100"),
     bend_radius=2.0, reveal=(3 * mm, 0.75 * mm), show=("front", "top", "left", "right"), service="back",
-    window_share=0.5,
+    window_share=0.5, source=_here(),
 )
 
 

@@ -31,6 +31,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from threadpoolctl import threadpool_limits
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
@@ -182,7 +183,10 @@ def _record(target: str, tmp_path: Path) -> dict:
 
     root, file = _project(target, tmp_path)
     fab = target in FAB
-    result = build_file(file, root=root, deferred=fab, overrides=OVERRIDES.get(target))
+    # one BLAS thread, as under -n (the plugin's OMP_NUM_THREADS=1): a solve's last bits, and the order of the
+    # contributions at noise level that the stiffness lines list, would otherwise depend on how the run was started
+    with threadpool_limits(1):
+        result = build_file(file, root=root, deferred=fab, overrides=OVERRIDES.get(target))
     reply = result.to_dict()
     got = {"ok": reply["ok"], "checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
     if result.built is not None:

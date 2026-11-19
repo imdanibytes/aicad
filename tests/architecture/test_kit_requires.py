@@ -23,7 +23,6 @@ import pytest
 from tests.architecture import source
 
 # core module -> (the kits it imports, why it still does)
-_BY_NAME = "imports a process's module by name (O2 T3: a Process hook in its place)"
 _MECH = "the core's engineering reads the mech kit's drives, belts, slides and gears (to move behind traits, O5)"
 ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these

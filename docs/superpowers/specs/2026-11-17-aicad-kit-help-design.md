@@ -56,7 +56,9 @@ is (an analysis kit, a domain kit, a one-file kit like `fdm`).
 
 Help files for all 18 kits that export names: brand, cabinet, cnc (cutting, controller, tip), composite,
 electrics_facets, electronics, fdm, flex, fluid, framing, growth, mech (gears, belts), rf, sewn, thermal, vibration,
-weld, wood. The hand-written kit resources in `mcp_server.py` (gears, belts, cutting, tip, controller, fdm, flex,
+weld, wood. *(Since open core O2, 2026-11-19: the processes' new kits ship one too, `cast`, `cut`, `machining`,
+`mould` and `sheet`, 23 in all; `sheet.Flange` and `mould.Rib`, `mould.Mould`, `mould.Parting` are their pages, no
+longer top-level names.)* The hand-written kit resources in `mcp_server.py` (gears, belts, cutting, tip, controller, fdm, flex,
 fluid, composite) are now the loop over `kit_help.topics()`; `docs/guide/claude-code.md` lists kit topics as
 `aicad://reference/<topic>` instead of one entry per kit, so a new kit edits neither. Four exports had no docstring
 (`cnc.collet`, `cnc.end_mill`, `cnc.spindle`, `electrics_facets.PartKey`) and have one. The thermal topic now says

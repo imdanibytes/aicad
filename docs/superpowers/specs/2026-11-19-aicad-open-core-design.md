@@ -134,6 +134,41 @@ methods that default to FDM; the mech kit reads `process_of(part)`; the anonymou
 processes are declared by their kits (FDM and SLS in `kits.fdm`, the rest from `aicad.processes.*`, which become kit
 packages). The core keeps only `none`.
 
+**Landed in O2** (2026-11-19, plan `docs/superpowers/plans/2026-11-19-aicad-open-core-o2-plan.md`). `Kit` gained
+`processes=` (its `Process` entries), `packs=` (a kit's own fab-pack folders, not a process's: the cnc kit's
+`controller/`, was `fab_export.KIT_PACKS`) and `warnings=` (codes its checks warn with: the weld kit's `weld-acute`),
+merged by the process section's handler, `aicad.process_kits`: a kind, a lint code or an export format has one owner,
+a clash refused naming both kits. `aicad.process.PROCESSES` holds only `none` in its source and is read through
+`processes()`; `aicad.lints.LINTS` holds the core's lints (`hole-edge`, the printing lints) and merges each process's
+`lint_infos`. `src/aicad/processes/` is gone. Where each kind went:
+
+| Kit | Kinds |
+|---|---|
+| `kits.fdm` | `fdm`, `sls` |
+| `kits.machining` (new) | `cnc`, `turn`, `gear` |
+| `kits.cast` (new), `kits.mould` (new), `kits.sheet` (new), `kits.cut` (new) | `cast`, `mould`, `sheet`, `cut` |
+| `kits.framing` | `timber`, `board` |
+| `kits.wood`, `kits.weld`, `kits.sewn`, `kits.composite` | `wood`, `tube`, `sewn`, `wound` |
+
+The hooks as landed (`aicad.process.Process`'s docstring is the reference): `lints`/`lints_module`/`lint_infos`
+(the rows of `lints.py`; `diagnostics.allowable()` and `allowable_errors()` read `errors` and the registry, so
+`diagnostics.py`'s hand lists are gone), `scopable`, `errors`; `features` (`("module:Class", "module:function")`:
+the sheet features as `sheet.Flange`, `sheet.Louvres`, ... and `mould.Rib`, `mould.Mould`, `mould.Parting` left
+`aicad`'s top level; `Layup` and `Draft` stay core); `drawing` (a part's sheet notes and the features they cover:
+tube, cast, gear, timber), `view` (an extra view: sheet's flat), `bom` (rows: timber's nails), `blank`, `build` (a
+context round a build's lints: cnc's stored findings, wood's boards held flat), `plate` (was
+`hole_edge.PLATE_PROCESSES`), `pack` (was `fab_module`), `exports` (`aicad export --format flat`), `in_house`
+(`kernel/xcaf.py`'s `"self"` colour), `part_check`, `places`, `print_pose` (`export --each` and `render --print`: cnc's
+STEP as modelled), `turned` (`hole-edge`'s bore on a lathe's axis: turn, gear), `unlisted_holes` (a tube's bore and
+vents listed by `welds.md`). The CNC lints' helpers `hole_edge` uses moved to `kernel/lint_common.py`; the cutter's
+reach rules the core reads to `aicad.reach_rules`. A check that holds a part flat says so itself
+(`Declaration.held_flat`), not by the wood kit's class. Not in O2, as planned: `holes`/`threads` hooks and the
+`"fdm"` defaults, the settings readers (O3). The toy kit (`tests/kits_toy/pottery`) adds `slipcast` from the tests
+with no core edit: a `slip-wall` lint, a `FootRing` feature, a kiln drawing note, BOM words and rows and a fab-pack
+file. `tests/architecture/test_process_names_out_of_core.py` holds the ratchet: no kind of a registered kit read as a
+process (compared with, defaulted, keyed or tabled where code says `process`) and no path into a process's kit in the
+core, but its commented allowances, nearly all O3's.
+
 ### 4.4 Settings
 
 A kit declares a settings class per `project.toml` section: typed fields with defaults, units, validators and help.
@@ -184,10 +219,11 @@ resources, the kit-contract test's list, the examples list) are generated from t
 
 ### 4.9 Kits we could make
 
-Toy kit (O1 to O5, in the tests, never in `src`): `pottery`, hand-formed clay fired in a kiln: a `clay` process with a
-`[pottery]` section (firing shrinkage), a min-wall lint, a `Glaze` feature, a kiln drawing note, a `stoneware`
-material with a fired-strength property, a `kiln-shelf` trait, one catalog part (a kiln shelf post). It grows a
-section at each step.
+Toy kit (O1 to O5, in the tests, never in `src`): `pottery`, clay fired in a kiln: a process with a `[pottery]`
+section (firing shrinkage), a min-wall lint, a feature, a kiln drawing note, a `stoneware` material with a
+fired-strength property, a `kiln-shelf` trait, one catalog part (a kiln shelf post). It grows a section at each step.
+As landed in O2 the process is `slipcast` (slip poured into a plaster mould), its lint `slip-wall`, its feature a
+`FootRing`.
 
 Real kits after O6, one thread each: resin printing (the O6 after-probe), folded packaging (first pick: furthest from
 anything aicad does), laser-cut sheet goods, injection moulding, concrete and formwork, ceramics for real, PCB

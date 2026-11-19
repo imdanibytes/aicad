@@ -39,9 +39,9 @@ from aicad.drawing.dimension import (
 )
 from aicad.drawing.lint import CODE
 from aicad.drawing.model import Text
-from aicad.kernel import drawing_assembly as da
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_export import _drawn_leniently
+from aicad.drawing.kernel import drawing_assembly as da
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_export import _drawn_leniently
 from aicad.kernel.fab_bom import bom_build
 from aicad.kernel.render import deepest_spots
 

@@ -25,7 +25,7 @@ import pytest
 pytestmark = pytest.mark.crash
 
 ENTRY = "OCCT-062"
-GUARD = ("src/aicad/kernel/sections.py:_loop_offset (a loop with an edge other than a line or a circle is never "
+GUARD = ("src/aicad/structure/kernel/sections_solved.py:_loop_offset (a loop with an edge other than a line or a circle is never "
          "offset: the face is eroded, `_eroded`)")
 HANG = 15.0  # s: still cutting after this is the hang (it ran over 5 minutes; every control is done in under 1s)
 

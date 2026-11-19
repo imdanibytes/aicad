@@ -49,7 +49,7 @@ class Seam(Assembly):
 
 @pytest.fixture(scope="module")
 def seam():
-    import aicad.kernel.structure as ks
+    import aicad.structure.kernel.structure_measured as ks
 
     readings = []
     real = ks.verdict

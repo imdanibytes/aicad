@@ -558,7 +558,7 @@ def test_covers_plane_axes_are_square_on_a_plane_tilted_two_ways():
     axes kept one, and covers checked one direction. Gram-Schmidt keeps two, square to each other and the normal."""
     import math
 
-    from aicad.kernel.covers import _in_plane
+    from aicad.kits.mech.kernel.covers_measured import _in_plane
 
     n = (math.sin(0.3) * math.cos(0.2), math.sin(0.2), math.cos(0.3) * math.cos(0.2))
     axes = _in_plane([("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)), ("z", (0.0, 0.0, 1.0))], n)

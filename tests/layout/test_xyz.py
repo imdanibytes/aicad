@@ -178,7 +178,7 @@ def test_a_sketch_and_poses_take_xyz_too():
 
 def test_a_spec_hole_at_xyz_lands_there_and_its_checks_name_it_as_given():
     from aicad import M3, hole
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     class Lid(Part):
         def build(self):

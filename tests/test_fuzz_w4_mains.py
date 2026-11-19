@@ -10,11 +10,11 @@ from hypothesis import strategies as st
 from aicad import A, V
 from aicad.checks import FAIL, PASS
 from aicad.core.power import Power
-from aicad.kernel.electrics import measure_rule
+from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.parts import electrics_ok, estop_ok
-from aicad.parts.cable_data import CABLES
-from aicad.parts.circuits import circuits
-from aicad.parts.mains_data import BUTTONS
+from aicad.cables.catalogue import CABLES
+from aicad.electrics.circuits import circuits
+from aicad.electrics.mains_catalogue import BUTTONS
 
 from tests.w4_fixtures import Mains
 

@@ -13,7 +13,8 @@ import aicad.parts
 from aicad import build, mm
 from aicad.cli import main
 from aicad.help_pages import TOPICS, api_text, topic_text
-from aicad.parts import cutting, cutting_force, drive_data as dd, screw_data as sd, tool_data as td
+from aicad.parts import cutting_force, drive_data as dd, screw_data as sd
+from aicad.kits.cnc import cutting, tool_data as td
 
 README = Path(__file__).parent.parent / "README.md"
 GUIDE = Path(__file__).parent.parent / "docs" / "guide"  # the README's topics, a file each
@@ -255,7 +256,7 @@ def test_the_catalog_lines_name_a_t_nuts_screw_and_a_6_series_brackets_own_page(
 def test_the_catalog_finds_the_specs_own_words(query, finds, not_found):
     """Carry-over 20: the spec's words for the rated mounts, a collet nut and a fixed support found nothing, and
     "er20" found every collet."""
-    from aicad.catalog import lookup
+    from aicad.catalog_search import lookup
 
     names = [getattr(i, "name", None) for i in lookup(query)]
     for name in finds:

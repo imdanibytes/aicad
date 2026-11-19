@@ -8,8 +8,8 @@ imports the other.
 It lives outside parts/, as the router's thermal variant does."""
 from parts.radar import Radar
 
-from aicad import W, thermal
-from aicad.kits import rf
+from aicad import W
+from aicad.kits import rf, thermal
 
 
 class WarmRadar(Radar):

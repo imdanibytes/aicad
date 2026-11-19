@@ -105,7 +105,7 @@ def test_the_numbers_in_the_text_are_aicads():
         assert round(100 * engaged / t.depth.value) == share, name
     m5 = metric("M5")
     assert round(100 * (m5.form(True).crest_r - m5.form(False).root_r) / m5.depth.value) == 8 and "M5 8%" in text
-    from aicad.kernel.thread_checks import (
+    from aicad.thread.kernel.thread_checks import (
         RADIAL,  # threads_mate's floor: crest over bore by RADIAL of the depth
     )
 
@@ -180,7 +180,7 @@ def test_help_threads_says_where_to_build_the_screw():
 
 def test_the_pipe_thread_numbers_in_the_text_are_aicads():
     """Fluids, round two: the sealing and hose threads' numbers help threads states."""
-    from aicad.kernel.thread_checks import class_clearance
+    from aicad.thread.kernel.thread_checks import class_clearance
     from aicad.thread import nh, npt, pipe
 
     text = threads_text()

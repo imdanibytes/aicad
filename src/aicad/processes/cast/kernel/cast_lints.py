@@ -50,7 +50,7 @@ FREEFORM_RADIUS = 0.02
 
 def machined_test(node):
     """`face -> bool`: whether `node`'s part marks the face machined (`Part.machined()`)."""
-    from aicad.core.part import allow_covers
+    from aicad.core.part_joints import allow_covers
 
     targets = [t for t, _ in node.part.machined_faces]
     table = node.local_body.table.faces
@@ -64,7 +64,7 @@ def machined_test(node):
 def cored_test(node):
     """`face -> bool`: whether `node`'s part names the face a core's (`Part.cored()`): no draft or way out is read for
     it (the tire example)."""
-    from aicad.core.part import allow_covers
+    from aicad.core.part_joints import allow_covers
 
     targets = [t for t, _, _ in node.part.cored_faces]
     table = node.local_body.table.faces

@@ -10,13 +10,13 @@ import pytest
 
 from aicad import build, hole, mm, thread
 from aicad.drawing import callouts
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_auto import thread_designation
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_auto import thread_designation
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.fab_holes import hole_rows
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.faces import is_valid, solids_of, volume
 from aicad.kernel.shop_frame import shop_frame
-from aicad.kernel.thread_checks import class_clearance
+from aicad.thread.kernel.thread_checks import class_clearance
 from aicad.profile import Profile
 from aicad.thread import ISO7, NPT, Thread, ThreadError, mate_fault
 from tests.threads.pipe_parts import G34, NH34, NPT34, R34, RC34, RP34, Joint, Nipple, Socket

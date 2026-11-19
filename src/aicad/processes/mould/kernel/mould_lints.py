@@ -56,6 +56,7 @@ from OCP.TopoDS import TopoDS
 from OCP.BRep import BRep_Tool
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
+from aicad.core.part_joints import allow_covers
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.processes.cast.kernel.cast_lints import _corners, _walls, cored_test, machined_test
 from aicad.kernel.faces import FaceKey
@@ -196,7 +197,6 @@ def actions_test(node, mould):
     (`Part.slide`, `Part.lifter`), its name, and whether its way must clear the part (a slide's, drawn out of it;
     a lifter moves off the part only as far as its undercut is deep, so only its draft is read); the last one naming
     it wins."""
-    from aicad.core.part import allow_covers
     from aicad.processes.mould.mould import lifter_way
 
     acts = node.part.actions

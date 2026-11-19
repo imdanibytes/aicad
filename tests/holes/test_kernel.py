@@ -207,7 +207,7 @@ def test_the_tree_records_the_spec():
 
 
 def test_a_section_that_fails_is_an_error_at_the_holes_line():
-    from aicad.kernel.holes import _section
+    from aicad.hole.kernel.holes import _section
     from aicad.kernel.frames import Frame
     from aicad.kernel.sketch import _line
     from aicad.kernel.tagged import KernelOpError
@@ -257,7 +257,7 @@ def test_a_horizontal_through_hole_is_measured_along_its_own_axis():
 def test_a_spec_hole_has_no_one_radius_but_its_cut_radius():
     """R-I1: `Holes(spec).r` is None (its size depends on the part's process), and `cut_radius` is the widest
     resolved segment: on FDM a clearance bore with [fits] hole, a countersink's mouth."""
-    from aicad.kernel.holes import cut_radius
+    from aicad.hole.kernel.holes import cut_radius
     from aicad.profile import active_profile
 
     for process, bore, mouth in (("fdm", 1.8, 3.66), ("none", 1.7, 3.56)):
@@ -291,7 +291,7 @@ def upright(spec, **kw):
 def test_a_panel_d_in_an_upright_fdm_wall_needs_no_allow():
     """P2: the D's flat faces up (the print direction), the round part rises in the teardrop's sides to it, and the
     flat is tagged like a teardrop's clip: no potential-overhang, and max_overhang() passes."""
-    from aicad.kernel.holes import is_clip
+    from aicad.hole.kernel.holes import is_clip
 
     p = upright(hole.panel(PANEL_M8))
     result = build(p)
@@ -360,8 +360,8 @@ def test_the_checks_read_the_outline_the_kernel_cuts():
     from OCP.TopExp import TopExp_Explorer
     from OCP.TopoDS import TopoDS
 
-    import aicad.kernel.hole_checks as hole_checks
-    from aicad.kernel.holes import HoleOutline, hole_outline
+    import aicad.hole.kernel.hole_checks as hole_checks
+    from aicad.hole.kernel.holes import HoleOutline, hole_outline
     from aicad.profile import active_profile
 
     assert hole_checks.HoleOutline is HoleOutline and not hasattr(hole_checks, "_teardrop_toward")
@@ -404,7 +404,7 @@ def test_a_horizontal_d_flat_wider_than_a_short_bridge_is_linted():
     """The flat (and a teardrop's clip) is left out of the overhang lint only up to `CLIP_BRIDGE_MAX` (10mm, the
     skill's short bridge): a 14.4mm flat is a real bridge, linted as before."""
     from aicad import Shaft
-    from aicad.kernel.holes import CLIP_BRIDGE_MAX
+    from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
 
     assert CLIP_BRIDGE_MAX == 10.0
     big = Shaft("BIG_D", 20 * mm, "test", flat=17 * mm)  # snug on FDM: r 10.125, flat 7.125 above: a 14.4mm chord
@@ -416,7 +416,7 @@ def test_a_horizontal_d_flat_wider_than_a_short_bridge_is_linted():
 
 def test_the_outline_keys_a_flat_or_clip_as_a_bridge_only_up_to_the_cap():
     from aicad.kernel.frames import Frame
-    from aicad.kernel.holes import CLIP, HoleOutline
+    from aicad.hole.kernel.holes import CLIP, HoleOutline
 
     frame = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     keys = lambda o: [k for k, _ in o.section(frame)]  # noqa: E731

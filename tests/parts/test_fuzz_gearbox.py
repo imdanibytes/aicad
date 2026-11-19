@@ -14,7 +14,7 @@ from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Cylinder, Part, build, mm
-from aicad.drawing.tolerance import limits
+from aicad.core.iso286 import limits
 from aicad.kits.mech import fits as F
 from aicad.parts import (CIRCLIPS, LIP_SEALS, SCREW_PLUGS, SHIMS, PartError, circlip_groove, seal_od, sealing_ring,
                          shim_for)

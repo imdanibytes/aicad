@@ -4,13 +4,11 @@ in `aicad.kits.<name>`, in `aicad.structure.modes` or anywhere else is covered, 
 new kit edits nothing here. The `declared` kit is the core's own facets (temperature, modulus), which the core reads.
 
 An import counts in every spelling: `import a.b`, `from a import b` (the submodule `a.b` too), a relative import, an
-import inside a function, an `import_module("a.b")` or `__import__("a.b")` with a literal name, and an old path kept
-as an alias shim (`sys.modules[__name__] = _moved`), read as the module it stands for. The core's one way to a kit is
-the registry: `aicad.analysis.builtin_kits` finds the built-in kits' modules by name (one file each under
+import inside a function, and an `import_module("a.b")` or `__import__("a.b")` with a literal name. The core's one
+way to a kit is the registry: `aicad.analysis.builtin_kits` finds the built-in kits' modules by name (one file each under
 `aicad/analysis/builtin/`), `kits.load_builtin` imports them, and kernel functions are named as `"module:function"`
 strings a kit gives."""
 import ast
-from functools import cache
 
 import pytest
 
@@ -31,36 +29,8 @@ def _kit_of(module: str, kits: dict) -> str | None:
     return None
 
 
-@cache
-def _aliases() -> dict:
-    """Each alias shim's module name -> the module it stands for (`from <pkg> import <mod> as _moved`)."""
-    out = {}
-    for path in sorted(source.SRC.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        if not source.is_alias(tree):
-            continue
-        for node in tree.body:
-            if isinstance(node, ast.ImportFrom) and any(a.asname == "_moved" for a in node.names):
-                out[source._name_of(path)] = f"{node.module}.{node.names[0].name}"
-            elif isinstance(node, ast.Import) and any(a.asname == "_moved" for a in node.names):
-                out[source._name_of(path)] = node.names[0].name
-    return out
-
-
-def _resolved(name: str) -> str:
-    aliases = _aliases()
-    seen = set()
-    while name in aliases and name not in seen:
-        seen.add(name)
-        name = aliases[name]
-    for shim, target in aliases.items():  # a module below a shim's path: below its target's
-        if name.startswith(shim + "."):
-            return target + name[len(shim):]
-    return name
-
-
 def imported(m) -> set:
-    """Every module `m` imports, in any spelling (the module docstring's), aliases resolved."""
+    """Every module `m` imports, in any spelling (the module docstring's)."""
     is_package = m.path.name == "__init__.py"
     out = set()
     for node in ast.walk(m.tree):
@@ -76,7 +46,7 @@ def imported(m) -> set:
             called = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
             if called in ("import_module", "__import__"):
                 out.add(node.args[0].value)
-    return {_resolved(name) for name in out}
+    return out
 
 
 def _edges() -> list:
@@ -119,11 +89,10 @@ def _module(text: str, name: str = "aicad.somewhere.core"):
 @pytest.mark.parametrize("text", [
     "import aicad.kits.thermal",
     "from aicad.kits import thermal",
-    "from aicad import thermal",  # an alias shim: aicad.thermal stands for aicad.kits.thermal
     "from aicad.kits.thermal.kernel.thermal_reader import network_of",
-    "def f():\n    from aicad.kernel.thermal_reader import measure_temps",  # a shim's path, inside a function
+    "def f():\n    from aicad.kits.thermal.kernel.thermal_reader import measure_temps",  # inside a function
     "from importlib import import_module\nimport_module('aicad.kits.electrics_facets.kernel.heat_reader')",
-    "__import__('aicad.analysis.thermal_network')",  # a shim of a module inside a kit's package
+    "__import__('aicad.kits.thermal.thermal_network')",  # a module inside a kit's package
 ])
 def test_every_spelling_of_an_import_is_caught(text):
     kits = _registry()

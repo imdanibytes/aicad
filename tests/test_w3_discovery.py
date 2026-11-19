@@ -18,9 +18,9 @@ from aicad.help_find import find
 from aicad.help_pages import TOPICS, help_index_text, topic_text
 from aicad.kits import mech
 from aicad.parts import Cable, electrics_ok
-from aicad.parts import elec_help as eh
-from aicad.parts.circuits import circuits
-from aicad.parts.elec_data import SWITCHES
+from aicad.electrics import elec_help as eh
+from aicad.electrics.circuits import circuits
+from aicad.electrics.device_catalogue import SWITCHES
 from aicad.parts.help import cables_text
 from tests.w3_fixtures import FIXTURE, Junction, Load, Src
 from tests.w3_trips_bed import bed
@@ -117,10 +117,10 @@ def test_the_mcp_serves_the_page():
 
 def test_the_pages_numbers_are_the_codes():
     """Every figure the page prints is read from the code or the rows that apply it."""
-    from aicad.kernel import trips as kt
-    from aicad.parts import ampacity as amp
-    from aicad.parts.electrics import MARGIN
-    from aicad.parts.elec_data import DRIVERS
+    from aicad.kits.mech.kernel import trips_measured as kt
+    from aicad.electrics import ampacity as amp
+    from aicad.electrics.electrics_ok import MARGIN
+    from aicad.electrics.device_catalogue import DRIVERS
 
     text = _flat(eh.electrics_text())
     assert eh.HARD_STOP_ROOM == kt.ROOM and f"plus {kt.ROOM:g}mm" in text
@@ -128,7 +128,7 @@ def test_the_pages_numbers_are_the_codes():
     assert eh.PRINTED == 0.4 and "0.4" in eh.tr.OMRON_GENERAL.where
     assert MARGIN == 0.2 and "20% by default" in text
     assert DRIVERS["DM556"].share == 0.67 and "share=0.67" in text
-    assert f"{eh.tr.SEEK_SPEED * 60:g}mm/min" in text and eh.tr.SEEK_SPEED * 60 == pytest.approx(500)
+    assert f"{eh.hm.SEEK_SPEED * 60:g}mm/min" in text and eh.hm.SEEK_SPEED * 60 == pytest.approx(500)
     assert eh.rapid_d() == pytest.approx(5.0) and eh.seek_d() == pytest.approx((500 / 60) ** 2 / 2000)
     for t, f in amp.AMBIENT_FACTORS.items():
         assert f"{t}°C {f:g}" in text
@@ -316,7 +316,7 @@ def test_a_motor_over_its_drivers_range_warns_driver_current(sources):
     variant = sources["bay"].replace('StepperDriver("DM556T")', 'StepperDriver(spec=replace(driver("DM556T"), '
                                      'name="DM_2A", amps=(1.0, 2.0)))').replace(
         "from aicad.parts.drive_data import MKS_DLC32", "from dataclasses import replace\n\nfrom aicad.parts.drive_data import "
-        "MKS_DLC32\nfrom aicad.parts.elec_data import driver")
+        "MKS_DLC32\nfrom aicad.electrics.device_catalogue import driver")
     wired = _checks(build(_machine(variant)))["electrics_ok(wired, driver.motor)"]
     assert wired.passed and wired.warns == "driver-current", (wired.status, wired.warns, wired.message)
     assert "2.8A" in wired.message and "2A" in wired.message and "allow('driver-current'" in wired.message
@@ -456,7 +456,7 @@ def test_every_refusal_names_its_fix(call, code, words):
 
 
 def test_a_missing_speed_is_refused_naming_where_it_comes_from():
-    from aicad.kernel.trips import speeds
+    from aicad.kits.mech.kernel.trips_measured import speeds
 
     b = bed()
     b.record()

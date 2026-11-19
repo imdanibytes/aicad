@@ -51,8 +51,8 @@ from aicad import (
 from aicad.catalog import M3, M3_HEATSET
 from aicad.kits import mech
 from aicad.parts import LimitSwitch
-from aicad.parts.elec import switch_geometry
-from aicad.parts.elec_data import switch
+from aicad.electrics.devices import switch_geometry
+from aicad.electrics.device_catalogue import switch
 
 S_END = 100.0
 TIP_Z = 12.0  # the head-on tip's height (the carriage's middle)

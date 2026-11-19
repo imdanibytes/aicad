@@ -9,7 +9,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from aicad.parts import CLIPS
-from aicad.parts import clip_rules as clr
+from aicad.cables import clip_rules as clr
 
 
 @given(st.floats(0.5, 60), st.one_of(st.none(), st.floats(0.5, 30)), st.floats(1, 60), st.floats(0, 20),

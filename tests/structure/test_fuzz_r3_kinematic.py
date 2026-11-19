@@ -8,7 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import aicad.structure.frame as fr
-from aicad.structure.frame import Linear
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_conditioning import assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import _rot, frames, slender, tip_loads
 

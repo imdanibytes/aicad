@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 
 from aicad.analysis import Backbone, PartKey
 from aicad.analysis.plugin import FacetValue
-from aicad.analysis.thermal_network import ThermalLink, ThermalNetwork, ThermalNode, flows, node_heat, solve_network
+from aicad.kits.thermal.thermal_network import ThermalLink, ThermalNetwork, ThermalNode, flows, node_heat, solve_network
 
 FAMILIES = {"metal": (4560.0, 1894.0, 11000.0), "polymer": (300.0, 100.0, 1000.0), "unknown": (1000.0, 100.0, 11000.0)}
 

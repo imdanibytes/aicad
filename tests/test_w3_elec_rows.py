@@ -6,12 +6,12 @@ import math
 
 import pytest
 
-from aicad.catalog import lookup
-from aicad.catalog.kinds import KIND_QUERIES, NOT_YET, not_yet
+from aicad.catalog_search import lookup
+from aicad.catalog_kinds import KIND_QUERIES, NOT_YET, not_yet
 from aicad.cli import main
 from aicad.core.units import A, V
 from aicad.parts.data import PartError
-from aicad.parts.elec_data import (
+from aicad.electrics.device_catalogue import (
     CONTROLLERS,
     DRIVERS,
     SOCKETS,
@@ -26,7 +26,7 @@ from aicad.parts.elec_data import (
     supply,
     switch,
 )
-from aicad.parts.tool_data import SPINDLES, spindle
+from aicad.kits.cnc.tool_data import SPINDLES, spindle
 
 ROWS = [*SWITCHES.values(), *SUPPLIES.values(), *DRIVERS.values(), *CONTROLLERS.values()]
 

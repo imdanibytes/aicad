@@ -41,16 +41,8 @@ from aicad.errors import AicadError, _plain, _text, caller_source
 from aicad.core.motions import (Composed, Moved, Planar, Roll, Rotate, Shift, Spin, combine,  # noqa: F401 (re-exported)
                                 sum_shifts)
 
-_SCREW_FITS = ("ScrewFits", "screw_fits", "screw_field_hint")  # aicad.hole.screw_fits's, re-exported
 
 
-def __getattr__(name: str):
-    """`screw_fits` and its declaration, from `aicad.hole.screw_fits` (which imports this module: read on first use)."""
-    if name in _SCREW_FITS:
-        from aicad.hole import screw_fits as module
-
-        return getattr(module, name)
-    raise AttributeError(f"module 'aicad.checks' has no attribute '{name}'")  # builtin-ok: the module attribute protocol
 
 PASS = "pass"
 FAIL = "fail"

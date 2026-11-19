@@ -5,7 +5,7 @@ import math
 import pytest
 
 from aicad import Box, Cylinder, Extrude, Holes, Length, Part, Sketch, build, mm, xyz
-from aicad.kernel.sections import breakpoints, slice_regions, stations
+from aicad.structure.kernel.sections_solved import breakpoints, slice_regions, stations
 
 
 def _shape(part):

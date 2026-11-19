@@ -7,7 +7,7 @@ import pytest
 
 from aicad import M3, M4, M6, Assembly, Box, Holes, Part, build, hole, mm, xyz
 from aicad.drawing.model import Arc, Seg
-from aicad.kernel.drawing_views import (
+from aicad.drawing.kernel.drawing_views import (
     CENTRE_PAST,
     VIEWS,
     HoleSite,
@@ -18,7 +18,7 @@ from aicad.kernel.drawing_views import (
     shop_body,
     view_annotations,
 )
-from aicad.kernel.fab_holes import hole_rows
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 from aicad.parts import Clip
 

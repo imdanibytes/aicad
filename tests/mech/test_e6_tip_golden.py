@@ -1,5 +1,5 @@
 """E6 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.6, §3, §4 row E6): the
-identity oracle for moving `mech.tip_ok` onto the generic `structure.stiffness_ok` (spec §3: every existing result,
+identity oracle for moving `cnc.tip_ok` onto the generic `structure.stiffness_ok` (spec §3: every existing result,
 value and message unchanged; E6 is done when the router's tip results are identical).
 
 Recorded on master's code before E6 changes anything: every example that yields `tip_ok` (the router, its weak

@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aicad.kernel.drawing_flat import KEY as FLAT  # sheet metal round two: a flat pattern's view
+from aicad.drawing.kernel.drawing_flat import KEY as FLAT  # sheet metal round two: a flat pattern's view
 from aicad.project import build_file
 
 pytestmark = pytest.mark.slow
@@ -85,7 +85,7 @@ def _declared(result, rec: dict) -> float:
 def rederive(result, node, frame, rec: dict) -> float | None:
     """The value of the drawing record `rec` (a dimension, not a callout: `MEASURED`) from `measure` alone; None when no
     `measure` path names what it measures (a clip's mount)."""
-    from aicad.kernel.drawing_dims import _Shop
+    from aicad.drawing.kernel.drawing_dims import _Shop
 
     if rec.get("view") == FLAT:  # sheet metal round two: a sheet part's flat pattern, read off its unfold, not measure
         return None
@@ -179,7 +179,7 @@ def _depth(result, node, shop, item: str, k: int) -> float:
 
 
 def _drawings(result):
-    from aicad.kernel.drawing import find_made, part_drawing
+    from aicad.drawing.kernel.drawing import find_made, part_drawing
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.shop_frame import shop_frame
 
@@ -302,7 +302,7 @@ def _cells(row) -> str:
 def test_every_callout_reads_as_its_hole_table_rows(drawn):
     """Each hole callout's numbers are its holes' table cells' (the same values, read apart from the drawing's own
     path), its count the holes it names, `THRU` exactly where the table says `thru`, and its holes one row's kind."""
-    from aicad.kernel.fab_holes import hole_rows
+    from aicad.hole.kernel.fab_holes import hole_rows
 
     result, sheets = drawn
     n = 0

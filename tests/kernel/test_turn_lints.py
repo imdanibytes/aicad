@@ -54,7 +54,7 @@ def test_no_milling_lint_reads_a_turned_part():
 
 
 def test_a_turned_parts_drawing_carries_the_general_tolerance():
-    from aicad.kernel.drawing import fields, find_made
+    from aicad.drawing.kernel.drawing import fields, find_made
     from aicad.kernel.fab_bom import bom_build
 
     result = build(Spindle(), TURN)

@@ -16,7 +16,8 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Part, W, build, gap, mm, thermal
+from aicad import Assembly, Box, Part, W, build, gap, mm
+from aicad.kits import thermal
 from aicad.analysis import PartKey, PortKey
 from aicad.analysis import store as fs
 from aicad.cache import BuildCache

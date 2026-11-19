@@ -7,7 +7,7 @@ import pytest
 from aicad import M3, Box, Holes, Part, build, hole, mm, xyz
 from aicad.drawing.model import Arc, Symbol, Text
 from aicad.errors import AicadError
-from aicad.kernel.drawing import fields, find_made, mass_text, part_drawing
+from aicad.drawing.kernel.drawing import fields, find_made, mass_text, part_drawing
 from aicad.kernel.fab_bom import bom_build
 from aicad.kernel.fab_export import _version
 from aicad.kernel.mass import mass_and_centre
@@ -112,7 +112,7 @@ def test_the_title_names_the_class_and_the_part_field_the_row(kit):
 def test_the_revision_reads_the_project_root_never_the_cwd(tmp_path, monkeypatch):
     import subprocess
 
-    from aicad.kernel.drawing import NO_ROOT, revision
+    from aicad.drawing.kernel.drawing import NO_ROOT, revision
 
     assert revision(None) == NO_ROOT
     repo = tmp_path / "repo"

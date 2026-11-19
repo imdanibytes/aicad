@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from aicad import build_file
-from aicad.kernel.sheet_lints import flat_of
+from aicad.processes.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import load_profile
-from aicad.sheet_rules import developed, din_k_factor
+from aicad.processes.sheet.sheet_rules import developed, din_k_factor
 
 CASE = Path(__file__).parent.parent / "examples" / "pc_case"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")

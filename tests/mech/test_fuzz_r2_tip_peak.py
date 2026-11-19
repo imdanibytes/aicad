@@ -12,11 +12,11 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import N, mm
-from aicad.kernel import tip
-from aicad.kits.mech.kernel import tip_tool  # E6: the cutter at its peak is the tool end's
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.kits.cnc.kernel import tip_tool  # E6: the cutter at its peak is the tool end's
 from aicad.parts import END_MILLS, EndMill
-from aicad.parts.cutting import AXIAL, RADIAL, cutting_force
-from aicad.structure import springs as sp
+from aicad.kits.cnc.cutting import AXIAL, RADIAL, cutting_force
+from aicad.kits.cnc import tool_springs as sp
 
 
 _TOOL = []
@@ -33,12 +33,12 @@ def _tool():
        st.sampled_from(["hardwood", "mdf", "aluminium_6061"]), st.floats(1.0, 200.0))
 def test_the_loop_carries_the_larger_of_the_load_and_the_mean_and_the_cutter_the_peak(name, fz, depth, runout,
                                                                                       material, load):
-    from aicad.kits import mech
+    from aicad.kits import cnc, mech
 
     spec = END_MILLS[name]
     tool = _tool()
     cut = cutting_force(material, spec, fz=fz * mm, ap=depth * spec.flute_l.value * mm, ae=spec.d, runout=runout * mm)
-    decl = mech.tip_ok(tool.tip, tool, load=load * N, cut=cut, within=0.1 * mm)
+    decl = cnc.tip_ok(tool.tip, tool, load=load * N, cut=cut, within=0.1 * mm)
     held = max(load, cut.ft.value)
     assert [f for _, _, f in decl.loads] == pytest.approx([held] * 3, rel=1e-12)
     along, across = decl.peak
@@ -46,7 +46,7 @@ def test_the_loop_carries_the_larger_of_the_load_and_the_mean_and_the_cutter_the
     assert across == pytest.approx(max(1.0, rad * cut.peak.value / held), rel=1e-12)
     assert along == pytest.approx(max(1.0, AXIAL.value * cut.peak.value / held), rel=1e-12)
     assert along <= across and "the loop at the " in decl.peak_text
-    means = mech.tip_ok(tool.tip, tool, load=cut, within=0.1 * mm)
+    means = cnc.tip_ok(tool.tip, tool, load=cut, within=0.1 * mm)
     r = means.loads[0][2]  # the loop's in-plane mean: the feed and across means' resultant
     assert r == pytest.approx(math.hypot(cut.feed.value, cut.across.value), rel=1e-12)
     assert means.peak == pytest.approx((max(1.0, cut.peak.value / cut.ft.value), max(1.0, rad * cut.peak.value / r)),

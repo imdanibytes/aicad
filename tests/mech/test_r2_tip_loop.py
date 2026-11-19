@@ -12,7 +12,7 @@ from threadpoolctl import threadpool_limits
 
 from aicad import N, build_file, mm
 from aicad.core.graph import ModelError
-from aicad.kernel.tip import blocks_between
+from aicad.structure.kernel.stiffness_measured import blocks_between
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -39,24 +39,24 @@ def test_the_loop_is_the_blocks_between_the_tip_and_the_work():
 
 
 def test_a_missing_target_is_refused_naming_the_derived_cases():
-    from aicad.kits import mech
+    from aicad.kits import cnc, mech
     from aicad.parts import Carriage
 
     block = Carriage("MGN12H")
     with pytest.raises(ModelError) as exc:
-        mech.tip_ok(block.rail, block, load=30 * N)
+        cnc.tip_ok(block.rail, block, load=30 * N)
     assert "wood ±0.1mm at 25N is 0.25 N/µm" in exc.value.message and "0.6 N/µm" in exc.value.message
     with pytest.raises(ModelError, match="not both"):
-        mech.tip_ok(block.rail, block, load=30 * N, within=0.1 * mm, k=300 * N / mm)
+        cnc.tip_ok(block.rail, block, load=30 * N, within=0.1 * mm, k=300 * N / mm)
     with pytest.raises(ModelError, match="a tool's tip port"):
-        mech.tip_ok(block.top, block, load=30 * N, within=0.1 * mm)  # a face port
+        cnc.tip_ok(block.top, block, load=30 * N, within=0.1 * mm)  # a face port
     with pytest.raises(ModelError, match="a Cut from cutting_force"):
-        mech.tip_ok(block.rail, block, load=30 * mm, within=0.1 * mm)
+        cnc.tip_ok(block.rail, block, load=30 * mm, within=0.1 * mm)
 
 
 STAGE = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import Carriage, Rail, MGN12
 from lib.stage import Bed, Plate, Stage
 
@@ -65,7 +65,7 @@ class TipStage(Stage):
     """One axis: its plate's nut seat against its bed, along x, y and z over its stroke."""
 
     def checks(self):
-        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide])
+        yield cnc.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide])
 
 
 class Undriven(Assembly):
@@ -80,7 +80,7 @@ class Undriven(Assembly):
         self.plate = Plate(length=150 * mm, width=145 * mm, cs=100 * mm)
 
     def checks(self):
-        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm)
+        yield cnc.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm)
 
 
 __main_part__ = TipStage
@@ -129,7 +129,7 @@ def test_a_slide_with_no_drive_is_a_loop_that_does_not_hold(project):
 
 TIP = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import C3D_201, EndMillSpec
 from parts.router import Router
 
@@ -139,7 +139,7 @@ class TipRouter(Router):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
 
 
 __main_part__ = TipRouter
@@ -154,7 +154,7 @@ CPU = {}
 
 @pytest.fixture(scope="module")
 def router(project):
-    from aicad.kernel import plates, warping
+    from aicad.structure.kernel import plate_measured as plates, warping
     from aicad.kernel.measure import run
 
     (project / "parts" / "tiprouter.py").write_text(TIP)

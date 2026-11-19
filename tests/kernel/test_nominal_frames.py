@@ -4,7 +4,8 @@ never shift what is anchored to it. Derived faces fall back to the centroid."""
 import pytest
 
 from aicad.core.features import Box, Cylinder, Holes, Shell
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import _flat_frame, evaluate

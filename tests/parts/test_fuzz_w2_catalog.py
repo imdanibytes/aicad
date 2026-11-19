@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from aicad.core.units import mm
 from aicad.parts import CLIPS, TIES, ClipSpec, PartError, TieSpec
-from aicad.parts import clip_data as cd
+from aicad.cables import clip_catalogue as cd
 
 sizes = st.floats(0.1, 80, allow_nan=False)
 

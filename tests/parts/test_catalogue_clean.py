@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 import aicad
 import aicad.parts
 from aicad import build, mm
-from aicad.catalog import all_items
+from aicad.catalog_search import all_items
 from aicad.parts.data import PartError
 from aicad.parts.drive_data import MKS_DLC32, BoardSpec
 from aicad.profile import Profile

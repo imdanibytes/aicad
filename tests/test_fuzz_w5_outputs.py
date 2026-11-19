@@ -7,10 +7,10 @@ every landed terminal row's pin is one its cable table lands."""
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.fab import controller as fc
-from aicad.fab.wiring import Index, harness_wires, parse_tables, sundries, twin_ferrule, wiring_md
-from aicad.kernel.cable_export import harness
-from aicad.parts.nets import nets
+from aicad.kits.cnc import controller_tables as fc
+from aicad.electrics.wiring_tables import Index, harness_wires, parse_tables, sundries, twin_ferrule, wiring_md
+from aicad.cables.kernel.harness import harness
+from aicad.electrics.nets import nets
 from tests.parts import w5_bed as bed
 from tests.test_w5_outputs import _records, agree
 

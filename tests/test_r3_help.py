@@ -60,7 +60,7 @@ def _section(text: str, head: str) -> str:
     "bounds on that same model's mode, not on the machine's",
     # calibrating with a dial
     "Calibrating with a dial (measured=)", "on the work, not the bench", "at least twice the dial's division",
-    "push once first to take up the play", "mech.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm, "
+    "push once first to take up the play", "cnc.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm, "
     "at=self.x.travel.to(0*mm))", "Scaling every term instead would let a dial hide a missing one",
     "A refusal is a finding. calibration-out-of-range means no factor in 0.3 to 3x makes the model read the dial: "
     "the model misses a term", "never move the reading, the pose or the force until it fits",
@@ -107,10 +107,11 @@ def test_the_quoted_plate_term_is_the_builds():
 
 def test_the_pages_kernel_figures_are_the_kernels():
     """The page is pure (tests/test_meta.py), so it states the kernel's constants as text: each is held here."""
-    from aicad.kernel import plates as kp
-    from aicad.kernel import solve_store, tip, warping
+    from aicad.structure.kernel import plate_measured as kp
+    from aicad.kernel import solve_store
+    from aicad.structure.kernel import stiffness_measured as tip, warping
     from aicad.structure import plates as sp
-    from aicad.structure.tip_data import CALIBRATION
+    from aicad.kits.cnc.tip_data import CALIBRATION
 
     text = _flat(_pages())
     assert f"cover at least {kp.COVER:.0%} of its flat area" in text
@@ -168,11 +169,11 @@ def test_the_skill_and_its_resources_carry_r3():
                   "Dunkerley's and Rayleigh's bounds on the same model", "a coupon's Bracket(..., stiffness=)"):
         assert words in skill, words
     cnc = _flat(skill_text("building-a-cnc-machine"))
-    for words in ("a coupon's Bracket(..., stiffness=), a dial's measured=[mech.Dial(...)]", "examples/htmcnc",
+    for words in ("a coupon's Bracket(..., stiffness=), a dial's measured=[cnc.Dial(...)]", "examples/htmcnc",
                   "calibration-out-of-range refusal means the model misses a term", "calibrating with a dial"):
         assert words in cnc, words
     recipe = _flat(resource_text("building-a-cnc-machine", "decisions.md"))
-    assert "`measured=[mech.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm)]`" in recipe
+    assert "`measured=[cnc.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm)]`" in recipe
     assert "X brackets its reading, Z centres within 2x, Y and the load-point split miss" in recipe
     said = resource_text("building-mechanisms", "sounds-like.md")
     assert "I measured it with a dial" in resource_text("building-a-cnc-machine", "sounds-like.md")

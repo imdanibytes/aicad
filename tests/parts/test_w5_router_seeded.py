@@ -14,9 +14,9 @@ import pytest
 from aicad import V
 from aicad.checks import PASS
 from aicad.parts import wiring_ok
-from aicad.parts.landing import landings
-from aicad.parts.nets import Nets, nets, node_label
-from aicad.parts.wiring import measure
+from aicad.electrics.landing import landings
+from aicad.electrics.nets import Nets, nets, node_label
+from aicad.electrics.wiring_ok import measure
 
 ROOT = Path(__file__).parents[2] / "examples" / "router"
 SOURCE = (ROOT / "parts" / "router.py").read_text()
@@ -84,7 +84,7 @@ def test_a_reversed_feed_fails_reversed_on_the_supplys_rail(router):
 
 
 def test_ena_made_needed_fails_cores_on_each_three_core_step_cable(router, monkeypatch):
-    from aicad.parts import elec
+    from aicad.electrics import devices as elec
 
     plain = elec.driver_pins
 

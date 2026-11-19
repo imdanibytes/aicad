@@ -250,7 +250,7 @@ def test_a_bearings_joint_is_kept_where_its_holder_already_joins_the_rod():
     from types import SimpleNamespace
 
     from aicad.kernel.connections import Link, Slid
-    from aicad.kernel.structure import _through_bearings
+    from aicad.structure.kernel.structure_measured import _through_bearings
     from aicad.parts import LinearBearing
 
     ride = Slid("bearing", "rod", (0, 0, 0), (1, 0, 0), 24.0, 8.0, "bearing", "LM8UU")

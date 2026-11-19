@@ -8,7 +8,7 @@ the tip's motion, R3 Task 8's review). `ci` by default, `--hypothesis-profile=fu
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel import tip_calibrate as tc
+from aicad.kits.mech.kernel import tip_calibrate as tc
 from tests.mech.test_r3_measured import (  # noqa: F401  (captured, mixed: the fixtures)
     _normal,
     captured,

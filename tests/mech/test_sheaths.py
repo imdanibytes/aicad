@@ -11,9 +11,9 @@ import pytest
 from aicad import Assembly, Box, Datum, Part, build, mm, xyz
 from aicad.kernel.faces import volume
 from aicad.kernel.mass import mass_and_centre
-from aicad.kernel.sheath_checks import splits
+from aicad.cables.kernel.sheath_measured import splits
 from aicad.parts import FERRULE_05, FERRULE_15, Cable, Clip, Sheath, cables_ok
-from aicad.parts import clip_rules as clr
+from aicad.cables import clip_rules as clr
 from tests.mech.test_w2_bundle import Base, Shared, Upright
 
 D = 16.0  # Glenair: 9.0 + 7.0
@@ -41,7 +41,7 @@ def test_sheaths_are_registered_for_the_clips_and_the_span_they_share(shared):
 
 def test_a_sheath_is_drawn_at_the_bundles_d_and_its_members_break_out(shared):
     """The span's sheath is a 16mm pipe along the span; each member's body is its own d along the rest of its path."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     b, root = shared.built, shared.built.part
     sp = solve_cable(b, root.sp)
@@ -56,7 +56,7 @@ def test_a_sheath_is_drawn_at_the_bundles_d_and_its_members_break_out(shared):
 
 def test_the_wiring_weighs_its_members_g_per_m(shared):
     """Sheaths spec principle 3: a sheath weighs what its members' pieces in it would."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     b, root = shared.built, shared.built.part
     want = 0.0
@@ -71,7 +71,7 @@ def test_the_wiring_weighs_its_members_g_per_m(shared):
 def test_each_member_enters_its_clip_at_its_lane(shared):
     """Side by side across the clip, (D - d)/2 off the bundle's axis: 3.5mm for the 9mm cable, 4.5mm for the 7mm,
     on the side it breaks out on (from the upright), and on the axis where it runs on in the sheath."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     root = shared.built.part
     offsets = {}

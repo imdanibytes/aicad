@@ -23,7 +23,6 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
-from aicad.core.deprecated import moved_names as _moved_names
 
 # a term's kind, strongest first (spec §Principles: "every number says what it is"); a term is as weak as its weakest
 # R3 (spec §5): "calibrated" a joint term scaled to a dial test of the machine (`tip_ok(measured=)`)
@@ -338,10 +337,3 @@ def shaft_nose_deflection(front, rear, shaft_d: float, span: float, overhang: fl
     f_front, f_rear = force * (a + length) / length, force * a / length
     return (bend + ball_bearing_deflection(front.balls, front.ball_d, f_front) * (a + length) / length
             + ball_bearing_deflection(rear.balls, rear.ball_d, f_rear) * a / length)
-
-
-# a tool tip's springs, its cutter and its spindle's nose (engine spec §2.7, E7): the CNC kit's
-# (`aicad.kits.cnc.tool_springs`), read here under their old names
-__getattr__ = _moved_names(__name__, dict.fromkeys(
-    ("MMC_STEPPED", "FEW_FLUTES", "FLUTE_STIFF", "WHOLE_SOFT", "FEW_SOFT", "MMC_FLUTES", "cutter", "cutter_short", "nose",
-     "nose_from_shaft"), "aicad.kits.cnc.tool_springs"))

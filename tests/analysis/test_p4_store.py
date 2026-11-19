@@ -15,7 +15,8 @@ from typing import ClassVar
 
 import pytest
 
-from aicad import A, Assembly, Box, Part, V, W, build, cables_ok, mm, thermal
+from aicad import A, Assembly, Box, Part, V, W, build, cables_ok, mm
+from aicad.kits import thermal
 from aicad.analysis import Facet, FacetValue, PartKey, facets
 from aicad.analysis import store as fs
 from aicad.analysis.plugin import FacetView
@@ -144,15 +145,15 @@ class Margin:
 
 def _with_margin(result, root):
     """`thermal.network` and `toy.margin` solved on the bay, through the facet store the build used."""
-    from aicad.analysis.electrics import electrics_fallbacks
+    from aicad.kits.electrics_facets import electrics_fallbacks
     from aicad.analysis.kernel.stored import facet_store_for
     from aicad.check_cache import CheckStore, _Identities
     from aicad.check_run import CheckRun, running
-    from aicad.kernel.heat_reader import analysis_backbone
+    from aicad.kits.electrics_facets.kernel.heat_reader import analysis_backbone
     from aicad.kernel.mass import MassReader
-    from aicad.kernel.thermal_reader import _plugin, scope_attributes
+    from aicad.kits.thermal.kernel.thermal_reader import _plugin, scope_attributes
     from aicad.profile import using
-    from aicad.thermal import NetworkAnalysis
+    from aicad.kits.thermal import NetworkAnalysis
 
     built, profile = result.built, result.profile
     cache = BuildCache.for_root(root)
@@ -187,7 +188,7 @@ class UserPlugin(Margin):
 def test_a_user_plugin_is_never_stored_and_a_view_reads_only_what_it_declares(tmp_path):
     assert not fs.storable(UserPlugin())  # a test module's: user code
     assert not fs.storable(Margin())  # likewise, until a test makes its module aicad's own
-    from aicad.analysis.electrics import ElectricLosses
+    from aicad.kits.electrics_facets import ElectricLosses
     from aicad.analysis.fallbacks import DeclaredTemperature
 
     assert fs.storable(ElectricLosses()) and not fs.storable(DeclaredTemperature())
@@ -279,7 +280,8 @@ def test_aicad_cache_lists_and_clears_the_facet_store(tmp_path, capsys):
 
 # --- the check pool: the parent solves, the workers replay ------------------------------------------------------------
 
-BAY_FILE = '''from aicad import Assembly, Box, Part, W, mm, thermal
+BAY_FILE = '''from aicad import Assembly, Box, Part, W, mm
+from aicad.kits import thermal
 
 
 class Block(Part):

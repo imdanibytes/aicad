@@ -10,8 +10,8 @@ import itertools
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.catalog import tolerances as tab
-from aicad.drawing.tolerance import deviations_um, general
+from aicad.core import iso286_tables as tab
+from aicad.core.iso286 import deviations_um, general
 
 sizes = st.floats(min_value=0.01, max_value=500.0, allow_nan=False)
 classes = st.sampled_from(sorted((letter, g) for letter, grades in tab.GRADES.items() for g in grades))
@@ -71,7 +71,7 @@ def test_iso_2768_monotone(a, b):
 @given(st.floats(min_value=0.1, max_value=499.0, allow_nan=False), classes,
        st.one_of(st.none(), st.floats(min_value=0.1, max_value=499.0, allow_nan=False)))
 def test_a_fit_is_drawn_on_its_nominal_and_its_band_holds_its_limits(d, cls, given_nominal):
-    from aicad.drawing.tolerance import bounds, drawn_nominal, limits, outside
+    from aicad.core.iso286 import bounds, drawn_nominal, limits, outside
 
     fit = f"{cls[0]}{cls[1]}"
     nominal = drawn_nominal(d, given_nominal)
@@ -88,7 +88,7 @@ def test_a_fit_is_drawn_on_its_nominal_and_its_band_holds_its_limits(d, cls, giv
 @given(st.floats(min_value=0.5, max_value=2000.0, allow_nan=False), st.floats(min_value=0.0, max_value=1.0),
        st.floats(min_value=-1.0, max_value=0.0))
 def test_a_tolerance_containing_zero_never_warns_on_the_model_itself(v, upper, lower):
-    from aicad.drawing.tolerance import bounds, outside
+    from aicad.core.iso286 import bounds, outside
 
     nominal, low, high = bounds(v, tol=(upper, lower))
     assert abs(nominal - v) <= 5e-4 + 1e-9  # the printed size, to 0.001mm

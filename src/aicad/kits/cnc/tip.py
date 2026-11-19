@@ -6,7 +6,7 @@ calibration) by `aicad.kits.cnc.kernel.tip_tool`, its words (`Voice`) the machin
 routers'.
 
     cut = cutting_force("hardwood", self.x.cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm)
-    yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30*N, cut=cut, within=0.1*mm,
+    yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30*N, cut=cut, within=0.1*mm,
                       by=[self.x.travel, self.y.travel, self.x.ztravel])
 
 The loop is loaded at `load` (the design point, or the cut's mean where that is more): a frame whose modes sit under
@@ -14,7 +14,7 @@ tooth passing responds to the mean force. The cutter, its own mode far above, de
 is read at the peak (its spring divided by peak/load, exact for the series spring at the tip; the R1 research's
 "Router drive parts and tool tip" report).
 
-R3 (spec §5): `measured=` a dial test of the built machine, `mech.Dial(along="x", moved=0.06*mm, force=50*N,
+R3 (spec §5): `measured=` a dial test of the built machine, `cnc.Dial(along="x", moved=0.06*mm, force=50*N,
 resolution=0.01*mm, at=None)` or a list, one a direction: the joint terms' stiffness is fitted by one factor so the
 band's centre reads the dial at its pose (`kernel.tip_calibrate`), and the check reads the joints on that factor's
 interval, every other term on its own band.
@@ -85,7 +85,7 @@ class Dial:
     on a dial of `resolution` (its smallest division, a length), at the pose `at`: a slide's `to()` (or a tuple of
     them) naming one of the check's poses, a pose's label as its report prints it, or None, the check's first pose.
 
-        yield mech.tip_ok(..., measured=[mech.Dial(along="x", moved=0.06*mm, force=50*N, resolution=0.01*mm)])
+        yield cnc.tip_ok(..., measured=[cnc.Dial(along="x", moved=0.06*mm, force=50*N, resolution=0.01*mm)])
 
     Its reading fits the joint terms' stiffness by one factor (`aicad help stiffness`)."""
 
@@ -103,11 +103,11 @@ def _measured(measured, loads: tuple, source) -> tuple:
         return ()
     dials = list(measured) if isinstance(measured, (list, tuple)) else [measured]
     labels = [label for label, _, _ in loads]
-    example = "measured=[mech.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm)]"
+    example = "measured=[cnc.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm)]"
     out, seen = [], set()
     for dial in dials:
         if not isinstance(dial, Dial):
-            raise _bad(f"tip_ok measured= is a mech.Dial or a list of them, one a direction ({example}), got "
+            raise _bad(f"tip_ok measured= is a cnc.Dial or a list of them, one a direction ({example}), got "
                        f"{value_text(dial)}", source)
         if dial.along not in labels or dial.along.startswith("along "):
             raise _bad(f"tip_ok measured= Dial along= is one of the directions this check loads "
@@ -254,7 +254,7 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
     that move the tip and the work (each at its two ends and its middle, a vertical one at its lowest only), or `at=`
     poses of your own; `torque=` the tightening torque of every face-to-face joint no `screw_fits(torque=)` in the
     same checks() names (none stated: each such joint's band runs from closed to zero preload); R3: `measured=` a
-    `mech.Dial` or a list, one a direction: the joints' stiffness fitted to the dial (`Dial`, `aicad help
+    `cnc.Dial` or a list, one a direction: the joints' stiffness fitted to the dial (`Dial`, `aicad help
     stiffness`)."""
     source = caller_source()
     tip, work = arguments(VOICE, tip, work, source)

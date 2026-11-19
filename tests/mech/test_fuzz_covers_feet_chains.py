@@ -32,7 +32,7 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Cylinder, Datum, Part, Pose, build, deg, evaluate, feet_ok, mm, xyz
 from aicad.kernel.faces import bounds, volume
-from aicad.kernel.feet import _inside, shares
+from aicad.structure.kernel.feet_measured import _inside, shares
 from aicad.kits import mech
 from aicad.parts import DragChain, Foot, PartError
 from aicad.parts import drive_data as dd

@@ -54,7 +54,7 @@ from aicad.electrics.electrics_ok import ElectricsRule, electrics_ok, estop_ok
 from aicad.electrics.wiring_ok import WiringRule, wiring_ok
 from aicad.electrics.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                                MainsButton, Splice)
-from aicad.parts.controller import ControllerOk, controller_ok  # the old path: keeps `aicad.parts.controller` the module, not elec_data.controller
+from aicad.kits.cnc.controller import ControllerOk, controller_ok
 from aicad.parts.pins import DowelPin
 from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
                                    SolidRivet, Washer, grip_ok, grips_ok)
@@ -99,12 +99,3 @@ __all__ = [
     "lead_screw", "linear_bearing", "nema", "pillow_block", "rail", "rod", "screwdriver", "set_screw",
     "shaft_support",
 ]
-
-
-from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
-
-from aicad.core.deprecated import moved_names as _moved_names  # noqa: E402
-
-# the names renamed in the audit's phase 5 (`aicad.core.deprecated`); the submodules moved to the CNC kit (engine spec
-# §2.7, E7), each read as the kit's module
-__getattr__ = _moved_names(__name__, {}, modules=("tools", "cutting"), then=_deprecated(__name__))

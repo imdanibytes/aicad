@@ -23,8 +23,8 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 from aicad.errors import AicadError
-from aicad.kernel import sections
-from aicad.kernel.sections import _core, _loops_apart, _loops_core, _plausible, props, region
+from aicad.structure.kernel import sections_solved as sections
+from aicad.structure.kernel.sections_solved import _core, _loops_apart, _loops_core, _plausible, props, region
 
 Z = np.array([0.0, 0.0, 1.0])
 
@@ -169,7 +169,7 @@ from aicad.worker import quiet_fatal_signals
 quiet_fatal_signals()
 import numpy as np
 from tests.structure.test_r2_core import circle, face, slot
-from aicad.kernel.sections import region
+from aicad.structure.kernel.sections_solved import region
 f = face(circle(20), [slot(4, 12, 12, 1, hole=True), circle(5, 10, -5, hole=True)])
 print("calling region", flush=True)
 sec = region(f, np.array((0.0, 0.0, 1.0)), walls_t=1.0, phi=0.5)
@@ -250,7 +250,7 @@ def test_an_edge_the_round_corners_eat_and_the_mitre_keeps_is_found():
     (4 − π)t² more core rounded than mitred."""
     from OCP.GeomAbs import GeomAbs_Arc
 
-    from aicad.kernel.sections import _eaten, _rounding, _turning
+    from aicad.structure.kernel.sections_solved import _eaten, _rounding, _turning
     from tests.structure.test_fuzz_r2_members import _dumbbell
 
     _, pieces = _turning(polygon(_dumbbell(*SMALL_DB)), Z)
@@ -334,7 +334,7 @@ sys.path.insert(0, {root!r})
 from aicad.worker import quiet_fatal_signals
 quiet_fatal_signals()
 from aicad import Box, Holes, Part, build, mm
-from aicad.kernel.sections import slice_regions
+from aicad.structure.kernel.sections_solved import slice_regions
 for d, side in {cases!r}:
     class Bar(Part):
         process = "fdm"
@@ -434,7 +434,7 @@ def test_a_loop_necks_where_its_offset_eats_a_gap_narrower_than_twice_the_walls(
     """`_necked`: DUMBBELL's 2mm neck at walls of 1 and over (not 0.9); a 1mm-wide slot hole grown by 1.2 never (the
     gap between its sides is the hole, not material); a C-shaped hole whose arms close to 1mm across material, grown
     by 0.6; a rounded plate whose r0.5 corners collapse under walls of 1.2 shrinking (not growing)."""
-    from aicad.kernel.sections import _necked
+    from aicad.structure.kernel.sections_solved import _necked
 
     db = polygon(DUMBBELL)
     assert not _necked(db, 0.9, False, Z) and _necked(db, 1.05, False, Z) and _necked(db, 1.6, False, Z)
@@ -465,7 +465,7 @@ def test_a_core_that_comes_within_the_walls_or_loses_a_piece_is_refused():
     """`_core_ok`, the check every reading's pieces pass: the face itself (a cutter dropped: its hole's loop inside
     the pieces) and the eroded dumbbell less one lobe (a piece dropped: under the least core the walls can leave,
     A − t·P − t²·Σ, 237.76 here) are refused; the true pieces pass."""
-    from aicad.kernel.sections import _core_ok, _least_core
+    from aicad.structure.kernel.sections_solved import _core_ok, _least_core
 
     f = face(polygon(DUMBBELL), [circle(3, -13, 0, hole=True)])
     t = 1.6
@@ -557,7 +557,7 @@ from aicad.worker import quiet_fatal_signals
 quiet_fatal_signals()
 import numpy as np
 from tests.structure.test_r2_core import ELLIPSE, RECT_X, RECT_Y, ellipse, face, polygon
-from aicad.kernel.sections import region
+from aicad.structure.kernel.sections_solved import region
 for t, flipped in {cases!r}:
     X, Y = RECT_X, RECT_Y
     f = face(polygon([(-X, -Y), (X, -Y), (X, Y), (-X, Y)]), [ellipse(*ELLIPSE, hole=True, flipped=flipped)])

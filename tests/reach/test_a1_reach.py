@@ -177,7 +177,7 @@ def test_any_of_over_an_exported_slide():
 
 def test_the_seat_casts_rays_only_at_units_near_the_screws_axis(monkeypatch):
     """`_seat`'s box prefilter: parts away from the screw's axis are never ray-cast (a deep machine's many parts)."""
-    import aicad.kernel.hole_checks as hc
+    import aicad.hole.kernel.hole_checks as hc
     from tests.reach.test_g2b_reach import Clamped
 
     class Far(Roof):

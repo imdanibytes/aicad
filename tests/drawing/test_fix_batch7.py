@@ -11,10 +11,10 @@ import pytest
 from aicad import Assembly, Box, Holes, Part, build, mm, xyz
 from aicad.drawing import sheet as sheets
 from aicad.errors import AicadError
-from aicad.kernel.drawing import find_made, part_drawing
-from aicad.kernel.drawing_export import index_md, write_assembly, write_drawings
+from aicad.drawing.kernel.drawing import find_made, part_drawing
+from aicad.drawing.kernel.drawing_export import index_md, write_assembly, write_drawings
 from aicad.kernel.fab_bom import bom_build
-from aicad.kernel.fab_holes import hole_rows
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 from aicad.parts import Clip
 from aicad.profile import Profile
@@ -88,7 +88,7 @@ def test_a_larger_scale_is_kept_over_a_smaller_one_when_both_drop():
 
 
 def test_the_second_pass_reuses_the_first_passs_clean_placements():
-    from aicad.kernel import drawing as kdrawing
+    from aicad.drawing.kernel import drawing as kdrawing
 
     got = {}
     compose = kdrawing.sheets.compose
@@ -185,8 +185,8 @@ class ThinHosted(Assembly):
 def test_a_mount_is_thru_when_its_cylinder_reaches_the_walls_back(bottom, thru):
     """The hole table's THRU is `mount_solid`'s test (the plan's cylinder's bottom at or past -wall), not the hole's
     depth against the wall: a cylinder starting under the face and reaching the back is THRU though shorter."""
-    from aicad.kernel.clips import plan_of_mount, seat_of
-    from aicad.parts.clip_rules import Cyl
+    from aicad.cables.kernel.clip_bodies import plan_of_mount, seat_of
+    from aicad.cables.clip_rules import Cyl
 
     r = build(ThinHosted(), checks=False)
     bom = bom_build(r, r.profile)

@@ -9,7 +9,8 @@ import pytest
 import aicad.structure.frame as fr
 import aicad.structure.frame_linear as frame_linear
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Linear, Spring, Super, Tie, kinematic, solve
+from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Spring, Super, Tie, kinematic, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section
 
 

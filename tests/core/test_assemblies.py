@@ -5,7 +5,8 @@ import pytest
 
 from aicad.core.features import Box
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import mm
 
 

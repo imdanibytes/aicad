@@ -4,7 +4,8 @@ coupling group; with no network there is no loop (each cable at 20°C). A forced
 every reader with `analysis-unconverged`."""
 import pytest
 
-from aicad import A, W, build, thermal
+from aicad import A, W, build
+from aicad.kits import thermal
 from aicad.analysis.entity_keys import CableKey
 from aicad.errors import AicadError
 from aicad.kits import electrics_facets
@@ -72,7 +73,7 @@ def test_at_temperature_beside_a_network_is_one_coupling_group():
 
 def _r20(key: CableKey, result) -> float:
     from aicad.check_run import CheckRun, running
-    from aicad.kernel.heat_reader import heat_of
+    from aicad.kits.electrics_facets.kernel.heat_reader import heat_of
     from aicad.kernel.mass import MassReader
 
     with running(CheckRun(mass=MassReader(result.built, result.profile))):

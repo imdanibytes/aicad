@@ -10,7 +10,8 @@ import pytest
 from aicad import checks as c
 from aicad.core.features import Box, Fillet, Holes
 from aicad.core.graph import Feature, ModelError
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import mm
 from aicad.diagnostics import STOPPING
 from aicad.kernel.evaluate import evaluate

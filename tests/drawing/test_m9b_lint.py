@@ -20,8 +20,8 @@ from aicad import Assembly, Auto, Box, Dim, Holes, Part, Pose, Section, build, h
 from aicad import M4
 from aicad.cli import main
 from aicad.drawing.lint import CODE, LintFeature, undimensioned
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_export import write_drawings
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_export import write_drawings
 from aicad.replies import drawing_text
 
 from .test_auto_dims import Plate, Turned

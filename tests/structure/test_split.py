@@ -343,7 +343,7 @@ def test_both_axes_in_one_call(grid):
     short of it. Each piece keeps one ply on every seam (the lower when i + j is even), so every tongue lies on the
     bed; each seam has its own screws, checked."""
     from aicad.kernel.faces import bounds
-    from aicad.kernel.hole_checks import Rays
+    from aicad.hole.kernel.hole_checks import Rays
 
     assert grid.ok, [d.message for d in grid.diagnostics if d.level in ("error", "warning")]
     assert not [d for d in grid.diagnostics if d.level == "warning"]

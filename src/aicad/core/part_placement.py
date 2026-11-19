@@ -159,6 +159,7 @@ class PartPlacement:
         (not `child`'s own). A child's face, datum or origin, or anything
         deeper, is `encapsulation` (spec §3.2)."""
         from aicad.core.datums import Datum, DatumRef, Origin, _shown
+        from aicad.core.part_joints import _param_note
 
         placement = child._placement
         ref, source = placement.ref, placement.source
@@ -227,7 +228,7 @@ class PartPlacement:
                                      path=child.path, source=source)
         raise ModelError(
             f"{child.path}.on() needs a datum, the owner's origin or a child's port like self.left.shelf, "
-            f"got {_shown(ref)}{_part._param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
+            f"got {_shown(ref)}{_param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
         )
 
 

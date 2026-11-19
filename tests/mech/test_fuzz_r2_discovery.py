@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 
 from aicad import N, m, mm, um
 from aicad.errors import AicadError
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import Carriage
 
 BLOCK = Carriage("MGN12H")
@@ -27,7 +27,7 @@ def test_every_refusal_names_what_to_give(within, k, torque):
     accepted, both targets, neither or one under 0, fails the property), and every refusal says what to give."""
     refused = None
     try:
-        mech.tip_ok(BLOCK.rail, BLOCK, load=30 * N, within=within, k=k, torque=torque)
+        cnc.tip_ok(BLOCK.rail, BLOCK, load=30 * N, within=within, k=k, torque=torque)
     except AicadError as e:
         refused = e
         assert any(w in e.message for w in NAMES), e.message

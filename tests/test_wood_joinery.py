@@ -7,7 +7,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Length, Part, build, deg, mm
-from aicad import wood_rules as rules
+from aicad.processes.wood import wood_rules as rules
 from aicad.kits import wood
 from aicad.profile import Profile
 
@@ -247,7 +247,7 @@ def test_a_drawbored_tenon_takes_a_peg_through_offset_holes():
 
 
 def test_a_routed_drawbored_joints_drawings_read_its_slot_its_peg_holes_and_rounds():
-    from aicad.kernel.drawing import part_drawing
+    from aicad.drawing.kernel.drawing import part_drawing
 
     result = build(_joined(routed=True, drawbore=10 * mm), OAK)
     leg = part_drawing(result, "joined.leg", OAK)[0]

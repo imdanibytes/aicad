@@ -156,7 +156,7 @@ def test_the_mcp_tool_schema_and_a_call(kit):
 def test_help_drawing_and_its_resource(capsys):
     from aicad.drawing.help import drawing_text
     from aicad.drawing.sheet import SCALES
-    from aicad.kernel.drawing_views import HEAVY
+    from aicad.drawing.kernel.drawing_views import HEAVY
 
     assert main(["help", "drawing"]) == 0
     assert capsys.readouterr().out == drawing_text() + "\n"

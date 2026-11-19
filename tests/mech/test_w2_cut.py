@@ -39,7 +39,7 @@ def test_the_turn_lines_half_diameter_is_the_radiuss_own(sided):
 def test_a_moving_spans_slack_is_said_in_it():
     """T4 m7: a span the slide moves its ends apart takes 5% of its worst, stowed in it ("on its span 0 ... (its
     ends move apart)"); here it is the cable's one span, so 5% of its free."""
-    from aicad.kernel.cable_checks import _mm
+    from aicad.cables.kernel.measured import _mm
 
     rules, _ = _rules(cables=(), side="CF9_4X05")
     length = rules["cside:length"]
@@ -52,7 +52,7 @@ def test_a_moving_spans_slack_is_said_in_it():
 
 def test_the_still_spans_sag_is_read_from_the_formula(monkeypatch):
     """T4 m4: "sag 0 of 12.7mm" is `cable_rules.sag` of the span with no extra length, not a literal."""
-    from aicad.parts import cable_rules as cr
+    from aicad.cables import rules as cr
 
     seen = []
 
@@ -74,7 +74,7 @@ TERMS = ("free mm", "slack", "taut mm", "chain mm", "clamps mm", "clips mm", "la
 
 def _cut_rows(result) -> tuple:
     """`(text, {cable path: {heading: cell}})`: the cut list `export --format cables` writes, read by its headings."""
-    from aicad.kernel.cable_export import _clips, _records, _warnings, cut_list
+    from aicad.cables.kernel.harness import _clips, _records, _warnings, cut_list
 
     records, chains = _records(result)
     text = cut_list(result.built.part.path, records, chains, _warnings(result), _clips(result))
@@ -112,7 +112,7 @@ def shared():
 def test_a_taut_spans_cut_adds_up_from_its_cut_list_row(two_clips):
     """T4 I2: TwoClips' 52mm between its clips is taut: the row gives it (taut mm) and the clips' straights (clips
     mm), so its cells add up to its cut; the record's terms do so exactly."""
-    from aicad.parts import cable_rules as cr
+    from aicad.cables import rules as cr
 
     text, rows = _cut_rows(two_clips)
     row = rows["two_clips.cable"]
@@ -151,7 +151,7 @@ def test_a_clip_after_a_shared_span_is_marked_past_its_lanes(shared):
     """T7 m3: the spindle's cable shares clips a and b with Z's (a 16mm bundle): each span end at them adds
     (16 - 9)/2 = 3.5mm, the lane it may lie in, so a is marked 3.5mm on (span 0 ends there) and b 3.5 + 7mm on (span
     1 ends there and starts at a), the taut span between them with no slack; the marks rise and stay inside the cut."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     root = shared.built.part
     span0, held_a, span1, _, _ = solve_cable(shared.built, root.sp).parts
@@ -166,7 +166,7 @@ def test_a_clip_after_a_shared_span_is_marked_past_its_lanes(shared):
 
 def test_every_mark_rises_from_end_a_and_ends_inside_the_cut(shared, two_clips):
     """T7 m3: one walk gives both lists, each rising from end a and inside the cut."""
-    from aicad.kernel import cable_checks as kc
+    from aicad.cables.kernel import measured as kc
 
     for result in (shared, two_clips):
         for check in result.checks:

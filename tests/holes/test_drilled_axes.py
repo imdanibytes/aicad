@@ -9,7 +9,7 @@ from aicad import (M4_FLAT, M4_HEATSET, Assembly, Box, Extrude, Holes, Part, Ske
                    screw_fits)
 from aicad.cache import BuildCache
 from aicad.kernel.evaluate import evaluate, port_frame
-from aicad.kernel.hole_checks import hole_axes
+from aicad.hole.kernel.hole_checks import hole_axes
 
 COUNTERSINK = hole.clearance(M4_FLAT, seat="countersink")
 

@@ -10,7 +10,7 @@ import pytest
 from aicad import build
 from aicad.cli import main
 from aicad.help_pages import TOPICS, topic_text
-from aicad.parts import cable_rules as cr
+from aicad.cables import rules as cr
 from aicad.parts.help import CABLE_EXAMPLE, cables_text
 
 REPO = Path(__file__).parent.parent

@@ -84,7 +84,7 @@ def test_the_info_and_its_distance_do_not_depend_on_the_placement(w, h, d, fx, f
 @given(st.floats(-1, 1), st.floats(-1, 1), st.floats(-200, 200), st.floats(-200, 200), st.floats(-180, 180),
        st.floats(0, 360))
 def test_a_tabs_reach_along_a_direction_is_its_outline_that_way(fx, fy, px, py, turn, toward):
-    from aicad.kernel.hole_edge import _Near, plate_holes, reach
+    from aicad.hole.kernel.hole_edge import _Near, plate_holes, reach
 
     w, h, d = 40.0, 30.0, 8.4
     x, y = fx * (w / 2 - 5), fy * (h / 2 - 5)

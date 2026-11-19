@@ -5,7 +5,7 @@ on one); over=(cable, side) is one item."""
 import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, evaluate, mm
-from aicad.kernel.cables import solve_cable, solve_cables
+from aicad.cables.kernel.solve import solve_cable, solve_cables
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, FERRULE_15, Cable
 from tests.mech.test_crossings import CrossOver, Plate, SheathOver
@@ -63,7 +63,7 @@ def rig():
 
 
 def test_a_cable_is_moved_by_what_moves_the_cables_it_lies_over(rig):
-    from aicad.kernel.crossings import holders
+    from aicad.cables.kernel.crossings import holders
     from aicad.kits.mech.checks import _moving_belts
 
     part, _ = rig
@@ -134,7 +134,7 @@ def test_a_cable_lain_over_is_solved_once_per_poses():
 # --- a span's proposal --------------------------------------------------------------------------------------------
 
 def test_a_proposal_reads_the_humped_span_and_offers_no_clip_on_its_hump():
-    from aicad.kernel.span_checks import Lifted, _at_length, _view
+    from aicad.cables.kernel.span_measured import Lifted, _at_length, _view
 
     result = build(CrossOver())
     root = result.built.part

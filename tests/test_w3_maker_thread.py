@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from aicad import M3, M4, Assembly, Box, Datum, Holes, Part, build, hole, mm, screw_fits, xyz
 from aicad.parts import PowerSupply
-from aicad.parts.elec_data import supply
+from aicad.electrics.device_catalogue import supply
 
 HOLES = [xyz(x=x * mm, y=y * mm) for x in (-75, 75) for y in (-25, 25)]  # the supply's base pattern, its own frame
 

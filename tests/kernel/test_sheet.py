@@ -8,9 +8,9 @@ import math
 import pytest
 
 from aicad import Extrude, Flange, Holes, Louvres, Part, Sketch, build, deg, mm
-from aicad.kernel.sheet_lints import flat_of
+from aicad.processes.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import Profile
-from aicad.sheet_rules import developed, din_k_factor, k_factor, min_radius
+from aicad.processes.sheet.sheet_rules import developed, din_k_factor, k_factor, min_radius
 
 SHEET = Profile(process="sheet", material="steel")
 

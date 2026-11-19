@@ -16,7 +16,6 @@ from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_check_args as _bad
-from aicad.core.deprecated import moved_names as _moved_names
 
 __all__ = [
     "DEFAULT_HOMING",
@@ -202,9 +201,3 @@ def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_o
                    f"or False, got {value_text(seek_only)}", source)
     return Trips(switch, slide, end, striker, speed, accel, pull_off.value, seek_only, homing, name=name,
                  source=source)
-
-
-# grbl's homing figures and sources (engine spec §2.7, E7): the CNC kit's (`aicad.kits.cnc.homing`), read here under
-# their old names
-__getattr__ = _moved_names(__name__, dict.fromkeys(("GRBL_DEFAULTS", "GRBL_SETTINGS", "SEEK_SPEED", "PULL_OFF"),
-                                                   "aicad.kits.cnc.homing"))

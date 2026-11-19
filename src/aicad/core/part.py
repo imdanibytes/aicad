@@ -2,7 +2,6 @@
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import dataclasses
-import importlib
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -1305,20 +1304,10 @@ def _is_tool(value: object) -> bool:
     return isinstance(part, Part) and part.kind == "tool"
 
 
-# Names moved to `aicad.core.part_joints`, which builds on this module: served from there on first use, so
-# `from aicad.core.part import joint` keeps working.
-_MOVED = dict.fromkeys(("DRILL_SIDES", "Drill", "_allow_owner", "_bolt", "_drill_mates", "_hardware_text",
-                        "_joins_text", "_joint", "_joint_end", "_param_note", "_same_hardware", "allow_covers",
-                        "attach", "drill", "joint", "mate"), "aicad.core.part_joints")
-
-
 def __getattr__(name: str):
     # `BODY_FEATURES`, resolved on first use: `aicad.core.features` imports this module.
     if name == "BODY_FEATURES":
         return _body_features()
-    if name in _MOVED:
-        value = globals()[name] = getattr(importlib.import_module(_MOVED[name]), name)
-        return value
     raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError
 
 

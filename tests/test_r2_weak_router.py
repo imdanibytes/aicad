@@ -16,7 +16,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 VARIANTS = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import C3D_201, EndMillSpec
 from parts.router import CUT, Router, tip_cut
 
@@ -33,7 +33,7 @@ class LowRunout(Before):
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
         cut = tip_cut(self.end_mill, "hardwood", self.fz, self.x.spindle, runout=0.015 * mm)
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=cut, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=cut, within=0.1 * mm, by=[x, y, z],
                           name="tip_ok wood")
 
 
@@ -246,7 +246,7 @@ def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
     the router's M5x16, allowed in WeakX on its own plate with its own reason (no chain riser here), and no other
     screw warns (its stages' screws were kept from before fix F: 9 short-engagement and 6 cnc-tap-depth warnings).
     (Was: the M5x12 into X's plate, 5.5mm, warned unallowed.)"""
-    from aicad.core.part import allow_covers
+    from aicad.core.part_joints import allow_covers
 
     result = build_file("variants/weak_router.py", root=project, only=["screw_fits"])
     short = [d for d in result.diagnostics if d.code == "short-engagement"]

@@ -8,8 +8,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.parts.tool_data import BALL_BEARINGS, SpindleShaft
-from aicad.structure.springs import STEEL_E, nose_from_shaft, shaft_nose_deflection
+from aicad.kits.cnc.tool_data import BALL_BEARINGS, SpindleShaft
+from aicad.structure.springs import STEEL_E, shaft_nose_deflection
+from aicad.kits.cnc.tool_springs import nose_from_shaft
 
 span = st.tuples(st.floats(30, 200), st.floats(0, 100)).map(lambda t: (t[0], t[0] + t[1]))
 overhang = st.tuples(st.floats(20, 120), st.floats(0, 60)).map(lambda t: (t[0], t[0] + t[1]))

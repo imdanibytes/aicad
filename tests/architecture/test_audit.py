@@ -253,7 +253,7 @@ PRIMITIVES = {"check", "min_wall", "max_overhang", "no_interference", "apart", "
 
 def test_every_check_ends_in_ok():
     """Phase 5 (Daniel, 2026-11-13): a check a part yields is named `<what>_ok` (`holds_ok`, `mech.turns_ok`), so a
-    check reads as one; the old names are deprecated aliases (`aicad.core.deprecated`)."""
+    check reads as one; the old names are gone."""
     bad = set()
     for ns in ("aicad", *KITS):
         for name, obj in _public(ns).items():
@@ -261,20 +261,6 @@ def test_every_check_ends_in_ok():
                     and name not in PRIMITIVES and name != "checks" and not name.endswith("_checks")):
                 bad.add((ns, name))
     _fail("checks not named <what>_ok", bad)
-
-
-def test_old_check_names_warn():
-    """Each renamed name still reads, as its new name, with a DeprecationWarning."""
-    from aicad.core.deprecated import RENAMED
-
-    for ns, names in RENAMED.items():
-        mod = importlib.import_module(ns)
-        for old, new in names.items():
-            if old in vars(mod):  # a module of the old name sits in the package: the old name is a warning wrapper
-                assert vars(mod)[old].__wrapped__ is getattr(mod, new), (ns, old)
-                continue
-            with pytest.warns(DeprecationWarning, match=new):
-                assert getattr(mod, old) is getattr(mod, new), (ns, old)
 
 
 def test_public_class_names_are_unique():

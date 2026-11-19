@@ -23,7 +23,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-058 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/kernel/sections.py:_core (no "
+FIXED = (f"OCCT-058 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/structure/kernel/sections_solved.py:_core (no "
          "wires on a holed face is refused, read loop by loop) and the catalog entry")
 
 

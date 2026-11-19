@@ -12,8 +12,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Cut, Datum, Extrude, Part, Sketch, Tool, build, mm
-from aicad.drawing import tolerance
-from aicad.kernel.drawing_auto import auto_dims, cut_items
+from aicad.core import iso286 as tolerance
+from aicad.drawing.kernel.drawing_auto import auto_dims, cut_items
 from aicad.kernel.shop_frame import shop_frame
 
 

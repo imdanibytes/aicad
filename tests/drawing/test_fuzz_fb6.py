@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from aicad.drawing import text as metrics
 from aicad.drawing.dimension import DEV, dim_texts, split_limits, text_width
 from aicad.drawing.lint import LintFeature, undimensioned
-from aicad.drawing.tolerance import num, tol_text
+from aicad.core.iso286 import num, tol_text
 
 deviation = st.integers(-500, 500).map(lambda k: k / 1000)
 

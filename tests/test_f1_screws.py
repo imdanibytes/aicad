@@ -189,7 +189,7 @@ def _no_base():
     """HT_MB4A without its base at the hole (spec §6 gives the catalogue's a typical one): its screw is to suit."""
     import dataclasses
 
-    from aicad.parts.clip_data import clip
+    from aicad.cables.clip_catalogue import clip
 
     return dataclasses.replace(clip("HT_MB4A"), base=None)
 
@@ -204,8 +204,8 @@ class Clipped(Assembly):
 
 
 def test_a_clip_mount_records_its_tap_as_a_hole():
-    from aicad.kernel.clips import mount_hole
-    from aicad.parts.clips import MountHole
+    from aicad.cables.kernel.clip_bodies import mount_hole
+    from aicad.cables.clips import MountHole
 
     result = build(Clipped(), checks=False)
     h = mount_hole(result.built, result.built.part.a)  # read from the build, never written into the model
@@ -216,7 +216,7 @@ def test_a_clip_mount_records_its_tap_as_a_hole():
 def test_a_build_leaves_the_recorded_mount_cut_as_it_was():
     """The model layer is frozen once recorded: the kernel's cut writes nothing into the `MountCut` (whose state the
     check cache keys by value, `check_cache._feature`), so a built model's features are a recorded one's."""
-    from aicad.parts.clips import MountCut
+    from aicad.cables.clips import MountCut
 
     def cut_of(model):
         [cut] = [f for f in model._features if isinstance(f, MountCut)]
@@ -229,8 +229,8 @@ def test_a_build_leaves_the_recorded_mount_cut_as_it_was():
 
 
 def test_a_clip_with_a_base_gets_a_stock_length_and_one_without_stays_to_suit():
-    from aicad.parts.clip_data import clip
-    from aicad.parts.clip_rules import bought, mount_plan
+    from aicad.cables.clip_catalogue import clip
+    from aicad.cables.clip_rules import bought, mount_plan
 
     import dataclasses
 

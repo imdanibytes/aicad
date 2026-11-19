@@ -15,10 +15,10 @@ from aicad.actions import ACTIONS, run, validate
 from aicad.cli import main
 from aicad.drawing.decl import detail_of, parse_detail, parse_section, section_of
 from aicad.errors import AicadError
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_dims import _view_of, resolve_dims, run_drawing
-from aicad.kernel.drawing_export import write_drawings
-from aicad.kernel.drawing_section import own_text, to_shop
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_dims import _view_of, resolve_dims, run_drawing
+from aicad.drawing.kernel.drawing_export import write_drawings
+from aicad.drawing.kernel.drawing_section import own_text, to_shop
 from aicad.kernel.shop_frame import shop_frame
 from aicad.project import build_file
 

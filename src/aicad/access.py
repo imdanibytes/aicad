@@ -296,7 +296,7 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
                     and screw_of(t.spec) is not None)
         ok_port = isinstance(t, Port) and t.kind in ("frame", "datum") and isinstance(t.hardware, (Bolt, WoodScrew))
         if not (ok_holes or ok_port):
-            from aicad.checks import screw_field_hint
+            from aicad.hole.screw_fits import screw_field_hint
 
             if isinstance(t, Holes):  # audit m7: by its path and how it was made, never its repr
                 made = str(t.spec) if t.spec is not None else f"Holes({value_text(Quantity(2 * t.r, 'length'))}), " \

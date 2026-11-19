@@ -11,7 +11,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from aicad.drawing.model import Arc, Poly, Seg, canonical
-from aicad.kernel.drawing_views import (
+from aicad.drawing.kernel.drawing_views import (
     APPROXIMATE,
     COINCIDE,
     MESH,
@@ -128,7 +128,7 @@ def test_the_polygonal_fallback_is_labelled():
 
 
 def test_the_polygonal_views_coverage_is_the_meshs(monkeypatch):
-    import aicad.kernel.drawing_views as dv
+    import aicad.drawing.kernel.drawing_views as dv
 
     tols = []
 

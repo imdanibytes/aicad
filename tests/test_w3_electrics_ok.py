@@ -12,12 +12,12 @@ from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
 from aicad.check_cache import _canon, _Context
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
-from aicad.kernel.electrics import measure_rule
+from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.parts import Board, Cable, LimitSwitch, PowerSupply, SpeedController, Spindle, electrics_ok
 from aicad.parts.drive_data import MKS_DLC32
-from aicad.parts.elec import _contact_power
-from aicad.parts.elec_data import supply, switch
-from aicad.parts.electrics import RULES, ElectricsRule
+from aicad.electrics.devices import _contact_power
+from aicad.electrics.device_catalogue import supply, switch
+from aicad.electrics.electrics_ok import RULES, ElectricsRule
 from tests.w3_fixtures import FIXTURE, BLOCK, Junction, Load, Pass, Src
 
 
@@ -450,7 +450,7 @@ def _through_gx16_and_harwin():
 
 
 def _term(name):
-    from aicad.parts.cable_data import terminal
+    from aicad.cables.catalogue import terminal
 
     return terminal(name)
 
@@ -477,7 +477,7 @@ def test_every_link_rated_passes_rated_all():
     maker's (W3 fix batch 16: basis="maker"). The fixture's own block, rated by the fixture's text, is a gap like a
     conductor rated from a public table (fix batch 12, the Task 10 review's Minor 1); a draw with no basis is one
     too (fix batch 16, the final review's I3)."""
-    from aicad.parts.elec_data import SOCKETS
+    from aicad.electrics.device_catalogue import SOCKETS
 
     status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"], basis="maker"),
                                   "electrics_ok(rated, supplied)", rated="all")
@@ -496,8 +496,8 @@ def test_every_link_rated_passes_rated_all():
 def test_a_catalogue_housing_or_socket_rated_from_a_public_table_is_counted():
     """JST XH (Digi-Key's table), Micro-Fit 3.0 (RS's) and the KF301 block (a distributor's) are rated, but not by
     their makers: each is a `rated` gap, as a LAPP cable's VDE row is, and each fix names one its maker rates."""
-    from aicad.parts.cable_data import terminal as _t
-    from aicad.parts.elec_data import SOCKETS
+    from aicad.cables.catalogue import terminal as _t
+    from aicad.electrics.device_catalogue import SOCKETS
 
     class Public(Assembly):
         def build(self):
@@ -518,7 +518,7 @@ def test_a_terminal_of_your_own_is_not_read_as_no_terminal_at_that_end():
     """Minor 2: a `Terminal` the catalogue does not know is still a terminal; its gap names it and a crimp that
     holds the core, never "a terminal at that end"."""
     from aicad.core.units import mm as _mm
-    from aicad.parts.cable_data import Terminal
+    from aicad.cables.catalogue import Terminal
 
     own = Terminal("MY_PLUG", 10 * _mm, what="a housing of my own, no rating published", source="a fixture")
 
@@ -553,7 +553,7 @@ def test_the_volts_fix_names_a_supply_that_passes_at_the_declarations_margin_and
     assert cool != hot, hot  # a hotter bay at a wider margin asks for more supply
     for name, text in (("cool", cool), ("hot", hot)):
         named = next(s for s in ("LRS-350-24", "LRS-600-24", "LRS-50-24", "LRS-150-24") if s in text)
-        from aicad.parts.elec_data import supply as _supply_row
+        from aicad.electrics.device_catalogue import supply as _supply_row
         row = _supply_row(named)
         frac, _basis = row.derate(40 if name == "cool" else 65)
         margin = 0.2 if name == "cool" else 0.3
@@ -563,7 +563,7 @@ def test_the_volts_fix_names_a_supply_that_passes_at_the_declarations_margin_and
 def test_the_volts_fix_never_names_a_supply_that_fails_the_supply_rule():
     """The Task 10 review's Minor 3: where no row in the window carries the draw at the declaration's ambient and
     margin, the fix says so and asks for a second supply, never the smallest row (which the supply rule fails)."""
-    from aicad.parts.elec_data import SUPPLIES
+    from aicad.electrics.device_catalogue import SUPPLIES
 
     class Huge(Assembly):
         def build(self):
@@ -671,7 +671,7 @@ def test_the_key_holds_its_arguments_and_refuses_a_cable_above_the_machine():
 PROJECT = """\
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
 from aicad.parts import Cable, PowerSupply, electrics_ok
-from aicad.parts.elec_data import Socket
+from aicad.electrics.device_catalogue import Socket
 
 BLOCK = Socket("FIX_BLOCK", rating=16.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,
                ferrule_max=2.5, source="a fixture")

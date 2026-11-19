@@ -7,9 +7,9 @@ from aicad import build, mm
 from aicad.checks import CheckResult, Input
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
-from aicad.fab import controller as fc
+from aicad.kits.cnc import controller_tables as fc
 from aicad.parts import StepperDriver, controller_ok
-from aicad.parts import controller as ct
+from aicad.kits.cnc import controller as ct
 from aicad.parts.data import PartError
 from tests.parts.controller_bed import Machine
 
@@ -117,7 +117,7 @@ def _record(name, path, inputs):
 
 
 def test_pack_composes_the_record_and_the_trips(monkeypatch):
-    from aicad.kernel import fab_controller as fk
+    from aicad.kits.cnc.kernel import fab_controller as fk
 
     speed, length = (lambda v: Quantity(v, "speed")), (lambda v: Quantity(v, "length"))
     rec = _record("controller_ok(board)", "m", [

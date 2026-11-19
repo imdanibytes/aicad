@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.kernel import tip
+from aicad.structure.kernel import stiffness_measured as tip
 from aicad.structure import springs as sp
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
@@ -55,7 +55,7 @@ def test_a_lifted_blocks_radial_row_reads_reverse_radials_own_end():
 
 STAGE = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from lib.stage import Stage
 
 
@@ -63,7 +63,7 @@ class TipStage(Stage):
     """One axis: its plate's nut seat against its bed, along x, y and z over its stroke."""
 
     def checks(self):
-        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide])
+        yield cnc.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide])
 
 
 __main_part__ = TipStage

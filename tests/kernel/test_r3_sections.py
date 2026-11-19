@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad.kernel import warping
+from aicad.structure.kernel import warping
 from aicad.parts import frame_data as fd
 from aicad.structure import member_bands as mb
 

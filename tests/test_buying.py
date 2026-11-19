@@ -11,7 +11,7 @@ from aicad.cards import Source
 from aicad.errors import AicadError
 from aicad.kernel.fab_cuts import cut_rows
 from aicad.parts import MGN12, BallScrew, Rail
-from aicad.parts.cable_data import TERMINALS, CrimpContact
+from aicad.cables.catalogue import TERMINALS, CrimpContact
 from aicad.parts.data import RAILS, PartError
 from aicad.parts.screw_data import BALL_SCREWS
 from aicad.parts.stock_data import CutStock
@@ -140,7 +140,7 @@ def _cable(path, spec, terms):
 
 
 def _contacts(monkeypatch, cables):
-    import aicad.parts.cables as cables_mod
+    import aicad.cables.cable as cables_mod
     from aicad.core.units import Quantity
     from aicad.kernel.fab_cuts import _contacts as contacts
 
@@ -151,7 +151,7 @@ def _contacts(monkeypatch, cables):
 
 
 def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding(monkeypatch):
-    from aicad.parts.cable_data import CABLES
+    from aicad.cables.catalogue import CABLES
 
     xh, vh = TERMINALS["JST_XH"], TERMINALS["JST_VH"]
     rows, gaps, diags = _contacts(monkeypatch, [
@@ -171,7 +171,7 @@ def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding(
 
 
 def test_a_housing_with_no_contact_is_still_a_gap(monkeypatch):
-    from aicad.parts.cable_data import CABLES
+    from aicad.cables.catalogue import CABLES
 
     bare = dataclasses.replace(TERMINALS["JST_XH"], contacts=())
     rows, gaps, _ = _contacts(monkeypatch, [_cable("m.limit", CABLES["CF9_3X014"], (bare, None))])
@@ -185,8 +185,8 @@ def test_a_housing_with_no_contact_is_still_a_gap(monkeypatch):
 
 
 def test_the_catalogue_clips_bases_give_their_screws_a_stock_length():
-    from aicad.parts.clip_data import clip
-    from aicad.parts.clip_rules import bought, mount_plan
+    from aicad.cables.clip_catalogue import clip
+    from aicad.cables.clip_rules import bought, mount_plan
 
     for name, t in (("HT_MB3A", 1.2), ("HT_MB4A", 1.5), ("HT_MB3APT_A", 1.2)):
         spec = clip(name)

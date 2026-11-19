@@ -717,7 +717,7 @@ def seam_checks(part) -> list:
     """The `screw_fits` of each seam of each `fdm.split` an Assembly's build() assigned (`kernel.measure` appends them
     to its own checks(), as a Holes' spec checks are): the upper ply's screws into the lower ply's nuts or inserts,
     sourced at the split's line."""
-    from aicad.checks import ScrewFits
+    from aicad.hole.screw_fits import ScrewFits
     from aicad.core.units import mm as _mm
 
     out = []
@@ -807,8 +807,3 @@ def fdm_text() -> str:
         "  test data exists: its capacity is the screws' and the bearing's only (labelled so). A seam is where a",
         "  split base's load path breaks: split it away from the belt loop's highest moment, or bridge it with ribs.",
     ])
-
-
-from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
-
-__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

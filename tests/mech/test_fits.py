@@ -6,10 +6,10 @@ class and its depth."""
 import pytest
 
 from aicad import Assembly, Box, Cylinder, Holes, Part, build, hole, mm
-from aicad.catalog import tolerances as tab
+from aicad.core import iso286_tables as tab
 from aicad.core.graph import ModelError
-from aicad.drawing.tolerance import limits
-from aicad.kernel.drawing import part_drawing
+from aicad.core.iso286 import limits
+from aicad.drawing.kernel.drawing import part_drawing
 from aicad.kits import mech
 from aicad.kits.mech import fits as F
 from aicad.parts import BallBearing, ball_bearing

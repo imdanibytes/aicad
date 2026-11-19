@@ -5,7 +5,7 @@ from aicad.kits.thermal.thermal_data import FREE_AIR_H, METAL_H_C, PLASTIC_H_C, 
 
 
 def thermal_text() -> str:
-    """`aicad help thermal`: the thermal kit (`aicad.thermal`), its figures from the registry's tables."""
+    """`aicad help thermal`: the thermal kit (`aicad.kits.thermal`), its figures from the registry's tables."""
     def fig(f, unit=" W/m²K") -> str:
         return f"{f.nominal:g}{unit} ({f.low:g} to {f.high:g}; {f.source.title})"
 

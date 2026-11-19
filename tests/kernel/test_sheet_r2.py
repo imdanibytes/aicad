@@ -11,11 +11,11 @@ from shapely.geometry import box
 from aicad import (Corner, Embosses, Extrude, ExtrudedHoles, Flange, Hem, Jog, Part, Perforation, Sketch, build,
                    mm)
 from aicad.core.units import kN
-from aicad.kernel.bend_order import plan
-from aicad.kernel.sheet import collar_sizes
-from aicad.kernel.sheet_lints import flat_of
+from aicad.processes.sheet.kernel.bend_order import plan
+from aicad.processes.sheet.kernel.sheet_features import collar_sizes
+from aicad.processes.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import Profile
-from aicad.sheet_rules import bend_force, developed, din_k_factor, pre_pierce
+from aicad.processes.sheet.sheet_rules import bend_force, developed, din_k_factor, pre_pierce
 
 SHEET = Profile(process="sheet", material="steel")
 BEND = developed(90, 1, 1, din_k_factor(1, 1))  # a 90deg bend, r = t = 1mm
@@ -256,7 +256,7 @@ def test_the_bend_order_and_force_lints():
 
 def test_the_sheet_sections_round_two_keys(tmp_path):
     from aicad.profile import SHEET_PUNCHES, ProfileError, load_profile
-    from aicad.sheet_rules import PUNCH_NAMES
+    from aicad.processes.sheet.sheet_rules import PUNCH_NAMES
 
     assert tuple(SHEET_PUNCHES) == PUNCH_NAMES
     toml = tmp_path / "project.toml"

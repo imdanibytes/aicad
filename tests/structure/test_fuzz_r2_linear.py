@@ -7,7 +7,8 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Linear, Spring, Tie, Unsolved, solve
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Spring, Tie, Unsolved, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _frame, _section, pairs, stiff, trans
 
 ZERO = (0.0,) * 6

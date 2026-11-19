@@ -9,8 +9,8 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.parts import EndMill, PartError
-from aicad.parts import tool_data as td
-from aicad.structure import springs as sp
+from aicad.kits.cnc import tool_data as td
+from aicad.kits.cnc import tool_springs as sp
 
 
 @given(st.sampled_from(sorted(td.END_MILLS)), st.floats(0.05, 0.95))
@@ -59,7 +59,7 @@ def test_a_cutters_soft_end_follows_its_flute_count(d, flutes, share):
 def test_a_cuts_peak_is_at_least_its_mean_and_at_most_every_flute_at_once(name, fz, depth, width, material):
     """T8 I2: the largest instant force is never under the mean and never over every flute at its thickest chip; one
     flute in a full slot of a flat kc peaks at π x its mean."""
-    from aicad.parts.cutting import CUT_MATERIALS, cutting_force
+    from aicad.kits.cnc.cutting import CUT_MATERIALS, cutting_force
 
     spec = td.END_MILLS[name]
     ap, ae = depth * spec.flute_l.value, width * spec.d.value
@@ -77,7 +77,7 @@ def test_one_effective_tooth_under_twice_the_runout_never_lowers_the_peak_nor_mo
                                                                                             material, runout):
     """R2 fix B2: the research's rule, one effective tooth when fz is under twice the runout; the whole z·fz on that
     tooth never peaks under the flutes sharing it, and the mean (at the nominal chip) does not move."""
-    from aicad.parts.cutting import cutting_force
+    from aicad.kits.cnc.cutting import cutting_force
 
     spec = td.END_MILLS[name]
     ap, ae = depth * spec.flute_l.value, width * spec.d.value

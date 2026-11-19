@@ -73,14 +73,14 @@ sheet sold, its nails at the sheathing spacings; each wall's racking under the w
 sheathing), each clad run's ends held down to the sole by stud ties (two SSPs at each end of a gable's runs); no two
 members share volume; every member is a stock section and length. What it does not check: the fixings below the
 sole plate (to the floor and the base), the roof as a diaphragm, the sheets' spans between members.
-
     uv run aicad build parts/shed.py --root examples/shed
     uv run aicad export parts/shed.py --root examples/shed --format fab"""
 import math
 
-from aicad import Angle, Assembly, Length, build_order, deg, framing_rules, kPa, m, mm, step_note
+from aicad import Angle, Assembly, Length, build_order, deg, kPa, m, mm, step_note
 from aicad.cards import timber
 from aicad.kits import framing
+from aicad.processes.timber import framing_rules
 
 BEARER = JOIST = RAFTER = timber.metric(47, 100)
 STUD = timber.metric(47, 75)

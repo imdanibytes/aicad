@@ -13,8 +13,8 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad import framing_rules as rules
-from aicad.kernel import framing as kf
+from aicad.processes.timber import framing_rules as rules
+from aicad.processes.timber.kernel import framing_measured as kf
 
 diameters = st.sampled_from([2.65, 2.8, 3.1, 3.35, 3.75, 4.0, 4.5])
 

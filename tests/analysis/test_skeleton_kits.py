@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, W, build, mm, thermal
+from aicad import Assembly, Box, Datum, Part, W, build, mm
+from aicad.kits import thermal
 from aicad.analysis import kits
 from aicad.analysis import store as fs
 from aicad.analysis.entity_keys import EntityKey, PortKey

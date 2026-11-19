@@ -13,7 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import thread
-from aicad.kernel.drawing_auto import thread_designation
+from aicad.drawing.kernel.drawing_auto import thread_designation
 from aicad.thread import ISO7, NH, NPT, mate_fault
 
 INCH = 25.4

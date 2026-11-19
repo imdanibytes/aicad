@@ -17,7 +17,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-055 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/kernel/sections.py:_core (both "
+FIXED = (f"OCCT-055 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/structure/kernel/sections_solved.py:_core (both "
          "readings end empty) and the catalog entry")
 
 

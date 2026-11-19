@@ -7,7 +7,7 @@ import aicad
 from aicad import A, Assembly, Box, Part, Pin, Power, V, mm
 from aicad.core.graph import ModelError
 from aicad.core.pins import COIL_NETS, DERIVED, ROLES, commons, derived_pins, needed, pins_of, wired_pins
-from aicad.parts.elec_data import Socket
+from aicad.electrics.device_catalogue import Socket
 
 DC = (Pin("+V", "+"), Pin("GND", "-"))
 OPTO = (Pin("PUL+", "in+", net="step", level=(5 * V, (0.007 * A, 0.016 * A))), Pin("PUL-", "in-", net="step"),
@@ -280,7 +280,7 @@ def test_a_contacts_derived_pins_follow_its_parts_wiring():
     import dataclasses
 
     from aicad.parts import LimitSwitch
-    from aicad.parts.elec_data import switch
+    from aicad.electrics.device_catalogue import switch
     nc = LimitSwitch(spec=dataclasses.replace(switch("D2HW_ROLLER"), name="MY_SWITCH"))
     nc.record()
     assert [p.role for p in pins_of(nc.ports["contacts"])] == ["com", "nc"]
@@ -295,7 +295,7 @@ def test_a_catalogue_part_with_no_pins_still_records_and_derives():
     import dataclasses
 
     from aicad.parts import PowerSupply, StepperDriver
-    from aicad.parts.elec_data import driver, supply
+    from aicad.electrics.device_catalogue import driver, supply
     psu = PowerSupply(spec=dataclasses.replace(supply("LRS-350-48"), name="MY_PSU"))
     drv = StepperDriver(spec=dataclasses.replace(driver("DM556T"), name="MY_DRIVER"))
     psu.record()

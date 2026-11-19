@@ -105,7 +105,7 @@ class _Cutters:
     """Records how far proud of its face each bevel cutter stands (`threads._cone_ring`'s `proud`)."""
 
     def __init__(self, monkeypatch):
-        from aicad.kernel import threads
+        from aicad.thread.kernel import threads
 
         self.proud, real = [], threads._cone_ring
 

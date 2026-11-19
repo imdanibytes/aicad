@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.parts import CLIPS, TIES
-from aicad.parts import clip_rules as clr
+from aicad.cables import clip_rules as clr
 
 FIXES = re.compile("|".join([*map(re.escape, CLIPS), r"fix=", r"boss", r"thicker", r"pocket", r"a screw base",
                              r"an adhesive", r"a T-slot clip", r"a bought clip"]))

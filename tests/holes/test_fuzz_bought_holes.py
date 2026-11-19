@@ -31,7 +31,7 @@ from aicad.catalog import ITEMS as CATALOG
 from aicad.catalog import UNC6_32, Bolt
 from aicad.core.graph import ModelError
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.hole_checks import hole_axes
+from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.parts import (BallNut, BearingBlock, Board, Bracket, Carriage, EndSupport, Extrusion, FlangeNut, Foot, Nema,
                          PillowBlock, Rail, ShaftSupport, TNut, data, drive_data, frame_data, nema, screw_data)
 from aicad.parts.data import HEAD_MARGIN

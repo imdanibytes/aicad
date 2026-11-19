@@ -10,9 +10,9 @@ import pytest
 from aicad import Auto, Box, Cylinder, Extrude, Flange, Holes, Part, Sketch, Thread, build, mm, thread, xyz
 from aicad.drawing.lint import BODY_CODE, CODE
 from aicad.drawing.model import Seg, Text
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_auto import thread_designation
-from aicad.kernel.drawing_flat import KEY as FLAT
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_auto import thread_designation
+from aicad.drawing.kernel.drawing_flat import KEY as FLAT
 from aicad.profile import Profile
 from aicad.thread.spec import ThreadSpec
 
@@ -66,7 +66,7 @@ def test_a_ribs_and_a_bosss_faces_are_ordinates_from_the_shop_origin(stepped):
 
 def test_every_step_ordinate_is_measures(stepped):
     """Each solid's face ordinate equals `measure`'s box of the solid in the shop frame."""
-    from aicad.kernel.drawing_auto import solid_items
+    from aicad.drawing.kernel.drawing_auto import solid_items
     from aicad.kernel.shop_frame import shop_frame
 
     r, sheet = stepped
@@ -154,7 +154,7 @@ class Tray(Part):
 
 
 def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_ordinates():
-    from aicad.kernel.sheet_lints import flat_of
+    from aicad.processes.sheet.kernel.sheet_lints import flat_of
 
     r = build(Tray(), SHEET, checks=False)
     sheet, _ = part_drawing(r, "tray", r.profile)
@@ -172,7 +172,7 @@ def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_or
     # drawings, round two: the hole is located on the flat too, along both edges
     assert sorted(x["edge"] for x in sheet.auto if x["view"] == FLAT and x.get("what") == "hole") == ["bottom", "left"]
     assert all(x.get("placed") == "drawn" for x in sheet.auto if x["view"] == FLAT)
-    from aicad.kernel.fab_sheet import bend_note
+    from aicad.processes.sheet.kernel.fab_sheet import bend_note
 
     texts = [p.text for p in view.prims if isinstance(p, Text)]
     assert sorted(t for t in texts if t.startswith(("UP", "DOWN"))) == sorted(bend_note(b) for b in flat.bends)

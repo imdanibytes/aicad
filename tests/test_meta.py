@@ -74,7 +74,7 @@ PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "a
         "aicad.mcp_server", "aicad.reference", "aicad.guides", "aicad.prompts", "aicad.kits", "aicad.lints",
         "aicad._dirs", "aicad.skills", "aicad.compare", "aicad.trace", "aicad.timing", "aicad.verdicts", "aicad.thread",
         "aicad.parts", "aicad.access", "aicad.help_pages", "aicad.structure", "aicad.help_names",
-        "aicad.help_find", "aicad.cnc_rules", "aicad.fab", "aicad.cables", "aicad.electrics", "aicad.processes",
+        "aicad.help_find", "aicad.processes.cnc.cnc_rules", "aicad.fab", "aicad.cables", "aicad.electrics", "aicad.processes",
         "aicad.analysis")
 PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)
                 and ".kernel" not in name]  # a domain package's kernel side (`aicad.cables.kernel`) is not pure
@@ -105,7 +105,7 @@ def _imports(tree: ast.AST, module: str) -> set[str]:
 
 @pytest.mark.parametrize("module, path", PURE_MODULES, ids=[name for name, _ in PURE_MODULES])
 def test_pure_layers_never_import_ocp_or_the_kernel(module, path):
-    """R3 plan: nor the kernel's section solve (sectionproperties, shapely), imported by `aicad.kernel.warping`."""
+    """R3 plan: nor the kernel's section solve (sectionproperties, shapely), imported by `aicad.structure.kernel.warping`."""
     imported = _imports(ast.parse(path.read_text()), module)
     bad = {m for m in imported if m in ("OCP", "aicad.kernel", "sectionproperties", "shapely")
            or m.startswith(("OCP.", "aicad.kernel", "sectionproperties.", "shapely."))}

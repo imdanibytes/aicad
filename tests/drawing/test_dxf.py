@@ -20,7 +20,7 @@ from aicad.drawing.model import (
     Text,
     View2D,
 )
-from aicad.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing import part_drawing
 from aicad.project import build_file
 
 KIT = Path(__file__).parents[1] / "fixtures" / "f1_kit"

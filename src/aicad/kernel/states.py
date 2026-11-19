@@ -75,6 +75,7 @@ from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import dot as _dot
+from aicad.hole.screw_fits import ScrewFits
 from aicad.core.units import as_mm as _mm
 
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
@@ -694,7 +695,6 @@ def never_screwed(empty, declared) -> tuple:
     clamp grid, no screw ever in it. A hole a `screw_fits` names takes its screws in the finished machine, though a
     reach left it empty at its own step (the router's mains box, its four M5 not yet in while the panel's screws
     are reached): the BOM counts them (the fab pack's `fab_screws.declarations`)."""
-    from aicad.checks import ScrewFits
     from aicad.hole.kernel.hole_checks import _group
 
     named = set()

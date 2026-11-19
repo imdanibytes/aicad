@@ -10,8 +10,8 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad import Assembly, build, mm
-from aicad.kernel.tube_lints import span
-from aicad.kernel.welds import cope_ends, dihedrals, template
+from aicad.processes.tube.kernel.tube_lints import span
+from aicad.processes.tube.kernel.welds import cope_ends, dihedrals, template
 from aicad.kits import weld
 from aicad.profile import Profile
 

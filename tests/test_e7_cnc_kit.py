@@ -1,4 +1,4 @@
-"""E7 (engine spec §2.7): the CNC layer lives in `aicad.kits.cnc`, today's names kept as aliases; a limit switch's
+"""E7 (engine spec §2.7): the CNC layer lives in `aicad.kits.cnc`, its old paths gone (open core O1); a limit switch's
 homing is its controller's (`mech.trips_ok(..., homing=)`, grbl's by default); an input may state its own pull-up
 (`Power.signal("in", amps=)`); a part of your own takes a cable exit or a DC motor's polarity by its traits."""
 import importlib
@@ -15,50 +15,22 @@ from tests.w3_trips_bed import bed
 
 REPO = Path(__file__).resolve().parents[1]
 
-# (old module path, the kit's module it is)
-MOVED = [
-    ("aicad.parts.tools", "aicad.kits.cnc.tools"),
-    ("aicad.parts.tool_data", "aicad.kits.cnc.tool_data"),
-    ("aicad.parts.cutting", "aicad.kits.cnc.cutting"),
-    ("aicad.parts.controller", "aicad.kits.cnc.controller"),
-    ("aicad.electrics.controller_ok", "aicad.kits.cnc.controller"),
-    ("aicad.electrics.controller_tables", "aicad.kits.cnc.controller_tables"),
-    ("aicad.fab.controller", "aicad.kits.cnc.controller_tables"),
-    ("aicad.electrics.kernel.controller_measured", "aicad.kits.cnc.kernel.controller_measured"),
-    ("aicad.kernel.controller", "aicad.kits.cnc.kernel.controller_measured"),
-    ("aicad.electrics.kernel.fab_controller", "aicad.kits.cnc.kernel.fab_controller"),
-    ("aicad.kernel.fab_controller", "aicad.kits.cnc.kernel.fab_controller"),
-    ("aicad.kits.mech.tip", "aicad.kits.cnc.tip"),
-    ("aicad.kits.mech.kernel.tip_tool", "aicad.kits.cnc.kernel.tip_tool"),
-    ("aicad.structure.tip_data", "aicad.kits.cnc.tip_data"),
-]
-
-
-@pytest.mark.parametrize("old,new", MOVED, ids=[m[0] for m in MOVED])
-def test_every_old_module_path_is_the_kits_module(old, new):
-    assert importlib.import_module(old) is importlib.import_module(new)
-
-
-def test_todays_names_are_the_kits():
+def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
     import aicad
     import aicad.parts as parts
-    trips = importlib.import_module("aicad.kits.mech.trips")  # the module (mech.trips is the old function)
-    from aicad.structure import springs, tip_data
-
     from aicad.kits.cnc import tool_data
+    from aicad.structure import springs
 
+    trips = importlib.import_module("aicad.kits.mech.trips")
     assert parts.Spindle is cnc.Spindle and parts.EndMill is cnc.EndMill and parts.C3D_201 is tool_data.C3D_201
     assert parts.cutting_force is cnc.cutting_force and parts.controller_ok is cnc.controller_ok
     assert aicad.controller_ok is cnc.controller_ok
-    assert mech.tip_ok is cnc.tip_ok and mech.Dial is cnc.Dial
-    from aicad.kits.cnc import tool_springs
-
-    assert springs.nose is tool_springs.nose and springs.cutter is tool_springs.cutter
-    assert springs.FLUTE_STIFF == tool_springs.FLUTE_STIFF
-    assert trips.SEEK_SPEED == GRBL.seek and trips.PULL_OFF == GRBL.pull_off and trips.GRBL_DEFAULTS is GRBL.defaults
-    assert tip_data.FIRST_MODE_FLAG == 30.0 and callable(tip_data.cutter_fix)
-    with pytest.raises(AttributeError):
-        springs.no_such_name  # noqa: B018
+    for module, names in [(springs, ("nose", "cutter", "FLUTE_STIFF")), (trips, ("SEEK_SPEED", "PULL_OFF")),
+                          (mech, ("tip_ok", "Dial"))]:
+        assert not [n for n in names if hasattr(module, n)], module.__name__
+    for old in ("aicad.parts.tools", "aicad.electrics.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(old)
 
 
 def test_the_core_does_not_load_the_kit():
@@ -69,7 +41,7 @@ def test_the_core_does_not_load_the_kit():
     probe = ("import sys, aicad.kits.mech, aicad.structure, aicad.structure.springs, aicad.kits.mech.trips; "
              "print(sorted(m for m in sys.modules if m.startswith('aicad.kits.cnc')))")
     out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
-    # aicad.parts loads the kit's parts under their old names (Spindle, EndMill, controller_ok), never tip_ok
+    # aicad.parts sells the kit's parts (Spindle, EndMill, controller_ok), never loads tip_ok
     loaded = eval(out.stdout.strip().splitlines()[-1])
     assert not [m for m in loaded if m.startswith(("aicad.kits.cnc.tip", "aicad.kits.cnc.kernel"))], loaded
 
@@ -230,23 +202,6 @@ def test_a_servo_axis_keeps_its_pen_lift_item():
     assert "pen-lift" in [c.id for c in found["building-mechanisms"].skill.checks]
 
 
-def test_the_old_submodules_read_as_package_attributes():
-    """`aicad.parts.tools` and the rest, read off the imported package (never imported by path first), are the kit's
-    modules, as they were the old ones on master (a fresh process: nothing else imported them)."""
-    import subprocess
-    import sys
-
-    probe = ("import aicad.parts, aicad.kits.mech, aicad.structure, aicad.electrics; "
-             "print(aicad.parts.tools.__name__, aicad.parts.cutting.__name__, aicad.kits.mech.tip.__name__, "
-             "aicad.structure.tip_data.__name__, aicad.electrics.controller_ok.__name__)")
-    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
-    assert out.stdout.split() == ["aicad.kits.cnc.tools", "aicad.kits.cnc.cutting", "aicad.kits.cnc.tip",
-                                  "aicad.kits.cnc.tip_data", "aicad.kits.cnc.controller"]
-    with pytest.raises(AttributeError):
-        aicad_parts = importlib.import_module("aicad.parts")
-        aicad_parts.no_such_module  # noqa: B018
-
-
 def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
     """cable_lengths' signal circuit (W3 Decision 13): the stock input reads grbl's 5mA pull-up; an input that states
     its own (`Power.signal("in", amps=)`) is named with its figure, never the stock words."""
@@ -254,7 +209,7 @@ def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
 
     from aicad import A, Assembly, Power
     from aicad.electrics.circuits import SIGNAL_RULE
-    from aicad.kernel.cable_checks import cable_current
+    from aicad.cables.kernel.measured import cable_current
     from aicad.parts import Cable, LimitSwitch
 
     class Input(Part):

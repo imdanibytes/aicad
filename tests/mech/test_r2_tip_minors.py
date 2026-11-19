@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from aicad import build_file
-from aicad.kernel import tip, tip_report
-from aicad.kits.mech.kernel import tip_tool  # E6: the tool's holder is the tool end's
+from aicad.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
+from aicad.kits.cnc.kernel import tip_tool  # E6: the tool's holder is the tool end's
 from aicad.kits.mech.belt import Belt
 from aicad.structure.frame import IllConditioned
 from tests.mech.test_r2_tip_shared import IGNORE, ROUTER, SHARED
@@ -84,7 +84,8 @@ def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypat
     """m6: a screw-driven loop (its slide named) with an open belt clamped to its bed, which no slide of the check
     carries, is read; clamped to the plate the slide carries, refused; with no slide named, a belt on a part of the
     loop that can slide (a carriage, the plate it holds) is refused, on the bed not."""
-    from aicad.kernel import covers, loads
+    from aicad.kernel import loads
+    from aicad.kits.mech.kernel import covers_measured as covers
 
     bed, plate, slide = object(), object(), object()
     owners = {"bed": bed, "plate": plate}

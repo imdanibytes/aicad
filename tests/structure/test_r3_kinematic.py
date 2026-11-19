@@ -15,7 +15,8 @@ import pytest
 
 import aicad.structure.frame as fr
 import aicad.structure.frame_linear as frame_linear
-from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Linear, Unsolved, kinematic, solve
+from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Unsolved, kinematic, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_r2_conditioning import SLENDER, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import R_I1, _rot, slender, tip_loads
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _section

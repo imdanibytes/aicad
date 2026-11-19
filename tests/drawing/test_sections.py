@@ -10,9 +10,9 @@ from aicad.drawing import hatch
 from aicad.drawing.decl import Detail, Section
 from aicad.drawing.model import Arc, Hatch, Seg
 from aicad.errors import AicadError
-from aicad.kernel.drawing import part_drawing
-from aicad.kernel.drawing_section import section, section_axes
-from aicad.kernel.drawing_views import shop_body
+from aicad.drawing.kernel.drawing import part_drawing
+from aicad.drawing.kernel.drawing_section import section, section_axes
+from aicad.drawing.kernel.drawing_views import shop_body
 from aicad.kernel.shop_frame import shop_frame
 from aicad.project import build_file
 
@@ -140,8 +140,8 @@ def test_detail_clipping_in_the_drawing(kit):
 
 
 def test_a_section_draws_only_the_holes_it_cuts(plate):
-    from aicad.kernel.drawing_section import section_annotations
-    from aicad.kernel.drawing_views import hole_sites, view_axes
+    from aicad.drawing.kernel.drawing_section import section_annotations
+    from aicad.drawing.kernel.drawing_views import hole_sites, view_axes
 
     r, _ = plate
     node = r.built
@@ -155,8 +155,8 @@ def test_a_section_draws_only_the_holes_it_cuts(plate):
 
 
 def _annotations(plate, plane, at, look):
-    from aicad.kernel.drawing_section import LOOK, section_annotations
-    from aicad.kernel.drawing_views import hole_sites, view_axes
+    from aicad.drawing.kernel.drawing_section import LOOK, section_annotations
+    from aicad.drawing.kernel.drawing_views import hole_sites, view_axes
 
     r, _ = plate
     node = r.built

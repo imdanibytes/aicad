@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, joint, mm
-from aicad.kernel import structure as kstruct
+from aicad.structure.kernel import structure_measured as kstruct
 from aicad.parts import Extrusion
 from aicad.parts import frame_data as fd
 from aicad.profile import Profile

@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from aicad.core.features import Box, Fillet, Shell
-from aicad.core.part import Part, mate
+from aicad.core.part import Part
+from aicad.core.part_joints import mate
 from aicad.core.units import Bound, Length, deg, mm
 from aicad.diagnostics import Diagnostic
 from aicad.errors import AicadError

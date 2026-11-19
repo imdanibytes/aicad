@@ -2,9 +2,9 @@
 worked by hand from the standards' rules, and the dimension texts."""
 import pytest
 
-from aicad.catalog import tolerances as tab
+from aicad.core import iso286_tables as tab
 from aicad.core.units import deg, mm
-from aicad.drawing.tolerance import (
+from aicad.core.iso286 import (
     ToleranceError,
     deviations_um,
     fit_text,

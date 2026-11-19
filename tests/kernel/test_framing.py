@@ -1,4 +1,4 @@
-"""The framing kit (`aicad.kits.framing`) and its checks (`aicad.kernel.framing`), the timber lints and the cut list:
+"""The framing kit (`aicad.kits.framing`) and its checks (`aicad.processes.timber.kernel.framing_measured`), the timber lints and the cut list:
 `framing.member`'s refusals; a nail joint's facts (the members touch, its penetration, the nails fit the contact or
 the member's faces when skewed, a nail run out of the far side, a member too thin to nail unbored, end grain); a
 notch over a third of the depth warns; a trim cuts a member's end flush to another; a span's sag and bending; the
@@ -6,9 +6,9 @@ notch over a third of the depth warns; a trim cuts a member's end flush to anoth
 import pytest
 
 from aicad import Assembly, build, kPa, mm
-from aicad import framing_rules as rules
+from aicad.processes.timber import framing_rules as rules
 from aicad.cards import timber
-from aicad.kernel.framing import area, fits, hull, inset
+from aicad.processes.timber.kernel.framing_measured import area, fits, hull, inset
 from aicad.kits import framing
 
 S = timber.metric(47, 100)

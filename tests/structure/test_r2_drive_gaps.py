@@ -21,7 +21,8 @@ import pytest
 
 import aicad.structure.frame as fr
 from aicad import build_file
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Linear, Spring, Tie, Unsolved, solve
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Spring, Tie, Unsolved, solve
+from aicad.structure.frame_linear import Linear
 from tests.structure.test_frame import A, B, IY, IZ
 from tests.structure.test_frame import E as E_LEG
 from tests.structure.test_frame import G as G_LEG

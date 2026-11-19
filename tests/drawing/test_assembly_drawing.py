@@ -19,7 +19,7 @@ from aicad.drawing.png import write_png
 from aicad.drawing.svg import write_svg
 from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv
-from aicad.kernel import drawing_assembly as da
+from aicad.drawing.kernel import drawing_assembly as da
 from aicad.kernel.fab_bom import bom_build
 from aicad.project import build_file
 

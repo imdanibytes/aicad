@@ -10,7 +10,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, Part, W, build, mm, thermal
+from aicad import Assembly, Box, Part, W, build, mm
+from aicad.kits import thermal
 from aicad.analysis import PartKey
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.plugin import FacetValue

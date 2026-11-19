@@ -13,8 +13,8 @@ No kit imports another: the core composes network -> growth -> rf by the facets 
     aicad analyse variants/hot_radar.py --facet pointing,f_res"""
 from parts.radar import Radar
 
-from aicad import W, deg, thermal
-from aicad.kits import growth, rf
+from aicad import W, deg
+from aicad.kits import growth, rf, thermal
 
 
 class HotRadar(Radar):

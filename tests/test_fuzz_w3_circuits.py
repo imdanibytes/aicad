@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from aicad import A, Assembly, mm
 from aicad.parts import Cable
-from aicad.parts.circuits import circuits
+from aicad.electrics.circuits import circuits
 from tests.w3_fixtures import Load, Src
 
 

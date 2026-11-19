@@ -24,7 +24,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 PEAKS = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import C3D_201, EndMillSpec, cutting_force
 from parts.router import ZStage
 
@@ -36,14 +36,14 @@ class Z(ZStage):
 
     def checks(self):
         tip = dict(by=[self.slide])
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, within=0.1 * mm, name="design", **tip)
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=WOOD, within=0.1 * mm, name="peak", **tip)
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=15 * N, cut=WOOD, within=0.1 * mm, name="under", **tip)
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=WOOD, within=0.1 * mm, name="means", **tip)
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, within=0.1 * mm, name="design", **tip)
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=WOOD, within=0.1 * mm, name="peak", **tip)
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=15 * N, cut=WOOD, within=0.1 * mm, name="under", **tip)
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=WOOD, within=0.1 * mm, name="means", **tip)
         r = (WOOD.feed.value ** 2 + WOOD.across.value ** 2) ** 0.5  # its in-plane mean: the drive read at it too
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=r * N, within=0.1 * mm, name="mean_force", **tip)
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=r * N, within=0.1 * mm, name="mean_force", **tip)
         sharp = cutting_force("hardwood", C3D_201, fz=0.035 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=0 * mm)
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=sharp, within=0.1 * mm, name="sharp", **tip)
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, cut=sharp, within=0.1 * mm, name="sharp", **tip)
 
 
 __main_part__ = Z
@@ -188,30 +188,30 @@ def test_with_every_flute_cutting_the_cutter_reads_at_the_load(peaks):
 
 
 def test_a_cut_is_given_once_and_is_a_cut():
-    from aicad.kits import mech
+    from aicad.kits import cnc, mech
     from aicad.parts import C3D_201, EndMill, cutting_force
 
     tool = EndMill(spec=C3D_201)
     cut = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm)
     with pytest.raises(ModelError, match="tip_ok cut is a Cut from cutting_force") as exc:
-        mech.tip_ok(tool.tip, tool, load=30 * N, cut=82 * N, within=0.1 * mm)
+        cnc.tip_ok(tool.tip, tool, load=30 * N, cut=82 * N, within=0.1 * mm)
     assert exc.value.code == "bad-check-args"
     with pytest.raises(ModelError, match="tip_ok takes the cut once"):
-        mech.tip_ok(tool.tip, tool, load=cut, cut=cut, within=0.1 * mm)
+        cnc.tip_ok(tool.tip, tool, load=cut, cut=cut, within=0.1 * mm)
 
 
 def test_the_check_cache_keys_the_cut(tmp_path):
     """The factors are the declaration's own fields, which the check cache keys whole (`_canon(decl)`)."""
-    from aicad.kits import mech
+    from aicad.kits import cnc, mech
     from aicad.parts import C3D_201, EndMill, cutting_force
 
     tool = EndMill(spec=C3D_201)
     slot = dict(ap=2.5 * mm, ae=6.35 * mm)
-    one = mech.tip_ok(tool.tip, tool, load=30 * N, cut=cutting_force("hardwood", C3D_201, fz=0.04 * mm, **slot),
+    one = cnc.tip_ok(tool.tip, tool, load=30 * N, cut=cutting_force("hardwood", C3D_201, fz=0.04 * mm, **slot),
                       within=0.1 * mm)
-    three = mech.tip_ok(tool.tip, tool, load=30 * N, cut=cutting_force("hardwood", C3D_201, fz=0.04 * mm,
+    three = cnc.tip_ok(tool.tip, tool, load=30 * N, cut=cutting_force("hardwood", C3D_201, fz=0.04 * mm,
                                                                        runout=0 * mm, **slot), within=0.1 * mm)
-    plain = mech.tip_ok(tool.tip, tool, load=30 * N, within=0.1 * mm)
+    plain = cnc.tip_ok(tool.tip, tool, load=30 * N, within=0.1 * mm)
     # 81.9N and 27.3N tangential peaks, x1.12 with the radial share, over the 30N
     assert one.peak == pytest.approx((1.0, 3.05), rel=1e-3) and three.peak == pytest.approx((1.0, 1.017), rel=1e-3)
     assert plain.peak == ()

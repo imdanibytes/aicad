@@ -13,7 +13,8 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Part, W, build, mm, thermal
+from aicad import Assembly, Box, Part, W, build, mm
+from aicad.kits import thermal
 
 SIGMA = 5.670374419e-8
 
@@ -50,10 +51,10 @@ def _built(below=60.0):
 
 
 def test_two_blocks_in_series_match_the_hand_computation():
-    from aicad.kernel.thermal_reader import network_of
+    from aicad.kits.thermal.kernel.thermal_reader import network_of
     from aicad.check_run import CheckRun, running
     from aicad.kernel.mass import MassReader
-    from aicad.thermal import NetworkAnalysis
+    from aicad.kits.thermal import NetworkAnalysis
 
     result = _built()
     built, profile = result.built, result.profile

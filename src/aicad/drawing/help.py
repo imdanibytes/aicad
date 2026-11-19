@@ -1,7 +1,7 @@
 """`aicad help drawing` (M9 spec §6): what `aicad drawing` draws, what it reads and what it leaves out, the text the
 CLI prints and the MCP resource `aicad://reference/drawing` serves. The sizes, scales and refusals are the code's own
 (`aicad.drawing.sheet`, `decl`), and the ISO 2768-1 general tolerances are the catalog's table
-(`aicad.catalog.tolerances`). Pure: never imports OCP or `aicad.kernel`."""
+(`aicad.core.iso286_tables`). Pure: never imports OCP or `aicad.kernel`."""
 from aicad.core import iso286_tables as tab
 from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM
 from aicad.drawing.sheet import ENLARGE_UNDER, ORDER, SCALES, SHEETS, scale_text

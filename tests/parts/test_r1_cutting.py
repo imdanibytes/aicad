@@ -6,7 +6,8 @@ import pytest
 from aicad import N, mm, rpm
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, force_text
-from aicad.parts import EndMill, cutting, cutting_force, tool_data as td
+from aicad.parts import EndMill, cutting_force
+from aicad.kits.cnc import cutting, tool_data as td
 
 C6_2 = td.EndMillSpec("MY_6MM_2F", 6 * mm, 6 * mm, 20 * mm, 50 * mm, 2)  # the research's 6mm two-flute
 C6_1 = td.EndMillSpec("MY_6MM_1F", 6 * mm, 6 * mm, 20 * mm, 50 * mm, 1)  # and single flute

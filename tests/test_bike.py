@@ -45,7 +45,7 @@ def test_the_tires_clear_the_frame_and_fork(result):
 
 def test_the_welds_pack(result, tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_welds import write_welds
+    from aicad.processes.tube.kernel.fab_welds import write_welds
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()

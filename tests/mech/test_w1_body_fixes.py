@@ -16,10 +16,10 @@ from aicad import Assembly, Box, Datum, Part, build, evaluate, mm
 from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.parts import DragChain
-from aicad.parts.cable_data import CABLES, CableSpec
+from aicad.cables.catalogue import CABLES, CableSpec
 from aicad.parts.data import PartError
 from aicad.parts.frame_data import ChainSpec
-from aicad.parts.cables import Cable
+from aicad.cables.cable import Cable
 
 U = (0.6639146003258036, 0.7470264646718456, 0.03418866119215739)
 LENGTH = 252.76319267505107

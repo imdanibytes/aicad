@@ -6,7 +6,7 @@ from aicad import build, mm, s
 from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.parts.elec_data import switch
+from aicad.electrics.device_catalogue import switch
 from tests.w3_trips_bed import CONTACT, bed
 
 SEEK = dict(seek_only=True, accel=1000 * mm / s**2)  # grbl's 500mm/min seek on a 1000mm/s² axis
@@ -176,7 +176,7 @@ def test_the_mount_tolerance_depends_on_the_host():
 
 
 def test_speed_comes_from_drives_or_is_refused():
-    from aicad.kernel.trips import speeds
+    from aicad.kits.mech.kernel.trips_measured import speeds
     from aicad.kits.mech.sizing import Drives
 
     b = bed()
@@ -284,7 +284,7 @@ def test_turns_leaves_to_trips_only_its_own_strikers_on_its_own_slide():
     striker=self.dog, the carriage's pair with the lever is swept; a sweep that is no one slide's sweeps them all."""
     import dataclasses
 
-    from aicad.kernel.trips import _owner
+    from aicad.kits.mech.kernel.trips_measured import _owner
 
     b = bed(layout="dog", switch_name="D2HW_ROLLER")
     b.record()

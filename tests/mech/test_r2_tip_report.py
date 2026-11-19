@@ -19,7 +19,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 TIPS = '''
 from aicad import *
-from aicad.kits import mech
+from aicad.kits import cnc, mech
 from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle
 from parts.router import COLLET, NOSE, Router, ZStage
 
@@ -29,13 +29,13 @@ class TipRouter(Router):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
                           name="wood")
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.025 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.025 * mm, by=[x, y, z],
                           name="aluminium")
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, k=0.3 * N / um, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, k=0.3 * N / um, by=[x, y, z],
                           torque=0.5 * N * m, name="torqued")
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
                           torque=0.05 * N * m, name="loose")
 
 
@@ -56,7 +56,7 @@ class StiffZ(ZStage):
         self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
 
     def checks(self):
-        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide])
+        yield cnc.tip_ok(self.cutter.tip, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide])
 
 
 __main_part__ = TipRouter
@@ -75,7 +75,7 @@ LOOPS: dict = {}  # each check's (node, loop, decl), as the report read them (R2
 
 @pytest.fixture(scope="module")
 def tips(project):
-    from aicad.kernel import tip_report
+    from aicad.structure.kernel import stiffness_report as tip_report
 
     real = tip_report.report
 
@@ -224,8 +224,8 @@ def test_the_deciding_set_settles_the_straddle_and_no_smaller_part_of_it_does(ti
     101µm, a straddle still)."""
     from itertools import combinations
 
-    from aicad.kernel import tip
-    from aicad.kernel.tip_report import _along
+    from aicad.structure.kernel import stiffness_measured as tip
+    from aicad.structure.kernel.stiffness_report import _along
 
     checked = []
     for name in ("wood", "aluminium"):

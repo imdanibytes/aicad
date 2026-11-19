@@ -10,7 +10,7 @@ import re
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm
-from aicad.kernel.cables import solve_cable
+from aicad.cables.kernel.solve import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, FERRULE_15, Cable, cables_ok
@@ -198,8 +198,8 @@ class SheathOver(Shared):
 
 
 def test_a_sheathed_span_is_humped_alike_and_the_sheath_laid():
-    from aicad.kernel.sheaths import lay, same_pieces
-    from aicad.parts.sheaths import sheaths_of
+    from aicad.cables.kernel.sheath_bodies import lay, same_pieces
+    from aicad.cables.sheaths import sheaths_of
 
     result = build(SheathOver())
     assert not _errors(result), _errors(result)
@@ -221,8 +221,8 @@ def test_a_sheathed_span_is_humped_alike_and_the_sheath_laid():
 
 def test_no_over_costs_nothing():
     """A cable with no over= (nor a sheath mate's) is solved as before: `lay` hands its solves back as they are."""
-    from aicad.kernel import crossings
-    from aicad.kernel.cables import SolvedCable
+    from aicad.cables.kernel import crossings
+    from aicad.cables.kernel.solve import SolvedCable
 
     class _C:
         over = ()
@@ -234,7 +234,7 @@ def test_no_over_costs_nothing():
 
 def test_the_check_cache_names_the_cables_it_lies_over(over):
     """A cable's body reads the bodies of the cables it lies over, its span-sheath mates' too (`alongside`)."""
-    from aicad.parts.cable_checks import alongside
+    from aicad.cables.ok import alongside
 
     root = over.built.part
     assert root.b in alongside(root.a) and root.a not in alongside(root.b)
@@ -366,7 +366,7 @@ def _carried(**attrs):
 
 
 def test_a_moving_span_is_read_over_its_poses():
-    from aicad.kernel.cable_checks import facts
+    from aicad.cables.kernel.measured import facts
 
     result = _carried(rise=6.0)
     rule = _checks(result)["cables_ok(a): crossing"]
@@ -405,7 +405,7 @@ def test_a_humped_bundle_span_lanes_its_ramps_turn():
     """W2's outer-lane allowance, (D - d)/2 a radian, reads a humped span's turn as drawn: its ramps' arcs in."""
     from dataclasses import replace
 
-    from aicad.kernel.cable_checks import span_lanes
+    from aicad.cables.kernel.measured import span_lanes
 
     result = build(SheathOver())
     root = result.built.part

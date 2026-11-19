@@ -10,7 +10,7 @@ the data drift more than 0.5% from a fresh solve):
 It prints exactly the block to paste into frame_data.py (`SOLVED_WITH` and `SOLVED`): per profile its J (mm⁴), C_w
 (mm⁶) and the mesh's element count. It refuses a profile whose shear centre is off its centroid by 5µm or more (the
 catalogue takes each at its centroid: all six are symmetric about both axes)."""
-from aicad.kernel import warping
+from aicad.structure.kernel import warping
 from aicad.parts.frame_data import OUTLINES
 
 

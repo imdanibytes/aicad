@@ -1,4 +1,4 @@
-"""R3 Task 4 (spec §1): plates on `tip_ok`'s loop as Ritz superelements (`aicad.kernel.plates`). The router's five
+"""R3 Task 4 (spec §1): plates on `tip_ok`'s loop as Ritz superelements (`aicad.structure.kernel.plate_measured`). The router's five
 flat plates (the base, the left upright, X's motor plate, X's and Y's moving plates) are superelements, their terms
 "derived" with the model's words (degree, outline, patches, the boss's cap); its four foot brackets (angles) fail the
 gate and keep R2's band, saying why. A rebuild reads the condensed plate from the solve store (no condensation); a
@@ -11,11 +11,12 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.kernel import plates as kp
-from aicad.kernel import tip
-from aicad.kits.mech.kernel import tip_loops  # where the loop's shapes are read
+from aicad.structure.kernel import plate_measured as kp
+from aicad.structure.kernel import stiffness_measured as tip
+from aicad.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
 from aicad.structure import plates as sp
-from aicad.structure.frame import BeamFrame, Linear, Tie
+from aicad.structure.frame import BeamFrame, Tie
+from aicad.structure.frame_linear import Linear
 from tests.mech.test_fuzz_r3_tip_plates import _plate as box_plate
 from tests.mech.test_fuzz_r3_tip_plates import _screw
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
@@ -171,7 +172,7 @@ def test_a_refusal_falls_back_and_a_broken_invariant_does_not(router, monkeypatc
     """`_plate`: a `PlateError` is R2's band with its words; a `PlateInvariant` is a bug and propagates."""
     import numpy as np
 
-    from aicad.kernel import plates as kp
+    from aicad.structure.kernel import plate_measured as kp
     from aicad.structure.data import material
 
     _, loop, _, _ = router

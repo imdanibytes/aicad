@@ -10,7 +10,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm
 from aicad.core.xyz import xyz
-from aicad.kernel.cable_checks import facts
+from aicad.cables.kernel.measured import facts
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, FERRULE_15, Cable, Clip, cables_ok
 
@@ -111,7 +111,7 @@ def test_lying_over_a_clip_at_a_moved_pose_fails():
 
 def test_the_solves_lain_over_are_shared_by_pose():
     """Two reads of b at the same poses (fresh `_Moves`, the same cables, motions and positions) hit one solve."""
-    from aicad.kernel.crossings import _involved, _Mover, _solve_over
+    from aicad.cables.kernel.crossings import _involved, _Mover, _solve_over
 
     result = _build()
     node, root = result.built, result.built.part
@@ -122,7 +122,7 @@ def test_the_solves_lain_over_are_shared_by_pose():
 
 
 def test_the_solves_kept_are_bounded_by_poses(monkeypatch):
-    from aicad.kernel import crossings
+    from aicad.cables.kernel import crossings
 
     result = _build()
     node, root = result.built, result.built.part

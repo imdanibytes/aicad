@@ -99,7 +99,7 @@ def test_the_page_says_how_to_act_on_its_report(words):
 
 def test_the_page_prints_every_fix_and_test():
     """T12 I2: the whole fix list, read from the table the report prints from."""
-    from aicad.structure.tip_data import FIXES
+    from aicad.kits.cnc.tip_data import FIXES
 
     text = _flat(_pages())
     for cls, (fix, test) in FIXES.items():
@@ -139,8 +139,8 @@ def test_the_pages_figures_follow_their_tables(monkeypatch, module, name, value,
 def test_the_page_states_its_signature_and_the_research_targets():
     text = _flat(_pages())
     # R2 fix B2: tip_ok's cut= (the cutter at the cut's peak, the loop at the load)
-    # R3 Task 8: measured= (a dial test, mech.Dial)
-    assert "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, " \
+    # R3 Task 8: measured= (a dial test, cnc.Dial)
+    assert "cnc.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, " \
         "measured=None, name=None)" in text
     assert TIP_EXAMPLE in tip_text()
     assert "wood ±0.1mm at 25N is 0.25 N/µm" in text and "aluminium ±0.025mm at 15N is 0.6 N/µm" in text
@@ -200,7 +200,7 @@ def test_help_holes_gives_thread_length_and_the_relief():
 
 
 def test_help_cutting_points_at_tip_ok():
-    assert "mech.tip_ok(self.cutter.tip, self.spoil, load=cut" in _flat(topic_text("cutting"))
+    assert "cnc.tip_ok(self.cutter.tip, self.spoil, load=cut" in _flat(topic_text("cutting"))
 
 
 def test_the_machining_skill_says_its_rules_are_lints():
@@ -212,10 +212,10 @@ def test_the_machining_skill_says_its_rules_are_lints():
 
 def test_the_cnc_skill_says_to_state_a_tolerance_and_read_the_top_term():
     text = _flat(skill_text("building-a-cnc-machine"))  # E7: the router's tip, out of building-mechanisms
-    assert "mech.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z])" in text
+    assert "cnc.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z])" in text
     assert "its top term is read before buying stiffer rails" in text and "aicad help stiffness" in text
     recipe = _flat(resource_text("building-a-cnc-machine", "decisions.md"))
-    assert "yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])" in recipe
+    assert "yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])" in recipe
 
 
 def test_the_tip_recipes_calls_take_the_arguments_they_show():
@@ -226,14 +226,14 @@ def test_the_tip_recipes_calls_take_the_arguments_they_show():
     import inspect
     import re
 
-    from aicad.kits import mech
+    from aicad.kits import cnc, mech
     from aicad.parts import cutting_force
 
     text = resource_text("building-a-cnc-machine", "decisions.md")
     section = text[text.index("## A router's tool tip"):]
     section = section[:section.index("\n## ", 1)] if "\n## " in section[1:] else section
     lines = [line.strip() for line in section.splitlines() if re.match(r"\s{4,}\S", line)]
-    takes = {"tip_ok": set(inspect.signature(mech.tip_ok).parameters),
+    takes = {"tip_ok": set(inspect.signature(cnc.tip_ok).parameters),
              "cutting_force": set(inspect.signature(cutting_force).parameters)}
     called = set()
     for line in lines:

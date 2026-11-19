@@ -231,7 +231,7 @@ def test_an_allowables_text_names_each_terms_source():
 
 
 def test_a_metals_allowable_is_its_yield_over_the_safety_factor():
-    from aicad.kernel.structure import _metal_allowable
+    from aicad.structure.kernel.structure_measured import _metal_allowable
 
     text = _metal_allowable(d.METAL["steel"], "sustained", None).text()
     assert text == ("62.5MPa: yield 250MPa (Engineering ToolBox, typical, assumed) / SF 4 (E1 research: Frame "

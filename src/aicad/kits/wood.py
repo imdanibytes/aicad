@@ -119,7 +119,6 @@ def groove_depth(t: Quantity) -> Quantity:
 # --- the rules (each returns the refusal, or None) ----------------------------------------------------
 
 
-
 def _area(value: float) -> str:
     return f"{round(float(value), 6) + 0.0:g}mm²"
 
@@ -1087,12 +1086,9 @@ def movement_ok(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = 
     return WoodMovement(board, held, carried, fixed_at, b, name=name, source=source)
 
 
-from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
 from .wood_common import (  # noqa: F401  (moved; old paths kept)
     _AXES, _EPS, _axis, _clearance, _dedupe, _grain, _p, _q, _sign, _square,
 )
 from .wood_tenons import (  # noqa: F401  (moved; old paths kept)
     Peg, Wedge, _Drawbore, _apart, _clip, _peg_trim, _wedge_trim, mortise_tenon, tenons_meet,
 )
-
-__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

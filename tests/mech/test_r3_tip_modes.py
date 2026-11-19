@@ -16,7 +16,8 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.kernel import mass, tip, tip_report
+from aicad.kernel import mass
+from aicad.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
 from aicad.structure import modes
 from tests.mech.test_r2_tip_fixes import FIXES
 

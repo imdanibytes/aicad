@@ -210,7 +210,7 @@ def test_the_effective_direction_is_in_the_cache_key():
 def test_the_hole_checks_read_the_parts_direction(monkeypatch):
     """An insert in a plate printed on its side (+y up): the insert wall check reads the hole as `kernel.holes` cut
     it, a teardrop pointing +y (a round hole, `toward` None, under the project's +z)."""
-    import aicad.kernel.hole_checks as hole_checks
+    import aicad.hole.kernel.hole_checks as hole_checks
     from aicad import M3_HEATSET
 
     class Edge(Part):

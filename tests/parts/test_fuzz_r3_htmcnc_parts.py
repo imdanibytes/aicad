@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.parts import frame_data as fd
-from aicad.parts import tool_data as td
+from aicad.kits.cnc import tool_data as td
 
 
 @given(st.floats(0.0, 20.0), st.floats(0.0, 1.0))

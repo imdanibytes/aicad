@@ -29,7 +29,7 @@ ON_AXIS = 1e-6  # mm
 def _pack():
     """`(fab dir, result, bom rows, {path: built node}, {first instance path: unrounded hole rows})`."""
     from aicad.kernel.export import export
-    from aicad.kernel.fab_holes import pack_hole_rows
+    from aicad.hole.kernel.fab_holes import pack_hole_rows
     from aicad.project import build_file
 
     tmp = tempfile.mkdtemp(prefix="f1-router-")
@@ -112,8 +112,8 @@ def _hole_cases():
 @given(st.data())
 def test_any_hole_rows_mouth_lies_on_an_axis_of_its_feature(data):
     from aicad.core.features import Holes
-    from aicad.kernel.fab_holes import brep_holes
-    from aicad.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.fab_holes import brep_holes
+    from aicad.hole.kernel.hole_checks import hole_axes
 
     out, _, rows, nodes, tables = _pack()
     ident, path, i = data.draw(st.sampled_from(_hole_cases()))

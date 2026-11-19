@@ -5,8 +5,8 @@ draws 0.67 of its `motor` output's current), a junction (`Junction`), a motor on
 catalogue's parts are tested with their rows."""
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
 from aicad.parts import Cable, Nema
-from aicad.parts.cable_data import FERRULE_05, JST_XH, terminal
-from aicad.parts.elec_data import Socket
+from aicad.cables.catalogue import FERRULE_05, JST_XH, terminal
+from aicad.electrics.device_catalogue import Socket
 
 FIXTURE = "aicad's W3 test fixture"
 

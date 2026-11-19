@@ -7,7 +7,7 @@ import pytest
 
 from aicad import M3, M4, M5, M5_FLAT, M6, Assembly, Box, Cut, Cylinder, Datum, Holes, Part, Tool, build, hole, mm, xyz
 from aicad.fab.tables import holes_csv, holes_md
-from aicad.kernel.fab_holes import hole_rows
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 from aicad.parts import Clip
 
@@ -172,7 +172,7 @@ class Joint(Assembly):
 
 
 def test_for_is_the_screws_bom_id_on_both_its_holes_and_on_a_clip_mount():
-    from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
+    from aicad.hole.kernel.fab_holes import pack_hole_rows, screw_hole_ids
     from aicad.kernel.fab_screws import clip_screws, designation_of, screw_rows
 
     r = build(Joint(), checks=False)
@@ -285,7 +285,7 @@ class CrossDrilledShaft(Part):  # the vise's screw head: a Ø30 shaft end cross-
 
 def test_a_cross_drilled_shaft_is_not_a_hole():
     """The vise's finding: the head's own cylinder read as a Ø30 hole, its one probe landing in the cross hole."""
-    from aicad.kernel.fab_holes import brep_holes
+    from aicad.hole.kernel.fab_holes import brep_holes
 
     node = build(CrossDrilledShaft()).built
     found = brep_holes(node.local_body.shape)

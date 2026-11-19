@@ -1176,8 +1176,3 @@ from aicad.kits.weld_frame import (  # the frame checks, which read this module 
     pedalling,
     tube_frame,
 )
-
-
-from aicad.core.deprecated import module_getattr as _deprecated  # noqa: E402
-
-__getattr__ = _deprecated(__name__)  # the names renamed in the audit's phase 5 (`aicad.core.deprecated`)

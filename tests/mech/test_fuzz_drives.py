@@ -837,7 +837,7 @@ def test_fuzz_a_counter_range_holds_only_where_both_ends_do(rise, spread, fric, 
     held only where both ends are held; widening the most never turns an unheld balance held."""
     from types import SimpleNamespace
 
-    from aicad.kernel.sizing import _balance
+    from aicad.kits.mech.kernel.sizing_measured import _balance
 
     axis = SimpleNamespace(rise=rise, rise_lo=max(rise - spread, 0.0), fric=fric)
     assert _balance(axis, lo, lo) == _balance(axis, lo)

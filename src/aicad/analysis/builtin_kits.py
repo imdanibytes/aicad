@@ -4,17 +4,12 @@ module's name on one line), in the files' name order. A new built-in kit adds it
 in parallel touch no file in common; `aicad.analysis.kits.load_builtin` imports each, and each registers its
 `AnalysisKit` on import.
 
-`TOP_LEVEL`: the spellings of kits older than the registry, kept as `aicad.<name>` (`from aicad import thermal`); a
-new kit is spelled `from aicad.kits import <name>` and adds nothing to it.
-
 Pure Python: reads the folder's file names and lines, never imports a kit."""
 from pathlib import Path
 
 CORE = "aicad.analysis.fallbacks"  # the core's: temperature and modulus, their declared fallbacks and readers
 FOLDER = Path(__file__).parent / "builtin"
 SUFFIX = ".kit"
-
-TOP_LEVEL = {"thermal": "aicad.kits.thermal"}
 
 _FOUND: list = []
 
@@ -31,7 +26,3 @@ def builtin_modules() -> tuple:
     return _FOUND[0]
 
 
-def __getattr__(name: str):
-    if name == "BUILTIN":  # the old name of the list
-        return builtin_modules()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")  # builtin-ok: the module protocol

@@ -383,7 +383,7 @@ def test_catalog_override():
 def test_a_bought_parts_spec_overrides_by_its_name():
     """Batch 10 (batch 9 leftover): `-o end_mill=C3D_102` failed: the override searched the catalog's own items only,
     not the bought parts' specs."""
-    from aicad.parts import tool_data
+    from aicad.kits.cnc import tool_data
     from aicad.project import OverrideError, Overrides
 
     class Stage(Part):

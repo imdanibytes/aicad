@@ -75,8 +75,8 @@ def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.
     """The frame rule on readings as given: `rigid`/`pinned` each `(slack, rotation)` or None (a mechanism)."""
     from types import SimpleNamespace
 
-    import aicad.kernel.belt_checks as bc
-    import aicad.kernel.structure as ks
+    import aicad.kits.mech.kernel.belt_measured as bc
+    import aicad.structure.kernel.structure_measured as ks
     from aicad.parts import drive_data as dd
 
     def reading(bound, got):

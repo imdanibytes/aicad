@@ -57,7 +57,7 @@ class Tight(Assembly):
 def test_a_span_that_cant_turn_is_drawn_whole_along_its_chord():
     """OCCT-049's guard: a span that can't turn is drawn as its chord, each piece swept on its own, so the body is
     whole (this cable is that one chord; a chord kinked between arcs is `test_fuzz_w1_body`'s kinked path)."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     part = Tight()
     built = evaluate(part)
@@ -74,8 +74,8 @@ def test_the_guard_sweeps_occt_049s_own_kinked_path_whole():
     joined path stops at the kink, half of it."""
     from types import SimpleNamespace
 
-    from aicad.kernel.cables import Free, SolvedCable, cable_shape
-    from aicad.parts.cable_path import PathLine, Way
+    from aicad.cables.kernel.solve import Free, SolvedCable, cable_shape
+    from aicad.cables.path import PathLine, Way
 
     spine = ((0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 100.0, 0.0))
     pieces = tuple(PathLine(a, b) for a, b in zip(spine, spine[1:]))
@@ -89,8 +89,8 @@ def test_the_guard_sweeps_occt_049s_own_kinked_path_whole():
 
 def test_a_short_sweep_is_refused_naming_the_cable(monkeypatch):
     """The guard's check: a piece's pipe more than 1% short of πr²·its length is `bad-cable` (never a silent stub)."""
-    from aicad.kernel import cables
-    from aicad.parts.cable_path import PathLine
+    from aicad.cables.kernel import solve as cables
+    from aicad.cables.path import PathLine
 
     real = cables._pipe
     monkeypatch.setattr(cables, "_pipe", lambda piece, r: real(PathLine(piece.start, tuple(
@@ -103,7 +103,7 @@ def test_a_short_sweep_is_refused_naming_the_cable(monkeypatch):
 
 def test_a_cable_weighs_its_g_per_m_and_one_with_none_nothing():
     """Spec §1: its body weighs its g/m (CF9 4x0,5: 36g/m); a cable with no published weight has no mass."""
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.solve import solve_cable
 
     part = Tight(gap=100 * mm)
     built = evaluate(part)

@@ -1,4 +1,4 @@
-"""A stiffness check's report (`structure.stiffness_ok`, `mech.tip_ok`; R2 spec §4 "What it reports", "The verdict"):
+"""A stiffness check's report (`structure.stiffness_ok`, `cnc.tip_ok`; R2 spec §4 "What it reports", "The verdict"):
 per load direction, at its worst pose, in ISO 230-1's terms: the direct compliance as a band with its centre, the
 cross compliance, the target with its inputs (beside the reference figures, where the check's `Voice` has them: a
 tip's routers); the terms ranked by their share of the work at the centre (the top five printed, every one in the

@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.parts import clip_rules as clr
+from aicad.cables import clip_rules as clr
 
 
 @given(st.floats(1, 5000), st.floats(50, 610))

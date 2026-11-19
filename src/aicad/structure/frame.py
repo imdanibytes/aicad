@@ -16,7 +16,6 @@ Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
 import contextlib
 import functools
 import hashlib
-import importlib
 import os
 import sys
 from dataclasses import dataclass, field
@@ -1253,10 +1252,3 @@ def solve(frame: BeamFrame, fixed: dict, loads: dict, *, passes: int | None = No
                     beam_energy, [f for f, _ in readings], np.array([e for _, e in readings]), super_energy)
 
 
-def __getattr__(name: str):
-    # `Linear` and `LinearSolution` live in `aicad.structure.frame_linear`, which builds on this module: served from
-    # there on first use, so `from aicad.structure.frame import Linear` keeps working.
-    if name in ("Linear", "LinearSolution"):
-        value = globals()[name] = getattr(importlib.import_module("aicad.structure.frame_linear"), name)
-        return value
-    raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError

@@ -103,7 +103,7 @@ def _covered(flags, faces, on) -> bool:
     the two agree. Both faces must be `on`'s: a lip stood flush on a wall's
     inner face merges with it, and the wall under it (the body's outer face
     to that merged face) stays with the plain `min_wall()`."""
-    from aicad.core.part import allow_covers
+    from aicad.core.part_joints import allow_covers
 
     found = flags(*faces)
     return bool(found) and all(allow_covers(on, tag) for tag in found)

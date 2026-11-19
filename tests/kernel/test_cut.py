@@ -68,7 +68,7 @@ def test_the_registry_entry():
 
 
 def test_a_profile_reads_its_plate_cut_length_and_pierces():
-    from aicad.kernel.cut_lints import describe
+    from aicad.processes.cut.kernel.cut_lints import describe
 
     r = build(Plate(), CUT)
     assert not _codes(r, "cut-profile") and not _codes(r, "cut-thickness")
@@ -140,8 +140,8 @@ def test_the_cut_section_reads_and_refuses(tmp_path):
 
 
 def test_the_blank_and_the_rules():
-    from aicad import cut_rules as rules
-    from aicad.kernel.cut_lints import blank
+    from aicad.processes.cut import cut_rules as rules
+    from aicad.processes.cut.kernel.cut_lints import blank
 
     r = build(Plate(), CUT)
     assert blank(r.built, object(), "80 x 40 x 5 mm", "steel", CUT) == "80 x 40 mm profile from 5mm plate, laser cut " \
@@ -160,7 +160,7 @@ class Two(Assembly):
 
 def test_the_fab_pack_writes_cut_md_and_a_dxf_per_row(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_cut import pack
+    from aicad.processes.cut.kernel.fab_cut import pack
 
     profile = CUT
     r = build(Two(), profile)

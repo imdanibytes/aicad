@@ -22,8 +22,8 @@ from aicad.kernel.faces import bounds, is_valid, solids_of, volume
 from aicad.parts import LimitSwitch, Nema, PowerSupply, SpeedController, StepperDriver
 from aicad.parts.data import PartError
 from aicad.parts.drive_data import MKS_DLC32, BoardPort
-from aicad.parts.elec import SwitchCase, switch_geometry
-from aicad.parts.elec_data import (BOX_MASS, D2F_MOUNT, DRIVER_EARS, OWN_CASE, SOCKETS, ControllerSpec, DriverSpec,
+from aicad.electrics.devices import SwitchCase, switch_geometry
+from aicad.electrics.device_catalogue import (BOX_MASS, D2F_MOUNT, DRIVER_EARS, OWN_CASE, SOCKETS, ControllerSpec, DriverSpec,
                                    SwitchSpec, case_top, controller, driver, socket, switch)
 
 
@@ -298,7 +298,7 @@ def test_every_dlc32_port_lies_on_its_board():
 
 
 def test_the_48v_spindle_cites_nothing_of_the_100v_kits_text():
-    from aicad.parts.tool_data import spindle
+    from aicad.kits.cnc.tool_data import spindle
     s = spindle("DC52_500W_48V")
     for f in ("power_out", "rpm_min", "rpm_max"):
         src = getattr(s, f).source
@@ -322,7 +322,7 @@ def test_a_drivers_socket_of_the_wrong_type_is_refused_cleanly(bad):
 
 
 def test_a_sensor_ask_lists_its_own_family_first():
-    from aicad.catalog import lookup
+    from aicad.catalog_search import lookup
     assert [i.family for i in lookup("inductive sensor")][:2] == ["inductive", "inductive"]
     assert [i.family for i in lookup("optical endstop")][:2] == ["slot", "slot"]
     assert [i.family for i in lookup("proximity sensor")][:2] == ["inductive", "inductive"]
@@ -347,7 +347,7 @@ def test_the_housing_hint_offers_only_what_the_socket_takes():
 
 
 def test_screw_terminal_asks_find_the_screw_blocks_only():
-    from aicad.catalog import lookup
+    from aicad.catalog_search import lookup
     for q in ("screw terminal", "screw terminal block", "screw terminals"):
         names = {i.name for i in lookup(q)}
         assert {"KF301_508", "BLOCKMASTER_508", "UT_25"} <= names, q
@@ -355,7 +355,7 @@ def test_screw_terminal_asks_find_the_screw_blocks_only():
 
 
 def test_a_terminals_catalogue_line_names_its_form():
-    from aicad.parts.cable_data import TERMINALS
+    from aicad.cables.catalogue import TERMINALS
     assert TERMINALS["FERRULE_15"].extra()["form"] == "ferrule" and TERMINALS["JST_XH"].extra()["form"] == "housing"
 
 

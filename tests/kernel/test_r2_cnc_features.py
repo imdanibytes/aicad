@@ -367,7 +367,7 @@ def test_allow_still_refuses_an_error_that_stops_the_build():
 
 def test_one_shop_rule_for_the_profile_and_a_part():
     """T10 m2: `[cnc] shop` and a part's `shop` are checked by `cnc_rules.shop_problem`, one wording."""
-    from aicad import cnc_rules
+    from aicad.processes.cnc import cnc_rules
 
     expected = cnc_rules.shop_problem("home")
     assert expected.startswith("shop is \"send-out\"") and expected.endswith("got 'home'")
@@ -383,7 +383,7 @@ def test_a_short_engagement_names_a_length_that_fits_every_pair():
     """T10 m5: grips of 6 and 9mm into a 10mm thread: an M5x16 engages 7 to 10mm (2·d at the deeper grip, 10mm at the
     shallower one, at the thread's end); no longer screw fits both, so a deeper tap is named."""
     from aicad import M5
-    from aicad.kernel.hole_checks import _engaging_fix
+    from aicad.hole.kernel.hole_checks import _engaging_fix
 
     assert _engaging_fix(M5, 6.0, 9.0, 10.0, 10.0) is None or "M5x16" not in _engaging_fix(M5, 6.0, 9.0, 10.0, 10.0)
     assert _engaging_fix(M5, 6.0, 6.0, 10.0, 12.0) == "an M5x16 engages 10.0mm"

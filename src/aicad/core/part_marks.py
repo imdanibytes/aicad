@@ -236,7 +236,9 @@ class PartMarks:
         """`allow(on=on)` names a feature, an instance, a face ref or a port of this part, or a part below it (a
         child, or a part deeper down: a kit sub-assembly's own part, whose build() the caller cannot edit):
         `bad-allow` otherwise."""
-        owner = _part._allow_owner(on)
+        from aicad.core.part_joints import _allow_owner
+
+        owner = _allow_owner(on)
         if owner is self:
             return
         if isinstance(on, _part.Part):
@@ -309,6 +311,7 @@ class PartMarks:
     def _check_follows_binding(self, spec: "Spec", role: "Role", value: object, bad: Callable) -> None:
         """`value` for `role` of `spec`: the right kind of thing, and this part's to bind: `bad-follows` otherwise."""
         from aicad.core.features import Holes  # features imports this module
+        from aicad.core.part_joints import _allow_owner
 
         name, kind = role.name, role.kind
         takes = {
@@ -332,7 +335,7 @@ class PartMarks:
                 return
             raise bad(f"{spec}: role '{name}' got {_part._what(value)} ({value.path}), which is neither {self.path} nor "
                       f"one of its children; a part role takes this part or a direct child")
-        owner = _part._allow_owner(value)
+        owner = _allow_owner(value)
         if owner is None:
             raise bad(f"{spec}: role '{name}' got {_part._what(value)}, which no part owns yet; assign it to self.<name> "
                       f"first")

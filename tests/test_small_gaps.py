@@ -12,8 +12,8 @@ from aicad.fab.bom import bom_csv, bom_md
 from aicad.kernel import feature_apply
 from aicad.kernel.fab_bom import bom_rows
 from aicad.kernel.tagged import KernelOpError
-from aicad.parts import clip_rules as clr
-from aicad.parts.clip_data import CLIPS
+from aicad.cables import clip_rules as clr
+from aicad.cables.clip_catalogue import CLIPS
 
 # --- the batch's fallback ----------------------------------------------------------------------------------------
 

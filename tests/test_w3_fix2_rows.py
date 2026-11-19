@@ -5,12 +5,12 @@ import json
 
 import pytest
 
-from aicad.catalog import lookup
+from aicad.catalog_search import lookup
 from aicad.cli import main
 from aicad.cards._core import Source
 from aicad.core.units import V, mm
 from aicad.parts.data import PartError
-from aicad.parts.elec_data import (
+from aicad.electrics.device_catalogue import (
     CONTROLLERS,
     DRIVERS,
     SUPPLIES,
@@ -21,7 +21,7 @@ from aicad.parts.elec_data import (
     SwitchSpec,
     switch,
 )
-from aicad.parts.tool_data import ToolSpec, spindle
+from aicad.kits.cnc.tool_data import ToolSpec, spindle
 
 
 def _sw(**kw):

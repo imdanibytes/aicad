@@ -4,7 +4,8 @@ import math
 
 import pytest
 
-from aicad import Assembly, Hz, N, mm, tube_rules
+from aicad import Assembly, Hz, N, mm
+from aicad.processes.tube import tube_rules
 from aicad.core.graph import ModelError
 from aicad.kits import weld
 from aicad.kits.mech.stands import buckling

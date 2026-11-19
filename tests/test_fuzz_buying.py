@@ -13,8 +13,8 @@ from hypothesis import strategies as st
 
 from aicad.cards._core import sourced
 from aicad.core.units import mm
-from aicad.parts.cable_data import TERMINALS
-from aicad.parts.clip_data import HT_MB_BASE, clip
+from aicad.cables.catalogue import TERMINALS
+from aicad.cables.clip_catalogue import HT_MB_BASE, clip
 from aicad.parts.stock_data import CutStock
 
 lengths = st.floats(1, 6000, allow_nan=False, allow_infinity=False)
@@ -34,7 +34,7 @@ def test_an_order_fits_one_piece_exactly_when_its_long_side_does(longest, minus,
 @given(st.sampled_from(["HT_MB3A", "HT_MB4A", "HT_MB3APT_A"]), st.floats(0.1, 3.8, allow_nan=False),
        st.floats(1.0, 30.0, allow_nan=False), st.sampled_from(["cnc", "fdm"]))
 def test_a_typical_bases_screw_engages_within_its_cap_over_the_bases_it_names(name, t, wall, process):
-    from aicad.parts.clip_rules import bought, mount_plan
+    from aicad.cables.clip_rules import bought, mount_plan
 
     spec = clip(name)
     t = min(t, spec.height.value)

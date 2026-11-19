@@ -11,7 +11,8 @@ from aicad.electrics.circuits import GRBL_PULL_UP, SIGNAL_AMPS
 from aicad.electrics.device_catalogue import DRIVERS, SWITCHES
 from aicad.electrics.electrics_ok import GRBL_WIRING, JAMECO, MARGIN, MEAN_WELL_70
 
-tr = importlib.import_module("aicad.kits.mech.trips")  # the module (`aicad.kits.mech.trips` the name is the function)
+tr = importlib.import_module("aicad.kits.mech.trips")
+hm = importlib.import_module("aicad.kits.cnc.homing")  # the kit's grbl homing: its seek
 
 WIDTH = 116
 HEADINGS = (
@@ -52,7 +53,7 @@ def rapid_d() -> float:
 
 
 def seek_d() -> float:
-    return tr.stopping(tr.SEEK_SPEED, ROUTER[1])
+    return tr.stopping(hm.SEEK_SPEED, ROUTER[1])
 
 
 def seek_verdict(name: str) -> str:
@@ -68,7 +69,7 @@ def table_lines() -> list[str]:
     mount) against d at rapid and at the homing seek, and the flat a dog needs (t + d)."""
     d, ds = rapid_d(), seek_d()
     out = [f"  d = v²/2a: rapid {ROUTER[0]:g}mm/s at {ROUTER[1]:g}mm/s² is {d:.1f}mm; the homing seek "
-           f"({tr.SEEK_SPEED * 60:g}mm/min) is {ds:.3f}mm",
+           f"({hm.SEEK_SPEED * 60:g}mm/min) is {ds:.3f}mm",
            "  head-on: room = 0.9 ot - 2t is what the lever has left to stop in; it passes where room > d",
            f"  (slotted: adjusted=True, t the row's tolerance; printed: t gains +/-{PRINTED:g}mm)",
            f"  {'row':<17}{'ot':>5}{'md':>5}  {'room slotted':>13}{'room printed':>13}  {'rapid':<7}{'seek only':<14}"
@@ -258,7 +259,7 @@ def electrics_text() -> str:
             f"setting); a sensor's trip spread by IEC 60947-5-2: it may operate anywhere from sa x k to {SPREAD:g} x sn x k from its face. "
             "speed= and accel= are the axis's rapid, else the mech.drives_ok on the same slide in the same checks(); "
             "seek_only=True reads grbl's homing seek instead "
-            f"({tr.SEEK_SPEED * 60:g}mm/min), and the record says the design then depends on soft limits being on (the "
+            f"({hm.SEEK_SPEED * 60:g}mm/min), and the record says the design then depends on soft limits being on (the "
             "pack's build order notes the controller's settings, and GAPS.md lists them). "
             "turns leaves a switch's actuator to trips, for these strikers on a sweep along this slide; the case "
             "stays swept.", "  "),

@@ -6,8 +6,8 @@ import pytest
 
 from aicad import Assembly, N, build, joint, m, mm, um
 from aicad.parts import EndMill, Nema, PartError, Spindle
-from aicad.parts import tool_data as td
-from aicad.structure import springs as sp
+from aicad.kits.cnc import tool_data as td
+from aicad.kits.cnc import tool_springs as sp
 
 
 def _um(k: float, force: float = 30.0) -> float:
@@ -133,7 +133,7 @@ def test_a_cuts_peak_is_its_largest_instant_force():
     flutes at 0.04mm peak at kc·ap·fz = 27.3N (mean 26.1N); one flute at the same feed rate (fz 0.12mm) also means
     26.1N but peaks at 81.9N, π times its mean. (R2 fix B2: the three flutes with no runout, runout=0*mm: at the
     research's 30µm their 0.04mm is one effective tooth, the next test.)"""
-    from aicad.parts.cutting import cutting_force
+    from aicad.kits.cnc.cutting import cutting_force
 
     three = cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=0 * mm)
     one = cutting_force("hardwood", td.ONSRUD_63_620, fz=0.12 * mm, ap=2.5 * mm, ae=6.35 * mm)
@@ -152,7 +152,7 @@ def test_a_cutter_cuts_on_one_effective_tooth_when_fz_is_under_twice_the_runout(
     takes one effective tooth when fz is under about twice the runout. With none stated, the research's 30µm (its top,
     assumed): the #201's three flutes at 0.04mm put the whole 0.12mm a turn on one flute and peak at 81.9N, as the
     Onsrud's one flute does at the same feed rate; the mean is the same 26.1N. At a stated 10µm they cut on all three."""
-    from aicad.parts.cutting import cutting_force
+    from aicad.kits.cnc.cutting import cutting_force
 
     slot = dict(ap=2.5 * mm, ae=6.35 * mm)
     three = cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, **slot)
@@ -171,8 +171,8 @@ def test_a_cutter_cuts_on_one_effective_tooth_when_fz_is_under_twice_the_runout(
 def test_a_spindles_own_runout_sets_the_effective_teeth():
     """The DC52's listed 0.01 to 0.05mm (its top kept) puts the #201 at 0.08mm a tooth on one flute; the 2.2kW
     spindle's 0.01mm keeps its three at 0.04mm. A stated runout= is used over the spindle's."""
-    from aicad.parts import tool_data
-    from aicad.parts.cutting import cutting_force
+    from aicad.kits.cnc import tool_data
+    from aicad.kits.cnc.cutting import cutting_force
 
     slot = dict(ap=1.0 * mm, ae=6.35 * mm)
     dc = cutting_force("hardwood", td.C3D_201, fz=0.08 * mm, spindle=tool_data.DC52_500W, **slot)
@@ -187,7 +187,7 @@ def test_a_metals_one_tooth_peak_is_kienzles_at_the_whole_chip():
     """6061 in a slot 0.5mm deep (the research's aluminium slot) at 0.04mm a tooth on the #201: one effective tooth
     takes 0.12mm, kc1.1·h^(1-mc)·ap = 350 x 0.12^0.75 x 0.5 = 35.7N; the mean stays at the nominal chip (Kienzle's
     larger kc: the conservative reading). Its text gives the metal's formula and the radial share (m6)."""
-    from aicad.parts.cutting import cutting_force
+    from aicad.kits.cnc.cutting import cutting_force
 
     cut = cutting_force("aluminium_6061", td.C3D_201, fz=0.04 * mm, ap=0.5 * mm, ae=6.35 * mm)
     assert cut.teeth == 1 and cut.peak.value == pytest.approx(350 * 0.12 ** 0.75 * 0.5, rel=1e-4)
@@ -200,7 +200,7 @@ def test_a_metals_one_tooth_peak_is_kienzles_at_the_whole_chip():
 
 def test_a_runout_is_a_length_of_zero_or_more():
     from aicad.core.graph import ModelError
-    from aicad.parts.cutting import cutting_force
+    from aicad.kits.cnc.cutting import cutting_force
 
     for bad in (-0.01 * mm, float("nan") * mm):
         with pytest.raises(ModelError, match="runout is the cutter's runout, 0 or more") as exc:

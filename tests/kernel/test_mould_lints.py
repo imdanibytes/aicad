@@ -1,5 +1,5 @@
 """The moulding process (the tire example): `[mould]` in the profile, `Mould` (two-plate and segmented), `Part.cored()`,
-and the four moulding lints (`aicad.kernel.mould_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30,
+and the four moulding lints (`aicad.processes.mould.kernel.mould_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30,
 y ±20, z 0..20) in a two-plate mould along +z, and a ring round z (r 80 to 100, z ±10, its outer corners chamfered)
 in a segmented mould."""
 import math

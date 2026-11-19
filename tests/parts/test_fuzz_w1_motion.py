@@ -23,7 +23,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad.kernel.measure import MOTION_SAFETY, SPAN_POINTS, _span_points
-from aicad.parts.cable_path import Way, span
+from aicad.cables.path import Way, span
 
 
 @st.composite

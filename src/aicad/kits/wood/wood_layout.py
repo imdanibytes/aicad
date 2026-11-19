@@ -5,8 +5,8 @@ yard sells, the fewest boards it can, per species and quarter, with a saw kerf b
 equal share, plus the width allowance, by its rough length), a part of one board one blank; each blank's grain runs
 along its length, and so along the board's: a blank is never turned.
 
-**Packing** (`lay_out`): first fit decreasing guillotine packing, `aicad.kits.framing.board_rules.nest`'s (the sheet goods'), with
-`turns` off. Blanks go largest first; each takes the first free rectangle of the first board it fits, and the rest of
+**Packing** (`lay_out`): first fit decreasing guillotine packing, `aicad.guillotine.nest`'s (the sheet goods' too),
+with `turns` off. Blanks go largest first; each takes the first free rectangle of the first board it fits, and the rest of
 the rectangle is split by one straight cut (a rip or a crosscut), the kerf between. A blank no open board holds opens a
 new board of the largest size sold. Boards already bought (`offcuts`: a thicker quarter's of the same species, the
 cut list's choice) take what one-board blanks fit their free rectangles first, planed down. Each board is then bought as the smallest size sold that holds its blanks, laid
@@ -22,8 +22,8 @@ each came from.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.kits.framing import board_rules
-from aicad.kits.framing.board_rules import Piece, nest, sizes_of
+from aicad.guillotine import Laid, Piece, nest, place, sizes_of
+from aicad.kits.wood.wood_rules import KERF
 
 
 @dataclass(frozen=True)
@@ -163,8 +163,8 @@ def _onto(blocks: list, offcuts, kerf: float) -> list:
     for block in sorted(blocks, key=lambda b: -b.blanks[0].area):
         blank = block.blanks[0]
         for board in offcuts:
-            laid = board_rules.Laid((board.length, board.width), [], list(board.free))
-            if board_rules._place(laid, Piece(block, blank.length, blank.width, turns=False), kerf):
+            laid = Laid((board.length, board.width), [], list(board.free))
+            if place(laid, Piece(block, blank.length, blank.width, turns=False), kerf):
                 p = laid.placed[-1]
                 board.cuts += block.cuts(p.x, p.y, kerf)
                 board.free = laid.free
@@ -174,7 +174,7 @@ def _onto(blocks: list, offcuts, kerf: float) -> list:
     return rest
 
 
-def lay_out(blanks: list, sizes, kerf: float = board_rules.KERF, offcuts=()) -> BoardLayout:
+def lay_out(blanks: list, sizes, kerf: float = KERF, offcuts=()) -> BoardLayout:
     """`blanks` (`Blank`s, of one species and quarter) laid out on boards of `sizes` (`(length, width)` pairs, mm,
     either order) with `kerf` (mm) between blanks: first fit decreasing guillotine packing, a glue-up's blanks in
     sequence from one board where they fit, each board the smallest size sold that holds its blanks (see the module).

@@ -192,6 +192,7 @@ GEAR = Process("gear", "a gear: its blank turned on a lathe about its turn_axis 
                          "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),
                errors=("gear-runout",),  # a gear's shoulder in its cutter's way
                blank="aicad.kits.machining.kernel.gear_lints:blank",
-               part_check="aicad.kits.machining.gear_rules:check_part")
+               part_check="aicad.kits.machining.gear_rules:check_part",
+               drawing="aicad.kits.machining.kernel.gear_lints:drawing_notes")
 
 PROCESSES = (CNC, TURN, GEAR,)  # the kit's `processes`, in this order

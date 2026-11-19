@@ -14,7 +14,7 @@ from aicad import Assembly, Box, Cylinder, Part, build, deg, mm
 from aicad.drawing.lint import undimensioned_body
 from aicad.drawing.model import Seg, View2D
 from aicad.drawing.kernel.drawing_auto import auto_dims, body_needs, solid_items
-from aicad.drawing.kernel.drawing_flat import flat_dims
+from aicad.kits.sheet.kernel.drawing_flat import flat_dims
 from aicad.kernel.shop_frame import shop_frame
 
 # ribs across the floor's front half, bosses on its back half: none swallows another

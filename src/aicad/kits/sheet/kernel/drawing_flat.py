@@ -1,7 +1,8 @@
-"""A sheet-metal part's flat view on its drawing (the PC case's finding 8: its drawing showed the formed part only):
-the flat pattern (`kernel.unfold`, as `kernel.fab_sheet.flat_view` draws it for `sheet/`'s DXF: the cut outline, each
-bend's centre line with its note, the louvres thin), out of projection and labelled `Flat pattern, <t>mm`, with the
-blank's two overall sizes and each bend line's ordinate from the blank's lower left corner. Kernel.
+"""A sheet-metal part's flat view on its drawing (the PC case's finding 8: its drawing showed the formed part only),
+the sheet process's extra view (`aicad.process.Process.view`: `view`): the flat pattern (`kernel.unfold`, as
+`kernel.fab_sheet.flat_view` draws it for `sheet/`'s DXF: the cut outline, each bend's centre line with its note, the
+louvres thin), out of projection and labelled `Flat pattern, <t>mm`, with the blank's two overall sizes and each bend
+line's ordinate from the blank's lower left corner. Kernel.
 
 A bend line at a slant has no ordinate: a note says so. Each hole of the blank is located on it too (round two): a
 round one by its centre, a cut-out by its box's corners, so the blank can be marked out by hand as the DXF cuts it. The records are automatic (`Sheet.auto`, `kind`
@@ -30,6 +31,15 @@ def flat_view(node, profile):
         return None, f"no flat pattern: {flat.message}"
     view = view_of(flat, KEY)
     return type(view)(view.name, view.prims, view.box, f"Flat pattern, {_num(flat.thickness)}mm"), flat
+
+
+def view(node, profile):
+    """The sheet process's view hook (`aicad.process.Process.view`): `(KEY, View2D, dims)` of `node`'s flat pattern,
+    `dims(view, first, places)` its automatic sizes (`flat_dims`), or the note why it has none."""
+    drawn, flat = flat_view(node, profile)
+    if drawn is None:
+        return flat
+    return KEY, drawn, lambda v, first, places: flat_dims(v, flat, first, places)
 
 
 def _hole_points(ring) -> list:

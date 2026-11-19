@@ -12,7 +12,7 @@ from aicad.drawing.lint import BODY_CODE, CODE
 from aicad.drawing.model import Seg, Text
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.drawing.kernel.drawing_auto import thread_designation
-from aicad.drawing.kernel.drawing_flat import KEY as FLAT
+from aicad.kits.sheet.kernel.drawing_flat import KEY as FLAT
 from aicad.profile import Profile
 from aicad.thread.spec import ThreadSpec
 

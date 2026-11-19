@@ -372,10 +372,8 @@ def _fastener_rows(root, profile):
                             f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
-    from aicad.kits.framing.framing_rules import NAIL_SIZES
-    from aicad.kits.framing.kernel.fab_timber import nail_totals
+    from aicad.process import named, processes
 
-    nailed = nail_totals(root)  # the shed: the framing kit's nails, by size
     placed = _placed_hardware(root)  # hardware spec §2: placed bolts and washers are bought rows of their own
     if "washer" in placed:
         found = [f for f in found if f.designation != WASHERS]
@@ -391,10 +389,10 @@ def _fastener_rows(root, profile):
         rows.append(Row("", "fastener", f.designation, f.qty, "each", "", "", "", "", ", ".join(f.joints), f.source,
                         f.note))
         comes.append(f.comes_with)
-    for size, (count, where) in nailed.items():
-        rows.append(Row("", "fastener", f"round wire nail {size.replace('x', ' x ')}mm (EN 10230-1)", count, "each",
-                        "", "", "", "", ", ".join(where), "model", f"bright or galvanised; {NAIL_SIZES.title}"))
-        comes.append(None)
+    for hook in dict.fromkeys(p.bom for p in processes().values() if p.bom is not None):
+        for row in named(hook)(root, profile):  # each process's own rows (`Process.bom`: the shed's timber nails)
+            rows.append(row)
+            comes.append(None)
     return rows, comes, gaps, screws, clips, diags, reached
 
 

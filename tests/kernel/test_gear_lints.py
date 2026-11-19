@@ -146,8 +146,8 @@ def test_the_bom_and_the_drawing_say_how_the_teeth_are_cut(wheel):
     node, _, row = find_made(wheel, wheel.built.part.path, bom)
     assert "turned from Ø35mm round bar" in row.stock and row.stock.endswith(", its teeth hobbed (m1.5, 19 teeth)")
     assert fields(wheel, node, row, bom, GEAR)["tolerance"] == GEAR.cnc_tolerance
-    assert drawing_notes(node, GEAR) == ["TEETH: hobbed (m1.5, 19 teeth); the blank turned, then the teeth cut to the "
-                                         "gear's data"]
+    assert drawing_notes(None, node, None, None, GEAR) == (["TEETH: hobbed (m1.5, 19 teeth); the blank turned, then "
+                                                            "the teeth cut to the gear's data"], set())
 
 
 def test_the_gears_drawing_carries_its_teeth_note(wheel):

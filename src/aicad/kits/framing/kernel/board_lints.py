@@ -10,6 +10,7 @@ in its own axes, its cut size the other two (the longer its length), its product
   outline, openings, a body smaller than its box) and its mass.
 - `board-size` (warning): a cut size no sheet sold holds (`sheets_for`: `[board] sheets`, else its product's own
   sheet, else `board_rules.SHEETS`), turned across the sheet only where it may (`SheetPanel.grain`)."""
+from aicad import guillotine
 from aicad.kits.framing import board_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import volume
@@ -23,12 +24,12 @@ def sheets_for(part, profile) -> tuple:
     """The sheet sizes `part` is nested on and bought as, `(length, width)` mm each: the project's `[board] sheets`,
     else its spec's own sheet (the timber card's plywood and OSB), else `board_rules.SHEETS`."""
     if profile is not None and profile.board_sheets is not None:
-        return rules.sizes_of((a.value, b.value) for a, b in profile.board_sheets)
+        return guillotine.sizes_of((a.value, b.value) for a, b in profile.board_sheets)
     spec = optional(part, "spec")
     sheet = getattr(spec, "sheet", None)
     if sheet is not None:
-        return rules.sizes_of([(sheet[0].value, sheet[1].value)])
-    return rules.sizes_of(rules.SHEETS)
+        return guillotine.sizes_of([(sheet[0].value, sheet[1].value)])
+    return guillotine.sizes_of(rules.SHEETS)
 
 
 def kerf_of(profile) -> float:
@@ -95,7 +96,7 @@ def _stock(shape, part, names, sources, profile) -> list[Diagnostic]:
 def _size(shape, part, names, sources, profile) -> list[Diagnostic]:
     d = describe(part, shape, profile)
     sizes = sheets_for(part, profile)
-    if any(rules.fits_sheet(d["length"], d["width"], d["turns"], s) for s in sizes):
+    if any(guillotine.fits_sheet(d["length"], d["width"], d["turns"], s) for s in sizes):
         return []
     sold = ", ".join(f"{a:g} x {b:g}" for a, b in sizes)
     how = "" if d["turns"] else " with its grain along the sheet"

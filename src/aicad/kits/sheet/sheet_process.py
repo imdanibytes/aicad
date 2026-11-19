@@ -113,6 +113,7 @@ SHEET = Process("sheet", "sheet metal: cut flat (laser or punch), bent on a pres
                  "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",
                  "sheet-corner", "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force", "hole-edge"),
                 lints_module="aicad.kits.sheet.kernel.sheet_lints", lint_infos=SHEET_LINTS, part_file="step",
+                view="aicad.kits.sheet.kernel.drawing_flat:view",  # its flat pattern on its drawing
                 pack="aicad.kits.sheet.kernel.fab_sheet",
                 # the flat pattern and the blank read the whole part
                 scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",

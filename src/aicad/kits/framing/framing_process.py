@@ -45,7 +45,9 @@ TIMBER = Process("timber", "sawn timber: cut to length from a merchant's stock s
                  "and trimmed where it bears, nailed (aicad.kits.framing)", "timber",
                  ("timber-stock", "timber-length", "hole-edge"),
                  lints_module="aicad.kits.framing.kernel.timber_lints", lint_infos=TIMBER_LINTS, machined=True,
+                 bom="aicad.kits.framing.kernel.fab_timber:bom_rows",
                  pack="aicad.kits.framing.kernel.fab_timber",
+                 drawing="aicad.kits.framing.kernel.fab_timber:drawing_notes",
                  colour="#C8A165", scopable=("hole-edge",), blank="aicad.kits.framing.kernel.timber_lints:blank",
                  places=0)
 

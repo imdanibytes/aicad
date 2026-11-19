@@ -27,7 +27,7 @@ stock): a board shrinks from `made` to the driest season's EMC and swells to the
 widths, and boards wider than about 200mm are scarce and cup: a wider part is glued up from narrower boards
 (`boards=`). The cut list adds allowances to each part's finished size (`WIDTH_ALLOWANCE`, `LENGTH_ALLOWANCE`),
 lays the rough blanks out on the boards a yard sells (`STOCK_WIDTHS` by `STOCK_LENGTHS`, else `[wood] stock`; the
-packing is `aicad.wood_layout`'s) with a saw kerf (`KERF`), and adds `DEFECTS` to the boards' board feet for the knots
+packing is `aicad.kits.wood.wood_layout`'s) with a saw kerf (`KERF`), and adds `DEFECTS` to the boards' board feet for the knots
 and checks cut out of them.
 
 **Cup and glue lines** (round two): a flatsawn board cups as its faces move apart over the year (`cup`, a typical

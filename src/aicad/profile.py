@@ -47,16 +47,16 @@ FDM printer's settings, the fit allowances and the materials.
   typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
   furniture stock): a board shrinks from `made` to the driest season's equilibrium moisture content and swells to
   the dampest's. `stock = [{ quarter = "5/4", width = "200mm", length = "3m", species = "white_oak" }, ...]`, the
-  rough boards the yard sells that the cut list lays the blanks out on (`aicad.wood_layout`): each a quarter (4/4 to
+  rough boards the yard sells that the cut list lays the blanks out on (`aicad.kits.wood.wood_layout`): each a quarter (4/4 to
   16/4), a width and a length, and optionally the species (a material name) it is sold in, else any; unset, 150, 200
   and 250mm wide by 2.4, 3.0 and 3.6m in every quarter (`wood_rules.STOCK_SOLD`, typical).
 - `[timber]` (the shed): `longest = "4.8m"`, the longest length the timber cut list buys (`framing_rules.lay_out`), a
   length that is easy to carry home; unset, any length the timber card sells. A piece longer than it is still bought,
   on the shortest length sold that holds it, and the pack says so.
 - `[board]` (sheet goods: the shed's deck, cladding and sheathing): `sheets = [["2440mm", "1220mm"], ["2400mm",
-  "1200mm"]]`, the sheet sizes the cut list nests on and buys (`board_rules.nest`; each the length and width, either
-  order); unset, each product's own (the timber card's plywood and OSB sheets), else those two. `kerf = "3mm"`, the
-  saw's kerf between pieces on a sheet.
+  "1200mm"]]`, the sheet sizes the cut list nests on and buys (`aicad.guillotine.nest`; each the length and width,
+  either order); unset, each product's own (the timber card's plywood and OSB sheets), else those two. `kerf = "3mm"`,
+  the saw's kerf between pieces on a sheet.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,

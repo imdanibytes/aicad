@@ -46,7 +46,7 @@ CAST = Process("cast", "sand casting (machined where marked: machined(), and its
                ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                 "hole-edge"),
                lints_module="aicad.kits.cast.kernel.cast_lints", lint_infos=CAST_LINTS, machined=True, plate=True,
-               pack="aicad.kits.cast.kernel.fab_cast",
+               pack="aicad.kits.cast.kernel.fab_cast", drawing="aicad.kits.cast.kernel.fab_cast:drawing_notes",
                scopable=("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                          "hole-edge"),
                blank="aicad.kits.cast.kernel.cast_lints:blank")

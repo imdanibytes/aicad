@@ -31,7 +31,7 @@ TUBE_LINTS = (
 TUBE = Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
                None, ("tube-stock", "tube-bend", "hole-edge"),
                lints_module="aicad.kits.weld.kernel.tube_lints", lint_infos=TUBE_LINTS, machined=True,
-               pack="aicad.kits.weld.kernel.fab_welds",
+               pack="aicad.kits.weld.kernel.fab_welds", drawing="aicad.kits.weld.kernel.fab_welds:drawing_notes",
                scopable=("hole-edge",), blank="aicad.kits.weld.kernel.tube_lints:blank")
 
 PROCESSES = (TUBE,)  # the kit's `processes`, in this order

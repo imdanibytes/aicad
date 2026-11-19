@@ -66,6 +66,16 @@ def nail_totals(root) -> dict:
     return out
 
 
+def bom_rows(root, profile) -> list:
+    """The timber process's BOM rows (`aicad.process.Process.bom`): every `framing.nail` in `root`'s tree, a fastener
+    row per nail size (`nail_totals`), with the joints that use it."""
+    from aicad.fab.bom import Row
+
+    return [Row("", "fastener", f"round wire nail {size.replace('x', ' x ')}mm (EN 10230-1)", count, "each", "", "", "",
+                "", ", ".join(where), "model", f"bright or galvanised; {rules.NAIL_SIZES.title}")
+            for size, (count, where) in nail_totals(root).items()]
+
+
 def skew_schedule(root) -> list:
     """The lines of `timber.md`'s skew nails: where each goes (`aicad.kits.framing.kernel.framing_measured.skew_lines`, read from the
     members as built): the face of the member it is driven through, where it starts and which way it runs (mm and a
@@ -134,7 +144,8 @@ def _facts(root, node, profile) -> dict:
 
 
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
-    """A timber member's notes on its drawing and the feature paths they give: `(notes, covered)`. `TIMBER:` its stock
+    """The timber process's drawing hook (`aicad.process.Process.drawing`): a timber member's notes on its drawing and
+    the feature paths they give: `(notes, covered)`. `TIMBER:` its stock
     and the length to cut; `START:` and `END:` how each end is cut; `NOTCHES:` what it is notched over (drawings,
     round two: each notch's seat and plumb cut are dimensioned in the view that sees it end on, from the region it
     removes, `kernel.drawing_regions`). `covered`: none since round two (the kit's notches and trims are dimensioned,

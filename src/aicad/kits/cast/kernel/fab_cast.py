@@ -99,19 +99,20 @@ def machined_names(node) -> list[str]:
     return out
 
 
-def drawing_notes(node, profile) -> list[str]:
-    """A cast part's notes on its drawing (none for any other part): what is machined, by how much it is cast proud,
-    and that the rest stays as cast; and its pattern's contraction."""
+def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
+    """The cast process's drawing hook (`aicad.process.Process.drawing`): `(notes, covered)`, a cast part's notes on
+    its drawing (none for any other part): what is machined, by how much it is cast proud, and that the rest stays as
+    cast; and its pattern's contraction. They cover no feature."""
     from aicad.process import process_of
 
     if node.local_body is None or process_of(node.part, profile).value != "cast":
-        return []
+        return [], set()
     allowance, shrink = float(profile.cast_allowance.value), float(profile.cast_shrinkage)
     machined = machined_names(node)
     return [f"MACHINED: {', '.join(machined) or 'none'}, each cast {allowance:g}mm proud; holes drilled from solid; "
             "all other surfaces as cast",
             f"CAST: sand cast, pattern {shrink * 100:g}% over size (castings.md); inside corners r >= "
-            f"{float(profile.cast_fillet.value):g}mm unless shown"]
+            f"{float(profile.cast_fillet.value):g}mm unless shown"], set()
 
 
 def pattern_of(shape, shrinkage: float):

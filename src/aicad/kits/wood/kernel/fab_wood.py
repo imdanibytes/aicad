@@ -7,7 +7,7 @@
   `aicad.kits.wood.wood_rules.QUARTERS`), its rough width and length with the allowances, and its board feet.
 - **The boards to buy**: every part's rough blank (each glued-up board its own, its grain along the board) laid out on
   the boards the yard sells (`[wood] stock`, else `wood_rules.STOCK_WIDTHS` by `STOCK_LENGTHS`) per species and
-  quarter (`aicad.wood_layout.lay_out`: first fit decreasing guillotine packing with a saw kerf): each board, what is
+  quarter (`aicad.kits.wood.wood_layout.lay_out`: first fit decreasing guillotine packing with a saw kerf): each board, what is
   cut from it and where, its board feet and its yield; by species and quarter the boards, their board feet and the
   board feet to buy with `DEFECTS` for knots and checks; and each glue-up's boards, taken in sequence from one board
   where they fit (`matched`). `wood/boards.svg` draws each board's layout to scale, its blanks labelled.
@@ -19,7 +19,7 @@ import csv
 import io
 from pathlib import Path
 
-from aicad import wood_layout
+from aicad.kits.wood import wood_layout
 from aicad.kits.wood import wood_rules as rules
 from aicad.fab.gaps import FabGap
 from aicad.core.graph import walk as _walk

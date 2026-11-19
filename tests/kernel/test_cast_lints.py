@@ -223,9 +223,11 @@ def test_the_drawing_names_what_is_machined():
 
     node = build(MachinedSides(), CAST).built
     assert sorted(machined_names(node)) == ["block.back", "block.front", "block.left", "block.right"]
-    [machined, cast] = drawing_notes(node, CAST)
+    [machined, cast], covered = drawing_notes(None, node, None, None, CAST)
     assert machined.startswith("MACHINED: block.") and "3mm proud" in machined and "1% over size" in cast
-    assert drawing_notes(build(MachinedSides(), Profile(process="cnc")).built, Profile(process="cnc")) == []
+    assert covered == set()
+    cnc = Profile(process="cnc")
+    assert drawing_notes(None, build(MachinedSides(), cnc).built, None, None, cnc) == ([], set())
 
 
 def test_cast_parts_are_machined_for_the_pack():

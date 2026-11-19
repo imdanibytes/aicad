@@ -567,12 +567,13 @@ def teeth_words(node, profile) -> str:
     return f", its teeth {cut} ({'; '.join(read)})"
 
 
-def drawing_notes(node, profile) -> list[str]:
-    """A gear part's note on its drawing (none for any other part): how its teeth are cut."""
+def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
+    """The gear process's drawing hook (`aicad.process.Process.drawing`): `(notes, covered)`, a gear part's note on its
+    drawing (none for any other part): how its teeth are cut. It covers no feature."""
     from aicad.process import process_of
 
     if node.local_body is None or process_of(node.part, profile).value != "gear":
-        return []
+        return [], set()
     words = teeth_words(node, profile).lstrip(", ")
     return [f"TEETH: {words[len('its teeth '):] if words.startswith('its teeth ') else words}; the blank turned, "
-            f"then the teeth cut to the gear's data"]
+            f"then the teeth cut to the gear's data"], set()

@@ -139,8 +139,9 @@ def cut_ends(root, bom) -> tuple[dict, list, list]:
 
 
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
-    """A welded tube's notes on its drawing (bike finding 9: its bore and copes are cuts no view dimensions; the cope
-    templates are its real shop drawing) and the feature paths they give: `(notes, covered)`. `TUBE:` its stock and
+    """The tube process's drawing hook (`aicad.process.Process.drawing`). A welded tube's notes on its drawing (bike
+    finding 9: its bore and copes are cuts no view dimensions; the cope templates are its real shop drawing) and the
+    feature paths they give: `(notes, covered)`. `TUBE:` its stock and
     the length to cut; `START:` and `END:` how each end is cut, a coped one by its 1:1 template in `welds/`; a note on
     wrapping the templates. `covered`: its own bore (the stock's) and each cope `Cut` of it in `parent` (its tools
     the weld kit's envelopes), which the `undimensioned-feature` lint then does not ask of. A slot, a socket and a

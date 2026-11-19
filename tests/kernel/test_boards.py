@@ -2,12 +2,14 @@
 nailed to the members under it (`kernel.framing.sheet_nail_facts`): the fewest nails at Eurocode 5's sheathing
 spacings, 150mm where the sheet's edge lands and 300mm on an intermediate support, too few or too short nails failing,
 a nail run out of the far side warning, end grain refused; a sheet never nailed into; the `board-stock` and
-`board-size` lints and `[board]`; `board_rules.nest` and `nail_row`; the fab pack's `boards.md` and its layouts."""
+`board-size` lints and `[board]`; `aicad.guillotine.nest` and `nail_row`; the fab pack's `boards.md` and its layouts."""
 import math
 
 import pytest
 
 from aicad import Assembly, Box, Part, build, mm
+from aicad import guillotine
+from aicad.guillotine import Piece
 from aicad.kits.framing import board_rules as rules
 from aicad.cards import timber
 from aicad.kits import framing
@@ -243,36 +245,41 @@ def test_board_reads_from_the_profile(tmp_path):
 
 # --- nesting ---------------------------------------------------------------------------------------------------------
 
+def _nest(pieces):
+    """The sheet goods' nest (`aicad.guillotine.nest`) on the sheets sold with the saw's kerf."""
+    return guillotine.nest(pieces, rules.SHEETS, rules.KERF)
+
+
 def test_two_pieces_share_a_sheet_with_the_kerf_between():
-    sheets, unplaced = rules.nest([rules.Piece("a", 1200, 1200), rules.Piece("b", 1200, 1200)])
+    sheets, unplaced = _nest([Piece("a", 1200, 1200), Piece("b", 1200, 1200)])
     assert not unplaced and len(sheets) == 1 and sheets[0].size == (2440.0, 1220.0)
     a, b = sorted(sheets[0].placed, key=lambda p: p.x)
     assert b.x - (a.x + a.dx) >= rules.KERF - 1e-9
     # two 1219mm pieces and a 3mm kerf don't fit 2440mm: a second sheet
-    assert len(rules.nest([rules.Piece("a", 1219, 1220), rules.Piece("b", 1219, 1220)])[0]) == 2
+    assert len(_nest([Piece("a", 1219, 1220), Piece("b", 1219, 1220)])[0]) == 2
 
 
 def test_a_sheet_is_bought_as_the_smallest_size_that_holds_it():
-    [sheet], _ = rules.nest([rules.Piece("a", 2000, 1000)])
+    [sheet], _ = _nest([Piece("a", 2000, 1000)])
     assert sheet.size == (2400.0, 1200.0) and sheet.yield_ == pytest.approx(2000 * 1000 / (2400 * 1200))
     assert sheet.used + sheet.offcut == pytest.approx(2400 * 1200)
     assert all(x + dx <= 2400 + 1e-9 and y + dy <= 1200 + 1e-9 for x, y, dx, dy in sheet.free)
 
 
 def test_a_piece_turns_only_where_its_grain_lets_it():
-    pieces = [rules.Piece("a", 2440, 600), rules.Piece("b", 600, 1220, turns=True)]
-    sheets, _ = rules.nest(pieces)
+    pieces = [Piece("a", 2440, 600), Piece("b", 600, 1220, turns=True)]
+    sheets, _ = _nest(pieces)
     turned = {p.piece.key: p.turned for s in sheets for p in s.placed}
     assert turned == {"a": False, "b": True} and len(sheets) == 1  # b turned across into a's offcut strip
-    fixed = rules.nest([rules.Piece("a", 2440, 600), rules.Piece("b", 600, 1220, turns=False)])[0]
+    fixed = _nest([Piece("a", 2440, 600), Piece("b", 600, 1220, turns=False)])[0]
     assert not any(p.turned for s in fixed for p in s.placed) and len(fixed) == 2
 
 
 def test_a_piece_too_big_for_every_sheet_is_unplaced():
-    sheets, unplaced = rules.nest([rules.Piece("big", 3000, 1300), rules.Piece("ok", 500, 500)])
+    sheets, unplaced = _nest([Piece("big", 3000, 1300), Piece("ok", 500, 500)])
     assert [p.key for p in unplaced] == ["big"] and len(sheets) == 1
-    assert rules.nest([rules.Piece("x", 1200, 2400, turns=False)])[1]  # fits only turned
-    assert not rules.nest([rules.Piece("x", 1200, 2400)])[1]
+    assert _nest([Piece("x", 1200, 2400, turns=False)])[1]  # fits only turned
+    assert not _nest([Piece("x", 1200, 2400)])[1]
 
 
 def test_nail_row_counts_and_edges():

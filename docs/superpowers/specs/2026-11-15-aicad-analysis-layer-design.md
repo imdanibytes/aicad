@@ -204,16 +204,19 @@ its objects; the framework never names them), with FMI's habit of a declarative 
 then sketched the next three kits (growth, RF, vibration) against it; the gaps it found are closed, and the three are
 kept as skeleton kits in the tests (below).
 
-- **One registration point.** `aicad.analysis.kits.AnalysisKit`, registered by the kit's own package on import
-  (`KIT = register(AnalysisKit(...))`). Built-in kits are **found, not listed**: one file per kit,
-  `aicad/analysis/builtin/<name>.kit`, holding its module's name (`builtin_kits.builtin_modules()`: the core's
-  `declared` kit first, then the files in name order). The registry imports them on its first read, or on the first
-  `register` of any other kit, so they always come first; a failed load is not marked loaded (the next read tries
-  again, and raises). A project's own kits are named in `project.toml`'s `[project] kits = ["noise_kit"]` (modules
-  found from the project's folder), imported before `[materials]` is read. A test holds one for a block
-  (`kits.registered(kit)`).
-- **One owner per name.** `register` refuses a kit (`bad-analysis`, "a name has one kit") whose name is another
-  module's kit, or that takes a facet, view, code, plugin, material property, entity kind, shape, table or JSON
+- **One registration point.** *(Since open core O1, 2026-11-19: `AnalysisKit` became `aicad.kit.Kit`, the one kit
+  contract of every kit, its analysis fields flat on it, `materials` renamed `properties`; the registry moved to
+  `aicad.kit`, and this section's checks and merging are its analysis handler, `aicad.analysis.kits`. Open core spec
+  §4.2.)* A `Kit`, registered by the kit's own package on import (`KIT = register(Kit(...))`, both from
+  `aicad.kit`). Built-in kits are **found, not listed**: one file per kit, `aicad/builtin_kits/<name>.kit`, holding
+  its module's name (`aicad.kit.builtin_modules()`: the core's `declared` kit first, then the files in name order,
+  each after the kits it `requires`), then each installed package's `aicad.kits` entry point. The registry imports
+  them on its first read, or on the first `register` of any other kit, so they always come first; a failed load is
+  not marked loaded (the next read tries again, and raises). A project's own kits are named in `project.toml`'s
+  `[project] kits = ["noise_kit"]` (modules found from the project's folder), imported before `[materials]` is read.
+  A test holds one for a block (`aicad.kit.registered(kit)`).
+- **One owner per name.** `register` refuses a kit (`bad-kit`, "a name has one kit") whose name is another
+  module's kit, and (`bad-analysis`) one that takes a facet, view, code, plugin, material property, entity kind, shape, table or JSON
   list another kit has; a code the core has (`diagnostics.core_codes()`), the
   core's view `leaf`, entity kinds `part`/`port`/`cable`/`member`/`coordinate`, shapes `scalar`/`vec3`, or one of
   `aicad analyse --json`'s own keys. On its own a kit is refused where a fallback writes another kit's facet, a
@@ -234,14 +237,15 @@ kept as skeleton kits in the tests (below).
   | `model` | `"module:function"` of the facets every model has (the electrics kit's), for `aicad analyse` |
   | `readers` | `Reader`s: the checks that read its facets (`aicad help analyses`). Any check reads any facet with `backbone_reader.facet(part or port, name, fallback=None, kind=None)`: a requested analysis's value where one covers it, else the fallback's; it says so with `Declaration.facet_reads() -> ((facet, part or None), ...)` (None: any part under its checking assembly), and the check cache leaves it unkept in a run that solves one. `cables_ok`'s current rule reads `temperature[cable]`; `stiffness_ok`, `tip_ok`, `holds_ok` and belt_ok's frame rule read their members' `modulus` through `facet` (`kernel.members.member_modulus`), identical at the fallback |
   | `codes` | `Code(code, means, analysis_only=True)`: allowable (`diagnostics.allowable()`), and never `unused-allow` in a build (`analysis_codes()`) |
-  | `materials` | `MaterialProperty(name, unit, means, parse, default, example)`: a key of `[materials.<name>]` beside `density` (`Profile.material_props`; alone for a built-in material), looked up by `kits.material_property(name, material, profile)`, the kit's table as the default; `aicad help project` lists it. The check cache's base leaves them out (a keyed check that reads one names it in `Declaration.material_reads`); the facet store's keeps them |
+  | `properties` | `MaterialProperty(name, unit, means, parse, default, example)`: a key of `[materials.<name>]` beside `density` (`Profile.material_props`; alone for a built-in material), looked up by `kits.material_property(name, material, profile)`, the kit's table as the default; `aicad help project` lists it. The check cache's base leaves them out (a keyed check that reads one names it in `Declaration.material_reads`); the facet store's keeps them |
   | (help) | not a field since 2026-11-17: the kit ships `help.toml` beside its code (its names' prefix and its topics; kit help spec `2026-11-17-aicad-kit-help-design.md`) |
   | `tables`, `asking` | how `aicad analyse` prints each facet (`Table`: hide zeros, a total, the default, a cell renderer; else its shape's) and the kit's paragraph of `aicad help analyses`; `--json` keys every entity alike in values, bands, origins and what is missing (a part by its path, any other `path#kind`) |
 
 - **Kernel functions are strings** (`"module:function"`), so a kit's declaration and the registry stay pure
   (`aicad.analysis` imports no OCP and no kit; the kit's kernel side lives in `aicad/kits/<name>/kernel/`). The CLI's
   parser reads no kit: its kit-derived help is filled in only when help prints.
-- **Kits never import each other.** They meet on facet names (RF reads `shift[port]`, never the growth kit), on the
+- **Analysis kits never import each other.** (Since open core O1 a kit may import the kits it lists in
+  `requires=`; the analysis kits list none.) They meet on facet names (RF reads `shift[port]`, never the growth kit), on the
   core's shared records (`aicad.analysis.records.Stated`: `thermal.source` is a stated `heat`, which the electrics
   kit reads by the facet's name) and on the core's public kernel queries (`kernel.measure.static.cold_gap`: a gap as
   drawn, its nearest points and normal, for a check that grows a clearance).
@@ -257,9 +261,10 @@ kept as skeleton kits in the tests (below).
   grow -> network), **RF** (`rf_kit.py`: an antenna entity kind, a (θ, φ) grid facet `("array", (3, 4))`, and
   `sk_shift[port]` read by name with no import of the growth kit) and **vibration** (`vib_kit.py`: a structure entity
   kind, `sk_f1` at the checking assembly's own path from the core's `modulus`, and a solve of `modulus` that
-  `stiffness_ok` reads through the generic reader). `tests/architecture/test_analysis_kits.py` is an import graph:
-  no core module imports a registered kit's module (the kits are the registry's, wherever they live), and no kit
-  imports another, in any spelling (relative, lazy, `import_module("...")`, an alias shim's old path).
+  `stiffness_ok` reads through the generic reader). `tests/architecture/test_kit_requires.py` (was
+  `test_analysis_kits.py`) is an import graph: no core module imports an analysis kit's module (the kits are the
+  registry's, wherever they live; the domain kits only where its ratchet records), and a kit imports only the kits it
+  requires, in any spelling (relative, lazy, `import_module("...")`, an alias shim's old path).
   `tests/analysis/test_fuzz_kits.py` fuzzes the registry's one-name-one-kit and undo, and the store's round trip of
   any shape.
 - **As built.** The `declared` kit is the core's own (`aicad.analysis.fallbacks`: `temperature`, `modulus`). The
@@ -280,10 +285,10 @@ kept as skeleton kits in the tests (below).
 1. Make one package, `aicad/kits/<name>/` (or a module anywhere: the registry is what counts). Its `__init__` holds
    the user's spelling (declarations, `Measured("aicad.kits.<name>.kernel.<reader>:measure_...")`), the plugins
    (pure frozen dataclasses: `name = "<name>.<plugin>"`, `version`, `reads`, `writes`, `views`, `solve(view)`), and
-   ends with `KIT = register(AnalysisKit(name=..., module=__name__, ...))`.
+   ends with `KIT = register(Kit(name=..., module=__name__, ...))` (`from aicad.kit import Kit, register`).
 2. Declare what it adds: `facets` (unit, shape, `per` kinds), `entities` for kinds of its own, `views` its plugins
    read (kernel readers by `"module:function"`, taking a `Subtree`), `solvers` (the declaration, the function that
-   makes its plugin, what it writes, `tables`, `kind`, `json_key`, `absent`), `codes`, `materials`, `tables`,
+   makes its plugin, what it writes, `tables`, `kind`, `json_key`, `absent`), `codes`, `properties`, `tables`,
    `asking`. Names are its own: prefix them with the kit's where they could collide.
 3. Put the kernel side in `aicad/kits/<name>/kernel/`: view and entity readers, the plugin maker, measure functions.
    A measure function gets its facets from `aicad.analysis.kernel.compose.solved(node, decl, call)`; one that reads
@@ -291,10 +296,10 @@ kept as skeleton kits in the tests (below).
 4. Read other kits' facets by name only (`reads=("temperature",)`): the core composes their solves. Never import
    another kit; a record or kernel query two kits share belongs in the core (`aicad.analysis.records`,
    `kernel.measure.static.cold_gap`).
-5. To make it built in, add one file, `aicad/analysis/builtin/<name>.kit`, holding the module's name. Nothing else
+5. To make it built in, add one file, `aicad/builtin_kits/<name>.kit` (named for the kit), holding the module's name. Nothing else
    outside the package changes (a kit for an existing check's facet adds `facet_reads()` to that check's declaration).
 6. Test it: its own tests, Hypothesis fuzz with the `ci` and `fuzz` profiles, and
-   `uv run pytest tests/architecture/test_analysis_kits.py tests/analysis/test_kit_contract.py` (the import graph and
+   `uv run pytest tests/architecture/test_kit_requires.py tests/analysis/test_kit_contract.py` (the import graph and
    the registry's refusals). `tests/analysis/growth_kit.py`, `rf_kit.py` and `vib_kit.py` are worked examples.
 7. Two kits built in parallel share no file: each has its package, its `.kit` file and its tests; they meet on facet
    names at run time.

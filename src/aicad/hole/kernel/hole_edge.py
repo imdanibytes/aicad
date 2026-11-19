@@ -539,7 +539,7 @@ def _made(node, profile) -> list[Diagnostic]:
     made = process != "none"
     # a teardrop's point (the print direction) is FDM's alone: a cnc part's findings read no profile field for it
     direction = print_direction_of(part, profile).value if process == "fdm" else None
-    turn = turn_axis_of(part, profile).value if process in ("turn", "gear") else None  # a gear's blank is turned
+    turn = turn_axis_of(part, profile).value if processes()[process].turned else None  # a lathe's (a gear's blank)
     table, source = node.local_body.table.faces, _face_sources(node)
     near = _Near(node.local_body.shape)
     far = _diagonal(node.local_body.shape) + 1.0

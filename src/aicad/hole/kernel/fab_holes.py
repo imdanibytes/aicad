@@ -381,9 +381,9 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
             groups.append(rows)
             axes.append(axis)
     axes += _turned_axes(node)  # a bore a cutting Revolve turned on its axis: its drawing dimensions it (round two)
-    from aicad.process import process_of
+    from aicad.process import process_of, processes
 
-    if process_of(node.part, profile).value == "tube":  # its bore and the weld kit's vents: welds.md lists them
+    if not processes()[process_of(node.part, profile).value].unlisted_holes:  # its pack lists them (a tube's welds.md)
         return _numbered(groups), []
     return _numbered(groups), _unlisted(node, frame, axes)
 

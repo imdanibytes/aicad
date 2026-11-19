@@ -124,12 +124,13 @@ def _print_bodies(result, built: Built) -> list[tuple[Built, object]]:
         raise AicadError(f"{built.part.path} has no body of its own to print", code="needs-body")
     from aicad.kernel.export import print_trsf
     from aicad.kernel.ops import moved
-    from aicad.process import print_direction_of, process_of
+    from aicad.process import print_direction_of, process_of, processes
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
-    if process_of(built.part, profile).value == "cnc":  # router probe: export --each writes it as modelled
-        raise AicadError(f"{built.part.path} is machined (process cnc), not printed: it has no print pose, and "
+    kind = process_of(built.part, profile).value
+    if not processes()[kind].print_pose:  # router probe: export --each writes it as modelled
+        raise AicadError(f"{built.part.path} is machined (process {kind}), not printed: it has no print pose, and "
                          f"export --each writes it as modelled; render it without --print", code=BAD_ARGS_CODE)
     direction = print_direction_of(built.part, profile).value
     return [(built, moved(built.local_body, print_trsf(built.local_body.shape, direction)))]

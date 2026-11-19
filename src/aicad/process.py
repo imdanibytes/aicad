@@ -136,7 +136,16 @@ class Process:
     - `build`: `"module:function"`, a context manager called as `(cache)` round a build's lints
       (`aicad._build`: the CNC findings stored beside their bodies in the build cache); what it yields, when not
       None, is called as `(diagnostics, flat)` after the build's checks and returns the diagnostics (a board that
-      `wood.movement_ok` names is held flat: its `wood-cup` dropped)."""
+      `wood.movement_ok` names is held flat: its `wood-cup` dropped).
+    - `print_pose`: whether its parts have a print pose: `aicad export --each` writes each posed along its print
+      direction under `print/` and `aicad render --print` draws it so (`aicad.kernel.export`,
+      `aicad.kernel.render_scene`); False (a CNC part, router probe): `export --each` writes its STEP as modelled
+      under `machine/`, the file a CAM program reads, and `render --print` refuses it.
+    - `turned`: its parts are turned on a lathe about their turn axis (`turn_axis_of`): a fastener hole on that axis
+      is a bore, not a hole in a plate (`aicad.hole.kernel.hole_edge`).
+    - `unlisted_holes`: whether `unlisted-hole` reads its parts' bores that no feature lists, beside their hole table
+      (`aicad.hole.kernel.fab_holes.hole_rows`); False where its fab-pack folder lists them (a welded tube's bore and
+      vents: `welds.md`)."""
 
     kind: str
     description: str
@@ -165,6 +174,9 @@ class Process:
     exports: tuple = ()
     bom: str | None = None
     build: str | None = None
+    print_pose: bool = True
+    turned: bool = False
+    unlisted_holes: bool = True
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the

@@ -73,6 +73,11 @@ class Declaration:
         None: any part of its checking assembly (a loop's members, read as it measures)."""
         return ()
 
+    def held_flat(self) -> tuple:
+        """The parts this check holds flat, which the run keeps for its process's `build` hook (`Process.build`: a
+        board that `wood.movement_ok` names, its `wood-cup` dropped), none by default."""
+        return ()
+
 
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with

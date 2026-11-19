@@ -993,6 +993,10 @@ class WoodMovement(Declaration):
     def default_name(self) -> str:
         return f"wood movement: {self.board.name}"
 
+    def held_flat(self) -> tuple:
+        """The board, held flat by what holds it (`Declaration.held_flat`)."""
+        return (self.board,) if self.held_by else ()
+
 
 def joints_of(assembly: Assembly) -> list:
     """`(call name, kind, a, b, meeting, glued)` of each glued wood kit call `assembly` recorded, in order."""

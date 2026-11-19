@@ -158,6 +158,7 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
                "hole-edge"),
               lints_module="aicad.kits.machining.kernel.cnc_lints", lint_infos=CNC_LINTS, machined=True, plate=True,
               in_house=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
+              print_pose=False,  # export --each writes its STEP as modelled, for CAM (router probe)
               # the setups and the stock read the whole part
               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
                         "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge", "hole-edge"),
@@ -173,7 +174,7 @@ TURN = Process("turn", "turned on a lathe from round bar (its axis the part's tu
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                 "turn-off-axis", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.turn_lints", lint_infos=TURN_LINTS, machined=True,
-               tolerance=True,
+               tolerance=True, turned=True,
                scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                          "turn-off-axis", "hole-edge"),
                blank="aicad.kits.machining.kernel.turn_lints:blank")
@@ -186,7 +187,7 @@ GEAR = Process("gear", "a gear: its blank turned on a lathe about its turn_axis 
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                 "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.gear_lints", lint_infos=GEAR_LINTS, machined=True,
-               tolerance=True,
+               tolerance=True, turned=True,  # its blank is turned
                # the teeth's info reads the whole part
                scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                          "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),

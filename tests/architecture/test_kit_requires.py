@@ -48,7 +48,7 @@ ALLOWED = {
     "aicad.kernel.frame_model": (("mech",), _MECH),
     "aicad.kernel.loads": (("mech",), _MECH),
     "aicad.kernel.measure.grid": (("mech",), _MECH),
-    "aicad.kernel.measure.run": (("fdm", "mech", "wood"), "the measure loop's kit checks (seams, slides, movement)"),
+    "aicad.kernel.measure.run": (("fdm", "mech"), "the measure loop's kit checks (seams, slides)"),
     "aicad.kernel.measure.sweep": (("mech",), _MECH),
     "aicad.kernel.measure.sweep_bands": (("mech",), _MECH),
     "aicad.kernel.overlaps": (("mech",), _MECH),

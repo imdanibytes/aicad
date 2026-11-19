@@ -35,12 +35,11 @@ from aicad.kernel.measure.grid import _rigid_sweep, _swept
 
 
 def _held_flat(declared) -> None:
-    """The boards `declared`'s `wood.movement_ok` checks name, added to the run's `flat` (when it keeps one)."""
+    """The parts `declared`'s checks hold flat (`Declaration.held_flat`: the boards `wood.movement_ok` names), added
+    to the run's `flat` (when it keeps one)."""
     flat = memo("flat")
     if flat is not None:
-        from aicad.kits.wood import WoodMovement
-
-        flat += [d.board for d in declared if isinstance(d, WoodMovement) and d.held_by]
+        flat += [part for d in declared if isinstance(d, Declaration) for part in d.held_flat()]
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,

@@ -271,6 +271,7 @@ def strength_lines() -> list[str]:
 
 _PROCESS_LINE = object()  # where `_PROJECT_LINES` takes the `[project] process` lines (`_process_lines`)
 _KIT_MATERIAL_LINE = object()  # and the analysis kits' `[materials.<name>]` keys (`_kit_material_lines`)
+_KIT_SECTIONS = object()  # and each kit's settings section (`_kit_section_lines`)
 
 
 def _kit_material_lines() -> list:
@@ -322,104 +323,7 @@ _PROJECT_LINES = (
     "  kits = []  the default: none; the project's own analysis kits (like [\"noise_kit\"]), modules found from",
     "    its folder, each registering a Kit on import (aicad help analyses), imported before [materials]",
     "",
-    "[fdm]  the printer, read on fdm parts unless a line says otherwise ([printer] is its old name: not both)",
-    "  nozzle = \"0.4mm\"  the extrusion width: a printed section's solid perimeters are walls x nozzle (holds,",
-    "    screw_fits(load=)); a gear's top land is one nozzle at least (aicad help gears)",
-    "  layer_height = \"0.2mm\"  over 0, at most the nozzle: potential-overhang and max_overhang() skip a face within",
-    "    the first layer; a nut trap's bridge layer (hole.nut_trap); export's mesh tolerance (a quarter of it)",
-    "  min_wall = \"0.8mm\"  thin-wall; min_wall() with no argument, on any process; a hole spec's under-seat check",
-    "    (aicad help holes); the floor under fdm.split's seam inserts and nut traps; the gear kit's bore and rim walls",
-    "  max_overhang = \"45deg\"  from vertical: potential-overhang; max_overhang() with no argument, on any process; a",
-    "    printed hole across the layers turns teardrop past it (aicad help holes)",
-    "  max_round_top = \"5mm\"  potential-overhang and max_overhang() leave alone a round top (a hole's roof) or",
-    "    a round underside on the plate this wide or narrower",
-    "  print_direction = [0, 0, 1]  the way the layers stack, in each part's own axes (a part's class sets its own:",
-    "    print_direction = (0, 0, -1)): potential-overhang, load-across-layers, the hole teardrop rule, holds' across-",
-    "    layer allowables, export --each's print pose (aicad help layout)",
-    "  build_volume = [\"220mm\", \"220mm\", \"250mm\"]  exceeds-build-volume, axis by axis; mech.Rack's longest",
-    "    piece; a part larger than the bed is cut with fdm.split (aicad help fdm)",
-    "  walls = 3  the perimeters a slicer lays round each section: holds and screw_fits(load=) count them solid",
-    "  infill = 0.4  the core's density, over 0 and at most 1: holds' sections, screw_fits(load=)'s boss",
-    "  safety = { short = 2.5, sustained = 4 }  holds' and screw_fits(load=)'s safety factors (the default: E1's",
-    "    design choices, as shown); safety = 3 sets both (aicad help structure)",
-    "",
-    "[sls]  no keys yet: the section may stand, empty; a key in it is refused",
-    "[cnc]  no keys yet, as [sls]",
-    "",
-    "[cast]  sand casting, read on cast parts (the casting lints, aicad help lints; the fab pack's castings/); each",
-    "  default typical, on its source in aicad.kits.cast.cast_rules: a foundry's own figures go here",
-    "  min_wall = \"4mm\"  cast-thin-wall: a cast wall thinner warns (grey iron 3 to 6mm)",
-    "  draft = \"1deg\"  cast-draft: a cast wall standing nearer the pull direction warns (2deg standard), 0 to 30deg",
-    "  fillet = \"3mm\"  cast-inside-corner: a sharp inside corner, or a fillet under this, warns",
-    "  allowance = \"3mm\"  what each face marked Part.machined() is cast proud by, in the fab pack's as-cast STEP",
-    "  shrinkage = 0.01  the pattern maker's contraction allowance, 0 to 0.05: the fab pack's pattern STEP is the",
-    "    casting scaled up by it",
-    "  pull_direction = [0, 0, 1]  the way the pattern is drawn from the sand, in each part's own axes (a part's",
-    "    class sets its own: pull_direction = (1, 0, 0))",
-    "",
-    "[mould]  moulding (rubber, or plastics injection moulded), read on mould parts (the moulding lints, aicad help lints);",
-    "  each default typical, on its source in aicad.kits.mould.mould_rules: a moulder's own figures go here",
-    "  min_wall = \"1mm\"  mould-thin-wall: a moulded wall thinner warns",
-    "  draft = \"0.5deg\"  mould-draft: a face standing nearer its mould piece's way out warns (2deg in most",
-    "    situations), 0 to 30deg",
-    "  fillet = \"0.5mm\"  mould-inside-corner: a sharp inside corner, or a fillet under this, warns",
-    "  pull_direction = [0, 0, 1]  the way a two-plate mould opens, in each part's own axes (a part's class sets its",
-    "    own mould, from aicad.kits.mould import Mould, Parting: mould = Mould.segmented(axis=\"+z\", split=290*mm,",
-    "    segments=9) or Mould.two_plate(pull=\"+x\", parting=Parting.stepped(0*mm, steps=[Parting.step(points,",
-    "    at=8*mm)])): a parting surface reads each face by",
-    "    its place against it; self.mould_slide(..., toward=) and self.mould_lifter(..., toward=, angle=) name the side actions)",
-    "  shrinkage = 0.025  the cavity is the part scaled up by this (rubber's 2.5%; ABS 0.004 to 0.007): the fab",
-    "    pack's mould/ pieces, a fraction from 0 to 0.05",
-    "  sink = 0.6  mould-sink: a rib or boss thicker than this times the wall it stands on sinks the face opposite",
-    "  shutoff = \"3deg\"  the draft of a stepped parting surface's risers in the fab pack's mould pieces",
-    "",
-    "[sheet]  sheet metal, read on sheet parts (sheet.Flange, Louvres, Corner, Hem, Jog, the forms, the flat pattern, the bend",
-    "  order, nesting, the sheet lints, aicad help lints);",
-    "  each default typical, on its source in aicad.kits.sheet.sheet_rules: a shop's own figures go here",
-    "  radius = \"1mm\"  an example (default: the sheet's thickness): every Flange's inside bend radius unless it",
-    "    gives radius=",
-    "  k_factor = 0.4  an example (default: DIN 6935's, (0.65 + 0.5 lg(r/t)) / 2): the neutral layer's place in the",
-    "    thickness, 0.2 to 0.5, which sets each bend's developed length in the flat",
-    "  sheet_size = [\"1250mm\", \"2500mm\"]  the stock sheet: sheet-size, and sheet-blank's parts per sheet",
-    "  brake_length = \"1250mm\"  the press brake's longest bend: sheet-size",
-    "  tooling = [\"straight\", \"gooseneck\"]  the punches the shop's brake has (aicad.kits.sheet.sheet_rules.PUNCHES): the",
-    "    bend order (sheet-bend-order, the bend table's order and punch columns) tries them in this order",
-    "  brake_force = \"400kN\"  the brake's force: sheet-brake-force, against each bend's air-bending force",
-    "  nest_gap = \"5mm\"  the fab pack's nesting: the gap between nested parts and from the sheet's edge",
-    "",
-    "[cut]  profile cutting from plate, read on cut parts (the cut lints, aicad help lints; the fab pack's cut.md and",
-    "  cut/); each default typical, on its source in aicad.kits.cut.cut_rules: a shop's own figures go here",
-    "  method = \"laser\"  or \"waterjet\" or \"plasma\": cut-small-hole's least hole (a laser about the thickness, a",
-    "    waterjet 1mm, a plasma 1.5 times the thickness) and cut-thickness's thickest plate",
-    "  kerf = \"0.2mm\"  an example (default: the method's, laser 0.2, waterjet 0.9, plasma 1.5mm): no hole is cut",
-    "    narrower; cut.md names it (the shop offsets its path by half of it)",
-    "  thickest = { steel = \"12mm\" }  an example (default: the method's, a laser's mild steel 20mm): the thickest",
-    "    plate the shop cuts, by material name or family (steel, stainless, aluminium, brass): cut-thickness",
-    "",
-    "[sewn]  sewn textile, read on sewn panels (aicad.kits.sewn; the sewn lints, aicad help lints; the fab pack's",
-    "  sewn.md and sewn/)",
-    "  roll_width = \"1524mm\"  the fabric roll's width (60in, typical): sewn-width, and sewn.md's length of roll",
-    "",
-    "[timber]  sawn timber's cut list (the fab pack's timber.md, aicad.kits.framing)",
-    "  longest = \"4.8m\"  an example (default: any length the timber card sells): the longest length the cut list",
-    "    buys; a piece no shorter length holds is still bought, over it, and timber.md says so",
-    "",
-    "[board]  sheet goods' cut list (plywood, OSB, MDF, cladding: the fab pack's boards.md, aicad.kits.framing.sheet)",
-    "  sheets = [[\"2440mm\", \"1220mm\"], [\"2400mm\", \"1200mm\"]]  an example (default: each product's own, the",
-    "    timber card's, else these two): the sheet sizes the pieces are nested on and bought as (board-size)",
-    "  kerf = \"3mm\"  the saw's kerf between pieces on a sheet",
-    "",
-    "[wood]  solid wood's year, read on wood parts (wood-stock's movement, wood.seasonal, wood.movement_ok, the fab",
-    "  pack's wood.md); the sorption model and coefficients are in aicad.kits.wood.wood_rules",
-    "  rh = [\"30%\", \"65%\"]  the year's driest and dampest indoor relative humidity: the wood's moisture content",
-    "    swings between their equilibria",
-    "  temperature = 21  degrees C the humidities are read at, -10 to 50",
-    "  made = \"8%\"  the moisture content the wood is worked at: it shrinks from it to the driest, swells to the",
-    "    dampest",
-    "  stock = [{ quarter = \"5/4\", width = \"200mm\", length = \"3m\" }]  an example (default: 150, 200 and 250mm",
-    "    wide by 2.4, 3.0 and 3.6m in every quarter): the boards the yard sells, each a quarter, width and length",
-    "    and optionally species; wood.md's boards to buy are laid out on them",
-    "",
+    _KIT_SECTIONS,  # written out by `project_text`: each kit's settings section, from the registry
     "[drawing]  the drawings (aicad drawing, the fab pack's drawings/; aicad help drawing)",
     "  projection = \"first\"  ISO 5456-2's first angle (top below front, right to its left), or \"third\" (top",
     "    above, right to the right); the title block's projection symbol follows it",
@@ -461,11 +365,19 @@ _PROJECT_LINES = (
 )
 
 
+def _kit_section_lines() -> list[str]:
+    """Each kit's settings section (`aicad.settings.sections()`, in the registry's order), as its `Settings` class
+    declares it (`aicad.settings.help_lines`), a blank line after each."""
+    from aicad.settings import help_lines, sections
+
+    return [line for cls in sections().values() for line in (*help_lines(cls), "")]
+
+
 def project_text() -> str:
     lines = []
     for line in _PROJECT_LINES:
         lines += _process_lines() if line is _PROCESS_LINE else _kit_material_lines() \
-            if line is _KIT_MATERIAL_LINE else [line]
+            if line is _KIT_MATERIAL_LINE else _kit_section_lines() if line is _KIT_SECTIONS else [line]
     return "\n".join(lines)
 
 

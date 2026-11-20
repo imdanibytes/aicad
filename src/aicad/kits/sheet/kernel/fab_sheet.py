@@ -237,8 +237,8 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     from aicad.kernel.export import _write
     from aicad.kernel.nest import NestItem, nest, nest_view
 
-    size = tuple(sorted((float(q.value) for q in profile.sheet_size), reverse=True))
-    gap = float(profile.sheet_nest_gap.value)
+    size = tuple(sorted((float(q.value) for q in profile.settings("sheet").sheet_size), reverse=True))
+    gap = float(profile.settings("sheet").nest_gap.value)
     groups: dict = {}
     for row, material, flat in rows:
         key = (material or "sheet", round(flat.thickness, 4))

@@ -10,7 +10,7 @@ from aicad.kits.mould import Mould, Parting
 from aicad.kits.mould.kernel import fab_mould
 from aicad.profile import Profile
 
-ABS = Profile(process="mould", material="abs", mould_draft=1 * deg)
+ABS = Profile(process="mould", material="abs", sections={"mould": {"draft": 1 * deg}})
 
 
 def _rect(x0, y0, w, h):

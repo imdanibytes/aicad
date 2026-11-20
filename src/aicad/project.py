@@ -54,8 +54,9 @@ from aicad.core.part_class import _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
-from aicad.profile import (PROJECT_FILE, Profile, active_profile, expected_quantity, find_profile, find_root,
-                           parse_quantity, recording_reads, using)
+from aicad.profile import (PROJECT_FILE, Profile, active_profile, find_profile, find_root, read_value,
+                           recording_reads, using)
+from aicad.settings import expected_quantity, parse_quantity
 from aicad.timing import span
 from aicad.verdicts import _reads as _verdict_reads
 from aicad.run_context import project_root as _project_root
@@ -185,8 +186,8 @@ class _FreshLoader(importlib.machinery.SourceFileLoader):
         seen = active_profile()
         with recording_reads() as reads:
             exec(compile(data, self.path, "exec", dont_inherit=True), module.__dict__)  # noqa: S102 - the user's module
-        # object.__getattribute__: not a read of an enclosing import's recording
-        _import_reads[os.path.realpath(self.path)] = {name: object.__getattribute__(seen, name) for name in reads}
+        # read_value: not a read of an enclosing import's recording
+        _import_reads[os.path.realpath(self.path)] = {name: read_value(seen, name) for name in reads}
 
 
 def _fresh_loader(name: str, path: str, root: Path) -> _FreshLoader:

@@ -198,7 +198,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                 tool = slotted_tool(feature, f, centre, segments, blind, i, outline)
             elif feature.spec.purpose == "nut_trap":
                 tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
-                                     profile.layer_height.value)
+                                     profile.settings("fdm").layer_height.value)
             elif outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:

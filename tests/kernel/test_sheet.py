@@ -85,7 +85,7 @@ def test_din_6935_k_factor():
     assert din_k_factor(1, 1) == pytest.approx(0.325)
     assert din_k_factor(2, 1.5) == pytest.approx((0.65 + 0.5 * math.log10(2 / 1.5)) / 2)
     assert din_k_factor(10, 1) == pytest.approx(0.5)  # r/t over 5: the neutral line at the middle
-    assert k_factor(1, 1, Profile(process="sheet", material="steel", sheet_k_factor=0.42)) == 0.42
+    assert k_factor(1, 1, Profile(process="sheet", material="steel", sections={"sheet": {"k_factor": 0.42}})) == 0.42
     assert developed(90, 1, 1, 0.325) == pytest.approx(math.pi / 2 * 1.325)
     assert min_radius("steel") == 1 and min_radius("aluminium_6061") > min_radius("steel")
 
@@ -219,8 +219,9 @@ def test_the_sheet_section_is_read_and_checked(tmp_path):
     toml.write_text('[project]\nprocess = "sheet"\nmaterial = "steel"\n[sheet]\nradius = "1.5mm"\nk_factor = 0.4\n'
                     'sheet_size = ["1000mm", "2000mm"]\nbrake_length = "1000mm"\n')
     p = load_profile(toml)
-    assert p.sheet_radius.value == 1.5 and p.sheet_k_factor == 0.4
-    assert [s.value for s in p.sheet_size] == [1000, 2000] and p.sheet_brake.value == 1000
+    assert p.settings("sheet").radius.value == 1.5 and p.settings("sheet").k_factor == 0.4
+    sheet = p.settings("sheet")
+    assert [s.value for s in sheet.sheet_size] == [1000, 2000] and sheet.brake_length.value == 1000
     toml.write_text('[sheet]\nk_factor = 0.7\n')
     with pytest.raises(ProfileError, match="k_factor"):
         load_profile(toml)

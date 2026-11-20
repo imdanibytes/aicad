@@ -56,7 +56,7 @@ SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wal
 
 FORMAT = 3  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
-LINT_FIELDS = frozenset({"cnc_cutter", "cnc_shop", "density", "material", "materials"})
+LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
 _STORED = ("level", "code", "message", "measured", "expected", "location", "suppressed_reason", "cause", "detail")
 
@@ -345,7 +345,8 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     column, assumed = rules.material_column(material.value)
     names, source = _face_names(node), _face_sources(node)
     body = brep.read(node, rules.REACH)
-    cutter = profile.cnc_cutter.value if profile.cnc_cutter is not None else None
+    own = profile.settings("cnc").cutter
+    cutter = own.value if own is not None else None
     out = []
 
     def flags_of(faces):  # what groups readings: the lines of the features behind each face

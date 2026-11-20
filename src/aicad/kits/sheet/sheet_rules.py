@@ -82,7 +82,7 @@ def din_k_factor(r: float, t: float) -> float:
 
 def k_factor(r: float, t: float, profile) -> float:
     """The K-factor of a bend: `[sheet] k_factor` when set, else DIN 6935's (`din_k_factor`)."""
-    given = profile.sheet_k_factor
+    given = profile.settings("sheet").k_factor
     return float(given) if given is not None else din_k_factor(r, t)
 
 

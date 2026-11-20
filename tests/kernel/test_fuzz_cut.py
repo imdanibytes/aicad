@@ -32,7 +32,7 @@ def test_a_drilled_plate_is_a_profile_read_to_the_formula(w, h, t, diameters, me
     # holes spread along the plate's middle, clear of each other and of its ends
     pitch = w / (len(diameters) + 1)
     holes = [(min(d, pitch * 0.8, h * 0.8), -w / 2 + pitch * (i + 1)) for i, d in enumerate(diameters)]
-    profile = Profile(process="cut", material="steel", cut_method=method)
+    profile = Profile(process="cut", material="steel", sections={"cut": {"method": method}})
     r = build(_plate(w, h, t, holes), profile)
     assert not [d for d in r.diagnostics if d.code == "cut-profile"], [d.message for d in r.diagnostics]
     d = describe(r.built, profile)

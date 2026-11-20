@@ -342,7 +342,7 @@ def pieces(node, profile) -> Tooling:
     from aicad.kits.mould.mould import mould_of
 
     mould = mould_of(node.part, profile).value
-    shrink = float(profile.mould_shrinkage)
+    shrink = float(profile.settings("mould").shrinkage)
     scaler = _scaler(node.local_body.shape, shrink)
     part = scaler.Shape()
     plo, phi = _box(part)
@@ -393,7 +393,8 @@ def pieces(node, profile) -> Tooling:
 def _two_plate(tool, profile, length, action_shapes):
     mould, block, part = tool.mould, tool.block, tool.part
     pull = np.array(mould.pull, float)
-    below = below_surface(mould, tool.lo, tool.hi, float(profile.mould_shutoff.value), 1.0 + tool.shrinkage)
+    shutoff = float(profile.settings("mould").shutoff.value)
+    below = below_surface(mould, tool.lo, tool.hi, shutoff, 1.0 + tool.shrinkage)
     above = None if below is None else _op("cut", block, [below])
     up = None if above is None else _op("cut", above, [part, *shadow(part, pull, length, lambda f: FaceKey(f) not in tool.formed),
                                                       *action_shapes])

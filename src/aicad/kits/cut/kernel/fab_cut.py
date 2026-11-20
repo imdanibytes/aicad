@@ -54,7 +54,7 @@ def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
         buy[key] = buy.get(key, 0.0) + d["area"] * count
     if not rows and not gaps:
         return [], "", []
-    method = profile.cut_method
+    method = profile.settings("cut").method
     from aicad.kits.cut import cut_rules as rules
 
     lines = ["# Profile-cut parts", "",

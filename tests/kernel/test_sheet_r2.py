@@ -246,25 +246,28 @@ def test_a_tray_bends_with_the_straight_punch_and_its_forces_are_air_bending():
 
 
 def test_the_bend_order_and_force_lints():
-    strict = Profile(process="sheet", material="steel", sheet_tooling=("straight",), sheet_brake_force=5 * kN)
+    strict = Profile(process="sheet", material="steel",
+                     sections={"sheet": {"tooling": ("straight",), "brake_force": 5 * kN}})
     r = build(Channel(), strict)
     assert "sheet-bend-order" in codes(r)
     r = _two()
-    weak = Profile(process="sheet", material="steel", sheet_brake_force=5 * kN)
+    weak = Profile(process="sheet", material="steel", sections={"sheet": {"brake_force": 5 * kN}})
     assert "sheet-brake-force" in codes(build(Two(), weak))
 
 
 def test_the_sheet_sections_round_two_keys(tmp_path):
-    from aicad.profile import SHEET_PUNCHES, ProfileError, load_profile
+    from aicad.profile import ProfileError, load_profile
     from aicad.kits.sheet.sheet_rules import PUNCH_NAMES
+    from aicad.kits.sheet.sheet_settings import PUNCHES
 
-    assert tuple(SHEET_PUNCHES) == PUNCH_NAMES
+    assert PUNCHES == PUNCH_NAMES
     toml = tmp_path / "project.toml"
     toml.write_text('[project]\nprocess = "sheet"\n[sheet]\ntooling = ["straight"]\nbrake_force = "100kN"\n'
                     'nest_gap = "8mm"\n')
     p = load_profile(toml)
-    assert p.sheet_tooling == ("straight",) and p.sheet_brake_force.value == pytest.approx(100_000)
-    assert p.sheet_nest_gap.value == 8
+    sheet = p.settings("sheet")
+    assert sheet.tooling == ("straight",) and sheet.brake_force.value == pytest.approx(100_000)
+    assert p.settings("sheet").nest_gap.value == 8
     for bad in ('tooling = ["swan"]', 'brake_force = "-1kN"', 'nest_gap = "-1mm"'):
         toml.write_text(f"[sheet]\n{bad}\n")
         with pytest.raises(ProfileError):

@@ -5,7 +5,7 @@ target's (`ops._no_effect`); a card on many parts names each spec once with its 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.profile import parse_quantity
+from aicad.settings import parse_quantity
 from aicad.replies import CARD_WHYS, _card_why
 
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "um": 0.001, "µm": 0.001, "in": 25.4}

@@ -279,7 +279,7 @@ def _made(node, profile) -> list[Diagnostic]:
 
     read = readings(body, shaped, mould, brep, way_of)
     by_index = {f.index: f for f in shaped}
-    least = float(profile.mould_draft.value)
+    least = float(profile.settings("mould").draft.value)
     # mould-draft
     found = [(flags_of([by_index[i].face]), (d, by_index[i], piece)) for i, (d, _, piece) in read.items()
              if d is not None and d < least - 1e-6]
@@ -311,7 +311,7 @@ def _made(node, profile) -> list[Diagnostic]:
     out += _pins(body, bores, mould, brep, profile, acted, diag, faces_text, flags_of,
                  grouped)
     # mould-thin-wall
-    limit = float(profile.mould_min_wall.value)
+    limit = float(profile.settings("mould").min_wall.value)
     found = [(flags_of([fa.face, fb.face]), (t, fa, fb, mid))
              for t, fa, fb, mid in _walls(body, moulded, moulded_ids, limit, brep)]
     for group in grouped(found):
@@ -323,7 +323,7 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"the moulder's own figure",
                         faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
     # mould-inside-corner
-    fillet = float(profile.mould_fillet.value)
+    fillet = float(profile.settings("mould").fillet.value)
     found = [(flags_of(list(faces)), (r, faces, point)) for r, faces, point in _corners(body, moulded_ids, brep, fillet)
              if r < fillet - 1e-6]
     for group in grouped(found):
@@ -507,7 +507,7 @@ def _pin_ways(body, bores, brep) -> dict:
 
 def _pins(body, bores, mould, brep, profile, way_of, diag, faces_text, flags_of,
           grouped) -> list:
-    least = float(profile.mould_draft.value)
+    least = float(profile.settings("mould").draft.value)
     pins, across = [], []
     for faces, a, c, lo, hi, r, holes in bores:
         length, d = hi - lo, 2 * r
@@ -719,7 +719,7 @@ def _rib_test(node):
 
 
 def _sinks(node, body, brep, profile, moulded_ids, diag, faces_text, flags_of, grouped) -> list:
-    ratio = float(profile.mould_sink)
+    ratio = float(profile.settings("mould").sink)
     rib_of = _rib_test(node)
     sinks, ribs = [], {}
     for t, big_t, stand, wall, point, height in _junctions(node, body, moulded_ids, brep):

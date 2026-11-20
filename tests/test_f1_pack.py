@@ -251,7 +251,7 @@ def test_machined_is_the_process_or_a_non_printed_parts_own_shop_self():
     class Plain(Body):
         process = "none"
 
-    profile = Profile(cnc_shop="self")
+    profile = Profile(sections={"cnc": {"shop": "self"}})
     assert [machined(c(), profile) for c in (Cnc, Printed, Spoil, Plain)] == [True, False, True, False]
 
 

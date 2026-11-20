@@ -50,7 +50,7 @@ def as_cast(node, profile) -> tuple:
     from aicad.kernel.lint_common import _face_names
 
     shape = node.local_body.shape
-    allowance = float(profile.cast_allowance.value)
+    allowance = float(profile.settings("cast").allowance.value)
     is_machined, holes, names = machined_test(node), _hole_faces(node), _face_names(node)
     adds, skipped, grown, filled = [], [], 0, 0
     for face in faces_of(shape):
@@ -107,12 +107,12 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
 
     if node.local_body is None or process_of(node.part, profile).value != "cast":
         return [], set()
-    allowance, shrink = float(profile.cast_allowance.value), float(profile.cast_shrinkage)
+    allowance, shrink = float(profile.settings("cast").allowance.value), float(profile.settings("cast").shrinkage)
     machined = machined_names(node)
     return [f"MACHINED: {', '.join(machined) or 'none'}, each cast {allowance:g}mm proud; holes drilled from solid; "
             "all other surfaces as cast",
             f"CAST: sand cast, pattern {shrink * 100:g}% over size (castings.md); inside corners r >= "
-            f"{float(profile.cast_fillet.value):g}mm unless shown"], set()
+            f"{float(profile.settings('cast').fillet.value):g}mm unless shown"], set()
 
 
 def pattern_of(shape, shrinkage: float):
@@ -135,8 +135,8 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
     for node in _nodes(root):
         by_path.setdefault(node.part.path, node)
     files, gaps = [], []
-    allowance = float(profile.cast_allowance.value)
-    shrink = float(profile.cast_shrinkage)
+    allowance = float(profile.settings("cast").allowance.value)
+    shrink = float(profile.settings("cast").shrinkage)
     lines = ["# Castings", "",
              "Each cast part as the foundry pours it: the part as machined, each machined face grown by the "
              f"`[cast] allowance` ({allowance:g}mm) and each drilled hole filled, in the part's own axes "

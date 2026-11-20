@@ -1095,12 +1095,13 @@ from .wood_common import _AXES, _EPS, _axis, _clearance, _dedupe, _grain, _p, _q
 from .wood_tenons import Peg, Wedge, mortise_tenon, tenons_meet  # noqa: F401  (the kit's names, kept in its modules)
 
 from aicad.kits.wood.wood_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
+from aicad.kits.wood.wood_settings import SETTINGS  # noqa: E402 (its settings, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
 KIT = register(Kit(
     name="wood", module=__name__,
     summary="solid-wood joinery: box and carcass joints, tenons, dovetails, grain and seasonal movement",
-    processes=PROCESSES,
+    processes=PROCESSES, settings=SETTINGS,
     # its checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a glued tenon moving
     # more than `wood_rules.GLUE_MOVE` across its glue line over the year
     warnings=("wood-tenon", "wood-tenon-width")))

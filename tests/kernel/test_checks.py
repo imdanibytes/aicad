@@ -139,7 +139,7 @@ def test_min_wall_uses_explicit_limit_over_profile():
 
 
 def test_min_wall_follows_profile():
-    assert only(run(Plate(t=2 * mm), Profile(min_wall=2.5 * mm)), "min_wall").status == "fail"
+    assert only(run(Plate(t=2 * mm), Profile(sections={"fdm": {"min_wall": 2.5 * mm}})), "min_wall").status == "fail"
 
 
 # --- max_overhang ---------------------------------------------------------------------
@@ -177,7 +177,7 @@ def test_max_overhang_passes_on_plate_resting_on_the_bed():
 
 
 def test_max_overhang_follows_profile():
-    assert only(run(TBridge(), Profile(max_overhang=90 * deg)), "max_overhang").status == "pass"
+    assert only(run(TBridge(), Profile(sections={"fdm": {"max_overhang": 90 * deg}})), "max_overhang").status == "pass"
 
 
 # --- no_interference -----------------------------------------------------------------

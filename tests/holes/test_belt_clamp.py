@@ -109,7 +109,7 @@ def test_the_wall_lint_and_min_wall_leave_the_ridges_out():
         def checks(self):
             yield min_wall()
 
-    result = build(Checked(), Profile(process="fdm", min_wall=1.2 * mm))
+    result = build(Checked(), Profile(process="fdm", sections={"fdm": {"min_wall": 1.2 * mm}}))
     check = next(c for c in result.checks if c.name == "min_wall")
     assert check.status == "pass", check.message
     assert not [d for d in result.diagnostics if d.code == "thin-wall"], [d.message for d in result.diagnostics]

@@ -484,7 +484,7 @@ class GearSpec:
                        fix=self._undercut_message() if self.undercut else None)
         land = self.top_land
         if fdm:
-            nozzle = profile.nozzle
+            nozzle = profile.settings("fdm").nozzle
             yield check_of(f"{label}: top land", land.value >= nozzle.value, measured=land,
                            expected=f">= {nozzle} (one extrusion width, typical)", fix=TOP_LAND_FIX)
         else:

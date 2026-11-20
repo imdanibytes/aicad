@@ -405,8 +405,8 @@ def safety(kind: str, profile=None) -> Factor:
         from aicad.errors import AicadError
 
         raise AicadError(f"a safety factor is for a 'short' or a 'sustained' load, got {kind!r}", code="bad-load")
-    if profile is not None and profile.safety is not None:
-        value = profile.safety[0 if kind == "short" else 1]
+    if profile is not None and profile.settings("fdm").safety is not None:
+        value = profile.settings("fdm").safety[0 if kind == "short" else 1]
         return Factor(value, Source("project.toml", "[fdm] safety", "typical", note="declared"))
     return SF_SHORT if kind == "short" else SF_SUSTAINED
 

@@ -22,8 +22,9 @@ do), checked against the live registry (`aicad.process.processes()`: every kind 
 A process's own code reaches the core through its `Process` hooks (`aicad.process.Process`), so none of these is needed
 outside its kit. What is left is recorded here with its count and why, exactly: one that rises fails (go through a
 hook, or move the code into the kit); one that falls fails too, so the ratchet is lowered with it. Most of what is left
-is O3's (spec §5): `profile.py`'s settings readers and their help, the `"fdm"` defaults of `hole/` and `thread/`,
-`cables.clip_rules`, `supply` and `process.shop_of`, which O3's settings classes and `process=` keyword replace."""
+is O3's (spec §5): the `"fdm"` defaults of `hole/` and `thread/`, the profile's default process, `cables.clip_rules`
+and `supply`, which O3's `process=` keyword and `Process` fields replace. (O3 T1 moved `profile.py`'s settings readers,
+their help and `process.shop_of`'s check into the kits' settings classes, `aicad.settings`.)"""
 import ast
 import re
 
@@ -35,19 +36,8 @@ O3 = "O3"  # what O3's settings sections and required `process=` (spec §4.3, §
 
 # (module, kind): (count, why it stays)
 LITERALS = {
-    # O3: the profile's flat settings, read and checked per process section (`[cnc]`, `[cast]`, ...), its FDM fields
-    ("aicad.profile", "fdm"): (3, f"{O3}: the default process, fdm when [fdm] or [printer] is given; [fdm]'s old "
-                                  f"name [printer] among the sections, and [fdm] read apart from the other readers"),
-    ("aicad.profile", "sls"): (1, f"{O3}: the [sls] section's reader"),
-    ("aicad.profile", "cnc"): (3, f"{O3}: the [cnc] section's reader and check, and [fits] gear_backlash's cnc default"),
-    ("aicad.profile", "cast"): (2, f"{O3}: the [cast] section's reader and check"),
-    ("aicad.profile", "mould"): (2, f"{O3}: the [mould] section's reader and check"),
-    ("aicad.profile", "sheet"): (2, f"{O3}: the [sheet] section's reader and check"),
-    ("aicad.profile", "cut"): (2, f"{O3}: the [cut] section's reader and check"),
-    ("aicad.profile", "wood"): (2, f"{O3}: the [wood] section's reader and check"),
-    ("aicad.profile", "timber"): (2, f"{O3}: the [timber] section's reader and check"),
-    ("aicad.profile", "board"): (2, f"{O3}: the [board] section's reader and check"),
-    ("aicad.profile", "sewn"): (2, f"{O3}: the [sewn] section's reader and check"),
+    # O3 (T2): the profile's default process, fdm when the file has an [fdm] section (or its old name)
+    ("aicad.profile", "fdm"): (1, f"{O3}: the default process, fdm when [fdm] or [printer] is given"),
     # O3: a hole's and a thread's FDM sizes (teardrops, bridges, clearance), `process=` defaulting to "fdm"
     ("aicad.hole.spec", "fdm"): (2, f"{O3}: HoleSpec.explain's default process and its FDM sizes"),
     ("aicad.hole.kernel.holes", "fdm"): (4, f"{O3}: a hole's teardrop and bridge, FDM's alone"),
@@ -67,19 +57,8 @@ LITERALS = {
 
 # (module, kit package): (count, why it stays)
 PATHS = {
-    ("aicad.profile", "aicad.kits.machining"): (1, f"{O3}: [cnc] shop's check (cnc_rules.shop_problem)"),
-    ("aicad.profile", "aicad.kits.cut"): (1, f"{O3}: [cut] method's check (cut_rules.METHODS)"),
-    ("aicad.profile", "aicad.kits.wood"): (1, f"{O3}: [wood]'s check (wood_rules.QUARTERS)"),
-    ("aicad.process", "aicad.kits.machining"): (1, f"{O3}: process.shop_of's check (cnc_rules.shop_problem)"),
     ("aicad.supply", "aicad.kits.machining"): (1, f"{O3}: the supply's material families (cnc_rules.METALS, WOODS)"),
     ("aicad.cables.clip_rules", "aicad.kits.machining"): (1, f"{O3}: a clip's host wall (cnc_rules.WALLS, tap relief)"),
-    ("aicad.help_pages", "aicad.kits.cast"): (1, f"{O3}: aicad help project's [cast] section, its rules' source"),
-    ("aicad.help_pages", "aicad.kits.mould"): (2, f"{O3}: aicad help project's [mould] section and its Mould"),
-    ("aicad.help_pages", "aicad.kits.sheet"): (2, f"{O3}: aicad help project's [sheet] section and its punches"),
-    ("aicad.help_pages", "aicad.kits.cut"): (1, f"{O3}: aicad help project's [cut] section, its rules' source"),
-    ("aicad.help_pages", "aicad.kits.sewn"): (1, f"{O3}: aicad help project's [sewn] section"),
-    ("aicad.help_pages", "aicad.kits.framing"): (2, f"{O3}: aicad help project's [timber] and [board] sections"),
-    ("aicad.help_pages", "aicad.kits.wood"): (1, f"{O3}: aicad help project's [wood] section, its rules' source"),
     # not the process: a kit's other names, which the core reaches for
     ("aicad.kernel.measure.run", "aicad.kits.fdm"): (1, "fdm.split's seams bring their screw_fits (the fdm kit's "
                                                         "split, not its process)"),

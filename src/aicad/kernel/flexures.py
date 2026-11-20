@@ -365,7 +365,8 @@ def _gaps(run: _Run, state) -> list:
 
 
 def _print(run: _Run) -> CheckResult:
-    nozzle = run.profile.nozzle.value
+    fdm = run.profile.settings("fdm")
+    nozzle, layer = fdm.nozzle.value, fdm.layer_height.value
     problems, notes = [], []
     for x in run.design.leaves:
         where = run.along(x)
@@ -373,7 +374,7 @@ def _print(run: _Run) -> CheckResult:
             problems.append(f"{x.name} runs along the print direction: it bends across its layers, which peel "
                             f"({cite(rules.LAYERS)}); lay the mechanism in the print's layers")
         elif where == "flat":
-            notes.append(f"{x.name} lies flat, a stack of {x.t / run.profile.layer_height.value:.3g} layers: print "
+            notes.append(f"{x.name} lies flat, a stack of {x.t / layer:.3g} layers: print "
                          f"its depth along the print direction")
         n = rules.lines(x.thinnest, nozzle)
         thin = " at its thinnest" if x.varying else ""

@@ -86,7 +86,8 @@ def test_a_profile_field_no_part_key_holds_lints_again(tmp_path, lints):
     no part key holds it: the verdict key holds the whole profile."""
     root, cache = _project(tmp_path, FINS), BuildCache(None)
     build_file("parts/fins.py", root=root, cache=cache)
-    thinner = build_file("parts/fins.py", root=root, cache=cache, profile=Profile(min_wall=0.4 * mm))
+    thinner = build_file("parts/fins.py", root=root, cache=cache,
+                         profile=Profile(sections={"fdm": {"min_wall": 0.4 * mm}}))
     assert lints == ["fins", "fins"]
     assert not [d for d in thinner.diagnostics if d.code == "thin-wall"]
 

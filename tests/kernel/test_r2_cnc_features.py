@@ -92,7 +92,8 @@ def test_shop_self_makes_the_recommended_line_the_error_line(how):
                 self.bar = _bar(h=25)()
 
         part = Rig()
-    profile = Profile(process="cnc", material="aluminium_6061", cnc_shop="self") if how == "profile" else CNC
+    profile = Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"shop": "self"}}) \
+        if how == "profile" else CNC
     result, [d] = _lints(part, "cnc-hole-depth", profile)
     assert d.level == "error" and not result.ok, d.message
     assert "(shop \"self\": the recommended line is the error line, aicad's R2 research" in d.message, d.message
@@ -108,7 +109,7 @@ def test_cnc_settings_are_read_from_the_project(tmp_path: Path):
     toml = tmp_path / "project.toml"
     toml.write_text('[cnc]\nshop = "self"\ncutter = "6mm"\n')
     p = load_profile(toml)
-    assert p.cnc_shop == "self" and p.cnc_cutter == 6 * mm
+    assert p.settings("cnc").shop == "self" and p.settings("cnc").cutter == 6 * mm
     toml.write_text('[cnc]\nspeed = "1"\n')
     with pytest.raises(ProfileError, match="unknown key"):
         load_profile(toml)
@@ -375,7 +376,7 @@ def test_one_shop_rule_for_the_profile_and_a_part():
     [d] = [d for d in result.diagnostics if d.code == "bad-profile"]
     assert d.message.endswith(expected), d.message
     with pytest.raises(ProfileError) as e:
-        Profile(process="cnc", material="aluminium_6061", cnc_shop="home")
+        Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"shop": "home"}})
     assert expected in str(e.value), str(e.value)
 
 

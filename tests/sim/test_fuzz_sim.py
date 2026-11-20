@@ -13,7 +13,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad import sim
-from aicad.profile import _UNIT, parse_quantity
+from aicad.settings import _UNIT, parse_quantity
 from aicad.sim import chart
 from aicad.sim.sweep import Series, SweepStep, csv_text, parse_range
 

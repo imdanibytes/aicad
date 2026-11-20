@@ -24,6 +24,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import replace
 
 from aicad import lints as _lints
+from aicad.core.units import Quantity
 from aicad.kit import KitError
 from aicad.process import CORE, EXPORT_FORMATS, PROCESSES, Process, CutterReach
 
@@ -42,7 +43,8 @@ def _strings(value) -> bool:
     return isinstance(value, tuple) and all(isinstance(v, str) and v for v in value)
 
 
-# a `Process`'s fields by type (`_field_problem`): every field but `lint_infos`, `features` and `exports`
+# a `Process`'s fields by type (`_field_problem`): every field but `lint_infos`, `features`, `exports`, `places`,
+# `reach` and `gear_backlash` (checked on their own)
 _TEXT = ("kind", "description", "colour", "unframed")  # a string
 _FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes")  # a bool
 _NAMES = ("settings", "lints_module", "pack", "part_file")  # a string or None
@@ -73,6 +75,9 @@ def _field_problem(p: Process) -> str | None:
             return f"{name} is a tuple of diagnostic codes"
     if not isinstance(p.places, int) or isinstance(p.places, bool) or p.places < 0:
         return "places is a whole number of decimals, 0 or more"
+    if p.gear_backlash is not None and not (isinstance(p.gear_backlash, Quantity) and p.gear_backlash.dim == "length"
+                                            and p.gear_backlash.value >= 0):
+        return "gear_backlash is a length of 0mm or more, or None"
     if p.reach is not None and not isinstance(p.reach, CutterReach):
         return "reach is an aicad.process.CutterReach or None"
     if p.in_house and p.reach is None:

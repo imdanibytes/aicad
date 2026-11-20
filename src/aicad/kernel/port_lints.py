@@ -1400,8 +1400,9 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, prof
         if getattr(connector, "typical", False):
             why += ", typical"
         if "thin-wall" in processes()[process_of(target.part, profile).value].lints and \
-                profile.min_wall.value > limit:
-            limit, why = profile.min_wall.value, f"{target.part.path}'s min_wall, the thinnest wall it prints"
+                profile.settings("fdm").min_wall.value > limit:
+            limit = profile.settings("fdm").min_wall.value
+            why = f"{target.part.path}'s min_wall, the thinnest wall it prints"
         if recess > limit + 1e-6:
             diags.append(_recess_diag(tool.part, target.part, connector, recess, limit, why))
     return diags

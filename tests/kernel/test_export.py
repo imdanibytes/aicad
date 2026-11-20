@@ -151,8 +151,8 @@ def test_stl_of_a_box_is_its_exact_volume(block, tmp_path):
 
 
 def test_mesh_tolerance_comes_from_the_profile():
-    fine = mesh_tolerance(Profile(layer_height=0.1 * mm))
-    coarse = mesh_tolerance(Profile(layer_height=0.3 * mm))
+    fine = mesh_tolerance(Profile(sections={"fdm": {"layer_height": 0.1 * mm}}))
+    coarse = mesh_tolerance(Profile(sections={"fdm": {"layer_height": 0.3 * mm}}))
     assert fine[0] < coarse[0]
     assert mesh_tolerance(Profile())[0] == pytest.approx(0.05)
 

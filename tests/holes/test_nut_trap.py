@@ -311,7 +311,7 @@ def test_a_bridge_is_for_prints_only():
 def test_a_trap_keys_its_profile_reads():
     from aicad.cache import key_material
 
-    assert {"nut_allowance", "layer_height"} <= {k for k, _ in key_material(Plate(), Profile())["profile"]}
+    assert {"nut_allowance", "fdm.layer_height"} <= {k for k, _ in key_material(Plate(), Profile())["profile"]}
 
 
 def test_help_holes_names_the_nut_trap():

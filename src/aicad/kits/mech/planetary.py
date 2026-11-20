@@ -392,12 +392,13 @@ class Planetary:
             require(fits_in, "length", "Planetary.options fits_in", source)
         from_profile = min_top_land is None
         profile = active_profile()
+        nozzle = profile.settings("fdm").nozzle
         if from_profile:
-            min_top_land = profile.nozzle
+            min_top_land = nozzle
         require(min_top_land, "length", "Planetary.options min_top_land", source)
-        if profile.process == "fdm" and min_top_land.value < profile.nozzle.value:
+        if profile.process == "fdm" and min_top_land.value < nozzle.value:
             # GearSpec's top land check holds an FDM land to the nozzle: a lower floor here would be overridden
-            raise GearError(f"min_top_land {min_top_land} is under the FDM nozzle {profile.nozzle}, which sets the "
+            raise GearError(f"min_top_land {min_top_land} is under the FDM nozzle {nozzle}, which sets the "
                             f"floor for printed teeth; set a smaller [fdm] nozzle in project.toml to go lower",
                             source=source)
         GearSpec(20, modules[0], pressure_angle, backlash=backlash)  # the pressure angle and backlash, refused here
@@ -470,7 +471,7 @@ def _nearest(given: tuple[int, int, int], module, planets, pressure_angle, backl
     imply, nearest the given counts first (|d sun| + |d planet|, then |d ring|, then the ratio error)."""
     sun, planet, ring = given
     target = 1 + (sun + 2 * planet) / sun
-    nozzle = active_profile().nozzle  # options()' own floor: one extrusion width
+    nozzle = active_profile().settings("fdm").nozzle  # options()' own floor: one extrusion width
     found, _, _ = Planetary._search(target, planets, None, ring_wall, 0.1, (module,), pressure_angle, backlash, nozzle,
                                     True, max(SUN_LAST, sun + 2 * REPAIR))
     if not found:

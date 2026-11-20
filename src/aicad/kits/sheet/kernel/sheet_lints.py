@@ -72,7 +72,7 @@ def plan_of(node, profile):
     from aicad.process import material_of
 
     flat = flat_of(node, profile)
-    got = None if isinstance(flat, NotASheet) else plan(flat, profile.sheet_tooling,
+    got = None if isinstance(flat, NotASheet) else plan(flat, profile.settings("sheet").tooling,
                                                         material_of(node.part, profile).value)
     node.__dict__["_sheet_plan"] = (profile, got)
     return got
@@ -244,12 +244,12 @@ def _made(node, profile) -> list[Diagnostic]:
                      f, "hood", form.where)
     # the blank, the stock sheet and the brake
     w, h = flat.size
-    sw, sh = (float(q.value) for q in profile.sheet_size)
+    sw, sh = (float(q.value) for q in profile.settings("sheet").sheet_size)
     fits = (w <= sw and h <= sh) or (w <= sh and h <= sw)
     if not fits:
         diag(WARNING, "sheet-size", f"the flat pattern is {_mm(w)} x {_mm(h)}: larger than the stock sheet, "
                                     f"{_mm(sw)} x {_mm(sh)} ([sheet] sheet_size; {rules.STOCK.title})")
-    brake = float(profile.sheet_brake.value)
+    brake = float(profile.settings("sheet").brake_length.value)
     for bend in flat.bends:
         if bend.length > brake + 1e-6:
             diag(WARNING, "sheet-size", f"a bend {_mm(bend.length)} long: longer than the press brake "
@@ -335,7 +335,7 @@ def _order(node, profile, diag) -> str:
                                           f"two parts", None if bend is None else bend.flange,
              None if bend is None else "bend", None if bend is None else bend.where)
         return ""
-    brake = float(profile.sheet_brake_force.value)
+    brake = float(profile.settings("sheet").brake_force.value)
     for step in got.steps:
         if step.force > brake + 1e-6:
             b = step.bend

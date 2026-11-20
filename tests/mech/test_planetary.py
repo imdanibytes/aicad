@@ -248,7 +248,7 @@ def test_the_ring_addendum_cut_comes_from_the_mesh():
 def test_a_no_survivor_refusal_on_top_land_names_a_larger_module_less_backlash_or_a_smaller_nozzle():
     """G1 final N2: when the nearest sets fail on top land, a smaller module would shrink the lands further: the
     advice is a wider fits_in (room for a larger module), less backlash or a smaller nozzle."""
-    with using(Profile(process="fdm", nozzle=0.6 * mm, gear_backlash=0.2 * mm)):
+    with using(Profile(process="fdm", gear_backlash=0.2 * mm, sections={"fdm": {"nozzle": 0.6 * mm}})):
         with pytest.raises(mech.GearError) as exc:
             mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)
     message = exc.value.message

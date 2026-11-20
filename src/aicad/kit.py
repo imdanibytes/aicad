@@ -17,8 +17,11 @@ A kit's module ends with its declaration, registered on import:
   of the fab pack (each `pack_of(result)`: the cnc kit's `controller/`); `warnings`, the codes its checks warn with,
   which `allow()` takes (a weld's acute dihedral); each by its handler, `aicad.process_kits`.
 
-Sections for settings, material data and traits join in later steps (the spec's O3-O5), each with a handler of its own
-in `SECTIONS`: `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by
+- the settings section: `settings`, its `project.toml` sections (`aicad.settings.Settings` classes, one kit per
+  section), merged into the settings registry, by its handler, `aicad.settings_kits`.
+
+Sections for material data and traits join in later steps (the spec's O4-O5), each with a handler of its own in
+`SECTIONS`: `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by
 kind), `core_clash(kit)` (a name the core has), `refs(kit, every)` (its names of other kits' things), `added`,
 `dropped`, `ordered(kits)`, `changed()` and `loaded()`; `error`, the error class it refuses with.
 
@@ -47,7 +50,7 @@ CORE = "aicad.analysis.fallbacks"  # the core's own kit, `declared`: temperature
 FOLDER = Path(__file__).parent / "builtin_kits"
 SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
-SECTIONS = ("aicad.analysis.kits", "aicad.process_kits")  # each section's handler module
+SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits")  # each section's handler module
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
@@ -90,6 +93,8 @@ class Kit:
     processes: tuple = ()
     packs: tuple = ()
     warnings: tuple = ()
+    # the settings section (`aicad.settings_kits`)
+    settings: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

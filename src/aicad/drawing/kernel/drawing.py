@@ -42,7 +42,7 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
 - **Refusals** a declaration caused carry `CAUSE` (`"dims"`: a `Dim`'s; `"sections"`: a `Section`'s or `Detail`'s),
   which the fab pack's retry reads (`drawing_export._drawn_leniently`).
 - **Fields:** mass from `kernel.mass.mass_and_centre` to 3 significant figures, material and process from the row,
-  the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
+  the general tolerance (`[cnc] tolerance`, for a machined part), the revision from `fab_export._git_sha` of the
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
   so), and `aicad <version>`."""
 import math
@@ -172,7 +172,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "tolerance": profile.cnc_tolerance if processes()[row.process].tolerance else "",
+        "tolerance": profile.settings("cnc").tolerance if processes()[row.process].tolerance else "",
         "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }

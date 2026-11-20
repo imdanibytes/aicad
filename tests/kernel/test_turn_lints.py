@@ -61,5 +61,5 @@ def test_a_turned_parts_drawing_carries_the_general_tolerance():
     bom = bom_build(result, TURN)
     node, _, row = find_made(result, result.built.part.path, bom)
     got = fields(result, node, row, bom, TURN)
-    assert got["process"] == "turn" and got["tolerance"] == TURN.cnc_tolerance == "ISO 2768-m"
+    assert got["process"] == "turn" and got["tolerance"] == TURN.settings("cnc").tolerance == "ISO 2768-m"
     assert "turned from Ø32mm round bar" in row.stock

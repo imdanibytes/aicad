@@ -519,13 +519,13 @@ def test_reading_the_profile_outside_a_recording_records_nothing():
     from aicad.profile import Profile, recording_reads
 
     p = Profile()
-    p.nozzle
+    p.settings("fdm").nozzle
     with recording_reads() as reads:
-        p.min_wall
+        p.settings("fdm").min_wall
         with recording_reads() as inner:
             p.fits
-        p.nozzle
-    assert reads == {"min_wall", "nozzle"} and inner == {"fits"}
+        p.settings("fdm").nozzle
+    assert reads == {"fdm.min_wall", "fdm.nozzle"} and inner == {"fits"}
 
 
 # --- fix round 1 ----------------------------------------------------------------------------------

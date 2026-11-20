@@ -431,7 +431,7 @@ def _smaller_insert(item, worst: HoleReading, r: float, process: str, profile) -
 def _under_seat_outcome(node, profile, seat, worst: HoleReading, holes, several, process: str) -> HoleOutcome:
     """`under seat` against the profile's `[fdm] min_wall`, aicad's one wall setting, whatever the part's process
     (Minor 2: a machined part is held to it too, and the message says so)."""
-    minimum = profile.min_wall
+    minimum = profile.settings("fdm").min_wall
     expected = Bound(">=", minimum)
     where = _where(worst.axis, holes, several)
     measured = round(worst.value, 6) * mm
@@ -990,7 +990,8 @@ def _rated(decl, profile, o: HoleOutcome, t_built: Built, i_built: Built, n: int
     _, into = mechanical_of(i_built.part, profile)
     spec = _group(decl.into)[0].spec
     slot = spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None
-    boss = jt.boss_share(profile.walls * profile.nozzle.value, profile.infill, decl.screw.d.value)
+    fdm = profile.settings("fdm")
+    boss = jt.boss_share(fdm.walls * fdm.nozzle.value, fdm.infill, decl.screw.d.value)
     rating = jt.rate(jt.Share(pull, across), kind=spec.purpose, screw=decl.screw, into=into, through=through,
                      case_kind=decl.kind, profile=profile, t_through=max(t_through, 0.0), t_into=max(t_into, 0.0),
                      slot=slot, boss=boss, wall=wall)

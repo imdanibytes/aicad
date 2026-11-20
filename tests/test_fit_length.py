@@ -50,7 +50,8 @@ class Seat(Part):
 
 def test_a_part_calling_fit_of_a_length_is_keyed_on_fits():
     assert part_key(Seat(), Profile()) != part_key(Seat(), Profile(fits={**Profile().fits, "press": -0.2 * mm}))
-    assert part_key(Seat(), Profile()) == part_key(Seat(), Profile(nozzle=0.6 * mm))  # a field it never read
+    # a field it never read
+    assert part_key(Seat(), Profile()) == part_key(Seat(), Profile(sections={"fdm": {"nozzle": 0.6 * mm}}))
 
 
 def test_fit_of_a_length_follows_the_active_profile_in_a_build():

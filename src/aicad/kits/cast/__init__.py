@@ -5,6 +5,7 @@ where its `Holes` drill, declared in `processes`.
 - `kernel/cast_lints`: the body lints and blank; `kernel/fab_cast`: the fab pack's `cast/` (kernel)."""
 from aicad.kit import Kit, register
 from aicad.kits.cast.cast_process import PROCESSES
+from aicad.kits.cast.cast_settings import SETTINGS
 
 __all__: list = []
 
@@ -12,4 +13,4 @@ __all__: list = []
 KIT = register(Kit(
     name="cast", module=__name__, requires=("machining",),
     summary="casting: the cast process (sand cast, machined where marked), its lints, blanks and the fab pack's cast/",
-    processes=PROCESSES))
+    processes=PROCESSES, settings=SETTINGS))

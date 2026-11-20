@@ -116,7 +116,7 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     (nothing was measured on it, final review B-M3). With `on`, only the
     walls both of whose faces are its (`_covered`); without, the walls a
     sibling `min_wall(on=)` covers are left to it."""
-    limit = decl.t if decl.t is not None else profile.min_wall
+    limit = decl.t if decl.t is not None else profile.settings("fdm").min_wall
     expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None
     others = [] if decl.on is not None else [d.on for d in narrow or ()]
@@ -155,14 +155,14 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     short bridge, left out by both, M6a). No downward face measures 0deg.
     Each body is read along its own part's print direction (L1:
     `print_direction_of`)."""
-    limit = decl.a if decl.a is not None else profile.max_overhang
+    limit = decl.a if decl.a is not None else profile.settings("fdm").max_overhang
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
         source = _face_sources(built)
         direction = print_direction_of(built.part, profile).value
-        for found in overhangs(shape, direction, limit.value, profile.max_round_top.value,
-                               everything=True, plate=profile.layer_height.value):
+        for found in overhangs(shape, direction, limit.value, profile.settings("fdm").max_round_top.value,
+                               everything=True, plate=profile.settings("fdm").layer_height.value):
             if _is_clip_face(source, found.face):
                 continue  # M6a: a teardrop's clip is a short bridge (Decision 13), as the lint reads it
             if found.angle > steepest:

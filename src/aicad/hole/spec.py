@@ -268,7 +268,8 @@ class HoleSpec(HoleSpecBase):
                 lines.append(f"  slot: toward {self.slot} out of the part, the pocket's across-flats wide, "
                              f"inset {mm_text(self.inset.value)}")
         lines += ["  sources:", *(f"    {source}" for source in self.sources)]
-        return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines), slot=slot)
+        return Resolved(process, tuple(segments), teardrop, p.settings("fdm").max_overhang.value, fit_class, tuple(lines),
+                        slot=slot)
 
     def _resolve_modelled(self, process: str, p: Profile, fdm: bool) -> Resolved:
         """A modelled tapped hole (G2a spec §2.2): one round bore at the thread's internal root (D1, plus
@@ -296,7 +297,7 @@ class HoleSpec(HoleSpecBase):
         depth = self.depth
         lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
         lines += ["  sources:", *(f"    {s}" for s in (spec.source, *((CLEARANCE,) if fdm else ())))]
-        return Resolved(process, (bore,), False, p.max_overhang.value, None, tuple(lines), thread=form)
+        return Resolved(process, (bore,), False, p.settings("fdm").max_overhang.value, None, tuple(lines), thread=form)
 
     def note_profile_reads(self) -> None:
         """Read the profile fields this spec's evaluation uses (`note_profile_reads`, by its purpose)."""
@@ -321,11 +322,12 @@ def note_profile_reads(profile: Profile | None = None, *, thread: bool = False, 
     height, its bridge's; with `clamp`, a belt clamp's, `[fits] clearance`, G2b), so a part recording one holds them
     in its cache key (`aicad.cache`): its geometry depends on them."""
     p = profile if profile is not None else active_profile()
-    p.hole_allowance, p.max_overhang, p.print_direction, p.process  # noqa: B018 (the reads are the point)
+    fdm = p.settings("fdm")
+    p.hole_allowance, fdm.max_overhang, fdm.print_direction, p.process  # noqa: B018 (the reads are the point)
     if thread:
         p.thread_clearance  # noqa: B018
     if nut:
-        p.nut_allowance, p.layer_height  # noqa: B018
+        p.nut_allowance, p.settings("fdm").layer_height  # noqa: B018
     if clamp:
         p.fits  # noqa: B018
 

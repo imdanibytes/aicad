@@ -73,7 +73,8 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
         info[name] = (data, _along_layers(node.children[name], m.axis, profile), temp, why)
         m.zones = _zones(model, name, m)
     others = {h.by: mechanical_of(node.children[h.by].part, profile) for h in held if h.rated}
-    return model, Path(path, info, profile.walls * profile.nozzle.value, profile.infill, others)
+    fdm = profile.settings("fdm")
+    return model, Path(path, info, fdm.walls * fdm.nozzle.value, fdm.infill, others)
 
 
 def _units_on(node, parts) -> list:

@@ -95,13 +95,15 @@ class SlottedRing(CoredRing):
 
 
 def test_mould_defaults_and_section(tmp_path):
-    assert (MOULD.mould_min_wall, MOULD.mould_draft, MOULD.mould_fillet, MOULD.mould_pull) == (
+    mould = MOULD.settings("mould")
+    assert (mould.min_wall, mould.draft, mould.fillet, mould.pull_direction) == (
         1 * mm, 0.5 * deg, 0.5 * mm, (0, 0, 1))
     f = tmp_path / "project.toml"
     f.write_text('[project]\nprocess = "mould"\n[mould]\nmin_wall = "2mm"\ndraft = "1deg"\nfillet = "1mm"\n'
                  'pull_direction = [0, 0, -1]\n')
     p = load_profile(f)
-    assert (p.process, p.mould_min_wall, p.mould_draft, p.mould_fillet, p.mould_pull) == (
+    mould = p.settings("mould")
+    assert (p.process, mould.min_wall, mould.draft, mould.fillet, mould.pull_direction) == (
         "mould", 2 * mm, 1 * deg, 1 * mm, (0, 0, -1))
 
 
@@ -301,8 +303,8 @@ def test_a_clearance_pocket_an_assembly_cuts_is_moulded():
 # The mouse (2026-10-26): moulding read on freeform faces, an injection moulding's rules in `[mould]`.
 
 def plastic(draft=1.0, wall=1.1, fillet=1.0):
-    return Profile(process="mould", material="abs", mould_draft=draft * deg, mould_min_wall=wall * mm,
-                   mould_fillet=fillet * mm)
+    return Profile(process="mould", material="abs",
+                   sections={"mould": {"draft": draft * deg, "min_wall": wall * mm, "fillet": fillet * mm}})
 
 
 class Leaning(Part):

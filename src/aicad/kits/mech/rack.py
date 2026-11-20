@@ -192,8 +192,9 @@ class RackSpec:
             yield check_of(f"{label}: top land", land > 0, measured=round(land, 4) * mm, expected="> 0mm",
                            fix="a larger module, a smaller addendum, or less backlash")
             return
-        yield check_of(f"{label}: top land", land >= profile.nozzle.value, measured=round(land, 4) * mm,
-                       expected=f">= {profile.nozzle} (one extrusion width, typical)",
+        nozzle = profile.settings("fdm").nozzle
+        yield check_of(f"{label}: top land", land >= nozzle.value, measured=round(land, 4) * mm,
+                       expected=f">= {nozzle} (one extrusion width, typical)",
                        fix="a larger module, a smaller addendum, or less backlash")
         note = None if self.module.value >= 1 else (f"warning: module {self.module} is under 1mm, the FDM floor "
                                                     f"(Sovol)")

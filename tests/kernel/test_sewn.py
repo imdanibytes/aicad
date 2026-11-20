@@ -78,7 +78,7 @@ def test_a_hemmed_panel_and_the_roll():
     assert not _codes(r, "sewn-width")  # 1040 across a 1524mm roll
     assert sewn.roll_length((1040, 2040), 1524) == 2040 and sewn.roll_length((500, 1200), 1524) == 500
     assert sewn.roll_length((1600, 2040), 1524) is None
-    wide = build(Hung(), Profile(process="none", material="steel", sewn_roll=900 * mm))
+    wide = build(Hung(), Profile(process="none", material="steel", sections={"sewn": {"roll_width": 900 * mm}}))
     [d] = _codes(wide, "sewn-width")
     assert d.level == "warning" and "1040mm across at its narrowest, wider than the 900mm roll" in d.message
 
@@ -136,14 +136,14 @@ def test_a_sewn_part_not_a_panel_has_no_pattern():
 def test_the_sewn_section_reads_and_refuses(tmp_path):
     f = tmp_path / "project.toml"
     f.write_text('[sewn]\nroll_width = "1370mm"\n')
-    assert load_profile(f).sewn_roll == 1370 * mm
+    assert load_profile(f).settings("sewn").roll_width == 1370 * mm
     for body in ('roll_width = "0mm"', 'roll_width = "11m"', 'roll_width = 3', 'width = "1m"'):
         f.write_text(f"[sewn]\n{body}\n")
         with pytest.raises(AicadError) as exc:
             load_profile(f)
         assert exc.value.path.startswith("sewn."), body
     with pytest.raises(AicadError):
-        Profile(sewn_roll=-1 * mm)
+        Profile(sections={"sewn": {"roll_width": -1 * mm}})
 
 
 def test_the_blank_and_the_fab_pack(tmp_path):

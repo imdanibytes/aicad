@@ -99,13 +99,15 @@ class SquareDrilled(Drafted):  # the same hole through a datum square to x: none
 
 
 def test_cast_defaults_and_section(tmp_path):
-    assert (CAST.cast_min_wall, CAST.cast_draft, CAST.cast_fillet, CAST.cast_allowance, CAST.cast_shrinkage) == (
+    cast = CAST.settings("cast")
+    assert (cast.min_wall, cast.draft, cast.fillet, cast.allowance, cast.shrinkage) == (
         4 * mm, 1 * deg, 3 * mm, 3 * mm, 0.01)
     f = tmp_path / "project.toml"
     f.write_text('[project]\nprocess = "cast"\n[cast]\nmin_wall = "5mm"\ndraft = "2deg"\nfillet = "4mm"\n'
                  'allowance = "2mm"\nshrinkage = 0.02\npull_direction = [0, 0, -1]\n')
     p = load_profile(f)
-    assert (p.cast_min_wall, p.cast_draft, p.cast_fillet, p.cast_allowance, p.cast_shrinkage, p.cast_pull) == (
+    cast = p.settings("cast")
+    assert (cast.min_wall, cast.draft, cast.fillet, cast.allowance, cast.shrinkage, cast.pull_direction) == (
         5 * mm, 2 * deg, 4 * mm, 2 * mm, 0.02, (0, 0, -1))
 
 

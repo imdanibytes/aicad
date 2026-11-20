@@ -85,7 +85,8 @@ class CutterReach:
 class Process:
     """A manufacturing process, the registry's entry (`processes()`):
 
-    - `settings`: its `project.toml` section (None: it has none), read by `aicad.profile`.
+    - `settings`: its `project.toml` section (None: it has none), a `Settings` class its kit declares
+      (`aicad.settings`, `Kit(settings=...)`), read by `aicad.profile` and given by `Profile.settings(section)`.
     - `lints`: the codes of the body lints its parts get, in the order they run; `lints_module` the kernel module
       that implements its own (`CODES`, and `lint(code)`, the part's findings of that code, which
       `aicad.kernel.lint.body_lints` runs; `TREE_LINTS`, code -> `(built, profile) -> diagnostics`, its lints over the
@@ -162,7 +163,9 @@ class Process:
       is a bore, not a hole in a plate (`aicad.hole.kernel.hole_edge`).
     - `unlisted_holes`: whether `unlisted-hole` reads its parts' bores that no feature lists, beside their hole table
       (`aicad.hole.kernel.fab_holes.hole_rows`); False where its fab-pack folder lists them (a welded tube's bore and
-      vents: `welds.md`)."""
+      vents: `welds.md`).
+    - `gear_backlash`: each gear's tooth thinning where it is the project's process and `[fits] gear_backlash` is
+      unset (`aicad.profile.gear_backlash_for`); None: 0.1mm, FDM's (the machining kit's cnc gives 0.05mm)."""
 
     kind: str
     description: str
@@ -195,6 +198,7 @@ class Process:
     turned: bool = False
     unlisted_holes: bool = True
     reach: CutterReach | None = None
+    gear_backlash: Quantity | None = None
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
@@ -529,7 +533,7 @@ def print_direction_of(part, profile) -> ResolvedValue:
     numbers, not all zero, is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "print_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in profile.print_direction), "project")
+        return ResolvedValue(tuple(float(c) for c in profile.settings("fdm").print_direction), "project")
     if not _direction_ok(value):
         raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,
@@ -543,7 +547,7 @@ def pull_direction_of(part, profile) -> ResolvedValue:
     a print direction; a bad value is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "pull_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in profile.cast_pull), "project")
+        return ResolvedValue(tuple(float(c) for c in profile.settings("cast").pull_direction), "project")
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
@@ -598,10 +602,10 @@ def shop_of(part, profile) -> ResolvedValue:
     default). Anything else is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "shop")
     if where is None:
-        return ResolvedValue(profile.cnc_shop, "project")
-    from aicad.kits.machining.cnc_rules import shop_problem
+        return ResolvedValue(profile.settings("cnc").shop, "project")
+    from aicad.settings import declared, problem as refusal, settings_class
 
-    problem = shop_problem(value)
+    problem = refusal(declared(settings_class("cnc"))["shop"], value)  # `[cnc] shop`'s own check, in its words
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
     return ResolvedValue(value, _origin(part, where))

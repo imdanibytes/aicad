@@ -318,12 +318,12 @@ def test_an_sls_part_never_gets_it():
 
 def test_the_print_direction_changes_the_outcome():
     # standing L: -z is 90deg from +y; flat L: -x is 90deg from +y. Both clear under "+y".
-    on_y = Profile(print_direction=(0, 1, 0))
+    on_y = Profile(sections={"fdm": {"print_direction": (0, 1, 0)}})
     assert _angle((0, 0, -1), (0, 1, 0)) == 90.0
     assert of(build(StandingL(), on_y), "load-across-layers") == []
     # the flat L under "+x": its load -x lies along it and presses toward the bed (x falls), but under its
     # +x face (x 55) only the arm runs down to x 45, not to the part's lowest x (-30): no column.
-    on_x = Profile(print_direction=(1, 0, 0))
+    on_x = Profile(sections={"fdm": {"print_direction": (1, 0, 0)}})
     assert _angle((-1, 0, 0), (1, 0, 0)) == 0.0
     [d] = of(build(FlatL(), on_x), "load-across-layers")
     assert "print direction (+x)" in d.message
@@ -881,7 +881,7 @@ def test_a_mouth_within_its_max_recess_does_not_fire():
 @pytest.mark.parametrize(("gap", "fires"), [(-0.8, False), (-0.7, True)])
 def test_a_web_at_the_printers_min_wall_is_close_enough(gap, fires):
     # min_wall 1.2mm: a mouth 1.2mm inside passes (the web left in front of it prints), 1.3mm does not
-    profile = Profile(min_wall=1.2 * mm)
+    profile = Profile(sections={"fdm": {"min_wall": 1.2 * mm}})
     diags = of(build(box(gap=gap, opening=False, cut=True), profile), "opening-too-small")
     if not fires:
         assert diags == []

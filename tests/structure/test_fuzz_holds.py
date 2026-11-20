@@ -469,7 +469,7 @@ def test_a_square_sections_torsion_stress_does_not_depend_on_its_turn():
 
 # --- 6. E1 printed members: a solid PETG bar, sliced, unchanged by R1 -------------------------------------------------
 
-SOLID = Profile(process="fdm", material="petg", infill=1.0)
+SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 E_PETG, G_PETG = 1500.0, 1500.0 / 2.6
 
 

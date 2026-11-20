@@ -36,7 +36,7 @@ def probe(name: str, value, *, unit: str | None = None) -> Probe:
         if unit is None:
             number, unit_text, dim = float(value.value), _symbol(value.dim, ascii_=False), value.dim
         else:
-            from aicad.profile import _UNIT
+            from aicad.settings import _UNIT
 
             to = _UNIT.get(unit)
             if to is None or to.dim != value.dim:

@@ -369,4 +369,5 @@ def section_reduction(part, profile, data) -> tuple[float, float]:
 
     if not isinstance(data, Printed) or process_of(part, profile).value != "fdm":
         return 0.0, 1.0
-    return profile.walls * profile.nozzle.value, core_stiffness(profile.infill).value
+    fdm = profile.settings("fdm")
+    return fdm.walls * fdm.nozzle.value, core_stiffness(fdm.infill).value

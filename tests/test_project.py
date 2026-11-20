@@ -15,7 +15,8 @@ from aicad import M3, M4, Box, Length, Part, m, mm
 from aicad.core.graph import ModelError
 from aicad.core.graph import ReservedNameError
 from aicad.errors import AicadError
-from aicad.profile import Profile, parse_quantity
+from aicad.profile import Profile
+from aicad.settings import parse_quantity
 from aicad.project import build_file, find_root, load_part_class
 from tests.helpers import without_deprecated
 
@@ -801,7 +802,7 @@ def test_kernel_never_reads_private_owner_or_name():
 NOZZLE_PART = """from aicad import Box, Part, mm
 from aicad.profile import active_profile
 
-NOZZLE = active_profile().nozzle  # module level, as a solver's call, fit() or clearance() there reads it
+NOZZLE = active_profile().settings("fdm").nozzle  # module level, as a solver's call, fit() or clearance() there reads it
 
 
 class P(Part):
@@ -855,7 +856,7 @@ def test_import_time_reads_are_keyed_at_the_values_the_module_saw(tmp_path):
     (tmp_path / "p.py").write_text(NOZZLE_PART)
     cache = BuildCache(None)
     cls = load_part_class("p.py", root=tmp_path)  # NOZZLE = 0.4mm
-    first = aicad.build(cls(), Profile(process="fdm", nozzle=0.6 * mm), cache=cache)
+    first = aicad.build(cls(), Profile(process="fdm", sections={"fdm": {"nozzle": 0.6 * mm}}), cache=cache)
     assert first.ok and round(volume(first.built.body.shape), 6) == 100.0
     _nozzle_project(tmp_path, "0.6mm")
     second = build_file("p.py", root=tmp_path, cache=cache)

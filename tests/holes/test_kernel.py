@@ -333,7 +333,7 @@ def test_a_horizontal_d_bore_whose_flat_lies_below_the_tangent_points_is_a_plain
     from aicad.profile import Profile
 
     p = upright(hole.bore(D_SHAFT_6))  # snug: r 3.125, flat 4.75 from the far side, 1.625 above the centre
-    result = build(p, Profile(print_direction=(0, 0, up)))
+    result = build(p, Profile(sections={"fdm": {"print_direction": (0, 0, up)}}))
     built = result.built
     walls = faces(built, p.h.wall)
     assert kinds(built, p.h.wall) == ["GeomAbs_Cylinder", "GeomAbs_Plane"]
@@ -370,7 +370,7 @@ def test_the_checks_read_the_outline_the_kernel_cuts():
         built = evaluate(p)
         front = built.frame_of(p.body.front)
         resolved = spec.resolve("fdm")
-        outline = hole_outline(front, resolved, p.h.teardrop, active_profile().print_direction)
+        outline = hole_outline(front, resolved, p.h.teardrop, active_profile().settings("fdm").print_direction)
         far = 0.0
         for f in faces(built, p.h.wall):
             explorer = TopExp_Explorer(f, TopAbs_VERTEX)
@@ -430,7 +430,7 @@ def test_a_horizontal_d_turned_from_plus_v_says_which_way_its_flat_faces():
     +v would meet its round side)."""
     from aicad.profile import Profile
 
-    down = build(upright(hole.bore(D_SHAFT_6)), Profile(print_direction=(0, 0, -1)))
+    down = build(upright(hole.bore(D_SHAFT_6)), Profile(sections={"fdm": {"print_direction": (0, 0, -1)}}))
     [note] = [d for d in down.diagnostics if d.code == "hole-flat-turned"]
     assert note.level == "info" and "its flat faces the print direction, -z" in note.message
     assert "not the face's +v (+z)" in note.message and "teardrop=False" in note.message

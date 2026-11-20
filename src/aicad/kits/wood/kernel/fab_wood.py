@@ -43,7 +43,7 @@ def stock_sizes(profile, material, sp, quarter: str) -> tuple:
     name or a material of the same species), else the defaults (`STOCK_WIDTHS` by `STOCK_LENGTHS`); `named` is False
     when `[wood] stock` is set but sells none of them (the defaults are used)."""
     defaults = tuple((length, width) for width in rules.STOCK_WIDTHS for length in rules.STOCK_LENGTHS)
-    stock = getattr(profile, "wood_stock", None) if profile is not None else None
+    stock = profile.settings("wood").stock if profile is not None else None
     if not stock:
         return defaults, True
 
@@ -231,7 +231,7 @@ def write_wood(root, bom, tmp: Path, profile) -> tuple[str, list]:
                              f"{_ranges(ix)} unplaced" for b, ix in runs.items())
             glue.append(f"| {label} | `{part}` | {count} | {text} | "
                         f"{'yes' if layout.matched(panel) else 'no: from different boards'} |")
-    sold = ("the boards [wood] stock names" if getattr(profile, "wood_stock", None) else
+    sold = ("the boards [wood] stock names" if profile.settings("wood").stock else
             f"the boards sold, {', '.join(f'{w:g}' for w in rules.STOCK_WIDTHS)}mm wide by "
             f"{', '.join(f'{x / 1000:g}' for x in rules.STOCK_LENGTHS)}m ({rules.STOCK_SOLD.title}, typical; a "
             f"project names its own in [wood] stock)")
@@ -263,9 +263,10 @@ def write_wood(root, bom, tmp: Path, profile) -> tuple[str, list]:
                   "| panel | part | boards | from | matched |", "|---|---|---|---|---|", *glue]
     moving = [(short(n.part), d) for _, (_, n, d) in groups.items() if d["moves"] is not None
               and sum(d["moves"]) > MOVES_SHOWN]
+    year = profile.settings("wood")
     lines += ["", "## Seasonal movement", "",
-              f"Across the grain, over a year of {min(profile.wood_rh):g}% to {max(profile.wood_rh):g}% relative "
-              f"humidity at {profile.wood_temperature:g}°C: {season.text()} ([wood] in project.toml; "
+              f"Across the grain, over a year of {min(year.rh):g}% to {max(year.rh):g}% relative "
+              f"humidity at {year.temperature:g}°C: {season.text()} ([wood] in project.toml; "
               f"{rules.WOOD_HANDBOOK_SHRINK.title.split(' (')[0]}, table 13-5). Fix these so they can move.", ""]
     if moving:
         lines += ["| part | width (mm) | shrinks (mm) | swells (mm) | total (mm) |", "|---|---|---|---|---|"]

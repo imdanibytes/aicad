@@ -8,6 +8,7 @@ against its mould's pieces, declared in `processes`.
 from aicad.kit import Kit, register
 from aicad.kits.mould.mould import Mould, Parting
 from aicad.kits.mould.mould_process import PROCESSES
+from aicad.kits.mould.mould_settings import SETTINGS
 from aicad.kits.mould.rib import Rib
 
 __all__ = ["Mould", "Parting", "Rib"]
@@ -17,4 +18,4 @@ KIT = register(Kit(
     name="mould", module=__name__, requires=("cast",),
     summary=("moulding: the mould process (rubber or plastic moulded in a mould's pieces), Mould and Parting, its "
              "lints and the fab pack's mould/"),
-    processes=PROCESSES))
+    processes=PROCESSES, settings=SETTINGS))

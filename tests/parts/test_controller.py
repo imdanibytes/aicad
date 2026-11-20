@@ -82,7 +82,7 @@ def _settings():
     axes = (fc.AxisSettings("x", 400, 6000, 1000, 300, 1.6, 0.4, True, 1.0, "m.x", "m.dx", 8, "m.xs",
                             {"seek": "trips(x): seek_only"}),
             fc.AxisSettings("z", 400, 1200, 500, 80, 0.8, 0.2, False, 1.0, "m.z", "m.dz", 8, "m.zs"))
-    return fc.Settings("m", "grbl_esp32", axes, 1, 500, 1.0, (("z",), ("x",)))
+    return fc.ControllerSettings("m", "grbl_esp32", axes, 1, 500, 1.0, (("z",), ("x",)))
 
 
 def test_grbl_text():

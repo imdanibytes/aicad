@@ -80,7 +80,7 @@ class AxisSettings:
 
 
 @dataclass(frozen=True)
-class Settings:
+class ControllerSettings:
     """The machine's settings: its `axes`, the `firmware` row's name, `invert` ($5), `seek` (mm/min), `pull_off` (mm),
     `cycles` (the homing passes, letters) and the `root` path."""
 
@@ -211,12 +211,12 @@ def _f(v: float) -> str:
     return f"{v:.3f}"
 
 
-def grbl_text(settings: Settings) -> str:
+def grbl_text(settings: ControllerSettings) -> str:
     """`grbl-settings.txt`: one `$n=value` line a setting, in grbl's order."""
     return "".join(f"${n}={v}\n" for n, v, _, _ in settings.grbl())
 
 
-def fluidnc_text(settings: Settings, pins: FluidPins | None = None) -> str:
+def fluidnc_text(settings: ControllerSettings, pins: FluidPins | None = None) -> str:
     """`fluidnc-axes.yaml`: FluidNC's `axes:` block. `max_travel_mm` runs from `mpos_mm` (0), the position after
     homing's pull-off, so it is grbl's less the pull-off. W5: with `pins` (`FluidPins`), the board's pins as landed
     (each with a comment saying from where), the `i2so:` bus, a `probe:` and a `PWM` spindle where wired; without,
@@ -277,7 +277,7 @@ def fluidnc_text(settings: Settings, pins: FluidPins | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def readme_text(settings: Settings, firmware_what: str, pins: FluidPins | None = None,
+def readme_text(settings: ControllerSettings, firmware_what: str, pins: FluidPins | None = None,
                 commissioning: Commissioning | None = None) -> str:
     """`controller/README.md`: the files, the settings table with each source, and the commissioning steps. W5: with
     `pins`, FluidNC's pins and where each comes from; with `commissioning`, the checks before power (continuity per
@@ -333,7 +333,7 @@ def readme_text(settings: Settings, firmware_what: str, pins: FluidPins | None =
     return "\n".join(lines)
 
 
-def _pins_md(settings: Settings, pins: FluidPins) -> list:
+def _pins_md(settings: ControllerSettings, pins: FluidPins) -> list:
     lines = ["", "## FluidNC's pins", "",
              f"Each from the board pin a cable lands on (`wiring.md`), by the board's firmware names; the modifiers by "
              f"{FLUIDNC_PINS.title} (`:low` active low, else active high; `:pu` the ESP32's own pull-up). "
@@ -371,7 +371,7 @@ BONDING = ("The protective earth: check it with the protective bonding test (IEC
            "(its conductor's length and section); a beep passes tens of ohms.")
 
 
-def _commissioning_md(settings: Settings, c: Commissioning) -> list:
+def _commissioning_md(settings: ControllerSettings, c: Commissioning) -> list:
     lines = ["", "## Commissioning", "",
              "Every check below is read from the model's nets (`wiring.md`): a builder's list, not a test the model "
              "ran. Tick each one before the next stage.", "",

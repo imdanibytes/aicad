@@ -1,12 +1,12 @@
 """What the fab pack writes of a model's controller (controller settings spec §3), read from the checked build, never
 typed in: each passing `controller_ok` record's inputs (the axes' steps/mm, rates, strokes, homing) and each homing
 switch's `trips` record (where it trips past the travel's end, and its tolerance: the max travel), as
-`fab.controller.Settings`; `controller_gaps` the lines no writer fills (the FluidNC pins, each driver's switch table,
+`fab.controller.ControllerSettings`; `controller_gaps` the lines no writer fills (the FluidNC pins, each driver's switch table,
 the motor directions). A model with no `controller_ok` has no `controller/`. Kernel."""
 import math
 
 from aicad.kits.cnc import controller_tables as fc
-from aicad.kits.cnc.controller_tables import AxisSettings, Settings
+from aicad.kits.cnc.controller_tables import AxisSettings, ControllerSettings
 from aicad.fab.gaps import FabGap
 from aicad.electrics.kernel.fab_electrics import _switch_trips
 from aicad.kits.cnc import controller as ct
@@ -23,8 +23,8 @@ def controller_records(result) -> list:
                   key=lambda c: c.path.count("."))
 
 
-def settings_of(result) -> Settings | None:
-    """The root-most passing `controller_ok`'s `Settings`, or None when the model declares none."""
+def settings_of(result) -> ControllerSettings | None:
+    """The root-most passing `controller_ok`'s `ControllerSettings`, or None when the model declares none."""
     records = controller_records(result)
     if not records:
         return None
@@ -56,11 +56,11 @@ def settings_of(result) -> Settings | None:
     axes.sort(key=lambda a: order.index(a.letter))
     cycles = tuple(tuple(k.lower() for k in group.split(" ")) for group in _value(got["homing cycle"].value)
                    .split(", then "))
-    return Settings(rec.path, _value(got[ct.MARK].value), tuple(axes), int(_value(got["limit invert"].value)),
+    return ControllerSettings(rec.path, _value(got[ct.MARK].value), tuple(axes), int(_value(got["limit invert"].value)),
                     _value(got["homing seek"].value) * 60, _value(got["pull-off"].value), cycles)
 
 
-def controller_gaps(settings: Settings | None, pins=None) -> list:
+def controller_gaps(settings: ControllerSettings | None, pins=None) -> list:
     """The `GAPS.md` lines for the controller settings: what the pack's files leave to the builder. W5: with `pins`
     (`fluidnc_pins`), the FluidNC pins are a gap only where an axis's step, direction or limit is NO_PIN."""
     if settings is None:
@@ -166,7 +166,7 @@ def _pulled_up(port) -> bool:
     return fw is not None and port.name in fw.pulled_up
 
 
-def fluidnc_pins(result, settings: Settings | None):
+def fluidnc_pins(result, settings: ControllerSettings | None):
     """W5 (spec §5): the machine's `FluidPins` read off its nets (`nets_for(root)`): each axis's step and direction
     from the board pins its driver's PUL+ and DIR+ land on, its limit from the input its switch's wired contact lands
     on (`limit_modifiers`), the shared disable where every driver's ENA+ lands on one board pin, the board's `i2so:`
@@ -301,7 +301,7 @@ def _step_timing(nets, settings):
     return None if found is None else (found, " and ".join(f"the {n}" for n in names), src)
 
 
-def commissioning(result, settings: Settings | None):
+def commissioning(result, settings: ControllerSettings | None):
     """W5 (spec §5): the README's `Commissioning`, read off the nets: per net, its source node to every other node a
     core lands on; per supply output (a DC `Power.out` with volts), each of its + and - to the load pin its cores
     land on; each axis's driver with its microsteps and its motor's rated current (its lead's `Power`); each motor's
@@ -401,7 +401,7 @@ class ControllerPack:
 
     row = README_ROW
 
-    def __init__(self, result, settings: Settings):
+    def __init__(self, result, settings: ControllerSettings):
         self.result, self.settings, self.pins = result, settings, None
         self.settled = {a.switch for a in settings.axes}
 

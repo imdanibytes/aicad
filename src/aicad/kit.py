@@ -9,8 +9,8 @@ A kit's module ends with its declaration, registered on import:
 - `requires`: the kits it builds on (the kits whose packages it imports: tests/architecture/test_kit_requires.py);
 - `parts`: the module the catalog reads its part classes from (`aicad.library.builtin`), when not `module` itself;
 - the analysis section, flat: `facets`, `shapes`, `entities`, `fallbacks`, `plugins`, `stored`, `views`, `model`,
-  `solvers`, `readers`, `codes`, `properties` (the material properties it reads), `tables` and `asking`, each
-  checked and merged by its handler, `aicad.analysis.kits` (its module docstring says what each declares).
+  `solvers`, `readers`, `codes`, `tables` and `asking`, each checked and merged by its handler, `aicad.analysis.kits`
+  (its module docstring says what each declares).
 
 - the process section: `processes`, its manufacturing processes (`aicad.process.Process`, one kit per kind, with
   their hooks and lint infos), merged into the process registry; `packs`, the kernel modules that write its own folders
@@ -20,10 +20,16 @@ A kit's module ends with its declaration, registered on import:
 - the settings section: `settings`, its `project.toml` sections (`aicad.settings.Settings` classes, one kit per
   section), merged into the settings registry, by its handler, `aicad.settings_kits`.
 
-Sections for material data and traits join in later steps (the spec's O4-O5), each with a handler of its own in
-`SECTIONS`: `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by
-kind), `core_clash(kit)` (a name the core has), `refs(kit, every)` (its names of other kits' things), `added`,
-`dropped`, `ordered(kits)`, `changed()` and `loaded()`; `error`, the error class it refuses with.
+- the materials section: `properties`, the material properties it owns (`aicad.materials.Property`); `models`, the
+  property sets its checks require (`aicad.materials.Model`); `materials`, the materials it adds
+  (`aicad.materials.Material`); `material_values`, values it gives another owner's material (`aicad.materials.Values`:
+  the fdm kit's printing data); each owned per name (a value per material, process and property), by its handler,
+  `aicad.material_kits`.
+
+Traits join in a later step (the spec's O5), with a handler of its own in `SECTIONS`. Each handler has
+`invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
+name the core has), `refs(kit, every)` (its names of other kits' things), `added`, `dropped`, `ordered(kits)`,
+`changed()` and `loaded()`; `error`, the error class it refuses with.
 
 Discovery: the built-in kits are found, not listed: `CORE` (the core's own facets, the `declared` kit) first, then one
 file per kit, `aicad/builtin_kits/<name>.kit`, holding its module's name on one line; then every installed
@@ -50,7 +56,8 @@ CORE = "aicad.analysis.fallbacks"  # the core's own kit, `declared`: temperature
 FOLDER = Path(__file__).parent / "builtin_kits"
 SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
-SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits")  # each section's handler module
+# each section's handler module
+SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
@@ -86,7 +93,6 @@ class Kit:
     solvers: tuple = ()
     readers: tuple = ()
     codes: tuple = ()
-    properties: tuple = ()
     tables: tuple = ()
     asking: str = ""
     # the process section (`aicad.process_kits`)
@@ -95,6 +101,11 @@ class Kit:
     warnings: tuple = ()
     # the settings section (`aicad.settings_kits`)
     settings: tuple = ()
+    # the materials section (`aicad.material_kits`)
+    properties: tuple = ()
+    models: tuple = ()
+    materials: tuple = ()
+    material_values: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

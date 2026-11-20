@@ -9,7 +9,7 @@ from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of, volume
 from aicad.parts import Board, Foot, Idler, Nema, Pulley, Servo, ServoHorn
 from aicad.parts import drive_data as dd
-from aicad.process import MATERIALS
+from aicad.materials import density
 
 
 def _box(part) -> tuple:
@@ -22,7 +22,7 @@ PARTS = [Pulley(20), Pulley(16), Pulley(20, belt=9 * mm), Idler(20), Idler(None)
 
 
 def _grams(part) -> float:  # the body's volume (cm3) over the material's density (g/cm3); Task 8 adds `mass()`
-    return volume(evaluate(part).body.shape) / 1000 * MATERIALS[part.material]
+    return volume(evaluate(part).body.shape) / 1000 * density(part.material)
 
 
 @pytest.mark.parametrize("part", PARTS, ids=lambda p: f"{type(p).__name__}-{p.spec.name}")

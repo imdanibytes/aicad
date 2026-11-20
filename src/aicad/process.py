@@ -28,9 +28,10 @@ the file the fab pack writes for each part and the module that writes the
 pack's own folder for them (`aicad.kernel.fab_export`), whether its drawings
 carry the general tolerance, and its colour in the assembly STEP.
 
-**Materials** are the built-in `MATERIALS` plus the project's own
+**Materials** are the registry's (`aicad.materials`: the core's and each
+kit's, each with its density) plus the project's own
 `[materials.<name>] density = "..."` entries (`Profile.materials`), which
-override a built-in of the same name.
+override a registered one of the same name.
 
 An unknown process on a part is `unknown-process`, an unknown material
 `unknown-material`; both stop the build, at the line of the class that set
@@ -64,6 +65,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
+from aicad import materials as registry
 from aicad.core.units import Quantity
 from aicad.errors import AicadError, _plain
 from aicad.kit import KitError, load_builtin, loading
@@ -289,127 +291,6 @@ def known(kind: object) -> bool:
     return kind in PROCESSES or loading() or kind in processes()
 
 
-# Built-in materials: name -> density in g/cm³ (typical values).
-MATERIALS = {
-    "pla": 1.24,
-    "petg": 1.27,
-    "abs": 1.04,
-    # E1: printed ASA and PolyMide CoPA (dry, and conditioned at 70% RH), typical (assumed: no density in the research's
-    # sources; makers list about 1.07 and 1.12)
-    "asa": 1.07,
-    "pa": 1.12,
-    "pa_wet": 1.12,
-    "nylon": 1.01,  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
-    "pa12": 1.01,  # the same as nylon
-    "aluminium_6061": 2.70,
-    # the capsule (2026-10-30), typical: Ti-6Al-4V 4.43 (ASM; a spacecraft's propellant tanks and COPV liners);
-    # 2219-T87 2.84 (ASM; the welded or spun-formed aluminium of crewed pressure shells and launch vehicle tanks)
-    "titanium_6al4v": 4.43,
-    "aluminium_2219": 2.84,
-    # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
-    "grey_iron": 7.20,
-    "steel": 7.85,
-    # typical: SAE 4130 chromoly, normalized, 7.8 (MakeItFrom, Normalized 4130 Cr-Mo Steel); frame tube
-    "steel_4130": 7.85,
-    # typical: S355J2H structural hollow section (EN 10210-1), a bridge's or a building's steel; 7.85 (EN 1991-1-1
-    # Table A.4's 77 to 78.5kN/m³)
-    "steel_s355": 7.85,
-    "stainless_316": 8.00,
-    "copper": 8.96,  # hardware spec §5: a DIN 7603 sealing ring's (pure copper, 8.94 to 8.96)
-    "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
-    "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
-    # typical: cemented carbide, WC-6%Co 14.95 (Goodfellow, https://www.azom.com/article.aspx?ArticleID=2278); WC-Co
-    # grades run 13.4 (20% Co) to 15 (a hobby end mill's 6 to 10% Co, about 14.5 to 14.95); the research gives none
-    "carbide": 14.95,
-    # effective densities of bought-in envelopes (aicad.parts), so a solid body weighs what the part does:
-    # a stepper's 280g over aicad.parts.Nema(17)'s 40mm body (73.9cm³; Leison/Hanpose 17HS4401: its 34 and 48mm
-    # motors read 240 and 334g against 220 and 350g)
-    "stepper_motor": 3.79,
-    # typical: an LM8UU's about 14g and a 608's about 12g over their solid rings (3.03 and 2.31cm³: 14.9 and 11.3g)
-    "rolling_bearing": 4.9,
-    # typical: a GT2 belt's 11.0 g/m (ISC's Gates 2MGT-06 weights) over its 6 x 1.38mm section (G2b)
-    "gt2_belt": 1.33,
-    # typical: effective densities, so Servo("SG90")'s body weighs TowerPro's 9g and Servo("MG90S")'s its 13.4g
-    # (its metal gears; G2b: the Servo part reads the one named for its spec)
-    "servo": 1.15,
-    "servo_mg90s": 1.60,
-    # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
-    "rubber": 1.10,
-    # the hose valve's seals and spring (typical): an NBR 70 Shore A O-ring compound 1.2 to 1.3; spring wire EN 10270-3
-    # 1.4310 (AISI 302) 7.9
-    "nbr": 1.25,
-    "stainless_302": 7.90,
-    # the COPV's wound plies (typical): T700S carbon in epoxy at 60% fibre by volume (1.80 x 0.6 + 1.20 x 0.4), E-glass
-    # in epoxy at 55% (2.54 x 0.55 + 1.20 x 0.45)
-    "carbon_epoxy": 1.56,
-    "glass_epoxy": 1.94,
-    # the tire example's elastomers, each typical: carbon-black filled compounds run 1.10 to 1.20g/cm³ (a tread's
-    # SBR/BR about 1.15, a sidewall's NR/BR about 1.12, a bead apex's hard filler about 1.20, a halobutyl inner liner
-    # about 1.12; assumed: the makers' compound sheets are not open, so these are typical, not read)
-    "tread_compound": 1.15,
-    "sidewall_compound": 1.12,
-    "apex_compound": 1.20,
-    "liner_compound": 1.12,
-    "skim_compound": 1.15,  # the rubber a ply's cords are calendered into (typical, as the compounds above)
-    # cords (typical): PET (polyester) 1.38, nylon 6.6 1.14 (handbook densities of the fibres)
-    "polyester": 1.38,
-    "pa66": 1.14,
-    # typical: a 12oz/yd² polyester (or cotton) duck canvas, about 407 g/m² and about 1mm thick, so about 0.40g/cm³
-    # over its thickness (assumed: no maker's sheet read; 10 to 12oz duck runs 340 to 410 g/m², 0.8 to 1.1mm): a
-    # sewn panel's (`aicad.kits.sewn`) weight per area is this times its thickness
-    "polyester_canvas": 0.40,
-    # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
-    # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
-    # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the
-    # components envelope is mostly air
-    "pcb_assembly": 0.354,
-    "pine": 0.55,
-    # structural softwood by strength class, each its mean density (EN 338's C16 370 and C24 420kg/m3; typical, the
-    # standard is sold: TDUK's and Polarlog's tables give them), and spruce-pine-fir dimensional lumber (typical, about
-    # 420kg/m3 dry): the framing kit's members (`aicad.kits.framing`)
-    "c16": 0.37,
-    "c24": 0.42,
-    "spf": 0.42,
-    "oak": 0.75,
-    # solid woods (the table example), each typical: the specific gravity at 12% moisture content (the Wood Handbook's
-    # table 5-3, remembered: the cloud environment could not open it) times 1.12; their seasonal movement is
-    # `aicad.kits.wood.wood_rules.SPECIES`
-    "white_oak": 0.76,
-    "red_oak": 0.70,
-    "walnut": 0.61,
-    "cherry": 0.56,
-    "maple": 0.70,
-    "ash": 0.67,
-    "beech": 0.72,
-    "birch": 0.69,
-    "poplar": 0.47,
-    "douglas_fir": 0.54,
-    "white_pine": 0.39,
-    "plywood": 0.60,
-    # typical: OSB/3 (EN 300), about 600 to 650kg/m³ (makers' datasheets: West Fraser's SterlingOSB Zero, Kronospan's
-    # OSB/3, remembered: the cloud environment could not open them; EN 300 sets no density): the shed's floor deck and
-    # roof sheathing (`process = "board"`)
-    "osb3": 0.62,
-    # typical: fibreboards, each from a maker's datasheet. MDF: Roseburg Arreis, 753 and 726 kg/m³ (its two mills'
-    # averages for 3/4in panels, ANSI A208.2 Grade 130). HDF (thin, dry-process): Kronospan-MOFA Thin HDF v5.5
-    # (2020), 820 to 870 kg/m³ by grade, 855 its standard PLUS (EN 323). Hardboard (wet-process, Masonite; EN 622-2
-    # HB): at least 900 kg/m³ (EN 316's hardboard; Finnish Fibreboard LION Oil Tempered, ≥ 900), up to about 1040
-    # tempered (Wikipedia, Hardboard)
-    "mdf": 0.75,
-    "hdf": 0.86,
-    "hardboard": 0.95,
-    # R1: effective densities of aicad.parts.Spindle's bodies (its clamp band's cylinder, body_l long; a Kress its
-    # collar and a 67.1 x 71.4mm body), so each weighs its catalogue mass (the nose, a parameter, left out)
-    "spindle_dc52_500w": 4.253, "spindle_dc52_500w_48v": 4.253, "spindle_vfd65_1500w": 4.636, "spindle_vfd80_2200w": 5.044,
-    "spindle_makita_rt0701c": 3.616, "spindle_dewalt_dwp611": 3.726, "spindle_kress_800": 1.240,
-    # R1: effective densities of aicad.parts.Extrusion's envelopes (its outline less its slots' channels), so each
-    # weighs Misumi's kg/m: mass per metre / that area (`ExtrusionSpec.body_area`); EN AW-6063's 2.70 is the metal's
-    "extrusion_hfs5_2020": 1.953, "extrusion_hfs5_2040": 1.507, "extrusion_hfs5_2080": 1.323,
-    "extrusion_hfs5_4040": 0.976, "extrusion_hfs6_3030": 1.331, "extrusion_hfs6_3060": 1.093,
-    "aluminium_6063": 2.70,
-}
-
-
 # How the anonymous material (`[material] density`) reads in the tree,
 # `inspect` and `measure`.
 ANONYMOUS = "default"
@@ -537,19 +418,21 @@ def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
 
 def material_density(name: str, profile) -> Quantity | None:
     """The density of the material `name`: the project's entry, else the
-    built-in one, else the anonymous material's for `"default"`, else None."""
+    registry's (`aicad.materials.density`), else the anonymous material's for `"default"`, else None."""
     materials = profile.materials
     if name in materials:
         return materials[name]
-    if name in MATERIALS:
-        return Quantity(MATERIALS[name], "density")
+    found = registry.density(name)
+    if found is not None:
+        return Quantity(found, "density")
     if name == ANONYMOUS:
         return profile.density
     return None
 
 
 def material_names(profile) -> list[str]:
-    return sorted(set(MATERIALS) | set(profile.materials) | {ANONYMOUS})
+    """Every material a part may name: the registry's, the project's and the anonymous one, sorted."""
+    return sorted(set(registry.names()) | set(profile.materials) | {ANONYMOUS})
 
 
 def _own_density(part, name: str) -> Quantity | None:

@@ -53,9 +53,10 @@ __all__ = [
 ]
 
 from aicad.kits.composite.composite_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
+from aicad.kits.composite import composite_materials  # noqa: E402 (its materials, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/composite.kit`
 KIT = register(Kit(
     name="composite", module=__name__, requires=("machining", "mech"),
     summary="filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue",
-    processes=PROCESSES))
+    processes=PROCESSES, materials=composite_materials.MATERIALS))

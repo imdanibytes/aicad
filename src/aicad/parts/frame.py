@@ -12,7 +12,7 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, check_size
-from aicad.process import MATERIALS
+from aicad.materials import density
 from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, NUT_FREE, TAP_DEPTH, TNUTS,
                                     BracketSpec, ChainSpec, ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion,
                                     t_nut)
@@ -60,7 +60,8 @@ class Extrusion(Part):
 
     def own_density(self, name: str):
         """The density of its spec's own material (an `ExtrusionSpec` of your own: its mass per metre over its
-        section), for `aicad.process.material_of`; None for any other (a catalogue profile's is in `MATERIALS`)."""
+        section), for `aicad.process.material_of`; None for any other (a catalogue profile's is
+        registered, `aicad.materials`)."""
         s = self.spec
         if name != s.material or not name.startswith("extrusion_custom_"):
             return None
@@ -274,7 +275,7 @@ def _section_fits(spec: ChainSpec, source) -> None:
                         source=source)
 
 
-PA_DENSITY = MATERIALS["pa"]  # g/cm³: igus' PA, R1's envelope
+PA_DENSITY = density("pa")  # g/cm³: igus' PA, R1's envelope
 
 
 class DragChain(Part):

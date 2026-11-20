@@ -14,7 +14,7 @@ from aicad.core.xyz import xyz
 from aicad.hole import clearance
 from aicad.parts.data import _plain
 from aicad.parts.drive_data import SG90, HornSpec, ServoSpec, horn, servo as servo_lookup
-from aicad.process import MATERIALS
+from aicad.materials import known
 
 LEAD_UP = sourced(4 * mm, Source("a micro servo's lead exit", "the case's far end from the shaft, 4mm over its base",
                                  "typical", note="assumed: no drawing places it (W1 spec §2: typical)"))
@@ -42,7 +42,7 @@ class Servo(Part):
     @property
     def material(self) -> str:
         own = f"servo_{self.spec.name.lower()}"
-        return own if own in MATERIALS else "servo"
+        return own if known(own) else "servo"
 
     def __init__(self, name=None, **params):
         if name is not None:

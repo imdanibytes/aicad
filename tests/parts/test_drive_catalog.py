@@ -3,7 +3,7 @@ import pytest
 
 from aicad.catalog_search import lookup
 from aicad.cli import main
-from aicad.process import MATERIALS
+from aicad.materials import density
 
 
 @pytest.mark.parametrize("query, name", [("gt2", "GT2_20T_6"), ("pulley", "GT2_20T_6"), ("idler", "GT2_IDLER_20T_6"),
@@ -28,4 +28,4 @@ def test_aicad_catalog_gt2_and_sg90(capsys):
 
 
 def test_the_new_materials():
-    assert MATERIALS["gt2_belt"] == 1.33 and MATERIALS["rubber"] == 1.10
+    assert density("gt2_belt") == 1.33 and density("rubber") == 1.10

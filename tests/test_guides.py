@@ -15,7 +15,8 @@ import pytest
 from aicad import guides
 from aicad.cli import main
 from aicad.guides import code_blocks, project_blocks
-from aicad.process import MATERIALS, processes
+from aicad.materials import known
+from aicad.process import processes
 
 NAMES = ["fdm-enclosures", "woodwork-casework"]
 SECTIONS = ["## Structure", "## Joinery and fasteners", "## Rules of thumb", "## In aicad", "## Checks"]
@@ -67,7 +68,7 @@ def test_front_matter(name):
     assert (g.title, g.processes, g.materials) == (title, kinds, materials)
     assert g.summary.strip() and g.summary.count(". ") == 0 and g.summary.endswith(".")
     assert all(p in processes() for p in g.processes)
-    assert all(m in MATERIALS or m in WOODS for m in g.materials)
+    assert all(known(m) or m in WOODS for m in g.materials)
 
 
 @pytest.mark.parametrize("name", NAMES)

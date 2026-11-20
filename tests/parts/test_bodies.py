@@ -249,9 +249,9 @@ def test_the_sc8uu_has_its_3_4_through_holes(bodies):
 
 def _grams(part, shape) -> float:
     from aicad.kernel.faces import volume_props
-    from aicad.process import MATERIALS
+    from aicad.materials import density
 
-    return volume_props(shape).Mass() / 1000 * MATERIALS[part.material]
+    return volume_props(shape).Mass() / 1000 * density(part.material)
 
 
 def test_the_masses_are_the_catalogs(bodies):

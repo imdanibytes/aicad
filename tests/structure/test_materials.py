@@ -6,7 +6,8 @@ import pytest
 from aicad import Box, Part, build, mm
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
-from aicad.process import MATERIALS, mechanical_of, service_temp_of
+from aicad.materials import density
+from aicad.process import mechanical_of, service_temp_of
 from aicad.profile import Profile, load_profile
 from aicad.settings import ProfileError
 from aicad.structure import data as d
@@ -61,7 +62,7 @@ def test_struts_buckle_by_euler_and_johnson():
 
 
 def test_new_materials_and_the_lookup():
-    assert MATERIALS["asa"] == 1.07 and MATERIALS["pa"] == 1.12 and MATERIALS["pa_wet"] == 1.12
+    assert density("asa") == 1.07 and density("pa") == 1.12 and density("pa_wet") == 1.12
     assert d.material("steel").e.value == 200000 and d.material("plywood") is None
 
     class Printed(Part):

@@ -8,7 +8,7 @@ from aicad import M5, M6, M8, Assembly, N, build, deg, evaluate, joint, mm, no_i
 from aicad.catalog import clearance_table
 from aicad.kernel.faces import bounds, volume_props
 from aicad.parts import Bracket, Extrusion, PartError, TNut, frame_data as fd
-from aicad.process import MATERIALS
+from aicad.materials import density, names
 
 
 @pytest.mark.parametrize("name, area, ix, iy, kg_m, tap", [
@@ -37,7 +37,7 @@ def test_a_profile_by_its_size_alone():
 @pytest.mark.parametrize("name", list(fd.EXTRUSIONS))
 def test_each_profile_weighs_misumis_mass_per_metre(name):
     part = Extrusion(name, length=1000 * mm)
-    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * MATERIALS[part.material]
+    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * density(part.material)
     assert grams == pytest.approx(fd.EXTRUSIONS[name].mass_per_m.value, rel=0.005)
 
 
@@ -145,21 +145,22 @@ def test_part_numbers_not_in_the_research_say_so():
 
 def test_a_profile_of_your_own_weighs_its_own_mass_and_leaves_the_registry_alone():
     """A spec of your own carries its density (mass per metre over its modelled section): it builds and weighs its
-    mass; nothing is added to MATERIALS. A catalogue profile's density there is the same formula."""
+    mass; nothing is added to the registry (`aicad.materials`). A catalogue profile's density there is the same
+    formula."""
     import dataclasses
 
     from aicad.core.units import Quantity
     from aicad.process import material_of
     from aicad.profile import Profile
 
-    before = dict(MATERIALS)
+    before = {n: density(n) for n in names()}
     mine = dataclasses.replace(fd.HFS5_2040, name="MY-2040", mass_per_m=Quantity(1000, "linear density"))
     part = Extrusion(spec=mine, length=1000 * mm)
-    density = material_of(part, Profile()).density.value
-    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * density
-    assert grams == pytest.approx(1000, rel=0.005) and MATERIALS == before
+    own = material_of(part, Profile()).density.value
+    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * own
+    assert grams == pytest.approx(1000, rel=0.005) and {n: density(n) for n in names()} == before
     for spec in fd.EXTRUSIONS.values():
-        assert MATERIALS[spec.material] == pytest.approx(spec.effective_density(), rel=0.002), spec.name
+        assert density(spec.material) == pytest.approx(spec.effective_density(), rel=0.002), spec.name
 
 
 @pytest.mark.parametrize("field, words", [("mass", "give mass_per_m= above zero"), ("slots", "an outline (w=, h=)")])

@@ -6,7 +6,7 @@ import pytest
 from aicad import Box, Part, build, check, mass, mm
 from aicad.errors import AicadError
 from aicad.parts.tires import LOAD_INDEX, CordPly, PlyPart, cord_mass, tire_size
-from aicad.process import MATERIALS
+from aicad.materials import density
 
 
 def test_a_metric_size_code():
@@ -43,9 +43,9 @@ BELT = CordPly("steel_belt", cord="steel", cord_area=4 * math.pi * 0.125 ** 2, e
 def test_a_cord_ply_s_share_and_density():
     # 0.196mm2 a cord, 0.709 a mm across, in 1.2mm: 11.6% of it steel
     assert BELT.fraction == pytest.approx(0.196349 * 0.709 / 1.2, rel=1e-4)
-    rho = BELT.fraction * MATERIALS["steel"] + (1 - BELT.fraction) * MATERIALS["skim_compound"]
+    rho = BELT.fraction * density("steel") + (1 - BELT.fraction) * density("skim_compound")
     assert BELT.density.value == pytest.approx(rho)
-    assert BELT.cord_mass_fraction == pytest.approx(BELT.fraction * MATERIALS["steel"] / rho)
+    assert BELT.cord_mass_fraction == pytest.approx(BELT.fraction * density("steel") / rho)
 
 
 @pytest.mark.parametrize("kw, words", [(dict(gauge=0), "gauge"), (dict(ends=-1), "ends"), (dict(rows=0), "rows"),

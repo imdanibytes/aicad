@@ -38,7 +38,8 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import Code, KitView, MaterialProperty, Solver, Table
+from aicad.materials import Property
+from aicad.analysis.kits import Code, KitView, Solver, Table
 from aicad.kit import Kit, register
 from aicad.checks import Declaration, Measured
 from aicad.core.datums import Datum
@@ -531,12 +532,13 @@ KIT = register(Kit(
            Code("rf-grating-lobe", "rf.pattern: a grating lobe in visible space (spacing over λ/(1 + |sin θ₀|))"),
            Code("rf-detuned", "rf.detune_ok: the patches' resonance outside its limit across its band"),
            Code("rf-detune-band", "rf.detune_ok: the resonance's band straddles the limit")),
-    properties=(MaterialProperty("permittivity", "", "its relative permittivity εr (a substrate's design Dk): rf.patch "
-                                "and the patch's size", parse_permittivity, "aicad.kits.rf.patch:permittivity_of",
-                                "3.55"),
-               MaterialProperty("permittivity_tc", "1/K", "its permittivity's temperature coefficient (TCDk): "
-                                "rf.patch's drift with temperature", parse_tc,
-                                "aicad.kits.rf.patch:permittivity_tc_of", "40e-6")),
+    properties=(Property("permittivity", "", "its relative permittivity εr (a substrate's design Dk): rf.patch and "
+                         "the patch's size", "rf", parse=parse_permittivity,
+                         default="aicad.kits.rf.patch:permittivity_of", example="3.55"),
+                Property("permittivity_tc", "1/K", "its permittivity's temperature coefficient (TCDk): rf.patch's "
+                         "drift with temperature", "rf", parse=parse_tc,
+                         default="aicad.kits.rf.patch:permittivity_tc_of",
+                         example="40e-6")),
     tables=(Table("pattern", hide_zero=False, cell=_pattern_cell), Table("gain", hide_zero=False, cell=_db_cell),
             Table("beamwidth", hide_zero=False, cell=_pair_cell), Table("sidelobe", hide_zero=False, cell=_db_cell),
             Table("pointing", hide_zero=False, cell=_pair_cell), Table("f_res", hide_zero=False, cell=_ghz_cell)),

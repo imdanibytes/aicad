@@ -23,9 +23,9 @@ settings section.
   0.2mm; G2a) and `nut`, the play a nut trap's pocket (`hole.nut_trap`)
   adds to the nut's across-flats on every process (default 0.3mm; D1).
 - `[materials.<name>]`: a named material, with its `density`; it
-  overrides a built-in material (`aicad.process.MATERIALS`) of that name.
-  An analysis kit's material properties (`aicad.analysis.kits.MaterialProperty`,
-  `material_properties()`) are keys of it too, each parsed by its kit and kept
+  overrides a registered material (`aicad.materials`) of that name.
+  A kit's material properties that it reads from here (`aicad.materials.Property`
+  with a `parse`, `material_properties()`) are keys of it too, each parsed by its kit and kept
   in `material_props` (material -> key -> value); given alone, without a
   density, for a built-in material.
 - `[material]`: the anonymous default material, whose one key is
@@ -61,9 +61,10 @@ from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from pathlib import Path
 
+from aicad import materials as registry
 from aicad.analysis.kits import material_properties
 from aicad.core.units import Quantity, mm
-from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, known, process_kinds, processes
+from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
 from aicad.settings import ProfileError as _ProfileError, section_names as _section_names
 from aicad.settings import (Settings, declared, defaults, read_quantity, refused, sections, unchecked, unknown_section,
@@ -348,11 +349,11 @@ def _unknown_process(kind: object) -> str:
 def _known_material(name: object, materials: dict) -> bool:
     """Whether `name` is a project material (`materials`), a built-in one or
     `"default"` (the anonymous material, `[material] density`)."""
-    return isinstance(name, str) and (name in materials or name in MATERIALS or name == ANONYMOUS)
+    return isinstance(name, str) and (name in materials or registry.known(name) or name == ANONYMOUS)
 
 
 def _unknown_material(name: object, materials: dict) -> str:
-    names = sorted(set(MATERIALS) | set(materials) | {ANONYMOUS})
+    names = sorted(set(registry.names()) | set(materials) | {ANONYMOUS})
     return f"unknown material {name!r} (materials: {', '.join(names)})"
 
 
@@ -521,7 +522,7 @@ def load_profile(path: Path | None) -> Profile:
                 props.setdefault(name, {})[key] = kit_keys[key].parse(entry[key])
             except ValueError as err:
                 raise refused(filename, f"{where}.{key}", str(err)) from None
-        if "density" not in entry and name in props and name in MATERIALS:  # a kit's keys alone, for a built-in
+        if "density" not in entry and name in props and registry.known(name):  # a kit's keys alone, for a built-in
             continue
         if "density" not in entry:
             raise refused(filename, where, 'missing density, like density = "1.2g/cm3"')

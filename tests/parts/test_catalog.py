@@ -14,7 +14,7 @@ from aicad.core.units import Quantity
 from aicad.parts import PartError
 from aicad.kits.cnc import tool_data
 from aicad.parts.data import _BoughtIn, check_reply_keys
-from aicad.process import MATERIALS
+from aicad.materials import density
 from aicad.profile import Profile
 
 
@@ -67,7 +67,7 @@ def test_every_kind_has_a_your_own_line(capsys, query, kind):
 
 
 def test_brass_and_fr4_are_built_in():
-    assert MATERIALS["brass"] == 8.5 and MATERIALS["fr4"] == 1.85 and MATERIALS["steel"] == 7.85
+    assert density("brass") == 8.5 and density("fr4") == 1.85 and density("steel") == 7.85
 
 
 @pytest.mark.parametrize("query, names", [

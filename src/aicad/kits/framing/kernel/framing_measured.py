@@ -684,12 +684,12 @@ def uplift_facts(m_built, sup_builts: list, part, sup_parts: list, assembly, win
 
 def run_uplift(node, decl, call) -> CheckResult:
     from aicad.kernel.measure import _child, _result
-    from aicad.process import MATERIALS
+    from aicad.materials import density as density_of
 
     m = _child(node, decl.member, decl)
     sups = [_child(node, s, decl) for s in decl.supports]
     name = getattr(decl.member, "material", None)
-    density = MATERIALS.get(name) if isinstance(name, str) else None
+    density = density_of(name)
     f = uplift_facts(m, sups, decl.member, list(decl.supports), node.part, decl.wind.value, decl.dead.value,
                      decl.spacing.value, list(decl.path), density,
                      nails_of=lambda upper, lower: nails_withdraw(node, decl, upper, lower))

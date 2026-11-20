@@ -15,6 +15,7 @@ from pathlib import Path
 from aicad.kits.framing import framing_rules as rules
 from aicad.core.graph import walk as _walk
 from aicad.kernel.common import short_path
+from aicad.materials import density
 
 INDEX = "timber.md"
 # the pack's README rows for what `pack` writes
@@ -116,10 +117,10 @@ def skew_schedule(root) -> list:
 
 def _facts(root, node, profile) -> dict:
     from aicad.kits.framing.kernel.timber_lints import describe
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
 
     name = material_of(node.part, profile).value
-    d = describe(node.part, node.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
+    d = describe(node.part, node.local_body.shape, density(name))
     trims = {}
     notches = []
     free = {}  # an end cut's end (0 its start, 1 its end) -> how

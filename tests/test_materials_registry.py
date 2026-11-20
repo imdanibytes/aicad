@@ -1,0 +1,125 @@
+"""Open core O4 T1 (spec §4.5, plan `docs/superpowers/plans/2026-11-20-aicad-open-core-o4-plan.md`): the materials
+registry, `aicad.materials`.
+
+Values unchanged: `tests/fixtures/materials_o4.json.gz` was recorded before the registry (e474897), from
+`aicad.process.MATERIALS` and `aicad.structure.data.PRINTED`/`METAL`: every material's name and density (and its
+`mechanical_of`, read by T2's test)."""
+import gzip
+import json
+from pathlib import Path
+
+import pytest
+
+from aicad import materials as registry
+from aicad.kit import Kit, KitError, registered
+from aicad.materials import Material, MaterialError, Model, Property, Value, Values, dense
+from aicad.process import material_density, material_names
+from aicad.profile import Profile
+
+FIXTURE = Path(__file__).parent / "fixtures" / "materials_o4.json.gz"
+
+
+def _recorded() -> dict:
+    with gzip.open(FIXTURE, "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_every_material_and_its_density_is_unchanged():
+    recorded, profile = _recorded(), Profile()
+    assert material_names(profile) == recorded["names"]
+    for name, want in recorded["density"].items():
+        got = material_density(name, profile)
+        assert (None if got is None else [got.value, got.dim]) == want, name
+
+
+@pytest.mark.parametrize(("name", "owner", "family"), [
+    ("pla", "core", "plastic"), ("steel", "core", "metal"), ("carbide", "core", "metal"), ("fr4", "core", "laminate"),
+    ("rubber", "core", "elastomer"), ("aluminium_6063", "core", "metal"),
+    ("stepper_motor", "core", "pseudo"), ("spindle_kress_800", "core", "pseudo"),
+    ("extrusion_hfs5_2020", "core", "pseudo"),
+    ("oak", "wood", "wood"), ("white_pine", "wood", "wood"),
+    ("c24", "framing", "timber"), ("plywood", "framing", "board"), ("mdf", "framing", "board"),
+    ("nbr", "mould", "elastomer"), ("tread_compound", "mould", "elastomer"),
+    ("carbon_epoxy", "composite", "composite"), ("polyester", "composite", "fibre"),
+    ("polyester_canvas", "sewn", "textile"),
+])
+def test_each_material_has_its_owner_and_family(name, owner, family):
+    assert registry.owner(name) == owner and registry.material(name).family == family
+
+
+def test_lookups_read_the_material_then_what_it_extends():
+    assert registry.value("extrusion_hfs5_2040", "density").number == 1.507  # its own, not 6063's
+    assert registry.density("oak") == 0.75 and registry.density("nothing") is None and registry.density(3) is None
+    assert registry.owner("pla", "density") == "core" and registry.owner("oak", "density") == "wood"
+    assert registry.properties()["expansion"].owner == "growth"  # the core's by the spec once its table moves (T3)
+    with pytest.raises(MaterialError, match=r"oak has no modulus, which the elastic model needs: give them in "
+                                            r"project.toml as \[materials.oak\] modulus = "):
+        registry.model("oak", "elastic")
+    with pytest.raises(MaterialError, match="unknown material 'nothing'"):
+        registry.model("nothing", "elastic")
+
+
+# --- a kit's materials, and ownership --------------------------------------------------------------------------
+
+
+def _kit(name="clay", **section) -> Kit:
+    return Kit(name=name, module=__name__, summary="a test kit's materials", **section)
+
+
+def test_a_kit_adds_its_materials_properties_and_values_and_takes_them_away_again():
+    shrink = Property("firing_shrink", "%", "how much it shrinks fired", "clay")
+    kit = _kit(properties=(shrink,), models=(Model("fired", ("firing_shrink", "density")),),
+               materials=(Material("stoneware", "ceramic", values={"density": Value(2.3, "g/cm³"),
+                                                                    "firing_shrink": Value(12.0, "%")}),),
+               material_values=(Values("pla", {"firing_shrink": Value(0.0, "%")}),))
+    with registered(kit):
+        assert registry.density("stoneware") == 2.3 and registry.owner("stoneware") == "clay"
+        assert registry.model("stoneware", "fired")["firing_shrink"].number == 12.0
+        assert registry.owner("pla", "firing_shrink") == "clay"
+        assert material_density("stoneware", Profile()).value == 2.3
+    assert registry.material("stoneware") is None and "firing_shrink" not in registry.properties()
+    assert registry.value("pla", "firing_shrink") is None
+
+
+@pytest.mark.parametrize(("section", "says"), [
+    (dict(materials=(dense("pla", "plastic", 1.0),)), "its material 'pla' is the core's"),
+    (dict(properties=(Property("density", "g/cm³", "mass", "clay"),)),
+     "its material property 'density' is the core's"),
+    (dict(material_values=(Values("steel", {"density": Value(7.0, "g/cm³")}),)),
+     "its material value \"steel's density\" is the core's"),
+    (dict(materials=(dense("oak", "wood", 0.7),)), "its material 'oak' is the wood kit's"),
+    (dict(models=(Model("elastic", ("modulus",)),)), "its material model 'elastic' is the core's"),
+])
+def test_a_name_has_one_owner(section, says):
+    with pytest.raises(KitError, match=says.replace("(", r"\(")):
+        with registered(_kit(**section)):
+            pass
+
+
+@pytest.mark.parametrize(("section", "says"), [
+    (dict(properties=(Property("glaze", "1", "its glaze", "other"),)), "says its owner is 'other'"),
+    (dict(materials=(Material("slip", ""),)), "has no family"),
+    (dict(materials=(Material("slip", "ceramic", values={"density": 2.0}),)), "slip's density is an aicad.materials"),
+    (dict(materials=(dense("slip", "ceramic", 1.8), dense("slip", "ceramic", 1.9))), "'slip' is declared twice"),
+    (dict(material_values=(Values("pla", {"density": Value(None, "g/cm³")}),)), "neither a number nor a band"),
+    (dict(materials=("slip",)), "materials is a tuple of aicad.materials.Material"),
+])
+def test_a_malformed_declaration_is_refused(section, says):
+    with pytest.raises(KitError, match=says):
+        _kit(**section)
+
+
+@pytest.mark.parametrize(("section", "says"), [
+    (dict(materials=(dense("slip", "ceramic", 1.8, extends="porcelain"),)), "extends 'porcelain', which no kit"),
+    (dict(material_values=(Values("porcelain", {"density": Value(2.4, "g/cm³")}),)), "the material 'porcelain'"),
+    (dict(materials=(Material("slip", "ceramic", values={"glaze": Value(1.0, "1")}),)), "the property 'glaze'"),
+    (dict(materials=(Material("slip", "ceramic", values={"density": Value(1.8, "kg/m³")}),)),
+     "is in 'kg/m³', not its property's unit, 'g/cm³'"),
+    (dict(materials=(Material("slip", "ceramic", process_values={("kiln", "density"): Value(1.8, "g/cm³")}),)),
+     "'kiln' is no registered process"),
+    (dict(models=(Model("fired", ("glaze",)),)), "needs the property 'glaze'"),
+])
+def test_a_name_no_one_declares_is_refused(section, says):
+    with pytest.raises(KitError, match=says):
+        with registered(_kit(**section)):
+            pass

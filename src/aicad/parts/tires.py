@@ -137,13 +137,13 @@ class CordPly:
         return self.cord_area * (self.ends / 100) * self.rows / self.gauge
 
     def _densities(self) -> tuple[float, float]:
-        from aicad.process import MATERIALS
+        from aicad.materials import density, names
 
         for name in (self.cord, self.matrix):
-            if name not in MATERIALS:
+            if density(name) is None:
                 raise TireError(f"CordPly {self.name!r}: material {name!r} is not built in (materials: "
-                                f"{', '.join(sorted(MATERIALS))})")
-        return MATERIALS[self.cord], MATERIALS[self.matrix]
+                                f"{', '.join(sorted(names()))})")
+        return density(self.cord), density(self.matrix)
 
     @property
     def density(self) -> Quantity:

@@ -29,7 +29,8 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.analysis.facets import Reader
-from aicad.analysis.kits import Code, MaterialProperty, Solver, Table
+from aicad.materials import Property
+from aicad.analysis.kits import Code, Solver, Table
 from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, ThermalFigure
@@ -253,9 +254,10 @@ KIT = register(Kit(
            Code("temperature-band", "thermal.temps_ok: a band that straddles the limit (the assumed figures decide "
                                     "it)"),
            Code("heat-stated-twice", "thermal.network: one part's heat stated by two thermal.source lines")),
-    properties=(MaterialProperty("conductivity", "W/(m·K)", "its thermal conductivity: thermal.network's Biot number "
-                                "caveat and which joint family a contact is (metal over 10, polymer under 1)",
-                                _conductivity, "aicad.kits.thermal.thermal_data:conductivity_of", "0.2"),),
+    properties=(Property("conductivity", "W/(m·K)", "its thermal conductivity: thermal.network's Biot number caveat "
+                         "and which joint family a contact is (metal over 10, polymer under 1)", "thermal",
+                         parse=_conductivity, default="aicad.kits.thermal.thermal_data:conductivity_of",
+                         example="0.2"),),
     tables=(Table("temperature", hide_zero=False),),
     asking="A thermal network is yielded from checks(): yield thermal.network(ambient=30), with thermal.source(part, "
            "W) for a heat the circuits do not give and thermal.temps_ok(part, below=) to hold a part under a limit "

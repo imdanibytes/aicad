@@ -135,7 +135,7 @@ class Species:
         return self.radial == 0 and self.tangential == 0
 
 
-# by material name (`aicad.process.MATERIALS`): the Wood Handbook's table 13-5 (`WOOD_HANDBOOK_SHRINK`)
+# by material name (`aicad.materials`): the Wood Handbook's table 13-5 (`WOOD_HANDBOOK_SHRINK`)
 SPECIES = {
     "white_oak": Species("white oak", 0.00194, 0.00376),
     "oak": Species("white oak", 0.00194, 0.00376),  # the built-in "oak" (0.75g/cm³) is white oak

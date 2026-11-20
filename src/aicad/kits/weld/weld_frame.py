@@ -55,6 +55,7 @@ from aicad.core.vec import dot as _dot
 from aicad.core.graph import bad_check_args as _err
 from aicad.core.vec import sub as _sub
 from aicad.core.part_fields import optional
+from aicad.materials import density
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
 REACH = 1.0  # mm past a tube's outside a load or hold without on= may lie and still be on it
@@ -707,14 +708,14 @@ def _curves() -> tuple:
 def _own_weight(tf: TubeFrame, factor: float, source) -> dict:
     """node -> its share (N, down) of the tubes' own weight times `factor`: each stretch's mass halved onto its two
     nodes."""
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
     from aicad.profile import active_profile
 
     out: dict = {}
     sf = tf.model
     for m, part in enumerate(tf.member_parts):
         name = material_of(part, active_profile(), strict=False).value
-        rho = MATERIALS.get(name) if isinstance(name, str) else None
+        rho = density(name)
         if rho is None:
             raise _err(f"weld.Weight: {part.name}'s material {value_text(name)} has no density", source)
         mem = sf.members[m]

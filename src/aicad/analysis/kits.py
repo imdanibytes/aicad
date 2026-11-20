@@ -23,10 +23,12 @@ A kit's analysis fields (flat on `Kit`):
   solver writes says so with `Declaration.facet_reads`, and the check cache leaves it unkept in a run that solves it);
 - `codes`: its diagnostic codes (`Code`): allowable, and raised only by an analysis (exempt from `unused-allow` in a
   build, which cannot raise them);
-- `properties`: the material properties it reads (`MaterialProperty`), given per material in `project.toml`'s
-  `[materials.<name>]` beside `density`, with the kit's own table as the default (`material_property`);
 - `tables`: how `aicad analyse` prints each of its facets (`Table`), and `asking`: how one asks for its analyses
   (a paragraph of `aicad help analyses`).
+
+The material properties a kit owns are its materials section's (`Kit.properties`, `aicad.material_kits`); those
+`project.toml`'s `[materials.<name>]` takes beside `density` (a property with a `parse`) are read here
+(`material_properties`, `material_property`), with the kit's own table as the default.
 
 A name, a code, a view, a table or a JSON list has one owner (`owned`): `aicad.kit.register` refuses a kit that takes
 one from another kit or from the core, with `AnalysisError` (`bad-analysis`).
@@ -108,21 +110,6 @@ class Table:
     cell: Callable | None = None
 
 
-@dataclass(frozen=True)
-class MaterialProperty:
-    """A material property a kit reads: `name` (its key in `[materials.<name>]`), `unit`, what it `means`, `parse`
-    (the raw TOML value -> a float, raising ValueError with what it takes), `default` (`"module:function"` of a
-    material's name -> `(value, its source words)` or None: the kit's own table) and `example` (a value as TOML,
-    `aicad help project`'s)."""
-
-    name: str
-    unit: str
-    means: str
-    parse: Callable
-    default: str | None = None
-    example: str = "1.0"
-
-
 def _named(cls) -> bool:
     if not isinstance(cls, type):
         return False
@@ -141,15 +128,14 @@ error = AnalysisError
 def has_analysis(kit) -> bool:
     """Whether `kit` declares anything of this section (the `aicad help analyses` list of kits)."""
     return bool(kit.facets or kit.shapes or kit.entities or kit.fallbacks or kit.plugins or kit.views or kit.model
-                or kit.solvers or kit.readers or kit.codes or kit.properties or kit.tables or kit.asking)
+                or kit.solvers or kit.readers or kit.codes or kit.tables or kit.asking)
 
 
 def invalid(kit) -> str | None:
     """What is wrong with `kit`'s analysis section on its own, else None."""
     for name, items, kind in (("facets", kit.facets, Facet), ("views", kit.views, KitView),
                               ("solvers", kit.solvers, Solver), ("readers", kit.readers, Reader),
-                              ("codes", kit.codes, Code), ("properties", kit.properties, MaterialProperty),
-                              ("tables", kit.tables, Table), ("shapes", kit.shapes, Shape)):
+                              ("codes", kit.codes, Code), ("tables", kit.tables, Table), ("shapes", kit.shapes, Shape)):
         if not isinstance(items, tuple) or not all(isinstance(i, kind) for i in items):
             return f"{name} is a tuple of {kind.__name__}"
     if not isinstance(kit.entities, dict) or not all(isinstance(k, str) and k and isinstance(f, str) and ":" in f
@@ -194,7 +180,6 @@ def owned(kit) -> dict:
     """What `kit` takes a name of, by what it is: each a set."""
     return {"facet": {f.name for f in kit.facets}, "view": {v.name for v in kit.views},
             "code": {c.code for c in kit.codes}, "plugin": set(kit.plugin_names),
-            "material property": {m.name for m in kit.properties},
             "entity kind": set(kit.entities),
             "shape": {s.name for s in kit.shapes}, "table": {t.facet for t in kit.tables},
             "JSON list": {s.json_key for s in kit.solvers if s.json_key}}
@@ -357,8 +342,9 @@ def tables() -> dict:
 
 
 def material_properties() -> dict:
-    """name -> `MaterialProperty`, every kit's."""
-    return {m.name: m for k in kits() for m in k.properties}
+    """name -> `aicad.materials.Property`, every kit's that `project.toml`'s `[materials.<name>]` takes (one with a
+    `parse`)."""
+    return {m.name: m for k in kits() for m in k.properties if m.parse is not None}
 
 
 def material_property(name: str, material: str | None, profile=None) -> tuple | None:

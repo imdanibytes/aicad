@@ -11,7 +11,7 @@ the rig translated and turned (about any axis) inside a parent.
 feet_ok: `kernel.feet.shares` against its closed form (the shares sum to one, their moments balance about the centre
 of mass, permuting or translating or turning the feet and the centre does not change them; all shares at or over zero
 put the centre inside the feet); end to end, a plate with a steel block on it standing on 3 to 6 rated feet against
-the test's own mass and centre of mass (boxes and cylinders, `aicad.process.MATERIALS`): the verdict and the measured
+the test's own mass and centre of mass (boxes and cylinders, `aicad.materials`): the verdict and the measured
 foot load, invariant to the feet's order and to translating the machine.
 
 DragChain: igus' length L = S/2 + K rounded up to whole links (a random ChainSpec of your own as well as the
@@ -38,7 +38,7 @@ from aicad.parts import DragChain, Foot, PartError
 from aicad.parts import drive_data as dd
 from aicad.parts import frame_data as fd
 from aicad.parts.frame import END_GAP
-from aicad.process import MATERIALS
+from aicad.materials import density
 
 AX = "xyz"
 
@@ -408,8 +408,8 @@ def footed_machines(draw):
     # its height for a per-foot load about the window's (the plate's and the feet's grams aside)
     a = draw(ints(60, 150))
     lo, hi = (spec.load_min.value if spec.load_min is not None else spec.load_max.value / 2), spec.load_max.value
-    target = len(feet) * draw(st.floats(0.6 * lo, 1.3 * hi)) - w * d * t * MATERIALS["aluminium_6061"] / 1000
-    h = max(5, min(3000, round(target / (a * a * MATERIALS["steel"] / 1000))))
+    target = len(feet) * draw(st.floats(0.6 * lo, 1.3 * hi)) - w * d * t * density("aluminium_6061") / 1000
+    h = max(5, min(3000, round(target / (a * a * density("steel") / 1000))))
     return {"w": w, "d": d, "t": t, "spec": spec.name, "feet": feet, "a": a, "h": h, "block": block}
 
 
@@ -446,9 +446,9 @@ def _feet_oracle(m):
     """The machine's mass (g), centre of mass (x, y) and each foot's load (g): the test's own boxes and cylinders."""
     spec = dd.RATED_FEET[m["spec"]]
     r, fh = spec.d.value / 2, spec.h.value
-    bodies = [(m["w"] * m["d"] * m["t"] * MATERIALS["aluminium_6061"], (0, 0)),
-              (m["a"] ** 2 * m["h"] * MATERIALS["steel"], m["block"])]
-    bodies += [(math.pi * r * r * fh * MATERIALS["rubber"], p) for p in m["feet"]]
+    bodies = [(m["w"] * m["d"] * m["t"] * density("aluminium_6061"), (0, 0)),
+              (m["a"] ** 2 * m["h"] * density("steel"), m["block"])]
+    bodies += [(math.pi * r * r * fh * density("rubber"), p) for p in m["feet"]]
     grams = sum(g for g, _ in bodies) / 1000
     centre = tuple(sum(g * p[i] for g, p in bodies) / 1000 / grams for i in (0, 1))
     return grams, centre, [grams * s for s in shares(m["feet"], centre)]

@@ -25,7 +25,8 @@ run them. The kit imports no other kit: it reads `temperature` by name. Its kern
 from dataclasses import dataclass
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import Code, MaterialProperty, Solver, Table, solver_for
+from aicad.materials import Property
+from aicad.analysis.kits import Code, Solver, Table, solver_for
 from aicad.kit import Kit, register
 from aicad.checks import Declaration, Measured, _face_name
 from aicad.core.declaration import check_part
@@ -175,8 +176,9 @@ KIT = register(Kit(
     codes=(Code("hot-gap", "growth.gap_hot_ok: a gap under its limit once grown, across its band"),
            Code("hot-gap-band", "growth.gap_hot_ok: a hot gap's band that straddles its limit (the assumed figures "
                                 "decide it)")),
-    properties=(MaterialProperty("expansion", "1/K", "its linear thermal expansion α: growth.free's strain and shifts",
-                                parse_expansion, "aicad.kits.growth.growth_data:expansion_of", "23e-6"),),
+    properties=(Property("expansion", "1/K", "its linear thermal expansion α: growth.free's strain and shifts",
+                         "growth", parse=parse_expansion, default="aicad.kits.growth.growth_data:expansion_of",
+                         example="23e-6"),),
     tables=(Table("shift"), Table("strain", cell=_micro)),
     asking="Free thermal growth is yielded from checks(): yield growth.free(anchor=self.frame) (from aicad.kits import "
            "growth), with growth.gap_hot_ok(a, b, min=) to hold a clearance hot (aicad help growth).",

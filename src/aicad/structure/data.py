@@ -278,14 +278,14 @@ EXTRUSION_PREFIX = "extrusion_"  # an aicad.parts.Extrusion's effective-density 
 
 def material(name: str):
     """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data). R1: an extrusion's
-    effective-density material (a catalogue profile's `extrusion_hfs5_2040`, in `aicad.process.MATERIALS`; a spec of
+    effective-density material (a catalogue profile's `extrusion_hfs5_2040`, registered in `aicad.materials`; a spec of
     your own's `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
     `[materials.extrusion_foo]` is not."""
-    from aicad.process import MATERIALS
+    from aicad.materials import known
 
     found = PRINTED.get(name) or METAL.get(name)
     if found is None and isinstance(name, str) and (name.startswith(EXTRUSION_PREFIX + "custom_") or (
-            name.startswith(EXTRUSION_PREFIX) and name in MATERIALS)):
+            name.startswith(EXTRUSION_PREFIX) and known(name))):
         return Metal(name, *ALUMINIUM_6063)
     return found
 

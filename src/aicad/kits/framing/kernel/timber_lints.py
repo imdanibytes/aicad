@@ -14,6 +14,7 @@ from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import area, bounds, faces_of, is_planar, plane_normal, volume, vertices_of
 from aicad.core.part_fields import optional
 from aicad.kernel.lint_common import call_source as _source
+from aicad.materials import density
 
 SIDE = 1e-3  # mm: a face this near one of the section's four sides lies on it
 END = 1e-3  # mm: a vertex this near the body's end is at it
@@ -77,12 +78,12 @@ def _not_member(part, code):
 
 def _stock(shape, part, names, sources, profile) -> list[Diagnostic]:
     from aicad.kits.framing import Member
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
 
     if not isinstance(part, Member):
         return [_not_member(part, "timber-stock")]
     name = material_of(part, profile).value
-    d = describe(part, shape, MATERIALS.get(name) if isinstance(name, str) else None)
+    d = describe(part, shape, density(name))
     weight = f"; {d['mass'] / 1000:.2f}kg" if d["mass"] is not None else ""
     return [Diagnostic(INFO, "timber-stock", part.path,
                        f"{part.path}: {d['section']}, cut {d['cut']}mm; its start {d['ends'][0]}, its end "

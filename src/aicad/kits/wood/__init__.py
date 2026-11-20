@@ -1096,6 +1096,7 @@ from .wood_tenons import Peg, Wedge, mortise_tenon, tenons_meet  # noqa: F401  (
 
 from aicad.kits.wood.wood_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 from aicad.kits.wood.wood_settings import SETTINGS  # noqa: E402 (its settings, declared beside it)
+from aicad.kits.wood import wood_materials  # noqa: E402 (its materials, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
 KIT = register(Kit(
@@ -1104,4 +1105,5 @@ KIT = register(Kit(
     processes=PROCESSES, settings=SETTINGS,
     # its checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a glued tenon moving
     # more than `wood_rules.GLUE_MOVE` across its glue line over the year
-    warnings=("wood-tenon", "wood-tenon-width")))
+    warnings=("wood-tenon", "wood-tenon-width"),
+    materials=wood_materials.MATERIALS))

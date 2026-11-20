@@ -221,11 +221,12 @@ _EFFECTIVE = {
 
 
 def materials_text() -> str:
-    """The built-in materials and their densities; a project's [materials.<name>] adds one or overrides it."""
-    from aicad.process import MATERIALS
+    """The registered materials and their densities, in the registry's order (`aicad.materials`: the core's, then each
+    kit's); a project's [materials.<name>] adds one or overrides it."""
+    from aicad import materials as registry
 
     lines = ["aicad materials: a part's material = \"<name>\" (or [project] material); mass = volume x density", ""]
-    lines += [f"  {name}  {density:g}g/cm³{_EFFECTIVE.get(name, '')}" for name, density in MATERIALS.items()]
+    lines += [f"  {name}  {registry.density(name):g}g/cm³{_EFFECTIVE.get(name, '')}" for name in registry.names()]
     lines += ["", "  mdf, hdf and hardboard are typical, from makers' datasheets (Roseburg MDF, Kronospan thin HDF, "
               "EN 622-2 hardboard at 0.9 or more)",
               "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
@@ -275,14 +276,14 @@ _KIT_SECTIONS = object()  # and each kit's settings section (`_kit_section_lines
 
 
 def _kit_material_lines() -> list:
-    """Each analysis kit's material property (`aicad.analysis.kits.MaterialProperty`), as `[materials.<name>]` takes
-    it: its example value, what it means, its unit and its kit."""
+    """Each kit's material property that `[materials.<name>]` takes (`aicad.materials.Property` with a `parse`): its
+    example value, what it means, its unit and its kit."""
     out = []
     for kit in kits():
-        for m in kit.properties:
+        for m in (p for p in kit.properties if p.parse is not None):
             helped = kit_help_of(kit.module)
             where = f"aicad help {helped.topics[0].name}" if helped and helped.topics else f"the {kit.name} kit"
-            out += textwrap.wrap(f"{m.name} = {m.example}  {m.means}, in {m.unit} ({where}); a built-in's own figure "
+            out += textwrap.wrap(f"{m.name} = {m.example}  {m.meaning}, in {m.unit} ({where}); a built-in's own figure "
                                  f"stands unless it is given", 116, initial_indent="  ", subsequent_indent="    ")
     return out
 PAGE_WIDTH = 116  # the project page's widest line

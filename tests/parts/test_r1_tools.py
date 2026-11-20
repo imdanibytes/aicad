@@ -11,7 +11,8 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import volume_props
 from aicad.parts import EndMill, PartError, Spindle
 from aicad.kits.cnc import tool_data as td
-from aicad.process import MATERIALS, material_of
+from aicad.materials import density, names
+from aicad.process import material_of
 from aicad.profile import Profile
 
 
@@ -116,7 +117,7 @@ def test_each_head_weighs_its_catalogue_mass(name):
     spec = td.spindle(name)
     part = Spindle(name, nose=1 * mm)
     body = evaluate(part).body.shape
-    grams = volume_props(body).Mass() / 1000 * MATERIALS[part.material]
+    grams = volume_props(body).Mass() / 1000 * density(part.material)
     assert grams == pytest.approx(spec.mass.value, rel=0.01), (grams, spec.mass)
 
 
@@ -125,7 +126,7 @@ def test_process_py_densities_are_the_specs_own_mass_over_body(name):
     """The six hand-computed densities in `process.py` equal what the spec's mass over its modelled body gives (a
     cylinder clamp_d x body_l, a Kress its collar and its section's box)."""
     spec = td.spindle(name)
-    assert MATERIALS[spec.material] == pytest.approx(spec.effective_density(), rel=0.001), name
+    assert density(spec.material) == pytest.approx(spec.effective_density(), rel=0.001), name
 
 
 class Head(Assembly):
@@ -164,7 +165,7 @@ def _mine(**changes) -> td.ToolSpec:
 def test_a_spindle_of_your_own_builds_and_weighs_its_mass():
     """`Spindle(spec=ToolSpec(...))` is the escape hatch `spindle()` advertises: it builds, at the effective density of
     its own mass over its body (not a material the registry lacks), which the part carries itself (batch 3: the
-    global MATERIALS is not written)."""
+    registry, `aicad.materials`, is not written)."""
     part = Spindle(spec=_mine(), nose=1 * mm)
     built = evaluate(part)
     grams = volume_props(built.body.shape).Mass() / 1000 * material_of(part, Profile()).density.value
@@ -175,23 +176,23 @@ def test_a_spindle_of_your_own_builds_and_weighs_its_mass():
 def test_a_spindle_of_your_own_named_like_a_catalogue_head_does_not_change_the_catalogue_s():
     """The custom density has its own material name: building a spec called DC52_500W with another mass leaves the
     catalogue head's `spindle_dc52_500w` alone."""
-    before = MATERIALS["spindle_dc52_500w"]
+    before = density("spindle_dc52_500w")
     mine = dataclasses.replace(td.DC52_500W, mass=3000 * g)  # same name, another mass: not the catalogue's
     part = Spindle(spec=mine, nose=1 * mm)
     key = part.material
     assert key != "spindle_dc52_500w"
     assert material_of(part, Profile()).density.value == pytest.approx(before * 3000 / 1400, rel=1e-3)
-    assert MATERIALS["spindle_dc52_500w"] == before and Spindle("DC52_500W").material == "spindle_dc52_500w"
+    assert density("spindle_dc52_500w") == before and Spindle("DC52_500W").material == "spindle_dc52_500w"
 
 
 def test_a_spindle_of_your_own_leaves_the_material_registry_alone():
-    """B2 concern: reading a custom head's material (and building it) does not write the global MATERIALS, so a
-    long-lived worker does not grow it; two specs of one name keep their own densities."""
-    before = dict(MATERIALS)
+    """B2 concern: reading a custom head's material (and building it) does not write the registry (`aicad.materials`),
+    so a long-lived worker does not grow it; two specs of one name keep their own densities."""
+    before = {n: density(n) for n in names()}
     light = Spindle(spec=_mine(), nose=1 * mm)
     heavy = Spindle(spec=dataclasses.replace(_mine(), mass=3000 * g), nose=1 * mm)
     assert light.material == heavy.material and build(light).ok and build(heavy).ok
-    assert MATERIALS == before
+    assert {n: density(n) for n in names()} == before
     ratio = material_of(heavy, Profile()).density.value / material_of(light, Profile()).density.value
     assert ratio == pytest.approx(1.5, rel=1e-9)
     assert material_of(light, Profile()).to_dict().get("density") is not None  # the tree shows it
@@ -233,8 +234,8 @@ def test_the_kress_body_section_is_a_sourced_field_of_its_spec():
 
 def test_an_end_mill_is_carbide_not_steel():
     cutter = EndMill("C3D_201", collet="ER11")
-    assert cutter.material == "carbide" and MATERIALS["carbide"] == pytest.approx(14.95)
-    grams = volume_props(evaluate(cutter).body.shape).Mass() / 1000 * MATERIALS[cutter.material]
+    assert cutter.material == "carbide" and density("carbide") == pytest.approx(14.95)
+    grams = volume_props(evaluate(cutter).body.shape).Mass() / 1000 * density(cutter.material)
     assert 28 < grams < 32  # Ø6.35 x 63.5mm solid at 14.95 g/cm3 (30.1g): steel's 15.8g is not it
 
 
@@ -392,8 +393,8 @@ def test_a_spindle_weighs_its_catalogue_mass_and_its_nose():
 
     spec = td.DC52_500W
     part = Spindle("DC52_500W", nose=45 * mm)
-    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * MATERIALS[part.material]
-    nose = math.pi * (spec.nose_d.value / 2) ** 2 * 45 / 1000 * MATERIALS[part.material]
+    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * density(part.material)
+    nose = math.pi * (spec.nose_d.value / 2) ** 2 * 45 / 1000 * density(part.material)
     assert grams == pytest.approx(spec.mass.value + nose, rel=0.01), (grams, spec.mass, nose)
     assert "nose adds" in " ".join(Spindle.__doc__.split())
 

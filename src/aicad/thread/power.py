@@ -116,12 +116,13 @@ def _check(name, ok, measured, expected, fix, note):
 
 
 def _metal(name, what: str, source):
-    from aicad.structure.data import METAL
+    from aicad.structure.data import metals
     from aicad.thread.spec import ThreadError
 
-    found = METAL.get(name) if isinstance(name, str) else None
+    every = metals()
+    found = every.get(name) if isinstance(name, str) else None
     if found is None:
-        raise ThreadError(f"{what} is a metal aicad has strength data for ({', '.join(METAL)}), got "
+        raise ThreadError(f"{what} is a metal aicad has strength data for ({', '.join(every)}), got "
                           f"{value_text(name)}", source=source)
     return found
 
@@ -148,7 +149,7 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
       its buckling at the minor diameter (`aicad.structure.data.strut_load`, `ends` "pinned" K 1.0 or "fixed-free"
       K 2.1).
 
-    `screw` and `nut` name metals in `aicad.structure.data.METAL` (grey iron's Rp0.1 stands for its yield). Each
+    `screw` and `nut` name metals in `aicad.structure.data.metals()` (grey iron's Rp0.1 stands for its yield). Each
     check's note gives the figures it read and their sources; the friction is `friction` on the flanks and
     `collar_friction` (default `friction`) on the collar of mean diameter `collar`."""
     from aicad.structure.data import K_FIXED_FREE, K_PINNED, strut_load

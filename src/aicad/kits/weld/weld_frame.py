@@ -49,7 +49,7 @@ from aicad.cards._core import Source, sourced
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.structure.data import S355
+from aicad.materials.core import S355
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import bad_check_args as _err
@@ -290,13 +290,14 @@ class TubeFrame:
 def _material(part, source):
     from aicad.process import material_of
     from aicad.profile import active_profile
-    from aicad.structure.data import METAL
+    from aicad.structure.data import metals
 
     name = material_of(part, active_profile(), strict=False).value
-    metal = METAL.get(name)
+    every = metals()
+    metal = every.get(name) if isinstance(name, str) else None
     if metal is None:
         raise _err(f"weld.frame_checks: {part.path or part.name}'s material {value_text(name)} has no stiffness or "
-                   f"strength data (metals: {', '.join(METAL)}): give the tube or the project one of them", source)
+                   f"strength data (metals: {', '.join(every)}): give the tube or the project one of them", source)
     e = metal.e.value
     g = metal.g.value if metal.g is not None else e / (2 * (1 + NU))
     return name, metal, e, g

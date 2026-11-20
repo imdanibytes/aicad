@@ -53,7 +53,7 @@ def _path_info(node, path: list, g, profile) -> tuple[dict, str]:
         b = node.children[name]
         mat, data = mechanical_of(b.part, profile)
         if data is None:
-            known = ", ".join([*d.PRINTED, *d.METAL])
+            known = ", ".join([*d.printed(), *d.metals()])
             return {}, (f"{name} is {mat}, which has no stiffness or strength data in aicad ({known}): leave it off "
                         f"the path, or make it of one of these")
         temp, why = _service_temp(b.part, g, name, profile)

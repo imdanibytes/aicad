@@ -245,14 +245,14 @@ def strength_lines() -> list[str]:
     out = ["Strength (aicad help structure; holds reads these): printed specimens, 100% infill, as the makers test them",
            "  material  E  across-layer E  in-plane strength  across the layers  compressive  HDT (ABS, ASA: a hook "
            "test's softening, assumed)  week's clamp left"]
-    for p in d.PRINTED.values():
+    for p in d.printed().values():
         comp = f"{p.s_c.value:g}MPa" if p.s_c is not None else f"none sourced ({p.s_xy.value:g}MPa stands in)"
         creep = f"{p.creep.value:g}" if p.creep is not None else f"none sourced ({d.CREEP_ASSUMED.value:g} assumed)"
         out.append(f"  {p.name}  {p.e.value:g}MPa  x{p.e_ratio.value:g}  {p.s_xy.value:g}MPa  {p.s_z.value:.3g}MPa "
                    f"(x{min(p.k_across.value, p.z_ratio.value):g})  {comp}  {p.hdt.value:g}°C  {creep}")
     out.append("  sources:")
     seen = []
-    for p in d.PRINTED.values():
+    for p in d.printed().values():
         for src in (p.e.source, p.e_ratio.source, p.s_xy.source, p.z_ratio.source, p.k_across.source,
                     *((p.s_c.source,) if p.s_c is not None else ()), p.hdt.source):
             if src not in seen:
@@ -262,7 +262,7 @@ def strength_lines() -> list[str]:
                "Engineering ToolBox, not in the research; carbide typical, Goodfellow's WC-6%Co; EN AW-6063 and the "
                "extrusions the maker's, Hydro's data sheet; a datasheet replaces them): "
                + ", ".join(
-        f"{m.name} E {m.e.value / 1000:g}GPa, yield {m.yield_.value:g}MPa" for m in d.METAL.values()))
+        f"{m.name} E {m.e.value / 1000:g}GPa, yield {m.yield_.value:g}MPa" for m in d.metals().values()))
     out += ["  allowable = in-plane strength x k_orient (1 along the layers; 0.5 across, 0.3 ABS/ASA unenclosed; the "
             "datasheet's Z share when lower) x k_infill x k_temp / SF (2.5 short, 4 sustained: design choices; "
             "[fdm] safety overrides)",

@@ -1,10 +1,12 @@
 """The core's materials (open core spec §4.5, O4 plan "Ownership"): the properties the core owns, its models, and the
 materials every process shares (the structural metals, the common plastics the anonymous material and fasteners use,
-FR-4, carbide, rubber), with their densities (typical, as before: each comment says where it comes from). A kit's
-materials and values are its own (`Kit.materials`, `Kit.material_values`).
+FR-4, carbide, rubber), with their densities (typical, as before: each comment says where it comes from) and the
+metals' stiffness and strength (E1, R1, the capsule's and the bridge's: textbook values but where a maker or a
+standard is named). A kit's materials and values are its own (`Kit.materials`, `Kit.material_values`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.materials import DENSITY_UNIT, Model, Property, dense
+from aicad.core.sources import Source
+from aicad.materials import DENSITY_UNIT, Model, Property, Value, Values, dense
 
 STRESS = "MPa"
 
@@ -71,4 +73,57 @@ MATERIALS = (
     dense("aluminium_6063", METAL, 2.70),
 )
 
-VALUES = ()
+
+# --- the metals' stiffness and strength (E1: what `aicad.structure.data.material` builds a `Metal` from) -------------
+
+METALS = Source("Engineering ToolBox", "Young's modulus and yield of common metals", "typical",
+                url="https://www.engineeringtoolbox.com/young-modulus-d_417.html",
+                note="assumed: textbook values, not in the E1 research (its notes neither give nor fetch them); a "
+                     "rod or extrusion's datasheet replaces them")
+# R1: an EndMill is carbide; a holds path through one needs its stiffness and strength
+CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modulus 600GPa, tensile strength 1440MPa, "
+                 "compressive strength 5300 to 7000MPa", "typical",
+                 url="https://www.azom.com/article.aspx?ArticleID=2278",
+                 note="assumed: a handbook value, not in the R1 research; carbide is brittle: its tensile strength "
+                      "stands for the yield")
+# grey cast iron EN-GJL-250 (EN 1561): brittle, no yield; its 0.1% proof stress (Rp0.1, 165 to 228MPa) stands for it
+GJL_250 = Source("KIPP, EN-GJL-250 material sheet", "E 103 to 118 kN/mm², Rm 250 to 350MPa, Rp0.1 165 to 228MPa, "
+                 "density 7.20g/cm³", "maker", url="https://kipp.es/en/en-gjl-250",
+                 note="the lower ends: E 103GPa, Rp0.1 165MPa standing for a yield grey iron does not have")
+# SAE 4130 chromoly, normalized: a welded frame's tube (the bicycle)
+CHROMOLY = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "elastic modulus 190GPa, yield strength 440MPa, "
+                  "tensile strength 670MPa, density 7.8g/cm³", "public",
+                  url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel",
+                  note="the parent tube's; a weld's heat-affected zone is softer, and no figure for it is read here")
+# S355 structural steel (the truss bridge's hollow sections): EN 1993-1-1's design values
+S355 = Source("EN 1993-1-1:2005 3.2.6 and Table 3.1; EN 10210-1 S355J2H", "E 210000MPa, G 81000MPa; S355 hot finished "
+              "hollow sections, t <= 40mm: f_y 355MPa, f_u 490MPa (EN 1993-1-1 Table 3.1; EN 10210-1 gives f_y 355MPa "
+              "to 16mm, 345MPa to 40mm, and f_u 470 to 630MPa)", "standard",
+              note="from memory, unread: the design values Eurocode 3 takes; walls over 16mm yield at 345MPa")
+# R1: EN AW-6063 T5, the T-slot extrusions' metal
+HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t ≤ 10mm) Rp0.2 130MPa", "maker",
+               url="https://hydro.com/globalassets/08-about-hydro/hydro-worldwide/austria/nenzing/alloy-data-sheets/"
+                   "hydro-en-aw-6063.pdf",
+               note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
+
+
+def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None) -> Values:
+    """A metal's E, yield and (where its source gives one) G, in MPa."""
+    values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source)}
+    if g is not None:
+        values["shear_modulus"] = Value(g, STRESS, source)
+    return Values(name, values)
+
+
+# in the order the frame checks list them (`aicad.structure.data.metals`)
+VALUES = (
+    _metal("steel_s355", 210000, 355, S355, g=81000),
+    _metal("steel_4130", 190000, 440, CHROMOLY),
+    _metal("grey_iron", 103000, 165, GJL_250),
+    _metal("steel", 200000, 250, METALS),
+    _metal("stainless_316", 193000, 205, METALS),
+    _metal("aluminium_6061", 69000, 276, METALS),
+    _metal("brass", 100000, 200, METALS),
+    _metal("carbide", 600000, 1440, CARBIDE),
+    _metal("aluminium_6063", 69000, 130, HYDRO, g=26000),  # E, yield (T5), G
+)

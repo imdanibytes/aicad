@@ -526,11 +526,16 @@ def turn_axis_of(part, profile) -> ResolvedValue:
 
 def mechanical_of(part, profile):
     """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
-    `Metal`), or `(name, None)` when aicad has none for it (E1)."""
+    `Metal`, built from the registry's values), or `(name, None)` when aicad has none for it (E1). A material printed
+    under more than one process is read under the part's own (`aicad.structure.data.printed_process`); one printed
+    under one only (each today: the fdm kit's coupons) is read under it whatever the part's process."""
     from aicad.structure.data import material
 
     name = material_of(part, profile).value
-    return name, material(name) if isinstance(name, str) else None
+    if not isinstance(name, str):
+        return name, None
+    printed = registry.processes_of(name, "modulus")
+    return name, material(name, process_of(part, profile, strict=False).value if len(printed) > 1 else None)
 
 
 def _temp_ok(value: object) -> bool:

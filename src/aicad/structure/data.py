@@ -4,7 +4,10 @@ frame model's validity limits; the fasteners' capacities in printed parts. Every
 `Factor` on a `Source`: `maker` (a technical data sheet, printed specimens: Prusament, Polymaker, Bambu, BASF; PEM,
 SPIROL), `public` (peer-reviewed: Amza 2021, Krawulski 2025, Gkougkousi 2024, Dogan 2022, Ahn 2002), `typical`
 (community tests: CNC Kitchen, Prusa's blog; the research's own proposals, their notes beginning "assumed:" or
-"design choice:"). A material without a table entry has no allowable: `holds` names the ones that do.
+"design choice:"). A material without stiffness and strength data has no allowable: `holds` names the ones that
+do. The materials' own values (printed coupons per (material, process), the metals' E and yield) are registry values
+(`aicad.materials`: the fdm kit's printing data, `aicad.kits.fdm.fdm_materials`; the core's metals,
+`aicad.materials.core`), and `material` builds the `Printed` and `Metal` objects the checks read from them.
 
 The numbers come from docs/superpowers/research/research_notes/Frame strength for printed machines/
 (printed_material_properties.md, joints_in_printed_parts.md, stiffness_without_fea.md) and its report, retrieved
@@ -14,6 +17,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
+from aicad import materials as registry
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.core.sources import Factor
 from aicad.core.units import Quantity
@@ -23,48 +27,10 @@ MPA = Quantity(1.0, "stress")  # 1 MPa = 1 N/mm²
 
 # --- sources ---------------------------------------------------------------------------------------------------------
 
-PRUSAMENT_PLA = Source("Prusament PLA technical data sheet v1.1 (2022)", "tensile, flexural, HDT; ISO 527-1",
-                       "maker", url="https://www.matterhackers.com/r/xFvGl8",
-                       note="i3 MK3, 0.2mm layers, 2 perimeters, 0 top/bottom, 100% rectilinear infill; its 'vertical' "
-                            "bars are printed on edge (XZ), still loaded in the layer plane")
-PRUSAMENT_PETG = Source("Prusament PETG technical data sheet v1.1 (2022)", "tensile, HDT; ISO 527-1", "maker",
-                        url="https://www.3dprintergear.com.au/assets/files/technical-data-sheet%20(1).pdf",
-                        note="i3 MK3, 0.2mm layers, 2 perimeters, 0 top/bottom, 100% rectilinear infill")
-POLYMAKER_PETG = Source("Polymaker PolyLite PETG technical data sheet", "tensile XY and Z (ISO 527)", "maker",
-                        url="https://wiki.polymaker.com/polymaker-products/more-about-our-products/documents/"
-                            "technical-data-sheets/petg-pet/polylite-tm-petg",
-                        note="100% infill, 2 walls, 3 top/bottom, fan off")
-BAMBU_PETG = Source("Bambu PETG Basic technical data sheet v2.0", "tensile XY and Z, DSC (ISO 527)", "maker",
-                    url="https://www.additive-x.com/shop/mpattachments/file/viewonline/id/580/product_id/2330",
-                    note="100% infill, annealed and dried 65°C/8h before testing")
-BASF_PLA = Source("BASF Ultrafuse PLA technical data sheet v4.3 (2020)", "tensile XY and ZX, Tg (ISO 527, "
-                  "ISO 11357-2)", "maker",
-                  url="https://info.sculpteo.com/hubfs/Material%20documentation/Big%20Rep%20PLA/"
-                      "Ultrafuse_PLA_TDS_EN_v4.3.pdf", note="specimen infill not stated")
-POLYMAKER_ABS = Source("Polymaker PolyLite ABS technical data sheet V5.5", "tensile XY and Z", "maker",
-                       url="https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite-ABS_TDS_EN_V5.5.pdf",
-                       note="values from the indexed sheet; specimen settings not retrieved")
-POLYMAKER_ASA = Source("Polymaker PolyLite ASA technical data sheet V5.4", "tensile XY and Z", "maker",
-                       url="https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite_ASA_TDS_EN_V5.4.pdf",
-                       note="values from the indexed sheet; specimen settings not retrieved")
-POLYMAKER_COPA = Source("Polymaker PolyMide CoPA technical data sheet V5.5 (2026)", "tensile XY and Z, dry and "
-                        "conditioned 70% RH; HDT; DSC", "maker",
-                        url="https://polymaker.com/wp-content/uploads/lana-downloads/"
-                            "TDS_Polymaker_PolyMide-CoPA_V5.5_2026-01-06_EN.pdf",
-                        note="100% infill, 2 shells, 3 top/bottom, fan off")
-CNC_HOOKS = Source("CNC Kitchen, Comparing PLA, PETG & ASA", "hooks printed upright vs flat: 55%, 46%, 29% (ASA, "
-                   "no enclosure)", "typical", url="https://cnckitchen.com/blog/comparing-pla-petg-amp-asa-feat-prusament",
-                   note="community test; ASA 'gives' at 110°C, fails at 120°C")
-AMZA = Source("Amza et al., Polymers 13:4132 (2021)", "15mm cubes in compression along Z; an M6 bolted joint's "
-              "7-day clamp loss", "public", url="https://pmc.ncbi.nlm.nih.gov/articles/PMC8659210/",
-              note="peer-reviewed; 100% grid infill, 2 contours, 0.2mm layers; one week-long M6 test")
 KRAWULSKI = Source("Krawulski et al., Sci. J. Gdynia Maritime Univ. 136 (2025)", "printed ASA, honeycomb infill: "
                    "E and strength at 20/40/60/80/100%", "public",
                    url="https://sjgmu.umg.edu.pl/index.php/sjgmu/article/download/506/362/1250",
                    note="peer-reviewed; whole specimens (walls and infill), wall count not stated")
-GKOUGKOUSI = Source("Gkougkousi et al., Materials 17:1215 (2024)", "ball-on-disk friction of printed surfaces",
-                    "public", url="https://pmc.ncbi.nlm.nih.gov/articles/PMC10933746/",
-                    note="peer-reviewed; against a steel ball: no printed-on-printed figure exists")
 RESEARCH = "docs/superpowers/research/reports/Frame strength for printed machines.md"
 PROPOSAL = Source("E1 research: Frame strength for printed machines", "σ_allow = σ_XY × k_orient × k_infill × "
                   "k_temp / SF", "typical", url=RESEARCH,
@@ -123,23 +89,6 @@ ROARK = Source("Roark's Formulas for Stress and Strain", "torsion constants: a r
                url="https://en.wikipedia.org/wiki/Torsion_constant",
                note="the research's search summary printed the rectangle's last sign as −; Roark's form gives + (a "
                     "square's J 0.1406a⁴)")
-METALS = Source("Engineering ToolBox", "Young's modulus and yield of common metals", "typical",
-                url="https://www.engineeringtoolbox.com/young-modulus-d_417.html",
-                note="assumed: textbook values, not in the E1 research (its notes neither give nor fetch them); a "
-                     "rod or extrusion's datasheet replaces them")
-HOOK_HEAT = Source("CNC Kitchen, Comparing PLA, PETG & ASA", "an ASA hook 'gives' at 110°C, fails at 120°C", "typical",
-                   url=CNC_HOOKS.url, note="assumed: a softening temperature from a hook test, not an HDT (none "
-                                           "sourced at 0.45MPa), read as ASA's HDT")
-HOOK_HEAT_ABS = Source(HOOK_HEAT.title, HOOK_HEAT.where, "typical", url=CNC_HOOKS.url,
-                       note="assumed: ASA's hook-test softening temperature borrowed for ABS (no ABS figure); not an "
-                            "HDT")
-COPA_WET_HDT = Source(POLYMAKER_COPA.title, "HDT", "maker", url=POLYMAKER_COPA.url,
-                      note="measured dry: the sheet gives no conditioned HDT, so the wet nylon takes the dry one's "
-                           "(its Tg, 66°C, is lower still when wet; holds reads the HDT only)")
-CLAMP_LEFT = Source("Amza et al., Polymers 13:4132 (2021)", "an M6 bolted joint's clamp after 7 days: PLA lost 3.3%, "
-                    "PETG 11.5%", "typical", url=AMZA.url,
-                    note="derived: Amza's 3.3% (PLA) and 11.5% (PETG) loss in one week-long M6 test, rounded down to "
-                         "0.9 and 0.8 with margin for longer service (the research's)")
 INFILL_SOURCE = Source(KRAWULSKI.title, KRAWULSKI.where, "public", url=KRAWULSKI.url,
                        note="assumed: printed ASA with honeycomb infill, applied to every material (no other "
                             "material's curve)")
@@ -190,31 +139,6 @@ def _f(v: float, source: Source) -> Factor:
     return Factor(v, source)
 
 
-K_ACROSS = _f(0.5, PROPOSAL)  # across the layers (bond tests 0.3–0.55 of in-plane)
-K_OPEN = _f(0.3, CNC_HOOKS)  # ABS and ASA printed without an enclosure (CNC Kitchen's ASA hook, 29%)
-
-PRINTED = {
-    "pla": Printed("pla", sourced(2300 * MPA, PRUSAMENT_PLA), _f(0.92, BASF_PLA), sourced(51 * MPA, PRUSAMENT_PLA),
-                   _f(0.61, BASF_PLA), (0.33, 0.55), K_ACROSS, sourced(78.06 * MPA, AMZA), _f(55.0, PRUSAMENT_PLA),
-                   _f(61.0, BASF_PLA), _f(0.9, CLAMP_LEFT), _f(0.215, GKOUGKOUSI)),
-    "petg": Printed("petg", sourced(1500 * MPA, PRUSAMENT_PETG), _f(0.77, BAMBU_PETG),
-                    sourced(47 * MPA, PRUSAMENT_PETG), _f(0.81, BAMBU_PETG), (0.38, 0.46), K_ACROSS,
-                    sourced(65.94 * MPA, AMZA), _f(68.0, PRUSAMENT_PETG), _f(68.0, BAMBU_PETG), _f(0.8, CLAMP_LEFT),
-                    _f(0.098, GKOUGKOUSI)),
-    "abs": Printed("abs", sourced(2246.6 * MPA, POLYMAKER_ABS), _f(0.93, POLYMAKER_ABS),
-                   sourced(33.4 * MPA, POLYMAKER_ABS), _f(0.89, POLYMAKER_ABS), (0.29, 0.29), K_OPEN, None,
-                   _f(110.0, HOOK_HEAT_ABS), None, None, None),
-    "asa": Printed("asa", sourced(2379 * MPA, POLYMAKER_ASA), _f(0.83, POLYMAKER_ASA),
-                   sourced(43.8 * MPA, POLYMAKER_ASA), _f(0.73, POLYMAKER_ASA), (0.29, 0.29), K_OPEN, None,
-                   _f(110.0, HOOK_HEAT), None, None, None),
-    "pa": Printed("pa", sourced(2703 * MPA, POLYMAKER_COPA), _f(0.82, POLYMAKER_COPA),
-                  sourced(78.0 * MPA, POLYMAKER_COPA), _f(0.59, POLYMAKER_COPA), (), K_ACROSS, None,
-                  _f(111.0, POLYMAKER_COPA), _f(66.0, POLYMAKER_COPA), None, None),
-    "pa_wet": Printed("pa_wet", sourced(724 * MPA, POLYMAKER_COPA), _f(0.91, POLYMAKER_COPA),
-                      sourced(34.3 * MPA, POLYMAKER_COPA), _f(0.40, POLYMAKER_COPA), (), K_ACROSS, None,
-                      _f(111.0, COPA_WET_HDT), _f(66.0, POLYMAKER_COPA), None, None),
-}
-
 CREEP_ASSUMED = _f(0.8, Source("E1 research", "a bolted joint's clamp left after a week", "typical", url=RESEARCH,
                                note="assumed: PETG's 0.8 for a material with no creep data (Amza tested PLA and PETG "
                                     "only)"))
@@ -233,61 +157,120 @@ class Metal:
     g: Sourced | None = None
 
 
-# R1: an EndMill is carbide; a holds path through one needs its stiffness and strength
-CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modulus 600GPa, tensile strength 1440MPa, "
-                 "compressive strength 5300 to 7000MPa", "typical",
-                 url="https://www.azom.com/article.aspx?ArticleID=2278",
-                 note="assumed: a handbook value, not in the R1 research; carbide is brittle: its tensile strength "
-                      "stands for the yield")
-# grey cast iron EN-GJL-250 (EN 1561): brittle, no yield; its 0.1% proof stress (Rp0.1, 165 to 228MPa) stands for it
-GJL_250 = Source("KIPP, EN-GJL-250 material sheet", "E 103 to 118 kN/mm², Rm 250 to 350MPa, Rp0.1 165 to 228MPa, "
-                 "density 7.20g/cm³", "maker", url="https://kipp.es/en/en-gjl-250",
-                 note="the lower ends: E 103GPa, Rp0.1 165MPa standing for a yield grey iron does not have")
-# SAE 4130 chromoly, normalized: a welded frame's tube (the bicycle)
-CHROMOLY = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "elastic modulus 190GPa, yield strength 440MPa, "
-                  "tensile strength 670MPa, density 7.8g/cm³", "public",
-                  url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel",
-                  note="the parent tube's; a weld's heat-affected zone is softer, and no figure for it is read here")
-# S355 structural steel (the truss bridge's hollow sections): EN 1993-1-1's design values
-S355 = Source("EN 1993-1-1:2005 3.2.6 and Table 3.1; EN 10210-1 S355J2H", "E 210000MPa, G 81000MPa; S355 hot finished "
-              "hollow sections, t <= 40mm: f_y 355MPa, f_u 490MPa (EN 1993-1-1 Table 3.1; EN 10210-1 gives f_y 355MPa "
-              "to 16mm, 345MPa to 40mm, and f_u 470 to 630MPa)", "standard",
-              note="from memory, unread: the design values Eurocode 3 takes; walls over 16mm yield at 345MPa")
-METAL = {
-    "steel_s355": Metal("steel_s355", sourced(210000 * MPA, S355), sourced(355 * MPA, S355), sourced(81000 * MPA, S355)),
-    "steel_4130": Metal("steel_4130", sourced(190000 * MPA, CHROMOLY), sourced(440 * MPA, CHROMOLY)),
-    "grey_iron": Metal("grey_iron", sourced(103000 * MPA, GJL_250), sourced(165 * MPA, GJL_250)),
-    "steel": Metal("steel", sourced(200000 * MPA, METALS), sourced(250 * MPA, METALS)),
-    "stainless_316": Metal("stainless_316", sourced(193000 * MPA, METALS), sourced(205 * MPA, METALS)),
-    "aluminium_6061": Metal("aluminium_6061", sourced(69000 * MPA, METALS), sourced(276 * MPA, METALS)),
-    "brass": Metal("brass", sourced(100000 * MPA, METALS), sourced(200 * MPA, METALS)),
-    "carbide": Metal("carbide", sourced(600000 * MPA, CARBIDE), sourced(1440 * MPA, CARBIDE)),
-}
-
-
-# R1: EN AW-6063 T5, the T-slot extrusions' metal (its own here, so this module never loads aicad.parts)
-HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t ≤ 10mm) Rp0.2 130MPa", "maker",
-               url="https://hydro.com/globalassets/08-about-hydro/hydro-worldwide/austria/nenzing/alloy-data-sheets/"
-                   "hydro-en-aw-6063.pdf",
-               note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
-ALUMINIUM_6063 = (sourced(Quantity(69000, "stress"), HYDRO), sourced(Quantity(130, "stress"), HYDRO),
-                  sourced(Quantity(26000, "stress"), HYDRO))  # E, yield (T5), G
-METAL["aluminium_6063"] = Metal("aluminium_6063", *ALUMINIUM_6063)
 EXTRUSION_PREFIX = "extrusion_"  # an aicad.parts.Extrusion's effective-density material: `extrusion_<profile>`
+EXTRUSION_METAL = "aluminium_6063"  # the metal a spec of your own's extrusion is (a catalogue one's `extends` it)
+
+# a `Printed`'s fields and the properties they are read from (the fdm kit's `printed` model and its optional ones),
+# each as a stress (`Sourced`, MPa) or a factor (`Factor`), and whether a material may lack it
+_PRINTED = (("e", "modulus", "stress", False), ("e_ratio", "across_modulus_ratio", "factor", False),
+            ("s_xy", "ultimate_strength", "stress", False), ("z_ratio", "across_strength_ratio", "factor", False),
+            ("k_across", "k_across", "factor", False), ("s_c", "compressive_strength", "stress", True),
+            ("hdt", "hdt", "factor", False), ("tg", "glass_transition", "factor", True),
+            ("creep", "clamp_left", "factor", True), ("mu", "friction_steel", "factor", True))
+PRINTED_MODEL, BOND = "printed", "bond_band"
+METAL_FAMILY = "metal"
+_BUILT: dict = {"generation": None, "objects": {}, "figures": {}}
 
 
-def material(name: str):
-    """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data). R1: an extrusion's
-    effective-density material (a catalogue profile's `extrusion_hfs5_2040`, registered in `aicad.materials`; a spec of
-    your own's `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
-    `[materials.extrusion_foo]` is not."""
-    from aicad.materials import known
+def _figure(value, as_: str):
+    """A registry `Value` as the `Sourced` stress or the `Factor` E1's objects hold, one object per value (so two
+    materials reading one value, an extrusion and EN AW-6063, hold the same object)."""
+    figures = _BUILT["figures"]
+    key = (value, as_)
+    if key not in figures:
+        figures[key] = sourced(value.number * MPA, value.source) if as_ == "stress" else Factor(value.number,
+                                                                                                value.source)
+    return figures[key]
 
-    found = PRINTED.get(name) or METAL.get(name)
-    if found is None and isinstance(name, str) and (name.startswith(EXTRUSION_PREFIX + "custom_") or (
-            name.startswith(EXTRUSION_PREFIX) and known(name))):
-        return Metal(name, *ALUMINIUM_6063)
-    return found
+
+def _cache() -> dict:
+    """The objects built from the registry, kept while it is unchanged (`aicad.materials.generation`)."""
+    if _BUILT["generation"] != registry.generation():
+        _BUILT.update(generation=registry.generation(), objects={}, figures={})
+    return _BUILT["objects"]
+
+
+def printed_process(name: str, process: str | None = None) -> str | None:
+    """The process `name`'s printed data is read under: `process` where it has data for it, else the one it has (the
+    first declared: a printed material's coupons stand for it whatever a part's process, E1), else None."""
+    kinds = registry.processes_of(name, "modulus")
+    kinds = tuple(k for k in kinds if not registry.missing(name, PRINTED_MODEL, k))
+    if not kinds:
+        return None
+    return process if process in kinds else kinds[0]
+
+
+def _printed(name: str, kind: str) -> Printed:
+    figures = {}
+    for attr, prop, as_, optional in _PRINTED:
+        found = registry.value(name, prop, kind)
+        figures[attr] = None if found is None and optional else _figure(found, as_)
+    bond = registry.value(name, BOND, kind)
+    return Printed(name, bond=bond.band if bond is not None else (), **figures)
+
+
+def _is_metal(name: str) -> bool:
+    """Whether `name`, or a material it extends, is of the metal family."""
+    seen = []
+    while isinstance(name, str) and name not in seen:
+        seen.append(name)
+        found = registry.material(name)
+        if found is None:
+            return False
+        if found.family == METAL_FAMILY:
+            return True
+        name = found.extends
+    return False
+
+
+def _metal(name: str, of: str) -> Metal | None:
+    """A `Metal` named `name` from the values of `of` (its own, or along its `extends` chain): E and yield, and G where
+    given; None where it lacks E or yield."""
+    e, y, g = (registry.value(of, p) for p in ("modulus", "yield_strength", "shear_modulus"))
+    if e is None or y is None:
+        return None
+    return Metal(name, _figure(e, "stress"), _figure(y, "stress"), None if g is None else _figure(g, "stress"))
+
+
+def material(name: str, process: str | None = None):
+    """The `Printed` or `Metal` data of the material `name`, built from the registry (`aicad.materials`), or None (no
+    stiffness or strength data). A material with printed values (the fdm kit's `printed` model, per (material,
+    process)) is `Printed`, read under `process` where it has data for it, else under the process it has data for
+    (`printed_process`); a metal (family `metal`, or extending one) with E and yield is `Metal`. R1: an extrusion's
+    effective-density material (a catalogue profile's `extrusion_hfs5_2040` extends EN AW-6063; a spec of your own's
+    `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
+    `[materials.extrusion_foo]` is not. The same object for the same name and process while the registry is
+    unchanged."""
+    if not isinstance(name, str):
+        return None
+    objects = _cache()
+    asked = ("asked", name, process)
+    if asked in objects:
+        return objects[asked]
+    kind = printed_process(name, process)
+    key = (name, kind)
+    if key not in objects:
+        if kind is not None:
+            objects[key] = _printed(name, kind)
+        elif name.startswith(EXTRUSION_PREFIX + "custom_"):
+            objects[key] = _metal(name, EXTRUSION_METAL)
+        else:
+            objects[key] = _metal(name, name) if _is_metal(name) else None
+    objects[asked] = objects[key]
+    return objects[key]
+
+
+def printed() -> dict:
+    """name -> `Printed`: every material with printed data, in the order its values are declared."""
+    names = dict.fromkeys(m for m, k in registry.given("across_strength_ratio") if k is not None)
+    return {n: material(n) for n in names if isinstance(material(n), Printed)}
+
+
+def metals() -> dict:
+    """name -> `Metal`: every metal with E and yield of its own (not an extrusion's, which extends one), in the order
+    its values are declared."""
+    names = dict.fromkeys(m for m, k in registry.given("modulus") if k is None)
+    return {n: material(n) for n in names if isinstance(material(n), Metal)}
 
 
 # --- the allowable's factors -----------------------------------------------------------------------------------------

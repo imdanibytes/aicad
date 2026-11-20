@@ -19,7 +19,7 @@ from aicad.catalog import M3, M4, M5, M6, M8, Bolt
 from aicad.core.units import Quantity, g, m, mm, require
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
-from aicad.structure.data import ALUMINIUM_6063, HYDRO  # noqa: F401 (EN AW-6063, the profiles' metal: its data's)
+from aicad.materials.core import HYDRO  # noqa: F401 (EN AW-6063, the profiles' metal: its data's)
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -215,10 +215,10 @@ class ExtrusionSpec(_BoughtIn):
 
     @property
     def material(self) -> str:
-        """Its effective material: its mass per metre over its modelled section. The six catalogue profiles' are in
-        `aicad.process.MATERIALS` (`extrusion_<name>`); a spec of your own is `extrusion_custom_<name>`, whose density
-        its `Extrusion` carries (`Extrusion.own_density`: nothing global is written). One with no mass or no section
-        reads the project's default material: `Extrusion` refuses it when it builds."""
+        """Its effective material: its mass per metre over its modelled section. The six catalogue profiles' are
+        registered (`aicad.materials.pseudo`: `extrusion_<name>`); a spec of your own is `extrusion_custom_<name>`,
+        whose density its `Extrusion` carries (`Extrusion.own_density`: nothing global is written). One with no mass
+        or no section reads the project's default material: `Extrusion` refuses it when it builds."""
         key = self.name.lower().replace("-", "_")
         if EXTRUSIONS.get(self.name) == self:
             return "extrusion_" + key
@@ -587,7 +587,7 @@ def drag_chain(name: str = "IGUS_08_20_R38") -> ChainSpec:
 
 ITEMS = [*EXTRUSIONS.values(), *TNUTS.values(), *BRACKETS.values(), *CHAINS.values()]
 globals().update(IGUS_08_CHAINS)  # IGUS_08_20_R38 ... importable by name
-__all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15", "ChainSpec", "EXTRUSIONS",
+__all__ = ["BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15", "ChainSpec", "EXTRUSIONS",
            "ExtrusionSpec", "IGUS_08_CHAINS", "OUTLINES", "Outline", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040",
            "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6",
            *BRACKETS, *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]

@@ -61,7 +61,7 @@ from aicad import (M6, M6_FLAT, M10, Assembly, Box, Cylinder, Datum, Extrude, Fi
                    Thread, build_order, check, deg, hex_key, hole, kN, mm, no_interference, reach, screw_fits,
                    thread, threads_mate)
 from aicad.kits import mech
-from aicad.structure.data import METAL
+from aicad.structure.data import material as strength_of
 
 TR16 = thread.trapezoidal("Tr16x4")
 DRAFT = 1.5 * deg  # the pattern's draft on every cast wall
@@ -305,7 +305,7 @@ class Vise(Assembly):
                                        engaged=NUT_LEN * mm, free_length=(END - (1 + NUT_FACE)) * mm, ends="pinned",
                                        screw=Screw.material, nut="grey_iron")
         force = thread.clamp_force(TR16, torque=peak, collar=COLLAR_D * mm)
-        iron = METAL["grey_iron"].yield_  # EN-GJL-250's Rp0.1, standing for a yield grey iron does not have
+        iron = strength_of("grey_iron").yield_  # EN-GJL-250's Rp0.1, standing for a yield grey iron does not have
         t = shrink(WAYS - LIP)
         for jaw, width, depth in (("fixed jaw", W - 2 * t, SEAT + 3 - (BACK + t)), ("moving jaw", 2 * (SLOT + 2), 40)):
             arm = PLATE_Z - WAYS  # the plates' middle above the ways, where the jaw's root section is

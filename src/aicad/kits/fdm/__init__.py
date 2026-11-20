@@ -811,9 +811,13 @@ def fdm_text() -> str:
 
 from aicad.kits.fdm.fdm_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 from aicad.kits.fdm.fdm_settings import SETTINGS  # noqa: E402 (its settings, declared beside it)
+from aicad.kits.fdm import fdm_materials  # noqa: E402 (its materials, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fdm.kit`
 KIT = register(Kit(
     name="fdm", module=__name__,
     summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams",
-    processes=PROCESSES, settings=SETTINGS))
+    processes=PROCESSES, settings=SETTINGS,
+    # its printing data (`fdm_materials`): the properties along and across the layers, the `printed` model, and the
+    # coupons' values for the core's plastics under fdm
+    properties=fdm_materials.PROPERTIES, models=fdm_materials.MODELS, material_values=fdm_materials.MATERIAL_VALUES))

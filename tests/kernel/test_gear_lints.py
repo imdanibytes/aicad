@@ -5,7 +5,7 @@ are hobbed or shaped. Its teeth are read off the body (`gear-teeth`), a shoulder
 import pytest
 
 from aicad import Cylinder, Datum, Extrude, Part, Sketch, build, deg, mm, sqrt
-from aicad.processes.gear import gear_rules as rules
+from aicad.kits.machining import gear_rules as rules
 from aicad.kits import mech
 from aicad.profile import Profile
 
@@ -139,15 +139,15 @@ def test_a_gear_part_with_no_teeth_says_so_and_a_hexagon_is_no_gear():
 
 def test_the_bom_and_the_drawing_say_how_the_teeth_are_cut(wheel):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.processes.gear.kernel.gear_lints import drawing_notes
+    from aicad.kits.machining.kernel.gear_lints import drawing_notes
     from aicad.drawing.kernel.drawing import fields, find_made
 
     bom = bom_build(wheel, GEAR)
     node, _, row = find_made(wheel, wheel.built.part.path, bom)
     assert "turned from Ø35mm round bar" in row.stock and row.stock.endswith(", its teeth hobbed (m1.5, 19 teeth)")
     assert fields(wheel, node, row, bom, GEAR)["tolerance"] == GEAR.cnc_tolerance
-    assert drawing_notes(node, GEAR) == ["TEETH: hobbed (m1.5, 19 teeth); the blank turned, then the teeth cut to the "
-                                         "gear's data"]
+    assert drawing_notes(None, node, None, None, GEAR) == (["TEETH: hobbed (m1.5, 19 teeth); the blank turned, then "
+                                                            "the teeth cut to the gear's data"], set())
 
 
 def test_the_gears_drawing_carries_its_teeth_note(wheel):

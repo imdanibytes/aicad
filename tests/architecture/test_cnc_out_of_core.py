@@ -60,10 +60,11 @@ ALLOWED = {
     "aicad.structure.springs": (1, "the springs' rows: the guides' reverse-radial row, read by tip_ok"),
     "aicad.structure.stiffness_help": (2, "the generic page's pointers to the kit's (tip_ok: aicad help tip)"),
     # machining a part (the cnc process), not a CNC machine
-    "aicad.lints": (3, "the cnc hole-depth lint's source (an end mill's 4 x D); a seat inside a part"),
-    "aicad.processes.cnc.cnc_rules": (2, "the cnc process's hole depth (an end mill's 4 x D), a stepped cavity's "
+    "aicad.lints": (2, "a seat inside a part (a spindle's collet nut seated in its spindle)"),
+    "aicad.kits.machining.machining_process": (1, "the cnc hole-depth lint's source (an end mill's 4 x D)"),
+    "aicad.kits.machining.cnc_rules": (2, "the cnc process's hole depth (an end mill's 4 x D), a stepped cavity's "
                                        "collet nut"),
-    "aicad.processes.cnc.kernel.cnc_lints": (1, "the cnc hole-depth lint's message (an end mill's 4 x D)"),
+    "aicad.kits.machining.kernel.cnc_lints": (1, "the cnc hole-depth lint's message (an end mill's 4 x D)"),
     # the CNC skill's own example
     "aicad.skills.building-a-cnc-machine.example.parts.z_axis": (9, "building-a-cnc-machine's example"),
 }

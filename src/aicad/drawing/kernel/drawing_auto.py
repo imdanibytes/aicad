@@ -64,10 +64,10 @@ def _num(x: float, places: int = 3) -> str:
 def places_of(part, profile) -> int:
     """The decimals a drawing of `part` prints its sizes to: its process's (`Process.places`: a timber or wood part to
     the millimetre, sheet metal to 0.1mm, a machined part to 0.001mm)."""
-    from aicad.process import PROCESSES, process_of
+    from aicad.process import process_of, processes
 
     try:
-        return PROCESSES[process_of(part, profile).value].places
+        return processes()[process_of(part, profile).value].places
     except (AicadError, KeyError):
         return 3
 

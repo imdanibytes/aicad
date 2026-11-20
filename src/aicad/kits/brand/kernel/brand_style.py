@@ -16,7 +16,7 @@
   side (overlapping it along the side's length), whatever their depths: a bent door's edge is round and its flat
   flange face lies behind the frame's, so their nearest points would read the diagonal. With no frame face beside
   the side, their nearest distance (`BRepExtrema_DistShapeShape`). Two faces: `cold_gap`, `gap()`'s reading.
-- **Bends.** Each bend of a visible sheet part's flat pattern (`processes.sheet.kernel.sheet_lints.flat_of`, made once
+- **Bends.** Each bend of a visible sheet part's flat pattern (`kits.sheet.kernel.sheet_lints.flat_of`, made once
   per part and shared with the sheet lints), a hem's fold left out.
 - **Windows.** The glass seen through the door: the glass's largest planar face square to the door's thinnest axis,
   less each of the door's faces square to that axis moved into its plane (a pane clamped behind its opening shows
@@ -40,7 +40,7 @@ from aicad.checks import FAIL, PASS, CheckResult, Input, short_name
 from aicad.colour import colour_of, rgb
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import PartPattern, Port
-from aicad.core.sheet import Hem
+from aicad.kits.sheet.features import Hem
 from aicad.kernel.common import compound
 from aicad.kernel.connections import Graph
 from aicad.kernel.fab_screws import head_at
@@ -57,8 +57,8 @@ from aicad.parts.fasteners import (
     SolidRivet,
 )
 from aicad.process import process_of
-from aicad.processes.sheet.kernel.sheet_lints import flat_of
-from aicad.processes.sheet.kernel.unfold import NotASheet
+from aicad.kits.sheet.kernel.sheet_lints import flat_of
+from aicad.kits.sheet.kernel.unfold import NotASheet
 
 GRID = 96          # sight lines a side, at most
 MIN_STEP = 1.0     # mm: the closest the lines are

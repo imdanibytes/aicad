@@ -45,7 +45,7 @@ from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, source_of
 from aicad.core.part_class import same_target
 from aicad.core.part_joints import allow_covers
-from aicad.diagnostics import (ALLOWABLE_ERRORS, ERROR, allowable, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
+from aicad.diagnostics import (ERROR, allowable, allowable_errors, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
                                Diagnostic, display_source, format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
@@ -53,14 +53,12 @@ from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
 from aicad.kernel import overlaps
-from aicad.processes.cnc.kernel import cnc_lints
-from aicad.processes.wood.kernel import wood_lints
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.kernel.cards import rule_names, run_follows
-from aicad.process import check_parts, process_of
+from aicad.process import check_parts, named, process_of, processes
 from aicad.profile import Profile, using
 from aicad.timing import span, timed
 from aicad.tree import evaluated_placements, part_tree
@@ -431,12 +429,27 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
+    afters = []  # what the processes' build hooks yielded: each called on the diagnostics after the checks
     from aicad.kernel import check_pool
 
     try:
         if check_pool.WORK.get() is None:  # a check worker measures its checks alone (`check_pool`): no lints
             _stage("lint", part)
-            with span("build.lint"), cnc_lints.storing(cache):  # X1 §5: each cnc part's findings beside its body
+            # each process's build hook round the lints (`Process.build`: X1 §5, each cnc part's findings beside its
+            # body in the cache); every hook is entered and its after kept though another's entry fails (its error
+            # then stops the lints, as a lint's would: the wood process's held-flat step still runs after the checks)
+            with span("build.lint"), contextlib.ExitStack() as hooks:
+                failed = None
+                for hook in _build_hooks():
+                    try:
+                        after = hooks.enter_context(named(hook)(cache))
+                    except Exception as err:  # raised again below, once every other hook is entered
+                        failed = failed or err
+                        continue
+                    if after is not None:
+                        afters.append(after)
+                if failed is not None:
+                    raise failed
                 diagnostics = lint(built, profile)
     except Exception as err:
         linted = False
@@ -463,7 +476,8 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
                                 store=store, skipped=skipped, pairs=pairs, flat=flat, **extra)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
-            diagnostics = wood_lints.held_flat(diagnostics, flat)  # a board wood.movement_ok names is held flat
+            for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
+                diagnostics = after(diagnostics, flat)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if store is not None and stats is not None:
@@ -481,6 +495,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     skipped = sum(not chosen.wants(n, f) for n, f in zip(chose["names"], chose["functions"]))
     return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]),
                                                 tuple(chose["functions"]))
+
+
+def _build_hooks() -> list:
+    """Each process's build hook (`aicad.process.Process.build`), in the registry's order, each once."""
+    return list(dict.fromkeys(p.build for p in processes().values() if p.build is not None))
 
 
 def _check_store(cache, profile: Profile):
@@ -1262,8 +1281,10 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
     (flagging both parts), `on` is a direct child holding either; or, for
     `internal-void` (flagging its cut),
-    `on` is the part the cut cuts; or, for `mould-inside-corner` (flagging
-    the features whose faces meet in the corner), `on` is either of them."""
+    `on` is the part the cut cuts; or, for a lint whose info says `either`
+    (`aicad.lints.LintInfo.either`: the mould kit's `mould-inside-corner`,
+    flagging the features whose faces meet in the corner), `on` is any of
+    them."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
     ports = [f for f in flags if isinstance(f, Port)]
@@ -1276,8 +1297,11 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
         # its message and help recommend
         return any(allow_covers(on, f) for f in ports)
-    if code == "mould-inside-corner":
-        # the corner is where two features meet (a wear bar's root in its groove): the one allowed is the one left square
+    from aicad.lints import lints
+
+    info = lints().get(code)
+    if info is not None and info.either:
+        # its flags meet (a corner between two features: a wear bar's root in its groove): the one allowed is left
         return any(allow_covers(on, f) for f in flags)
     if code == "parts-overlap" and isinstance(on, Part):
         # its flags are the two parts: a child holding either covers it, as load-unstated's ends
@@ -1308,10 +1332,10 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     scoped = _scoped_allows(root, parts)
     used: set[tuple[str, str]] = set()
     used_scoped: set[int] = set()
-    allowed, by_analyses = allowable(), analysis_codes()
+    allowed, by_analyses, errs = allowable(), analysis_codes(), allowable_errors()
 
     def reason_for(d: Diagnostic) -> str | None:
-        if d.code not in allowed or (d.level == ERROR and d.code not in ALLOWABLE_ERRORS):  # R2: a CNC lint's error
+        if d.code not in allowed or (d.level == ERROR and d.code not in errs):  # R2: a CNC lint's error
             return None
         if d.flags:
             for i, (_, a) in enumerate(scoped):

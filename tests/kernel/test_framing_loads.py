@@ -9,10 +9,10 @@ import math
 import pytest
 
 from aicad import Assembly, build, kN, kPa, mm
-from aicad.processes.timber import framing_rules as rules
+from aicad.kits.framing import framing_rules as rules
 from aicad.cards import timber
-from aicad.processes.timber.kernel import framing_measured as kf
-from aicad.processes.timber.kernel import framing_spans
+from aicad.kits.framing.kernel import framing_measured as kf
+from aicad.kits.framing.kernel import framing_spans
 from aicad.kits import framing
 
 S = timber.metric(47, 100)

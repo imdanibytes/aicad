@@ -32,7 +32,7 @@ from aicad import (
 from aicad.fab.step_count import count, count_bytes, count_file
 from aicad.kernel.export import _same_body, _step, export
 from aicad.kernel.faces import volume
-from aicad.kernel.xcaf import COLOURS, plain_step, read_back, trsf_err, write_xcaf
+from aicad.kernel.xcaf import plain_step, process_colours, read_back, trsf_err, write_xcaf
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE = REPO / "examples" / "machine_scale"
@@ -455,8 +455,8 @@ def test_one_class_in_two_processes_is_two_products_in_two_colours(tmp_path):
     path = tmp_path / "mixed.step"
     path.write_bytes(plain_step(r.built, r.profile)[0])
     by = {n.name: n for n in read_back(path).walk()}
-    assert by["mixed.lid"].product == "Lid mixed.lid" and by["mixed.lid"].colour == COLOURS["cnc"]
-    assert by["mixed.sub.lid"].product == "Lid mixed.sub.lid" and by["mixed.sub.lid"].colour == COLOURS["fdm"]
+    assert by["mixed.lid"].product == "Lid mixed.lid" and by["mixed.lid"].colour == process_colours()["cnc"]
+    assert by["mixed.sub.lid"].product == "Lid mixed.sub.lid" and by["mixed.sub.lid"].colour == process_colours()["fdm"]
 
 
 class Schraubé(Part):

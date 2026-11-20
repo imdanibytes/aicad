@@ -1,4 +1,4 @@
-"""Fuzzing R2's CNC lints from features (`kernel.cnc_lints`, `aicad.processes.cnc.cnc_rules`).
+"""Fuzzing R2's CNC lints from features (`kernel.cnc_lints`, `aicad.kits.machining.cnc_rules`).
 
 - The grading is monotone: a deeper hole is never graded milder, and a shop of "self" never milder than "send-out".
 - A through hole's reading is its bar's height over its diameter, graded by Hubs' columns (4, 10 and 40 x) written out.
@@ -7,7 +7,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import M3, M4, M5, M6, Box, Holes, Part, build, hole, mm
-from aicad.processes.cnc import cnc_rules as rules
+from aicad.kits.machining import cnc_rules as rules
 from aicad.profile import Profile
 
 CNC = Profile(process="cnc", material="aluminium_6061")

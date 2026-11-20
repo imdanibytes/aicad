@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import AicadError, caller_source
-from aicad.process import PROCESSES
+from aicad.process import processes
 from aicad.profile import Profile, active_profile, thread_clearance_for
 
 ISO_68_1 = ("ISO 68-1 basic profile: H = 0.866P, d2 = d - 0.6495P, D1 = d - 1.0825P, crest P/8 (Wikipedia, ISO metric "
@@ -131,9 +131,9 @@ def _num(x: float) -> str:
 
 
 def _process(process: object, source: str | None) -> str:
-    if not isinstance(process, str) or process not in PROCESSES:
-        raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(PROCESSES)})",
-                          source=source)
+    kinds = processes()
+    if not isinstance(process, str) or process not in kinds:
+        raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})", source=source)
     return process
 
 

@@ -112,9 +112,9 @@ def _blank(node, frame, process: str, material: str, profile=None) -> str:
     own axes and how it is made (its process's `unframed`: "printed", "moulded"); then its process's `blank` words it
     (`aicad.process.Process.blank`: a sheet part's flat, `W x H mm flat from T mm sheet`; a turned part's bar)."""
     from aicad.kernel.shop_frame import _box_corners
-    from aicad.process import PROCESSES, named
+    from aicad.process import named, processes
 
-    entry = PROCESSES.get(process)
+    entry = processes().get(process)
     if frame is None:
         pts = _box_corners(node.local_body.shape)
         size = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
@@ -131,7 +131,7 @@ def _made(root, leaves, profile):
     """The made rows: `(rows, the extension each file takes, each group's part paths)`, grouped by `_same_body`."""
     from aicad.kernel.export import _same_body
     from aicad.kernel.shop_frame import shop_frame
-    from aicad.process import PROCESSES, material_of, part_file_of, process_of
+    from aicad.process import material_of, part_file_of, process_of, processes
 
     groups: list = []
     for node, _ in leaves:
@@ -159,7 +159,7 @@ def _made(root, leaves, profile):
         printed = g["ext"] == "stl"
         # a printed part, or one whose process has no shop frame (moulded), has none: its blank is its box in its own
         # axes (`_blank`)
-        frame = None if printed or PROCESSES[g["process"]].own_axes else shop_frame(first, profile)
+        frame = None if printed or processes()[g["process"]].own_axes else shop_frame(first, profile)
         label = _short(root, first.part.path)
         material = _material(str(g["material"] or ""))
         rows.append(Row("", "made", first.part.designation or label, len(g["nodes"]), "each", g["process"], material,
@@ -372,10 +372,8 @@ def _fastener_rows(root, profile):
                             f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
-    from aicad.processes.timber.framing_rules import NAIL_SIZES
-    from aicad.processes.timber.kernel.fab_timber import nail_totals
+    from aicad.process import named, processes
 
-    nailed = nail_totals(root)  # the shed: the framing kit's nails, by size
     placed = _placed_hardware(root)  # hardware spec §2: placed bolts and washers are bought rows of their own
     if "washer" in placed:
         found = [f for f in found if f.designation != WASHERS]
@@ -391,10 +389,10 @@ def _fastener_rows(root, profile):
         rows.append(Row("", "fastener", f.designation, f.qty, "each", "", "", "", "", ", ".join(f.joints), f.source,
                         f.note))
         comes.append(f.comes_with)
-    for size, (count, where) in nailed.items():
-        rows.append(Row("", "fastener", f"round wire nail {size.replace('x', ' x ')}mm (EN 10230-1)", count, "each",
-                        "", "", "", "", ", ".join(where), "model", f"bright or galvanised; {NAIL_SIZES.title}"))
-        comes.append(None)
+    for hook in dict.fromkeys(p.bom for p in processes().values() if p.bom is not None):
+        for row in named(hook)(root, profile):  # each process's own rows (`Process.bom`: the shed's timber nails)
+            rows.append(row)
+            comes.append(None)
     return rows, comes, gaps, screws, clips, diags, reached
 
 

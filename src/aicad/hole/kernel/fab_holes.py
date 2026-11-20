@@ -56,10 +56,15 @@ def _off_axis(p, origin, d) -> tuple[float, float]:
     return math.sqrt(max(0.0, _dot(w, w) - t * t)), t
 
 
-def brep_holes(shape) -> list[BrepHole]:
+def brep_holes(shape, whole: bool = True) -> list[BrepHole]:
     """The holes in `shape`'s B-rep: its concave cylinder and cone faces that span at least half a turn (a fillet or
     a boss is not a hole) and, at some radius, a whole turn between them (W4: a slot's end is not), grouped coaxially (parallel within 1e-6, axes within 0.01mm) and contiguously (touching
-    along the axis within 0.01mm), so a counterbore, its bore and its cone are one hole."""
+    along the axis within 0.01mm), so a counterbore, its bore and its cone are one hole.
+
+    `whole=False` (O2 T1) also keeps the bores a cut leaves open, a concave face of any part of a turn: a hole that
+    breaks out of a face by design (a key channel, a nut pocket into a trench), a half-bore of a split clamp, a
+    slot's round ends. Only a reader that matches a declared hole's axis and diameter should ask for them: a concave
+    fillet is one too."""
     classifier = BRepClass3d_SolidClassifier(shape)
     found = []
     for f in faces_of(shape):
@@ -68,7 +73,7 @@ def brep_holes(shape) -> list[BrepHole]:
         if kind not in (GeomAbs_Cylinder, GeomAbs_Cone):
             continue
         u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
-        if u1 - u0 < math.pi - 1e-6:
+        if whole and u1 - u0 < math.pi - 1e-6:
             continue
         axis = s.Cylinder().Axis() if kind == GeomAbs_Cylinder else s.Cone().Axis()
         o, d = axis.Location(), axis.Direction()
@@ -108,7 +113,7 @@ def brep_holes(shape) -> list[BrepHole]:
         else:
             groups.append({"origin": h["origin"], "dir": h["dir"], "faces": [h], "lo": h["lo"], "hi": h["hi"]})
     return [BrepHole(g["origin"], g["dir"], g["lo"], g["hi"], tuple(sorted({round(f["r"], 3) for f in g["faces"]})),
-                     len(g["faces"])) for g in groups if _closes(g["faces"])]
+                     len(g["faces"])) for g in groups if not whole or _closes(g["faces"])]
 
 
 def _closes(faces) -> bool:
@@ -151,22 +156,22 @@ def _face_name(frame, n) -> str:
     return ("+" if v[k] > 0 else "-") + "XYZ"[k]
 
 
-def _setups(node, frame) -> tuple:
+def _setups(node, frame, profile) -> tuple:
     """`(body, cover)`: the part's `cnc_brep` body and its setup cover (indices into `cnc_brep.AXES`), the shop
     frame's up axis first (`shop_frame.setup_cover_of` makes both once per node)."""
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.shop_frame import setup_cover_of
 
-    body, cover = setup_cover_of(node)
+    body, cover = setup_cover_of(node, profile)
     return body, tuple(sorted(cover, key=lambda k: (brep.AXIS_NAMES[k] != frame.up, k)))
 
 
-def _setup_of(node, frame, n, point) -> str:
+def _setup_of(node, frame, profile, n, point) -> str:
     """The setup that cuts a hole drilled from `n` at `point` (part axes): the cover's axis along `n`, else the first
     cover axis reaching the hole's wall (a bore from the other side of a through hole)."""
     from aicad.kernel import cnc_brep as brep
 
-    body, cover = _setups(node, frame)
+    body, cover = _setups(node, frame, profile)
     n = np.asarray(n, float)
     for i, k in enumerate(cover):
         if float(np.array(brep.AXES[k]) @ n) > 0.999:
@@ -288,12 +293,12 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
         feature = f"{name}[{a.number}]" if a.index is None else (
             name if len(holes.at) == 1 else f"{name} #{a.number}")
         screw = screw_ids.get((node.part.path, holes.path, a.index, a.number), "")
-        out.append(HoleRow("", feature, _face_name(frame, n), _setup_of(node, frame, n, a.point), x, y, z, kind, size,
+        out.append(HoleRow("", feature, _face_name(frame, n), _setup_of(node, frame, profile, n, a.point), x, y, z, kind, size,
                            depth, seat, screw or fit, _measure_path(holes, a), call))
     return out
 
 
-def _mount_row(node, frame, assembly, clip, screw_ids):
+def _mount_row(node, frame, profile, assembly, clip, screw_ids):
     """The row of `clip`'s mount hole in `node`'s part, or None where its mount cuts none."""
     from aicad.hole.checks import size_name
     from aicad.cables.kernel.clip_bodies import mount_hole, plan_of_mount, seat_of
@@ -323,7 +328,7 @@ def _mount_row(node, frame, assembly, clip, screw_ids):
     else:
         call = HoleCall("clearance", "clearance", mount.drill, depth, item=name, feature=feature)
     kind, size, deep, seat, _ = _cells_of(call)
-    return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, n, mount.point), x, y, z,
+    return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, profile, n, mount.point), x, y, z,
                    kind, size, deep, seat, screw_ids.get((node.part.path, clip.path), ""), "", call), mount
 
 
@@ -366,19 +371,19 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
         for child in assembly.children.values():
             clip = child.part
             if has(clip, "clip") and clip.host.path == node.part.path:
-                got = _mount_row(node, frame, assembly, clip, screw_ids)
+                got = _mount_row(node, frame, profile, assembly, clip, screw_ids)
                 if got is not None:
                     groups.append([got[0]])
                     axes.append((got[1].point, got[1].axis))
         from aicad.kernel.split_bores import split_rows
 
-        for rows, axis in split_rows(node, frame, assembly):  # its half of a bore shared with the part bolted on
+        for rows, axis in split_rows(node, frame, profile, assembly):  # its half of a bore shared with the part bolted on
             groups.append(rows)
             axes.append(axis)
     axes += _turned_axes(node)  # a bore a cutting Revolve turned on its axis: its drawing dimensions it (round two)
-    from aicad.process import process_of
+    from aicad.process import process_of, processes
 
-    if process_of(node.part, profile).value == "tube":  # its bore and the weld kit's vents: welds.md lists them
+    if not processes()[process_of(node.part, profile).value].unlisted_holes:  # its pack lists them (a tube's welds.md)
         return _numbered(groups), []
     return _numbered(groups), _unlisted(node, frame, axes)
 

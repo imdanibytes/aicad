@@ -11,7 +11,7 @@ from aicad import Box, Part, build, min_wall, mm
 from aicad.cache import BuildCache
 from aicad.core.units import Quantity
 from aicad.kernel.measure_expr import measure
-from aicad.process import MATERIALS, PROCESSES, material_of, process_of
+from aicad.process import MATERIALS, processes, material_of, process_of
 from aicad.profile import Profile, load_profile
 from aicad.project import build_file
 from tests.helpers import without_deprecated
@@ -224,7 +224,7 @@ def test_an_unknown_process_stops_the_build_at_the_class_line():
     result = build(Lasered())
     [d] = result.diagnostics
     assert (d.level, d.code, d.path) == ("error", "unknown-process", "lasered")
-    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, gear, tube, sheet, cut, timber, wood, wound, board, sewn, none)"
+    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, turn, gear, cast, wound, mould, sheet, cut, tube, sewn, wood, timber, board, none)"
     assert d.source == f"{HERE}:{line_of('class Lasered(')}"
     assert not result.ok and result.built is None
 
@@ -414,7 +414,7 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 
 def test_every_process_has_a_settings_section_or_none():
-    assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None, "gear": None,
+    assert {k: p.settings for k, p in processes().items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None, "gear": None,
                                                                      "tube": None, "sheet": "sheet", "cut": "cut", "timber": "timber", "wood": "wood",
                                                                      "wound": None, "board": "board", "sewn": "sewn", "none": None}
 

@@ -1,4 +1,4 @@
-"""Fuzz the solid-wood cut list's layout (`aicad.wood_layout`) and mixed sawing (`aicad.processes.wood.wood_rules`): the packing
+"""Fuzz the solid-wood cut list's layout (`aicad.kits.wood.wood_layout`) and mixed sawing (`aicad.kits.wood.wood_rules`): the packing
 never overlaps two blanks (each at least the kerf apart, along the board or across it), keeps each inside its board,
 places or leaves out every blank exactly once, uses no more boards than blanks, buys each board in a size sold, and
 takes a glue-up's blanks in order; a glue-up of mixed sawings moves across its width by the sum of its boards'. `ci`
@@ -8,8 +8,8 @@ import math
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.processes.wood import wood_rules as rules
-from aicad.wood_layout import Blank, lay_out, overlaps
+from aicad.kits.wood import wood_rules as rules
+from aicad.kits.wood.wood_layout import Blank, lay_out, overlaps
 
 SIZES = st.lists(st.tuples(st.sampled_from((1800.0, 2400.0, 3000.0, 3600.0)), st.sampled_from((100.0, 150.0, 250.0))),
                  min_size=1, max_size=4, unique=True)

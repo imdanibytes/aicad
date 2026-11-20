@@ -55,8 +55,8 @@ def find_node(built, part):
     return None
 
 def findings_lint(findings, code: str):
-    """A process's `BODY_LINTS` entry for `code`: the part's findings of that code (`findings(node, profile)`, a
-    process lint module's own, made once per node)."""
+    """A process's `aicad.kernel.lint.body_lints()` entry for `code`: the part's findings of that code
+    (`findings(node, profile)`, a process lint module's own, made once per node)."""
     def run(shape, part, names, sources, profile):
         node = getattr(sources, "node", None)
         if node is None:

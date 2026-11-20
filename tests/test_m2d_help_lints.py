@@ -4,7 +4,7 @@ same text byte for byte."""
 import pytest
 
 from aicad.cli import main
-from aicad.lints import LINTS, lints_text
+from aicad.lints import lints, lints_text, processes_of
 
 # the twelve lints: M2d's first eight, load-unsupported (M2d Task 6, round 2 revisions), load-unstated (after the
 # proof loop), internal-void (the final review) and the mech kit's load-path (D1 Task 7)
@@ -51,18 +51,18 @@ def test_aicad_help_lints_prints_the_registry(capsys):
     assert main(["help", "lints"], supervise=False) == 0
     out = capsys.readouterr().out
     assert out.rstrip("\n") == lints_text()
-    assert set(LINTS) == set(EIGHT)
+    assert set(lints()) == set(EIGHT)
     for code in EIGHT:
-        info = LINTS[code]
-        processes = ", ".join(info.processes) if info.processes else "every process"
+        info = lints()[code]
+        processes = ", ".join(processes_of(info)) if processes_of(info) else "every process"
         assert f"{code}  {info.level}  {processes}" in out
         assert f"measures: {info.measures}" in out and f"fix: {info.fix}" in out
 
 
 def test_the_registry_text_lists_each_lint_in_three_lines():
     lines = lints_text().splitlines()
-    heads = [i for i, line in enumerate(lines) if line.split("  ")[0] in LINTS]
-    assert len(heads) == len(LINTS)
+    heads = [i for i, line in enumerate(lines) if line.split("  ")[0] in lints()]
+    assert len(heads) == len(lints())
     for i in heads:
         assert lines[i + 1].startswith("  measures: ") and lines[i + 2].startswith("  fix: ")
 
@@ -83,9 +83,9 @@ def test_the_mcp_resource_is_byte_equal():
 
 
 def test_port_obstructed_states_its_exemptions_and_what_measured_is():
-    from aicad.lints import LINTS
+    from aicad.lints import lints
 
-    info = LINTS["port-obstructed"]
+    info = lints()["port-obstructed"]
     text = info.measures + " " + info.fix
     for words in ("each instance", "one band", "a third", "joined", "footprint", "island", "measured"):
         assert words in text, words

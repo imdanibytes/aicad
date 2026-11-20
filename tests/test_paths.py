@@ -357,7 +357,9 @@ def _feature_classes() -> list[type]:
 
 def _instances() -> dict[type, Feature]:
     face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
-    from aicad import Chamfer, Cylinder, Draft, Extrude, HelicalSweep, Loft, Revolve, Rib, Sketch, Spine, Split, Sweep, Wrap, deg
+    from aicad import (Chamfer, Cylinder, Draft, Extrude, HelicalSweep, Loft, Revolve, Sketch, Spine, Split, Sweep,
+                       Wrap, deg)
+    from aicad.kits.mould import Rib
     from aicad.core.features import Placed
 
     return {

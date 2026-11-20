@@ -7,10 +7,11 @@ import math
 
 import pytest
 
-from aicad import Extrude, Flange, Holes, Louvres, Part, Sketch, build, deg, mm
-from aicad.processes.sheet.kernel.sheet_lints import flat_of
+from aicad import Extrude, Holes, Part, Sketch, build, deg, mm
+from aicad.kits.sheet import Flange, Louvres
+from aicad.kits.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import Profile
-from aicad.processes.sheet.sheet_rules import developed, din_k_factor, k_factor, min_radius
+from aicad.kits.sheet.sheet_rules import developed, din_k_factor, k_factor, min_radius
 
 SHEET = Profile(process="sheet", material="steel")
 
@@ -148,13 +149,39 @@ def test_a_louvre_on_a_part_that_is_not_sheet_is_still_a_louvre():
     assert not [d for d in result.diagnostics if d.code.startswith("sheet-")]
 
 
+class Vent(Louvres):
+    """A project's own louvres: a subclass, pressed as the `Louvres` it is."""
+
+
+class Vented(Part):
+    def build(self):
+        self.base = Extrude(Sketch.rect(100 * mm, 60 * mm), 1 * mm)
+        self.vents = Vent(self.base.end, 30 * mm, 6 * mm, 3 * mm, at=[(0 * mm, -15 * mm), (0 * mm, 0 * mm)])
+
+
+class Plain(Part):
+    def build(self):
+        self.base = Extrude(Sketch.rect(100 * mm, 60 * mm), 1 * mm)
+        self.vents = Louvres(self.base.end, 30 * mm, 6 * mm, 3 * mm, at=[(0 * mm, -15 * mm), (0 * mm, 0 * mm)])
+
+
+def test_a_louvres_subclass_is_pressed_as_louvres():
+    """O2 fix batch: the sheet kit's feature hook reads a feature's class up its bases (a subclass of `Louvres` was a
+    KeyError)."""
+    from aicad.kernel.faces import volume
+
+    got, plain = build(Vented(), SHEET), build(Plain(), SHEET)
+    assert not [d for d in got.diagnostics if d.level == "error"], got.diagnostics
+    assert volume(got.built.local_body.shape) == pytest.approx(volume(plain.built.local_body.shape), rel=1e-9)
+
+
 def test_export_flat_writes_a_dxf_an_svg_and_a_bend_table(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "project.toml").write_text('[project]\nprocess = "sheet"\nmaterial = "steel"\n')
     (tmp_path / "parts" / "tray.py").write_text(
-        "from aicad import *\n\n\nclass Tray(Part):\n    def build(self):\n"
+        "from aicad import *\nfrom aicad.kits import sheet\n\n\nclass Tray(Part):\n    def build(self):\n"
         "        self.base = Extrude(Sketch.rect(100 * mm, 60 * mm), 1 * mm)\n"
-        "        self.right = Flange(self.base.side['+u'], height=20 * mm, toward=self.base.end)\n"
+        "        self.right = sheet.Flange(self.base.side['+u'], height=20 * mm, toward=self.base.end)\n"
         "        self.hole = Holes(5 * mm, at=[(0 * mm, 20 * mm)]).through(self.base.end)\n")
     from aicad.cli import main
 

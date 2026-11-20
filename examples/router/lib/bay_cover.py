@@ -6,7 +6,7 @@ from aicad import hole
 from aicad.cards import Source
 from aicad.core.pins import Pin
 from aicad.core.units import Quantity
-
+from aicad.kits import sheet
 from lib.stage import tap
 
 # the cover's outside: its walls' outer faces and its top's (world x, y, z). Its right wall 4mm short of the table's
@@ -60,14 +60,14 @@ class BayCover(Part):
         self.top = Extrude(Sketch.rect(x1 - x0 - 2 * bend, y1 - y0 - 2 * bend).on(self.plane, offset=xyz(x=cx, y=cy)),
                            COVER_T)
         h = COVER_TOP - COVER_FOOT
-        self.left_wall = Flange(self.top.side["-u"], height=h, toward=self.top.start)
-        self.right_wall = Flange(self.top.side["+u"], height=h, toward=self.top.start)
-        self.front_wall = Flange(self.top.side["-v"], height=h, toward=self.top.start)
-        self.back_wall = Flange(self.top.side["+v"], height=h, toward=self.top.start)
-        self.corner_fl = Corner(self.front_wall, self.left_wall)
-        self.corner_fr = Corner(self.front_wall, self.right_wall)
-        self.corner_bl = Corner(self.back_wall, self.left_wall)
-        self.corner_br = Corner(self.back_wall, self.right_wall)
+        self.left_wall = sheet.Flange(self.top.side["-u"], height=h, toward=self.top.start)
+        self.right_wall = sheet.Flange(self.top.side["+u"], height=h, toward=self.top.start)
+        self.front_wall = sheet.Flange(self.top.side["-v"], height=h, toward=self.top.start)
+        self.back_wall = sheet.Flange(self.top.side["+v"], height=h, toward=self.top.start)
+        self.corner_fl = sheet.Corner(self.front_wall, self.left_wall)
+        self.corner_fr = sheet.Corner(self.front_wall, self.right_wall)
+        self.corner_bl = sheet.Corner(self.back_wall, self.left_wall)
+        self.corner_br = sheet.Corner(self.back_wall, self.right_wall)
 
         def on_top(x, y):
             return (x - cx, y - cy)
@@ -75,11 +75,11 @@ class BayCover(Part):
         self.posts = Holes(hole.clearance(M4), at=[on_top(x, y) for x, y in POSTS]).through(self.top.end)
         fx, fy = FAN
         self.fan_bore = Holes(FAN_BORE, at=[on_top(fx, fy)]).through(self.top.end)
-        self.fan_collars = ExtrudedHoles(self.top.end, COLLAR_D, COLLAR_H,
+        self.fan_collars = sheet.ExtrudedHoles(self.top.end, COLLAR_D, COLLAR_H,
                                          at=[on_top(fx + sx * FAN_HOLES / 2, fy + sy * FAN_HOLES / 2)
                                              for sx in (-1, 1) for sy in (-1, 1)])
         for name, ((vx, vy), size) in VENTS.items():
-            setattr(self, name, Perforation(self.top.end, VENT_D, VENT_PITCH, size=size, at=on_top(vx, vy)))
+            setattr(self, name, sheet.Perforation(self.top.end, VENT_D, VENT_PITCH, size=size, at=on_top(vx, vy)))
         self.back_face = Datum.frame(at=(0 * mm, y1, 0 * mm), normal="+y")
         for name, ((n0, n1), z) in NOTCHES.items():
             setattr(self, f"{name}_notch", Extrude(Sketch.rect(n1 - n0, z - COVER_FOOT + 1 * mm).on(

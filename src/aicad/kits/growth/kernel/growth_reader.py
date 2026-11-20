@@ -34,8 +34,8 @@ from aicad.kits.growth import temperature_writers
 from aicad.kits.growth.growth_data import figures, parse_expansion
 from aicad.kits.growth.growth_model import BAND, FREE, Expansion, FreeGrowth, GrowthPart, GrowthPort, hot_gap
 from aicad.process import material_of
-from aicad.processes.wood.kernel.wood_lints import extents
-from aicad.processes.wood.wood_rules import grain_axis
+from aicad.kits.wood.kernel.wood_lints import extents
+from aicad.kits.wood.wood_rules import grain_axis
 
 GEOMETRIC = ("face", "datum", "frame", "pattern")  # the port kinds with a place (a power or motion port has none)
 

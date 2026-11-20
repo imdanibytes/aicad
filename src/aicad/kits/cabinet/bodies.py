@@ -14,7 +14,7 @@ from aicad.checks import no_interference
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude
 from aicad.core.part import Assembly, Part
-from aicad.core.sheet import Corner, Flange
+from aicad.kits.sheet.features import Corner, Flange
 from aicad.core.sketch import Sketch
 from aicad.core.units import Angle, Length, Quantity, deg, mm
 from aicad.kits.cabinet.rows import (

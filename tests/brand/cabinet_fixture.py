@@ -7,7 +7,6 @@ from aicad import (
     Assembly,
     Box,
     Extrude,
-    Flange,
     Holes,
     Length,
     Part,
@@ -15,6 +14,7 @@ from aicad import (
     hole,
     mm,
 )
+from aicad.kits.sheet import Flange
 from aicad.kits import brand
 
 GRAPHITE, CHALK, ORANGE, SMOKE = "graphite #2E3135", "chalk #E8E6E1", "signal orange #F05A1A", "smoke #6B7682"

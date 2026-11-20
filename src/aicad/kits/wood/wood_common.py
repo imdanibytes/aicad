@@ -51,7 +51,7 @@ def _sign(face: str) -> float:
 
 
 def _grain(part: Part, extents) -> int:
-    from aicad.processes.wood.wood_rules import grain_axis
+    from aicad.kits.wood.wood_rules import grain_axis
 
     return grain_axis(part, extents)[0]
 

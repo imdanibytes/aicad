@@ -292,6 +292,28 @@ def test_a_cross_drilled_shaft_is_not_a_hole():
     assert [2 * max(h.radii) for h in found] == [12.5], found
 
 
+class HalfBoreCap(Part):  # the router's clamp cap: a Ø52 half-bore in its underside, two M5 through it
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(36 * mm, 84 * mm, 31 * mm)
+        self.face = Datum.frame(at=(-18 * mm, 0 * mm, 0 * mm), normal="-x")
+        self.half = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=0 * mm)]).through(self.face)
+        self.allow("hole-edge", on=self.half, reason="a split bore")
+        self.screws = Holes(5.5 * mm, at=[xyz(x=0 * mm, y=-34 * mm), xyz(x=0 * mm, y=34 * mm)]).through(self.body.top)
+
+
+def test_a_half_bore_is_a_hole_only_when_open_ones_are_asked_for():
+    """O2 T1: a half-bore is no whole hole (W4); `whole=False` keeps it, on its axis, at its radius."""
+    from aicad.hole.kernel.fab_holes import brep_holes
+
+    shape = build(HalfBoreCap()).built.local_body.shape
+    assert sorted(2 * max(h.radii) for h in brep_holes(shape)) == [5.5, 5.5]
+    [half] = [h for h in brep_holes(shape, whole=False) if 26.0 in h.radii]
+    assert abs(abs(half.dir[0]) - 1) < 1e-9 and max(abs(half.origin[1]), abs(half.origin[2])) < 1e-6, half
+
+
 class PinnedCollar(Part):  # the vise's collar: a ring on a bore, cross-drilled through both walls for its pin
     process = "cnc"
     material = "steel"

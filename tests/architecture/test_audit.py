@@ -103,12 +103,12 @@ def test_module_names_are_unique():
 def test_each_process_lives_in_one_package():
     """A process's own modules (its rules, lints, fab writer, part check, blank) share a package below `aicad` that is
     not `aicad.kernel`: `aicad.<domain>.<process>`, say."""
-    from aicad.process import PROCESSES
+    from aicad.process import processes
 
     mods = s.modules()
     bad = []
-    for kind, p in PROCESSES.items():
-        named = {p.lints_module, p.fab_module, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
+    for kind, p in processes().items():
+        named = {p.lints_module, p.pack, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
         if f"aicad.{kind}_rules" in mods:
             named.add(f"aicad.{kind}_rules")
         named.discard(None)

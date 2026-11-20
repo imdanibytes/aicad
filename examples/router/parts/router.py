@@ -396,7 +396,7 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
 from aicad import hole
-from aicad.kits import cnc, mech
+from aicad.kits import cnc, mech, sheet
 from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, DragChain, EndMill,
                          EndMillSpec, Foot, LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok,
                          clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
@@ -844,7 +844,7 @@ class ZMotorBracket(Part):
         y0 = self.y_lo - 1 * mm
         self.notch = Extrude(Sketch.rect(self.t + 2 * mm, wall - y0).on(
             self.top_plane, offset=xyz(x=self.x1 + self.t / 2, y=(y0 + wall) / 2)), self.z_hi - floor, cut=True)
-        self.shelf = Flange(self.notch.end, length=leg, toward=self.body.side["-u"], ends=(0 * mm, self.t),
+        self.shelf = sheet.Flange(self.notch.end, length=leg, toward=self.body.side["-u"], ends=(0 * mm, self.t),
                             relief=self.t)
         self.shelf_top = Datum.frame(at=(0 * mm, 0 * mm, floor + 2 * self.t), normal="+z")  # r = t, steel's least
         self.sw_nut_holes = Holes(hole.clinch(SW_NUT), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)

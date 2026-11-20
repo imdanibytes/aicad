@@ -14,7 +14,7 @@ from aicad.cli import _filled, main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
 from aicad.profile import (_CACHE_KEYS, _CAST_KEYS, _CUT_KEYS, _MOULD_KEYS, _SEWN_KEYS, _BOARD_KEYS, _SHEET_KEYS, _WOOD_KEYS, _TIMBER_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _KNOWN_PRINTER_KEYS, _MATERIAL_KEYS, _PROJECT_KEYS,
-                           _SECTIONS, _CATALOG_KEYS, Profile, gear_backlash_for, load_profile)
+                           _CATALOG_KEYS, Profile, _sections, gear_backlash_for, load_profile)
 from aicad.structure import data
 from tests.reach.test_g2b_reach import Block, Roof
 
@@ -92,7 +92,7 @@ def test_help_project_lists_every_key_the_parser_accepts():
     page = _page_keys(text)
     by_section = {name.split(".")[0]: keys for name, keys in page.items()}  # [materials.fr4] is [materials.<name>]
     accepted = _parser_keys()
-    assert set(accepted) | {"printer"} == set(_SECTIONS)
+    assert set(accepted) | {"printer"} == set(_sections())
     assert "[printer]" in text  # the old name, said once
     for section, keys in accepted.items():
         assert section in by_section, f"[{section}] is missing from aicad help project"
@@ -122,14 +122,14 @@ def test_help_projects_process_line_lists_every_process_in_registry_order():
     """Review: the `[project] process` line had dropped cut and sewn; it is written from the registry, wrapped as the
     page is."""
     from aicad.help_pages import PAGE_WIDTH
-    from aicad.process import PROCESSES
+    from aicad.process import processes
 
     text = project_text()
     lines = text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith('  process = "fdm"'))
     end = next(i for i in range(start + 1, len(lines)) if not lines[i].startswith("    "))
     said = " ".join(line.strip() for line in lines[start:end])
-    kinds = list(PROCESSES)
+    kinds = list(processes())
     assert f"{', '.join(kinds[:-1])} or {kinds[-1]}." in said, said
     assert all(len(line) <= PAGE_WIDTH for line in lines[start:end])
 

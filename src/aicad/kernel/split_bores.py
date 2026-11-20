@@ -180,7 +180,7 @@ def run(node, decl, call):
                    "180deg each")
 
 
-def split_rows(node, frame, assembly) -> list:
+def split_rows(node, frame, profile, assembly) -> list:
     """`[(rows, axes)]`: for each split bore of `assembly` (the `Built` holding `node`) that cuts `node`'s part, its
     hole table rows (one `HoleRow`, no letter yet) and its axis `(mouth, direction)` in the part's own axes."""
     from aicad.fab.tables import HoleCall, HoleRow
@@ -215,7 +215,7 @@ def split_rows(node, frame, assembly) -> list:
             kind, size, depth, seat, fit_cell = _cells_of(call_)
             n = tuple(c + 0.0 for c in k)
             x, y, z = frame.apply(mouth)
-            row = HoleRow("", f"{call.name} (split)", _face_name(frame, n), _setup_of(node, frame, n, mouth), x, y,
+            row = HoleRow("", f"{call.name} (split)", _face_name(frame, n), _setup_of(node, frame, profile, n, mouth), x, y,
                           z, kind, size, depth, seat, f"{fit_cell}, {call_.shared}" if fit_cell else call_.shared, "",
                           call_)
             out.append(([row], (mouth, tuple(float(-c) for c in k))))

@@ -18,10 +18,11 @@ from pathlib import Path
 import pytest
 
 from aicad import USB_C, Assembly, Box, Cut, Datum, Extrude, Holes, Part, Sketch, build, joint, mm
-from aicad.diagnostics import ALLOWABLE
+from aicad.diagnostics import allowable
 from aicad.kits.electronics import Plug
-from aicad.lints import LINTS
-from aicad.process import PROCESSES
+from aicad.lints import lints, processes_of
+from aicad.kit import kits
+from aicad.process import processes
 from aicad.profile import Profile
 
 
@@ -30,7 +31,7 @@ def of(result, code):
 
 
 def _level(diags, code):
-    assert all(d.level == LINTS[code].level for d in diags), [d.level for d in diags]
+    assert all(d.level == lints()[code].level for d in diags), [d.level for d in diags]
 
 
 # --- port-obstructed ------------------------------------------------------------------------------
@@ -312,7 +313,7 @@ def test_a_foot_pad_pressing_on_a_column_does_not():
 def test_an_sls_part_never_gets_it():
     sls = type("StandingL", (StandingL,), {"process": "sls"})()
     assert of(build(sls), "load-across-layers") == []
-    assert LINTS["load-across-layers"].processes == ("fdm",)
+    assert lints()["load-across-layers"].processes == ("fdm",)
 
 
 def test_the_print_direction_changes_the_outcome():
@@ -420,9 +421,9 @@ def test_the_host_board_is_never_counted():
 
 
 def test_each_registered_lint_matches_its_implementation():
-    from aicad.kernel.lint import BODY_LINTS, IMPLEMENTED
+    from aicad.kernel.lint import body_lints, implemented
 
-    assert set(LINTS) == set(IMPLEMENTED)
+    assert set(lints()) == set(implemented())
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
             "load-unstated", "internal-void", "load-path",  # load-path: the mech kit's (D1 Task 7)
@@ -462,24 +463,28 @@ def test_each_registered_lint_matches_its_implementation():
             # plan rev 2 item 10: the sewn lints
             "sewn-stock", "sewn-width",
             # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
-            "sheet-clinch", "mould-boss-sink"} == set(LINTS)
-    for code, info in LINTS.items():
+            "sheet-clinch", "mould-boss-sink"} == set(lints())
+    for code, info in lints().items():
         assert info.code == code
-        body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
-        if code in BODY_LINTS:
-            assert info.processes == body
+        body = tuple(kind for kind, process in processes().items() if code in process.lints)
+        if code in body_lints():
+            assert processes_of(info) == body
         else:
             assert not body
-        assert info.processes == IMPLEMENTED[code]
-        assert info.origin == ("kits.mech" if code == "load-path" else "core")
+        assert processes_of(info) == implemented()[code]
+        # the core's own lints are "core" (load-path, the mech kit's, declared by the core); a process's are its kit's
+        kit = next((k for k in kits() for p in k.processes if any(i.code == code for i in p.lint_infos)), None)
+        assert info.origin == ("kits.mech" if code == "load-path" else "core" if kit is None
+                               else kit.module.removeprefix("aicad."))
         assert info.measures and info.fix
     # every lint can be allowed; the other allowable codes are not lints
-    assert set(LINTS) <= set(ALLOWABLE)
+    assert set(lints()) <= set(allowable())
     from aicad.analysis.kits import analysis_codes, codes as kit_codes
 
     # a kit's codes are its own, an analysis kit's or a domain kit's (each kit registers them: no list here to edit
     # per kit)
-    assert set(ALLOWABLE) - set(LINTS) - {c.code for c in kit_codes()} == {"fragile-reference", "uncacheable-part", "draft-reduces",
+    warned = {c for k in kits() for c in k.warnings}  # a kit's checks' warnings (`Kit.warnings`)
+    assert set(allowable()) - set(lints()) - {c.code for c in kit_codes()} - warned == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
                                            "blend-corner",  # freeform round two: a G2 fillet's corner note
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
@@ -501,14 +506,6 @@ def test_each_registered_lint_matches_its_implementation():
                                            "limit-no", "driver-current",
                                            # W5: wiring_ok's warning, not a lint (Task 3)
                                            "winding-reversed",
-                                           # the bicycle example: weld.checks' warnings, not lints
-                                           "weld-acute", "weld-vent",
-                                           # the garden shed: a passing framing.checks nail or notch
-                                           "framing-nail-through", "framing-nail-split", "framing-notch",
-                                           # the gripper: flex.checks' warnings, not lints
-                                           "flex-fatigue", "flex-layers", "flex-root",
-                                           # the table: wood.checks' warnings, not lints
-                                           "wood-tenon", "wood-tenon-width",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",
@@ -531,7 +528,7 @@ def test_each_registered_lint_matches_its_implementation():
                                            # crimp contact takes, raised by the pack
                                            "fab-stock-length", "fab-contact-wire"}
     # analysis layer P3: thermal.temps_ok's verdicts on a solved band, thermal.network's heat stated twice
-    assert {"too-hot", "temperature-band", "heat-stated-twice"} <= analysis_codes() <= set(ALLOWABLE)
+    assert {"too-hot", "temperature-band", "heat-stated-twice"} <= analysis_codes() <= set(allowable())
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

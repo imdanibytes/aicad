@@ -132,7 +132,7 @@ reviewed, then merged and reviewed once more as a whole.
   `wood-cup`. A board named in `wood.movement` is held flat: a `flat` channel from the checks to the lints
   (`check_run`, `kernel/measure/run.py`, `_build._verdicts`). The spec's "0.3mm" was the flatsawn figure; the
   quartersawn top moves 0.54mm in its thickness.
-- **C:** mixed sawings (`rules.Sawings`, `board_widths=`, `wood-mixed`), `[wood] stock`, `aicad.wood_layout` (reusing
+- **C:** mixed sawings (`rules.Sawings`, `board_widths=`, `wood-mixed`), `[wood] stock`, `aicad.kits.wood.wood_layout` (reusing
   `board_rules.nest` with turning off), "Boards to buy" and `wood/boards.svg`. Beyond the spec: a thin blank may be
   planed from a thicker board's offcut (up to 1.5 times its quarter), so 14 buttons don't buy a 2.4m 4/4 board.
 - **D:** `framing.end_cut` (plumb, level or square, through the corner it keeps at full length), skew nails placed as

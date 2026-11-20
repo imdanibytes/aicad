@@ -809,7 +809,10 @@ def fdm_text() -> str:
         "  split base's load path breaks: split it away from the belt loop's highest moment, or bridge it with ribs.",
     ])
 
+from aicad.kits.fdm.fdm_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
+
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fdm.kit`
 KIT = register(Kit(
     name="fdm", module=__name__,
-    summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams"))
+    summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams",
+    processes=PROCESSES))

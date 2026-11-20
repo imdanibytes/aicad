@@ -15,6 +15,7 @@ import pytest
 from aicad import (M5, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, build, deg, hole, mm,
                    xyz)
 from aicad.kernel import cnc_brep as B
+from aicad.kits.machining.cnc_rules import REACH
 from aicad.kernel.evaluate import evaluate
 from aicad.parts import Rail
 from aicad.profile import Profile
@@ -203,7 +204,7 @@ class Step(_Cnc):  # a rabbet along the top's +y edge: open on three sides, no t
 
 
 def _body(cls):
-    return B.read(evaluate(cls()))
+    return B.read(evaluate(cls()), REACH)
 
 
 def _widths(cls) -> list:
@@ -508,7 +509,7 @@ def test_a_sharp_corner_too_narrow_to_round_names_a_full_round_end():
 
 def test_stock_past_30mm_is_cast_plate_on_gleichs_grid():
     """T11 m4: Gleich's C250 runs 35, 40, 50, 60, 70 and 80mm (the research)."""
-    from aicad.processes.cnc import cnc_rules
+    from aicad.kits.machining import cnc_rules
 
     assert cnc_rules.stock_for(32.0) == ("faced from cast plate", 35.0)
     assert cnc_rules.stock_for(40.0) == ("cast plate", 40.0)
@@ -674,9 +675,9 @@ def test_a_pocket_exactly_four_times_its_width_passes():
 def test_a_cut_through_the_part_is_said_to_be_unread_not_halved():
     """F2 m3: "from both faces it halves the reach" doesn't hold where half is still over 4 x (a 3mm slot through
     40mm is 6.7 x from each face): said as a limitation."""
-    from aicad.lints import LINTS
+    from aicad.lints import lints
 
-    text = LINTS["cnc-pocket-depth"].measures
+    text = lints()["cnc-pocket-depth"].measures
     assert "halves the reach" not in text and "not read" in text, text
     assert "halves the reach" not in B.__doc__ and "not depth-checked" in B.__doc__
 

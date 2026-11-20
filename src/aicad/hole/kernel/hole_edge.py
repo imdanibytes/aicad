@@ -21,25 +21,28 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
   `insert wall` check's. Not on a turned part's bore coaxial with its turn axis (`_coaxial`: the valve's G3/4 socket):
   a plate's edge rule does not fit a turned fitting, whose wall `fluid.walls_ok` checks.
 - a round hole through a plate that no `Holes` feature lists (`plate_holes`: one cut by a `Tool`, as a welded pivot
-  tab's pin hole is, or by `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`, whose centre lies nearer the
+  tab's pin hole is, or by `Extrude(cut=True)`), on a part of a plate process (`Process.plate`), whose centre lies nearer the
   plate's outline than `EDGE_D` x its own diameter d0 is an info (`_plates`): the least distance round it at the
   plate's mid-depth, as no load direction is known here. `mech.stands_ok` reads a pin's tab along the pin's force
   (`pin_plates`, `PinPlate.reach`): Table 3.3's e1 and e2, and Table 3.4's bearing. The chair's seat tab (2026-10-28
   findings, 6) drew nothing before: its 8.4mm hole was cut by its pin's room, a Tool. On the router the plates' read
   costs about 0.03s of the lint's 1s (182 parts; every round hole there is a Holes feature's, so none is read twice).
 
-Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`cnc_lints.SKIPPED`).
+Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`kernel.lint_common.SKIPPED`).
 `allow("hole-edge", on=self.holes, reason=...)` accepts one. A cnc part's findings are made with its CNC ones and kept
-beside its body in a build cache (`kernel.cnc_lints`' "Stored"); any other part's are made on each build (each hole's
+beside its body in a build cache (its lints module's `HOLE_EDGE`: `cnc_lints`' "Stored"); any other part's are made on each build (each hole's
 rays test only the faces near it: 441 holes in a plate read in about 0.3s)."""
 import math
 from dataclasses import dataclass
+from importlib import import_module
 
 import numpy as np
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from OCP.IntCurveSurface import IntCurveSurface_In, IntCurveSurface_Out
 
 from aicad.diagnostics import Diagnostic
+from aicad.kernel.lint_common import SKIPPED, _face_sources, face_diag as _diag, feature_faces as _feature_faces
+from aicad.process import process_of, processes
 
 CODE = "hole-edge"
 BREAKOUT = 0.1  # mm: a wall thinner than this at a hole's side is a break-out (a circle tangent to the edge reads 0)
@@ -56,8 +59,6 @@ OFF = 0.05  # mm: how far past a stage's side its wall's first face may lie and 
 
 PLATE_D = 2.0  # a round through-hole is read as a plate's when the material it passes is at most this x its diameter
 PLATE_TOL = 0.01  # mm: a plate's faces lie square to its hole's axis at the hole's mouths within this
-# the processes whose plates' cut holes are read (`plate_holes`): a laser-cut plate's (a welded pivot tab's) among them
-PLATE_PROCESSES = ("cnc", "cast", "fdm", "sls", "cut")
 PLATE_SIDE = 0.25  # mm: the lines beside a plate's hole, parallel to its axis, run this far out from its side
 FULL = 2 * math.pi - 1e-3  # a hole's faces go all the way round its axis
 
@@ -216,7 +217,6 @@ def pin_plates(reader, parts, frame, origin, point, normal, d: float, skip=()) -
     from OCP.gp import gp_Pnt, gp_Vec
 
     from aicad.kernel.mass import nodes as walk
-    from aicad.process import process_of
 
     place = None if frame is None else reader.nodes(frame)[0].placement
     p, n = gp_Pnt(*point), gp_Vec(*normal)
@@ -256,13 +256,13 @@ def pin_plates(reader, parts, frame, origin, point, normal, d: float, skip=()) -
 
 
 def findings(node, profile) -> list[Diagnostic]:
-    """`node`'s `hole-edge` findings: a cnc part's among its CNC findings (`cnc_lints.findings`, so stored beside its
-    body in a build cache and replayed on a hit, as they are), any other part's made once per node and profile."""
-    from aicad.processes.cnc.kernel import cnc_lints as cnc
-    from aicad.process import process_of
-
-    if process_of(node.part, profile).value == "cnc":
-        return [d for d in cnc.findings(node, profile) if d.code == CODE]
+    """`node`'s `hole-edge` findings: where its process's lints module holds them among its own (`HOLE_EDGE`: the CNC
+    lints, stored beside the body in a build cache and replayed on a hit, as they are), from its `findings`; any other
+    part's made once per node and profile."""
+    module = processes()[process_of(node.part, profile).value].lints_module
+    lints = import_module(module) if module is not None else None
+    if lints is not None and vars(lints).get("HOLE_EDGE"):
+        return [d for d in lints.findings(node, profile) if d.code == CODE]
     memo = node.__dict__.get("_hole_edge")
     if memo is not None and memo[0] is profile:
         return memo[1]
@@ -479,7 +479,6 @@ def _cylinders(table, holes):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cylinder
 
-    from aicad.processes.cnc.kernel.cnc_lints import _feature_faces
 
     out = []
     for face in _feature_faces(table, holes):
@@ -526,11 +525,9 @@ def _resolved(spec, process: str, profile):
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
-    from aicad.processes.cnc.kernel.cnc_lints import SKIPPED, _diag, _feature_faces
     from aicad.hole.kernel.hole_checks import _outline, hole_axes
     from aicad.hole.kernel.holes import HoleOutline
-    from aicad.kernel.lint_common import _face_sources
-    from aicad.process import print_direction_of, process_of, turn_axis_of
+    from aicad.process import print_direction_of, turn_axis_of
 
     part = node.part
     holes = [h for h in part.features if isinstance(h, Holes) and (h.spec is None or h.spec.purpose not in SKIPPED)]
@@ -542,7 +539,7 @@ def _made(node, profile) -> list[Diagnostic]:
     made = process != "none"
     # a teardrop's point (the print direction) is FDM's alone: a cnc part's findings read no profile field for it
     direction = print_direction_of(part, profile).value if process == "fdm" else None
-    turn = turn_axis_of(part, profile).value if process in ("turn", "gear") else None  # a gear's blank is turned
+    turn = turn_axis_of(part, profile).value if processes()[process].turned else None  # a lathe's (a gear's blank)
     table, source = node.local_body.table.faces, _face_sources(node)
     near = _Near(node.local_body.shape)
     far = _diagonal(node.local_body.shape) + 1.0
@@ -617,15 +614,13 @@ def _made(node, profile) -> list[Diagnostic]:
 
 def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     """The info on each round hole through a plate (`plate_holes`) that no `Holes` feature of the part lists (one
-    cut by a `Tool`, an `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`: its centre nearer the plate's outline
+    cut by a `Tool`, an `Extrude(cut=True)`), on a part of a plate process (`Process.plate`): its centre nearer the plate's outline
     than `EDGE_D` x its own diameter d0 (EN 1993-1-8 Table 3.3's e1, e2 >= 1.2 d0), the least distance round it at
     the plate's mid-depth (no load direction is known here: `mech.stands_ok` reads a pin's along its force)."""
     from aicad.core.features import Holes
-    from aicad.processes.cnc.kernel.cnc_lints import _diag, _feature_faces
     from aicad.hole.kernel.holes import HoleOutline
-    from aicad.kernel.lint_common import _face_sources
 
-    if process not in PLATE_PROCESSES:
+    if not processes()[process].plate:
         return []
     shape = node.local_body.shape
     table = node.local_body.table.faces
@@ -676,6 +671,6 @@ def _verb(count: str, one: str, many: str) -> str:
 
 
 def lint(shape, part, names, sources, profile) -> list[Diagnostic]:
-    """`BODY_LINTS`' entry: the part's findings (`findings`)."""
+    """`kernel.lint.body_lints()`' entry: the part's findings (`findings`)."""
     node = getattr(sources, "node", None)
     return [] if node is None else findings(node, profile)

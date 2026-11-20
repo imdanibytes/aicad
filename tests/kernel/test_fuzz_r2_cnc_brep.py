@@ -21,6 +21,7 @@ from hypothesis import strategies as st
 
 from aicad import Box, Cylinder, Extrude, Part, Sketch, mm
 from aicad.kernel import cnc_brep as B
+from aicad.kits.machining.cnc_rules import REACH
 from aicad.kernel.evaluate import evaluate
 
 
@@ -30,7 +31,7 @@ class _Cnc(Part):
 
 
 def _width(part) -> float | None:
-    body = B.read(evaluate(part))
+    body = B.read(evaluate(part), REACH)
     found = [B.pocket_width(body, f, k, h, top) for f, k, h, top in B.floors(body) if k == 0]
     found = [g[0] for g in found if g is not None]
     return min(found) if found else None
@@ -96,7 +97,7 @@ def test_a_wall_beside_a_pocket_is_its_distance_to_the_face(wall, depth):
 @given(st.floats(3, 10), st.floats(1, 6), st.floats(0.5, 40))
 def test_a_slot_beside_a_leg_rising_from_below_reads_its_own_depth_where_a_holder_fits(w, d, gap):
     far = gap + 0.9 * w  # the floor's farthest sample (a 5 x 5 grid's) from the leg's inner face
-    assume(abs(far - B.HOLDER / 2) > 0.05)
+    assume(abs(far - REACH.holder / 2) > 0.05)
 
     class PlanL(_Cnc):
         def build(self):
@@ -106,10 +107,10 @@ def test_a_slot_beside_a_leg_rising_from_below_reads_its_own_depth_where_a_holde
                       .line_to(((gap - 20 + w) * mm, 20 * mm)).line_to(((gap - 20) * mm, 20 * mm)).close())
             self.slot = Extrude(sketch.on(self.a.top), d * mm, cut=True)
 
-    body = B.read(evaluate(PlanL()))
+    body = B.read(evaluate(PlanL()), REACH)
     got = [g for g in (B.pocket_width(body, f, k, h, top) for f, k, h, top in B.floors(body) if k == 0)
            if g is not None and abs(g[0] - w) < 1e-3]
-    truth = d if far >= B.HOLDER / 2 else 60 - (10 - d)
+    truth = d if far >= REACH.holder / 2 else 60 - (10 - d)
     assert got and abs(got[0][4] - truth) < 1e-3, (got, truth)
 
 
@@ -131,7 +132,7 @@ def test_a_bore_split_along_its_length_is_never_a_corner(r, share, way):
                       .close())
             self.slit = Extrude(sketch.on(self.p.top), 20 * mm, cut=True)
 
-    body = B.read(evaluate(Split()))
+    body = B.read(evaluate(Split()), REACH)
     bore = [f for f in body.faces if f.kind == "cyl" and f.concave]
     truth = 2 * math.pi - 2 * math.asin(s / (2 * r))
     assert bore and all(abs(B._turn(body, f) - truth) < 1e-6 for f in bore), [B._turn(body, f) for f in bore]
@@ -141,7 +142,7 @@ def test_a_bore_split_along_its_length_is_never_a_corner(r, share, way):
 @settings(deadline=None)
 @given(st.floats(2, 10), st.floats(2, 24), st.sampled_from(["sharp", "fillet", "round"]), st.floats(0.2, 0.8))
 def test_a_channel_through_the_part_reads_its_own_depth_never_a_rounded_corner(w, h, bottom, share):
-    assume(abs(h / w - B.POCKET_RATIO) > 0.02)
+    assume(abs(h / w - REACH.ratio) > 0.02)
     low, high = 15 - h, 20  # face coordinates on the +x face: its centre at z 15, the channel's floor at z 30 - h
     r = w / 2
 
@@ -161,10 +162,10 @@ def test_a_channel_through_the_part_reads_its_own_depth_never_a_rounded_corner(w
             self.b = Box(60 * mm, 40 * mm, 30 * mm)
             self.c = Extrude(sketch().on(self.b.right), 60 * mm, cut=True)
 
-    body = B.read(evaluate(Channel()))
+    body = B.read(evaluate(Channel()), REACH)
     assert not [c for c in B.corners(body) if c[0] > 0], B.corners(body)
     got = [(depth, width) for _, k, depth, width, _, _ in B.pockets(body) if k == 0]
-    if h / w > B.POCKET_RATIO:
+    if h / w > REACH.ratio:
         assert got and abs(got[0][0] - h) < 1e-3 and abs(got[0][1] - w) < 1e-3, (got, h, w)
     else:
         assert got == [], got
@@ -181,7 +182,7 @@ def test_every_setup_counted_is_needed_by_faces_only_it_reaches(sides):
                                                    cut=True))
 
     node = evaluate(Pocketed())
-    body = B.read(node)
+    body = B.read(node, REACH)
     cover = B.setup_cover([B.reached(body, f) for f in body.faces] + B.required_setups(body))
     needs = B.forced(body, cover)
     assert set(needs) == set(cover), (cover, needs)

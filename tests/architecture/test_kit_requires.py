@@ -23,13 +23,15 @@ import pytest
 from tests.architecture import source
 
 # core module -> (the kits it imports, why it still does)
-_PROCESS = "a process's lints, measures or pack read its kit's parts (O2 moves the process into its kit)"
 _MECH = "the core's engineering reads the mech kit's drives, belts, slides and gears (to move behind traits, O5)"
 ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
-    "aicad": (("cnc",), "the top-level lazy name controller_ok, read from the cnc kit (O5's catalog split)"),
-    "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech (O2: kit hooks)"),
-    "aicad.kernel.fab_export": (("cnc",), "KIT_PACKS names the cnc kit's controller/ pack (O2: a kit's pack section)"),
+    "aicad": (("cnc",), "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
+    "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech"),
+    "aicad.cables.clip_rules": (("machining",), "a clip's printed host's tap relief reads the cnc rules (O3)"),
+    "aicad.process": (("machining",), "shop_of reads the cnc rules' shop check (O3: [cnc] settings in their kit)"),
+    "aicad.profile": (("cut", "machining", "wood"), "the process sections' readers (O3: settings in their kits)"),
+    "aicad.supply": (("machining",), "the supply's materials read the cnc rules' metals and woods (O3)"),
     "aicad.cables.cable": (("mech",), _MECH),
     "aicad.cables.ok": (("mech",), _MECH),
     "aicad.catalog_search": (("cnc",), "the catalogue's rows, the cnc kit's tools among them (O5's catalog split)"),
@@ -46,25 +48,13 @@ ALLOWED = {
     "aicad.kernel.frame_model": (("mech",), _MECH),
     "aicad.kernel.loads": (("mech",), _MECH),
     "aicad.kernel.measure.grid": (("mech",), _MECH),
-    "aicad.kernel.measure.run": (("fdm", "mech", "wood"), "the measure loop's kit checks (seams, slides, movement)"),
+    "aicad.kernel.measure.run": (("fdm", "mech"), "the measure loop's kit checks (seams, slides)"),
     "aicad.kernel.measure.sweep": (("mech",), _MECH),
     "aicad.kernel.measure.sweep_bands": (("mech",), _MECH),
     "aicad.kernel.overlaps": (("mech",), _MECH),
     "aicad.kernel.split_bores": (("mech",), _MECH),
     "aicad.kits": (("composite", "framing", "weld", "wood"), "kit joints' permanent pairs for the build order"),
     "aicad.parts": (("cnc",), "the catalogue sells the cnc kit's parts (O5's catalog split)"),
-    "aicad.processes.board.kernel.board_lints": (("framing",), _PROCESS),
-    "aicad.processes.gear.kernel.gear_lints": (("mech",), _PROCESS),
-    "aicad.processes.sewn.kernel.fab_sewn": (("sewn",), _PROCESS),
-    "aicad.processes.sewn.kernel.sewn_lints": (("sewn",), _PROCESS),
-    "aicad.processes.timber.kernel.fab_timber": (("framing",), _PROCESS),
-    "aicad.processes.timber.kernel.framing_measured": (("framing",), _PROCESS),
-    "aicad.processes.timber.kernel.framing_spans": (("framing",), _PROCESS),
-    "aicad.processes.timber.kernel.timber_lints": (("framing",), _PROCESS),
-    "aicad.processes.tube.kernel.fab_welds": (("weld",), _PROCESS),
-    "aicad.processes.tube.kernel.tube_lints": (("weld",), _PROCESS),
-    "aicad.processes.tube.kernel.welds": (("weld",), _PROCESS),
-    "aicad.processes.wood.kernel.wood_checks": (("wood",), _PROCESS),
     "aicad.structure.holds": (("fdm", "mech"), "holds_ok reads print splits' seams and drives"),
     "aicad.structure.kernel.stiffness_loops": (("cnc", "mech"), "the mech kit's slides; ENDS names the cnc kit's "
                                                "ToolEnd, the stiffness ends a measure reads (O5)"),

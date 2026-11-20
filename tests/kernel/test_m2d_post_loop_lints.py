@@ -11,7 +11,7 @@ import pytest
 
 from aicad import (M3, M3_HEATSET, Assembly, Box, Cylinder, Holes, Part, Shell, build, build_file, deg, insert_hole,
                    joint, mm)
-from aicad.lints import LINTS
+from aicad.lints import lints
 
 
 def of(result, code):
@@ -82,8 +82,8 @@ def _enclosure(board=None, case=None):
 def test_a_board_on_its_hole_pattern_with_no_load_fires():
     # round 3's enclosure-2: the board jointed by its pattern, no load on either side where they touch
     [d] = of(build(_enclosure()), "load-unstated")
-    assert d.level == LINTS["load-unstated"].level == "warning"
-    assert LINTS["load-unstated"].processes is None
+    assert d.level == lints()["load-unstated"].level == "warning"
+    assert lints()["load-unstated"].processes is None
     assert d.path == "enclosure.case.board"
     assert d.message.startswith("case.board carries pcb through a hole pattern, but no load is stated where they "
                                 "touch; give the face of pcb that rests on case a load into it (a board's underside "

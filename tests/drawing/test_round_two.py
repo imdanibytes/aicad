@@ -314,7 +314,7 @@ def test_a_flat_patterns_holes_are_located():
     from shapely.geometry import Point, box
 
     from aicad.drawing.model import Seg, View2D
-    from aicad.drawing.kernel.drawing_flat import flat_dims
+    from aicad.kits.sheet.kernel.drawing_flat import flat_dims
 
     view = View2D.of("flat", [Seg((0, 0), (100, 0)), Seg((100, 0), (100, 50)), Seg((100, 50), (0, 50)),
                               Seg((0, 50), (0, 0))])

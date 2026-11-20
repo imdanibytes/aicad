@@ -87,7 +87,7 @@ def run_drawing(node, frame=None) -> list:
         from aicad.drawing.kernel.drawing_section import to_shop
         from aicad.kernel.shop_frame import shop_frame
 
-        frame = frame if frame is not None else shop_frame(node, None)  # the frame reads no profile
+        frame = frame if frame is not None else shop_frame(node, None)  # no profile: its reach the in-house one's
         got = [to_shop(d, frame) if isinstance(d, Section) else d for d in got]
     return got
 
@@ -435,7 +435,7 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO, guests=()) -> list[dict
 
 def declared(result, node, frame, drawn=ORTHO) -> list[dict]:
     """`node`'s `drawing()` run (`run_drawing`) and its `Dim`s resolved (`resolve_dims`)."""
-    return resolve_dims(result, node, frame, [d for d in run_drawing(node) if isinstance(d, Dim)], drawn)
+    return resolve_dims(result, node, frame, [d for d in run_drawing(node, frame) if isinstance(d, Dim)], drawn)
 
 
 def mark(rec: dict) -> DimMark:

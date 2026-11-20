@@ -158,7 +158,7 @@ def _micro(value, band) -> str:
 
 
 KIT = register(Kit(
-    name="growth", module=__name__,
+    name="growth", module=__name__, requires=("wood",),
     summary="free thermal expansion from an anchor: each part's strain, each port's shift; clearances checked hot",
     facets=(Facet("strain", ("part",), "m/m", fallback=None,
                   means="a part's free thermal strain α·(T − t_ref) (a wood's across its grain); growth.free"),

@@ -7,7 +7,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Length, Part, build, deg, mm
-from aicad.processes.wood import wood_rules as rules
+from aicad.kits.wood import wood_rules as rules
 from aicad.kits import wood
 from aicad.profile import Profile
 

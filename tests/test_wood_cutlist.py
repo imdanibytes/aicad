@@ -1,15 +1,15 @@
 """The solid-wood cut list (wood and timber round two, C): a glue-up's boards sawn differently (`sawn` a tuple,
 `board_widths`), its movement the sum of its boards' and `wood-mixed`; `[wood] stock`; the blanks laid out on the
-boards sold (`aicad.wood_layout`: first fit decreasing guillotine packing with a kerf, a glue-up's boards in sequence
+boards sold (`aicad.kits.wood.wood_layout`: first fit decreasing guillotine packing with a kerf, a glue-up's boards in sequence
 from one board, a thinner blank from a thicker board's offcut); and the fab pack's "Boards to buy" and
 `wood/boards.svg`. Oracles are closed forms written here."""
 import pytest
 
 from aicad import Assembly, Box, Length, Part, build, mm
-from aicad.processes.wood import wood_rules as rules
+from aicad.kits.wood import wood_rules as rules
 from aicad.errors import AicadError
 from aicad.profile import Profile, ProfileError, load_profile
-from aicad.wood_layout import Blank, lay_out, overlaps
+from aicad.kits.wood.wood_layout import Blank, lay_out, overlaps
 
 OAK = Profile(process="wood", material="white_oak")
 SIZES = [(length, width) for width in rules.STOCK_WIDTHS for length in rules.STOCK_LENGTHS]
@@ -45,7 +45,7 @@ def _diags(part, profile=OAK):
 
 
 def test_wood_mixed_names_the_boards_and_the_steps():
-    from aicad.processes.wood.kernel.wood_lints import describe, glue_steps
+    from aicad.kits.wood.kernel.wood_lints import describe, glue_steps
 
     found = _diags(MixedTop())
     assert {"wood-stock", "wood-mixed"} <= set(found)
@@ -73,7 +73,7 @@ def test_one_sawing_throughout_is_that_sawing():
 
 
 def test_board_widths_set_each_boards_share():
-    from aicad.processes.wood.kernel.wood_lints import describe
+    from aicad.kits.wood.kernel.wood_lints import describe
 
     class Wide(MixedTop):
         board_widths = (100 * mm, 250 * mm, 100)  # lengths or mm
@@ -144,7 +144,7 @@ def test_the_stock_section_is_read_and_checked(tmp_path):
 
 
 def test_the_stock_sold_for_a_quarter_and_species():
-    from aicad.processes.wood.kernel.fab_wood import stock_sizes
+    from aicad.kits.wood.kernel.fab_wood import stock_sizes
 
     oak = rules.species("white_oak")
     sizes, named = stock_sizes(OAK, "white_oak", oak, "5/4")
@@ -234,7 +234,7 @@ class Bench(Assembly):
 
 def test_the_boards_to_buy(tmp_path):
     from aicad.kernel.fab_bom import bom_build
-    from aicad.processes.wood.kernel.fab_wood import pack
+    from aicad.kits.wood.kernel.fab_wood import pack
 
     r = build(Bench(), OAK)
     text, listed, gaps = pack(r.built, bom_build(r, OAK), tmp_path, OAK)

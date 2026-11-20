@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Cylinder, Extrude, Part, Sketch, build, deg, mm
-from aicad.processes.gear import gear_rules as rules
+from aicad.kits.machining import gear_rules as rules
 from aicad.kits import mech
 from aicad.profile import Profile
 

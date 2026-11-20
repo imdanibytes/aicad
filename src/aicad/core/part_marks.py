@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import deg, require, value_text
-from aicad.diagnostics import ADVISORY, SCOPABLE, STOPPING, allowable
+from aicad.diagnostics import ADVISORY, STOPPING, allowable, scopable
 from aicad.errors import caller_source
 
 if TYPE_CHECKING:
@@ -23,8 +23,8 @@ class PartMarks:
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
         reason and do not fail the build. A reason is required. Only the
-        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot,
-        but a CNC lint's error can (R2: `ALLOWABLE_ERRORS`; it fails the build
+        lints (`aicad.diagnostics.allowable()`) can be allowed: errors that stop the build cannot,
+        but a CNC lint's error can (R2: `allowable_errors()`; it fails the build
         until allowed).
         An allow that suppresses nothing in a build is reported there as an
         info `unused-allow` at this line.
@@ -70,11 +70,12 @@ class PartMarks:
                 path=self.path, code="allow-needs-reason", source=source,
             )
         if on is not None:
-            if code not in SCOPABLE:
+            scoped = scopable()
+            if code not in scoped:
                 raise ModelError(
                     f"allow('{code}', on=...): a {code} diagnostic flags nothing narrower than its part, so it is "
                     f"allowed on the whole part: self.allow('{code}', reason=...) without on= (on= takes "
-                    f"{', '.join(SCOPABLE)})",
+                    f"{', '.join(scoped)})",
                     path=self.path, code="bad-allow", source=source,
                 )
             self._check_allow_target(code, on, source)
@@ -199,8 +200,8 @@ class PartMarks:
         """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
         part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
         against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
-        its faces are read for draft against `toward` made square to the pull (`aicad.processes.mould.mould.lifter_way`), and the fab
-        pack gives the ejector stroke that frees them (`aicad.processes.mould.mould.lifter_stroke`)."""
+        its faces are read for draft against `toward` made square to the pull (`aicad.kits.mould.mould.lifter_way`), and the fab
+        pack gives the ejector stroke that frees them (`aicad.kits.mould.mould.lifter_stroke`)."""
         from aicad.core.directions import direction
 
         source = caller_source()

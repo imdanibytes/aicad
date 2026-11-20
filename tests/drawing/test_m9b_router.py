@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aicad.drawing.kernel.drawing_flat import KEY as FLAT  # sheet metal round two: a flat pattern's view
+from aicad.kits.sheet.kernel.drawing_flat import KEY as FLAT  # sheet metal round two: a flat pattern's view
 from aicad.project import build_file
 
 pytestmark = pytest.mark.slow

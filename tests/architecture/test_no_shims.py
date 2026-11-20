@@ -50,7 +50,7 @@ def _forwards_to(name: str, tree: ast.Module, is_package: bool) -> set[str]:
                     for c in calls)
         loads = any(ast.unparse(c.func).endswith("import_module") for c in calls)
         if not (reads or loads):
-            continue  # a value computed on first use (`diagnostics.ALLOWABLE`), not another module's name
+            continue  # a value computed on first use (a lazily computed value), not another module's name
         for sub in ast.walk(node):
             if isinstance(sub, ast.ImportFrom) and sub.module and not sub.level:
                 found |= {f"{sub.module}.{a.name}" for a in sub.names}

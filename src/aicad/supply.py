@@ -21,7 +21,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from aicad.processes.cnc.cnc_rules import METALS, WOODS
+from aicad.kits.machining.cnc_rules import METALS, WOODS
 
 OK, MARGINAL, NONE = "ok", "marginal", "none"
 PLASTICS = ("pla", "petg", "abs", "asa", "pa", "nylon", "pom", "acetal", "hdpe", "uhmw", "pc", "acrylic", "pmma")
@@ -46,7 +46,7 @@ def family_of(material: str) -> str:
 @dataclass(frozen=True)
 class Capability:
     """What one machine design makes: `machine` (its design's name), `version` (a digest of its sources, `digest`, or
-    its package's version), `process` (a key of `aicad.process.PROCESSES`), `envelope` (mm: the longest and shortest
+    its package's version), `process` (a kind of `aicad.process.processes()`), `envelope` (mm: the longest and shortest
     side and the thickness of the largest blank it takes, in the blank's shop frame), `materials` (a material or
     `family_of` name -> "ok" or "marginal: <why>"), `inside_radius` (mm: the least inside-corner radius its cutter
     leaves, None: not read), `thick_marginal` (mm: a blank up to this thick is marginal, past `envelope`'s thickness:

@@ -119,7 +119,7 @@ from parts.router import Router
 from aicad import *
 from aicad import hole
 from aicad.cards import Source
-from aicad.kits import brand, cabinet
+from aicad.kits import brand, cabinet, sheet
 from aicad.parts import (
     ButtonHead,
     ButtonSpec,
@@ -274,13 +274,13 @@ class Plinth(Part):
         self.bottom = Extrude(Sketch.rect((W - 2 * b) * mm, (D - b) * mm).on(self.floor_plane,
                                                                             offset=xyz(x=0 * mm, y=-b / 2 * mm)), T * mm)
         wall = (PH - b) * mm
-        self.left = Flange(self.bottom.side["-u"], height=wall, toward=self.bottom.end, radius=3 * mm)
-        self.right = Flange(self.bottom.side["+u"], height=wall, toward=self.bottom.end, radius=3 * mm)
-        self.back = Flange(self.bottom.side["+v"], height=wall, toward=self.bottom.end, radius=3 * mm)
-        self.corner_l = Corner(self.back, self.left)
-        self.corner_r = Corner(self.back, self.right)
-        self.top_l = Flange(self.left.end, RETURN * mm, toward=self.left.inner, radius=3 * mm)
-        self.top_r = Flange(self.right.end, RETURN * mm, toward=self.right.inner, radius=3 * mm)
+        self.left = sheet.Flange(self.bottom.side["-u"], height=wall, toward=self.bottom.end, radius=3 * mm)
+        self.right = sheet.Flange(self.bottom.side["+u"], height=wall, toward=self.bottom.end, radius=3 * mm)
+        self.back = sheet.Flange(self.bottom.side["+v"], height=wall, toward=self.bottom.end, radius=3 * mm)
+        self.corner_l = sheet.Corner(self.back, self.left)
+        self.corner_r = sheet.Corner(self.back, self.right)
+        self.top_l = sheet.Flange(self.left.end, RETURN * mm, toward=self.left.inner, radius=3 * mm)
+        self.top_r = sheet.Flange(self.right.end, RETURN * mm, toward=self.right.inner, radius=3 * mm)
         # the cabinet's six M6 weld studs down through the returns, a nyloc nut on each from inside the plinth
         self.top_face = Datum.frame(at=(0 * mm, 0 * mm, PH * mm), normal="+z")
         self.fix_holes = Holes(hole.clearance(M6), T * mm, at=[xyz(x=sx * FIX_X * mm, y=y * mm) for sx in (-1, 1)

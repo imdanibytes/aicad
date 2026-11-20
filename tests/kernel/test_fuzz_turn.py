@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Cylinder, Datum, Holes, Part, build, mm, thread
-from aicad.processes.turn import turn_rules as rules
+from aicad.kits.machining import turn_rules as rules
 from aicad.thread.kernel.thread_checks import class_clearance
 from aicad.profile import Profile
 

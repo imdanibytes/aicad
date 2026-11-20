@@ -41,6 +41,19 @@ module's name), installed (a package's `aicad.kits` entry point, `<name> = "<mod
 (`project.toml`'s `[project] kits = ["my_kit"]`). `aicad help analyses` says what an analysis kit declares; the
 contract is `aicad.kit` (open core spec `docs/superpowers/specs/2026-11-19-aicad-open-core-design.md` §4.2).
 
+A kit adds a manufacturing process with `processes=(Process(...),)` (`from aicad.process import Process`): its `kind`
+(what a part's `process = "..."` names; one kit owns it), a description, its `project.toml` section (or None), and the
+hooks the core calls by `"module:function"` string, never by name: `lints` with `lints_module` (a module with `CODES`
+and `lint(code)`, each lint `(shape, part, names, sources, profile) -> diagnostics`) and `lint_infos`
+(`aicad.lints.LintInfo`: what `aicad help lints` says; `scopable` the codes `allow(on=)` narrows), `features`
+(`("module:Class", "module:apply")`, apply called as `(feature, body, datums, roles)`), `drawing` (a part's sheet
+notes), `view` (an extra view), `blank` and `bom` (the BOM's words and rows), `pack` (a fab-pack file: `INDEX`,
+`README`, `pack(root, bom, out, profile)`), `exports`, `build`, and plain fields (`machined`, `printed`, `plate`,
+`part_file`, `colour`, `places`, ...). Keep the `Process(...)` in a light module of the kit (no OCP, no
+`aicad.kernel`) and its hooks in the kit's kernel modules, read on first use. `aicad.process.Process`'s docstring
+says what each hook is called with; `tests/kits_toy/pottery` is a worked one (a `slipcast` process from outside
+`src/`).
+
 ## The shell: zsh on macOS
 
 Claude Code runs commands in zsh, and on a Mac the tools are BSD's. Nine design-agent runs lost about 44 calls to the same few mistakes (`docs/superpowers/practice/probe-metrics/FINDINGS.md`, theme 11):

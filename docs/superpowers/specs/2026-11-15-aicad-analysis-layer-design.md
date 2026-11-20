@@ -207,7 +207,9 @@ kept as skeleton kits in the tests (below).
 - **One registration point.** *(Since open core O1, 2026-11-19: `AnalysisKit` became `aicad.kit.Kit`, the one kit
   contract of every kit, its analysis fields flat on it, `materials` renamed `properties`; the registry moved to
   `aicad.kit`, and this section's checks and merging are its analysis handler, `aicad.analysis.kits`. Open core spec
-  §4.2.)* A `Kit`, registered by the kit's own package on import (`KIT = register(Kit(...))`, both from
+  §4.2. Since O2: a `Kit` also declares `processes=`, its manufacturing processes with their hooks, `packs=` and
+  `warnings=`, checked and merged by the process handler, `aicad.process_kits`; open core spec §4.3.)* A `Kit`,
+  registered by the kit's own package on import (`KIT = register(Kit(...))`, both from
   `aicad.kit`). Built-in kits are **found, not listed**: one file per kit, `aicad/builtin_kits/<name>.kit`, holding
   its module's name (`aicad.kit.builtin_modules()`: the core's `declared` kit first, then the files in name order,
   each after the kits it `requires`), then each installed package's `aicad.kits` entry point. The registry imports

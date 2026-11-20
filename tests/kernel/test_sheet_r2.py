@@ -8,14 +8,14 @@ import math
 import pytest
 from shapely.geometry import box
 
-from aicad import (Corner, Embosses, Extrude, ExtrudedHoles, Flange, Hem, Jog, Part, Perforation, Sketch, build,
-                   mm)
+from aicad import Extrude, Part, Sketch, build, mm
+from aicad.kits.sheet import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Perforation
 from aicad.core.units import kN
-from aicad.processes.sheet.kernel.bend_order import plan
-from aicad.processes.sheet.kernel.sheet_features import collar_sizes
-from aicad.processes.sheet.kernel.sheet_lints import flat_of
+from aicad.kits.sheet.kernel.bend_order import plan
+from aicad.kits.sheet.kernel.sheet_features import collar_sizes
+from aicad.kits.sheet.kernel.sheet_lints import flat_of
 from aicad.profile import Profile
-from aicad.processes.sheet.sheet_rules import bend_force, developed, din_k_factor, pre_pierce
+from aicad.kits.sheet.sheet_rules import bend_force, developed, din_k_factor, pre_pierce
 
 SHEET = Profile(process="sheet", material="steel")
 BEND = developed(90, 1, 1, din_k_factor(1, 1))  # a 90deg bend, r = t = 1mm
@@ -256,7 +256,7 @@ def test_the_bend_order_and_force_lints():
 
 def test_the_sheet_sections_round_two_keys(tmp_path):
     from aicad.profile import SHEET_PUNCHES, ProfileError, load_profile
-    from aicad.processes.sheet.sheet_rules import PUNCH_NAMES
+    from aicad.kits.sheet.sheet_rules import PUNCH_NAMES
 
     assert tuple(SHEET_PUNCHES) == PUNCH_NAMES
     toml = tmp_path / "project.toml"
@@ -301,3 +301,15 @@ def test_nesting_turns_a_part_to_fit():
     (p,) = got.sheets[0].placed
     assert p.turn in (90, 270)
     assert p.place((0, 0)) == pytest.approx(tuple(p.polygon.exterior.coords[0])) or p.polygon.bounds[2] <= 245
+
+
+def test_a_feature_the_sheet_kit_has_no_operation_for_is_named():
+    """O2 fix batch: `apply` names a feature class it has no operation for, not a bare StopIteration (`bad-kit`)."""
+    from aicad.kit import KitError
+    from aicad.kits.sheet.kernel.sheet_features import apply
+
+    class Bead:
+        path = "plate/bead"
+
+    with pytest.raises(KitError, match="the sheet kit has no operation for a Bead"):
+        apply(Bead(), object(), {}, {})

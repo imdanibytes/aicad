@@ -221,10 +221,10 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     floor = Datum.frame(at=(0 * mm, d / 2 - key.t1, mid), normal="+y")
     setattr(part, f"{name}_floor", floor)
     part.port(f"{name}_seat", floor)  # its key's `seat` jointed here: the key comes off with the shaft
-    from aicad.process import PROCESSES
+    from aicad.process import processes
 
     process = getattr(part, "process", None)  # a turned part's, or a gear's (a turned blank): the turning lints run
-    if process is None or "turn-off-axis" in getattr(PROCESSES.get(process), "lints", ()):
+    if process is None or "turn-off-axis" in getattr(processes().get(process), "lints", ()):
         part.allow("turn-off-axis", on=cut, reason="the keyseat is milled, a second setup")
     seat = KeySeat(name, d.value, z0.value, z1.value, key, KEYSEAT_FITS[fit], depth_tolerance(key.h.value))
     part.__dict__.setdefault("_keyseats", {})[name] = seat

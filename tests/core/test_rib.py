@@ -6,7 +6,8 @@ import math
 
 import pytest
 
-from aicad import Datum, Extrude, Part, Rib, Shell, Sketch, build, deg, mm
+from aicad import Datum, Extrude, Part, Shell, Sketch, build, deg, mm
+from aicad.kits.mould import Rib
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError
 from aicad.kernel.evaluate import evaluate

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad.diagnostics import ADVISORY, ALLOWABLE, INTERNAL, STOPPING
+from aicad.diagnostics import ADVISORY, allowable, INTERNAL, STOPPING
 
 SRC = Path(__file__).parents[1] / "src" / "aicad"
 KEBAB = re.compile(r"^[a-z]+(-[a-z]+)*$")
@@ -54,13 +54,13 @@ def test_every_code_in_the_source_is_known():
         codes |= _codes(ast.parse(path.read_text()))
     # the collector really finds codes of every kind
     assert {"thin-wall", "unused-port", "unit-mismatch", "bad-profile", "user-code-error", "no-effect"} <= codes
-    known = set(ALLOWABLE) | STOPPING | INTERNAL | ADVISORY
-    assert codes - known == set(), "add these to ALLOWABLE, STOPPING, INTERNAL or ADVISORY in aicad.diagnostics"
+    known = set(allowable()) | STOPPING | INTERNAL | ADVISORY
+    assert codes - known == set(), "add these to allowable(), STOPPING, INTERNAL or ADVISORY in aicad.diagnostics"
     assert all(KEBAB.match(c) for c in codes), codes
 
 
 def test_code_sets_are_disjoint_and_kebab_case():
-    sets = [set(ALLOWABLE), STOPPING, INTERNAL, ADVISORY]
+    sets = [set(allowable()), STOPPING, INTERNAL, ADVISORY]
     for i, a in enumerate(sets):
         for b in sets[i + 1:]:
             assert not (a & b), a & b
@@ -74,7 +74,7 @@ PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "a
         "aicad.mcp_server", "aicad.reference", "aicad.guides", "aicad.prompts", "aicad.kits", "aicad.lints",
         "aicad._dirs", "aicad.skills", "aicad.compare", "aicad.trace", "aicad.timing", "aicad.verdicts", "aicad.thread",
         "aicad.parts", "aicad.access", "aicad.help_pages", "aicad.structure", "aicad.help_names",
-        "aicad.help_find", "aicad.processes.cnc.cnc_rules", "aicad.fab", "aicad.cables", "aicad.electrics", "aicad.processes",
+        "aicad.help_find", "aicad.fab", "aicad.cables", "aicad.electrics",
         "aicad.analysis")
 PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)
                 and ".kernel" not in name]  # a domain package's kernel side (`aicad.cables.kernel`) is not pure
@@ -123,5 +123,5 @@ def test_spec_4_2_lists_every_code():
     text = SPEC.read_text()
     section = text[text.index("### 4.2 Two tiers of feedback"):text.index("### 4.3 Structured results")]
     listed = set(re.findall(r"`([a-z]+(?:-[a-z]+)*)`", section))
-    missing = (set(ALLOWABLE) | STOPPING | INTERNAL | ADVISORY) - listed
+    missing = (set(allowable()) | STOPPING | INTERNAL | ADVISORY) - listed
     assert missing == set(), f"add these codes to spec §4.2: {sorted(missing)}"

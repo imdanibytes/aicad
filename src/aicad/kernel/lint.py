@@ -4,13 +4,13 @@ every body in an evaluated part tree, returned as `Diagnostic`s.
 v1 lints: `thin-wall`, `potential-overhang`, `exceeds-build-volume` (all
 warnings, FDM only) and `unused-port` (info, every process). M2d adds the
 port and assembly lints (`port-obstructed`, `load-on-brace`,
-`load-across-layers`, `opening-too-small`); `aicad.lints.LINTS` lists them
-all with what each measures and its fix, and `IMPLEMENTED` here is held
+`load-across-layers`, `opening-too-small`); `aicad.lints.lints()` lists them
+all with what each measures and its fix, and `implemented()` here is held
 equal to it. Each diagnostic carries `flags` (what it flagged, for
 `allow(..., on=)`): a body lint's face tags, a port lint's port. Each part's
 body gets the body lints of its own effective process
-(`aicad.process.process_of`): `PROCESSES[kind].lints` names them and
-`BODY_LINTS` runs them, so a part whose process is `"none"`, `"sls"` or
+(`aicad.process.process_of`): `processes()[kind].lints` names them and
+`body_lints()` runs them, so a part whose process is `"none"`, `"sls"` or
 `"cnc"` gets none yet, while an FDM sibling of the same shape gets all
 three. A body lint's `path` is the part that
 owns the body. Its `source` is the line that created the feature behind the
@@ -55,27 +55,28 @@ from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import (centroid, solids_of,
                                volume_props)
-from aicad.process import PROCESSES, process_of
+from aicad.process import process_of, processes
 from aicad.profile import Profile
 from aicad.timing import span
 from aicad.traits import has
 from aicad.kernel.lint_common import (Vec, _evaluation_notes, _face_names, _face_sources,
-                                     _nut_flange_loads, _placed, _rail_datums, _tight_bounds, _walk)
+                                     _nut_flange_loads, _placed, _tight_bounds, _walk)
 from aicad.kernel.port_lints import LAYERED, _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
 from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
 
 
 def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     """Run every v1 lint over `built` and its children, in tree order: each
-    body gets its own process's body lints (`BODY_LINTS`), and the whole
+    body gets its own process's body lints (`body_lints`), and the whole
     tree the process-independent ones (`unused-port`). Each body is linted
     as modelled (`local_body`); locations are world points. A part with an
     unknown process raises `unknown-process`."""
     diags: list[Diagnostic] = []
+    every, lints = processes(), body_lints()
     for node in _walk(built):
         if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints
             continue
-        codes = PROCESSES[process_of(node.part, profile).value].lints
+        codes = every[process_of(node.part, profile).value].lints
         if not codes:
             continue
         shape, part = node.local_body.shape, node.part
@@ -83,42 +84,60 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         found = []
         for code in codes:
             with span(f"lint.{code}"):
-                found += BODY_LINTS[code](shape, part, names, sources, profile)
+                found += lints[code](shape, part, names, sources, profile)
         diags += [_placed(d, node) for d in found]
     for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
                                    ("evaluation-notes", _evaluation_notes), ("load-path", _nut_flange_loads),
-                                   ("rail-datum", _rail_datums, profile), ("parts-overlap", _overlaps.lint)):
+                                   *((code, run, profile) for code, (run, _) in tree_lints().items()),
+                                   ("parts-overlap", _overlaps.lint)):
         with span(f"lint.{name}"):
             diags += tree_lint(built, *args)
     return diags
 
 
-# The body lints, by code: `(shape, part, names, sources, profile) -> diagnostics`.
-# `aicad.process.PROCESSES` says which process runs which: the FDM lints and hole-edge are here, each process's own
-# come from its `lints_module` (`CODES`, and `lint(code)`, the part's findings of that code, made once per part).
-BODY_LINTS = {
-    "thin-wall": _thin_wall,
-    "potential-overhang": _overhang,
-    "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
-    **{code: module.lint(code)
-       for module in dict.fromkeys(importlib.import_module(p.lints_module) for p in PROCESSES.values()
-                                   if p.lints_module is not None)
-       for code in module.CODES},
-    # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
-    "hole-edge": _hole_edge.lint,
-}
+def body_lints() -> dict:
+    """The body lints, by code: `(shape, part, names, sources, profile) -> diagnostics`. The registry
+    (`aicad.process.processes()`) says which process runs which: the FDM lints and hole-edge are here, each process's
+    own come from its `lints_module` (`CODES`, and `lint(code)`, the part's findings of that code, made once per
+    part), read as the registry stands (a kit registered later is in it)."""
+    return {
+        "thin-wall": _thin_wall,
+        "potential-overhang": _overhang,
+        "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
+        **{code: module.lint(code) for module in dict.fromkeys(_lints_modules().values()) for code in module.CODES},
+        # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
+        "hole-edge": _hole_edge.lint,
+    }
 
 
-# Each lint's processes (None: every process), held equal to `aicad.lints.LINTS` by a meta-test: the body
-# lints as `aicad.process.PROCESSES` gives them, the rest as each implementation runs them.
-IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
-    **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
-    "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": LAYERED,
-    "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
-    "load-path": None, "rail-datum": ("cnc",), "parts-overlap": None,
-}
+def _lints_modules() -> dict:
+    """kind -> its process's lints module (`Process.lints_module`, imported), for each process that has one."""
+    return {kind: importlib.import_module(p.lints_module) for kind, p in processes().items()
+            if p.lints_module is not None}
+
+
+def tree_lints() -> dict:
+    """The processes' lints over the whole tree, by code: `(run, kinds)`, `run(built, profile)` from a lints module's
+    `TREE_LINTS` (the cnc kit's `rail-datum`), `kinds` the processes whose lints module it is."""
+    out: dict = {}
+    for kind, module in _lints_modules().items():
+        for code, run in vars(module).get("TREE_LINTS", {}).items():
+            out.setdefault(code, (run, []))[1].append(kind)
+    return {code: (run, tuple(kinds)) for code, (run, kinds) in out.items()}
+
+
+def implemented() -> dict[str, tuple[str, ...] | None]:
+    """Each lint's processes (None: every process), held equal to `aicad.lints.lints()` by a meta-test: the body lints
+    as the registry gives them, the rest as each implementation runs them."""
+    every = processes()
+    return {
+        **{code: tuple(kind for kind, p in every.items() if code in p.lints) for code in body_lints()},
+        "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": LAYERED,
+        "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
+        "load-path": None, **{code: kinds for code, (_, kinds) in tree_lints().items()}, "parts-overlap": None,
+    }
 
 
 # --- unused-port -------------------------------------------------------------------------

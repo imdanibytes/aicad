@@ -204,6 +204,7 @@ from aicad import trace
 from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred, validate
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
+from aicad.process import EXPORT_FORMATS
 from aicad.profile import PROJECT_FILE, ProfileError, cache_max_size, find_root
 from aicad.analysis.kits import tables as analysis_tables
 from aicad.help_pages import TOPICS, topic_names
@@ -570,6 +571,31 @@ def cmd_render(args) -> int:
         lines += legend_text(view["legend"], steps=args.steps)
     lines += not_exploded_text(out)
     return _finish(args, result, out, root, lines)
+
+
+class _FormatAction(argparse._StoreAction):
+    """`--format`: its metavar the core's formats and every kit's (`Process.exports`: `flat`), read when the help or a
+    refusal is rendered (the kits load then), not while the parser is made (`listed`, set after `add_argument`)."""
+
+    listed = False
+    metavar = property(lambda self: "{" + ",".join((*EXPORT_FORMATS, *(_kit_formats() if self.listed else ("...",))))
+                       + "}", lambda self, value: None)
+
+
+def _kit_formats() -> tuple:
+    from aicad.process import export_hooks
+
+    return tuple(export_hooks())
+
+
+def _export_format(value: str) -> str:
+    """`--format`'s value: one of the core's formats or a process's (`aicad.process.export_hooks`, read only when the
+    command runs: the registry loads the kits), refused as argparse refuses a choice."""
+    every = (*EXPORT_FORMATS, *_kit_formats())
+    if value not in every:
+        raise argparse.ArgumentTypeError(f"invalid choice: {value!r} (choose from "
+                                         f"{', '.join(repr(c) for c in every)})")
+    return value
 
 
 def cmd_export(args) -> int:
@@ -1205,14 +1231,15 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
               "fab pack", [builds, limit, writes])
-    cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables", "fab", "flat"),
-                     help="step: an assembly's is structured, a product per part class and an instance per "
+    formats = cmd.add_argument("--format", required=True, type=_export_format, action=_FormatAction,
+                     help="the core's formats and each kit's process's own (aicad help <kit>). step: an assembly's is structured, a product per part class and an instance per "
                      "placement (a part's is flat). cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "
                      "<root>.power.tsv where the model has a supply, <root>.wiring.md where its cables land on pins, from cables_ok's and electrics_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
                      "one file per made part in its shop frame, the assembly STEP, hole tables, cut list and "
                      "verified build order, with README.md and GAPS.md (aicad help fab). flat: <out>/flat/, each sheet-metal part's "
                      "flat pattern as DXF (1:1 mm: the cut, bend lines and notes, louvres) and SVG, and flat.md, its "
                      "bend table")
+    formats.listed = True  # from here its metavar lists the registered kits' formats too
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction,
                      help="run the model's checks (the default): --no-checks skips them for stl, 3mf or step (a "
                      "large model's checks are most of its build); --format cables and fab refuse it")

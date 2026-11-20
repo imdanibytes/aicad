@@ -70,9 +70,9 @@ def test_an_error_lint_is_silenced_by_an_allow_naming_why():
 
 
 def test_other_errors_still_cannot_be_allowed():
-    from aicad.diagnostics import ALLOWABLE_ERRORS
+    from aicad.diagnostics import allowable_errors
 
-    assert ALLOWABLE_ERRORS == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth",
+    assert allowable_errors() == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth",
                                 # R2 Task 11: the B-rep lints that err
                                 "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
                                 # plan rev 2 item 10: a gear's shoulder in its cutter's way
@@ -367,7 +367,7 @@ def test_allow_still_refuses_an_error_that_stops_the_build():
 
 def test_one_shop_rule_for_the_profile_and_a_part():
     """T10 m2: `[cnc] shop` and a part's `shop` are checked by `cnc_rules.shop_problem`, one wording."""
-    from aicad.processes.cnc import cnc_rules
+    from aicad.kits.machining import cnc_rules
 
     expected = cnc_rules.shop_problem("home")
     assert expected.startswith("shop is \"send-out\"") and expected.endswith("got 'home'")

@@ -5,7 +5,7 @@
   own frames (`export._same_body`) share a product, so 12 carriages are 12 instances of one product;
 - an instance per placement, named by its path, its location relative to its parent assembly;
 - each part product named `<id> <designation>` (from the BOM's rows, `names`), each assembly `<Class> <short path>`;
-- a colour per process (`COLOURS`), or the part's own `colour` (`aicad.colour`), in sRGB both ways (`Quantity_TOC_RGB`
+- a colour per process (`process_colours()`), or the part's own `colour` (`aicad.colour`), in sRGB both ways (`Quantity_TOC_RGB`
   is linear).
 
 The file's bytes depend only on the tree: a fixed header time stamp, the NAUO ids numbered again (OCCT-065,
@@ -60,15 +60,20 @@ from aicad.kernel.export import (
     _write,
 )
 from aicad.kernel.occt_errors import OCCT_ERRORS
-from aicad.process import PROCESSES
+from aicad.process import in_house_process, processes
 from aicad.timing import timed
 from aicad.kernel.common import short_path as _short
 
 # mm (Precision::Confusion): how far two sub-assemblies' component locations may differ and still be one product
 SHARE_TOLERANCE = 1e-7
 
-# Decision 15: machined steel blue, printed orange, bought grey (each process's `colour`, `aicad.process`), cables black
-COLOURS = {**{kind: p.colour for kind, p in PROCESSES.items()}, "self": PROCESSES["cnc"].colour, "cable": "#202020"}
+def process_colours() -> dict:
+    """Decision 15: machined steel blue, printed orange, bought grey (each process's `colour`, `aicad.process`), a
+    part made in-house (`"self"`) as the process that makes it (`Process.in_house`: a milled one; with none, a bought
+    one's), cables black: by process kind, as the registry stands."""
+    every = processes()
+    made = in_house_process() or every["none"]
+    return {**{kind: p.colour for kind, p in every.items()}, "self": made.colour, "cable": "#202020"}
 
 
 @dataclass(frozen=True)
@@ -161,12 +166,13 @@ def build_doc(root, names: dict[str, str] | None, profile):
     defs: list = []  # [built, product name, label, instances, own body, process, colour]: one product per part definition
     subs: list = []  # [class, components, label]: the plain STEP's sub-assembly products (`plain_sub`)
     count = {"assemblies": 0, "instances": 0}
+    hues = process_colours()
 
     def product_of(b, own=False):
         """The part product of `b`'s body (`own`: a part with children's own body)."""
         process, given = _process(b.part, profile), None if names is None else names.get(b.part.path)
         painted = colour_of(b.part)
-        hue = parse_colour(painted)[1] if painted is not None else COLOURS.get(process, COLOURS["none"])
+        hue = parse_colour(painted)[1] if painted is not None else hues.get(process, hues["none"])
         name = given or f"{type(b.part).__name__} {b.part.path if names is None else _short(root, b.part.path)}"
         if own and not given:  # a default name is its assembly's too: tell them apart
             name += " (own body)"

@@ -18,7 +18,7 @@ from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, plane
 from aicad.kernel.frames import WORLD, Frame, face_frame
 from aicad.kernel.points import hole_offsets, uv_of
 from aicad.kernel.ops import (
-    DERIVED_ROLES, _ceiling, _cut_tool, _instance_named, _overlapping_groups, compound, extrude, extrude_cut, fuse,
+    DERIVED_ROLES, _ceiling, _class_roles, _cut_tool, _instance_named, _overlapping_groups, compound, extrude, extrude_cut, fuse,
     holes, loft_cut, revolve_cut, sweep_cut,
 )
 from aicad.kernel.blend_ops import chamfer, fillet, shell
@@ -27,6 +27,7 @@ from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape, is_stale
 from aicad.errors import ADDRESSING, AicadError
+from aicad.process import named, processes
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
@@ -34,7 +35,6 @@ from aicad.refs.faceset import (
 from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
 from aicad.core.flats import WrenchFlats
-from aicad.core.sheet import Corner, Embosses, ExtrudedHoles, Flange, Louvres, Perforation
 from aicad.core.freeform import Skin
 from aicad.core.wording import and_list as _listed
 
@@ -342,9 +342,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
                 Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
-                HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut",
-                Corner: "corner", Embosses: "embosses", ExtrudedHoles: "extruded_holes", Perforation: "perforation",
-                WrenchFlats: "flats", Wrap: "wrap"}
+                HelicalSweep: "helical", Thread: "thread", Skin: "skin_cut", WrenchFlats: "flats", Wrap: "wrap"}
 
 
 def _derived_op(feature) -> str | None:
@@ -359,12 +357,15 @@ def _derived_op(feature) -> str | None:
 def _is_derived(tag: Tag) -> bool:
     """A face made by a derived op (holes, fillet, chamfer, shell, a cut
     extrude), which has no primitive nominal frame: its feature's op lists
-    its role in `ops.DERIVED_ROLES`, or it names the faces it came from
-    (`source`)."""
+    its role in `ops.DERIVED_ROLES`, or a kit's feature class lists it in
+    its `DERIVED_ROLES` (`aicad.process.Process.features`), or it names the
+    faces it came from (`source`)."""
     if tag.source is not None:
         return True
     op = _derived_op(tag.feature)
-    return op is not None and tag.role in DERIVED_ROLES[op]
+    if op is not None:
+        return tag.role in DERIVED_ROLES[op]
+    return tag.role in _class_roles(type(tag.feature), "DERIVED_ROLES")
 
 
 def _is_draft_tag(tag: Tag) -> bool:
@@ -1345,31 +1346,42 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return flats(body, frame, feature)
     if isinstance(feature, Wrap):
         return _apply_wrap(feature, body, roles, notes)
-    if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
-        from aicad.processes.sheet.kernel import sheet_features as sheet
-
-        if body is None:
-            raise ModelError(f"needs an existing sheet to {'bend' if isinstance(feature, Flange) else 'press'} "
-                             f"{feature.edge if isinstance(feature, Flange) else feature.face}", path=feature.path,
-                             code="needs-body", source=feature._source)
-        if isinstance(feature, Flange):
-            return sheet.flange(body, _nonempty(_face(body, feature.edge, feature, roles)),
-                                _nonempty(_face(body, feature.toward, feature, roles)), feature)
-        return sheet.louvres(body, _local_frame(body, datums, feature.face, feature, roles), feature)
-    if isinstance(feature, (Corner, Embosses, ExtrudedHoles, Perforation)):  # sheet metal, round two
-        from aicad.processes.sheet.kernel import sheet_features as sheet
-
-        if body is None:
-            raise ModelError("needs an existing sheet", path=feature.path, code="needs-body", source=feature._source)
-        if isinstance(feature, Corner):
-            return sheet.corner(body, feature)
-        frame = _local_frame(body, datums, feature.face, feature, roles)
-        op = {Embosses: sheet.embosses, ExtrudedHoles: sheet.extruded_holes, Perforation: sheet.perforation}
-        return op[type(feature)](body, frame, feature)
+    kit = _kit_feature(type(feature))
+    if kit is not None:  # a kit's feature (the sheet kit's flanges): its process's `features` hook
+        return kit(feature, body, datums, roles)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,
     )
+
+
+def _kit_features() -> dict:
+    """`"module:Class" -> "module:function"`: the feature classes the processes' kits add and what applies each
+    (`aicad.process.Process.features`)."""
+    return {cls: apply for p in processes().values() for cls, apply in p.features}
+
+
+def _kit_feature(kind: type) -> Callable | None:
+    """What applies a feature of class `kind` from a kit (`aicad.process.Process.features`), read up its bases (a
+    `Hem` is applied as the `Flange` it is), else None."""
+    every = _kit_features()
+    for cls in kind.__mro__:
+        apply = every.get(f"{cls.__module__}:{cls.__qualname__}")
+        if apply is not None:
+            return named(apply)
+    return None
+
+
+def face_set(body: TaggedShape, ref: Ref, feature: Feature, roles: dict) -> FaceSet:
+    """The faces `ref` names on `body` as `feature` applies, at least one (a kit's feature hook reads its refs by
+    it: a flange's edge)."""
+    return _nonempty(_face(body, ref, feature, roles))
+
+
+def local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, feature: Feature, roles: dict) -> Frame:
+    """The frame `ref` places `feature` on, in the part's own coordinates (`_local_frame`: a kit's feature hook reads
+    its face by it, the face a louvre is pressed into)."""
+    return _local_frame(body, datums, ref, feature, roles)
 
 
 def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: Datum, roles: dict) -> Frame:

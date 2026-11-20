@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from aicad import Assembly, Box, Datum, Extrude, Part, Shell, Sketch, build, build_file, deg, mm
-from aicad.lints import LINTS
+from aicad.lints import lints
 
 T = 12 * mm
 
@@ -70,7 +70,7 @@ def _tub(**attrs):
 def test_a_support_load_on_a_raised_bottom_fires_with_how_far_up_it_is():
     # storage_box-1: `bottom.feet` on a panel 10mm above the floor; the walls' bottom edges are on it (z = 0)
     [d] = of(build(_tub()), "load-unsupported")
-    assert d.level == LINTS["load-unsupported"].level == "warning"
+    assert d.level == lints()["load-unsupported"].level == "warning"
     assert d.path == "tub.bottom.feet"
     assert d.message.startswith("nothing bears on tub.bottom.feet: no part of tub touches its face, and it lies 10mm "
                                 "inside tub's outer face along -z (where a floor or wall would be)")
@@ -158,7 +158,7 @@ class AllowedPanel(Panel):
 
 def test_a_single_part_is_never_checked_and_it_can_be_allowed_on_the_port():
     assert of(build(Panel()), "load-unsupported") == []  # one part: every load is the world's
-    assert LINTS["load-unsupported"].processes is None
+    assert lints()["load-unsupported"].processes is None
 
     class Allowed(Tub):
         def build(self):

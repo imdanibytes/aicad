@@ -49,8 +49,8 @@ the figures were wrong):
     uv run aicad build parts/pc_case.py --root examples/pc_case
     uv run aicad export parts/pc_case.py --root examples/pc_case --format flat
 """
-from aicad import (M3, Assembly, Box, Extrude, Flange, Holes, Length, Louvres, Part, Sketch, gap, hole, mm,
-                   no_interference, xyz)
+from aicad import M3, Assembly, Box, Extrude, Holes, Length, Part, Sketch, gap, hole, mm, no_interference, xyz
+from aicad.kits import sheet
 from aicad.parts import ClinchNut, Standoff
 
 T = 1.0  # the sheet, mm
@@ -96,12 +96,12 @@ class Chassis(Part):
 
     def build(self):
         self.base = Extrude(Sketch.rect(BASE_W * mm, BASE_D * mm), T * mm)
-        self.front = Flange(self.base.side["-v"], height=PANEL_H * mm, toward=self.base.end)
-        self.rear = Flange(self.base.side["+v"], height=PANEL_H * mm, toward=self.base.end)
-        self.front_lip = Flange(self.front.end, LIP_IN * mm, toward=self.front.inner)
-        self.rear_lip = Flange(self.rear.end, LIP_IN * mm, toward=self.rear.inner)
-        self.left = Flange(self.base.side["-u"], height=SIDE_LIP * mm, toward=self.base.end)
-        self.right = Flange(self.base.side["+u"], height=SIDE_LIP * mm, toward=self.base.end)
+        self.front = sheet.Flange(self.base.side["-v"], height=PANEL_H * mm, toward=self.base.end)
+        self.rear = sheet.Flange(self.base.side["+v"], height=PANEL_H * mm, toward=self.base.end)
+        self.front_lip = sheet.Flange(self.front.end, LIP_IN * mm, toward=self.front.inner)
+        self.rear_lip = sheet.Flange(self.rear.end, LIP_IN * mm, toward=self.rear.inner)
+        self.left = sheet.Flange(self.base.side["-u"], height=SIDE_LIP * mm, toward=self.base.end)
+        self.right = sheet.Flange(self.base.side["+u"], height=SIDE_LIP * mm, toward=self.base.end)
         # every hole and cut is the sheet's thickness deep: a through one would go on through the far panel or lip
         # the base: the board's standoffs and four feet
         self.standoffs = Holes(hole.clinch(STANDOFF_PART), T * mm, at=[xyz(x=x * mm, y=y * mm)
@@ -131,7 +131,7 @@ class Chassis(Part):
         self.button = Holes(16 * mm, T * mm, at=[xyz(x=125 * mm, z=39 * mm)]).through(self.front.outer)
         self.usb = Extrude(Sketch.rect(9.5 * mm, 4 * mm).on(self.front.outer, offset=xyz(x=100 * mm, z=39 * mm)),
                            T * mm, cut=True)
-        self.intake = Louvres(self.front.outer, 30 * mm, 5 * mm, 2.5 * mm,
+        self.intake = sheet.Louvres(self.front.outer, 30 * mm, 5 * mm, 2.5 * mm,
                               at=[(u * mm, v * mm) for u in (-120, -80, -40) for v in (-15, 0, 15)], opening="-v")
         self.port("lip_left", self.left.outer)
         self.port("lip_right", self.right.outer)
@@ -144,25 +144,25 @@ class Cover(Part):
 
     def build(self):
         self.top = Extrude(Sketch.rect(COVER_W * mm, COVER_D * mm), T * mm)
-        self.left = Flange(self.top.side["-u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
-        self.right = Flange(self.top.side["+u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
+        self.left = sheet.Flange(self.top.side["-u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
+        self.right = sheet.Flange(self.top.side["+u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
         z = SCREW_Z - TOP_Z  # the screws' height in the cover's axes
         self.left_screws = Holes(hole.clearance(M3), T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
             self.left.outer)
         self.right_screws = Holes(hole.clearance(M3), T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
             self.right.outer)
         cpu_x, cpu_y = BOARD_X0 + 85, BOARD_Y1 - 85  # the cooler, at the board's middle (assumed)
-        self.cpu_vents = Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
+        self.cpu_vents = sheet.Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
                                  at=[((cpu_x + u) * mm, (cpu_y + v) * mm) for u in (-45, 0, 45)
                                      for v in (-36, -18, 0, 18, 36)])
         psu_y = PSU_Y1 - PSU[1] / 2
-        self.psu_vents = Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
+        self.psu_vents = sheet.Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
                                  at=[((PSU_X + u) * mm, (psu_y + v) * mm) for u in (-25, 25) for v in (-27, -9, 9, 27)])
         # a row down each side, 60mm up, opening down; a side's u runs +y on the right, -y on the left
         v = (60 - TOP_Z) - (-(TOP_Z + T) / 2 + T / 2 - (R + T) / 2)
         rows = [(u * mm, v * mm) for u in (-75, -25, 25, 75)]
-        self.left_vents = Louvres(self.left.outer, 40 * mm, 6 * mm, 3 * mm, at=rows, opening="-v")
-        self.right_vents = Louvres(self.right.outer, 40 * mm, 6 * mm, 3 * mm, at=rows, opening="-v")
+        self.left_vents = sheet.Louvres(self.left.outer, 40 * mm, 6 * mm, 3 * mm, at=rows, opening="-v")
+        self.right_vents = sheet.Louvres(self.right.outer, 40 * mm, 6 * mm, 3 * mm, at=rows, opening="-v")
         self.port("side_left", self.left.inner)
         self.port("side_right", self.right.inner)
 

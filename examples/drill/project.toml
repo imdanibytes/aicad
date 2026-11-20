@@ -4,7 +4,7 @@
 process = "mould"
 material = "abs"
 
-# An ABS injection moulding's rules, not [mould]'s rubber defaults (sources: aicad.processes.mould.mould_rules PROTOLABS_IM, FABCON_IM)
+# An ABS injection moulding's rules, not [mould]'s rubber defaults (sources: aicad.kits.mould.mould_rules PROTOLABS_IM, FABCON_IM)
 [mould]
 min_wall = "1.1mm"  # Protolabs: ABS 1.14 to 3.56mm
 draft = "1deg"  # Fabcon: 1 to 2deg on a smooth face

@@ -53,7 +53,7 @@ from aicad.kernel.nondestructive import nd_fuse
 from aicad.kernel.op_guards import _done
 from aicad.kernel.op_guards import _kernel_errors
 from aicad.kernel.op_guards import _noise
-from aicad.process import PROCESSES
+from aicad.process import processes
 from aicad.process import print_direction_of
 from aicad.process import process_of
 from aicad.profile import Profile
@@ -1399,7 +1399,7 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, prof
         limit, why = connector.max_recess.value, f"{connector}'s max_recess"
         if getattr(connector, "typical", False):
             why += ", typical"
-        if "thin-wall" in PROCESSES[process_of(target.part, profile).value].lints and \
+        if "thin-wall" in processes()[process_of(target.part, profile).value].lints and \
                 profile.min_wall.value > limit:
             limit, why = profile.min_wall.value, f"{target.part.path}'s min_wall, the thinnest wall it prints"
         if recess > limit + 1e-6:

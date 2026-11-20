@@ -1,5 +1,5 @@
 """The casting process (the vise example): `[cast]` in the profile, `Part.machined()`, the pull direction, and the four
-casting lints (`aicad.processes.cast.kernel.cast_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30, y ±20, z 0..20)
+casting lints (`aicad.kits.cast.kernel.cast_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30, y ±20, z 0..20)
 cast along +z unless stated."""
 import pytest
 
@@ -219,13 +219,15 @@ def test_a_cast_lint_is_allowed_on_its_feature():
 
 
 def test_the_drawing_names_what_is_machined():
-    from aicad.processes.cast.kernel.fab_cast import drawing_notes, machined_names
+    from aicad.kits.cast.kernel.fab_cast import drawing_notes, machined_names
 
     node = build(MachinedSides(), CAST).built
     assert sorted(machined_names(node)) == ["block.back", "block.front", "block.left", "block.right"]
-    [machined, cast] = drawing_notes(node, CAST)
+    [machined, cast], covered = drawing_notes(None, node, None, None, CAST)
     assert machined.startswith("MACHINED: block.") and "3mm proud" in machined and "1% over size" in cast
-    assert drawing_notes(build(MachinedSides(), Profile(process="cnc")).built, Profile(process="cnc")) == []
+    assert covered == set()
+    cnc = Profile(process="cnc")
+    assert drawing_notes(None, build(MachinedSides(), cnc).built, None, None, cnc) == ([], set())
 
 
 def test_cast_parts_are_machined_for_the_pack():

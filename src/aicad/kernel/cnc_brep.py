@@ -1,8 +1,10 @@
 """The CNC lints read from the B-rep (R2 spec §6 as amended by the feasibility study's items 24–28), on one `cnc`
-part's body as modelled (local coordinates), graded by `aicad.processes.cnc.cnc_rules`. Setup directions are the part's six local
+part's body as modelled (local coordinates), graded by `aicad.kits.machining.cnc_rules`; a pocket's depth and a
+holder's reach by the reach rules it is read with (`read(node, reach)`, an `aicad.process.CutterReach`: the part's process's,
+`aicad.process.reach_of`; the machining kit's are Hubs' 4 x and a Ø16 holder). Setup directions are the part's six local
 axes (the machining STEP is in the part's own axes).
 
-- **Reach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
+- **CutterReach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
   ray from each sample (nudged 0.01mm off the face and along d) along d leaves the part (Regli et al.; the spec's ray
   rule). `cnc-undercut` (error): a face no direction reaches. A slot open at both ends reads as reached along it, so a
   T-slot cutter must be named (the allow says which). `cnc-setups` (info): the fewest directions that reach every
@@ -22,7 +24,7 @@ axes (the machining STEP is in the part's own axes).
   (`_fillet_floor`, final review I2: a deep channel's r1 floor fillets read as corners along the channel, "round it
   to r ≥ 20mm" in a 3mm channel): within the depth rule its setup is needed; past it, where the pocket rule reports
   the floor, that is the one message. `Holes` faces are never corners: holes come from their specs.
-- **Pockets** (`pockets`, `cnc-pocket-depth`, a warning past 4 x): a floor is a planar face facing a setup axis,
+- **Pockets** (`pockets`, `cnc-pocket-depth`, a warning past the reach's ratio, 4 x): a floor is a planar face facing a setup axis,
   below the part's top along it, some of whose samples (of 5 x 5) leave along it (a floor partly under a lip is one),
   not made by `Holes`. Its cavity is read in the section halfway between the floor and the next level facing the axis
   (the next floor, or the top): the air there, the component over the floor (`_cavity`). Its width is the least of the
@@ -36,7 +38,7 @@ axes (the machining STEP is in the part's own axes).
   or smooth edges (`_own_walls`; a wall rising beside the cavity, an upright the slot is cut against, counts: the
   holder stays above it; a leg of a plan-L, U or T outline rising from below the slot's level faces the floor across
   the outside air but bounds no part of the slot, F2 I1), then on up through each step above that a holder
-  (`cnc_rules.HOLDER`, Ø16, aicad's choice) centred over the floor does not fit in, to the top of the walls that stop
+  (the reach's `holder`, Ø16, aicad's choice) centred over the floor does not fit in, to the top of the walls that stop
   it (`_blocked_to`): a stepped pocket's narrow slot is as deep as the tool reaches through the steps, a groove in a
   wide pocket's floor only its own depth, a slot on a part with something tall elsewhere (a bracket's upright, a boss)
   only its own, and one 2mm from a wall as deep as the wall's top, not a taller tower further off. A floor that is
@@ -89,8 +91,8 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
+from aicad.errors import AicadError
 from aicad.kernel.nondestructive import nd_common, nd_cut
-from aicad.processes.cnc.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
 from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, ray_inside
 from aicad.kernel.common import bnd_box as _box
 
@@ -101,8 +103,6 @@ NUDGE = 0.01  # mm: a reach ray starts this far off its face and along its direc
 COS = 0.9999  # a direction this close to another is it (0.8deg)
 CONE_TOL = 1e-4
 BIG = 1e4
-POCKET_RATIO = POCKET_DEPTH.value  # Hubs' 4 x: a pocket deeper than this x its width
-HOLDER = _HOLDER.value  # mm: a step at least this wide a holder enters (`cnc_rules.HOLDER`)
 
 
 def _v(p) -> np.ndarray:
@@ -138,7 +138,8 @@ class _Face:
 @dataclass(eq=False)
 class CncBody:
     """A `cnc` body as the B-rep lints read it, made once (`read`): its faces, edge and vertex adjacency, rays, a
-    classifier, its box."""
+    classifier, its box, and the reach rules its pockets and setups are graded by (`rules`, an `aicad.process.CutterReach`;
+    None: only what needs none is read, `reached`, `thin_walls`, `samples`)."""
 
     shape: object
     faces: list
@@ -150,6 +151,7 @@ class CncBody:
     classifier: object
     lo: np.ndarray
     hi: np.ndarray
+    rules: object = None
     _reach: dict = field(default_factory=dict)
     _pockets: dict = field(default_factory=dict)  # (face index, axis) -> pocket_width's reading at the lints' ratio
 
@@ -196,9 +198,11 @@ class CncBody:
         return self.first(q, d, grazing) is None
 
 
-def read(node) -> CncBody:
+def read(node, reach=None) -> CncBody:
     """The body of `node` as modelled, with its faces' kinds and their `Holes` tags (a face a `Holes` feature made, or
-    a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row)."""
+    a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row), read with the reach rules
+    `reach` (an `aicad.process.CutterReach`: what `corners`, `pockets` and the setups grade by; None, a reading that needs
+    none: `reached`, `thin_walls`)."""
     from aicad.core.features import Holes
     from aicad.cables.clips import MountCut
 
@@ -251,7 +255,15 @@ def read(node) -> CncBody:
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
     lo, hi = _v(box.CornerMin()), _v(box.CornerMax())
-    return CncBody(shape, faces, by_key, efm, vfm, edges, rays, BRepClass3d_SolidClassifier(shape), lo, hi)
+    return CncBody(shape, faces, by_key, efm, vfm, edges, rays, BRepClass3d_SolidClassifier(shape), lo, hi, reach)
+
+
+def _rules(body: CncBody):
+    """The reach rules `body` was read with (`read(node, reach)`); refused where it was read with none."""
+    if body.rules is None:
+        raise AicadError("this reading grades pockets and steps: read the body with its reach rules, "
+                         "cnc_brep.read(node, reach) (aicad.process.reach_of)", code="error")
+    return body.rules
 
 
 def _normal_uv(face, u, v):
@@ -566,7 +578,7 @@ def _fillet_floor(body: CncBody, f: _Face, k: int) -> tuple | None:
         entry = _round_floor_at(body, f, k2)
         if entry is None:
             continue
-        got = pocket_width(body, f, k2, *entry, ratio=POCKET_RATIO)
+        got = pocket_width(body, f, k2, *entry, ratio=_rules(body).ratio)
         if got is None:
             options.add(k2)
         elif not _better_axis(body, f, k2, got[0]):
@@ -623,7 +635,7 @@ def _too_deep(body: CncBody, rec: _Face, k: int) -> tuple[float, float] | None:
     entry = _floor_at(body, rec, k)
     if entry is None:
         return None
-    got = pocket_width(body, rec, k, *entry, ratio=POCKET_RATIO)
+    got = pocket_width(body, rec, k, *entry, ratio=_rules(body).ratio)
     return None if got is None else (got[4], got[0])
 
 
@@ -999,15 +1011,15 @@ def _rim(body: CncBody, f: _Face, k: int, walls, top: float, level: float) -> fl
             break
         air, frame = got
         walls, _ = _walls_of(body, air, dd)
-        higher = _blocked_to(air, walls, frame, points, dd)
+        higher = _blocked_to(air, walls, frame, points, dd, _rules(body).holder)
         if higher is None or higher <= rim + 1e-6:
             break
         rim = min(top, higher)
     return rim
 
 
-def _blocked_to(air, walls, frame, points, dd) -> float | None:
-    """Where a holder (`cnc_rules.HOLDER` across) centred over the floor's `points` gets into the section `air`: None
+def _blocked_to(air, walls, frame, points, dd, holder: float) -> float | None:
+    """Where a holder (`holder` across, mm: the reach rules') centred over the floor's `points` gets into the section `air`: None
     when it fits over one of them (at least half of it from every wall there), else the lowest, over the points, of
     the top of the walls within half of it of each (F2 I1: a wall that stops it, never one elsewhere in the section,
     such as a tower 50mm off)."""
@@ -1022,7 +1034,7 @@ def _blocked_to(air, walls, frame, points, dd) -> float | None:
         near[wall.index] = (wall, np.minimum(near[wall.index][1], d) if wall.index in near else d)
     best = None
     for i in range(len(two)):
-        stops = [w for w, d in near.values() if d[i] < HOLDER / 2 - 1e-9]
+        stops = [w for w, d in near.values() if d[i] < holder / 2 - 1e-9]
         if not stops:
             return None  # the holder fits over this point
         top = max(_exact(w, dd)[1] for w in stops)
@@ -1066,13 +1078,13 @@ def pocket_width(body: CncBody, f: _Face, k: int, h0: float, top: float, limit: 
 
 
 def pockets(body: CncBody) -> list:
-    """`[(face record, axis, depth, width, how, cavity)]`: each floor whose pocket is deeper than `cnc_rules`' ratio
+    """`[(face record, axis, depth, width, how, cavity)]`: each floor whose pocket is deeper than the reach rules' ratio
     times its width, read along the better axis: a floor that is also a wall reached along a setup axis it lies along
     (the blind end of a slot open at its side) is skipped when that axis machines it within the ratio (its adjacent
     floor there passes, or it runs through along that axis)."""
     out = []
     for f, k, h0, top in floors(body) + round_floors(body):
-        got = pocket_width(body, f, k, h0, top, ratio=POCKET_RATIO)
+        got = pocket_width(body, f, k, h0, top, ratio=_rules(body).ratio)
         if got is None or _better_axis(body, f, k, got[0]):
             continue
         width, how, _, cavity, depth = got
@@ -1098,7 +1110,7 @@ def _better_axis(body: CncBody, f: _Face, k: int, width: float) -> bool:
                 return True
             continue
         lo, hi = _exact(f, np.array(AXES[k2]))
-        if hi - lo <= POCKET_RATIO * width + 1e-6:
+        if hi - lo <= _rules(body).ratio * width + 1e-6:
             return True
     return False
 

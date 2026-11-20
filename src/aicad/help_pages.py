@@ -142,7 +142,8 @@ _SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.cards", "aic
 
 
 def api_text() -> str:
-    """aicad's exported names by area (`from aicad import ...`), then each subpackage's own (`__all__`)."""
+    """aicad's exported names by area (`from aicad import ...`), then each subpackage's own (`__all__`, those with
+    any)."""
     import aicad
 
     groups: dict[str, list[str]] = {}
@@ -159,7 +160,9 @@ def api_text() -> str:
         lines += [f"{area}: {', '.join(names)}", *notes.get(area, ())]
     lines.append("")
     for sub in (*_SUBPACKAGES, *(h.module for h in kit_helps())):
-        lines.append(f"{sub}: {', '.join(sorted(getattr(import_module(sub), '__all__', ()), key=str.lower))}")
+        names = sorted(getattr(import_module(sub), '__all__', ()), key=str.lower)
+        if names:  # a kit that exports no names (a process kit: its processes only) has no line
+            lines.append(f"{sub}: {', '.join(names)}")
     lines += ["", *_SAME_NAMES]
     return "\n".join(lines)
 
@@ -285,13 +288,13 @@ PAGE_WIDTH = 116  # the project page's widest line
 
 
 def _process_lines() -> list[str]:
-    """The `[project] process` key's lines: every process kind in the registry's order (`aicad.process.PROCESSES`),
+    """The `[project] process` key's lines: every process kind in the registry's order (`aicad.process.processes()`),
     wrapped as the page wraps, under the key's indent."""
     import textwrap
 
-    from aicad.process import PROCESSES
+    from aicad.process import processes
 
-    kinds = list(PROCESSES)
+    kinds = list(processes())
     text = (f"process = \"fdm\"  the process of a part that sets none (its own, else an ancestor's, else this): "
             f"{', '.join(kinds[:-1])} or {kinds[-1]}. Default fdm when the file has an [fdm] section, else none. fdm "
             f"parts get the printing lints (aicad help lints) and the printed holes' allowances (aicad help holes); a "
@@ -344,7 +347,7 @@ _PROJECT_LINES = (
     "[cnc]  no keys yet, as [sls]",
     "",
     "[cast]  sand casting, read on cast parts (the casting lints, aicad help lints; the fab pack's castings/); each",
-    "  default typical, on its source in aicad.processes.cast.cast_rules: a foundry's own figures go here",
+    "  default typical, on its source in aicad.kits.cast.cast_rules: a foundry's own figures go here",
     "  min_wall = \"4mm\"  cast-thin-wall: a cast wall thinner warns (grey iron 3 to 6mm)",
     "  draft = \"1deg\"  cast-draft: a cast wall standing nearer the pull direction warns (2deg standard), 0 to 30deg",
     "  fillet = \"3mm\"  cast-inside-corner: a sharp inside corner, or a fillet under this, warns",
@@ -355,36 +358,37 @@ _PROJECT_LINES = (
     "    class sets its own: pull_direction = (1, 0, 0))",
     "",
     "[mould]  moulding (rubber, or plastics injection moulded), read on mould parts (the moulding lints, aicad help lints);",
-    "  each default typical, on its source in aicad.processes.mould.mould_rules: a moulder's own figures go here",
+    "  each default typical, on its source in aicad.kits.mould.mould_rules: a moulder's own figures go here",
     "  min_wall = \"1mm\"  mould-thin-wall: a moulded wall thinner warns",
     "  draft = \"0.5deg\"  mould-draft: a face standing nearer its mould piece's way out warns (2deg in most",
     "    situations), 0 to 30deg",
     "  fillet = \"0.5mm\"  mould-inside-corner: a sharp inside corner, or a fillet under this, warns",
     "  pull_direction = [0, 0, 1]  the way a two-plate mould opens, in each part's own axes (a part's class sets its",
-    "    own mould: mould = Mould.segmented(axis=\"+z\", split=290*mm, segments=9) or Mould.two_plate(pull=\"+x\",",
-    "    parting=Parting.stepped(0*mm, steps=[Parting.step(points, at=8*mm)])): a parting surface reads each face by",
+    "    own mould, from aicad.kits.mould import Mould, Parting: mould = Mould.segmented(axis=\"+z\", split=290*mm,",
+    "    segments=9) or Mould.two_plate(pull=\"+x\", parting=Parting.stepped(0*mm, steps=[Parting.step(points,",
+    "    at=8*mm)])): a parting surface reads each face by",
     "    its place against it; self.mould_slide(..., toward=) and self.mould_lifter(..., toward=, angle=) name the side actions)",
     "  shrinkage = 0.025  the cavity is the part scaled up by this (rubber's 2.5%; ABS 0.004 to 0.007): the fab",
     "    pack's mould/ pieces, a fraction from 0 to 0.05",
     "  sink = 0.6  mould-sink: a rib or boss thicker than this times the wall it stands on sinks the face opposite",
     "  shutoff = \"3deg\"  the draft of a stepped parting surface's risers in the fab pack's mould pieces",
     "",
-    "[sheet]  sheet metal, read on sheet parts (Flange, Louvres, Corner, Hem, Jog, the forms, the flat pattern, the bend",
+    "[sheet]  sheet metal, read on sheet parts (sheet.Flange, Louvres, Corner, Hem, Jog, the forms, the flat pattern, the bend",
     "  order, nesting, the sheet lints, aicad help lints);",
-    "  each default typical, on its source in aicad.processes.sheet.sheet_rules: a shop's own figures go here",
+    "  each default typical, on its source in aicad.kits.sheet.sheet_rules: a shop's own figures go here",
     "  radius = \"1mm\"  an example (default: the sheet's thickness): every Flange's inside bend radius unless it",
     "    gives radius=",
     "  k_factor = 0.4  an example (default: DIN 6935's, (0.65 + 0.5 lg(r/t)) / 2): the neutral layer's place in the",
     "    thickness, 0.2 to 0.5, which sets each bend's developed length in the flat",
     "  sheet_size = [\"1250mm\", \"2500mm\"]  the stock sheet: sheet-size, and sheet-blank's parts per sheet",
     "  brake_length = \"1250mm\"  the press brake's longest bend: sheet-size",
-    "  tooling = [\"straight\", \"gooseneck\"]  the punches the shop's brake has (aicad.processes.sheet.sheet_rules.PUNCHES): the",
+    "  tooling = [\"straight\", \"gooseneck\"]  the punches the shop's brake has (aicad.kits.sheet.sheet_rules.PUNCHES): the",
     "    bend order (sheet-bend-order, the bend table's order and punch columns) tries them in this order",
     "  brake_force = \"400kN\"  the brake's force: sheet-brake-force, against each bend's air-bending force",
     "  nest_gap = \"5mm\"  the fab pack's nesting: the gap between nested parts and from the sheet's edge",
     "",
     "[cut]  profile cutting from plate, read on cut parts (the cut lints, aicad help lints; the fab pack's cut.md and",
-    "  cut/); each default typical, on its source in aicad.processes.cut.cut_rules: a shop's own figures go here",
+    "  cut/); each default typical, on its source in aicad.kits.cut.cut_rules: a shop's own figures go here",
     "  method = \"laser\"  or \"waterjet\" or \"plasma\": cut-small-hole's least hole (a laser about the thickness, a",
     "    waterjet 1mm, a plasma 1.5 times the thickness) and cut-thickness's thickest plate",
     "  kerf = \"0.2mm\"  an example (default: the method's, laser 0.2, waterjet 0.9, plasma 1.5mm): no hole is cut",
@@ -406,7 +410,7 @@ _PROJECT_LINES = (
     "  kerf = \"3mm\"  the saw's kerf between pieces on a sheet",
     "",
     "[wood]  solid wood's year, read on wood parts (wood-stock's movement, wood.seasonal, wood.movement_ok, the fab",
-    "  pack's wood.md); the sorption model and coefficients are in aicad.processes.wood.wood_rules",
+    "  pack's wood.md); the sorption model and coefficients are in aicad.kits.wood.wood_rules",
     "  rh = [\"30%\", \"65%\"]  the year's driest and dampest indoor relative humidity: the wood's moisture content",
     "    swings between their equilibria",
     "  temperature = 21  degrees C the humidities are read at, -10 to 50",

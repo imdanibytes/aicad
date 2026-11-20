@@ -27,13 +27,15 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   round, or another shape by its box.
 - **External threads** are drawn cosmetically (ISO 6410): the thread band is a plain cylinder at its major
   diameter with thin lines at its minor (`drawing_views.cosmetic_body`, `thread_lines`).
-- **A gear part** (`process = "gear"`) says how its teeth are cut (`kernel.gear_lints.drawing_notes`).
-- **A welded tube** (`kits.weld.Tube`) says its stock, its cut length and how each end is cut, a coped end by its
-  1:1 template (`kernel.fab_welds.drawing_notes`), which covers its copes and bore for the lint.
-- **A timber member** (`kits.framing.Member`) says its stock, its cut length and how each end is cut and what it is
-  notched over (`kernel.fab_timber.drawing_notes`), which covers the framing kit's cuts for the lint.
-- **A sheet-metal part** (`process = "sheet"`) is drawn with its flat pattern as well, out of projection, its bend
-  lines and notes, overall sizes and bend lines' ordinates (`kernel.drawing_flat`).
+- **A process's notes** (`aicad.process.Process.drawing`): every registered process's hook is asked of every part,
+  each saying which parts it notes (`aicad.process.drawing_hooks`), and the feature paths those notes give are not
+  dimensioned nor asked of by the lint: a gear says how its teeth are cut, a casting what is machined, a welded tube
+  (any part with the `tube` trait, whatever its process) its stock, cut length and how each end is cut (a coped end by
+  its 1:1 template, which covers its copes and bore), a timber member (a `Member`) its stock, cut length, ends and
+  notches.
+- **A process's extra view** (`aicad.process.Process.view`): a sheet-metal part is drawn with its flat pattern as
+  well, out of projection, its bend lines and notes, overall sizes and bend lines' ordinates
+  (`aicad.kits.sheet.kernel.drawing_flat`).
 - **The `undimensioned-feature` lint** (M9b, spec §10; `drawing.lint`): each manufacturing feature not located or not
   sized by the placed records is an info on `Sheet.findings`; a declared dimension covers what
   `drawing_auto.declared_covers` says (the holes and instances it names, along its own direction: its `covers`).
@@ -54,7 +56,7 @@ from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
 from aicad.drawing.lint import undimensioned, undimensioned_body
 from aicad.errors import AicadError
-from aicad.process import process_of
+from aicad.process import drawing_hooks, named, process_of, processes
 from aicad.drawing.kernel.drawing_auto import (
     auto_dims,
     body_needs,
@@ -66,8 +68,6 @@ from aicad.drawing.kernel.drawing_auto import (
     solid_items,
 )
 from aicad.drawing.kernel.drawing_dims import mark as dim_mark
-from aicad.drawing.kernel.drawing_flat import KEY as FLAT
-from aicad.drawing.kernel.drawing_flat import flat_dims, flat_view
 from aicad.drawing.kernel.drawing_dims import resolve_dims, run_drawing
 from aicad.drawing.kernel.drawing_section import section, section_annotations, to_shop
 from aicad.drawing.kernel.drawing_views import (
@@ -81,7 +81,7 @@ from aicad.drawing.kernel.drawing_views import (
     view_annotations,
     view_axes,
 )
-from aicad.process import PROCESSES
+from aicad.process import processes
 from aicad.traits import has
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
@@ -172,7 +172,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "tolerance": profile.cnc_tolerance if PROCESSES[row.process].tolerance else "",
+        "tolerance": profile.cnc_tolerance if processes()[row.process].tolerance else "",
         "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }
@@ -299,7 +299,6 @@ def _cause(what: str):
 def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, details, views, sheet, scale,
              projection, band):
     from aicad.hole.kernel.fab_holes import hole_rows
-    from aicad.processes.tube.kernel.fab_welds import drawing_notes as tube_notes_of
 
     where = node.part.path
     threads = thread_sites(node, frame)  # its external threads, drawn cosmetic (ISO 6410-1)
@@ -376,17 +375,21 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             extra.append((d.label, view, None, sheets.scale_value(s)))
             marks[d.label] = []
             marks[d.view].append(DetailMark(d.label, c, r))
-    flat = None
-    if process_of(node.part, profile).value == "sheet":  # sheet metal: its flat pattern too (drawing_flat)
-        view, flat = flat_view(node, profile)
-        if view is None:
-            notes.append(flat)
-            flat = None
-        else:
-            extra.append((FLAT, view, None, None))
-            views2d[FLAT], marks[FLAT] = view, []
+    own = processes()[process_of(node.part, profile).value]
+    more = named(own.view)(node, profile) if own.view is not None else None  # its process's view (sheet: its flat)
+    if isinstance(more, str):  # none to draw, and why
+        notes.append(more)
+        more = None
+    if more is not None:
+        extra.append((more[0], more[1], None, None))
+        views2d[more[0]], marks[more[0]] = more[1], []
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
-    tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
+    # the processes' notes on it, and the features they give (a welded tube: its templates, never dimensioned): every
+    # registered drawing hook, each saying which parts it notes (its process's, a trait's: a tube of any process)
+    own_notes, templated = [], set()
+    for hook in drawing_hooks():
+        got, covered = named(hook)(result.built, node, parent, bom, profile)
+        own_notes, templated = [*own_notes, *got], templated | set(covered)
     cuts = cut_items(result, node, frame, parent, templated)  # a tube's copes are its templates', never dimensioned
     bore = node.part.bore if has(node.part, "tube") else None
     if bore is not None:  # a welded tube's bore is its stock's (its note), never a pocket
@@ -399,23 +402,13 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
         full, full_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts, bodies)
         notes += auto_notes
-        if flat is not None:
-            recs, got, flat_notes = flat_dims(views2d[FLAT], flat, len(full), places_of(node.part, profile))
-            full, full_marks, notes = full + recs, {**full_marks, FLAT: got}, notes + flat_notes
+        if more is not None:  # the extra view's own automatic sizes (a flat's overall sizes and bend lines)
+            key, _, more_dims = more
+            recs, got, more_notes = more_dims(views2d[key], len(full), places_of(node.part, profile))
+            full, full_marks, notes = full + recs, {**full_marks, key: got}, notes + more_notes
     feats = features(node, parent, rows, cuts[0])
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
     covers = [declared_covers(rec, rows, cuts[0], mounts, others) for rec in dims]  # the lint's
-
-    from aicad.processes.cast.kernel.fab_cast import drawing_notes as _cast_notes
-
-    from aicad.processes.gear.kernel.gear_lints import drawing_notes as _gear_notes
-
-    # a cast part: what is machined, and the rest as cast; a gear part: how its teeth are cut
-    cast_notes = [*_cast_notes(node, profile), *_gear_notes(node, profile)]
-    from aicad.processes.timber.kernel.fab_timber import drawing_notes as _timber_notes
-
-    timber_notes, marked = _timber_notes(result.built, node, parent, bom, profile)  # a timber member: its cut list line
-    tube_notes, templated = tube_notes + timber_notes, templated | marked
     if templated:
         feats = [f for f in feats if f.path not in templated]
 
@@ -441,7 +434,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             items.append(Item(key, v, slot, s, band, v.label, tuple(mine[key])))
         got = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
                              scale=scale, notes=notes, largest=max(frame.size),
-                             drawn_notes=[*cast_notes, *tube_notes, *(x.text for x in decls if isinstance(x, Note))],
+                             drawn_notes=[*own_notes, *(x.text for x in decls if isinstance(x, Note))],
                              dims=recs, auto=auto)
         return got, set(inherited)
 

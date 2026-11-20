@@ -7,12 +7,13 @@ import re
 
 import pytest
 
-from aicad import Auto, Box, Cylinder, Extrude, Flange, Holes, Part, Sketch, Thread, build, mm, thread, xyz
+from aicad import Auto, Box, Cylinder, Extrude, Holes, Part, Sketch, Thread, build, mm, thread, xyz
+from aicad.kits.sheet import Flange
 from aicad.drawing.lint import BODY_CODE, CODE
 from aicad.drawing.model import Seg, Text
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.drawing.kernel.drawing_auto import thread_designation
-from aicad.drawing.kernel.drawing_flat import KEY as FLAT
+from aicad.kits.sheet.kernel.drawing_flat import KEY as FLAT
 from aicad.profile import Profile
 from aicad.thread.spec import ThreadSpec
 
@@ -154,7 +155,7 @@ class Tray(Part):
 
 
 def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_ordinates():
-    from aicad.processes.sheet.kernel.sheet_lints import flat_of
+    from aicad.kits.sheet.kernel.sheet_lints import flat_of
 
     r = build(Tray(), SHEET, checks=False)
     sheet, _ = part_drawing(r, "tray", r.profile)
@@ -172,7 +173,7 @@ def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_or
     # drawings, round two: the hole is located on the flat too, along both edges
     assert sorted(x["edge"] for x in sheet.auto if x["view"] == FLAT and x.get("what") == "hole") == ["bottom", "left"]
     assert all(x.get("placed") == "drawn" for x in sheet.auto if x["view"] == FLAT)
-    from aicad.processes.sheet.kernel.fab_sheet import bend_note
+    from aicad.kits.sheet.kernel.fab_sheet import bend_note
 
     texts = [p.text for p in view.prims if isinstance(p, Text)]
     assert sorted(t for t in texts if t.startswith(("UP", "DOWN"))) == sorted(bend_note(b) for b in flat.bends)
@@ -201,3 +202,30 @@ def test_a_welded_tubes_drawing_defers_its_copes_to_the_templates():
     assert not [f for f in sheet.findings if f.code == CODE], sheet.findings  # the cope and the bore: the templates'
     assert not [n for n in notes if "bore" in n]
     assert "⌀25.4" in [x["text"] for x in sheet.auto if x.get("what") == "diameter"]  # its outside: a round
+
+
+def test_a_tube_of_another_process_keeps_its_notes():
+    """A tube's notes are the `tube` trait's, whatever its process (O2 fix batch: every process's drawing hook is asked
+    of every part, each keeping its own guard): a `weld.Tube` subclass made `process = "cnc"` keeps its TUBE, START and
+    END notes and its copes deferred to the templates."""
+    from aicad import Assembly
+    from aicad.kits import weld
+
+    class MilledTube(weld.Tube):
+        process = "cnc"
+
+    class Tee(Assembly):
+        def build(self):
+            self.run = weld.tube((-150 * mm, 0 * mm, 0 * mm), (150 * mm, 0 * mm, 0 * mm), od=38.1 * mm,
+                                 wall=1.65 * mm)
+            self.branch = weld.tube((0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, 200 * mm), od=25.4 * mm,
+                                    wall=0.889 * mm, cls=MilledTube)
+            self.j = weld.cope(self.branch, onto=self.run)
+
+    r = build(Tee(), Profile(process="none", material="steel_4130"), checks=False)
+    sheet, notes = part_drawing(r, "branch", r.profile)
+    text = " ".join(p.text for p in sheet.frame if isinstance(p, Text))
+    assert "TUBE: Ø25.4 x 0.889mm" in text and "cut " in text
+    assert re.search(r"START: coped onto run \(welds/P\d+-branch-start\.svg, [\d.]+mm deep\)", text), text
+    assert "END: " in text
+    assert not [n for n in notes if "bore" in n]  # its bore still the stock's, never a pocket

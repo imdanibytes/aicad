@@ -13,7 +13,10 @@ FDM = Process("fdm", "FDM 3D printing (fused filament)", "fdm",
               holes=HoleRules(allowance=True, teardrop=True, roof=True),
               # a printed thread: modelled, [fits] thread a side, M5 its floor
               threads=ThreadRules(modelled=True, printed=True),
-              extruded=True)
+              extruded=True,
+              # a project.toml with an [fdm] section and no [project] process is an fdm project (projects written
+              # before processes existed keep their lints)
+              default_when_given=True)
 
 SLS = Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",), printed=True, plate=True,
               part_file="stl", colour=ORANGE, scopable=("hole-edge",))

@@ -15,7 +15,8 @@ import pytest
 
 from aicad import M3, M5, M6, Assembly, Box, Holes, Part, build, hole, mm, screw_fits
 from aicad.errors import AicadError
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 
 CNC = Profile(process="cnc", material="aluminium_6061")
 HOLE_LINE = next(i for i, line in enumerate(Path(__file__).read_text().splitlines(), 1)

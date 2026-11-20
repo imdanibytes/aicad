@@ -334,7 +334,7 @@ def test_build_file_end_to_end():
 def test_build_file_uses_the_projects_profile(tmp_path):
     root = tmp_path / "p"
     shutil.copytree(ENCLOSURE, root)
-    (root / "project.toml").write_text('[printer]\nmin_wall = "5mm"\n')
+    (root / "project.toml").write_text('[fdm]\nmin_wall = "5mm"\n')
     result = build_file("parts/enclosure.py", root=root)
     assert any(d.code == "thin-wall" for d in result.diagnostics)
     # an explicit profile wins
@@ -457,7 +457,7 @@ def test_build_file_reports_loading_errors_as_diagnostics():
 
 
 def test_build_file_reports_a_bad_profile(tmp_path):
-    (tmp_path / "project.toml").write_text("[printer]\nnope = 1\n")
+    (tmp_path / "project.toml").write_text("[fdm]\nnope = 1\n")
     (tmp_path / "p.py").write_text("from aicad import Box, Part, mm\n\nclass P(Part):\n"
                                    "    def build(self):\n        self.b = Box(5 * mm, 5 * mm, 5 * mm)\n")
     only(build_file("p.py", root=tmp_path), "bad-profile")

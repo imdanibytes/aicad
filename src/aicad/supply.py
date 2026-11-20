@@ -21,7 +21,6 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from aicad.kits.machining.cnc_rules import METALS, WOODS
 
 OK, MARGINAL, NONE = "ok", "marginal", "none"
 PLASTICS = ("pla", "petg", "abs", "asa", "pa", "nylon", "pom", "acetal", "hdpe", "uhmw", "pc", "acrylic", "pmma")
@@ -29,15 +28,18 @@ TOL = 1e-6  # mm
 
 
 def family_of(material: str) -> str:
-    """A material's family, which a capability may list instead of every grade: "aluminium" (any 6061, 5083...),
-    "steel", "stainless", "brass" (`cnc_rules.METALS`, by prefix), "wood" (`cnc_rules.WOODS`, hardwood, softwood),
-    "plastic" (`PLASTICS`, by prefix), else the material itself."""
+    """A material's family, which a capability may list instead of every grade: a process's own families
+    (`Process.families`: the machining kit's "aluminium" for any 6061, 5083..., "steel", "stainless", "brass" by
+    prefix, "wood" for its woods, hardwood, softwood), else "plastic" (`PLASTICS`, by prefix), else the material
+    itself."""
+    from aicad.kit import function
+    from aicad.process import processes
+
     name = (material or "").lower()
-    for metal in sorted(METALS, key=len, reverse=True):  # "stainless" before "steel"
-        if name.startswith(metal):
-            return metal
-    if name in WOODS or name in ("wood", "hardwood", "softwood"):
-        return "wood"
+    for made in processes().values():
+        family = function(made.families)(name) if made.families is not None else None
+        if family is not None:
+            return family
     if name.split("_")[0] in PLASTICS:
         return "plastic"
     return name

@@ -14,7 +14,8 @@ A process `kind` has one owner: two kits declaring one kind are refused naming b
 and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`Process.exports`):
 another kit's, or one of the core's (`aicad.process.EXPORT_FORMATS`: `stl`, `3mf`, `step`, `cables`, `fab`), is
 refused naming it. One process at most is `in_house`, and it gives its `reach` (`aicad.process.reach_of` reads a part of
-no process with it): a second, in the kit or another, is refused naming both. So has a diagnostic code: a kit's
+no process with it): a second, in the kit or another, is refused naming both. So is a second `default_when_given` (the
+project's process where its section is given), which needs its `settings`. So has a diagnostic code: a kit's
 lint codes (its processes' `lint_infos`, and the body lints they list that the core does not implement) and its
 `warnings` are its, refused to another kit (an analysis kit's `Code` among them) naming the kit, and to the core
 (`aicad.diagnostics.core_codes()`). The registries keep the kits' entries in the kits' load order (each kit's in its
@@ -47,9 +48,9 @@ def _strings(value) -> bool:
 # `reach` and `gear_backlash` (checked on their own)
 _TEXT = ("kind", "description", "colour", "unframed")  # a string
 _FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes",
-          "extruded")  # a bool
+          "extruded", "default_when_given")  # a bool
 _NAMES = ("settings", "lints_module", "pack", "part_file")  # a string or None
-_HOOKS = ("blank", "part_check", "drawing", "view", "bom", "build")  # a "module:function" or None
+_HOOKS = ("blank", "part_check", "drawing", "view", "bom", "build", "tapping", "families")  # a "module:function" or None
 _CODES = ("lints", "scopable", "errors")  # a tuple of codes
 
 
@@ -87,6 +88,8 @@ def _field_problem(p: Process) -> str | None:
             return f"{name} is an aicad.process.{kind.__name__} of True or False fields"
     if p.in_house and p.reach is None:
         return "in_house needs its reach (an aicad.process.CutterReach): a part of shop \"self\" is cut with it"
+    if p.default_when_given and p.settings is None:
+        return "default_when_given needs its settings section: the project's process where that section is given"
     return None
 
 
@@ -113,9 +116,10 @@ def invalid(kit) -> str | None:
         problem = _field_problem(p)
         if problem is not None:
             return f"process {p.kind!r}: {problem}"
-    made = [p.kind for p in kit.processes if p.in_house]
-    if len(made) > 1:
-        return f"its processes {made[0]!r} and {made[1]!r} are both in_house; one process makes a part of shop \"self\""
+    for flag, why in _ONE.items():
+        made = [p.kind for p in kit.processes if getattr(p, flag)]
+        if len(made) > 1:
+            return f"its processes {made[0]!r} and {made[1]!r} are both {flag}; {why}"
     codes = [i.code for p in kit.processes for i in p.lint_infos]
     twice = sorted({c for c in codes if codes.count(c) > 1})
     if twice:
@@ -150,17 +154,24 @@ def core_clash(kit) -> str | None:
     return f"its code {taken[0]!r} is the core's" if taken else None
 
 
+# the flags one process at most has, across every kit: flag -> why
+_ONE = {"in_house": "one process makes a part of shop \"self\"",
+        "default_when_given": "one process is the project's where its section is given"}
+
+
 def refs(kit, every: dict) -> str | None:
-    """Why `kit`'s in-house process clashes with another kit's in `every` (one process makes a part of shop "self":
-    `aicad.process.in_house_process`), naming both, else None."""
-    mine = next((p for p in kit.processes if p.in_house), None)
-    if mine is None:
-        return None
-    for other in every.values():
-        theirs = next((p for p in other.processes if p.in_house), None) if other.name != kit.name else None
-        if theirs is not None:
-            return (f"its process {mine.kind!r} is in_house, and so is the {other.name} kit's {theirs.kind!r} "
-                    f"({other.module}); one process makes a part of shop \"self\"")
+    """Why `kit`'s in-house process, or its default where its section is given, clashes with another kit's in `every`
+    (one process makes a part of shop "self": `aicad.process.in_house_process`; one is the project's process where its
+    section is given), naming both, else None."""
+    for flag, why in _ONE.items():
+        mine = next((p for p in kit.processes if getattr(p, flag)), None)
+        if mine is None:
+            continue
+        for other in every.values():
+            theirs = next((p for p in other.processes if getattr(p, flag)), None) if other.name != kit.name else None
+            if theirs is not None:
+                return (f"its process {mine.kind!r} is {flag}, and so is the {other.name} kit's {theirs.kind!r} "
+                        f"({other.module}); {why}")
     return None
 
 

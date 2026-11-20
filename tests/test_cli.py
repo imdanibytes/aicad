@@ -165,7 +165,7 @@ def test_build_json_is_the_build_result(enclosure, capsys):
     assert code == 0
     assert set(reply) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
                           "cards"}
-    assert reply["profile"] == {"process": "fdm", "material": None}  # a [printer] section: fdm
+    assert reply["profile"] == {"process": "fdm", "material": None}  # an [fdm] section: fdm
     assert reply["schema"] == 1 and reply["ok"] is True
     assert reply["tree"]["path"] == "enclosure"
 

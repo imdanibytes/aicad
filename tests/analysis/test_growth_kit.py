@@ -286,7 +286,8 @@ def test_a_material_with_no_alpha_names_the_key_that_gives_it(tmp_path):
 
 def test_the_project_s_materials_table_gives_an_alpha(tmp_path):
     from aicad.analysis.kits import material_property
-    from aicad.profile import ProfileError, load_profile
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
 
     (tmp_path / "project.toml").write_text("[materials.gt2_belt]\nexpansion = 1.2e-5\n"
                                            "[materials.cf_petg]\ndensity = \"1.3g/cm3\"\nexpansion = 5.5e-5\n")

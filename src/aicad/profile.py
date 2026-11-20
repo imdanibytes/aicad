@@ -38,13 +38,14 @@ settings section.
 - `[catalog]`: the parts catalog's project source (`aicad.library`), `local`, checked here and read there.
 
 Every other section is a kit's (open core spec §4.4): an `aicad.settings.Settings` class the kit declares
-(`Kit(settings=...)`: the fdm kit's `[fdm]` and `[sls]`, the machining kit's `[cnc]`, `[cast]`, `[mould]`, `[sheet]`,
-`[cut]`, `[sewn]`, `[wood]`, the framing kit's `[timber]` and `[board]`), read by its generic reader and given by
-`profile.settings("cnc")` (its defaults where the file has no table); `aicad help project` shows each.
+(`Kit(settings=...)`: the fdm kit's `[fdm]` and `[sls]`, the machining kit's `[cnc]`, the cast, mould, sheet, cut,
+sewn and wood kits' `[cast]`, `[mould]`, `[sheet]`, `[cut]`, `[sewn]`, `[wood]`, the framing kit's `[timber]` and
+`[board]`), read by its generic reader and given by `profile.settings("cnc")` (its defaults where the file has no
+table); `aicad help project` shows each.
 
-The default process: `[project] process`, else `"fdm"` when the file has an
-`[fdm]` section (or its old name, `[printer]`; projects written before processes existed
-keep their lints), else `"none"`; no `project.toml` at all is `"none"`.
+The default process: `[project] process`, else the process whose kit makes it the default where its section is given
+(`Process.default_when_given`: the fdm kit's `fdm`, where the file has an `[fdm]` section, so projects written before
+processes existed keep their lints), else `"none"`; no `project.toml` at all is `"none"`.
 
 Pure Python: never imports OCP or `aicad.kernel`. Loaded from an optional
 `project.toml` next to the user's part files. `find_root(start)`
@@ -63,7 +64,9 @@ from pathlib import Path
 from aicad.analysis.kits import material_properties
 from aicad.core.units import Quantity, mm
 from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, known, process_kinds, processes
-from aicad.settings import (CORE, ProfileError, Settings, defaults, read_quantity, refused, sections, unchecked,
+# `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
+from aicad.settings import ProfileError as _ProfileError, section_names as _section_names
+from aicad.settings import (Settings, declared, defaults, read_quantity, refused, sections, unchecked, unknown_section,
                             unnoted)
 from aicad.store_gc import SizeError, parse_size
 from aicad.run_context import profile_reads as _reads, active_profile as _active
@@ -116,26 +119,26 @@ class Profile:
         get = partial(object.__getattribute__, self)  # not a read the cache records
         process, material = get("process"), get("material")
         if not known(process):
-            raise ProfileError(_unknown_process(process), path="project.process")
+            raise _ProfileError(_unknown_process(process), path="project.process")
         if material is not None and not _known_material(material, get("materials")):
-            raise ProfileError(_unknown_material(material, get("materials")), path="project.material")
+            raise _ProfileError(_unknown_material(material, get("materials")), path="project.material")
         problem = _bad_gear_backlash(get("gear_backlash"))
         if problem is not None:
-            raise ProfileError(problem, path="fits.gear_backlash")
+            raise _ProfileError(problem, path="fits.gear_backlash")
         problem = _bad_hole_allowance(get("hole_allowance"))
         if problem is not None:
-            raise ProfileError(problem, path="fits.hole")
+            raise _ProfileError(problem, path="fits.hole")
         problem = _bad_thread_clearance(get("thread_clearance"))
         if problem is not None:
-            raise ProfileError(problem, path="fits.thread")
+            raise _ProfileError(problem, path="fits.thread")
         problem = _bad_nut_allowance(get("nut_allowance"))
         if problem is not None:
-            raise ProfileError(problem, path="fits.nut")
+            raise _ProfileError(problem, path="fits.nut")
         for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
                              ("sheet", _bad_sheet(get("drawing_sheet"))),
                              ("formats", _bad_formats(get("drawing_formats")))):
             if problem is not None:
-                raise ProfileError(problem, path=f"drawing.{key}")
+                raise _ProfileError(problem, path=f"drawing.{key}")
         with unnoted():  # made, compared with the defaults: no part's reads
             object.__setattr__(self, "sections", _given(get("sections")))
 
@@ -170,12 +173,12 @@ def _given(given) -> dict:
     if not given:
         return {}
     if not isinstance(given, Mapping):
-        raise ProfileError(f"sections is a mapping of section -> settings, got {given!r}", path="sections")
+        raise _ProfileError(f"sections is a mapping of section -> settings, got {given!r}", path="sections")
     out = {}
     every = sections()
     for name in given:
         if name not in every:
-            raise ProfileError(f"unknown section (sections: {', '.join(every)})", path=name)
+            raise _ProfileError(unknown_section(), path=name)
     for name, cls in every.items():
         if name not in given:
             continue
@@ -183,10 +186,22 @@ def _given(given) -> dict:
         if isinstance(value, Mapping):
             value = cls(**value)
         elif type(value) is not cls:
-            raise ProfileError(f"expected a {cls.__name__} or a mapping of its fields, got {value!r}", path=name)
+            value = _remade(value, cls, name)
         if value != defaults(name):
             out[name] = value
     return out
+
+
+def _remade(value, cls, name: str) -> Settings:
+    """`value`, the settings of an earlier class of section `name` (its kit's module reloaded, `aicad.kit.register`
+    replacing the kit: the same section, the same class name), made again as `cls`, the section's class now, from
+    its fields' values (checked as `cls` checks them); anything else is refused."""
+    if not (isinstance(value, Settings) and type(value).section == name
+            and type(value).__qualname__ == cls.__qualname__ and set(declared(type(value))) <= set(declared(cls))):
+        raise _ProfileError(f"expected [{name}]'s settings ({cls.__module__}.{cls.__qualname__}) or a mapping of its "
+                            f"fields, got {value!r}", path=name)
+    with unnoted():
+        return cls(**{key: object.__getattribute__(value, key) for key in declared(type(value))})
 
 
 _FIELDS = frozenset(f.name for f in fields(Profile)) - {"sections"}
@@ -263,12 +278,6 @@ _CATALOG_KEYS = ("local",)  # the parts catalog's (`aicad.library`): the folders
 _MATERIAL_KEYS = ("density",)
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
-
-
-def section_names() -> tuple:
-    """The sections project.toml takes: [project], each kit's (`aicad.settings.sections()`, in the registry's order,
-    each followed by its old names: [printer] after [fdm]), the core's others."""
-    return (CORE[0], *(n for s, cls in sections().items() for n in (s, *cls.old_names)), *CORE[1:])
 
 
 def _bad_gear_backlash(backlash: object) -> str | None:
@@ -391,34 +400,7 @@ def _read_toml(path: Path, filename: str) -> dict:
                 reason = re.sub(r"\s*\(at line \d+, column \d+\)", "", reason)
             where = f" at line {line}, column {column}" if line is not None else ""
             source = f"{filename}:{line}" if line is not None else filename
-            raise ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
-
-
-def _project_kits(raw, root: Path, filename: str) -> None:
-    """`[project] kits = ["noise_kit"]`: the project's own analysis kits (spec §2.8), modules found from the project's
-    folder, each registering its `Kit` on import (its requirements loaded with it); imported before `[materials]` is read, so their material
-    properties parse there as the built-in kits' do."""
-    if raw is None:
-        return
-    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
-        raise refused(filename, "project.kits",
-                      f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
-    import importlib
-    import sys
-
-    where = str(root.resolve())
-    added = where not in sys.path
-    if added:
-        sys.path.insert(0, where)
-    try:
-        for module in raw:
-            try:
-                importlib.import_module(module)
-            except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
-                raise refused(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
-    finally:
-        if added:
-            sys.path.remove(where)
+            raise _ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
 
 
 def _project_kits(raw, root: Path, filename: str) -> None:
@@ -451,8 +433,7 @@ def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
     `bad-profile`) on malformed TOML, an unknown section or key (in
-    section), an unknown process or material, a section and its old name
-    together (`[fdm]` and `[printer]`), a bad unit, a wrong dimension or a bad value
+    section), an unknown process or material, a bad unit, a wrong dimension or a bad value
     (each kit section's by its `aicad.settings.Settings` class):
     the file is its `source`, the key its `path`. See the module docstring
     for the sections and the default process."""
@@ -465,23 +446,15 @@ def load_profile(path: Path | None) -> Profile:
     if isinstance(project, dict):  # its kits first: their sections are sections
         _project_kits(project.get("kits"), Path(path).parent, filename)
 
-    names = section_names()
+    names = _section_names()
     for section in data:
         if section not in names:
-            raise refused(filename, section, f"unknown section (sections: {', '.join(names)})")
+            raise refused(filename, section, unknown_section())
         if not isinstance(data[section], dict):
             raise refused(filename, section, f"expected a table like [{section}], got {data[section]!r}")
 
-    kwargs, given, read = {}, set(), {}
-    for section, cls in sections().items():  # each kit's section, by its Settings class
-        named = [n for n in (section, *cls.old_names) if n in data]
-        if len(named) > 1:
-            raise refused(filename, named[1], f"[{named[1]}] is the old name of [{section}]; keep one of them "
-                                              f"(use [{section}])")
-        if named:
-            given.add(section)
-            read[section] = cls.read(data[named[0]], filename, named[0])
-    kwargs["sections"] = read
+    kwargs = {"sections": {section: cls.read(data[section], filename)  # each kit's section, by its Settings class
+                           for section, cls in sections().items() if section in data}}
 
     for key, raw in data.get("cache", {}).items():  # M6c: checked here, read by cache_max_size
         if key not in _CACHE_KEYS:
@@ -561,7 +534,7 @@ def load_profile(path: Path | None) -> Profile:
     for key in project:
         if key not in _PROJECT_KEYS:
             raise refused(filename, f"project.{key}", f"unknown key (keys: {', '.join(_PROJECT_KEYS)})")
-    kwargs["process"] = "fdm" if "fdm" in given else "none"  # projects written before processes existed
+    kwargs["process"] = _default_process(data)
     if "process" in project:
         raw = project["process"]
         if not isinstance(raw, str) or raw not in processes():
@@ -574,6 +547,13 @@ def load_profile(path: Path | None) -> Profile:
         kwargs["material"] = raw
 
     return Profile(**kwargs)
+
+
+def _default_process(data: dict) -> str:
+    """The project's process where `[project] process` is not given: the process whose kit says so of its section
+    given (`Process.default_when_given`: the fdm kit's `fdm`, for `[fdm]`, as projects written before processes
+    existed read), else `"none"`."""
+    return next((p.kind for p in processes().values() if p.default_when_given and p.settings in data), "none")
 
 
 def _parse_density(raw: object, filename: str, key: str) -> Quantity:
@@ -619,7 +599,7 @@ def cache_max_size(root: str | os.PathLike, strict: bool = False) -> int | None:
             raise refused(PROJECT_FILE, "cache.max_size", str(err)) from None
     except OSError:
         return None
-    except ProfileError:
+    except _ProfileError:
         if strict:
             raise
         return None

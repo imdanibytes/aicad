@@ -8,7 +8,8 @@ from aicad import Assembly, Box, Length, Part, build, mm
 from aicad.kits.wood import wood_rules as rules
 from aicad.errors import AicadError
 from aicad.kits import wood
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 
 OAK = Profile(process="wood", material="white_oak")
 

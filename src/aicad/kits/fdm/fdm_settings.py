@@ -1,7 +1,7 @@
-"""The fdm kit's settings (open core spec §4.4): `[fdm]`, the FDM printer's (`[printer]` its old name, still read; both
-at once is `bad-profile`), and `[sls]`, which has no keys yet. Each an `aicad.settings.Settings`, declared by the kit's
-`Kit(settings=...)` and read through `Profile.settings("fdm")`. The printing lints, `min_wall()` and
-`max_overhang()` with no argument, holds' printed sections and the hole vocabulary's printed sizes read `[fdm]`.
+"""The fdm kit's settings (open core spec §4.4): `[fdm]`, the FDM printer's, and `[sls]`, which has no keys yet. Each
+an `aicad.settings.Settings`, declared by the kit's `Kit(settings=...)` and read through `Profile.settings("fdm")`.
+The printing lints, `min_wall()` and `max_overhang()` with no argument, holds' printed sections and the hole
+vocabulary's printed sizes read `[fdm]`.
 
 Light: imports `aicad.settings` and the units alone (never OCP, `aicad.kernel` or the kit's heavier modules)."""
 import math
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.core.units import Quantity, deg, mm
-from aicad.settings import Settings, read_direction, read_lengths, refused, setting
+from aicad.settings import Settings, read_direction, read_lengths, read_number, refused, setting
 
 
 def _bad_layer_height(layer_height: Quantity, nozzle: Quantity) -> str | None:
@@ -56,10 +56,7 @@ def _read_safety(raw: object, filename: str, key: str) -> tuple:
         value = (raw["short"], raw["sustained"])
     else:
         value = (raw, raw)
-    problem = _bad_safety(value)
-    if problem is not None:
-        raise refused(filename, key, problem)
-    return tuple(float(v) for v in value)
+    return tuple(read_number(v, filename, key) for v in value)  # checked by `_bad_safety` as the settings are made
 
 
 def _read_volume(raw: object, filename: str, key: str) -> tuple:
@@ -73,8 +70,7 @@ class FdmSettings(Settings):
     process, when called without an argument."""
 
     section: ClassVar[str] = "fdm"
-    old_names: ClassVar[tuple] = ("printer",)
-    help: ClassVar[str] = "the printer, read on fdm parts unless a line says otherwise ([printer] is its old name: not both)"
+    help: ClassVar[str] = "the printer, read on fdm parts unless a line says otherwise"
     unknown_key: ClassVar[str] = "unknown key"
 
     nozzle: Quantity = setting(

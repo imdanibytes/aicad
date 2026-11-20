@@ -7,7 +7,8 @@ from aicad import Box, Part, build, mm
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
 from aicad.process import MATERIALS, mechanical_of, service_temp_of
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 from aicad.structure import data as d
 
 MPA = Quantity(1.0, "stress")

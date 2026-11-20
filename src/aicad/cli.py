@@ -205,7 +205,8 @@ from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS
-from aicad.profile import PROJECT_FILE, ProfileError, cache_max_size, find_root
+from aicad.profile import PROJECT_FILE, cache_max_size, find_root
+from aicad.settings import ProfileError
 from aicad.analysis.kits import tables as analysis_tables
 from aicad.help_pages import TOPICS, topic_names
 from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,

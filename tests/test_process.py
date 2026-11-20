@@ -109,9 +109,9 @@ def test_process_resolves_own_then_ancestor_then_project():
 
 @pytest.mark.parametrize("toml, kind", [
     (None, "none"),  # no project.toml
-    ('[printer]\nmin_wall = "0.8mm"\n', "fdm"),  # back-compat: a printer means fdm
-    ('[fdm]\nmin_wall = "0.8mm"\n', "fdm"),
-    ('[project]\nprocess = "cnc"\n\n[printer]\nmin_wall = "0.8mm"\n', "cnc"),
+    ('[fdm]\nmin_wall = "0.8mm"\n', "fdm"),  # an [fdm] section and no process: fdm (Process.default_when_given)
+    ('[cnc]\ncutter = "6mm"\n', "none"),  # a section whose process is not the default where given
+    ('[project]\nprocess = "cnc"\n\n[fdm]\nmin_wall = "0.8mm"\n', "cnc"),
     ('[material]\ndensity = "1.1g/cm3"\n', "none"),
 ])
 def test_the_project_default_process(tmp_path, toml, kind):

@@ -21,12 +21,13 @@ do), checked against the live registry (`aicad.process.processes()`: every kind 
 
 A process's own code reaches the core through its `Process` hooks (`aicad.process.Process`), so none of these is needed
 outside its kit. What is left is recorded here with its count and why, exactly: one that rises fails (go through a
-hook, or move the code into the kit); one that falls fails too, so the ratchet is lowered with it. Most of what is left
-is O3's (spec §5): the profile's default process, `cables.clip_rules` and `supply`. (O3 T1 moved `profile.py`'s
-settings readers, their help and `process.shop_of`'s check into the kits' settings classes, `aicad.settings`; O3 T2
-removed the `"fdm"` defaults of `hole/` and `thread/` and the core's other FDM branches: `process=` is a required
+hook, or move the code into the kit); one that falls fails too, so the ratchet is lowered with it. What is left is a
+kit's other names, not its process's. (O3 T1 moved `profile.py`'s settings readers, their help and `process.shop_of`'s
+check into the kits' settings classes, `aicad.settings`; O3 T2 removed the `"fdm"` defaults of `hole/` and `thread/` and the core's other FDM branches: `process=` is a required
 keyword on a free-standing spec's methods, a hole on a part resolves for that part's process, and FDM's rules are the
-fdm kit's `Process(holes=, threads=, extruded=)`.)"""
+fdm kit's `Process(holes=, threads=, extruded=)`. O3 T3 made the default process the kit's (`Process.default_when_given`:
+the fdm kit's, where `[fdm]` is given) and moved the machining rules `cables.clip_rules` and `supply` read into the
+cnc process's `tapping` and `families` hooks.)"""
 import ast
 import re
 
@@ -34,20 +35,14 @@ import pytest
 
 from tests.architecture.source import _resolve, modules
 
-O3 = "O3"  # what O3's settings sections and required `process=` (spec §4.3, §4.4) remove
-
 # (module, kind): (count, why it stays)
 LITERALS = {
-    # O3 (T2): the profile's default process, fdm when the file has an [fdm] section (or its old name)
-    ("aicad.profile", "fdm"): (1, f"{O3}: the default process, fdm when [fdm] or [printer] is given"),
     # not a process: a table of words that happens to be a kind alone
     ("aicad._build", "gear"): (1, "WEAK_GEAR_WORDS: the gear card's search keyword, a word, not the process"),
 }
 
 # (module, kit package): (count, why it stays)
 PATHS = {
-    ("aicad.supply", "aicad.kits.machining"): (1, f"{O3}: the supply's material families (cnc_rules.METALS, WOODS)"),
-    ("aicad.cables.clip_rules", "aicad.kits.machining"): (1, f"{O3}: a clip's host wall (cnc_rules.WALLS, tap relief)"),
     # not the process: a kit's other names, which the core reaches for
     ("aicad.kernel.measure.run", "aicad.kits.fdm"): (1, "fdm.split's seams bring their screw_fits (the fdm kit's "
                                                         "split, not its process)"),

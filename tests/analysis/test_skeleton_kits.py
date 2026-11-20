@@ -134,7 +134,7 @@ def test_a_projects_own_kit_is_registered_before_its_materials_are_read(tmp_path
         registry.unregister("sk_growth")
         sys.modules.pop("my_growth", None)
     (tmp_path / "project.toml").write_text('[project]\nkits = ["no_such_kit"]\n')
-    from aicad.profile import ProfileError
+    from aicad.settings import ProfileError
 
     with pytest.raises(ProfileError, match="no_such_kit"):
         load_profile(tmp_path / "project.toml")

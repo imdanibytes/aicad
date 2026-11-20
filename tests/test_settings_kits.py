@@ -12,8 +12,8 @@ from aicad.core.units import Quantity, mm
 from aicad.help_pages import project_text
 from aicad.kit import Kit, KitError
 from aicad.process import Process, processes
-from aicad.profile import Profile, ProfileError, field_names, load_profile, not_checked, recording_reads, section_names
-from aicad.settings import CORE, Settings, help_lines, keys, sections, setting
+from aicad.profile import Profile, field_names, load_profile, not_checked, recording_reads
+from aicad.settings import CORE, ProfileError, Settings, defaults, help_lines, keys, section_names, sections, setting
 
 BUILT_IN = {"fdm": ("fdm", "sls"), "machining": ("cnc",), "cast": ("cast",), "mould": ("mould",), "sheet": ("sheet",),
             "cut": ("cut",), "sewn": ("sewn",), "wood": ("wood",), "framing": ("timber", "board")}
@@ -28,7 +28,6 @@ class KilnSettings(Settings):
     """A test kit's section, `[kiln_t1]`."""
 
     section: ClassVar[str] = "kiln_t1"
-    old_names: ClassVar[tuple] = ("oven_t1",)
     help: ClassVar[str] = "the kiln, read on slip-cast parts\nits second line"
 
     largest: Quantity = setting(400 * mm, '"400mm"', "the kiln's largest piece", unit="length")
@@ -54,7 +53,7 @@ def test_each_built_in_section_is_its_kits_in_the_kits_order():
     owners = {c.section: k.name for k in registry.kits() for c in k.settings}
     assert owners == {s: kit for kit, ss in BUILT_IN.items() for s in ss}
     assert list(sections()) == [c.section for k in registry.kits() for c in k.settings]
-    assert section_names() == ("project", "fdm", "printer", *[s for s in sections() if s != "fdm"], *CORE[1:])
+    assert section_names() == ("project", *sections(), *CORE[1:])
     for kind, p in processes().items():
         assert p.settings is None or p.settings in [c.section for c in registry.KITS[_owner(kind)].settings], kind
 
@@ -67,7 +66,7 @@ def test_a_kits_section_is_read_given_shown_and_taken_out_again(tmp_path):
     toml = tmp_path / "project.toml"
     toml.write_text('[kiln_t1]\nlargest = "300mm"\nglaze = "celadon"\n')
     with registry.registered(_kit(KilnSettings)):
-        assert "kiln_t1" in sections() and "oven_t1" in section_names()
+        assert "kiln_t1" in sections() and "kiln_t1" in section_names()
         got = load_profile(toml).settings("kiln_t1")
         assert (got.largest, got.glaze, got.cones) == (300 * mm, "celadon", 6)
         assert Profile().settings("kiln_t1") == KilnSettings()
@@ -77,18 +76,18 @@ def test_a_kits_section_is_read_given_shown_and_taken_out_again(tmp_path):
             "  cones = 6  the cone fired to"]
         assert {"kiln_t1.largest", "kiln_t1.glaze", "kiln_t1.cones"} <= set(field_names())
     assert "kiln_t1" not in sections() and "[kiln_t1]" not in project_text()
-    with pytest.raises(ProfileError, match=r"unknown section \(sections: project, fdm, printer"):
+    with pytest.raises(ProfileError, match=r"unknown section \(sections: project, fdm, sls"):
         load_profile(toml)
 
 
 @pytest.mark.parametrize("body, path, words", [
     ('[kiln_t1]\nsize = "3mm"\n', "kiln_t1.size", "unknown key (keys: largest, glaze, cones)"),
     ('[kiln_t1]\nlargest = "3"\n', "kiln_t1.largest", "expected a length like 3mm, got '3'"),
-    ('[oven_t1]\nlargest = "3deg"\n', "oven_t1.largest", "expected a length like 3mm, got '3deg'"),
+    ('[kiln_t1]\nlargest = "3deg"\n', "kiln_t1.largest", "expected a length like 3mm, got '3deg'"),
     ('[kiln_t1]\nglaze = "matt"\n', "kiln_t1.glaze", "glaze is \"clear\" or \"celadon\", got 'matt'"),
     ('[kiln_t1]\ncones = 5\n', "kiln_t1.cones", "expected one of 4, 6, 10, got int"),
-    ('[oven_t1]\nlargest = "3m"\n', "oven_t1.largest", "the kiln holds at most 2m"),
-    ('[kiln_t1]\n[oven_t1]\n', "oven_t1", "[oven_t1] is the old name of [kiln_t1]; keep one of them (use [kiln_t1])"),
+    ('[kiln_t1]\nlargest = "3m"\n', "kiln_t1.largest", "the kiln holds at most 2m"),
+    ('[oven_t1]\nlargest = "3m"\n', "oven_t1", "unknown section (sections: project, fdm, sls, "),
 ])
 def test_the_reader_refuses_naming_the_section_and_key(tmp_path, body, path, words):
     toml = tmp_path / "project.toml"
@@ -96,8 +95,8 @@ def test_the_reader_refuses_naming_the_section_and_key(tmp_path, body, path, wor
     with registry.registered(_kit(KilnSettings)):
         with pytest.raises(ProfileError) as err:
             load_profile(toml)
-    assert (err.value.code, err.value.path, err.value.message, err.value.source) == (
-        "bad-profile", path, words, "project.toml")
+    assert (err.value.code, err.value.path, err.value.source) == ("bad-profile", path, "project.toml")
+    assert err.value.message == words or (words.endswith(", ") and err.value.message.startswith(words))
 
 
 def test_settings_made_in_code_are_checked_and_at_their_defaults_dropped():
@@ -139,13 +138,47 @@ def test_a_section_another_kit_has_is_refused_naming_both():
     assert err.value.code == "bad-kit" and "mill_t1" not in registry.KITS
 
 
-def test_an_old_name_another_kit_has_is_refused():
+def test_a_section_has_one_name():
+    """No section has an old name read for it (`[printer]` is not `[fdm]`): a kit may take `printer`."""
     @dataclass(frozen=True)
     class Printer(Settings):
         section: ClassVar[str] = "printer"
 
-    with pytest.raises(KitError, match=r"its settings section 'printer' is the fdm kit's"):
-        registry.register(_kit(Printer, name="printer_t1"))
+    with registry.registered(_kit(Printer, name="printer_t1")):
+        assert sections()["printer"] is Printer and sections()["fdm"] is not Printer
+    assert not hasattr(Settings, "old_names")
+
+
+def test_an_unknown_section_is_refused_in_one_wording(tmp_path):
+    words = "unknown section (sections: " + ", ".join(section_names()) + ")"
+    toml = tmp_path / "project.toml"
+    toml.write_text("[kiln_t9]\n")
+    for call in (lambda: load_profile(toml), lambda: Profile(sections={"kiln_t9": {}}),
+                 lambda: Profile().settings("kiln_t9"), lambda: defaults("kiln_t9")):
+        with pytest.raises(ProfileError) as err:
+            call()
+        assert (err.value.path, err.value.message) == ("kiln_t9", words)
+
+
+def test_profile_gives_no_name_of_aicad_settings():
+    import aicad.profile
+
+    assert not hasattr(aicad.profile, "ProfileError") and not hasattr(aicad.profile, "section_names")
+
+
+def test_a_value_is_checked_once(tmp_path, monkeypatch):
+    calls = []
+
+    def glaze(value):
+        calls.append(value)
+        return _bad_glaze(value)
+
+    monkeypatch.setitem(KilnSettings.__dataclass_fields__["glaze"].metadata["setting"].__dict__, "check", glaze)
+    toml = tmp_path / "project.toml"
+    toml.write_text('[kiln_t1]\nglaze = "celadon"\n')
+    with registry.registered(_kit(KilnSettings)):
+        load_profile(toml)
+    assert calls.count("celadon") == 1  # (the defaults, made once to compare, check "clear")
 
 
 @pytest.mark.parametrize("name", CORE)
@@ -201,3 +234,68 @@ def test_a_process_gives_its_gear_backlash():
     assert gear_backlash_for(Profile(process="cnc")) == 0.05 * mm and gear_backlash_for(Profile()) == 0.1 * mm
     with pytest.raises(KitError, match="gear_backlash is a length of 0mm or more, or None"):
         Kit(name="bad_t1", module="tests.bad_t1", processes=(Process("slipcast", "x", None, gear_backlash=0.1),))
+
+
+_KILN_KIT = '''from dataclasses import dataclass
+from typing import ClassVar
+
+from aicad.core.units import Quantity, mm
+from aicad.kit import Kit, register
+from aicad.settings import Settings, setting
+
+
+@dataclass(frozen=True)
+class KilnSettings(Settings):
+    section: ClassVar[str] = "kiln_t3"
+    help: ClassVar[str] = "the kiln"
+
+    largest: Quantity = setting(400 * mm, '"400mm"', "the kiln's largest piece", unit="length")
+
+
+KIT = register(Kit(name="kiln_t3", module=__name__, settings=(KilnSettings,)))
+'''
+
+
+@pytest.fixture
+def kiln_kit(tmp_path):
+    """A project's own kit module, `kiln_kit_t3`, declaring `[kiln_t3]`; dropped from `sys.modules` and unregistered
+    after the test."""
+    import sys
+
+    (tmp_path / "kiln_kit_t3.py").write_text(_KILN_KIT, encoding="utf-8")
+    (tmp_path / "project.toml").write_text('[project]\nkits = ["kiln_kit_t3"]\n\n[kiln_t3]\nlargest = "300mm"\n',
+                                           encoding="utf-8")
+    yield tmp_path
+    sys.modules.pop("kiln_kit_t3", None)
+    if "kiln_t3" in registry.KITS:
+        registry.unregister("kiln_t3")
+
+
+def test_a_profile_outlives_its_kits_module_reloaded(kiln_kit):
+    """A project's kit reloaded (`aicad.kit.register` replacing the kit, its section's class a new one): a profile read
+    before is made again (`dataclasses.replace`, `with_settings`) with its section's values in the new class."""
+    import importlib
+    import sys
+    from dataclasses import replace
+
+    profile = load_profile(kiln_kit / "project.toml")
+    old = type(profile.settings("kiln_t3"))
+    sys.path.insert(0, str(kiln_kit))
+    try:
+        importlib.reload(sys.modules["kiln_kit_t3"])
+    finally:
+        sys.path.remove(str(kiln_kit))
+    new = sections()["kiln_t3"]
+    assert new is not old and new.__qualname__ == old.__qualname__
+    again = replace(profile, process="none")
+    assert type(again.settings("kiln_t3")) is new and again.settings("kiln_t3").largest == 300 * mm
+    assert profile.with_settings("kiln_t3", largest=200 * mm).settings("kiln_t3").largest == 200 * mm
+
+
+def test_another_sections_settings_are_refused_naming_the_class():
+    with pytest.raises(ProfileError) as err:
+        Profile(sections={"cnc": defaults("fdm")})
+    assert err.value.path == "cnc"
+    assert err.value.message.startswith("expected [cnc]'s settings (aicad.kits.machining.machining_settings."
+                                        "CncSettings) or a mapping of its fields, got FdmSettings(")
+

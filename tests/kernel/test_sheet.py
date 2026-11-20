@@ -213,7 +213,8 @@ def test_height_is_for_a_flange_up_to_90deg_and_length_past_it():
 
 
 def test_the_sheet_section_is_read_and_checked(tmp_path):
-    from aicad.profile import ProfileError, load_profile
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
 
     toml = tmp_path / "project.toml"
     toml.write_text('[project]\nprocess = "sheet"\nmaterial = "steel"\n[sheet]\nradius = "1.5mm"\nk_factor = 0.4\n'

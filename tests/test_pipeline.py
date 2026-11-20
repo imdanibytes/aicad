@@ -36,7 +36,7 @@ from tests.helpers import without_deprecated
 HERE = Path(__file__)
 
 PROJECT_TOML = """\
-[printer]
+[fdm]
 nozzle = "0.4mm"
 min_wall = "1.0mm"
 max_overhang = "45deg"

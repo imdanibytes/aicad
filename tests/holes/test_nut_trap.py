@@ -51,7 +51,7 @@ def test_fits_nut_reads_from_project_toml(tmp_path):
     (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n[fits]\nnut = "0.4mm"\n')
     assert load_profile(tmp_path / "project.toml").nut_allowance == 0.4 * mm
     (tmp_path / "project.toml").write_text('[fits]\nnut = "-0.1mm"\n')
-    from aicad.profile import ProfileError
+    from aicad.settings import ProfileError
 
     with pytest.raises(ProfileError) as exc:
         load_profile(tmp_path / "project.toml")

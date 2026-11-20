@@ -169,7 +169,10 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
               # Hubs' feasible lines (and every recommended one under a shop of "self")
               errors=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner", "cnc-pocket-depth",
                       "cnc-thin-wall", "cnc-undercut"),
-              blank="aicad.kits.machining.kernel.cnc_lints:blank")
+              blank="aicad.kits.machining.kernel.cnc_lints:blank",
+              # a blind tapped hole's drill past its thread and the wall under it (a clip's tapped hole, on any host
+              # the shop taps); a maker's material families (aicad.supply)
+              tapping="aicad.kits.machining.cnc_rules:tapping", families="aicad.kits.machining.cnc_rules:material_family")
 
 # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled part's
 # (`aicad.kits.machining.kernel.turn_lints`)

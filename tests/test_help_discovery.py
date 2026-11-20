@@ -14,8 +14,8 @@ from aicad.cli import _filled, main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
 from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _MATERIAL_KEYS, _PROJECT_KEYS,
-                           Profile, gear_backlash_for, load_profile, read_value, section_names)
-from aicad.settings import keys, sections
+                           Profile, gear_backlash_for, load_profile, read_value)
+from aicad.settings import keys, section_names, sections
 from aicad.structure import data
 from tests.reach.test_g2b_reach import Block, Roof
 
@@ -79,8 +79,7 @@ def _page_keys(text: str) -> dict[str, dict[str, str]]:
 
 
 def _parser_keys() -> dict[str, set[str]]:
-    """Every key load_profile accepts, by section, from the parser's own tables and each kit's settings class ([printer]
-    is [fdm]'s old name)."""
+    """Every key load_profile accepts, by section, from the parser's own tables and each kit's settings class."""
     return {"project": set(_PROJECT_KEYS), **{s: set(keys(cls)) for s, cls in sections().items()},
             "drawing": set(_DRAWING_KEYS),
             "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {*_MATERIAL_KEYS, *material_properties()},
@@ -92,8 +91,8 @@ def test_help_project_lists_every_key_the_parser_accepts():
     page = _page_keys(text)
     by_section = {name.split(".")[0]: keys for name, keys in page.items()}  # [materials.fr4] is [materials.<name>]
     accepted = _parser_keys()
-    assert set(accepted) | {"printer"} == set(section_names())
-    assert "[printer]" in text  # the old name, said once
+    assert set(accepted) == set(section_names())
+    assert "[printer]" not in text  # no old name: one name a section
     for section, keys in accepted.items():
         assert section in by_section, f"[{section}] is missing from aicad help project"
         missing = keys - set(by_section[section])

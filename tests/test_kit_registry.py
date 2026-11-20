@@ -95,7 +95,8 @@ def test_a_projects_kit_gets_its_requirement_with_it(modules, monkeypatch, tmp_p
 
 
 def test_a_projects_kit_missing_its_requirement_is_refused(modules, tmp_path):
-    from aicad.profile import ProfileError, load_profile
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
 
     registry.load_builtin()
     modules("glaze_kit", "glaze", ("no_such_kit",))

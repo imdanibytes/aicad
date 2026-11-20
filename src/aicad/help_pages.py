@@ -296,8 +296,10 @@ def _process_lines() -> list[str]:
     from aicad.process import processes
 
     kinds = list(processes())
+    given = next((p for p in processes().values() if p.default_when_given), None)  # `Process.default_when_given`
+    default = f"{given.kind} when the file has an [{given.settings}] section, else none" if given else "none"
     text = (f"process = \"fdm\"  the process of a part that sets none (its own, else an ancestor's, else this): "
-            f"{', '.join(kinds[:-1])} or {kinds[-1]}. Default fdm when the file has an [fdm] section, else none. fdm "
+            f"{', '.join(kinds[:-1])} or {kinds[-1]}. Default {default}. fdm "
             f"parts get the printing lints (aicad help lints) and the printed holes' allowances (aicad help holes); a "
             f"part's class sets its own:")
     return textwrap.wrap(text, PAGE_WIDTH, initial_indent="  ", subsequent_indent="    ", break_long_words=False,
@@ -320,8 +322,9 @@ _PROJECT_LINES = (
     "  material = \"petg\"  an example (default: none named, the anonymous material of [material] density): the",
     "    material of a part that sets none, a built-in (aicad help materials) or one of [materials.<name>]; mass()",
     "    weighs by its density, holds and screw_fits(load=) read its strength",
-    "  kits = []  the default: none; the project's own analysis kits (like [\"noise_kit\"]), modules found from",
-    "    its folder, each registering a Kit on import (aicad help analyses), imported before [materials]",
+    "  kits = []  the default: none; the project's own kits (like [\"noise_kit\"]), modules found from its folder,",
+    "    each registering a Kit on import (aicad help analyses), imported before any section is read: their sections and",
+    "    material keys read as the built-in kits' do",
     "",
     _KIT_SECTIONS,  # written out by `project_text`: each kit's settings section, from the registry
     "[drawing]  the drawings (aicad drawing, the fab pack's drawings/; aicad help drawing)",

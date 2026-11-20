@@ -256,7 +256,8 @@ def test_the_bend_order_and_force_lints():
 
 
 def test_the_sheet_sections_round_two_keys(tmp_path):
-    from aicad.profile import ProfileError, load_profile
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
     from aicad.kits.sheet.sheet_rules import PUNCH_NAMES
     from aicad.kits.sheet.sheet_settings import PUNCHES
 

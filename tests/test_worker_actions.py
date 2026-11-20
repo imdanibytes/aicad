@@ -461,10 +461,10 @@ def _stats(root: Path, cache: BuildCache) -> tuple[list[str], list[str]]:
 
 
 def test_a_lint_only_profile_change_keeps_every_part_a_hit(tmp_path):
-    root = _write(tmp_path / "keyed", {**KEYED, "project.toml": '[printer]\nmax_overhang = "45deg"\n'})
+    root = _write(tmp_path / "keyed", {**KEYED, "project.toml": '[fdm]\nmax_overhang = "45deg"\n'})
     cache = BuildCache(None)
     assert _stats(root, cache)[0] == []
-    (root / "project.toml").write_text('[printer]\nmax_overhang = "60deg"\nmin_wall = "1.2mm"\n'
+    (root / "project.toml").write_text('[fdm]\nmax_overhang = "60deg"\nmin_wall = "1.2mm"\n'
                                        'build_volume = ["100mm", "100mm", "100mm"]\n'
                                        'print_direction = [0, 1, 0]\n\n[material]\ndensity = "1.05g/cm3"\n')
     assert _stats(root, cache) == (["asm", "asm.holed", "asm.plain"], [])

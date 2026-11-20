@@ -13,8 +13,7 @@ A settings class is a frozen dataclass, one per section, each field declared wit
         kerf: Quantity | None = setting(None, '"0.2mm"', "an example (default: the method's) ...", unit="length",
                                         check=_bad_kerf)
 
-- the class: `section` (its `[name]`, lower case), `old_names` (the section's old names, still read: `[printer]` for
-  `[fdm]`; two of them given at once are refused), `help` (the help page's header after `[name]  `; a `\\n` breaks
+- the class: `section` (its `[name]`, lower case), `help` (the help page's header after `[name]  `; a `\\n` breaks
   its line, the next indented two), `unknown_key` (the words an unknown key is refused in, else "unknown key (keys:
   ...)", listing them in their declared order), and `invalid()`, a check across its fields (`(key, problem)` or
   None: the FDM printer's layer height, at most its nozzle).
@@ -22,13 +21,13 @@ A settings class is a frozen dataclass, one per section, each field declared wit
   TOML value its help line shows (the default, or an example the help says is one); `help`, the line's words (a `\\n`
   breaks it, the next indented four); `unit`, the `Quantity` dimension a TOML string is read as ("length", "angle",
   "force"), refused in `expected_quantity`'s words; `read`, a reader of its own (`(raw, filename, key) -> value`,
-  refusing with `refused`), in place of the unit's; `check`, why a value is not one (`value -> str | None`), run on
-  the value read and on every one the class is made with; `values`, the values it takes (refused as "expected one of
+  refusing with `refused`), in place of the unit's; `check`, why a value is not one (`value -> str | None`), run once
+  as the class is made (from a table read or in code); a reader shapes the value and leaves the checking to it; `values`, the values it takes (refused as "expected one of
   ..."), where it has no `check`; `checked` False for a setting only the fab pack and drawings read, never a check,
   a lint or a part's build (left out of the checks' cache keys: `[cnc] tolerance`). `read` and `check` are callables
   or `"module:function"` names, read on first use.
 
-One generic reader, `Settings.read(table, filename, name)`, turns a TOML table into the class, refusing an unknown key
+One generic reader, `Settings.read(table, filename)`, turns a TOML table into the class, refusing an unknown key
 or a bad value as `bad-profile` (`ProfileError`, its path `section.key`). `Profile.settings("cnc")` returns the
 section's object, its defaults where the project has no table (`aicad.profile`). Reading a field records
 `"cnc.cutter"` while a part records (`aicad.profile.recording_reads`), as a `Profile` field's name is.
@@ -65,7 +64,7 @@ _EXAMPLE_UNIT = {"length": "mm", "angle": "deg", "force": "N", "stress": "bar", 
 class ProfileError(AicadError):
     """A bad `project.toml`: the file is the error's `source` (`project.toml`,
     or `project.toml:LINE` for a TOML syntax error) and the key its `path`
-    (`printer.min_wall`), as in `to_dict()`. `str()` reads
+    (`fdm.min_wall`), as in `to_dict()`. `str()` reads
     `"<file>: <key>: <message>"`."""
 
     code = "bad-profile"
@@ -210,7 +209,6 @@ class Settings:
     table, `read`."""
 
     section: ClassVar[str] = ""
-    old_names: ClassVar[tuple] = ()
     help: ClassVar[str] = ""
     unknown_key: ClassVar[str | None] = None
 
@@ -241,34 +239,28 @@ class Settings:
         return object.__getattribute__(self, name)
 
     @classmethod
-    def read(cls, table: dict, filename: str, name: str | None = None) -> "Settings":
+    def read(cls, table: dict, filename: str) -> "Settings":
         """The settings `table` (a `project.toml` section, as TOML read it) gives, the rest at their defaults; an
-        unknown key or a bad value refused as `bad-profile`, naming `filename` and `name.key` (`name` the section's
-        name in the file: an old name where it used one)."""
-        name = name or cls.section
+        unknown key or a bad value refused as `bad-profile`, naming `filename` and `section.key`. Each key is read
+        here (its unit, or its own reader) and checked once, as the class is made (`__post_init__`)."""
         specs = declared(cls)
         values = {}
         for key, raw in table.items():
-            where = f"{name}.{key}"
+            where = f"{cls.section}.{key}"
             spec = specs.get(key)
             if spec is None:
                 raise refused(filename, where, cls.unknown_key if cls.unknown_key is not None
                               else f"unknown key (keys: {', '.join(specs)})")
             if spec.read is not None:
-                value = _function(spec.read)(raw, filename, where)
+                values[key] = _function(spec.read)(raw, filename, where)
             elif spec.unit is not None:
-                value = read_quantity(raw, spec.unit, filename, where)
+                values[key] = read_quantity(raw, spec.unit, filename, where)
             else:
-                value = raw
-            why = problem(spec, value)
-            if why is not None:
-                raise refused(filename, where, why)
-            values[key] = value
+                values[key] = raw
         try:
             return cls(**values)
-        except ProfileError as err:  # its fields together: the key named as the file names its section
-            key = (err.path or "").partition(".")[2]
-            raise refused(filename, f"{name}.{key}" if key else name, err.message) from None
+        except ProfileError as err:  # a value, or its fields together: refused in the file
+            raise refused(filename, err.path, err.message) from None
 
 
 def help_lines(cls) -> list:
@@ -318,11 +310,23 @@ def settings_class(section: str):
     return sections().get(section)
 
 
+def section_names() -> tuple:
+    """The sections project.toml takes: [project], each kit's (`sections()`, in the registry's order), the core's
+    others."""
+    return (CORE[0], *sections(), *CORE[1:])
+
+
+def unknown_section() -> str:
+    """The one wording a section project.toml does not take is refused in, wherever it is named (a file's table, a
+    `Profile`'s `sections`, `Profile.settings(name)`)."""
+    return f"unknown section (sections: {', '.join(section_names())})"
+
+
 def defaults(section: str) -> Settings:
     """`section`'s settings at their defaults (made once); an unknown section is `bad-profile`."""
     cls = settings_class(section)
     if cls is None:
-        raise ProfileError(f"unknown section (the kits' sections: {', '.join(sections())})", path=section)
+        raise ProfileError(unknown_section(), path=section)
     got = _DEFAULTS.get(cls)
     if got is None:
         got = _DEFAULTS[cls] = cls()

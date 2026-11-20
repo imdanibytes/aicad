@@ -6,7 +6,8 @@ import math
 import pytest
 
 from aicad import M3, UNC6_32, mm, thread
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 from aicad.thread import ThreadError
 
 FDM = Profile(process="fdm")

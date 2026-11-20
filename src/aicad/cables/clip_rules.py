@@ -355,16 +355,17 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                          thread=(wall + nut_h, None, f"through the {wall:g}mm sheet and its {nut_h:g}mm nut "
                                                      f"(ISO 4032)"),
                          screw=name, engagement=None)
-        from aicad.kits.machining.cnc_rules import WALLS, tap_relief_needed
+        from aicad.process import tapping_of
 
         drill = d - pitch
         depth = min(TAP_DEPTH.value * d, wall)
         through = depth >= wall - 1e-9
         # a blind tap's drill runs 0.5·D past its thread (Hubs, the cnc-tap-depth rule), through where the wall left
         # under it would be thinner than Hubs' recommended wall (plastic's 1.5mm, the larger: cnc-thin-wall): the
-        # tap's last full thread is at its depth (the small gaps: the router's 6mm taps were drilled 6mm)
-        floor = max(w[0].value for w in WALLS.values())
-        deep = depth + tap_relief_needed(d)
+        # tap's last full thread is at its depth (the small gaps: the router's 6mm taps were drilled 6mm): the host's
+        # process's tapping, else the shop's machine's (`aicad.process.tapping_of`: the machining kit's cnc)
+        relief, floor = tapping_of(process)(d)
+        deep = depth + relief
         deep = wall if through or deep > wall - floor + 1e-9 else deep
         thread = ((depth, None, f"all of the {depth:g}mm wall it is tapped through") if through else
                   (ENGAGE_MIN.value * d, depth, f"at least 1·d ({SCREW_FITS.title}), no deeper than its thread, "

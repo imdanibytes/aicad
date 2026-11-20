@@ -8,7 +8,8 @@ import pytest
 from aicad import library
 from aicad.cli import main
 from aicad.library import builtin, scan
-from aicad.profile import ProfileError, load_profile
+from aicad.profile import load_profile
+from aicad.settings import ProfileError
 
 KNOB = "examples/knob"
 

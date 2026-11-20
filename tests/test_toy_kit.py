@@ -1,7 +1,7 @@
 """The toy kit (open core spec §4.9): `tests/kits_toy/pottery`, a kit that lives in the tests, never in `src`, and
 plugs in with no core edit. O1: it registers as a `Kit`, lists, and its catalog part is found by `aicad catalog`.
-O2: its process, `slipcast`, with a feature, a lint and a drawing note. Each section a later step adds (O3-O5) has its
-test here, skipped until it lands."""
+O2: its process, `slipcast`, with a feature, a lint and a drawing note. O3: its settings section, `[slipcast]`, read by
+its hooks. Each section a later step adds (O4-O5) has its test here, skipped until it lands."""
 import math
 
 import pytest
@@ -186,12 +186,61 @@ def test_its_bom_and_pack(pots, tmp_path):
     assert "`slipcast.md`" in (pack / "README.md").read_text()
 
 
-LATER = "lands in O3..O5"
+LATER = "lands in O4..O5"
 
 
-@pytest.mark.skip(reason=LATER)
-def test_its_settings():
-    """O3: a `[pottery]` section in project.toml (firing shrinkage)."""
+# --- O3: its settings section, `[slipcast]`, read by its lint, its notes, its BOM and its pack -------------------------
+
+
+def test_its_settings(kit, tmp_path):
+    """`[slipcast]` is a section while the kit is registered: read by the core's generic reader, refused naming the
+    section and key, shown on `aicad help project`, and gone with the kit."""
+    from aicad.help_pages import project_text
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError, sections
+
+    toml = tmp_path / "project.toml"
+    toml.write_text('[project]\nprocess = "slipcast"\n\n[slipcast]\nmin_wall = "1.5mm"\nshrinkage = 0.1\n')
+    own = load_profile(toml).settings("slipcast")
+    assert (own.min_wall, own.shrinkage) == (1.5 * mm, 0.1) and sections()["slipcast"] is pottery.settings.SlipcastSettings
+    assert Profile().settings("slipcast").min_wall == 3 * mm
+    assert "[slipcast]  slip casting" in project_text() and '  min_wall = "3mm"  slip-wall' in project_text()
+    for body, path, words in (('min_wall = "3"', "slipcast.min_wall", "expected a length like 3mm, got '3'"),
+                              ("shrinkage = 0.5", "slipcast.shrinkage", "expected a fraction from 0 to 0.2"),
+                              ("glaze = 1", "slipcast.glaze", "unknown key (keys: min_wall, shrinkage)")):
+        toml.write_text(f"[slipcast]\n{body}\n")
+        with pytest.raises(ProfileError) as err:
+            load_profile(toml)
+        assert err.value.path == path and err.value.message.startswith(words)
+
+
+def test_its_settings_are_gone_once_its_block_ends(tmp_path):
+    from aicad.help_pages import project_text
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
+
+    with registry.registered(pottery.KIT):
+        pass
+    (tmp_path / "project.toml").write_text("[slipcast]\n")
+    with pytest.raises(ProfileError, match="unknown section"):
+        load_profile(tmp_path / "project.toml")
+    assert "[slipcast]" not in project_text()
+
+
+def test_its_lint_and_notes_read_its_settings(kit):
+    """The 2mm pot's walls pass under `[slipcast] min_wall = "1.5mm"`; its notes and BOM words carry the shrinkage."""
+    from aicad.drawing.kernel.drawing import part_drawing
+    from aicad.drawing.svg import write_svg
+    from aicad.kernel.fab_bom import bom_build
+
+    lax = Profile(sections={"slipcast": {"min_wall": 1.5 * mm, "shrinkage": 0.1}})
+    result = build(Pot(), lax)
+    assert _codes(result, "slip-wall") == []
+    assert len(_codes(build(Pot(), Profile(sections={"slipcast": {"min_wall": 2.5 * mm}})), "slip-wall")) == 6
+    sheet, _ = part_drawing(result, "pot", result.profile)
+    assert "1. SLIP CAST: plaster mould, drained at 1.5mm wall" in write_svg(sheet)
+    rows = {r.id: r for r in bom_build(result, result.profile).rows}
+    assert rows["P01"].stock == "60 x 60 x 44 mm fired, 10% over in the mould"
 
 
 @pytest.mark.skip(reason=LATER)

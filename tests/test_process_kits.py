@@ -215,16 +215,17 @@ def test_an_export_format_another_kit_has_is_refused_naming_it():
 
 
 def test_a_second_in_house_process_is_refused_naming_both():
-    from aicad.process import in_house_process
+    from aicad.process import CutterReach, in_house_process
 
+    reach = CutterReach(4.0, 16.0)
     with pytest.raises(KitError, match=r"kit 'mill_t8' \(tests.mill_t8\): its process 'slipcast' is in_house, and so "
                                        r"is the machining kit's 'cnc' \(aicad.kits.machining\)"):
         registry.register(Kit(name="mill_t8", module="tests.mill_t8",
-                              processes=(Process("slipcast", "x", None, in_house=True),)))
+                              processes=(Process("slipcast", "x", None, in_house=True, reach=reach),)))
     assert "mill_t8" not in registry.KITS and in_house_process().kind == "cnc"
     with pytest.raises(KitError, match=r"its processes 'a' and 'b' are both in_house"):
-        Kit(name="mill_t8", module="tests.mill_t8", processes=(Process("a", "x", None, in_house=True),
-                                                               Process("b", "x", None, in_house=True)))
+        Kit(name="mill_t8", module="tests.mill_t8", processes=(Process("a", "x", None, in_house=True, reach=reach),
+                                                               Process("b", "x", None, in_house=True, reach=reach)))
 
 
 @pytest.mark.parametrize("fields, why", [
@@ -240,6 +241,7 @@ def test_a_second_in_house_process_is_refused_naming_both():
     ({"part_check": "x"}, "part_check is a 'module:function' or None"),
     ({"colour": None}, "colour is a string"),
     ({"reach": (4.0, 16.0)}, "reach is an aicad.process.CutterReach or None"),
+    ({"in_house": True}, "in_house needs its reach"),  # reach_of would raise for a part of shop "self"
 ])
 def test_a_process_field_of_the_wrong_type_is_refused(fields, why):
     with pytest.raises(KitError, match=f"process 'slipcast': {why}"):

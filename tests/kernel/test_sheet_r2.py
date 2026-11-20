@@ -301,3 +301,15 @@ def test_nesting_turns_a_part_to_fit():
     (p,) = got.sheets[0].placed
     assert p.turn in (90, 270)
     assert p.place((0, 0)) == pytest.approx(tuple(p.polygon.exterior.coords[0])) or p.polygon.bounds[2] <= 245
+
+
+def test_a_feature_the_sheet_kit_has_no_operation_for_is_named():
+    """O2 fix batch: `apply` names a feature class it has no operation for, not a bare StopIteration (`bad-kit`)."""
+    from aicad.kit import KitError
+    from aicad.kits.sheet.kernel.sheet_features import apply
+
+    class Bead:
+        path = "plate/bead"
+
+    with pytest.raises(KitError, match="the sheet kit has no operation for a Bead"):
+        apply(Bead(), object(), {}, {})

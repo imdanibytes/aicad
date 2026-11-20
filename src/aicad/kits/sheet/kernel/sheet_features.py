@@ -35,6 +35,7 @@ from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import np_unit as _unit
 from aicad.kernel.feature_apply import face_set, local_frame
 from aicad.core.graph import ModelError
+from aicad.kit import KitError
 from aicad.kits.sheet.features import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Louvres, Perforation
 
 TOL = 1e-4  # mm: a face this near a plane lies on it
@@ -883,6 +884,9 @@ def apply(feature, body: TaggedShape | None, datums: dict, roles: dict) -> Tagge
                                                                                     roles), feature)
     if isinstance(feature, Corner):
         return corner(body, feature)
-    frame = local_frame(body, datums, feature.face, feature, roles)
-    op = {Louvres: louvres, Embosses: embosses, ExtrudedHoles: extruded_holes, Perforation: perforation}
-    return next(op[cls] for cls in type(feature).__mro__ if cls in op)(body, frame, feature)  # a subclass as its base
+    ops = {Louvres: louvres, Embosses: embosses, ExtrudedHoles: extruded_holes, Perforation: perforation}
+    op = next((ops[cls] for cls in type(feature).__mro__ if cls in ops), None)  # a subclass as its base
+    if op is None:
+        raise KitError(f"the sheet kit has no operation for a {type(feature).__name__} (apply takes a Flange, Corner, "
+                       f"Louvres, Embosses, ExtrudedHoles or Perforation, or a subclass of one)", path=feature.path)
+    return op(body, local_frame(body, datums, feature.face, feature, roles), feature)

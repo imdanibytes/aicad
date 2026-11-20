@@ -13,9 +13,10 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 A process `kind` has one owner: two kits declaring one kind are refused naming both (`aicad.kit.register`, `bad-kit`),
 and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`Process.exports`):
 another kit's, or one of the core's (`aicad.process.EXPORT_FORMATS`: `stl`, `3mf`, `step`, `cables`, `fab`), is
-refused naming it. One process at most is `in_house`: a second, in the kit or another, is refused naming both. So has a diagnostic code: a kit's lint codes
-(its processes' `lint_infos`, and the body lints they list that the core does not implement) and its `warnings` are
-its, refused to another kit (an analysis kit's `Code` among them) naming the kit, and to the core
+refused naming it. One process at most is `in_house`, and it gives its `reach` (`aicad.process.reach_of` reads a part of
+no process with it): a second, in the kit or another, is refused naming both. So has a diagnostic code: a kit's
+lint codes (its processes' `lint_infos`, and the body lints they list that the core does not implement) and its
+`warnings` are its, refused to another kit (an analysis kit's `Code` among them) naming the kit, and to the core
 (`aicad.diagnostics.core_codes()`). The registries keep the kits' entries in the kits' load order (each kit's in its
 declared order), the core's around them as each registry says.
 
@@ -74,6 +75,8 @@ def _field_problem(p: Process) -> str | None:
         return "places is a whole number of decimals, 0 or more"
     if p.reach is not None and not isinstance(p.reach, CutterReach):
         return "reach is an aicad.process.CutterReach or None"
+    if p.in_house and p.reach is None:
+        return "in_house needs its reach (an aicad.process.CutterReach): a part of shop \"self\" is cut with it"
     return None
 
 

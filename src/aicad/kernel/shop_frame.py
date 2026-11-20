@@ -75,16 +75,16 @@ def _override(node):
 def setup_cover_of(node, profile) -> tuple:
     """`(body, cover)`: `node`'s `cnc_brep` body, read with its process's reach rules (`aicad.process.reach_of`), and
     its setup cover (`cnc_brep.setup_cover` over the faces' reaching sets and the floor edges' options, the
-    `cnc-setups` lint's own cover), made once per node: the frame and the hole tables both read it."""
+    `cnc-setups` lint's own cover), made once per node and reach: the frame and the hole tables both read it."""
     from aicad.kernel import cnc_brep as brep
     from aicad.process import reach_of
 
-    memo = node.__dict__.get("_fab_cover")
-    if memo is None:
-        body = brep.read(node, reach_of(node.part, profile))
-        memo = node.__dict__["_fab_cover"] = (
-            body, brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body)))
-    return memo
+    reach = reach_of(node.part, profile)
+    memo = node.__dict__.setdefault("_fab_cover", {})  # by the reach it was read with (a CutterReach is frozen)
+    if reach not in memo:
+        body = brep.read(node, reach)
+        memo[reach] = (body, brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body)))
+    return memo[reach]
 
 
 def _first_up(node, axis: int, profile) -> str:

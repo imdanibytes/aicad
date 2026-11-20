@@ -485,9 +485,9 @@ def freeform_overhangs(part, **fields):
 
     profile = fdm(**fields)
     shape = nurbs(evaluate(part).local_body.shape)
-    fdm = profile.settings("fdm")
-    return list(raw(shape, fdm.print_direction, fdm.max_overhang.value, fdm.max_round_top.value,
-                    plate=fdm.layer_height.value))
+    printer = profile.settings("fdm")
+    return list(raw(shape, printer.print_direction, printer.max_overhang.value, printer.max_round_top.value,
+                    plate=printer.layer_height.value))
 
 
 def test_a_freeform_flat_bottom_on_the_plate_is_not_an_overhang():

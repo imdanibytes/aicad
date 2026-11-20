@@ -18,7 +18,8 @@ src/aicad/
   guides/        the M2c design guides, deprecated (pure Python)
   _build.py      aicad.build(): record, evaluate, lint, check, run the card rules
   project.py     loading part files, overrides
-  profile.py     project.toml; process.py: the processes, their lints, the materials
+  profile.py     project.toml's core sections; settings.py: the contract of a kit's section; process.py: the
+                 processes, their hooks, the materials
   cache.py       the build cache
   worker.py      the build worker process; client.py talks to it
   actions.py     the actions the CLI and the worker serve

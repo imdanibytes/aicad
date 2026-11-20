@@ -182,6 +182,44 @@ A kit declares a settings class per `project.toml` section: typed fields with de
 86 callers move to the new spelling in the same step and the flat names are deleted. `aicad help project` is generated
 from the declarations.
 
+**Landed in O3** (2026-11-20, plan `docs/superpowers/plans/2026-11-20-aicad-open-core-o3-plan.md`).
+
+- *The contract* (`aicad.settings`, its docstring the reference). A section is a frozen dataclass subclassing
+  `Settings`: `section` (its `[name]`), `help` (the help page's header), `unknown_key` (optional words an unknown key is
+  refused in), `invalid()` (a check across fields: `[fdm]`'s layer height at most its nozzle), and each field a
+  `setting(default, shown, help, unit=, check=, read=, values=, checked=)`. One generic reader, `Settings.read(table,
+  filename)`, reads each key by its unit (`"length"`, `"angle"`, `"force"`) or its own reader and refuses an unknown
+  key or a bad value as `bad-profile` naming `section.key`; every value is checked once, as the class is made, read
+  from a file or made in code. `checked=False` keeps a key out of the checks' cache keys (`[cnc] tolerance`). A field
+  read while a part records is noted as `section.key`, as a `Profile` field is, so a part's cache key holds it.
+- *Sections per kit* (`Kit(settings=...)`, merged by `aicad.settings_kits`; a section has one owner, a clash refused
+  naming both kits, and one name: the old `[printer]` is gone, every project and fixture writes `[fdm]`): the fdm
+  kit's `[fdm]` and `[sls]`, the machining kit's `[cnc]`, the cast, mould, sheet, cut, sewn and wood kits' `[cast]`,
+  `[mould]`, `[sheet]`, `[cut]`, `[sewn]`, `[wood]`, the framing kit's `[timber]` and `[board]`; a project kit's own
+  (`[project] kits`, imported before any section is read), and the toy kit's `[slipcast]` from the tests, read by its
+  `slip-wall` lint, its notes, BOM and pack. `Process.settings` names its kit's section. A kit reloaded (`register`
+  replacing it) leaves earlier profiles working: a section's settings of the earlier class are made again as the new.
+- *The core's sections* (`aicad.settings.CORE`): `[project]`, `[drawing]`, `[fits]`, `[materials]`, `[material]`,
+  `[cache]`, `[catalog]`, read by `aicad.profile` and refused to a kit. `Profile`'s fields are exactly theirs plus
+  `sections`; every kit key is read as `profile.settings("cnc").cutter` (a ratchet,
+  `tests/architecture/test_profile_flat_names.py`, keeps the flat names gone). An unknown section is refused in one
+  wording wherever it is named. `aicad help project` writes each kit's section from its declaration.
+- *The default process* is the kit's: `Process.default_when_given` (the fdm kit's `fdm`) is the project's process
+  where its section is given and `[project] process` is not; one process at most.
+- *Holes and threads* (§4.3's hooks): `Process.holes` (`HoleRules`: `allowance`, `teardrop`, `roof`) and
+  `Process.threads` (`ThreadRules`: `modelled`, `printed`) say how a process makes them beyond their nominal sizes; the
+  fdm kit's `fdm` sets them all, every other process none. `process=` is a required keyword on a free-standing hole or
+  thread spec's methods (`HoleSpec.resolve`, `explain(process=)`, ...); a hole on a part resolves for that part's
+  process. `Process.extruded` marks fused filament (`load-across-layers`, a section's walls and infill, a gear's top
+  land and module floor).
+- *Gears*: `GearSpec.checks`/`RackSpec.checks` take `part=` or `process=`; `Mesh.checks`, `WormPair.checks` and
+  `Planetary.checks` take `parts=` (a part per gear) or `process=`, each gear held to its own process's rules, never
+  the project's; `Planetary.options(..., process=)` names the process its search is for.
+- *The process-name ratchet* is at zero for processes: the core reads no process kind and imports no process's kit
+  but for its non-process names (`fdm.split`, the weld kit's joints, the composite kit's glue-ups, the wood kit as the
+  reference's example). `cables.clip_rules`' tapped hole reads `Process.tapping` (the machining kit's Hubs relief and
+  wall, the in-house process's for a host of any other) and `supply.family_of` reads `Process.families`.
+
 ### 4.5 Materials
 
 Callers read typed objects (`Printed`, `Metal`), and printed data is per material and process (coupons along and

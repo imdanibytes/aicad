@@ -54,6 +54,14 @@ notes), `view` (an extra view), `blank` and `bom` (the BOM's words and rows), `p
 says what each hook is called with; `tests/kits_toy/pottery` is a worked one (a `slipcast` process from outside
 `src/`).
 
+A kit adds a `project.toml` section with `settings=(KilnSettings,)` (`from aicad.settings import Settings, setting`):
+a frozen dataclass whose `section` names it (one kit owns it; the core's `[project]`, `[fits]`, `[drawing]`,
+`[materials]`, `[material]`, `[cache]` and `[catalog]` are refused) and whose fields are each a `setting(default,
+shown, help, unit=, check=, read=, values=)`. aicad reads the table with one reader (an unknown key or bad value is
+`bad-profile` naming `section.key`), the kit's code reads it as `profile.settings("kiln")`, and `aicad help project`
+shows it from the declaration. A process names its section in `Process(..., settings="kiln")`; `aicad.settings`'s
+docstring is the contract.
+
 ## The shell: zsh on macOS
 
 Claude Code runs commands in zsh, and on a Mac the tools are BSD's. Nine design-agent runs lost about 44 calls to the same few mistakes (`docs/superpowers/practice/probe-metrics/FINDINGS.md`, theme 11):

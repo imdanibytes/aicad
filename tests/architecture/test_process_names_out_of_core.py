@@ -5,15 +5,19 @@ do), checked against the live registry (`aicad.process.processes()`: every kind 
 
 - **a kind as a string**, where the code reads it as a process (a bare `"cut"`, `"sheet"` or `"turn"` is a boolean, a
   drawing's sheet or a placement's turn far more often, so a string is counted only in these places):
-  - compared (`==`, `!=`, `in`) with an expression that says `process` (`process_of(part, p).value == "cnc"`,
-    `resolved.process in ("turn", "gear")`, `m.process("pilot") == "fdm"`);
+  - compared (`==`, `!=`, `in`) with, or matched (`match ...: case "cnc":`) on, an expression that says `process`
+    (`process_of(part, p).value == "cnc"`, `resolved.process in ("turn", "gear")`, `m.process("pilot") == "fdm"`) or
+    a name bound from one in the same function or module (`kind = process_of(p, q).value; kind == "cnc"`,
+    `own = processes()[k]; own.kind == "cnc"`), or from a `.kind` (`kind = made.kind`); a module constant whose value
+    is a kind (`CNC = "cnc"`) compared so counts as its kind;
   - the default of a parameter, the value of a keyword argument or of a `"process"` dict entry or item, whose name
     says `process` (`process: str = "fdm"`, `{"process": "cnc"}`);
   - the key of a subscript or `.get()` of an expression that says `process` (`processes()["sheet"]`);
   - a table of kinds: a module- or class-level dict keyed only by kinds, or a tuple, list or set of kinds alone
     (`_READERS = {"cnc": ..., "cast": ...}`, `LAYERED = ("fdm",)`).
 - **a module path into a process's kit**: an import of, or a string naming, a module of a kit that declares a process
-  (`aicad.kits.machining.cnc_rules`, `aicad.kits.wood`), or of the old `aicad.processes`.
+  (`aicad.kits.machining.cnc_rules`, `aicad.kits.wood`, `from aicad.kits import machining`, a relative import resolved
+  against the module), or of the old `aicad.processes`.
 
 A process's own code reaches the core through its `Process` hooks (`aicad.process.Process`), so none of these is needed
 outside its kit. What is left is recorded here with its count and why, exactly: one that rises fails (go through a
@@ -25,14 +29,15 @@ import re
 
 import pytest
 
-from tests.architecture.source import modules
+from tests.architecture.source import _resolve, modules
 
 O3 = "O3"  # what O3's settings sections and required `process=` (spec §4.3, §4.4) remove
 
 # (module, kind): (count, why it stays)
 LITERALS = {
     # O3: the profile's flat settings, read and checked per process section (`[cnc]`, `[cast]`, ...), its FDM fields
-    ("aicad.profile", "fdm"): (1, f"{O3}: the default process, fdm when [fdm] or [printer] is given"),
+    ("aicad.profile", "fdm"): (3, f"{O3}: the default process, fdm when [fdm] or [printer] is given; [fdm]'s old "
+                                  f"name [printer] among the sections, and [fdm] read apart from the other readers"),
     ("aicad.profile", "sls"): (1, f"{O3}: the [sls] section's reader"),
     ("aicad.profile", "cnc"): (3, f"{O3}: the [cnc] section's reader and check, and [fits] gear_backlash's cnc default"),
     ("aicad.profile", "cast"): (2, f"{O3}: the [cast] section's reader and check"),
@@ -81,6 +86,8 @@ PATHS = {
     ("aicad.structure.holds", "aicad.kits.fdm"): (1, "an fdm.split stands for its pieces in a holds() path"),
     ("aicad.kernel.build_order", "aicad.kits.composite"): (1, "a glue-up of wound plies is worded \"wound and cured "
                                                               "as one\" (the composite kit's joints)"),
+    ("aicad.kernel.build_order", "aicad.kits.weld"): (1, "a weldment is its children welded into one connected set "
+                                                         "(the weld kit's joints_of, not its process)"),
     ("aicad.reference", "aicad.kits.wood"): (1, "the reference's kit section: the wood kit its worked example"),
 }
 
@@ -119,10 +126,109 @@ def _says_process(node) -> bool:
     return bool(FIELDS.search(ast.unparse(node)))
 
 
-def _strings(node, kinds: set) -> list:
-    """The kinds among `node`'s string constants (itself, or each item of a tuple, list or set)."""
+def _strings(node, kinds: set, consts: dict | None = None) -> list:
+    """The kinds among `node`'s string constants (itself, or each item of a tuple, list or set), a module constant
+    of `consts` (`{name: kind}`) as its kind."""
     items = node.elts if isinstance(node, (ast.Tuple, ast.List, ast.Set)) else [node]
-    return [x.value for x in items if isinstance(x, ast.Constant) and x.value in kinds]
+    consts = consts or {}
+    return [x.value if isinstance(x, ast.Constant) else consts[x.id] for x in items
+            if (isinstance(x, ast.Constant) and x.value in kinds) or (isinstance(x, ast.Name) and x.id in consts)]
+
+
+def _constants(tree, kinds: set) -> dict:
+    """`{name: kind}`: the module's constants whose value is a kind (`CNC = "cnc"`)."""
+    out = {}
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and isinstance(stmt.value, ast.Constant) and \
+                stmt.value.value in kinds:
+            for t in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]):
+                if isinstance(t, ast.Name):
+                    out[t.id] = stmt.value.value
+    return out
+
+
+def _process_ish(node, tainted: frozenset) -> bool:
+    """Whether `node` says `process`, or reads a name bound from such an expression (`_taint`)."""
+    return _says_process(node) or any(isinstance(n, ast.Name) and n.id in tainted for n in ast.walk(node))
+
+
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def _own(scope) -> list:
+    """The nodes of `scope` (a module or a function), its nested functions' bodies aside (each is its own scope)."""
+    out, todo = [], list(ast.iter_child_nodes(scope))
+    while todo:
+        node = todo.pop()
+        out.append(node)
+        if not isinstance(node, FUNCTIONS):
+            todo += ast.iter_child_nodes(node)
+    return out
+
+
+def _bindings(nodes) -> list:
+    """`(target, value)` for each name binding among `nodes`: assignments, `for` loops, comprehensions, `with ... as`,
+    `:=`."""
+    out = []
+    for n in nodes:
+        if isinstance(n, ast.Assign):
+            out += [(t, n.value) for t in n.targets]
+        elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
+            out.append((n.target, n.value))
+        elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            out.append((n.target, n.iter))
+        elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+            out.append((n.optional_vars, n.context_expr))
+    return out
+
+
+def _bound(target) -> list:
+    """The names a binding's target binds (`a`, `a, (b, *c)`; not `x[k]`'s or `x.y`'s)."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, ast.Starred):
+        return _bound(target.value)
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [n for t in target.elts for n in _bound(t)]
+    return []
+
+
+def _taint(nodes, base: frozenset) -> frozenset:
+    """The names bound among `nodes` from an expression that says `process` (`process_of(...)`, `processes()[k]`, a
+    process-named variable), from a `.kind`, or from another such name, with `base`'s (the enclosing scope's)."""
+    names, pairs = set(base), _bindings(nodes)
+    grown = True
+    while grown:
+        grown = False
+        for target, value in pairs:
+            if _process_ish(value, frozenset(names)) or (isinstance(value, ast.Attribute) and value.attr == "kind"):
+                new = set(_bound(target)) - names
+                if new:
+                    names |= new
+                    grown = True
+    return frozenset(names)
+
+
+def _mark_scopes(scope, base: frozenset = frozenset()) -> None:
+    """Mark each comparison and `match` with the names `_taint` finds in its function or module."""
+    own = _own(scope)
+    tainted = _taint(own, base)
+    for node in own:
+        if isinstance(node, (ast.Compare, ast.Match)):
+            node._tainted = tainted
+        elif isinstance(node, FUNCTIONS):
+            _mark_scopes(node, tainted)
+
+
+def _patterns(pattern, kinds: set) -> list:
+    """The kinds a `case` pattern matches by value (`case "cnc":`, `case "cnc" | "cast":`)."""
+    if isinstance(pattern, ast.MatchValue):
+        return _strings(pattern.value, kinds)
+    if isinstance(pattern, ast.MatchOr):
+        return [k for p in pattern.patterns for k in _patterns(p, kinds)]
+    if isinstance(pattern, ast.MatchAs) and pattern.pattern is not None:
+        return _patterns(pattern.pattern, kinds)
+    return []
 
 
 def _within(node, kinds: set) -> list:
@@ -155,14 +261,18 @@ def _table(value, kinds: set) -> list:
 
 def literal_kinds(tree, kinds: set) -> list:
     """Each kind a module's code reads as a process, once per place (the module docstring's rules)."""
-    out = []
+    out, consts = [], _constants(tree, kinds)
+    _mark_scopes(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Compare):
-            operands = [node.left, *node.comparators]
+            operands, tainted = [node.left, *node.comparators], node._tainted
             for i, x in enumerate(operands):
-                found = _strings(x, kinds)
-                if found and any(_says_process(y) for j, y in enumerate(operands) if j != i):
+                found = _strings(x, kinds, consts)
+                if found and any(_process_ish(y, tainted) for j, y in enumerate(operands) if j != i):
                     out += found
+        elif isinstance(node, ast.Match):
+            if _process_ish(node.subject, node._tainted):
+                out += [k for case in node.cases for k in _patterns(case.pattern, kinds)]
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             a = node.args
             pairs = list(zip(a.args[len(a.args) - len(a.defaults):], a.defaults)) + \
@@ -204,8 +314,9 @@ def _assigned_first(tree) -> None:
 PATH = re.compile(r"\baicad(?:\.[A-Za-z_]\w*)+")
 
 
-def kit_paths(tree, packages: tuple) -> list:
-    """The process kits' packages (or `aicad.processes`) a module imports or names in a string, once per place."""
+def kit_paths(tree, packages: tuple, name: str = "", is_package: bool = False) -> list:
+    """The process kits' packages (or `aicad.processes`) a module imports or names in a string, once per place: `from
+    aicad.kits import machining` as `aicad.kits.machining`, a relative import resolved against the module `name`."""
     skip = _docstrings(tree)
     roots = (*packages, "aicad.processes")
 
@@ -216,8 +327,9 @@ def kit_paths(tree, packages: tuple) -> list:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             paths = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            paths = [node.module]
+        elif isinstance(node, ast.ImportFrom):
+            base = _resolve(node, name, is_package)
+            paths = [base, *(f"{base}.{a.name}" for a in node.names)]
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
             paths = PATH.findall(node.value)
         else:
@@ -236,7 +348,7 @@ def _counts() -> tuple[dict, dict]:
         _assigned_first(tree)
         for k in literal_kinds(tree, kinds):
             literals[(name, k)] = literals.get((name, k), 0) + 1
-        for p in kit_paths(tree, packages):
+        for p in kit_paths(tree, packages, name, m.path.name == "__init__.py"):
             paths[(name, p)] = paths.get((name, p), 0) + 1
     return literals, paths
 
@@ -291,12 +403,30 @@ def _kinds_in(src: str) -> list:
     ('p = PROCESSES.get("cut")', ["cut"]),
     ('READERS = {"cnc": a, "cut": b}', ["cnc", "cut"]),
     ('LAYERED = ("fdm",)', ["fdm"]),
+    # a name bound from a process (in the same function or module), a module constant, a `match`
+    ('def f(p, q):\n    kind = process_of(p, q).value\n    if kind == "cnc": pass', ["cnc"]),
+    ('kind = process_of(p, q).value\ndef f():\n    return kind in ("cut", "sheet")', ["cut", "sheet"]),
+    ('def f(k):\n    own = processes()[k]\n    if own.kind == "cnc": pass', ["cnc"]),
+    ('def f(made):\n    kind = made.kind\n    return kind != "fdm"', ["fdm"]),
+    ('def f(p):\n    for s in process_sections():\n        x = s if s != "fdm" else None', ["fdm"]),
+    ('def f(process):\n    p = process\n    return p == "turn"', ["turn"]),
+    ('CNC = "cnc"\ndef f(p, q):\n    return process_of(p, q).value == CNC', ["cnc"]),
+    ('CNC = "cnc"\ndef f(process):\n    return process in (CNC, "gear")', ["cnc", "gear"]),
+    ('match process_of(p, q).value:\n    case "cnc": pass\n    case "cut" | "sheet": pass\n    case _: pass',
+     ["cnc", "cut", "sheet"]),
+    ('def f(k):\n    own = processes()[k]\n    match own.kind:\n        case "fdm": pass', ["fdm"]),
     # not a process: a boolean's kind, a drawing's sheet, a placement's turn, a word among other words
     ('if kind == "cut": pass', []),
     ('fields = {"sheet": "1/1", "scale": s}', []),
     ('t = require(turn, "angle", "turn", source)', []),
     ('WORDS = ("gear", "gears", "gearbox")', []),
     ('def f(kind: str = "cut"): pass', []),
+    # not a process: a name bound from one elsewhere, or only into a subscript; a constant compared with no process;
+    # a match on something else
+    ('def f(p, q):\n    kind = process_of(p, q).value\ndef g(kind):\n    return kind == "cut"', []),
+    ('def f(kw, key):\n    kw[key] = process\n    return key == "sheet"', []),
+    ('CUT = "cut"\nok = mode == CUT', []),
+    ('match placement:\n    case "turn": pass', []),
 ])
 def test_the_rules_see_a_kind_read_as_a_process_and_nothing_else(src, want):
     assert _kinds_in(src) == want
@@ -307,3 +437,20 @@ def test_the_path_rule_sees_imports_and_strings_into_a_process_kit():
            'from aicad.kits.cnc import tools\nfrom aicad.processes.cnc import Y\ndef f():\n    """aicad.kits.wood."""\n')
     got = sorted(kit_paths(ast.parse(src), ("aicad.kits.machining", "aicad.kits.sheet", "aicad.kits.wood")))
     assert got == ["aicad.kits.machining", "aicad.kits.sheet", "aicad.kits.wood", "aicad.processes"]
+
+
+@pytest.mark.parametrize("src, name, is_package, want", [
+    ("from aicad.kits import machining", "aicad.foo", False, ["aicad.kits.machining"]),
+    ("from aicad.kits import joined_pairs, wood", "aicad.foo", False, ["aicad.kits.wood"]),
+    ("from .kits.wood import x", "aicad.foo", False, ["aicad.kits.wood"]),
+    ("from ..kits import machining", "aicad.kernel.foo", False, ["aicad.kits.machining"]),
+    ("from .machining import cnc_rules", "aicad.kits", True, ["aicad.kits.machining"]),
+    ("from . import machining", "aicad.kits.foo", False, ["aicad.kits.machining"]),
+    # not a process kit: the kits' package itself, a kit that declares no process, a relative import elsewhere
+    ("from aicad.kits import joined_pairs", "aicad.foo", False, []),
+    ("from .kits.cable import x", "aicad.foo", False, []),
+    ("from .wood import x", "aicad.kernel.foo", False, []),
+])
+def test_the_path_rule_reads_names_imported_from_a_package_and_relative_imports(src, name, is_package, want):
+    got = kit_paths(ast.parse(src), ("aicad.kits.machining", "aicad.kits.wood"), name, is_package)
+    assert sorted(got) == want

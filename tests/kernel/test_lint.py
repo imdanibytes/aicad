@@ -20,7 +20,7 @@ from aicad.profile import Profile
 
 def fdm(**fields) -> Profile:
     """A profile declaring FDM printing, the process whose lints these tests exercise."""
-    return Profile(process="fdm", **fields)
+    return Profile(process="fdm", sections={"fdm": fields})
 
 
 def of(diags, code):

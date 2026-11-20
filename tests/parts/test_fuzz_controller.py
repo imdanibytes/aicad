@@ -33,7 +33,7 @@ def test_far_soft_limit_stays_inside_the_travel(stroke, past, t, where):
 def test_homing_mask_is_the_negative_axes(negatives, end, sign):
     letters = "xyz"[:len(negatives)]
     axes = tuple(fc.AxisSettings(k, 400, 6000, 1000, 300, 1.0, 0.2, n, 1.0) for k, n in zip(letters, negatives))
-    settings = fc.Settings("m", "grbl_esp32", axes, 1, 500, 1.0, (tuple(letters),))
+    settings = fc.ControllerSettings("m", "grbl_esp32", axes, 1, 500, 1.0, (tuple(letters),))
     lines = dict(line[1:].split("=") for line in fc.grbl_text(settings).splitlines())
     mask = int(lines["23"])
     assert [bool(mask >> i & 1) for i in range(len(letters))] == negatives

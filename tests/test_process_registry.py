@@ -12,7 +12,8 @@ from hypothesis import strategies as st
 from aicad import Part
 from aicad.lints import lints, processes_of
 from aicad.process import is_printed, machined, part_file_of, processes
-from aicad.profile import _CHECKS, Profile, _process_readers, _sections
+from aicad.profile import Profile
+from aicad.settings import section_names, sections
 
 KINDS = tuple(processes())
 
@@ -56,13 +57,12 @@ def test_each_lints_module_implements_its_process_lints():
         assert all(processes_of(lints()[code]) is None or kind in processes_of(lints()[code]) for code in p.lints), kind
 
 
-def test_each_settings_section_has_a_reader_and_is_a_section():
+def test_each_settings_section_has_a_settings_class_and_is_a_section():
     for kind, p in processes().items():
         if p.settings is None:
             continue
-        assert p.settings in _sections(), kind
-        assert p.settings == "fdm" or p.settings in _process_readers(), kind
-    assert set(_CHECKS) <= set(_process_readers())
+        assert p.settings in section_names(), kind
+        assert p.settings in sections(), kind
 
 
 def test_each_process_pack_has_the_pack_interface():

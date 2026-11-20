@@ -105,7 +105,7 @@ def test_a_gear_specs_refusal_fails_its_checks_only_and_the_rest_run(monkeypatch
             self.a = Under()
 
         def checks(self):
-            yield from GearSpec(20, 1 * mm).checks()
+            yield from GearSpec(20, 1 * mm).checks(part=self.a)
             yield no_interference(self.a, self.a, name="after")
 
     results = build(Gears()).checks

@@ -97,7 +97,7 @@ def test_a_change_to_a_profile_field_no_part_read_misses_nothing():
     part's recording read; `min_wall` is read by the lints alone."""
     cache = BuildCache(None)
     build(Group(), Profile(), cache=cache)
-    other = build(Group(), Profile(min_wall=1 * mm), cache=cache)
+    other = build(Group(), Profile(sections={"fdm": {"min_wall": 1 * mm}}), cache=cache)
     assert paths(other) == (["group", "group.base", "group.base.board", "group.base.cap"], [])
 
 
@@ -205,7 +205,7 @@ def test_profile_dump_is_canonical():
     assert part_key(Drilled(), Profile(fits=fits_a)) == part_key(Drilled(), Profile(fits=fits_b))
     assert part_key(Drilled(), Profile()) != part_key(Drilled(), Profile(fits={**fits_a, "clearance": 0.4 * mm}))
     # a field the part never read is not in its key
-    assert part_key(Cap(), Profile()) == part_key(Cap(), Profile(nozzle=0.6 * mm))
+    assert part_key(Cap(), Profile()) == part_key(Cap(), Profile(sections={"fdm": {"nozzle": 0.6 * mm}}))
 
 
 # --- projects on disk ----------------------------------------------------------------------------
@@ -446,7 +446,7 @@ def test_a_profile_change_records_a_fresh_copy_and_older_results_stay_valid():
 def test_a_fresh_copy_keeps_the_params():
     part = Board(thickness=3 * mm)
     build(part, Profile())
-    copy = build(part, Profile(min_wall=1 * mm)).built.part
+    copy = build(part, Profile(sections={"fdm": {"min_wall": 1 * mm}})).built.part
     assert copy is not part and copy.thickness == 3 * mm
 
 
@@ -789,7 +789,7 @@ def test_a_fresh_copy_keeps_attributes_set_from_outside(tmp_path):
     part = cls()
     part.extra = 4
     first = build(part, Profile())
-    second = build(part, Profile(min_wall=1 * mm))
+    second = build(part, Profile(sections={"fdm": {"min_wall": 1 * mm}}))
     assert second.built.part is not part
     for result in (first, second):
         assert bounds(result.built.body.shape)[3] - bounds(result.built.body.shape)[0] == pytest.approx(9)

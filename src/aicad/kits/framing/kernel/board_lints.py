@@ -23,8 +23,9 @@ CODES = ("board-stock", "board-size")  # the process registry's interface (`aica
 def sheets_for(part, profile) -> tuple:
     """The sheet sizes `part` is nested on and bought as, `(length, width)` mm each: the project's `[board] sheets`,
     else its spec's own sheet (the timber card's plywood and OSB), else `board_rules.SHEETS`."""
-    if profile is not None and profile.board_sheets is not None:
-        return guillotine.sizes_of((a.value, b.value) for a, b in profile.board_sheets)
+    own = profile.settings("board").sheets if profile is not None else None
+    if own is not None:
+        return guillotine.sizes_of((a.value, b.value) for a, b in own)
     spec = optional(part, "spec")
     sheet = getattr(spec, "sheet", None)
     if sheet is not None:
@@ -33,7 +34,7 @@ def sheets_for(part, profile) -> tuple:
 
 
 def kerf_of(profile) -> float:
-    return profile.board_kerf.value if profile is not None else rules.KERF
+    return profile.settings("board").kerf.value if profile is not None else rules.KERF
 
 
 def describe(part, shape, profile, density: float | None = None) -> dict:

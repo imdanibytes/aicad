@@ -7,24 +7,27 @@ import pytest
 
 from aicad.core.units import Quantity, cm, deg, mm
 from aicad.errors import AicadError
-from aicad.profile import Profile, ProfileError, find_profile, load_profile
+from aicad.profile import Profile, find_profile, load_profile
+from aicad.settings import ProfileError
 
 
 def test_defaults_suit_a_generic_0_4mm_fdm_printer():
     profile = Profile()
-    assert profile.nozzle == 0.4 * mm
-    assert profile.layer_height == 0.2 * mm
-    assert profile.min_wall == 0.8 * mm
-    assert profile.max_overhang == 45 * deg
-    assert profile.print_direction == (0, 0, 1)
-    assert profile.build_volume == (220 * mm, 220 * mm, 250 * mm)
+    assert profile.settings("fdm").nozzle == 0.4 * mm
+    assert profile.settings("fdm").layer_height == 0.2 * mm
+    assert profile.settings("fdm").min_wall == 0.8 * mm
+    assert profile.settings("fdm").max_overhang == 45 * deg
+    assert profile.settings("fdm").print_direction == (0, 0, 1)
+    assert profile.settings("fdm").build_volume == (220 * mm, 220 * mm, 250 * mm)
     assert profile.fits == {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm}
 
 
 def test_profile_is_frozen():
     profile = Profile()
     with pytest.raises(Exception):
-        profile.nozzle = 1 * mm
+        profile.process = "cnc"
+    with pytest.raises(Exception):
+        profile.settings("fdm").nozzle = 1 * mm
 
 
 def test_load_profile_with_none_path_returns_defaults():
@@ -39,7 +42,7 @@ def test_full_toml_round_trip(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         nozzle = "0.6mm"
         layer_height = "0.3mm"
         min_wall = "1.2mm"
@@ -54,32 +57,26 @@ def test_full_toml_round_trip(tmp_path):
         """
     )
     profile = load_profile(path)
-    assert profile == Profile(
-        nozzle=0.6 * mm,
-        layer_height=0.3 * mm,
-        min_wall=1.2 * mm,
-        max_overhang=50 * deg,
-        print_direction=(0, 0, 1),
-        build_volume=(256 * mm, 256 * mm, 256 * mm),
-        fits={"clearance": 0.25 * mm, "close": 0.1 * mm, "press": -0.05 * mm},
-        process="fdm",  # a [printer] section with no [project] process is FDM
-    )
+    assert profile == Profile(fits={"clearance": 0.25 * mm, "close": 0.1 * mm, "press": -0.05 * mm}, process="fdm",
+                              sections={"fdm": {"nozzle": 0.6 * mm, "layer_height": 0.3 * mm, "min_wall": 1.2 * mm,
+                                                "max_overhang": 50 * deg, "print_direction": (0, 0, 1),
+                                                "build_volume": (256 * mm, 256 * mm, 256 * mm)}})
 
 
 def test_partial_file_keeps_other_defaults(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         nozzle = "0.6mm"
         """
     )
     profile = load_profile(path)
-    assert profile.nozzle == 0.6 * mm
-    assert profile.layer_height == Profile().layer_height
-    assert profile.min_wall == Profile().min_wall
-    assert profile.max_overhang == Profile().max_overhang
-    assert profile.build_volume == Profile().build_volume
+    assert profile.settings("fdm").nozzle == 0.6 * mm
+    assert profile.settings("fdm").layer_height == Profile().settings("fdm").layer_height
+    assert profile.settings("fdm").min_wall == Profile().settings("fdm").min_wall
+    assert profile.settings("fdm").max_overhang == Profile().settings("fdm").max_overhang
+    assert profile.settings("fdm").build_volume == Profile().settings("fdm").build_volume
     assert profile.fits == Profile().fits
 
 
@@ -87,15 +84,15 @@ def test_cm_and_in_units_are_accepted(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         min_wall = "0.1cm"
         [fits]
         clearance = "0.01in"
         """
     )
     profile = load_profile(path)
-    assert profile.min_wall == 1 * mm
-    assert profile.min_wall == 0.1 * cm
+    assert profile.settings("fdm").min_wall == 1 * mm
+    assert profile.settings("fdm").min_wall == 0.1 * cm
     assert profile.fits["clearance"] == pytest.approx((0.01 * 25.4) * mm)
 
 
@@ -103,56 +100,56 @@ def test_bad_unit_string_raises_bad_profile_with_exact_message(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         min_wall = "1.2"
         """
     )
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.min_wall: expected a length like 1.2mm, got '1.2'"
+    assert str(exc.value) == "project.toml: fdm.min_wall: expected a length like 1.2mm, got '1.2'"
 
 
 def test_unknown_unit_raises_bad_profile(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         min_wall = "1.2parsecs"
         """
     )
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.min_wall: expected a length like 1.2mm, got '1.2parsecs'"
+    assert str(exc.value) == "project.toml: fdm.min_wall: expected a length like 1.2mm, got '1.2parsecs'"
 
 
 def test_wrong_dimension_raises_bad_profile(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         max_overhang = "50mm"
         """
     )
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.max_overhang: expected an angle like 50deg, got '50mm'"
+    assert str(exc.value) == "project.toml: fdm.max_overhang: expected an angle like 50deg, got '50mm'"
 
 
-def test_unknown_key_in_printer_section_raises_bad_profile(tmp_path):
+def test_unknown_key_in_fdm_section_raises_bad_profile(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         nozle = "0.6mm"
         """
     )
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.nozle: unknown key"
+    assert str(exc.value) == "project.toml: fdm.nozle: unknown key"
 
 
 def test_unknown_section_raises_bad_profile(tmp_path):
@@ -168,7 +165,7 @@ def test_unknown_section_raises_bad_profile(tmp_path):
     assert exc.value.code == "bad-profile"
     assert str(exc.value) == (
         "project.toml: nozzle_settings: unknown section "
-        "(sections: project, fdm, printer, sls, cnc, cast, mould, sheet, cut, sewn, wood, timber, board, drawing, fits, materials, material, cache, catalog)"
+        "(sections: project, fdm, sls, cnc, cast, mould, sheet, cut, sewn, wood, timber, board, drawing, fits, materials, material, cache, catalog)"
     )
 
 
@@ -176,28 +173,28 @@ def test_build_volume_wrong_dimension_count_raises_bad_profile(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         build_volume = ["220mm", "220mm"]
         """
     )
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.build_volume: expected 3 lengths, got 2"
+    assert str(exc.value) == "project.toml: fdm.build_volume: expected 3 lengths, got 2"
 
 
 def test_print_direction_wrong_dimension_count_raises_bad_profile(tmp_path):
     path = tmp_path / "project.toml"
     path.write_text(
         """
-        [printer]
+        [fdm]
         print_direction = [0, 0]
         """
     )
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.print_direction: expected 3 numbers, got 2"
+    assert str(exc.value) == "project.toml: fdm.print_direction: expected 3 numbers, got 2"
 
 
 def test_find_profile_from_nested_directory_walks_up(tmp_path):
@@ -205,15 +202,15 @@ def test_find_profile_from_nested_directory_walks_up(tmp_path):
     (root / "project.toml").parent.mkdir(parents=True, exist_ok=True)
     (root / "project.toml").write_text(
         """
-        [printer]
+        [fdm]
         nozzle = "0.6mm"
         """
     )
     nested = root / "a" / "b" / "c"
     nested.mkdir(parents=True)
     profile = find_profile(nested)
-    assert profile.nozzle == 0.6 * mm
-    assert profile.min_wall == Profile().min_wall
+    assert profile.settings("fdm").nozzle == 0.6 * mm
+    assert profile.settings("fdm").min_wall == Profile().settings("fdm").min_wall
 
 
 def test_find_profile_with_no_project_toml_anywhere_returns_defaults(tmp_path):
@@ -230,13 +227,13 @@ def _load(tmp_path, body: str):
 
 def test_bad_profile_error_carries_the_file_in_source_and_the_key_in_path(tmp_path):
     with pytest.raises(AicadError) as exc:
-        _load(tmp_path, '[printer]\nmin_wall = "1.2"\n')
+        _load(tmp_path, '[fdm]\nmin_wall = "1.2"\n')
     err = exc.value
-    assert err.path == "printer.min_wall"
+    assert err.path == "fdm.min_wall"
     assert err.source == "project.toml"
     assert err.message == "expected a length like 1.2mm, got '1.2'"
-    assert str(err) == "project.toml: printer.min_wall: expected a length like 1.2mm, got '1.2'"
-    assert (err.to_dict()["path"], err.to_dict()["source"]) == ("printer.min_wall", "project.toml")
+    assert str(err) == "project.toml: fdm.min_wall: expected a length like 1.2mm, got '1.2'"
+    assert (err.to_dict()["path"], err.to_dict()["source"]) == ("fdm.min_wall", "project.toml")
 
 
 def test_unknown_section_carries_the_file_in_source_and_the_section_in_path(tmp_path):
@@ -251,7 +248,7 @@ def test_unknown_section_carries_the_file_in_source_and_the_section_in_path(tmp_
 
 def test_malformed_toml_is_bad_profile_with_line_and_column(tmp_path):
     with pytest.raises(AicadError) as exc:
-        _load(tmp_path, '[printer]\nnozzle = "0.4mm"\nmin_wall = \n')
+        _load(tmp_path, '[fdm]\nnozzle = "0.4mm"\nmin_wall = \n')
     err = exc.value
     assert err.code == "bad-profile"
     assert err.source == "project.toml:3"
@@ -274,9 +271,9 @@ def test_malformed_toml_is_bad_profile_with_line_and_column(tmp_path):
 )
 def test_print_direction_is_validated(tmp_path, raw, message):
     with pytest.raises(AicadError) as exc:
-        _load(tmp_path, f"[printer]\nprint_direction = {raw}\n")
+        _load(tmp_path, f"[fdm]\nprint_direction = {raw}\n")
     assert exc.value.code == "bad-profile"
-    assert (exc.value.path, exc.value.message) == ("printer.print_direction", message)
+    assert (exc.value.path, exc.value.message) == ("fdm.print_direction", message)
 
 
 def test_unknown_fits_key_is_bad_profile_listing_the_valid_ones(tmp_path):
@@ -292,7 +289,7 @@ def test_unknown_fits_key_is_bad_profile_listing_the_valid_ones(tmp_path):
     [("1.2 mm", 1.2 * mm), ("1e-1mm", 0.1 * mm), ("1.5E+1 mm", 15 * mm), (" 0.12cm ", 1.2 * mm), (".8mm", 0.8 * mm)],
 )
 def test_values_may_have_a_space_or_scientific_notation(tmp_path, raw, want):
-    assert _load(tmp_path, f'[printer]\nmin_wall = "{raw}"\n').min_wall == pytest.approx(want)
+    assert _load(tmp_path, f'[fdm]\nmin_wall = "{raw}"\n').settings("fdm").min_wall == pytest.approx(want)
 
 
 @pytest.mark.parametrize(
@@ -301,11 +298,11 @@ def test_values_may_have_a_space_or_scientific_notation(tmp_path, raw, want):
 )
 def test_unparseable_value_is_echoed_whole(tmp_path, raw, example):
     with pytest.raises(AicadError) as exc:
-        _load(tmp_path, f'[printer]\nmin_wall = "{raw}"\n')
+        _load(tmp_path, f'[fdm]\nmin_wall = "{raw}"\n')
     assert exc.value.message == f"expected a length like {example}, got {raw!r}"
 
 
-@pytest.mark.parametrize("body, key", [("printer = 3\n", "printer"), ('fits = "x"\n', "fits")])
+@pytest.mark.parametrize("body, key", [("fdm = 3\n", "fdm"), ('fits = "x"\n', "fits")])
 def test_a_section_that_is_not_a_table_is_bad_profile(tmp_path, body, key):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, body)
@@ -393,14 +390,21 @@ def test_no_project_toml_means_no_process(tmp_path):
     assert find_profile(tmp_path).process == "none"
 
 
-def test_a_file_without_a_printer_or_a_project_process_means_no_process(tmp_path):
+def test_a_file_without_an_fdm_section_or_a_project_process_means_no_process(tmp_path):
     assert _load(tmp_path, '[material]\ndensity = "0.6g/cm3"\n').process == "none"
     assert _load(tmp_path, "").process == "none"
 
 
-@pytest.mark.parametrize("section", ["printer", "fdm"])
-def test_a_printer_section_alone_means_fdm(tmp_path, section):
-    assert _load(tmp_path, f'[{section}]\nmin_wall = "1.2mm"\n').process == "fdm"
+def test_an_fdm_section_alone_means_fdm(tmp_path):
+    assert _load(tmp_path, '[fdm]\nmin_wall = "1.2mm"\n').process == "fdm"
+
+
+def test_printer_is_no_section(tmp_path):
+    """`[printer]`, the FDM section's name before processes existed, is no name of it: one name a section."""
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[printer]\nmin_wall = "1.2mm"\n')
+    assert (exc.value.code, exc.value.path) == ("bad-profile", "printer")
+    assert exc.value.message.startswith("unknown section (sections: project, fdm, sls, ")
 
 
 @pytest.mark.parametrize("kind", ["fdm", "sls", "cnc", "none"])
@@ -408,29 +412,22 @@ def test_the_project_process_is_read(tmp_path, kind):
     assert _load(tmp_path, f'[project]\nprocess = "{kind}"\n').process == kind
 
 
-def test_an_explicit_process_wins_over_a_printer_section(tmp_path):
-    profile = _load(tmp_path, '[project]\nprocess = "none"\n\n[printer]\nmin_wall = "1.2mm"\n')
+def test_an_explicit_process_wins_over_an_fdm_section(tmp_path):
+    profile = _load(tmp_path, '[project]\nprocess = "none"\n\n[fdm]\nmin_wall = "1.2mm"\n')
     assert profile.process == "none"
-    assert profile.min_wall == 1.2 * mm  # kept, for the parts that are fdm
+    assert profile.settings("fdm").min_wall == 1.2 * mm  # kept, for the parts that are fdm
 
 
-def test_fdm_is_the_printer_section(tmp_path):
+def test_fdm_is_the_printers_section(tmp_path):
     profile = _load(tmp_path, '[fdm]\nmin_wall = "1.2mm"\nbuild_volume = ["300mm", "300mm", "300mm"]\n')
-    assert profile.min_wall == 1.2 * mm
-    assert profile.build_volume == (300 * mm, 300 * mm, 300 * mm)
+    assert profile.settings("fdm").min_wall == 1.2 * mm
+    assert profile.settings("fdm").build_volume == (300 * mm, 300 * mm, 300 * mm)
 
 
 def test_fdm_errors_name_the_fdm_section(tmp_path):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, '[fdm]\nnozle = "0.4mm"\n')
     assert str(exc.value) == "project.toml: fdm.nozle: unknown key"
-
-
-def test_fdm_and_printer_together_are_bad_profile(tmp_path):
-    with pytest.raises(AicadError) as exc:
-        _load(tmp_path, '[fdm]\nnozzle = "0.4mm"\n\n[printer]\nnozzle = "0.6mm"\n')
-    assert (exc.value.code, exc.value.path) == ("bad-profile", "printer")
-    assert "[printer] is the old name of [fdm]" in exc.value.message
 
 
 @pytest.mark.parametrize("section", ["sls", "cnc"])
@@ -521,9 +518,9 @@ def test_a_layer_height_must_be_positive_and_at_most_the_nozzle(tmp_path, body, 
 
 def test_a_layer_height_up_to_the_nozzle_is_accepted(tmp_path):
     profile = _load(tmp_path, '[fdm]\nnozzle = "0.6mm"\nlayer_height = "0.6mm"\n')
-    assert profile.layer_height == 0.6 * mm
+    assert profile.settings("fdm").layer_height == 0.6 * mm
     with pytest.raises(AicadError) as exc:
-        Profile(layer_height=0 * mm)
+        Profile(sections={"fdm": {"layer_height": 0 * mm}})
     assert (exc.value.code, exc.value.path) == ("bad-profile", "fdm.layer_height")
 
 

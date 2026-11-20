@@ -43,7 +43,7 @@ def test_depth_slot_inset_and_the_profiles_allowance():
     assert spec.slot == "+v" and spec.inset == 6 * mm
     loose = Profile(process="fdm", nut_allowance=0.4 * mm)
     assert sizes(hole.nut_trap(M3), loose)[0] == ("hex", 5.9, 2.9, "pocket")
-    text = hole.nut_trap(M3).explain("fdm", FDM)
+    text = hole.nut_trap(M3).explain(process="fdm", profile=FDM)
     assert "[fits] nut" in text and "= 5.8mm" in text and "ISO 4032" in text and "bridge" in text
 
 
@@ -51,7 +51,7 @@ def test_fits_nut_reads_from_project_toml(tmp_path):
     (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n[fits]\nnut = "0.4mm"\n')
     assert load_profile(tmp_path / "project.toml").nut_allowance == 0.4 * mm
     (tmp_path / "project.toml").write_text('[fits]\nnut = "-0.1mm"\n')
-    from aicad.profile import ProfileError
+    from aicad.settings import ProfileError
 
     with pytest.raises(ProfileError) as exc:
         load_profile(tmp_path / "project.toml")
@@ -305,13 +305,13 @@ def test_a_bridge_is_for_prints_only():
 
     bridged = volume(evaluate(Machined()).body.shape)
     assert bridged == pytest.approx(volume(evaluate(type("P", (Machined,), {"roof": None})()).body.shape), rel=1e-9)
-    assert "FDM only" in hole.nut_trap(M3).explain("cnc", NONE)
+    assert "FDM only" in hole.nut_trap(M3).explain(process="cnc", profile=NONE)
 
 
 def test_a_trap_keys_its_profile_reads():
     from aicad.cache import key_material
 
-    assert {"nut_allowance", "layer_height"} <= {k for k, _ in key_material(Plate(), Profile())["profile"]}
+    assert {"nut_allowance", "fdm.layer_height"} <= {k for k, _ in key_material(Plate(), Profile())["profile"]}
 
 
 def test_help_holes_names_the_nut_trap():
@@ -404,16 +404,16 @@ def test_a_trap_for_a_non_screw_and_a_bad_inset_are_refused():
 def test_an_inch_screws_nut_is_not_iso_4032():
     from aicad.catalog.data import UNC1_4_20
 
-    text = hole.nut_trap(UNC1_4_20).explain("fdm", FDM)
+    text = hole.nut_trap(UNC1_4_20).explain(process="fdm", profile=FDM)
     assert "ISO 4032" not in text and "nut, 11.1125mm across flats" in text, text
-    assert "ISO 4032" in hole.nut_trap(M3).explain("fdm", FDM)
+    assert "ISO 4032" in hole.nut_trap(M3).explain(process="fdm", profile=FDM)
 
 
 def test_explain_names_the_slot_before_the_print_direction():
-    text = hole.nut_trap(M3, slot="+u", inset=4 * mm).explain("fdm", FDM)
+    text = hole.nut_trap(M3, slot="+u", inset=4 * mm).explain(process="fdm", profile=FDM)
     assert "hex: two flats along the slot (+u), whatever the print direction" in text, text
     assert "hex: a flat toward the print direction across a horizontal FDM axis" in hole.nut_trap(M3).explain(
-        "fdm", FDM)
+        process="fdm", profile=FDM)
 
 
 def test_a_blind_trap_deeper_than_its_pocket_only():
@@ -427,7 +427,7 @@ def test_explain_gives_the_pockets_width_across_corners_and_help_says_when_to_gi
     corners), and a trap whose bore runs on into another cut needs depth=."""
     from aicad.hole.help import holes_text
 
-    assert "= 7.3mm across flats, 8.43mm across corners" in hole.nut_trap(M4).explain("fdm", FDM)
+    assert "= 7.3mm across flats, 8.43mm across corners" in hole.nut_trap(M4).explain(process="fdm", profile=FDM)
     assert "hole-through-everything" in holes_text() and "give depth=" in holes_text()
 
 

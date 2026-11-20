@@ -165,7 +165,7 @@ def describe(node, profile) -> dict | None:
         return None
     resolved = material_of(node.part, profile)
     density = None if resolved.density is None else float(resolved.density.value)
-    method = profile.cut_method
+    method = profile.settings("cut").method
     return {"t": t, "material": resolved.value, "method": method, "kerf": rules.kerf(profile), "size": flat.size,
             "area": flat.area, "length": cut_length(flat.edges), "pierces": pierces(flat), "holes": len(flat.holes),
             "bends": len(flat.bends), "mass": volume(node.local_body.shape) * density / 1000 if density else None}
@@ -220,7 +220,7 @@ def _made(node, profile) -> list[Diagnostic]:
                               f"a profile (Extrude through, holes through), or machine it after: allow('cut-profile', "
                               f"on=..., reason=...) naming the second operation", source=source(*faces),
                               flags=source.flags(*faces), measured="off the profile", expected="square through"))
-    method = profile.cut_method
+    method = profile.settings("cut").method
     kerf = rules.kerf(profile)
     least = rules.least_hole(method, t, kerf)
     for ring, features, where in flat.holes:

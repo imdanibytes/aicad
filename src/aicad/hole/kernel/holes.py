@@ -198,7 +198,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                 tool = slotted_tool(feature, f, centre, segments, blind, i, outline)
             elif feature.spec.purpose == "nut_trap":
                 tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
-                                     profile.layer_height.value)
+                                     profile.settings("fdm").layer_height.value)
             elif outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:
@@ -635,7 +635,7 @@ def hole_outline(f, resolved, teardrop: bool, direction, source: str | None = No
     if len(resolved.segments) != 1:
         return HoleOutline(r)
     aimed = s.shape == "d" and s.flat_toward is not None  # hole.bore(flat=): the user's, whatever the print direction
-    point = _toward(f, direction) if resolved.process == "fdm" and teardrop and not aimed else None
+    point = _toward(f, direction) if resolved.rules.teardrop and teardrop and not aimed else None
     if s.shape == "d":
         if point is None:
             return HoleOutline(r, flat_toward(f, s.flat_toward, source) if aimed else (0.0, 1.0), None, s.flat - r)
@@ -722,7 +722,7 @@ def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, i
     *head, pocket, bore = segments
     axis = tuple(-c for c in f.n)
     inset = head[0].length if head else 0.0
-    toward = _toward(f, direction) if resolved.process == "fdm" else None
+    toward = _toward(f, direction) if resolved.rules.teardrop else None
     if spec.slot is not None:  # two flats along the slot, so the nut slides in: the slot is its roof
         su, sv = SLOT_DIRS[spec.slot]
         theta = math.atan2(sv, su) + math.pi / 2
@@ -742,7 +742,7 @@ def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, i
     roof = next((f"p{k}" for k in range(6) if rising is not None and math.cos(theta + k * math.pi / 3 - rising) > 0.99
                  and pocket.d <= CLIP_BRIDGE_MAX + 1e-9), None)
     up = _unit(direction)
-    printed = spec.roof == "bridge" and resolved.process == "fdm"
+    printed = spec.roof == "bridge" and resolved.rules.roof
     along = _dot(axis, up)
     # the bridge layer: under the bore's mouth where the pocket's floor is a ceiling (drilled up the print), or, for
     # a buried pocket drilled down it, over the bore to the pocket where the pocket's top is a ceiling
@@ -770,7 +770,7 @@ def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, i
                                                                              pocket.length / 2)], False, index))
     if spec.slot is not None:
         tools.append(_slot_tool(feature, frame, spec.slot, pocket, index,
-                                _unit(direction) if resolved.process == "fdm" else None))
+                                _unit(direction) if resolved.rules.teardrop else None))
     start = tuple(c + (inset + pocket.length + gap) * a for c, a in zip(centre, axis))
     rest = _revolved_tool(feature, f, start, [dataclasses.replace(bore, length=bore.length - gap)], blind, index)
     if bridged:  # the bore's mouth is the bridge layer's top, not an opening

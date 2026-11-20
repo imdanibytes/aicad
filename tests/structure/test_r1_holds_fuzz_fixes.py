@@ -14,7 +14,7 @@ from aicad.parts import frame_data as fd
 from aicad.profile import Profile
 from aicad.structure.sections import make
 
-SOLID = Profile(process="fdm", material="petg", infill=1.0)
+SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 
 
 def _beam(name, length, port, force, held):

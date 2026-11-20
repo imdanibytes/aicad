@@ -153,8 +153,9 @@ def test_a_cut_part_and_a_patterns_instances_replay_theirs(counted):
         assert sorted({d.path for d in warm.diagnostics if d.code.startswith("cnc-")}) == paths
 
 
-@pytest.mark.parametrize("changed", [Profile(process="cnc", material="aluminium_6061", cnc_shop="self"),
-                                     Profile(process="cnc", material="aluminium_6061", cnc_cutter=6 * mm)])
+@pytest.mark.parametrize("changed", [
+    Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"shop": "self"}}),
+    Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"cutter": 6 * mm}})])
 def test_a_change_to_a_field_the_lints_read_misses(counted, changed):
     cache = BuildCache()
     build(Plate(), CNC, cache=cache, checks=False)
@@ -218,7 +219,7 @@ def test_an_ancestors_shop_misses(counted):
 def test_the_findings_read_only_the_keyed_fields():
     result = build(Plate(), CNC, checks=False)
     node = result.built
-    for profile in (CNC, Profile(process="cnc", material="aluminium_6061", cnc_cutter=6 * mm)):
+    for profile in (CNC, Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"cutter": 6 * mm}})):
         node.__dict__.pop("_cnc_findings", None)
         with recording_reads() as reads:
             cnc_lints.findings(node, profile)

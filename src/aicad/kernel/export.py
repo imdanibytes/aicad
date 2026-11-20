@@ -136,7 +136,7 @@ class ExportFailed(AicadError):
 def mesh_tolerance(profile: Profile) -> tuple[float, float]:
     """`(linear deflection mm, angular deflection rad)` for meshing under
     `profile`: a quarter of its layer height, and a constant angle."""
-    return profile.layer_height.value / 4, ANGULAR_DEFLECTION
+    return profile.settings("fdm").layer_height.value / 4, ANGULAR_DEFLECTION
 
 
 @timed("export")

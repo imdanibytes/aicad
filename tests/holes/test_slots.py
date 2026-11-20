@@ -32,7 +32,7 @@ def test_the_spec_carries_its_free_length_and_direction():
     assert str(spec) == "hole.clearance(M4, seat='counterbore', slot=4*mm, along='x')"
     got = spec.resolve("cnc", NONE)
     assert got.slot == (4.0, "+x")
-    assert "slot" in spec.explain() and "4mm" in spec.explain()
+    assert "slot" in spec.explain(process="fdm") and "4mm" in spec.explain(process="fdm")
     assert hole.clearance(M3, slot=2 * mm, along="+v").slot_along == "+v"
 
 

@@ -72,7 +72,7 @@ class RackPair(Assembly):
         self.rack = mech.Rack(PINION, 60 * mm, 10 * mm).at(MESH.pose_b(angle_a=PHI, at=-90 * deg))
 
     def checks(self):
-        yield from MESH.checks()
+        yield from MESH.checks(parts=(self.pinion, self.rack))
         yield mech.meshes_ok(self.pinion, self.rack, MESH)
         yield no_interference(self.pinion, self.rack)
 
@@ -200,9 +200,9 @@ def test_the_rack_pairs_contact_ratio_and_flank_check():
     expected = (s1 - 18 * math.sin(a) + 1.5 / math.sin(a)) / (math.pi * 1.5 * math.cos(a))
     assert MESH.contact_ratio == pytest.approx(expected, rel=1e-12)
     assert MESH.flank_gap.value == pytest.approx(RACK.backlash.value * math.cos(a), rel=1e-12)
-    assert all(c.ok for c in MESH.checks())
+    assert all(c.ok for c in MESH.checks(process="none"))
     low = mech.GearSpec(16, 1.5 * mm, shift=0)  # a slight undercut, accepted alone
-    [flank] = [c for c in mech.Mesh(low, mech.RackSpec.of(low)).pair_checks() if "involute" in c.label]
+    [flank] = [c for c in mech.Mesh(low, mech.RackSpec.of(low)).pair_checks(process="none") if "involute" in c.label]
     assert not flank.ok and "shift >= 0.07 on 16T m1.5mm" in flank.fix
 
 
@@ -253,10 +253,10 @@ def test_tooth_depths_that_cross_are_refused():
 
 
 def test_the_pair_checks_tip_and_root_clearance():
-    [ok] = [c for c in MESH.pair_checks() if "tips clear" in c.label]
+    [ok] = [c for c in MESH.pair_checks(process="none") if "tips clear" in c.label]
     assert ok.ok and ok.measured.value == pytest.approx(0.25 * 1.5)
     deep = mech.RackSpec(1.5 * mm, addendum=1.25, dedendum=1.5)
-    [bad] = [c for c in mech.Mesh(PINION, deep).pair_checks() if "tips clear" in c.label]
+    [bad] = [c for c in mech.Mesh(PINION, deep).pair_checks(process="none") if "tips clear" in c.label]
     assert not bad.ok and "RackSpec.of(pinion)" in bad.fix
 
 
@@ -319,7 +319,7 @@ def test_back_holes_drill_each_piece_that_covers_them_and_stop_above_the_roots()
         result = build(Drilled(), profile)
     assert result.ok, str(result)
     rack = result.built.children["rack"]
-    limit = BAR - profile.min_wall.value  # the bar keeps min_wall over the roots
+    limit = BAR - profile.settings("fdm").min_wall.value  # the bar keeps min_wall over the roots
     for piece, x in (("piece_0", 40.0), ("piece_1", 80.0)):
         built = rack.children[piece]
         walls = [bounds(k.face) for k in built.faces(built.part.back_holes.wall)]
@@ -327,7 +327,8 @@ def test_back_holes_drill_each_piece_that_covers_them_and_stop_above_the_roots()
         x0, y0, _, x1, y1, _ = (min(b[i] for b in walls) if i < 3 else max(b[i] for b in walls) for i in range(6))
         assert (x0 + x1) / 2 == pytest.approx(x, abs=1e-6) and x1 - x0 == pytest.approx(0.8 * 3, abs=1e-3)
         assert y0 == pytest.approx(1.5 - 10, abs=1e-6)  # from the back face
-        assert y1 == pytest.approx(1.5 - 10 + limit, abs=1e-6) and y1 <= -1.875 - profile.min_wall.value + 1e-6
+        wall = profile.settings("fdm").min_wall.value
+        assert y1 == pytest.approx(1.5 - 10 + limit, abs=1e-6) and y1 <= -1.875 - wall + 1e-6
     walls = [c for c in result.checks if c.name.endswith("pilot wall")]
     assert len(walls) == 2 and all(c.status == "pass" for c in walls), [c.message for c in walls]
 
@@ -336,7 +337,7 @@ SHAPE = "back_holes is (a hole spec or a diameter, [x positions along the rack])
 
 
 def test_back_holes_are_refused_at_the_line_where_they_cannot_go():
-    limit = BAR - Profile().min_wall.value
+    limit = BAR - Profile().settings("fdm").min_wall.value
     for kwargs, words in (
             (dict(back_holes=(PILOT, [40 * mm], 6 * mm)),
              f"at most {limit:.2f}mm (the {BAR:g}mm of bar under the tooth roots less min_wall"),

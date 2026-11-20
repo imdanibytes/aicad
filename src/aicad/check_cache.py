@@ -20,7 +20,7 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
 
 - `FORMAT`, the entry format, the aicad versions and source digest (`cache._versions`), where the aicad package is
   (a result's source may point into it), and the whole profile (checks read fields no part key holds) less the
-  fields only drawings and the fab pack read (`cache.NOT_CHECKED`: `[drawing]`, `[cnc] tolerance`);
+  fields only drawings and the fab pack read (`profile.not_checked()`: `[drawing]`, `[cnc] tolerance`);
 - `N`'s path, the lines that made it (`source_of`, where it was constructed and first recorded), its placement
   record (`_RELATION`, by value) and its subtree digest (`_Identities.subtree`): a Merkle digest over every node
   below `N`, each node's identity, its world placement (exact floats: a result's `location` and `marks` are world

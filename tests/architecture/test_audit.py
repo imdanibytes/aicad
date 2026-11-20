@@ -62,9 +62,10 @@ def test_every_red_entry_is_a_test():
 # --- P1-2 layering -------------------------------------------------------------------------------------------------
 
 # The layers, bottom up (phase 2's layer order). The foundation is pure vocabulary and settings every layer reads:
-# errors and diagnostics, the process and material registry, the project profile, the measure grammar, face tags and
+# errors and diagnostics, the process and material registry, the project profile and the kits' settings sections, the
+# measure grammar, face tags and
 # the run context. Core is the model (parts, features, the check protocol); everything else sits above it.
-FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.measure_parse",
+FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.settings", "aicad.measure_parse",
               "aicad.refs", "aicad.store_gc", "aicad.check_run", "aicad.run_context")
 # core modules that import nothing of aicad above the foundation, which the foundation may use
 CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec", "aicad.core.part_fields")

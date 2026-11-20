@@ -28,10 +28,6 @@ ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
     "aicad": (("cnc",), "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
     "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech"),
-    "aicad.cables.clip_rules": (("machining",), "a clip's printed host's tap relief reads the cnc rules (O3)"),
-    "aicad.process": (("machining",), "shop_of reads the cnc rules' shop check (O3: [cnc] settings in their kit)"),
-    "aicad.profile": (("cut", "machining", "wood"), "the process sections' readers (O3: settings in their kits)"),
-    "aicad.supply": (("machining",), "the supply's materials read the cnc rules' metals and woods (O3)"),
     "aicad.cables.cable": (("mech",), _MECH),
     "aicad.cables.ok": (("mech",), _MECH),
     "aicad.catalog_search": (("cnc",), "the catalogue's rows, the cnc kit's tools among them (O5's catalog split)"),

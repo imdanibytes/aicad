@@ -12,7 +12,7 @@ from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, h
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
 
-SOLID = Profile(process="fdm", material="petg", infill=1.0)
+SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 P, SIDE = 20.0, 10.0  # N: the post pulled up at its top, and pushed along +y there (a moment on the foot's joint)
 SCREWS = (22.0, 34.0)  # the tab's screws along y, 12 and 24mm past the post's face at y 10
 W, T, E = 14.0, 6.0, 12.0  # the tab's width, its thickness, its near screw's lever

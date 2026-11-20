@@ -138,7 +138,7 @@ def test_warnings_do_not_fail_the_build():
 
 def test_profile_defaults_and_is_used():
     assert of(build(Plate()).diagnostics, "thin-wall")
-    assert not of(build(Plate(), Profile(min_wall=0.4 * mm)).diagnostics, "thin-wall")
+    assert not of(build(Plate(), Profile(sections={"fdm": {"min_wall": 0.4 * mm}})).diagnostics, "thin-wall")
 
 
 def test_failed_checks_make_ok_false():

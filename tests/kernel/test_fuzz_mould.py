@@ -28,7 +28,7 @@ def test_draft_fires_exactly_under_the_setting(w, d, h, taper, least):
     assume(abs(taper - least) > BAND)
     assume(2 * h * math.tan(math.radians(taper)) < min(w, d) - 2)  # the top stays a face
     part = type("B", (Block,), {"w": w, "d": d, "h": h, "taper": taper})()
-    profile = Profile(process="mould", material="tread_compound", mould_draft=least * deg)
+    profile = Profile(process="mould", material="tread_compound", sections={"mould": {"draft": least * deg}})
     found = [x for x in build(part, profile).diagnostics if x.code == "mould-draft"]
     assert bool(found) == (taper < least), (taper, least, found)
     if found:

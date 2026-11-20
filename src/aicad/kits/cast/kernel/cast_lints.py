@@ -120,7 +120,7 @@ def _made(node, profile) -> list[Diagnostic]:
             groups.setdefault(key, []).append(reading)
         return list(groups.values())
 
-    least = float(profile.cast_draft.value)
+    least = float(profile.settings("cast").draft.value)
     # cast-draft
     found = []
     for f in shaped:
@@ -155,7 +155,7 @@ def _made(node, profile) -> list[Diagnostic]:
                         faces, measured="blocked", expected="drawn with the cope or the drag",
                         location=_point(brep, group[0])))
     # cast-thin-wall
-    limit = float(profile.cast_min_wall.value)
+    limit = float(profile.settings("cast").min_wall.value)
     found = []
     for t, fa, fb, mid in _walls(body, cast, cast_ids, limit, brep):
         found.append((flags_of([fa.face, fb.face]), (t, fa, fb, mid)))
@@ -179,7 +179,7 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"reason=...) where the tilt is meant",
                         faces, measured=f"{tilt:.3g}deg", expected=f"0deg or >= {TILT[1]:g}deg"))
     # cast-inside-corner
-    fillet = float(profile.cast_fillet.value)
+    fillet = float(profile.settings("cast").fillet.value)
     found = []
     for r, faces, point in _corners(body, cast_ids, brep, fillet):
         if r < fillet - 1e-6:

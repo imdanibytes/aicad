@@ -874,7 +874,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
 def _unread(name: str, source: str | None, walls_t: float, centre, normal) -> AicadError:
     """A section whose core under its walls no reading takes (neither its loops' offsets nor the face's
     erosion passes its checks), refused rather than read as its equivalent rectangle's; the fix is the profile's
-    infill at its most, 1 (`profile._bad_infill`: over 0 and at most 1), which reads the section solid, no core."""
+    infill at its most, 1 (`[fdm] infill`, `fdm_settings._bad_infill`: over 0 and at most 1), which reads the section solid, no core."""
     at = ", ".join(f"{v:.3g}" for v in np.asarray(centre, float))
     along = ", ".join(f"{v:.3g}" for v in np.asarray(normal, float))
     return AicadError(f"the core under its {walls_t:.3g}mm walls cannot be read at its section through ({at}) square "

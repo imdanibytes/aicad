@@ -203,7 +203,7 @@ def test_the_effective_direction_is_in_the_cache_key():
 
     down = dict(key_material(Down().record().p, Profile())["profile"])
     up = dict(key_material(Up().record().p, Profile())["profile"])
-    assert down["print_direction"] == "(0.0, 0.0, -1.0)" and up["print_direction"] == "(0.0, 0.0, 1.0)"
+    assert down["fdm.print_direction"] == "(0.0, 0.0, -1.0)" and up["fdm.print_direction"] == "(0.0, 0.0, 1.0)"
     assert down["project_print_direction"] == up["project_print_direction"]
 
 

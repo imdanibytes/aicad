@@ -46,12 +46,12 @@ mates are re-applied on every build, which is cheap. Entries are
 - `import_profile`: `[name, canonical value]` of the profile fields its
   source modules' top levels read while they were imported (`build_file`
   imports under the project's profile: a module-level
-  `Planetary.options()` reads `nozzle` and `gear_backlash`), at the values
+  `Planetary.options()` reads `fdm.nozzle` and `gear_backlash`), at the values
   they saw, not the build's: a module imported under one profile and built
   under another is keyed at what it computed with. A field only
-  the lints read (`min_wall`, `max_round_top`, `layer_height`,
-  `build_volume`) is not keyed, so changing it misses nothing; `max_overhang`
-  and `print_direction` are also read by a spec hole (`note_profile_reads`),
+  the lints read (`fdm.min_wall`, `fdm.max_round_top`, `fdm.layer_height`,
+  `fdm.build_volume`) is not keyed, so changing it misses nothing; `fdm.max_overhang`
+  and `fdm.print_direction` are also read by a spec hole (`note_profile_reads`),
   so a part with a `Holes(HoleSpec)` keys them (under `profile`: its
   `print_direction` the part's effective one, L1, with the project's as
   `project_print_direction`) and no other part does; a child's reads are in its own key;
@@ -84,7 +84,7 @@ checks) stores its CNC lints' findings (`kernel.cnc_lints`, X1 §5), the
 feature and the B-rep ones, under `cnc_lints.findings_key`: the node's
 effective key (its part key, or its last cut's), its path, its effective
 shop and material, and a canonical dump of the profile fields those lints
-read (`cnc_lints.LINT_FIELDS`: `cnc_shop`, `cnc_cutter`, `material`,
+read (`cnc_lints.LINT_FIELDS`: `cnc.shop`, `cnc.cutter`, `material`,
 `materials`, `density`; lint-only fields, so no part key holds them). The
 entry is JSON: each diagnostic's fields but its path, source and flags,
 which a replay rebuilds from the 1-based indices of its faces in the body's
@@ -124,7 +124,6 @@ import sys
 import tempfile
 import time
 from collections import OrderedDict
-from dataclasses import fields
 from decimal import Decimal
 from fractions import Fraction
 from functools import lru_cache
@@ -141,7 +140,7 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
 from aicad.process import print_direction_of, process_of
-from aicad.profile import Profile
+from aicad.profile import Profile, field_names, not_checked, read_value
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
 
@@ -394,22 +393,22 @@ def _canonical(value) -> object:
     return repr(value)
 
 
-# Profile fields only the fab pack and the drawings read, never a check, a lint or a part's build: left out of the
-# verdicts' and the checks' keys (`check_dump`), so a new drawing projection replays every check.
-NOT_CHECKED = frozenset({"cnc_tolerance", "drawing_projection", "drawing_sheet", "drawing_formats"})
+# the profile field `print_direction_of` falls back to: a part's key holds the part's own direction in its place (L1)
+PRINT_DIRECTION = "fdm.print_direction"
 
 
 def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
-    """`_profile_dump` of every field a check or lint may read: all but `NOT_CHECKED`; with `materials` False, the
-    analysis kits' material properties (`material_props`) left out too (the check cache's base: a keyed check that
-    reads one keys on it itself, `Declaration.material_reads`)."""
-    read = {f.name for f in fields(profile)} - NOT_CHECKED
+    """`_profile_dump` of every field a check or lint may read: all but those only the fab pack and the drawings read
+    (`aicad.profile.not_checked()`: `[drawing]`, `[cnc] tolerance`), so a new drawing projection replays every check;
+    with `materials` False, the analysis kits' material properties (`material_props`) left out too (the check cache's
+    base: a keyed check that reads one keys on it itself, `Declaration.material_reads`)."""
+    read = set(field_names()) - not_checked()
     return _profile_dump(profile, read=read if materials else read - {"material_props"})
 
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     """`[name, canonical value]` of the profile fields in `read` (every
-    field when None), sorted by name. With `part`, its `process` is the
+    field when None: `aicad.profile.field_names()`, a kit section's as `section.key`), sorted by name. With `part`, its `process` is the
     part's effective one (its own, an ancestor's or the project's), so a
     spec hole, which resolves for it, misses when an ancestor's process
     changes (M6a); the project's own value, which code reading
@@ -418,16 +417,17 @@ def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     effective one, so a part read along it (a spec hole's teardrop) misses
     when an ancestor's direction changes, with the project's beside it as
     `project_print_direction`."""
-    names = sorted(f.name for f in fields(profile) if read is None or f.name in read)
-    out = [[name, _canonical(getattr(profile, name))] for name in names]
+    names = sorted(n for n in field_names() if read is None or n in read)
+    out = [[name, _canonical(read_value(profile, name))] for name in names]
     if part is not None and "process" in names:
         out = [[name, _canonical(process_of(part, profile, strict=False).value) if name == "process" else value]
                for name, value in out]
         out = sorted([*out, ["project_process", _canonical(profile.process)]])
-    if part is not None and "print_direction" in names:  # L1: the part's own, an ancestor's or the project's
-        out = [[name, _canonical(print_direction_of(part, profile).value) if name == "print_direction" else value]
+    if part is not None and PRINT_DIRECTION in names:  # L1: the part's own, an ancestor's or the project's
+        out = [[name, _canonical(print_direction_of(part, profile).value) if name == PRINT_DIRECTION else value]
                for name, value in out]
-        out = sorted([*out, ["project_print_direction", _canonical(tuple(profile.print_direction))]])
+        project = read_value(profile, PRINT_DIRECTION)
+        out = sorted([*out, ["project_print_direction", _canonical(tuple(project))]])
     return out
 
 
@@ -739,9 +739,9 @@ class BuildCache:
     def verdict_key(self, root_key: str, profile: Profile, debug: bool, allows: list = ()) -> str:
         """The key of a build's verdicts (`aicad.verdicts`): the root part's
         key, which covers every part, cut and source in its tree, with the
-        whole profile (the lints read fields no part key holds: `min_wall`,
-        `max_overhang`, `build_volume`, ...) less the fields only drawings
-        read (`NOT_CHECKED`), the versions, `debug` (an
+        whole profile (the lints read fields no part key holds: `fdm.min_wall`,
+        `fdm.max_overhang`, `fdm.build_volume`, ...) less the fields only drawings
+        read (`profile.not_checked()`), the versions, `debug` (an
         error's `detail`) and where the aicad package is (a diagnostic's
         source may point into it: two checkouts of the same files sharing a
         project's cache must not replay each other's), and the tree's allows

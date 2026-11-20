@@ -111,15 +111,15 @@ def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagno
     """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`, but a nut trap's sacrificial bridge
     (D1) and a belt clamp's ridge (G2b)."""
     diags = []
-    for thickness, face_a, face_b, mid in thin_walls(shape, profile.min_wall.value):
+    for thickness, face_a, face_b, mid in thin_walls(shape, profile.settings("fdm").min_wall.value):
         if _is_bridge_layer(source, face_a, face_b) or _is_clamp_tooth(source, face_a, face_b):
             continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a clamp's ridge a tooth's size
         sep = thickness * mm
         diags.append(_diag(
             WARNING, "thin-wall", part,
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
-            f"(min {profile.min_wall}; heuristic: opposite flat faces)",
-            source(face_a, face_b), measured=sep, expected=Bound(">=", profile.min_wall), location=mid,
+            f"(min {profile.settings("fdm").min_wall}; heuristic: opposite flat faces)",
+            source(face_a, face_b), measured=sep, expected=Bound(">=", profile.settings("fdm").min_wall), location=mid,
             flags=_flags_of(source, face_a, face_b),
         ))
     return diags
@@ -929,10 +929,10 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
     from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
 
     diags = []
-    limit, max_round = profile.max_overhang, profile.max_round_top
+    limit, max_round = profile.settings("fdm").max_overhang, profile.settings("fdm").max_round_top
     direction = print_direction_of(part, profile).value
     for found in overhangs(shape, direction, limit.value, max_round.value,
-                           plate=profile.layer_height.value):
+                           plate=profile.settings("fdm").layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
         mount = _mount_cut_of(source, found.face)
@@ -967,15 +967,15 @@ def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
     axis. Does not try other orientations that might fit."""
     x0, y0, z0, x1, y1, z1 = _tight_bounds(shape)
     size = (x1 - x0, y1 - y0, z1 - z0)
-    limit = tuple(q.value for q in profile.build_volume)
+    limit = tuple(q.value for q in profile.settings("fdm").build_volume)
     over = [axis for axis, s, lim in zip("xyz", size, limit) if s > lim + _EPS]
     if not over:
         return []
     measured = tuple(s * mm for s in size)
-    expected = Bound("<=", tuple(profile.build_volume))
+    expected = Bound("<=", tuple(profile.settings("fdm").build_volume))
     return [_diag(
         WARNING, "exceeds-build-volume", part,
         f"body is {' x '.join(map(str, measured))}, larger than the build volume "
-        f"{' x '.join(map(str, profile.build_volume))} along {', '.join(over)}",
+        f"{' x '.join(map(str, profile.settings("fdm").build_volume))} along {', '.join(over)}",
         measured=measured, expected=expected, location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
     )]

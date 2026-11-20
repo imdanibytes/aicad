@@ -12,7 +12,7 @@ at its line is `bad-gear`, naming the fix (`GearError`).
     sun.pitch_d, sun.tip_d, sun.top_land       # Quantities
 
     def checks(self):
-        yield from sun.checks()                  # no undercut, top land, module on FDM
+        yield from sun.checks(part=self.sun)     # no undercut, top land, module on an FDM gear
 
 Tooth profiles (§2.2) are path sketches, each flank one involute spline:
 
@@ -27,7 +27,11 @@ teeth interlock, and the pair's checks:
     mesh = mech.Mesh(sun, planet)              # b may be a ring: an internal pair
     self.sun = Sun().at(0 * mm, 0 * mm, turn=self.crank)        # Sun, Planet: Parts of Extrude(gear_sketch(spec), w)
     self.planet = Planet().at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
-    yield from mesh.checks()                     # both gears' checks, then the pair's
+    yield from mesh.checks(parts=(self.sun, self.planet))  # each gear's checks by its process, then the pair's
+
+A spec, a mesh or a set is a value, not a part: its checks read the process each gear is made by from its
+part (`part=`, `parts=`), or take it as `process=` (a kind, or one per gear), and refuse a call naming neither,
+never assuming the project's process.
 
 A gearbox starts at `Planetary` (§2.4): `options()` picks valid tooth sets
 for a ratio, ranked, each explaining itself (`explain=True` lists the sets
@@ -35,11 +39,11 @@ refused, with why); explicit counts are validated, a small fault repaired
 and said (`changes`), and the poses at any carrier turn come from Willis's
 equation (the ring fixed, the sun the input, the carrier the output):
 
-    opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)
+    opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, process="fdm")  # the gears' process
     gb = opts[0]                                 # or mech.Planetary(sun=15, planet=18, ring=51, module=1*mm, planets=3)
     self.sun = Sun().at(gb.sun_pose(self.crank))
     self.planets = Planet().at_each(gb.planet_poses(self.crank))
-    yield from gb.checks()
+    yield from gb.checks(parts=(self.sun, self.planets, self.ring))
 
 The built gearbox proves itself (§2.6): `meshes` measures each meshing pair's
 gap against the mesh's flank gap (`gear-mesh-gap`), and `turns` moves the
@@ -66,7 +70,7 @@ GearSpec; `mech.Worm(pair, length).on(pair.worm_frame(), turn=a)`,
     self.axis = pair.worm_frame()
     self.worm = mech.Worm(pair, 30 * mm).on(self.axis, turn=self.crank)
     self.wheel = mech.WormWheel(pair, 8 * mm).at(pair.pose_wheel(self.crank))
-    yield from pair.checks()
+    yield from pair.checks(parts=(self.worm, self.wheel))
     yield mech.meshes_ok(self.worm, self.wheel, pair)
 
 A rack (G2a §3.3): `mech.Rack(pinion_spec, length, height, segments=1)`,
@@ -77,7 +81,7 @@ mech.Mesh(pinion_spec, mech.RackSpec.of(pinion_spec))`:
     mesh = mech.Mesh(PINION, mech.RackSpec.of(PINION))
     self.pinion = mech.SpurGear(PINION, 8 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=self.crank)
     self.rack = mech.Rack(PINION, 120 * mm, 10 * mm).at(mesh.pose_b(angle_a=self.crank, at=-90 * deg))
-    yield from mesh.checks()
+    yield from mesh.checks(parts=(self.pinion, self.rack))
     yield mech.meshes_ok(self.pinion, self.rack, mesh)
 
 Proving a pair or a train over its motion (G2a §3.4): `mech.turns_ok(self.a,

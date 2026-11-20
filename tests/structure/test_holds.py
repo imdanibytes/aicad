@@ -7,7 +7,8 @@ from aicad import M3, M3_HEATSET, M5, Assembly, Box, Datum, Holes, N, Part, buil
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
 
-SOLID = Profile(process="fdm", material="petg", infill=1.0)  # no infill reduction: the textbook section
+# no infill reduction: the textbook section
+SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 E, G = 1500.0, 1500.0 / 2.6
 
 

@@ -46,7 +46,7 @@ class Range:
 
 def _quantity(text: str, what: str):
     """`(quantity, unit word)` of an override text (`"3bar"`), or None when it is not a quantity."""
-    from aicad.profile import _UNIT, _VALUE
+    from aicad.settings import _UNIT, _VALUE
 
     match = _VALUE.fullmatch(text.strip())
     if match is None:
@@ -64,7 +64,7 @@ def _number_text(x: float) -> str:
 def parse_range(text: str, steps: int | None = None) -> Range:
     """`"inlet=3bar..8bar"` (with `steps`, default `DEFAULT_STEPS`) or `"inlet=3bar,5bar,8bar"` as a `Range`;
     `bad-sweep` naming the fix otherwise."""
-    from aicad.profile import _UNIT
+    from aicad.settings import _UNIT
 
     key, sep, spec = text.partition("=")
     key, spec = key.strip(), spec.strip()

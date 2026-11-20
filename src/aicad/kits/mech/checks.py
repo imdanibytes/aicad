@@ -4,7 +4,7 @@ for an assembly's `checks()`. Pure Python: each makes a kit declaration
 evaluated, placed solids.
 
     def checks(self):
-        yield from gb.checks()                                     # analytic: milliseconds
+        yield from gb.checks(parts=(self.sun, self.planets, self.ring))   # analytic: milliseconds
         yield mech.meshes_ok(self.sun, self.planets, gb.sun_planet)   # the measured flank gap is the mesh's, within 0.02mm
         yield mech.meshes_ok(self.planets, self.ring, gb.planet_ring)
         yield mech.turns_ok(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)

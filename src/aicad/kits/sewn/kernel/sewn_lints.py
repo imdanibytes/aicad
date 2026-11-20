@@ -43,7 +43,7 @@ def describe(part, profile) -> dict | None:
     density = None if resolved.density is None else float(resolved.density.value)
     t = part.thickness.value
     weight = density * t * 1000 if density is not None else None  # g/cm³ x mm = kg/m², x 1000 g/m²
-    roll = float(profile.sewn_roll.value)
+    roll = float(profile.settings("sewn").roll_width.value)
     return {"material": resolved.value, "t": t, "weight": weight, "roll": roll, "finished": p["finished"],
             "cut": p["cut"], "area": p["area"], "ends": p["ends"], "hem": p["hem"],
             "roll_length": roll_length(p["cut"], roll),

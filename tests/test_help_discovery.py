@@ -13,8 +13,9 @@ from aicad.analysis.kits import material_properties
 from aicad.cli import _filled, main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
-from aicad.profile import (_CACHE_KEYS, _CAST_KEYS, _CUT_KEYS, _MOULD_KEYS, _SEWN_KEYS, _BOARD_KEYS, _SHEET_KEYS, _WOOD_KEYS, _TIMBER_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _KNOWN_PRINTER_KEYS, _MATERIAL_KEYS, _PROJECT_KEYS,
-                           _CATALOG_KEYS, Profile, _sections, gear_backlash_for, load_profile)
+from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _MATERIAL_KEYS, _PROJECT_KEYS,
+                           Profile, gear_backlash_for, load_profile, read_value)
+from aicad.settings import keys, section_names, sections
 from aicad.structure import data
 from tests.reach.test_g2b_reach import Block, Roof
 
@@ -78,10 +79,8 @@ def _page_keys(text: str) -> dict[str, dict[str, str]]:
 
 
 def _parser_keys() -> dict[str, set[str]]:
-    """Every key load_profile accepts, by section, from the parser's own tables ([printer] is [fdm]'s old name)."""
-    return {"project": set(_PROJECT_KEYS), "fdm": set(_KNOWN_PRINTER_KEYS), "sls": set(), "cnc": set(),
-            "cast": set(_CAST_KEYS), "mould": set(_MOULD_KEYS), "sheet": set(_SHEET_KEYS),
-            "cut": set(_CUT_KEYS), "wood": set(_WOOD_KEYS), "timber": set(_TIMBER_KEYS), "board": set(_BOARD_KEYS), "sewn": set(_SEWN_KEYS),
+    """Every key load_profile accepts, by section, from the parser's own tables and each kit's settings class."""
+    return {"project": set(_PROJECT_KEYS), **{s: set(keys(cls)) for s, cls in sections().items()},
             "drawing": set(_DRAWING_KEYS),
             "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {*_MATERIAL_KEYS, *material_properties()},
             "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS), "catalog": set(_CATALOG_KEYS)}
@@ -92,8 +91,8 @@ def test_help_project_lists_every_key_the_parser_accepts():
     page = _page_keys(text)
     by_section = {name.split(".")[0]: keys for name, keys in page.items()}  # [materials.fr4] is [materials.<name>]
     accepted = _parser_keys()
-    assert set(accepted) | {"printer"} == set(_sections())
-    assert "[printer]" in text  # the old name, said once
+    assert set(accepted) == set(section_names())
+    assert "[printer]" not in text  # no old name: one name a section
     for section, keys in accepted.items():
         assert section in by_section, f"[{section}] is missing from aicad help project"
         missing = keys - set(by_section[section])
@@ -110,12 +109,12 @@ def test_help_projects_values_load_as_the_defaults(tmp_path):
     tomllib.loads(toml)  # the values are TOML as written
     (tmp_path / "project.toml").write_text(toml)
     loaded, default = load_profile(tmp_path / "project.toml"), Profile(process="fdm")
-    for name in ("nozzle", "layer_height", "min_wall", "max_overhang", "max_round_top", "print_direction",
-                 "build_volume", "walls", "infill", "fits", "hole_allowance", "thread_clearance", "nut_allowance",
-                 "density"):
-        assert getattr(loaded, name) == getattr(default, name), name
+    for name in ("fdm.nozzle", "fdm.layer_height", "fdm.min_wall", "fdm.max_overhang", "fdm.max_round_top",
+                 "fdm.print_direction", "fdm.build_volume", "fdm.walls", "fdm.infill", "fits", "hole_allowance",
+                 "thread_clearance", "nut_allowance", "density"):
+        assert read_value(loaded, name) == read_value(default, name), name
     assert gear_backlash_for(loaded) == gear_backlash_for(default)
-    assert loaded.safety == (data.SF_SHORT.value, data.SF_SUSTAINED.value)
+    assert loaded.settings("fdm").safety == (data.SF_SHORT.value, data.SF_SUSTAINED.value)
 
 
 def test_help_projects_process_line_lists_every_process_in_registry_order():

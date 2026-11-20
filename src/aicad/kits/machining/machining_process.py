@@ -2,6 +2,7 @@
 `aicad.process.Process`, registered by the kit's `Kit(processes=...)` (open core spec §4.3). Light: it imports
 `aicad.process`, `aicad.lints` and the kit's pure rules (`cnc_rules.REACH`, its processes' reach) alone (never OCP,
 `aicad.kernel` or the kit's heavier modules); its kernel modules are named as strings, read on first use."""
+from aicad.core.units import mm
 from aicad.kits.machining.cnc_rules import REACH
 from aicad.lints import LintInfo
 from aicad.process import Process
@@ -161,13 +162,17 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
               in_house=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
               reach=REACH,  # Hubs' 4 x pocket and the Ø16 holder: the core's reach and setups reading's rules
               print_pose=False,  # export --each writes its STEP as modelled, for CAM (router probe)
+              gear_backlash=0.05 * mm,  # G1: a cut gear's backlash, typical, where [fits] gear_backlash is unset
               # the setups and the stock read the whole part
               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
                         "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge", "hole-edge"),
               # Hubs' feasible lines (and every recommended one under a shop of "self")
               errors=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner", "cnc-pocket-depth",
                       "cnc-thin-wall", "cnc-undercut"),
-              blank="aicad.kits.machining.kernel.cnc_lints:blank")
+              blank="aicad.kits.machining.kernel.cnc_lints:blank",
+              # a blind tapped hole's drill past its thread and the wall under it (a clip's tapped hole, on any host
+              # the shop taps); a maker's material families (aicad.supply)
+              tapping="aicad.kits.machining.cnc_rules:tapping", families="aicad.kits.machining.cnc_rules:material_family")
 
 # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled part's
 # (`aicad.kits.machining.kernel.turn_lints`)

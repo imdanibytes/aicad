@@ -103,7 +103,8 @@ def test_help_pages_come_from_the_registry(kit, capsys):
 
 
 def test_a_project_gives_the_kits_material_property(kit, tmp_path):
-    from aicad.profile import ProfileError, load_profile
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
 
     (tmp_path / "project.toml").write_text('[materials.pla]\ndamping = 0.25\n')
     profile = load_profile(tmp_path / "project.toml")

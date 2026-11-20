@@ -381,8 +381,8 @@ class Reducer(Assembly):
                           frame=self.shafts_at)
 
     def checks(self):
-        yield from STAGE1.checks()
-        yield from STAGE2.checks()
+        yield from STAGE1.checks(parts=(self.input, self.g1))  # each gear by its own part's process
+        yield from STAGE2.checks(parts=(self.mid, self.g2))
         yield from R1.checks()
         yield from R2.checks()
         yield mech.meshes_ok(self.input, self.g1, STAGE1)

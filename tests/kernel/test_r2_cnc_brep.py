@@ -266,7 +266,7 @@ def test_a_sharp_inside_corner_is_an_error_a_fillet_under_a_third_of_the_depth_w
     assert _found(Fillet4, "cnc-inside-corner")[1] == []
     _, [d] = _found(Fillet1Deep, "cnc-inside-corner")
     assert d.level == "warning" and "an inside corner r1 along +z, 10.0mm deep (4 corners): under 3.33mm" in d.message
-    with_cutter = Profile(process="cnc", material="aluminium_6061", cnc_cutter=8 * mm)
+    with_cutter = Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"cutter": 8 * mm}})
     _, [d] = _found(Fillet4, "cnc-inside-corner", with_cutter)  # r4 under 1.25 x the 8mm cutter's 4mm radius
     assert d.level == "warning" and "under 5.00mm" in d.message and "1.25 x the [cnc] cutter's 4mm radius" in d.message
 
@@ -736,7 +736,7 @@ class ShortThrough(_Cnc):  # a 3 wide slot 20 deep through a 10mm lug along x: c
         self.c = Extrude(rect_at(20, 3, 0, 0).on(self.b.top), 20 * mm, cut=True)
 
 
-SELF = Profile(process="cnc", material="aluminium_6061", cnc_shop="self")
+SELF = Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"shop": "self"}})
 
 
 @pytest.mark.parametrize("cls", [DeepFilletChannel, FullRound, SharpThroughChannel])

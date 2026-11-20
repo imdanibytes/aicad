@@ -13,7 +13,7 @@ from aicad.kits.mould.kernel import fab_mould
 from aicad.kits.mould.mould import lifter_stroke, lifter_way
 from aicad.profile import Profile, load_profile
 
-ABS = Profile(process="mould", material="abs", mould_draft=1 * deg)
+ABS = Profile(process="mould", material="abs", sections={"mould": {"draft": 1 * deg}})
 
 
 def codes(part, code, profile=ABS):
@@ -80,8 +80,9 @@ def test_mould_reads_shrinkage_sink_and_shutoff(tmp_path):
     path.write_text('[project]\nprocess = "mould"\nmaterial = "abs"\n'
                     '[mould]\nshrinkage = 0.005\nsink = 0.5\nshutoff = "5deg"\n')
     p = load_profile(path)
-    assert (p.mould_shrinkage, p.mould_sink, p.mould_shutoff.to(deg)) == (0.005, 0.5, 5.0)
-    assert (Profile().mould_shrinkage, Profile().mould_sink) == (0.025, 0.6)
+    mould = p.settings("mould")
+    assert (mould.shrinkage, mould.sink, mould.shutoff.to(deg)) == (0.005, 0.5, 5.0)
+    assert (Profile().settings("mould").shrinkage, Profile().settings("mould").sink) == (0.025, 0.6)
     path.write_text('[project]\nprocess = "mould"\n[mould]\nsink = 3\n')
     with pytest.raises(AicadError, match="mould.sink"):
         load_profile(path)
@@ -293,9 +294,9 @@ def test_the_pieces_and_the_part_fill_the_block(cls, names):
 def test_the_part_is_cut_over_size_by_the_shrinkage():
     part = Low()
     small = fab_mould._volume(fab_mould.pieces(build(part, ABS).built, ABS).part)
-    grown = Profile(process="mould", material="abs", mould_draft=1 * deg, mould_shrinkage=0.01)
+    grown = Profile(process="mould", material="abs", sections={"mould": {"draft": 1 * deg, "shrinkage": 0.01}})
     big = fab_mould._volume(fab_mould.pieces(build(part, grown).built, grown).part)
-    assert big / small == pytest.approx((1.01 / (1 + ABS.mould_shrinkage)) ** 3, rel=1e-4)
+    assert big / small == pytest.approx((1.01 / (1 + ABS.settings("mould").shrinkage)) ** 3, rel=1e-4)
 
 
 class TwoWays(Part):  # a hole in each end, each drawn out by a slide left at the default name

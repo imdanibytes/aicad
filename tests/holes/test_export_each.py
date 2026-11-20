@@ -76,7 +76,7 @@ def test_each_part_is_written_in_its_print_pose(tmp_path):
 
 
 def test_the_print_direction_turns_each_part(tmp_path):
-    result = build(Kit(), Profile(print_direction=(0, 0, -1)))
+    result = build(Kit(), Profile(sections={"fdm": {"print_direction": (0, 0, -1)}}))
     export(result, "stl", out_dir=tmp_path, each=True)
     x0, y0, z0, x1, y1, z1 = extent(stl_points(tmp_path / "print" / "kit.lid.stl"))
     assert (z0, z1) == (pytest.approx(0, abs=1e-5), pytest.approx(5, abs=1e-5))
@@ -209,7 +209,8 @@ class Knob(Part):
 
 @pytest.mark.parametrize("direction, nub_up", [((1, 0, 0), True), ((-1, 0, 0), False)])
 def test_a_horizontal_print_direction_lands_the_right_way_up(tmp_path, direction, nub_up):
-    out = export(build(Knob(), Profile(print_direction=direction)), "stl", out_dir=tmp_path, each=True)
+    profile = Profile(sections={"fdm": {"print_direction": direction}})
+    out = export(build(Knob(), profile), "stl", out_dir=tmp_path, each=True)
     points = stl_points(Path(out["files"][0]["path"]))
     x0, y0, z0, x1, y1, z1 = extent(points)
     assert (z0, z1) == (pytest.approx(0, abs=1e-5), pytest.approx(12, abs=1e-5))

@@ -5,6 +5,7 @@ torch, declared in `processes`.
 - `kernel/cut_lints`: the body lints; `kernel/fab_cut`: the fab pack's `cut/` profiles at 1:1 (kernel)."""
 from aicad.kit import Kit, register
 from aicad.kits.cut.cut_process import PROCESSES
+from aicad.kits.cut.cut_settings import SETTINGS
 
 __all__: list = []
 
@@ -13,4 +14,4 @@ KIT = register(Kit(
     name="cut", module=__name__, requires=("sheet",),
     summary=("profile cutting: the cut process (laser, waterjet or plasma from plate), its lints and the fab "
              "pack's cut/"),
-    processes=PROCESSES))
+    processes=PROCESSES, settings=SETTINGS))

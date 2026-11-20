@@ -99,7 +99,7 @@ class Flange(Feature):
         if radius is None:
             from aicad.profile import active_profile  # read while the part records: its cache key holds it
 
-            given = active_profile().sheet_radius
+            given = active_profile().settings("sheet").radius
             self.radius = None if given is None else float(given.value)
         else:
             self.radius = positive(radius, "Flange radius", src)

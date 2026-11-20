@@ -4,7 +4,8 @@ whose keys are fit() modes."""
 import pytest
 
 from aicad.core.units import mm
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 
 
 def _load(tmp_path, text):

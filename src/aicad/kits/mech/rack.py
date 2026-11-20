@@ -15,7 +15,7 @@ from aicad.checks import declares
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _number, _user_source, check_of
+from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _number, _user_source, check_of, printed
 from aicad.profile import active_profile, gear_backlash_for
 
 
@@ -182,18 +182,24 @@ class RackSpec:
         return list(zip(bounds, bounds[1:]))
 
     @declares(many=True)  # a refusal fails these checks only, as every check function's does
-    def checks(self, name: str | None = None):
+    def checks(self, name: str | None = None, *, part=None, process=None):
         """The tooth's top land (at least the nozzle on FDM, else more than 0mm, after the backlash in force); on FDM
-        the module at least 1mm (a note), as GearSpec's."""
+        the module at least 1mm (a note), as GearSpec's. FDM is the process the rack is made by: its `part=`'s (the
+        `mech.Rack`), or `process=`; one of them is required (`spec.printed`)."""
+        yield from self._checks(name, *printed("RackSpec.checks", ("rack",), part, None, process))
+
+    def _checks(self, name: str | None, fdm: bool):
+        """`checks()` with whether the rack is an extruded print (`fdm`) known."""
         label = name or self.label
         profile = active_profile()
         land = 2 * self.half_width(self.addendum * self.module.value)
-        if profile.process != "fdm":
+        if not fdm:
             yield check_of(f"{label}: top land", land > 0, measured=round(land, 4) * mm, expected="> 0mm",
                            fix="a larger module, a smaller addendum, or less backlash")
             return
-        yield check_of(f"{label}: top land", land >= profile.nozzle.value, measured=round(land, 4) * mm,
-                       expected=f">= {profile.nozzle} (one extrusion width, typical)",
+        nozzle = profile.settings("fdm").nozzle
+        yield check_of(f"{label}: top land", land >= nozzle.value, measured=round(land, 4) * mm,
+                       expected=f">= {nozzle} (one extrusion width, typical)",
                        fix="a larger module, a smaller addendum, or less backlash")
         note = None if self.module.value >= 1 else (f"warning: module {self.module} is under 1mm, the FDM floor "
                                                     f"(Sovol)")

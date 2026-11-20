@@ -7,7 +7,8 @@ from aicad import Box, Part, build, mm
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
 from aicad.process import MATERIALS, mechanical_of, service_temp_of
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 from aicad.structure import data as d
 
 MPA = Quantity(1.0, "stress")
@@ -102,10 +103,11 @@ def test_the_fdm_keys(tmp_path):
     toml = tmp_path / "project.toml"
     toml.write_text('[fdm]\nwalls = 4\ninfill = 1.0\nsafety = { short = 2, sustained = 3 }\n')
     p = load_profile(toml)
-    assert (p.walls, p.infill, p.safety) == (4, 1.0, (2.0, 3.0))
+    assert (p.settings("fdm").walls, p.settings("fdm").infill, p.settings("fdm").safety) == (4, 1.0, (2.0, 3.0))
     toml.write_text("[fdm]\nsafety = 3\n")
-    assert load_profile(toml).safety == (3.0, 3.0)
-    assert (Profile().walls, Profile().infill, Profile().safety) == (3, 0.4, None)
+    assert load_profile(toml).settings("fdm").safety == (3.0, 3.0)
+    fdm = Profile().settings("fdm")
+    assert (fdm.walls, fdm.infill, fdm.safety) == (3, 0.4, None)
     assert d.safety("sustained", load_profile(toml)).value == 3.0
     for bad, words in (("walls = 0", "whole number"), ("infill = 1.5", "at most 1"), ("safety = 0.5", "1 or more"),
                        ("safety = { short = 2 }", "short = 2.5, sustained = 4")):

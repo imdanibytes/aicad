@@ -11,6 +11,7 @@ process's `features` hook, `aicad.process.Process.features`).
 from aicad.kit import Kit, register
 from aicad.kits.sheet.features import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Louvres, Perforation
 from aicad.kits.sheet.sheet_process import PROCESSES
+from aicad.kits.sheet.sheet_settings import SETTINGS
 
 # in the order `aicad help features` lists them (`aicad.reference.kit_features`)
 __all__ = ["Flange", "Louvres", "Corner", "Hem", "Jog", "Embosses", "ExtrudedHoles", "Perforation"]
@@ -20,4 +21,4 @@ KIT = register(Kit(
     name="sheet", module=__name__,
     summary=("sheet metal: the sheet process (cut flat, bent on a press brake), its flat patterns, lints, bend "
              "order and the fab pack's sheet/"),
-    processes=PROCESSES))
+    processes=PROCESSES, settings=SETTINGS))

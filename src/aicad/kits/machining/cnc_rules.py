@@ -58,6 +58,24 @@ def shop_problem(value) -> str | None:
             f"machine cuts its own parts: the recommended column is), got {shown}")
 
 
+def tapping(d: float) -> tuple[float, float]:
+    """The cnc process's `Process.tapping`: `(relief, floor)` mm for a blind tapped hole of thread diameter `d`: Hubs'
+    0.5·D drilled past its thread (`tap_relief_needed`), and the least wall left under its drill, Hubs' recommended
+    wall (the larger, plastic's 1.5mm: cnc-thin-wall)."""
+    return tap_relief_needed(d), max(w[0].value for w in WALLS.values())
+
+
+def material_family(material: str) -> str | None:
+    """The cnc process's `Process.families`: a metal's family by prefix ("stainless" before "steel": `METALS`),
+    "wood" for a wood the router cuts (`WOODS`, hardwood, softwood), else None."""
+    for metal in sorted(METALS, key=len, reverse=True):
+        if material.startswith(metal):
+            return metal
+    if material in WOODS or material in ("wood", "hardwood", "softwood"):
+        return "wood"
+    return None
+
+
 def material_column(material: str | None) -> tuple[str, bool]:
     """`(column, assumed)`: "metal" for a metal, else "plastic" (wood and MDF too, `assumed` True)."""
     name = material or ""

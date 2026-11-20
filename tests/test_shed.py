@@ -81,7 +81,7 @@ def test_the_timber_pack(result):
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
-    assert profile.timber_longest is not None
+    assert profile.settings("timber").longest is not None
     text, gaps = write_timber(result.built, bom_build(result, profile), profile)
     assert not gaps, gaps
     cut = text.split("## Cut list")[1].split("##")[0]

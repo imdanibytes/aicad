@@ -200,7 +200,7 @@ def test_board_size_warns_past_every_sheet_sold_and_board_sheets_lifts_it():
     [d] = [d for d in build(Big()).diagnostics if d.code == "board-size"]
     assert d.level == "warning" and "2440 x 1300mm is bigger than every sheet sold (2440 x 1220mm)" in d.message
     assert "allow('board-size'" in d.message
-    roomy = Profile(board_sheets=((3050 * mm, 1525 * mm),))
+    roomy = Profile(sections={"board": {"sheets": ((3050 * mm, 1525 * mm),)}})
     assert not [d for d in build(Big(), roomy).diagnostics if d.code == "board-size"]
 
     class Tall(Assembly):  # 1200 x 2400 fits only turned: refused when its grain must run along the sheet
@@ -233,8 +233,9 @@ def test_board_reads_from_the_profile(tmp_path):
     (tmp_path / "aicad.toml").write_text('[board]\nsheets = [["2500mm", "1250mm"], ["3050mm", "1525mm"]]\n'
                                          'kerf = "4mm"\n')
     p = load_profile(tmp_path / "aicad.toml")
-    assert p.board_sheets == ((2500 * mm, 1250 * mm), (3050 * mm, 1525 * mm)) and p.board_kerf == 4 * mm
-    assert Profile().board_sheets is None and Profile().board_kerf == 3 * mm
+    board = p.settings("board")
+    assert board.sheets == ((2500 * mm, 1250 * mm), (3050 * mm, 1525 * mm)) and board.kerf == 4 * mm
+    assert Profile().settings("board").sheets is None and Profile().settings("board").kerf == 3 * mm
     for bad in ('kerf = "30mm"', 'kerf = "3deg"', 'sheets = [["2440mm"]]', 'sheets = [["0mm", "1220mm"]]',
                 'sheets = []', 'size = "2440mm"'):
         (tmp_path / "aicad.toml").write_text(f"[board]\n{bad}\n")

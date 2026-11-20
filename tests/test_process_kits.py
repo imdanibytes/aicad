@@ -228,8 +228,44 @@ def test_a_second_in_house_process_is_refused_naming_both():
                                                                Process("b", "x", None, in_house=True, reach=reach)))
 
 
+def test_a_second_default_when_given_is_refused_and_one_needs_its_section():
+    from dataclasses import dataclass
+    from typing import ClassVar
+
+    from aicad.settings import Settings
+
+    @dataclass(frozen=True)
+    class Kiln(Settings):
+        section: ClassVar[str] = "kiln_t8"
+
+    with pytest.raises(KitError, match=r"its process 'slipcast' is default_when_given, and so is the fdm kit's 'fdm' "
+                                       r"\(aicad.kits.fdm\)"):
+        registry.register(Kit(name="kiln_t8", module="tests.kiln_t8", settings=(Kiln,),
+                              processes=(Process("slipcast", "x", "kiln_t8", default_when_given=True),)))
+    assert "kiln_t8" not in registry.KITS
+    with pytest.raises(KitError, match=r"default_when_given needs its settings section"):
+        Kit(name="kiln_t8", module="tests.kiln_t8", processes=(Process("slipcast", "x", None, default_when_given=True),))
+
+
+def test_a_tapped_hole_is_the_shops_machines_where_its_process_has_no_tapping():
+    from aicad.process import tapping_of
+
+    assert processes()["cnc"].tapping is not None and processes()["sheet"].tapping is None
+    for kind in ("cnc", "sheet", "cast", "none", "no_such_kind"):
+        assert tapping_of(kind)(6.0) == (3.0, 1.5), kind  # Hubs' 0.5·D, its 1.5mm wall
+    with registry.registered(Kit(name="kiln_t8", module="tests.kiln_t8", processes=(
+            Process("slipcast", "x", None, tapping="tests.test_process_kits:_no_relief"),))):
+        assert tapping_of("slipcast")(6.0) == (0.0, 2.0)
+
+
+def _no_relief(d):
+    return 0.0, 2.0
+
+
 @pytest.mark.parametrize("fields, why", [
     ({"pack": 3}, "pack is a string or None"),
+    ({"tapping": "nomodule"}, "tapping is a 'module:function' or None"),
+    ({"default_when_given": 1}, "default_when_given is True or False"),
     ({"plate": "yes"}, "plate is True or False"),
     ({"errors": ["slip-wall"]}, "errors is a tuple of diagnostic codes"),
     ({"scopable": ("",)}, "scopable is a tuple of diagnostic codes"),

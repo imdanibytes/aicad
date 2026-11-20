@@ -8,7 +8,7 @@ from aicad.kernel.connections import Graph, corners
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
 
-SOLID = Profile(process="fdm", material="petg", infill=1.0)
+SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 SCREWS = (-13.0, 0.0, 13.0)  # the seam's three screws across it, at x -12
 F = 10.0  # N, down at the right plate's tip, 88mm from the seam's screws
 
@@ -190,6 +190,7 @@ def test_contacts_that_did_not_settle_are_said(monkeypatch):
 
     real = ks.solve
     monkeypatch.setattr(ks, "solve", lambda frame, fixed, loads, **kw: real(frame, fixed, loads, passes=0))
-    result = build(Seam(), Profile(process="fdm", material="petg", infill=0.99))  # not the fixture's: measured afresh
+    # not the fixture's: measured afresh
+    result = build(Seam(), Profile(process="fdm", material="petg", sections={"fdm": {"infill": 0.99}}))
     [c] = [c for c in result.checks if c.name.startswith("holds")]
     assert "its contacts did not settle under the short loads (rigid joints)" in c.message

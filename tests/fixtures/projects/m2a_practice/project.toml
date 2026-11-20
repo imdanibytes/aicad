@@ -1,6 +1,6 @@
 # The M2a practice parts (Task 3): the Tier 1 and Tier 2 practice designs
 # redone with sketches, Extrude cuts and placement.
-[printer]
+[fdm]
 nozzle = "0.4mm"
 min_wall = "1.2mm"
 max_overhang = "45deg"

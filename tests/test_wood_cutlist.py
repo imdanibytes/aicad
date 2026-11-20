@@ -8,7 +8,8 @@ import pytest
 from aicad import Assembly, Box, Length, Part, build, mm
 from aicad.kits.wood import wood_rules as rules
 from aicad.errors import AicadError
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 from aicad.kits.wood.wood_layout import Blank, lay_out, overlaps
 
 OAK = Profile(process="wood", material="white_oak")
@@ -130,7 +131,7 @@ def test_the_stock_section_is_read_and_checked(tmp_path):
                     '  { quarter = "5/4", width = "200mm", length = "3m" },\n'
                     '  { quarter = "12/4", width = "8in", length = "1.8m", species = "white_oak" },\n]\n')
     p = load_profile(toml)
-    assert [(q, w.value, round(length.value), s) for q, w, length, s in p.wood_stock] == \
+    assert [(q, w.value, round(length.value), s) for q, w, length, s in p.settings("wood").stock] == \
         [("5/4", 200, 3000, None), ("12/4", 203.2, 1800, "white_oak")]
     for bad in ('stock = [{ quarter = "3/4", width = "200mm", length = "3m" }]',
                 'stock = [{ quarter = "5/4", width = "0mm", length = "3m" }]',
@@ -149,9 +150,9 @@ def test_the_stock_sold_for_a_quarter_and_species():
     oak = rules.species("white_oak")
     sizes, named = stock_sizes(OAK, "white_oak", oak, "5/4")
     assert named and len(sizes) == 9 and (3600, 250) in sizes  # the defaults
-    p = Profile(process="wood", material="white_oak", wood_stock=(
+    p = Profile(process="wood", material="white_oak", sections={"wood": {"stock": (
         ("5/4", 200 * mm, 3000 * mm, None), ("5/4", 250 * mm, 2400 * mm, "oak"), ("5/4", 150 * mm, 2400 * mm, "walnut"),
-        ("8/4", 200 * mm, 3000 * mm, None)))
+        ("8/4", 200 * mm, 3000 * mm, None))}})
     sizes, named = stock_sizes(p, "white_oak", oak, "5/4")  # "oak" is white oak; walnut is not
     assert named and sorted(sizes) == [(2400, 250), (3000, 200)]
     sizes, named = stock_sizes(p, "white_oak", oak, "4/4")

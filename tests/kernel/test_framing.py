@@ -276,8 +276,8 @@ def test_timber_longest_reads_from_the_profile(tmp_path):
     from aicad.profile import Profile, load_profile
 
     (tmp_path / "aicad.toml").write_text('[timber]\nlongest = "4.8m"\n')
-    assert load_profile(tmp_path / "aicad.toml").timber_longest == 4800 * mm
-    assert Profile().timber_longest is None
+    assert load_profile(tmp_path / "aicad.toml").settings("timber").longest == 4800 * mm
+    assert Profile().settings("timber").longest is None
     for bad in ('longest = "0m"', 'longest = "4.8deg"', 'shortest = "1m"'):
         (tmp_path / "aicad.toml").write_text(f"[timber]\n{bad}\n")
         with pytest.raises(AicadError) as exc:

@@ -362,11 +362,12 @@ def member_modulus(data, part, profile, axis, built: Built) -> float:
 
 
 def section_reduction(part, profile, data) -> tuple[float, float]:
-    """`(walls_t, phi)`: a printed part's walls (`[fdm] walls` x the nozzle) and its core's stiffness share
-    (`[fdm] infill` on the ASA curve); a metal's (0, 1): solid."""
-    from aicad.process import process_of
+    """`(walls_t, phi)`: an extruded print's (`aicad.process.Process.extruded`: FDM's) walls (`[fdm] walls` x the
+    nozzle) and its core's stiffness share (`[fdm] infill` on the ASA curve); a metal's (0, 1): solid."""
+    from aicad.process import process_of, processes
     from aicad.structure.data import Printed
 
-    if not isinstance(data, Printed) or process_of(part, profile).value != "fdm":
+    if not isinstance(data, Printed) or not processes()[process_of(part, profile).value].extruded:
         return 0.0, 1.0
-    return profile.walls * profile.nozzle.value, core_stiffness(profile.infill).value
+    fdm = profile.settings("fdm")
+    return fdm.walls * fdm.nozzle.value, core_stiffness(fdm.infill).value

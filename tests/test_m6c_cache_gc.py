@@ -12,7 +12,8 @@ from aicad import store_gc
 from aicad.cache import SUFFIX, BuildCache
 from aicad.cli import main
 from aicad.kernel import solve_store
-from aicad.profile import ProfileError, cache_max_size, load_profile
+from aicad.profile import cache_max_size, load_profile
+from aicad.settings import ProfileError
 from aicad.project import build_file
 from aicad.store_gc import (
     LOW_WATER,

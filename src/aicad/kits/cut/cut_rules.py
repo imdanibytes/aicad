@@ -58,7 +58,7 @@ def family(material: str | None) -> str | None:
 def thickest(method: str, material: str | None, profile=None) -> float | None:
     """The thickest plate (mm) `method` cuts in `material`: `[cut] thickest`'s entry for the material's name, else
     for its family, else `THICKEST_MM`'s; None when none is known."""
-    own = dict(getattr(profile, "cut_thickest", ()) or ()) if profile is not None else {}
+    own = dict(profile.settings("cut").thickest) if profile is not None else {}
     fam = family(material)
     for key in (material, fam):
         if key is not None and key in own:
@@ -68,8 +68,8 @@ def thickest(method: str, material: str | None, profile=None) -> float | None:
 
 def kerf(profile=None) -> float:
     """The kerf (mm): `[cut] kerf`, else the method's typical one."""
-    method = getattr(profile, "cut_method", "laser") if profile is not None else "laser"
-    own = getattr(profile, "cut_kerf", None) if profile is not None else None
+    method = profile.settings("cut").method if profile is not None else "laser"
+    own = profile.settings("cut").kerf if profile is not None else None
     return float(own.value) if own is not None else KERF_MM[method]
 
 

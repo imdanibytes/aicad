@@ -316,7 +316,7 @@ def test_a_holed_face_no_reading_can_take_is_refused_naming_the_part_and_the_fix
 def test_the_refusals_fix_is_one_the_profile_takes_and_reads_the_section_solid():
     """fix-C2-rereview I2: the fix the refusal names works: the profile takes `infill = 1` (it refused 100), its core
     is as stiff as its walls (φ 1), and a region at φ 1 reads no core at all, so the refusal cannot recur."""
-    from aicad.profile import _bad_infill
+    from aicad.kits.fdm.fdm_settings import _bad_infill
     from aicad.structure.data import core_stiffness
 
     assert _bad_infill(1) is None and _bad_infill(100) is not None

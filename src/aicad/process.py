@@ -82,10 +82,46 @@ class CutterReach:
 
 
 @dataclass(frozen=True)
+class HoleRules:
+    """How a process makes a spec hole beyond its nominal sizes (`Process.holes`, read by `aicad.hole.spec.HoleSpec.
+    resolve` and the hole kernel), each False by default (a drilled, machined or bought part: the standard's sizes):
+
+    - `allowance`: each segment gains `[fits] hole` (a bore its printed fit's allowance; a nut pocket's and a belt
+      slot's play are every process's); without it a bore is drawn with its ISO 286 class, and a pilot is noted as a
+      tap drill or a thread-forming screw's hole (the `_build` hint to give a bare hole a spec reads it too).
+    - `teardrop`: across an axis near horizontal along the part's print direction (`print_direction_of`), a plain
+      round bore is cut as a teardrop, a D turns its flat toward the print direction, a nut trap's hex a flat toward
+      it, a slotted nut trap's slot is read along it (`Holes(..., teardrop=False)` keeps a bore round).
+    - `roof`: a nut trap's `roof="bridge"` is a one-layer bridge where its pocket prints as a ceiling; without it
+      the roof is open."""
+
+    allowance: bool = False
+    teardrop: bool = False
+    roof: bool = False
+
+
+@dataclass(frozen=True)
+class ThreadRules:
+    """How a process makes a thread (`Process.threads`, read by `aicad.thread.spec.ThreadSpec.form`, a tapped hole's
+    resolution and `threads_mate`), each False by default (a cut or rolled thread: its basic outline, a tolerance
+    class on the drawing, a tapped hole cosmetic unless `modelled=True`):
+
+    - `modelled`: a tapped hole is modelled (its thread cut in the body) unless `modelled=False`, which is refused
+      (`bad-hole`: a print cannot take a tap drill and its thread as metadata).
+    - `printed`: the outline is moved `[fits] thread` a side (in on a screw, out on a nut) and carries no class; a
+      metric thread under M5 is refused and M5 warned (printed threads under M6 hold poorly), a sealing pipe thread
+      refused (it seals on its flanks); `threads_mate` reads `[fits] thread` on its printed side."""
+
+    modelled: bool = False
+    printed: bool = False
+
+
+@dataclass(frozen=True)
 class Process:
     """A manufacturing process, the registry's entry (`processes()`):
 
-    - `settings`: its `project.toml` section (None: it has none), read by `aicad.profile`.
+    - `settings`: its `project.toml` section (None: it has none), a `Settings` class its kit declares
+      (`aicad.settings`, `Kit(settings=...)`), read by `aicad.profile` and given by `Profile.settings(section)`.
     - `lints`: the codes of the body lints its parts get, in the order they run; `lints_module` the kernel module
       that implements its own (`CODES`, and `lint(code)`, the part's findings of that code, which
       `aicad.kernel.lint.body_lints` runs; `TREE_LINTS`, code -> `(built, profile) -> diagnostics`, its lints over the
@@ -162,7 +198,26 @@ class Process:
       is a bore, not a hole in a plate (`aicad.hole.kernel.hole_edge`).
     - `unlisted_holes`: whether `unlisted-hole` reads its parts' bores that no feature lists, beside their hole table
       (`aicad.hole.kernel.fab_holes.hole_rows`); False where its fab-pack folder lists them (a welded tube's bore and
-      vents: `welds.md`)."""
+      vents: `welds.md`).
+    - `gear_backlash`: each gear's tooth thinning where it is the project's process and `[fits] gear_backlash` is
+      unset (`aicad.profile.gear_backlash_for`); None: 0.1mm, FDM's (the machining kit's cnc gives 0.05mm).
+    - `holes`: a `HoleRules`, how its parts' spec holes are made beyond their nominal sizes (a printed allowance, a
+      teardrop, a nut trap's bridged roof); `threads`: a `ThreadRules`, how its threads are (a tapped hole modelled,
+      a printed thread's clearance and floor). The defaults: nominal, round, cosmetic, the basic outline.
+    - `extruded`: its parts are printed as fused filament, extruded roads in layers: weak across the layers
+      (`load-across-layers` reads its parts), a section's walls `[fdm] walls` round an `[fdm] infill`
+      (`aicad.kernel.members.section_reduction`), a gear's top land at least the nozzle and its module 1mm or more
+      (the mech kit), its walls held to `[fdm] min_wall` as their own (a hole's wall under a seat).
+    - `default_when_given`: the project's process where its `settings` section is in `project.toml` and `[project]
+      process` is not (`aicad.profile.load_profile`: the fdm kit's `fdm`, for `[fdm]`, so a project written before
+      processes existed keeps its lints); one process at most (two are refused at registration).
+    - `tapping`: `"module:function"` called as `(d)` with a thread's diameter (mm), giving `(relief, floor)` (mm): the
+      unthreaded depth a blind tapped hole is drilled past its thread, and the least wall its drill leaves under it
+      (a clip's tapped hole, `aicad.cables.clip_rules`); None: the in-house process's (`tapping_of`: the shop's
+      machine taps a host of any other process: the machining kit's cnc, Hubs' 0.5·D and 1.5mm).
+    - `families`: `"module:function"` called as `(material)` (lower case), giving the material family a maker of this
+      process may list in place of its every grade ("aluminium" for 6061, "wood" for pine), or None
+      (`aicad.supply.family_of`: the machining kit's metals and woods)."""
 
     kind: str
     description: str
@@ -195,6 +250,13 @@ class Process:
     turned: bool = False
     unlisted_holes: bool = True
     reach: CutterReach | None = None
+    gear_backlash: Quantity | None = None
+    holes: HoleRules = HoleRules()
+    threads: ThreadRules = ThreadRules()
+    extruded: bool = False
+    default_when_given: bool = False
+    tapping: str | None = None
+    families: str | None = None
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
@@ -370,6 +432,20 @@ def process_kinds() -> str:
     return ", ".join(processes())
 
 
+def tapping_of(kind: str) -> tuple[float, float]:
+    """`(relief, floor)` (mm) for a blind tapped hole in a part of process `kind`: its own `Process.tapping`, else the
+    in-house process's (the shop's machine taps it), else `(0, 0)`, called with the thread's diameter (`Process`
+    says what each is). Answers a function of the diameter."""
+    from aicad.kit import function
+
+    own = processes().get(kind) if isinstance(kind, str) else None
+    hook = own.tapping if own is not None and own.tapping is not None else None
+    if hook is None:
+        house = in_house_process()
+        hook = house.tapping if house is not None else None
+    return function(hook) if hook is not None else (lambda d: (0.0, 0.0))
+
+
 def is_printed(kind: str) -> bool:
     """Whether a part of process `kind` is built up in layers (`Process.printed`); an unknown kind is not."""
     entry = processes().get(kind) if isinstance(kind, str) else None
@@ -529,7 +605,7 @@ def print_direction_of(part, profile) -> ResolvedValue:
     numbers, not all zero, is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "print_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in profile.print_direction), "project")
+        return ResolvedValue(tuple(float(c) for c in profile.settings("fdm").print_direction), "project")
     if not _direction_ok(value):
         raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,
@@ -543,7 +619,7 @@ def pull_direction_of(part, profile) -> ResolvedValue:
     a print direction; a bad value is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "pull_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in profile.cast_pull), "project")
+        return ResolvedValue(tuple(float(c) for c in profile.settings("cast").pull_direction), "project")
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
@@ -598,10 +674,10 @@ def shop_of(part, profile) -> ResolvedValue:
     default). Anything else is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "shop")
     if where is None:
-        return ResolvedValue(profile.cnc_shop, "project")
-    from aicad.kits.machining.cnc_rules import shop_problem
+        return ResolvedValue(profile.settings("cnc").shop, "project")
+    from aicad.settings import declared, problem as refusal, settings_class
 
-    problem = shop_problem(value)
+    problem = refusal(declared(settings_class("cnc"))["shop"], value)  # `[cnc] shop`'s own check, in its words
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
     return ResolvedValue(value, _origin(part, where))

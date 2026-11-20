@@ -8,7 +8,8 @@ from aicad import Assembly, Box, Length, Part, build, mm
 from aicad.kits.wood import wood_rules as rules
 from aicad.errors import AicadError
 from aicad.kits import wood
-from aicad.profile import Profile, ProfileError, load_profile
+from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 
 OAK = Profile(process="wood", material="white_oak")
 
@@ -59,7 +60,7 @@ def test_the_wood_section_is_read_and_checked(tmp_path):
     toml.write_text('[project]\nprocess = "wood"\nmaterial = "white_oak"\n[wood]\nrh = ["35%", "70%"]\n'
                     'temperature = 18\nmade = "7%"\n')
     p = load_profile(toml)
-    assert p.wood_rh == (35, 70) and p.wood_temperature == 18 and p.wood_made == 7
+    assert p.settings("wood").rh == (35, 70) and p.settings("wood").temperature == 18 and p.settings("wood").made == 7
     assert rules.season(p).driest == pytest.approx(rules.emc(35, 18))
     for bad, key in (('rh = ["70%", "30%"]', "rh"), ('rh = "50%"', "rh"), ("temperature = 80", "temperature"),
                      ('made = "30%"', "made"), ('dry = "5%"', "unknown key")):

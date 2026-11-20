@@ -20,19 +20,25 @@ from aicad.kernel.print_lints import thin_walls
 from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from tests.kits_toy.pottery.features import FootRing
-from tests.kits_toy.pottery.slipcast import MIN_WALL, SHRINKAGE
 
 CODES = ("slip-wall",)
 SLIP_DENSITY = 1.8  # g/ml: a casting slip's (about 1.75 to 1.85 for stoneware)
 
 
 def _slip_wall(shape, part, names, sources, profile) -> list:
-    """`slip-wall` warnings: every wall of `shape` under `MIN_WALL` between opposite flat faces."""
+    """`slip-wall` warnings: every wall of `shape` under `[slipcast] min_wall` between opposite flat faces."""
+    least = profile.settings("slipcast").min_wall.value
     return [face_diag("warning", "slip-wall", part,
-                      f"slip-cast wall between {names(a)} and {names(b)} is {t:g}mm thick (min {MIN_WALL:g}mm: "
+                      f"slip-cast wall between {names(a)} and {names(b)} is {t:g}mm thick (min {least:g}mm: "
                       "thinner slumps or cracks as the mould opens)",
-                      sources, (a, b), measured=t * mm, expected=Bound(">=", MIN_WALL * mm), location=mid)
-            for t, a, b, mid in thin_walls(shape, MIN_WALL)]
+                      sources, (a, b), measured=t * mm, expected=Bound(">=", least * mm), location=mid)
+            for t, a, b, mid in thin_walls(shape, least)]
+
+
+def _settings(profile):
+    """`(min_wall mm, shrinkage)`: the project's `[slipcast]`."""
+    own = profile.settings("slipcast")
+    return own.min_wall.value, own.shrinkage
 
 
 def lint(code: str):
@@ -75,8 +81,9 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     if process_of(node.part, profile).value != "slipcast":
         return [], set()
     feet = _feet(node.part)
-    notes = [f"SLIP CAST: plaster mould, drained at {MIN_WALL:g}mm wall; drawn fired size, made "
-             f"{SHRINKAGE * 100:g}% over in the mould; kiln fired"]
+    least, shrinkage = _settings(profile)
+    notes = [f"SLIP CAST: plaster mould, drained at {least:g}mm wall; drawn fired size, made "
+             f"{shrinkage * 100:g}% over in the mould; kiln fired"]
     notes += [f"FOOT RING {f.path}: Ø{f.diameter:g} x {f.width:g} wide x {f.height:g} high, left unglazed (dry foot)"
               for f in feet]
     return notes, {f.path for f in feet}
@@ -84,7 +91,7 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
 
 def blank(node, frame, text: str, material: str, profile) -> str:
     """A slip-cast part's BOM blank: its fired size, and the mould's."""
-    return f"{text} fired, {SHRINKAGE * 100:g}% over in the mould"
+    return f"{text} fired, {_settings(profile)[1] * 100:g}% over in the mould"
 
 
 def _ml(node) -> float:
@@ -98,7 +105,7 @@ def bom_rows(root, profile) -> list:
     nodes = list(_slipcast(root, profile))
     if not nodes:
         return []
-    ml = sum(_ml(n) for n in nodes) / (1 - SHRINKAGE) ** 3
+    ml = sum(_ml(n) for n in nodes) / (1 - _settings(profile)[1]) ** 3
     return [Row("", "stock", "casting slip (stoneware)", float(math.ceil(ml)), "ml", "slipcast", "", "", "",
                 ", ".join(sorted(n.part.path for n in nodes)), "model",
                 f"about {math.ceil(ml * SLIP_DENSITY):g}g at {SLIP_DENSITY:g}g/ml; the drained excess is reused")]
@@ -113,8 +120,9 @@ def pack(root, bom, out, profile) -> tuple:
     nodes = sorted(_slipcast(root, profile), key=lambda n: n.part.path)
     if not nodes:
         return None, False, []
-    lines = ["# Slip casting", "", f"Walls drained at {MIN_WALL:g}mm; moulds {SHRINKAGE * 100:g}% over the fired size.",
+    least, shrinkage = _settings(profile)
+    lines = ["# Slip casting", "", f"Walls drained at {least:g}mm; moulds {shrinkage * 100:g}% over the fired size.",
              "", "| part | slip (ml) | foot rings |", "|---|---|---|"]
-    lines += [f"| {n.part.path} | {math.ceil(_ml(n) / (1 - SHRINKAGE) ** 3):g} | "
+    lines += [f"| {n.part.path} | {math.ceil(_ml(n) / (1 - shrinkage) ** 3):g} | "
               f"{', '.join(f'Ø{f.diameter:g}' for f in _feet(n.part)) or 'none'} |" for n in nodes]
     return "\n".join(lines) + "\n", True, []

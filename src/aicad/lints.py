@@ -28,7 +28,11 @@ class LintInfo:
     """One lint: its `code`, its `level` (`"warning"` or `"info"`), the
     processes whose parts get it (None: every process; a body lint's are
     the processes whose `lints` list it, read off the registry:
-    `processes_of`), what it `measures`, the `fix` its message suggests,
+    `processes_of`; with `flag`, the name of a `aicad.process.Process`
+    flag, the processes that set it: `load-across-layers`' `"extruded"`;
+    `()` for one of these that no registered process may list: the
+    printing lints with no fdm kit loaded get no process, not every one),
+    what it `measures`, the `fix` its message suggests,
     and its `origin` (`"core"`, or the kit's module that brings it, set
     when the kit registers). `either`: its finding flags features that
     meet (a corner between two), so a scoped `allow(code, on=)` on any one
@@ -42,15 +46,16 @@ class LintInfo:
     fix: str
     origin: str = "core"
     either: bool = False
-
-
-_FDM = ("fdm",)
+    flag: str | None = None
 
 
 def processes_of(info: LintInfo) -> tuple[str, ...] | None:
     """The process kinds whose parts get `info`'s lint: a body lint's, every process whose `lints` list it, in the
-    registry's order (`hole-edge`'s: every process); any other lint's as its info states (None: every process)."""
-    kinds = tuple(kind for kind, p in processes().items() if info.code in p.lints)
+    registry's order (`hole-edge`'s: every process); a flagged lint's, every process that sets its `flag`
+    (`load-across-layers`: the extruded ones), `()` where none does (its info's `processes`, `()`); any other lint's as
+    its info states (None: every process)."""
+    kinds = tuple(kind for kind, p in processes().items()
+                  if info.code in p.lints or (info.flag is not None and getattr(p, info.flag)))
     return kinds or info.processes
 
 
@@ -74,19 +79,19 @@ def _core(info: LintInfo) -> None:
 
 for _info in (
     LintInfo(
-        "thin-wall", "warning", _FDM,
+        "thin-wall", "warning", (),  # the body lints of the processes that list them (`processes_of`): FDM's
         "two flat faces with opposite normals, material between them, closer than [fdm] min_wall",
         "thicken the wall to at least min_wall, or allow it on the feature that makes it",
     ),
     LintInfo(
-        "potential-overhang", "warning", _FDM,
+        "potential-overhang", "warning", (),
         "faces that face down more than [fdm] max_overhang from vertical along the print direction (a round "
         "top or a round underside on the plate up to max_round_top across is exempt)",
         "chamfer or cone the underside, use a teardrop or pointed top, or print the part another way up "
         "(print_direction = (0, 0, -1) on its class, or [fdm] print_direction for every part)",
     ),
     LintInfo(
-        "exceeds-build-volume", "warning", _FDM,
+        "exceeds-build-volume", "warning", (),
         "the body's box, as modelled, against [fdm] build_volume, axis by axis",
         "split the part, or model it in the orientation it is printed in",
     ),
@@ -135,7 +140,7 @@ for _info in (
         "assembly a load= of its own",
     ),
     LintInfo(
-        "load-across-layers", "warning", _FDM,
+        "load-across-layers", "warning", (),
         "a loaded port of an fdm part whose load is within 45deg of its print direction (its class's "
         "print_direction, an ancestor's or [fdm] print_direction), unless it presses toward the bed and, under "
         "90% of a grid of points on the port's face (a 9 x 9 grid over its outline, refined until at least 81 "
@@ -152,6 +157,7 @@ for _info in (
         "tip) holds nothing; a datum or frame port is read by the part's faces lying in its plane",
         "print the part on its side: give its class print_direction = (0, 1, 0) (an axis across the load, in "
         "its own axes), or [fdm] print_direction for every part",
+        flag="extruded",  # every process whose parts are extruded prints (`processes_of`): FDM's
     ),
     LintInfo(
         "load-unsupported", "warning", None,
@@ -253,7 +259,7 @@ def lints_text() -> str:
              "sls part give the service's minimum wall: min_wall(t) in checks()", ""]
     for info in lints().values():
         kinds = processes_of(info)
-        names = ", ".join(kinds) if kinds else "every process"
+        names = "every process" if kinds is None else ", ".join(kinds) or "no process registered"
         origin = "" if info.origin == "core" else f"  ({info.origin})"
         lines += [f"{info.code}  {info.level}  {names}{origin}", f"  measures: {info.measures}",
                   f"  fix: {info.fix}"]

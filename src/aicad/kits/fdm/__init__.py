@@ -231,7 +231,7 @@ def _insert_for(screw, ply: float, source):
         raise _bad(f"fdm.split fastener='insert': the catalog has no heat-set insert for {screw.name}; use "
                    f"fastener='nut_trap' (the default)", source)
     hole_depth = found.depth.value + 1  # hole.insert's: the insert's depth + 1mm
-    floor = active_profile().min_wall.value
+    floor = active_profile().settings("fdm").min_wall.value
     if hole_depth + floor > ply + 1e-9:
         raise _bad(f"fdm.split fastener='insert': {found.name}'s hole is {hole_depth:g}mm deep, and with a "
                    f"{floor:g}mm floor ([fdm] min_wall) it needs a lower ply {hole_depth + floor:g}mm thick, the "
@@ -254,7 +254,7 @@ def _fastening(screw, thick: float, fastener: str, insert) -> tuple | None:
     from aicad.hole.make import DEFAULT_RECESS, NUT_DEPTH
     from aicad.profile import active_profile
 
-    wall, ply, recess = active_profile().min_wall.value, thick / 2, DEFAULT_RECESS.value
+    wall, ply, recess = active_profile().settings("fdm").min_wall.value, thick / 2, DEFAULT_RECESS.value
     seat = hole.clearance(screw, seat="countersink" if screw.head == "flat" else "counterbore").segments[0]
     # where the length starts below the face: a flat head's overall length from its top, a socket head's under it
     start = recess if screw.head == "flat" else seat.length.value
@@ -810,9 +810,10 @@ def fdm_text() -> str:
     ])
 
 from aicad.kits.fdm.fdm_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
+from aicad.kits.fdm.fdm_settings import SETTINGS  # noqa: E402 (its settings, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fdm.kit`
 KIT = register(Kit(
     name="fdm", module=__name__,
     summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams",
-    processes=PROCESSES))
+    processes=PROCESSES, settings=SETTINGS))

@@ -8,6 +8,7 @@
 Not the CNC machine kit (`aicad.kits.cnc`: a router's axes, spindles and controllers)."""
 from aicad.kit import Kit, register
 from aicad.kits.machining.machining_process import PROCESSES
+from aicad.kits.machining.machining_settings import SETTINGS
 
 __all__: list = []
 
@@ -16,4 +17,4 @@ KIT = register(Kit(
     name="machining", module=__name__, requires=("mech",),
     summary=("machining: the cnc, turn and gear processes (milled, turned on a lathe, a gear's teeth cut), their "
              "lints and blanks"),
-    processes=PROCESSES))
+    processes=PROCESSES, settings=SETTINGS))

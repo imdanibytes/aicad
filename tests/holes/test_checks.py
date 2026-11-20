@@ -332,7 +332,7 @@ def test_a_lead_in_chamfer_on_a_teardropped_insert_is_not_an_opening(chamfer):
 @pytest.mark.parametrize("overhang", [45, 30, 25])
 def test_a_teardrop_cut_for_a_stricter_overhang_is_read_to_its_own_outline(insert, overhang):
     """At 30deg the clip's corners reach about 1.285·r, past a 45deg teardrop's; the outline is the one cut."""
-    [c] = checks(build(side_insert(insert), Profile(max_overhang=overhang * deg)), "insert wall")
+    [c] = checks(build(side_insert(insert), Profile(sections={"fdm": {"max_overhang": overhang * deg}})), "insert wall")
     r = (insert.hole_d.value + 0.2) / 2
     assert c.passed and c.measured.value == pytest.approx(15 - 1.2 * r, abs=1e-2)
 

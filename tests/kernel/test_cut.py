@@ -85,12 +85,12 @@ def test_a_profile_reads_its_plate_cut_length_and_pierces():
 def test_a_small_hole_by_method():
     [small] = _codes(build(Plate(), CUT), "cut-small-hole")
     assert "plate.small" in small.message and "5mm" in small.message  # a laser: about the thickness
-    jet = Profile(process="cut", material="steel", cut_method="waterjet")
+    jet = Profile(process="cut", material="steel", sections={"cut": {"method": "waterjet"}})
     assert not _codes(build(Plate(), jet), "cut-small-hole")  # a waterjet: about 1mm
-    plasma = Profile(process="cut", material="steel", cut_method="plasma")
+    plasma = Profile(process="cut", material="steel", sections={"cut": {"method": "plasma"}})
     [d] = _codes(build(Plate(), plasma), "cut-small-hole")  # 1.5t, 7.5mm: the 8mm hole passes
     assert "plate.small" in d.message and "7.5mm" in d.message
-    narrow = Profile(process="cut", material="steel", cut_method="plasma", cut_kerf=4 * mm)
+    narrow = Profile(process="cut", material="steel", sections={"cut": {"method": "plasma", "kerf": 4 * mm}})
     assert len(_codes(build(Plate(), narrow), "cut-small-hole")) == 1  # the kerf is under 8mm too
 
 
@@ -109,11 +109,11 @@ def test_off_profile_faces_are_errors_by_feature():
 def test_the_thickness_by_method_and_the_shops_own():
     [thick] = _codes(build(Thick(), CUT), "cut-thickness")
     assert "30mm steel plate is thicker than a laser cuts it, 20mm" in thick.message
-    assert not _codes(build(Thick(), Profile(process="cut", material="steel", cut_method="waterjet")),
+    assert not _codes(build(Thick(), Profile(process="cut", material="steel", sections={"cut": {"method": "waterjet"}})),
                       "cut-thickness")
-    own = Profile(process="cut", material="steel", cut_thickest=(("steel", 32 * mm),))
+    own = Profile(process="cut", material="steel", sections={"cut": {"thickest": (("steel", 32 * mm),)}})
     assert not _codes(build(Thick(), own), "cut-thickness")
-    alu = Profile(process="cut", material="aluminium_6061", cut_thickest=(("aluminium", 10 * mm),))
+    alu = Profile(process="cut", material="aluminium_6061", sections={"cut": {"thickest": (("aluminium", 10 * mm),)}})
     [d] = _codes(build(Thick(), alu), "cut-thickness")
     assert "10mm" in d.message
     # a material no chart lists has no limit, and the stock line says so
@@ -127,8 +127,8 @@ def test_the_cut_section_reads_and_refuses(tmp_path):
     f.write_text('[project]\nprocess = "cut"\n[cut]\nmethod = "plasma"\nkerf = "1.2mm"\n'
                  'thickest = { steel = "12mm", stainless_316 = "8mm" }\n')
     p = load_profile(f)
-    assert p.cut_method == "plasma" and p.cut_kerf == 1.2 * mm
-    assert dict(p.cut_thickest) == {"steel": 12 * mm, "stainless_316": 8 * mm}
+    assert p.settings("cut").method == "plasma" and p.settings("cut").kerf == 1.2 * mm
+    assert dict(p.settings("cut").thickest) == {"steel": 12 * mm, "stainless_316": 8 * mm}
     for body, key in (('method = "saw"', "cut.method"), ('kerf = "9mm"', "cut.kerf"), ('kerf = "0mm"', "cut.kerf"),
                       ('thickest = "12mm"', "cut.thickest"), ('thickest = { steel = "-1mm" }', "cut.thickest"),
                       ('speed = 3', "cut.speed")):
@@ -137,7 +137,7 @@ def test_the_cut_section_reads_and_refuses(tmp_path):
             load_profile(f)
         assert exc.value.path == key, body
     with pytest.raises(AicadError):
-        Profile(cut_method="saw")
+        Profile(sections={"cut": {"method": "saw"}})
 
 
 def test_the_blank_and_the_rules():
@@ -150,7 +150,8 @@ def test_the_blank_and_the_rules():
     assert [rules.family(m) for m in ("steel_4130", "stainless_316", "aluminium_6061", "brass", "oak", None)] == \
         ["steel", "stainless", "aluminium", "brass", None, None]
     assert rules.least_hole("waterjet", 20, 0.9) == 1.0 and rules.least_hole("plasma", 4, 1.5) == 6.0
-    assert rules.kerf(Profile(cut_method="plasma")) == 1.5 and rules.kerf(Profile(cut_kerf=0.3 * mm)) == 0.3
+    assert rules.kerf(Profile(sections={"cut": {"method": "plasma"}})) == 1.5
+    assert rules.kerf(Profile(sections={"cut": {"kerf": 0.3 * mm}})) == 0.3
 
 
 class Two(Assembly):

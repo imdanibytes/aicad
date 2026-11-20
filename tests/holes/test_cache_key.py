@@ -33,7 +33,7 @@ def test_the_effective_process_and_the_resolutions_fields_are_keyed():
     a, b = Fdm().record(), Cnc().record()
     ka, kb = _profile(a.p), _profile(b.p)
     assert ka["process"] == "'fdm'" and kb["process"] == "'cnc'"
-    assert {"hole_allowance", "max_overhang", "print_direction"} <= set(ka)
+    assert {"hole_allowance", "fdm.max_overhang", "fdm.print_direction"} <= set(ka)
 
 
 def test_a_diameter_hole_keys_nothing_new():

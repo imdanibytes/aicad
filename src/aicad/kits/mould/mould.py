@@ -354,7 +354,7 @@ def mould_of(part, profile) -> ResolvedValue:
             break
         node = node.__dict__.get("_owner")
     if where is None:
-        return ResolvedValue(Mould("two_plate", pull=_unit(profile.mould_pull)), "project")
+        return ResolvedValue(Mould("two_plate", pull=_unit(profile.settings("mould").pull_direction)), "project")
     problem = mould_problem(value)
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "mould"), code="bad-profile")

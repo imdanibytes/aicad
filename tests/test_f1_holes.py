@@ -218,12 +218,13 @@ def test_setups_are_numbered_from_the_shop_frames_up_face(rows):
 
 
 def test_the_profiles_tolerance_is_a_cnc_key_defaulting_to_iso_2768_m(tmp_path):
-    from aicad.profile import Profile, ProfileError, load_profile
+    from aicad.profile import Profile, load_profile
+    from aicad.settings import ProfileError
 
-    assert Profile().cnc_tolerance == "ISO 2768-m"
+    assert Profile().settings("cnc").tolerance == "ISO 2768-m"
     f = tmp_path / "project.toml"
     f.write_text('[cnc]\ntolerance = "ISO 2768-f"\n')
-    assert load_profile(f).cnc_tolerance == "ISO 2768-f"
+    assert load_profile(f).settings("cnc").tolerance == "ISO 2768-f"
     f.write_text("[cnc]\ntolerance = 3\n")
     with pytest.raises(ProfileError, match="cnc.tolerance"):
         load_profile(f)

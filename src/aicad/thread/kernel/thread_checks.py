@@ -42,7 +42,7 @@ from aicad.hole.kernel.hole_checks import HoleOutcome, _below, _move, _off_axis,
 from aicad.kernel.measure import _compound, _local_text, face_at
 from aicad.thread.kernel.threads import form_for
 from aicad.kernel.units import resolve
-from aicad.process import process_of
+from aicad.process import process_of, processes
 from aicad.profile import active_profile
 from aicad.refs.tags import face_label
 from aicad.thread.spec import GAUGED, INCH, NH, TAPER_NOTE, mate_fault, thread_of
@@ -157,9 +157,11 @@ def _label_of(built, fallback: str):
 
 
 def _printed(s_process: str, n_process: str) -> tuple[str | None, str]:
-    """Which side `[fits] thread` acts on: `"both"` (a side each), `"screw"` or `"nut"` (only the printed one), or
-    None (neither printed); and, for one side, what the clause says of the other."""
-    s_fdm, n_fdm = s_process == "fdm", n_process == "fdm"
+    """Which side `[fits] thread` acts on: `"both"` (a side each), `"screw"` or `"nut"` (only the printed one: its
+    process's threads `printed`, `aicad.process.ThreadRules`), or None (neither printed); and, for one side, what the
+    clause says of the other."""
+    every = processes()
+    s_fdm, n_fdm = every[s_process].threads.printed, every[n_process].threads.printed
     if s_fdm and n_fdm:
         return "both", ""
     if s_fdm:

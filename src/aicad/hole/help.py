@@ -79,8 +79,9 @@ _LINES = (
     "direction lying in the face's plane: a turned sketch leaves it; one along the hole's axis is a bad-hole) or the "
     "face's \"+u\", \"-u\", \"+v\", \"-v\" (as a nut trap's slot=): hole.bore(D_SHAFT_6, flat=\"+y\"); it "
     "also stays put across a horizontal FDM axis, where an unaimed D turns its flat up the print",
-    "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "
-    "print(hole.clearance(M3_FLAT, seat=\"countersink\").explain())",
+    "  spec.explain(process=) says how each number came about for a part of that process, with its sources (a "
+    "Holes feature resolves its spec for the part it is on): "
+    "print(hole.clearance(M3_FLAT, seat=\"countersink\").explain(process=\"fdm\"))",
     "  holes matched to a part: drill(self.base, \"tray_taps\", hole.tapped(M4), under=self.tray.screws) in an "
     "Assembly's build(), after the tray is placed, puts a spec hole in the base on each of the tray's hole axes "
     "(side=\"far\": from the base's other face), named base.tray_taps for every check (docs/guide/assemblies.md)",

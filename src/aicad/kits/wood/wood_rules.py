@@ -265,9 +265,11 @@ class Season:
 
 def season(profile) -> Season:
     """The project's `Season` (`[wood] rh`, `temperature`, `made`); the defaults without a profile."""
-    rh = getattr(profile, "wood_rh", RH_DEFAULT) if profile is not None else RH_DEFAULT
-    temp = getattr(profile, "wood_temperature", TEMPERATURE_DEFAULT) if profile is not None else TEMPERATURE_DEFAULT
-    made = getattr(profile, "wood_made", MADE_DEFAULT) if profile is not None else MADE_DEFAULT
+    if profile is None:
+        rh, temp, made = RH_DEFAULT, TEMPERATURE_DEFAULT, MADE_DEFAULT
+    else:
+        own = profile.settings("wood")
+        rh, temp, made = own.rh, own.temperature, own.made
     return Season(emc(min(rh), temp), emc(max(rh), temp), made)
 
 

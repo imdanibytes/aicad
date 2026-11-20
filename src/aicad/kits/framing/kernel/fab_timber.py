@@ -194,7 +194,8 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
     lines += ["", "## Pieces to cut", "", "| stock | cut (mm) | start | end | notched | qty |", "|---|---|---|---|---|---|"]
     lines += [f"| {s} | {c} | {a} | {b} | {'yes' if n else 'no'} | {q} |"
               for (s, c, a, b, n), q in sorted(pieces.items(), key=lambda kv: (kv[0][0], -kv[0][1]))]
-    cap = profile.timber_longest.value if profile is not None and profile.timber_longest is not None else None
+    longest = profile.settings("timber").longest if profile is not None else None
+    cap = longest.value if longest is not None else None
     capped = f", none longer than {cap / 1000:g}m (`[timber] longest`) where its pieces allow" if cap is not None else ""
     lines += ["", "## Lengths to buy", "",
               f"Each section's pieces laid out on the lengths it is sold in ({rules.CUT_LIST.title}: first fit "

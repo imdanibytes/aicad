@@ -26,7 +26,7 @@ WALL_H = 40.0  # mm: the walls below stand on z = 0, 40mm tall, centred on x and
 
 
 def fdm(**fields) -> Profile:
-    return Profile(process="fdm", **fields)
+    return Profile(process="fdm", sections={"fdm": fields})
 
 
 def overhangs(part, **fields):
@@ -310,8 +310,8 @@ def test_max_round_top_reads_from_the_fdm_section(tmp_path):
 
     path = tmp_path / "project.toml"
     path.write_text('[fdm]\nmax_round_top = "8mm"\n')
-    assert load_profile(path).max_round_top == 8 * mm
-    assert Profile().max_round_top == 5 * mm
+    assert load_profile(path).settings("fdm").max_round_top == 8 * mm
+    assert Profile().settings("fdm").max_round_top == 5 * mm
     path.write_text('[fdm]\nmax_round_top = "8deg"\n')
     with pytest.raises(AicadError, match="fdm.max_round_top: expected a length like 8mm"):
         load_profile(path)
@@ -485,8 +485,9 @@ def freeform_overhangs(part, **fields):
 
     profile = fdm(**fields)
     shape = nurbs(evaluate(part).local_body.shape)
-    return list(raw(shape, profile.print_direction, profile.max_overhang.value, profile.max_round_top.value,
-                    plate=profile.layer_height.value))
+    printer = profile.settings("fdm")
+    return list(raw(shape, printer.print_direction, printer.max_overhang.value, printer.max_round_top.value,
+                    plate=printer.layer_height.value))
 
 
 def test_a_freeform_flat_bottom_on_the_plate_is_not_an_overhang():

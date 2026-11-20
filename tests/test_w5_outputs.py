@@ -168,7 +168,7 @@ def test_limit_modifiers_by_nc_or_no(contact, common, pulled, mods):
 def _settings():
     axis = fc.AxisSettings("x", 400.0, 6000.0, 1000.0, 300.0, 1.0, 0.0, True, 1.0, motor="m.mot", driver="m.drv",
                            microsteps=8, switch="m.sw")
-    return fc.Settings("m", "grbl_esp32", (axis,), 1, 500.0, 1.0, (("x",),))
+    return fc.ControllerSettings("m", "grbl_esp32", (axis,), 1, 500.0, 1.0, (("x",),))
 
 
 def test_fluidnc_text_writes_the_landed_pins():
@@ -241,7 +241,7 @@ def test_the_recorded_routers_pins_and_commissioning(recorded_router):
                                  driver=f"router.drv_{L}", microsteps=8, switch=f"router.{sw}")
                  for L, m, sw in (("x", "x.motor", "x_switch"), ("y", "y.motor", "y_switch"),
                                   ("z", "x.z.motor", "x.z.switch")))
-    settings = fc.Settings("router", "grbl_esp32", axes, 1, 500.0, 1.0, (("z",), ("x", "y")))
+    settings = fc.ControllerSettings("router", "grbl_esp32", axes, 1, 500.0, 1.0, (("z",), ("x", "y")))
     result = SimpleNamespace(built=SimpleNamespace(part=recorded_router))
     pins = fk.fluidnc_pins(result, settings)
     assert [k for k, _, _ in pins.stepping] == ["engine", "dir_delay_us"]

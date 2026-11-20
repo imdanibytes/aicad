@@ -138,10 +138,11 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         found = (getattr(screw, "clearances", None) or {}).get("normal")
         hole = found.value if found is not None else dia * 1.1
         r_hole, r_head = hole / 2, screw.head_d.value / 2
-        r_walls = r_hole + profile.walls * profile.nozzle.value  # the perimeters round the hole: solid
+        fdm = profile.settings("fdm")
+        r_walls = r_hole + fdm.walls * fdm.nozzle.value  # the perimeters round the hole: solid
         solid = math.pi * (min(r_head, r_walls) ** 2 - r_hole ** 2)
         ring = math.pi * max(r_head ** 2 - r_walls ** 2, 0.0)  # beyond them, on infill
-        k_in = d.infill_strength(profile.infill)
+        k_in = d.infill_strength(profile.settings("fdm").infill)
         head = (printed_through.compressive.value * (solid + k_in.value * ring), solid + ring, ring, k_in)
     sc_text = _sc(printed_through) if printed_through is not None else "σ_c"
     if share.tension > 0:

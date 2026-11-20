@@ -18,8 +18,8 @@ BAND = 0.05  # deg or mm: cases this near the line are not judged
 
 
 def cast(draft=1.0, wall=4.0, allowance=3.0):
-    return Profile(process="cast", material="grey_iron", cast_draft=draft * deg, cast_min_wall=wall * mm,
-                   cast_allowance=allowance * mm)
+    return Profile(process="cast", material="grey_iron",
+                   sections={"cast": {"draft": draft * deg, "min_wall": wall * mm, "allowance": allowance * mm}})
 
 
 class Block(Part):

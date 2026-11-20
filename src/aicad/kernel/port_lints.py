@@ -103,9 +103,6 @@ _HOLD = 0.01  # mm: a gap's ceiling is read this far under and over it (`load-ac
 _OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boolean noise floor)
 
 
-LAYERED = ("fdm",)  # the processes `load-across-layers` reads (printed in layers)
-
-
 class _Classifier:
     """Points against one solid: IN or not, by counting a ray's crossings (`faces.ray_inside`), else by OCCT's solid
     classifier, made when first needed."""
@@ -851,7 +848,7 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, li
         where = centroid(faces[0]) if faces else frame[0] if frame is not None else None
         diags.append(Diagnostic(WARNING, "load-on-brace", str(port), message, source=port._source,
                                 measured=Quantity(theta, "angle"), location=where, flags=frozenset({port})))
-    if process_of(node.part, profile).value in LAYERED:
+    if processes()[process_of(node.part, profile).value].extruded:  # printed in layers (`load-across-layers`)
         if port.kind != "face" and lies_on is not None:
             diags += _across_layers(node, port, load, *lies_on, profile)
         else:

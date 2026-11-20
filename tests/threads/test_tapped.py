@@ -37,7 +37,7 @@ def test_the_fdm_resolution_says_what_it_built():
     resolved = hole.tapped(M10).resolve("fdm", FDM)
     assert resolved.thread is not None and not resolved.teardrop
     assert [s.d for s in resolved.segments] == [pytest.approx(8.776202, abs=1e-6)]
-    text = hole.tapped(M10).explain("fdm", FDM)
+    text = hole.tapped(M10).explain(process="fdm", profile=FDM)
     assert "thread: M10x1.5 modelled" in text and "[fits] thread 0.2mm a side" in text
     assert "countersinks: 90deg to 13.4mm at each open end" in text
 
@@ -47,7 +47,7 @@ def test_a_machined_tapped_hole_stays_cosmetic_unless_modelled():
     resolved = hole.tapped(M6, modelled=True).resolve("cnc", CNC)
     assert resolved.thread is not None and resolved.thread.tolerance == "6H"
     assert resolved.segments[0].d == pytest.approx(6 - 1.0825318 * 1.0, abs=1e-6)  # D1, basic
-    assert "class 6H on the drawing" in hole.tapped(M6, modelled=True).explain("cnc", CNC)
+    assert "class 6H on the drawing" in hole.tapped(M6, modelled=True).explain(process="cnc", profile=CNC)
 
 
 def test_a_thread_spec_taps_too():
@@ -100,7 +100,7 @@ def test_a_modelled_bore_takes_no_hole_allowance():
     wide = Profile(process="fdm", hole_allowance=0.5 * mm)
     resolved = hole.tapped(M10).resolve("fdm", wide)
     assert [s.d for s in resolved.segments] == [pytest.approx(8.776202, abs=1e-6)]
-    assert "[fits] hole" not in hole.tapped(M10).explain("fdm", wide)
+    assert "[fits] hole" not in hole.tapped(M10).explain(process="fdm", profile=wide)
     loose = Profile(process="fdm", hole_allowance=0.5 * mm, thread_clearance=0.3 * mm)
     assert hole.tapped(M10).resolve("fdm", loose).segments[0].d == pytest.approx(8.376202 + 0.6, abs=1e-6)
 

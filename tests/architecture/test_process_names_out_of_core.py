@@ -22,9 +22,11 @@ do), checked against the live registry (`aicad.process.processes()`: every kind 
 A process's own code reaches the core through its `Process` hooks (`aicad.process.Process`), so none of these is needed
 outside its kit. What is left is recorded here with its count and why, exactly: one that rises fails (go through a
 hook, or move the code into the kit); one that falls fails too, so the ratchet is lowered with it. Most of what is left
-is O3's (spec §5): the `"fdm"` defaults of `hole/` and `thread/`, the profile's default process, `cables.clip_rules`
-and `supply`, which O3's `process=` keyword and `Process` fields replace. (O3 T1 moved `profile.py`'s settings readers,
-their help and `process.shop_of`'s check into the kits' settings classes, `aicad.settings`.)"""
+is O3's (spec §5): the profile's default process, `cables.clip_rules` and `supply`. (O3 T1 moved `profile.py`'s
+settings readers, their help and `process.shop_of`'s check into the kits' settings classes, `aicad.settings`; O3 T2
+removed the `"fdm"` defaults of `hole/` and `thread/` and the core's other FDM branches: `process=` is a required
+keyword on a free-standing spec's methods, a hole on a part resolves for that part's process, and FDM's rules are the
+fdm kit's `Process(holes=, threads=, extruded=)`.)"""
 import ast
 import re
 
@@ -38,19 +40,6 @@ O3 = "O3"  # what O3's settings sections and required `process=` (spec §4.3, §
 LITERALS = {
     # O3 (T2): the profile's default process, fdm when the file has an [fdm] section (or its old name)
     ("aicad.profile", "fdm"): (1, f"{O3}: the default process, fdm when [fdm] or [printer] is given"),
-    # O3: a hole's and a thread's FDM sizes (teardrops, bridges, clearance), `process=` defaulting to "fdm"
-    ("aicad.hole.spec", "fdm"): (2, f"{O3}: HoleSpec.explain's default process and its FDM sizes"),
-    ("aicad.hole.kernel.holes", "fdm"): (4, f"{O3}: a hole's teardrop and bridge, FDM's alone"),
-    ("aicad.hole.kernel.hole_checks", "fdm"): (1, f"{O3}: the [fdm] min_wall a hole's wall is held to"),
-    ("aicad.hole.kernel.hole_edge", "fdm"): (2, f"{O3}: a hole resolved as FDM cuts it, its teardrop's point"),
-    ("aicad.thread.spec", "fdm"): (5, f"{O3}: a thread's clearance, form and profile, process= defaulting to fdm"),
-    ("aicad.thread.kernel.thread_checks", "fdm"): (2, f"{O3}: a printed thread's clearance between two parts"),
-    ("aicad._build", "fdm"): (1, f"{O3}: the hint to give a printed part's bare holes a spec (FDM's sizes)"),
-    ("aicad.cards.nema_motor", "fdm"): (1, f"{O3}: the motor card's pilot holes, sized for a printed part"),
-    ("aicad.kernel.members", "fdm"): (1, f"{O3}: a printed member's section reduced by [fdm] walls and infill"),
-    # O3: the FDM lints and their process, the core's until the fdm kit takes its settings (spec §5 row O3)
-    ("aicad.lints", "fdm"): (1, f"{O3}: the printing lints' process (thin-wall, potential-overhang, ...)"),
-    ("aicad.kernel.port_lints", "fdm"): (1, f"{O3}: load-across-layers' process (printed in layers)"),
     # not a process: a table of words that happens to be a kind alone
     ("aicad._build", "gear"): (1, "WEAK_GEAR_WORDS: the gear card's search keyword, a word, not the process"),
 }

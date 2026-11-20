@@ -86,7 +86,7 @@ More in `resources/sounds-like.md`.
 
 ## Gears
 
-- **Start from the solver**, never from involute maths: `mech.Planetary.options(ratio=, planets=, fits_in=)` for a gearbox, `mech.GearSpec` for one gear (`aicad help gears`).
+- **Start from the solver**, never from involute maths: `mech.Planetary.options(ratio=, planets=, fits_in=, process="fdm")` for a gearbox, `mech.GearSpec` for one gear (`aicad help gears`).
 - **Module** 1.5mm suits a 0.4mm nozzle; 1mm is the floor (`resources/numbers.md`). Every top land at least one extrusion width.
 - **Backlash** is `[fits] gear_backlash`, each tooth's thinning (0.1mm on FDM); raise it toward 0.2mm if printed gears bind.
 - **Print flat**, the gear's face on the bed (its axis along Z).

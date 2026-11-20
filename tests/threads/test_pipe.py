@@ -16,7 +16,7 @@ def test_g3_4():
     assert g.minor_d.value == pytest.approx(24.117, abs=0.001)  # ISO 228-1's D1
     assert g.pitch_d.value == pytest.approx(25.279, abs=0.001)
     assert g.thread_angle.value == 55 and g.tap_drill.value == 24.5
-    assert g.form(True, "turn").tolerance == "A" and g.form(False, "turn").tolerance is None
+    assert g.form(True, process="turn").tolerance == "A" and g.form(False, process="turn").tolerance is None
 
 
 @pytest.mark.parametrize("name, tpi, d", [("G1/8", 28, 9.728), ("G1/2", 14, 20.955), ("G1", 11, 33.249),

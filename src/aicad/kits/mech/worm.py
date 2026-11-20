@@ -21,9 +21,10 @@ from aicad.core.pattern import Pose
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import MIN_TEETH, PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, inv
+from aicad.kits.mech.spec import (MIN_TEETH, PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, inv,
+                                  printed)
 from aicad.kits.mech.tooth import FLANK_POINTS
-from aicad.profile import active_profile, gear_backlash_for
+from aicad.profile import gear_backlash_for
 
 LOCKING = (4.0, 11.0)  # deg: below "likely" (KHK), above "no" (Boston Gear: back-driving expected above 11deg)
 FDM_MODULE = 1.0  # mm (G1's rule)
@@ -372,17 +373,24 @@ class WormPair:
                            normal=(-math.sin(theta), math.cos(theta), 0.0))
 
     @declares(many=True)  # a refusal fails these checks only, as every check function's does
-    def checks(self, name: str | None = None):
-        """The wheel's own checks, then on FDM the module (at least 1mm) and the lead angle (a note under 3deg):
-        passing checks with a warning note, as G1's. The pair's module check stands for the wheel's own (one
-        check): it reads the smaller of the worm's axial module and the wheel's normal module, m_x·cosγ, the one
-        its teeth are cut at."""
+    def checks(self, name: str | None = None, *, parts=None, process=None):
+        """The wheel's own checks, then on an FDM wheel the module (at least 1mm) and on an FDM worm the lead angle
+        (a note under 3deg): passing checks with a warning note, as G1's. The pair's module check stands for the
+        wheel's own (one check): it reads the smaller of the worm's axial module and the wheel's normal module,
+        m_x·cosγ, the one its teeth are cut at. FDM is the process each is made by: `parts=` (the worm's and the
+        wheel's parts) or `process=` (a kind for both, or one each); one of them is required (`spec.printed`)."""
         label = name or self.label
         wheel = self.wheel
+        worm_fdm, wheel_fdm = printed("WormPair.checks", ("worm", "wheel"), None, parts, process)
         own = f"{wheel.label}: module at least 1mm"  # GearSpec.checks' name for it, replaced by the pair's below
-        yield from (c for c in wheel.checks() if getattr(c, "label", None) != own)  # a Refused has none
-        if active_profile().process != "fdm":
-            return
+        yield from (c for c in wheel._checks(None, wheel_fdm) if getattr(c, "label", None) != own)
+        if wheel_fdm:
+            yield from self._module_check(label, wheel)
+        if worm_fdm:
+            yield from self._lead_check(label)
+
+    def _module_check(self, label: str, wheel: GearSpec):
+        """The pair's module check on an FDM wheel (`checks()`)."""
         note = None
         if wheel.module.value < self.module.value and wheel.module.value < FDM_MODULE:
             note = (f"warning: module {round(wheel.module.value, 3):g}mm (the wheel's normal module, m_x·cosγ) is "
@@ -393,6 +401,9 @@ class WormPair:
                     f"(Sovol); 1.5 to 2mm suits a 0.4mm nozzle")
         smaller = min(self.module.value, wheel.module.value) * mm
         yield check_of(f"{label}: module at least 1mm", True, measured=smaller, expected=">= 1mm", note=note)
+
+    def _lead_check(self, label: str):
+        """The lead angle's note on an FDM worm (`checks()`)."""
         g = self.lead_angle.value
         note = None
         if g < FDM_LEAD:

@@ -72,7 +72,7 @@ def test_a_turned_sketch_flips_the_default_flat_but_not_a_part_axis():
 def test_the_call_and_explain_say_the_flat():
     spec = hole.bore(D_SHAFT_6, flat="+x")
     assert str(spec) == "hole.bore(D_SHAFT_6, flat='+x')"
-    assert "+x" in spec.explain("none")
+    assert "+x" in spec.explain(process="none")
     assert str(hole.bore(D_SHAFT_6)) == "hole.bore(D_SHAFT_6)"
 
 

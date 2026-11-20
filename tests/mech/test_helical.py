@@ -167,12 +167,12 @@ def test_a_gear_twisting_over_360deg_is_refused_at_its_line():
 def test_on_fdm_a_helix_over_30deg_warns_and_a_herringbone_does_not():
     with using(Profile(process="fdm")):
         steep = mech.GearSpec(30, 1.5 * mm, helix_angle=35 * deg)
-        [check] = [c for c in steep.checks() if "helix angle" in c.label]
+        [check] = [c for c in steep.checks(process="fdm") if "helix angle" in c.label]
         assert check.ok and check.note.startswith("warning: a 35deg helix")
-        [check] = [c for c in mech.GearSpec(30, 1.5 * mm, helix_angle=35 * deg, herringbone=True).checks()
+        [check] = [c for c in mech.GearSpec(30, 1.5 * mm, helix_angle=35 * deg, herringbone=True).checks(process="fdm")
                    if "helix angle" in c.label]
         assert check.ok and check.note is None
-        assert not [c for c in mech.GearSpec(30, 1.5 * mm).checks() if "helix angle" in c.label]
+        assert not [c for c in mech.GearSpec(30, 1.5 * mm).checks(process="fdm") if "helix angle" in c.label]
 
 
 def test_a_spur_spec_is_unchanged():

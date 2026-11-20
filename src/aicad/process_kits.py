@@ -26,7 +26,7 @@ from dataclasses import replace
 from aicad import lints as _lints
 from aicad.core.units import Quantity
 from aicad.kit import KitError
-from aicad.process import CORE, EXPORT_FORMATS, PROCESSES, Process, CutterReach
+from aicad.process import CORE, EXPORT_FORMATS, PROCESSES, CutterReach, HoleRules, Process, ThreadRules
 
 error = KitError
 
@@ -46,7 +46,8 @@ def _strings(value) -> bool:
 # a `Process`'s fields by type (`_field_problem`): every field but `lint_infos`, `features`, `exports`, `places`,
 # `reach` and `gear_backlash` (checked on their own)
 _TEXT = ("kind", "description", "colour", "unframed")  # a string
-_FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes")  # a bool
+_FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes",
+          "extruded")  # a bool
 _NAMES = ("settings", "lints_module", "pack", "part_file")  # a string or None
 _HOOKS = ("blank", "part_check", "drawing", "view", "bom", "build")  # a "module:function" or None
 _CODES = ("lints", "scopable", "errors")  # a tuple of codes
@@ -80,6 +81,10 @@ def _field_problem(p: Process) -> str | None:
         return "gear_backlash is a length of 0mm or more, or None"
     if p.reach is not None and not isinstance(p.reach, CutterReach):
         return "reach is an aicad.process.CutterReach or None"
+    for name, kind in (("holes", HoleRules), ("threads", ThreadRules)):
+        rules = getattr(p, name)
+        if not isinstance(rules, kind) or not all(isinstance(v, bool) for v in vars(rules).values()):
+            return f"{name} is an aicad.process.{kind.__name__} of True or False fields"
     if p.in_house and p.reach is None:
         return "in_house needs its reach (an aicad.process.CutterReach): a part of shop \"self\" is cut with it"
     return None
@@ -97,6 +102,9 @@ def invalid(kit) -> str | None:
     for p in kit.processes:
         if not isinstance(p.lint_infos, tuple) or not all(isinstance(i, _lints.LintInfo) for i in p.lint_infos):
             return f"process {p.kind!r}: lint_infos is a tuple of aicad.lints.LintInfo"
+        flags = [i.flag for i in p.lint_infos if i.flag is not None and i.flag not in _FLAGS]
+        if flags:
+            return f"process {p.kind!r}: a lint's flag {flags[0]!r} is none of a Process's flags ({', '.join(_FLAGS)})"
         for name in ("features", "exports"):
             pairs = getattr(p, name)
             if not isinstance(pairs, tuple) or not all(isinstance(x, tuple) and len(x) == 2 and _strings(x)

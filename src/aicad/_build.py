@@ -986,8 +986,8 @@ def _hole_hints(part: Part, profile: Profile | None) -> list[Diagnostic]:
     constructors that know the screw, the process and the checks. A literal is read from the source (AST), never
     guessed from words (G1's lesson). Never breaks a build.
 
-    Only FDM parts (M6a Task 8 decision): there a hand-typed diameter is wrong in a way the spec fixes (no `[fits]
-    hole`, no teardrop). A part that is not printed (a drilled board, a bought or machined plate) is left alone:
+    Only parts whose process adds a hole allowance (`aicad.process.HoleRules.allowance`: FDM's; M6a Task 8
+    decision): there a hand-typed diameter is wrong in a way the spec fixes (no `[fits] hole`, no teardrop). A part that is not printed (a drilled board, a bought or machined plate) is left alone:
     its bare diameters are the author's drilled sizes, which the spec would mostly reproduce (ISO 273's nominal
     sizes), and hinting at them added noise to existing non-printed parts (a process-`none` M4 plate's 4.5mm holes);
     the hint is skipped there even for the old `clearance()` size, which the spec would change."""
@@ -997,7 +997,7 @@ def _hole_hints(part: Part, profile: Profile | None) -> list[Diagnostic]:
     out, seen, files = [], set(), {}
     try:
         for node in _recorded_parts(part):
-            if process_of(node, p, strict=False).value != "fdm":
+            if not processes()[process_of(node, p, strict=False).value].holes.allowance:
                 continue
             for feature in node.__dict__.get("_features", ()):
                 source = getattr(feature, "_source", None)

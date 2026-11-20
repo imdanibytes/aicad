@@ -20,11 +20,11 @@ largest of at most 1.0 that clears it with a small margin, never under 0.6
 More ring shift would break x_r = x_s + 2 x_p (g1-carry, the controller's
 decision after Task 4).
 
-    opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)   # ranked, each explaining itself
+    opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, process="fdm")   # ranked, each explaining itself
     gb = mech.Planetary(sun=15, planet=18, ring=51, module=1 * mm, planets=3)
     self.sun = Sun().at(gb.sun_pose(self.crank))
     self.planets = Planet().at_each(gb.planet_poses(self.crank))
-    yield from gb.checks()"""
+    yield from gb.checks(parts=(self.sun, self.planets, self.ring))"""
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -34,7 +34,7 @@ from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
-from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of
+from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of, printed
 from aicad.profile import active_profile
 
 MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries each, larger teeth print better
@@ -284,15 +284,21 @@ class Planetary:
                 f"{fewer}, a larger sun or smaller planets"), (fits[0] if fits else None)
 
     @declares(many=True)  # a refusal fails these checks only, as every check function's does
-    def checks(self, name: str | None = None):
-        """Every spec's checks (sun, planet, ring), both meshes' pair checks, then the set's: coaxial, assembly,
-        neighbour, and the repairs made (a passing check whose note lists them, only when there are some)."""
+    def checks(self, name: str | None = None, *, parts=None, process=None):
+        """Every spec's checks (sun, planet, ring), each by the process its gear is made by, both meshes' pair checks,
+        then the set's: coaxial, assembly, neighbour, and the repairs made (a passing check whose note lists them, only
+        when there are some). `parts=` the sun's, a planet's and the ring's parts (each its own process), or
+        `process=`, a kind for all three or one each; one of them is required (`spec.printed`)."""
+        yield from self._checks(name, printed("Planetary.checks", ("sun", "planet", "ring"), None, parts, process))
+
+    def _checks(self, name: str | None, fdm: tuple[bool, bool, bool]):
+        """`checks()` with whether the sun, the planets and the ring are extruded prints (`fdm`) known."""
         base = name or "planetary"
-        yield from self.sun.checks(f"{base} sun")
-        yield from self.planet.checks(f"{base} planet")
-        yield from self.ring.checks(f"{base} ring")
-        yield from self.sun_planet.pair_checks(f"{base} sun-planet")
-        for check in self.planet_ring.pair_checks(f"{base} planet-ring"):
+        yield from self.sun._checks(f"{base} sun", fdm[0])
+        yield from self.planet._checks(f"{base} planet", fdm[1])
+        yield from self.ring._checks(f"{base} ring", fdm[2])
+        yield from self.sun_planet._pair_checks(f"{base} sun-planet", fdm[:2])
+        for check in self.planet_ring._pair_checks(f"{base} planet-ring", fdm[1:]):
             if self.ring.addendum < 1.0 and "involute interference" in check.label:
                 # an agent reading only the checks learns the ring's tooth was shortened
                 cut = f"ring addendum cut to {self.ring.addendum:.2f} (internal interference)"
@@ -313,10 +319,11 @@ class Planetary:
 
     # --- options --------------------------------------------------------------------------
 
-    def _fault(self, fits_in: Quantity | None, min_land: Quantity, from_profile: bool) -> str | None:
+    def _fault(self, fits_in: Quantity | None, min_land: Quantity, from_profile: bool,
+               fdm: tuple[bool, bool, bool]) -> str | None:
         """The first rejection reason after the counts' own rules (parity, planet size, assembly) and the specs'
         refusals: neighbour, the ring's addendum, top land, KHK's unshifted ring, the envelope, the contact ratio,
-        then any failing check."""
+        then any failing check, each gear's by whether it is an extruded print (`fdm`: sun, planet, ring)."""
         clash = self._clash()
         if clash is not None:
             return clash
@@ -344,7 +351,7 @@ class Planetary:
                 cut = (f" (ring addendum {self.ring.addendum:.2f}, cut for internal interference)"
                        if pair == "planet-ring" and self.ring.addendum < 1.0 else "")
                 return f"{pair} contact ratio {eps:.3g} is under {CONTACT_MIN}{cut}"
-        failed = next((c for c in self.checks() if not c.ok), None)
+        failed = next((c for c in self._checks(None, fdm) if not c.ok), None)
         if failed is not None:
             return f"fails {failed.label}" + (f": {failed.fix}" if failed.fix else "")
         return None
@@ -360,15 +367,18 @@ class Planetary:
 
     @classmethod
     def options(cls, ratio, planets, fits_in=None, *, ring_wall=2.4 * mm, ratio_tol=0.05, modules=MODULES,
-                pressure_angle=20 * deg, backlash=None, min_top_land=None, explain=False) -> Options:
+                pressure_angle=20 * deg, backlash=None, min_top_land=None, explain=False, process) -> Options:
         """The valid tooth sets for `ratio` (within `ratio_tol`, a share) with `planets` planets, each module in
         `modules`, suns from 9 teeth (to 40 without `fits_in`), the rim (`rim_d`) inside `fits_in` when given;
         ranked by ratio error, then module (larger first), then rim (smaller first), then the smaller contact
         ratio (larger first), then the smallest top land (larger first). Each explains itself (`summary`);
         `explain=True` also fills `rejected`. None valid is `bad-gear`, naming the nearest failures. `min_top_land`
         None is the active profile's nozzle (one extrusion width, typical); the backlash None is the project's
-        `[fits] gear_backlash`, as the specs read it."""
+        `[fits] gear_backlash`, as the specs read it. `process` (required: a search has no part to read it from) is
+        the process the gears will be made by, a kind for all three or one each (sun, planet, ring), as `checks()`
+        takes it: an FDM gear is held to the nozzle (its top land, `min_top_land` no lower)."""
         source = caller_source()
+        fdm = printed("Planetary.options", ("sun", "planet", "ring"), None, None, process)
         if not (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio)
                 and ratio > 2):
             raise GearError(f"Planetary.options ratio must be a number above 2 (the ring is larger than the sun, so "
@@ -396,14 +406,14 @@ class Planetary:
         if from_profile:
             min_top_land = nozzle
         require(min_top_land, "length", "Planetary.options min_top_land", source)
-        if profile.process == "fdm" and min_top_land.value < nozzle.value:
+        if any(fdm) and min_top_land.value < nozzle.value:
             # GearSpec's top land check holds an FDM land to the nozzle: a lower floor here would be overridden
             raise GearError(f"min_top_land {min_top_land} is under the FDM nozzle {nozzle}, which sets the "
                             f"floor for printed teeth; set a smaller [fdm] nozzle in project.toml to go lower",
                             source=source)
         GearSpec(20, modules[0], pressure_angle, backlash=backlash)  # the pressure angle and backlash, refused here
         good, rejected, smallest = cls._search(ratio, planets, fits_in, ring_wall, ratio_tol, modules, pressure_angle,
-                                               backlash, min_top_land, from_profile, SUN_LAST)
+                                               backlash, min_top_land, from_profile, SUN_LAST, fdm)
         if not good:
             raise GearError(_none_message(ratio, ratio_tol, planets, fits_in, rejected, smallest, from_profile),
                             source=source)
@@ -411,7 +421,7 @@ class Planetary:
 
     @classmethod
     def _search(cls, ratio, planets, fits_in, ring_wall, ratio_tol, modules, pressure_angle, backlash, min_top_land,
-                from_profile, sun_last) -> tuple[list, list, tuple | None]:
+                from_profile, sun_last, fdm) -> tuple[list, list, tuple | None]:
         """(the valid sets ranked, the rejected sorted by ratio error, the smallest bound when even the first sun
         is too wide) for arguments `options()` has checked; suns to `sun_last` without `fits_in`."""
         lo, hi = ratio * (1 - ratio_tol), ratio * (1 + ratio_tol)
@@ -427,7 +437,7 @@ class Planetary:
                 for zr in range(first, math.floor(zs * (hi - 1) + 1e-9) + 1):
                     r = 1 + zr / zs
                     reason, gb = cls._try(zs, zr, m, planets, pressure_angle, backlash, ring_wall, ratio, fits_in,
-                                          min_top_land, from_profile)
+                                          min_top_land, from_profile, fdm)
                     if reason is None:
                         good.append(gb)
                     else:
@@ -439,7 +449,7 @@ class Planetary:
 
     @classmethod
     def _try(cls, zs, zr, m, planets, pressure_angle, backlash, ring_wall, target, fits_in, min_land,
-             from_profile) -> tuple[str | None, "Planetary | None"]:
+             from_profile, fdm) -> tuple[str | None, "Planetary | None"]:
         """(None, the set) when sun zs and ring zr make a valid set, else (the first reason, None)."""
         if (zr - zs) % 2:
             return "sun and ring differ by an odd count: no whole planet", None
@@ -452,7 +462,7 @@ class Planetary:
             gb = cls._make(zs, zp, zr, m, planets, pressure_angle, backlash, ring_wall, target)
         except GearError as exc:
             return exc.message, None
-        reason = gb._fault(fits_in, min_land, from_profile)
+        reason = gb._fault(fits_in, min_land, from_profile, fdm)
         return (reason, None) if reason is not None else (None, gb)
 
 
@@ -472,8 +482,10 @@ def _nearest(given: tuple[int, int, int], module, planets, pressure_angle, backl
     sun, planet, ring = given
     target = 1 + (sun + 2 * planet) / sun
     nozzle = active_profile().settings("fdm").nozzle  # options()' own floor: one extrusion width
+    # searched as printed gears, at the nozzle's floor: a set it holds to the nozzle passes every gear's checks made any
+    # way (the top land is the one check a process changes, and min_land holds it first), so the sets are the same
     found, _, _ = Planetary._search(target, planets, None, ring_wall, 0.1, (module,), pressure_angle, backlash, nozzle,
-                                    True, max(SUN_LAST, sun + 2 * REPAIR))
+                                    True, max(SUN_LAST, sun + 2 * REPAIR), (True, True, True))
     if not found:
         return f"none within 10% at module {module}"
     found = sorted(found, key=lambda gb: (abs(gb.sun.teeth - sun) + abs(gb.planet.teeth - planet),

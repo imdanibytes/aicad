@@ -34,7 +34,7 @@ from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.spec import GearError, GearSpec, check_of
+from aicad.kits.mech.spec import GearError, GearSpec, check_of, printed
 from aicad.kits.mech.tooth import gear_sketch, ring_sketch
 from aicad.kits.mech.worm import WormPair
 from aicad.profile import active_profile
@@ -490,9 +490,10 @@ class Rack(Assembly):
 
     def checks(self):
         # at the line that made the rack (the kernel runs a part's checks with no user frame on the stack)
-        yield from (replace(c, source=self._call_source) for c in self.spec.checks())
+        fdm = printed("Rack.checks", ("rack",), self)[0]
+        yield from (replace(c, source=self._call_source) for c in self.spec._checks(None, fdm))
         profile = active_profile()
-        if profile.process != "fdm":
+        if not fdm:
             return
         volume = profile.settings("fdm").build_volume
         bed = max(volume[0].value, volume[1].value)

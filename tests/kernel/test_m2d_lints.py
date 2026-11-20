@@ -313,7 +313,7 @@ def test_a_foot_pad_pressing_on_a_column_does_not():
 def test_an_sls_part_never_gets_it():
     sls = type("StandingL", (StandingL,), {"process": "sls"})()
     assert of(build(sls), "load-across-layers") == []
-    assert lints()["load-across-layers"].processes == ("fdm",)
+    assert processes_of(lints()["load-across-layers"]) == ("fdm",)  # the extruded processes
 
 
 def test_the_print_direction_changes_the_outcome():

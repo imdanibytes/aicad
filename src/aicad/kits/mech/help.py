@@ -9,7 +9,8 @@ _LINES = (
     "(aicad.kits.mech; from aicad.kits import mech)",
     "",
     "Start at the top",
-    "  a gearbox (ring fixed, sun in, carrier out): GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60*mm)[0]",
+    "  a gearbox (ring fixed, sun in, carrier out): GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60*mm, "
+    "process=\"fdm\")[0] (process=: the gears' process, a kind or one per gear)",
     "    ranked tooth sets that fit, each with its numbers (print(opts)); explain=True also lists the rejected sets "
     "near the ratio and why",
     "    or mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3): validated; a small fault is repaired "
@@ -65,7 +66,8 @@ _LINES = (
     "top land at least the nozzle's width",
     "",
     "Checks, in an assembly's checks()",
-    "  yield from GB.checks()   analytic, milliseconds: undercut, top land, module, contact ratio (under 1.2 fails, "
+    "  yield from GB.checks(parts=(self.sun, self.planets, self.ring))   analytic, milliseconds, each gear by its "
+    "part's process (or process=, never the project's): undercut, top land, module, contact ratio (under 1.2 fails, "
     "under 1.3 warns), ring shift, coaxial, assembly, neighbour",
     "  yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)   distance() of each pair is the flank gap within "
     "0.02mm, else gear-mesh-gap: misplaced or misphased",

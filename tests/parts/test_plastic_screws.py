@@ -47,7 +47,7 @@ def test_hole_pilot_reads_the_table():
     least, why = min_engagement(spec)
     assert least.value == pytest.approx(5.1) and "1.7·d in PA 6" in why
     assert str(spec) == "hole.pilot(PT_K30, kind='forming', material='pa', wall=2*mm)"
-    assert "engagement: at least 5.1mm" in spec.explain("mould")
+    assert "engagement: at least 5.1mm" in spec.explain(process="mould")
     plain = hole.pilot(M3, "forming")  # as before: 0.8·d, 2·d engaged, a 0.5·d wall
     assert plain.segments[0].d.value == pytest.approx(2.4) and plain.plastic is None
     assert min_engagement(plain)[0] == 6 * mm and plain.checks[0].minimum == 1.5 * mm

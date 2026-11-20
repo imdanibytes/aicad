@@ -28,7 +28,7 @@ class Train(Assembly):
         self.ring = Ring(spec=GB.ring).at(GB.ring_pose())
 
     def checks(self):
-        yield from GB.checks()
+        yield from GB.checks(parts=(self.sun, self.planets, self.ring))
         yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)
         yield mech.meshes_ok(self.planets, self.ring, GB.planet_ring)
         yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)

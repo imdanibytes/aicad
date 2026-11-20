@@ -109,8 +109,8 @@ class Slide(Assembly):
 
     def checks(self):
         train = self.train()
-        yield from DRIVE.checks()
-        yield from RACK.checks()
+        yield from DRIVE.checks(parts=(self.worm, self.wheel))
+        yield from RACK.checks(parts=(self.pinion, self.rack))
         yield mech.meshes_ok(self.worm, self.wheel, DRIVE)
         yield mech.meshes_ok(self.pinion, self.rack, RACK)
         yield mech.turns_ok(self, train, also=[(self.worm, self.rack), (self.worm, self.pinion)])

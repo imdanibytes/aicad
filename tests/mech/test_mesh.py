@@ -111,18 +111,18 @@ def test_half_a_pitch_off_puts_tooth_on_tooth():
 def test_the_pairs_checks():
     sun, planet = mech.GearSpec(12, 1.2 * mm), mech.GearSpec(15, 1.2 * mm)
     low = mech.Mesh(planet, mech.GearSpec(42, 1.2 * mm, internal=True))  # ring shift 0 under the planet's 0.12
-    by = {c.label.split(": ", 1)[1]: c for c in low.pair_checks()}
+    by = {c.label.split(": ", 1)[1]: c for c in low.pair_checks(process="none")}
     assert not by["ring shift at least the mate's"].ok and by["ring shift at least the mate's"].fix
     tight = mech.Mesh(sun, planet)
-    contact = next(c for c in tight.pair_checks() if "contact ratio" in c.label)
+    contact = next(c for c in tight.pair_checks(process="none") if "contact ratio" in c.label)
     assert contact.ok and contact.note is None
     unshifted = mech.Mesh(mech.GearSpec(18, 1 * mm), mech.GearSpec(34, 1 * mm, internal=True))
-    rule = next(c for c in unshifted.pair_checks() if "above 34 teeth" in c.label)
+    rule = next(c for c in unshifted.pair_checks(process="none") if "above 34 teeth" in c.label)
     assert not rule.ok and "35" in rule.fix
 
 
-def _named(mesh, words):
-    return next(c for c in mesh.pair_checks() if words in c.label)
+def _named(mesh, words, process="none"):
+    return next(c for c in mesh.pair_checks(process=process) if words in c.label)
 
 
 def test_an_internal_pairs_ring_tip_must_clear_the_pinions_interference_point():
@@ -273,8 +273,8 @@ def test_a_mate_shift_that_fails_the_mates_own_checks_is_not_proposed():
 
     gear, mate = mech.GearSpec(120, 1 * mm), mech.GearSpec(120, 1 * mm, addendum=1.24, dedendum=1.5)
     with using(Profile(process="fdm")):
-        c = _named(mech.Mesh(gear, mate), "involute reaches")
+        c = _named(mech.Mesh(gear, mate), "involute reaches", "fdm")
         assert not c.ok and c.fix.startswith("root_fillet <=") and "shift" not in c.fix
-        assert not all(x.ok for x in mate.with_shift(0.9).checks())
+        assert not all(x.ok for x in mate.with_shift(0.9).checks(process="fdm"))
     c = _named(mech.Mesh(gear, mate), "involute reaches")
-    assert "shift >= 1.00" in c.fix and all(x.ok for x in mate.with_shift(1.0).checks())
+    assert "shift >= 1.00" in c.fix and all(x.ok for x in mate.with_shift(1.0).checks(process="none"))

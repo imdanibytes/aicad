@@ -21,7 +21,7 @@ def test_a_stated_hole_keeps_its_screw_and_says_it_is_the_makers():
     spec = hole.clearance(M4, d=5 * mm)
     assert (spec.purpose, spec.item, spec.fit, spec.bore_d) == ("clearance", M4, "stated", 5 * mm)
     assert str(spec) == "hole.clearance(M4, d=5*mm)" and spec.seat is None and spec.checks == ()
-    text = spec.explain("cnc")
+    text = spec.explain(process="cnc")
     assert "bore (M4, the maker's): the maker's drawing = 5mm" in text and "screw_fits passes any screw thinner" \
         in text
 
@@ -293,7 +293,7 @@ def test_a_bf_units_holes_say_their_place_along_it_is_assumed():
 
 
 def test_the_maker_hole_says_its_screws_head_must_bear():
-    assert "its head wider than it" in hole.clearance(M4, d=5 * mm).explain("cnc")
+    assert "its head wider than it" in hole.clearance(M4, d=5 * mm).explain(process="cnc")
 
 
 def test_the_stated_refusal_in_screw_fits_names_what_to_do():

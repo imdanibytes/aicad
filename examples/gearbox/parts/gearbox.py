@@ -19,7 +19,7 @@ cable here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
 from aicad.kits import mech
 
-GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)[0]  # sun 15, planets 18, ring 51, module 1mm
+GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, process="fdm")[0]  # sun 15, planets 18, ring 51, module 1mm
 WIDTH = 6 * mm
 PIN = 3 * mm
 SHAFT_D, SHAFT_FLAT = 5 * mm, 4.5 * mm  # the D-shaft's diameter and the size across its flat
@@ -57,7 +57,7 @@ class Gearbox(Assembly):
         self.shaft = Shaft().at(GB.sun_pose(self.crank, n=-10 * mm))  # turned with the sun, its flat on the bore's
 
     def checks(self):
-        yield from GB.checks()
+        yield from GB.checks(parts=(self.sun, self.planets, self.ring))
         yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)
         yield mech.meshes_ok(self.planets, self.ring, GB.planet_ring)
         yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)

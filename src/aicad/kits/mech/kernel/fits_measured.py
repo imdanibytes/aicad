@@ -87,14 +87,15 @@ def _key(target) -> object:
 
 
 def _bore_class(leaf, f, profile) -> str | None:
-    """A machined `hole.bore`'s class (H7) when feature `f` is one, else None (a printed part's bore has none)."""
+    """A machined `hole.bore`'s class (H7) when feature `f` is one, else None (a printed part's, one whose process adds a hole allowance, has none)."""
     from aicad.core.features import Holes
     from aicad.hole.spec import MACHINED_FITS
-    from aicad.process import process_of
+    from aicad.process import process_of, processes
 
     if not (isinstance(f, Holes) and f.spec is not None and getattr(f.spec, "purpose", None) == "bore"):
         return None
-    if process_of(leaf.part, profile, strict=False).value == "fdm":
+    made = processes().get(process_of(leaf.part, profile, strict=False).value)
+    if made is not None and made.holes.allowance:  # a printed bore, sized by its allowance (`HoleSpec.resolve`)
         return None
     cls = MACHINED_FITS.get(f.spec.fit)
     return cls if cls is not None and ":" not in cls else None

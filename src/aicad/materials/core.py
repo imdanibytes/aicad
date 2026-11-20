@@ -2,13 +2,31 @@
 materials every process shares (the structural metals, the common plastics the anonymous material and fasteners use,
 FR-4, carbide, rubber), with their densities (typical, as before: each comment says where it comes from) and the
 metals' stiffness and strength (E1, R1, the capsule's and the bridge's: textbook values but where a maker or a
-standard is named). A kit's materials and values are its own (`Kit.materials`, `Kit.material_values`).
+standard is named). A kit's materials and values are its own (`Kit.materials`, `Kit.material_values`): the core's
+expansion and conductivity have their values from the growth and thermal kits, which read their sources.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.sources import Source
 from aicad.materials import DENSITY_UNIT, Model, Property, Value, Values, dense
 
 STRESS = "MPa"
+
+
+def parse_expansion(raw) -> float:
+    """`[materials.<name>] expansion`: α in 1/K, a plain number over -1e-4 and under 1e-3 (like 23e-6)."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not -1e-4 < raw < 1e-3:
+        raise ValueError(f"expected a linear expansion in 1/K like 23e-6 (an aluminium's), "
+                         f"got {raw!r}")  # builtin-ok: the profile makes it a bad-profile error
+    return float(raw)
+
+
+def parse_conductivity(raw) -> float:
+    """`[materials.<name>] conductivity`: W/(m·K), a plain number over 0 and under 2500 (diamond's)."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 < raw < 2500:
+        raise ValueError(f"expected a thermal conductivity in W/(m·K) as a plain number, like 160 (an aluminium's), "
+                         f"got {raw!r}")  # builtin-ok: the profile makes it a bad-profile error
+    return float(raw)
+
 
 PROPERTIES = (
     Property("density", DENSITY_UNIT, "its mass per volume: a part's mass is its volume times this", "core"),
@@ -21,6 +39,11 @@ PROPERTIES = (
     Property("specific_heat", "J/(kg·K)", "its specific heat capacity", "core"),
     Property("resistivity", "Ω·m", "its electrical resistivity", "core"),
     Property("max_service_temp", "°C", "the highest temperature it is used at", "core"),
+    # the analysis kits read them, and give the built-in materials' values (`Kit.material_values`); a project gives
+    # its own in [materials.<name>]
+    Property("expansion", "1/K", "its linear thermal expansion α (a wood's across its grain)", "core",
+             parse=parse_expansion, example="23e-6"),
+    Property("conductivity", "W/(m·K)", "its thermal conductivity", "core", parse=parse_conductivity, example="0.2"),
 )
 
 MODELS = (

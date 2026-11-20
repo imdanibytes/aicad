@@ -1,18 +1,22 @@
-"""Linear thermal expansion (α, 1/K) by material: the growth kit's table (`aicad.kits.growth`), each figure a nominal
-with a band and its source, read in `docs/superpowers/research/2026-11-15-expansion-data.md`: FreeCAD's material library
-(its cards cite MatWeb, copper.org and a maker's data sheet), Wikipedia's thermal-expansion table, the Simplify3D
-properties table, and the data sheets of Eastman (Eastar 6763, a PETG), INEOS Styrolution (Luran S, an ASA) and
-Ultimaker (TPU 95A); a band where they disagree. Wood has two: along its grain and across it.
+"""Linear thermal expansion (α, 1/K) by material: the growth kit's figures (`aicad.kits.growth`), each a nominal with a
+band and its source, read in `docs/superpowers/research/2026-11-15-expansion-data.md`: FreeCAD's material library (its
+cards cite MatWeb, copper.org and a maker's data sheet), Wikipedia's thermal-expansion table, the Simplify3D properties
+table, and the data sheets of Eastman (Eastar 6763, a PETG), INEOS Styrolution (Luran S, an ASA) and Ultimaker (TPU
+95A); a band where they disagree. Wood has two: along its grain and across it.
 
-- `figures(name)`: `(across, along)`, each an `Alpha` (a wood's along its grain, else None), `(None, None)` for a
-  material with no figure here (the anonymous default, a belt, a project's own: `[materials.<name>] expansion` gives
-  it).
-- `expansion_of(name)`: `(α, its source words)` or None, the kit's material property's default (`aicad help project`).
+Each figure is a registry value (`aicad.materials`, open core O4): the kit gives the core's property `expansion` (a
+wood's across its grain) and its own `expansion_along` (a wood's along it) to each material it has a figure of
+(`VALUES`, the kit's `material_values`), whoever declares the material. A material the registry does not have (a
+project's own) reads as the family its name says (`LIKE`: `[materials.steel_c45]` as steel), as before.
+
+- `figures(name)`: `(across, along)`, each a `aicad.materials.Value` (a wood's along its grain, else None), `(None,
+  None)` for a material with no figure (the anonymous default, a belt, a project's own of no family here:
+  `[materials.<name>] expansion` gives it).
 
 Pure Python."""
-from dataclasses import dataclass
-
+from aicad import materials as registry
 from aicad.core.sources import Source
+from aicad.materials import Value, Values
 
 RESEARCH = "docs/superpowers/research/2026-11-15-expansion-data.md"
 FREECAD = "https://github.com/FreeCAD/FreeCAD/tree/main/src/Mod/Material/Resources/Materials/Standard"
@@ -20,25 +24,14 @@ WIKI_TE = "https://en.wikipedia.org/wiki/Thermal_expansion"
 S3D = "https://github.com/dougbrion/3d-printing-guide/blob/master/material-guide.md"
 
 
-@dataclass(frozen=True)
-class Alpha:
-    """A linear expansion: `nominal`, `low`, `high` (1/K, low <= nominal <= high) and its `source`."""
-
-    nominal: float
-    low: float
-    high: float
-    source: Source
-
-    @property
-    def triple(self) -> tuple:
-        return (self.nominal, self.low, self.high)
+UNIT = "1/K"
 
 
 def _x(nominal: float, low: float, high: float, title: str, said: str, kind: str = "typical", url: str | None = None,
-       note: str | None = None) -> Alpha:
-    """A figure in 1e-6/K as the sources print it, kept in 1/K."""
-    return Alpha(nominal * 1e-6, low * 1e-6, high * 1e-6, Source(title, said, kind, url=url,
-                                                                 note=note or f"read: {RESEARCH}"))
+       note: str | None = None) -> Value:
+    """A figure in 1e-6/K as the sources print it, kept in 1/K, its band (low, high)."""
+    return Value(nominal * 1e-6, UNIT, Source(title, said, kind, url=url, note=note or f"read: {RESEARCH}"),
+                 band=(low * 1e-6, high * 1e-6))
 
 
 ALUMINIUM_A = _x(23.1, 23.0, 23.6, "FreeCAD material cards; Wikipedia, Thermal expansion", "aluminium: generic 23.1, "
@@ -109,61 +102,67 @@ RUBBER_A = _x(200.0, 100.0, 250.0, "aicad's assumption", "a rubber or elastomer 
               note="assumed: Wikipedia's table lists rubber as disputed; a filled compound runs about 100 to 250 µm/(m·K)")
 STEPPER_A = _x(12.0, 10.8, 23.6, "aicad's assumption, from the steel and aluminium figures", "a stepper's laminated "
                "steel stack and aluminium end bells", note="assumed: between steel's low and aluminium's high")
-WOODS = ("pine", "c16", "c24", "spf", "oak", "white_oak", "red_oak", "walnut", "cherry", "maple", "ash", "beech",
-         "birch", "poplar", "douglas_fir", "white_pine")
-SHEETS = ("plywood", "birch_plywood", "osb3", "mdf", "hdf", "hardboard")
 
-# by family: (name test, α (a wood's across its grain), along its grain or None); first match wins
-TABLE = (
-    (lambda n: n.startswith(("extrusion_", "alumin")), ALUMINIUM_A, None),
-    (lambda n: n.startswith("stainless"), STAINLESS_A, None),
-    (lambda n: n == "grey_iron" or n.startswith("iron"), IRON_A, None),
-    (lambda n: n.startswith("steel") or n == "rolling_bearing", STEEL_A, None),
-    (lambda n: n.startswith("titan"), TITANIUM_A, None),
-    (lambda n: n == "copper", COPPER_A, None),
-    (lambda n: n == "brass", BRASS_A, None),
-    (lambda n: n == "carbide", CARBIDE_A, None),
-    (lambda n: n == "pla", PLA_A, None),
-    (lambda n: n == "petg", PETG_A, None),
-    (lambda n: n in ("pet", "polyester", "polyester_canvas"), PET_A, None),
-    (lambda n: n in ("abs", "servo", "servo_mg90s"), ABS_A, None),
-    (lambda n: n == "asa", ASA_A, None),
-    (lambda n: n in ("pa", "pa_wet", "nylon", "pa6", "pa12", "pa66"), NYLON_A, None),
-    (lambda n: n in ("pc", "polycarbonate"), PC_A, None),
-    (lambda n: n in ("pom", "acetal"), POM_A, None),
-    (lambda n: n == "tpu", TPU_A, None),
-    (lambda n: n == "pp", PP_A, None),
-    (lambda n: n in ("fr4", "pcb_assembly", "glass_epoxy"), FR4_A, None),
-    (lambda n: n == "carbon_epoxy", CARBON_A, None),
-    (lambda n: n in WOODS, WOOD_ACROSS_A, WOOD_ALONG_A),
-    (lambda n: n in SHEETS, SHEET_WOOD_A, None),
-    (lambda n: n in ("rubber", "nbr") or n.endswith("_compound"), RUBBER_A, None),
-    (lambda n: n == "stepper_motor", STEPPER_A, None),
+WOODS = ("pine", "c16", "c24", "spf", "oak", "white_oak", "red_oak", "walnut", "cherry", "maple", "ash", "beech",
+         "birch", "poplar", "douglas_fir", "white_pine")  # the solid woods and strength-class timber: along and across
+
+# the figures by material: (figure, its materials); a wood's is across its grain, `WOOD_ALONG_A` along it
+ACROSS = (
+    (ALUMINIUM_A, ("aluminium_6061", "aluminium_2219", "aluminium_6063")),  # the extrusions extend 6063
+    (STAINLESS_A, ("stainless_316", "stainless_302")),
+    (IRON_A, ("grey_iron",)),
+    (STEEL_A, ("steel", "steel_4130", "steel_s355", "rolling_bearing")),
+    (TITANIUM_A, ("titanium_6al4v",)),
+    (COPPER_A, ("copper",)),
+    (BRASS_A, ("brass",)),
+    (CARBIDE_A, ("carbide",)),
+    (PLA_A, ("pla",)),
+    (PETG_A, ("petg",)),
+    (PET_A, ("polyester", "polyester_canvas")),
+    (ABS_A, ("abs", "servo", "servo_mg90s")),
+    (ASA_A, ("asa",)),
+    (NYLON_A, ("pa", "pa_wet", "nylon", "pa12", "pa66")),
+    (FR4_A, ("fr4", "pcb_assembly", "glass_epoxy")),
+    (CARBON_A, ("carbon_epoxy",)),
+    (WOOD_ACROSS_A, WOODS),
+    (SHEET_WOOD_A, ("plywood", "osb3", "mdf", "hdf", "hardboard")),
+    (RUBBER_A, ("rubber", "nbr", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
+                "skim_compound")),
+    (STEPPER_A, ("stepper_motor",)),
+)
+VALUES = tuple(Values(name, {"expansion": figure, **({"expansion_along": WOOD_ALONG_A} if name in WOODS else {})})
+               for figure, names in ACROSS for name in names)
+
+# a material the registry does not have, by its name: (name test, the registered material it reads as, or a figure
+# of a plastic no material is registered for); first match wins
+LIKE = (
+    (lambda n: n.startswith(("extrusion_", "alumin")), "aluminium_6061"),
+    (lambda n: n.startswith("stainless"), "stainless_316"),
+    (lambda n: n.startswith("iron"), "grey_iron"),
+    (lambda n: n.startswith("steel"), "steel"),
+    (lambda n: n.startswith("titan"), "titanium_6al4v"),
+    (lambda n: n == "pet", "polyester"),
+    (lambda n: n == "pa6", "pa"),
+    (lambda n: n in ("pc", "polycarbonate"), PC_A),
+    (lambda n: n in ("pom", "acetal"), POM_A),
+    (lambda n: n == "tpu", TPU_A),
+    (lambda n: n == "pp", PP_A),
+    (lambda n: n == "birch_plywood", "plywood"),
+    (lambda n: n.endswith("_compound"), "rubber"),
 )
 
 
 def figures(name) -> tuple:
-    """`(across, along)`: `name`'s expansion (a wood's across its grain) and a wood's along its grain (else None);
-    `(None, None)` for a material with no figure here."""
-    if isinstance(name, str):
-        for test, across, along in TABLE:
-            if test(name):
-                return across, along
+    """`(across, along)`: `name`'s expansion (a wood's across its grain) and a wood's along its grain (else None), each
+    a `Value`; a material the registry does not have reads as `LIKE` says; `(None, None)` for one with no figure."""
+    if not isinstance(name, str):
+        return None, None
+    if registry.known(name):
+        return registry.value(name, "expansion"), registry.value(name, "expansion_along")
+    for test, like in LIKE:
+        if test(name):
+            return (like if isinstance(like, Value) else registry.value(like, "expansion")), None
     return None, None
 
 
-def expansion_of(name) -> tuple | None:
-    """`(α, its source words)`: the material property `expansion`'s default (a wood's across its grain), else None."""
-    across, _ = figures(name)
-    return None if across is None else (across.nominal, str(across.source))
-
-
-def parse_expansion(raw) -> float:
-    """`[materials.<name>] expansion`: α in 1/K, a plain number over -1e-4 and under 1e-3 (like 23e-6)."""
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not -1e-4 < raw < 1e-3:
-        raise ValueError(f"expected a linear expansion in 1/K like 23e-6 (an aluminium's), "
-                         f"got {raw!r}")  # builtin-ok: the profile makes it a bad-profile error
-    return float(raw)
-
-
-__all__ = ["Alpha", "TABLE", "expansion_of", "figures", "parse_expansion"]
+__all__ = ["LIKE", "VALUES", "figures"]

@@ -8,16 +8,23 @@ they could be: DIN EN 12524's conductivities as the `ht` package (1.2.0, PyPI) t
 derived from the Churchill-Chu and McAdams plate correlations (as `ht.conv_free_immersed` gives them) over the sizes and
 rises a desktop machine's parts see; contact conductance from Holman's Table 2-2 and Cengel's Example 3-5 as the FOSSEE
 textbook companions on GitHub reproduce them; emissivities from Wikipedia's Emissivity table (a GitHub mirror of the
-article). What none of them gives is labelled assumed, with why. Expansion is P5's (thermal.growth): its values are
-typical handbook figures, not read here.
+article). What none of them gives is labelled assumed, with why. Expansion is the growth kit's (`growth_data`).
 
-Units: conductivity W/(m·K), expansion 1/K, emissivity 1, convection and contact conductance W/(m²·K): plain floats
+Each material's conductivity (the core's property) and emissivity (the kit's) are registry values (`aicad.materials`,
+open core O4): the kit gives them to each material it has a figure of (`VALUES`, its `material_values`), whoever
+declares the material. A material the registry does not have (a project's own) reads as the family its name says
+(`LIKE`: `[materials.steel_c45]` as steel), as before; one of no family here has no conductivity and an unknown
+surface's emissivity.
+
+Units: conductivity W/(m·K), emissivity 1, convection and contact conductance W/(m²·K): plain floats
 (aicad's units have no thermal dimension; spec §5 item 3).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
+from aicad import materials as registry
 from aicad.core.sources import Source
+from aicad.materials import Value, Values
 
 RESEARCH = "docs/superpowers/research/2026-11-15-thermal-defaults.md"
 
@@ -43,10 +50,6 @@ class ThermalFigure:
         if self.low == self.high:
             return f"{self.nominal:g}{unit}"
         return f"{self.nominal:g}{unit} ({self.low:g} to {self.high:g})"
-
-
-def _fixed(value: float, source: Source) -> ThermalFigure:
-    return ThermalFigure(value, value, value, source)
 
 
 # --- sources -------------------------------------------------------------------------------------------------------
@@ -97,10 +100,6 @@ PLASTIC_JOINT = Source("aicad's assumption", "a joint where either side is a pol
 UNKNOWN_JOINT = Source("aicad's assumption", "a joint where a side's material has no conductivity in aicad: 100 to "
                        "11000 W/(m²·K), the polymer's low end to the metal's high", "typical",
                        note="assumed: the material is not known to be a metal or a polymer")
-EXPANSION = Source("typical handbook values", "linear expansion near room temperature", "typical",
-                   note="not read here (P5, thermal.growth, sources them): aluminium 23e-6, steel 12e-6, stainless "
-                        "16e-6, copper 17e-6, brass 19e-6, PLA 68e-6, PETG 60e-6, ABS 90e-6, nylon 80e-6 per K")
-
 # --- the figures ---------------------------------------------------------------------------------------------------
 
 FREE_AIR_H = ThermalFigure(5.0, 2.5, 10.0, CHURCHILL_CHU)
@@ -125,55 +124,71 @@ UNKNOWN_E = ThermalFigure(0.5, 0.1, 0.9, EMISSIVITY_ASSUMED)
 
 @dataclass(frozen=True)
 class ThermalMaterial:
-    """One material's thermal figures: `conductivity` (None: not known; the Biot caveat then cannot be read),
-    `emissivity` and `expansion` (None: not known)."""
+    """One material's thermal figures: `conductivity` (None: not known; the Biot caveat then cannot be read) and
+    `emissivity`."""
 
     name: str
     conductivity: ThermalFigure | None
     emissivity: ThermalFigure
-    expansion: ThermalFigure | None
 
 
-def _k(value: float, source: Source = EN_12524) -> ThermalFigure:
-    return _fixed(value, source)
+CONDUCTIVITY, EMISSIVITY_UNIT = "W/(m·K)", "1"
 
 
-def _a(value: float) -> ThermalFigure:
-    return _fixed(value, EXPANSION)
+def _k(value: float, source: Source = EN_12524) -> Value:
+    return Value(value, CONDUCTIVITY, source)
 
 
-# by family: (name test, conductivity, emissivity, expansion); first match wins
-FAMILIES = (
-    (lambda n: n.startswith("extrusion_"), _k(160.0), ANODISED_E, _a(23e-6)),
-    (lambda n: n.startswith("alumin"), _k(160.0), BARE_ALUMINIUM_E, _a(23e-6)),
-    (lambda n: n.startswith("stainless"), _k(17.0), METAL_E, _a(16e-6)),
-    (lambda n: n.startswith("steel") or n == "grey_iron", _k(50.0), METAL_E, _a(12e-6)),
-    (lambda n: n == "copper", _k(380.0), METAL_E, _a(17e-6)),
-    (lambda n: n == "brass", _k(120.0), METAL_E, _a(19e-6)),
-    (lambda n: n == "pla", _k(0.19, NEAREST_PLASTIC), POLYMER_E, _a(68e-6)),
-    (lambda n: n in ("petg", "polyester"), _k(0.19, NEAREST_PLASTIC), POLYMER_E, _a(60e-6)),
-    (lambda n: n in ("abs", "asa"), _k(0.16, NEAREST_PLASTIC), POLYMER_E, _a(90e-6)),
-    (lambda n: n in ("pa", "pa_wet", "nylon", "pa12", "pa66"), _k(0.25), POLYMER_E, _a(80e-6)),
-    (lambda n: n in ("fr4", "pcb_assembly", "carbon_epoxy", "glass_epoxy"), _k(0.2), POLYMER_E, None),
-    (lambda n: n in ("rubber", "nbr") or n.endswith("_compound"), _k(0.13), POLYMER_E, None),
-    (lambda n: n == "stepper_motor", _k(50.0), POLYMER_E, None),  # a steel stack and case, painted black (assumed)
+def _e(figure: ThermalFigure) -> Value:
+    return Value(figure.nominal, EMISSIVITY_UNIT, figure.source, band=(figure.low, figure.high))
+
+
+EXTRUSIONS = ("extrusion_hfs5_2020", "extrusion_hfs5_2040", "extrusion_hfs5_2080", "extrusion_hfs5_4040",
+              "extrusion_hfs6_3030", "extrusion_hfs6_3060")  # the catalogue's, sold anodised (their k is 6063's)
+
+# the figures by material: (conductivity or None, emissivity, its materials)
+FIGURES = (
+    (None, ANODISED_E, EXTRUSIONS),
+    (_k(160.0), BARE_ALUMINIUM_E, ("aluminium_6061", "aluminium_2219", "aluminium_6063")),
+    (_k(17.0), METAL_E, ("stainless_316", "stainless_302")),
+    (_k(50.0), METAL_E, ("steel", "steel_4130", "steel_s355", "grey_iron")),
+    (_k(380.0), METAL_E, ("copper",)),
+    (_k(120.0), METAL_E, ("brass",)),
+    (_k(0.19, NEAREST_PLASTIC), POLYMER_E, ("pla", "petg", "polyester")),
+    (_k(0.16, NEAREST_PLASTIC), POLYMER_E, ("abs", "asa")),
+    (_k(0.25), POLYMER_E, ("pa", "pa_wet", "nylon", "pa12", "pa66")),
+    (_k(0.2), POLYMER_E, ("fr4", "pcb_assembly", "carbon_epoxy", "glass_epoxy")),
+    (_k(0.13), POLYMER_E, ("rubber", "nbr", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
+                           "skim_compound")),
+    (_k(50.0), POLYMER_E, ("stepper_motor",)),  # a steel stack and case, painted black (assumed)
+)
+VALUES = tuple(Values(name, {**({"conductivity": k} if k is not None else {}), "emissivity": _e(e)})
+               for k, e, names in FIGURES for name in names)
+
+# a material the registry does not have, by its name: (name test, the registered material it reads as); first match
+LIKE = (
+    (lambda n: n.startswith("extrusion_"), "extrusion_hfs5_2020"),
+    (lambda n: n.startswith("alumin"), "aluminium_6061"),
+    (lambda n: n.startswith("stainless"), "stainless_316"),
+    (lambda n: n.startswith("steel"), "steel"),
+    (lambda n: n.endswith("_compound"), "rubber"),
 )
 
 
+def _figure(value: Value) -> ThermalFigure:
+    low, high = value.band if value.band is not None else (value.number, value.number)
+    return ThermalFigure(value.number, low, high, value.source)
+
+
 def thermal_material(name) -> ThermalMaterial:
-    """`name`'s thermal figures: its family's, else an unknown material's (no conductivity, emissivity 0.1 to 0.9)."""
-    if isinstance(name, str):
-        for test, k, e, a in FAMILIES:
-            if test(name):
-                return ThermalMaterial(name, k, e, a)
-    return ThermalMaterial(str(name), None, UNKNOWN_E, None)
-
-
-def conductivity_of(name) -> tuple | None:
-    """`(W/(m·K), its source's title)` of material `name` (its family's), or None where aicad has none: the thermal
-    kit's default for `[materials.<name>] conductivity` (`aicad.analysis.kits.material_property`)."""
-    k = thermal_material(name).conductivity
-    return None if k is None else (k.nominal, k.source.title)
+    """`name`'s thermal figures: the registry's (a material it does not have as `LIKE` says), else an unknown
+    material's (no conductivity, emissivity 0.1 to 0.9)."""
+    like = name if isinstance(name, str) else None
+    if like is not None and not registry.known(like):
+        like = next((m for test, m in LIKE if test(like)), None)
+    k, e = registry.value(like, "conductivity"), registry.value(like, "emissivity")
+    return ThermalMaterial(str(name), None if k is None else _figure(k),
+                           UNKNOWN_E if e is None else _figure(e))
 
 
 def contact_conductance(a: ThermalMaterial, b: ThermalMaterial) -> ThermalFigure:
@@ -194,4 +209,5 @@ def joint_family(figure: ThermalFigure) -> str:
 
 
 __all__ = ["ANODISED_E", "BARE_ALUMINIUM_E", "FREE_AIR_H", "METAL_H_C", "PLASTIC_H_C", "ThermalFigure",
-           "ThermalMaterial", "UNKNOWN_E", "UNKNOWN_H_C", "conductivity_of", "contact_conductance", "joint_family", "thermal_material"]
+           "ThermalMaterial", "UNKNOWN_E", "UNKNOWN_H_C", "VALUES", "contact_conductance", "joint_family",
+           "thermal_material"]

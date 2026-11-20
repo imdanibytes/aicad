@@ -1,13 +1,14 @@
 """Materials (open core spec §4.5): one registry answers what a material is. Its parts:
 
 - `Property(name, unit, meaning, owner)`: a property a material may have a value of. The core owns density, modulus
-  (E), shear modulus (G), Poisson's ratio, yield and ultimate strength, elongation, specific heat, resistivity and the
-  max service temperature (`aicad.materials.core`); a kit owns the rest it reads (`Kit.properties`: the fdm kit's
-  across-layer shares, the rf kit's permittivity). Expansion and conductivity are the core's by the spec; the growth
-  and thermal kits declare them until their tables (read by a material's name pattern) become registry values (open
-  core O4 T3). A kit's property may say how `project.toml`'s `[materials.<name>]` reads it (`parse`, `example`) and
-  name the kit's own table of it (`default`, a `"module:function"` of a material's name -> `(value, its source words)`
-  or None: `aicad.analysis.kits.material_property`).
+  (E), shear modulus (G), Poisson's ratio, yield and ultimate strength, elongation, expansion, conductivity, specific
+  heat, resistivity and the max service temperature (`aicad.materials.core`); a kit owns the rest it reads
+  (`Kit.properties`: the fdm kit's across-layer shares, the rf kit's permittivity, the thermal kit's emissivity, the
+  wood kit's movement). A property may say how `project.toml`'s `[materials.<name>]` reads it (`parse`, `example`)
+  and name its owner's own table of it (`default`, a `"module:function"` of a material's name -> `(value, its source
+  words)` or None, for materials the registry does not hold: `aicad.analysis.kits.material_property`; without one,
+  the registry's value is the default). A value of a property may be given by a kit other than its owner: the growth
+  kit gives the built-in materials their expansion, the thermal kit their conductivity.
 - `Value(number, unit, source, band)`: a value, in its property's unit, with its source (a `aicad.core.sources.Source`;
   None where the declaration's comment says where it comes from, as the densities') and an optional band (low, high);
   a band alone, with no number, records a range no single figure stands for (a printed material's bond tests).

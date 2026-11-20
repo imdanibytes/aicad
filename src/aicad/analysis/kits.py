@@ -38,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from aicad.analysis import facets as _facets
+from aicad import materials as registry
 from aicad.analysis.facets import CORE_KINDS, AnalysisError, Facet, Reader, Shape
 from aicad.kit import function, kits
 
@@ -342,15 +343,15 @@ def tables() -> dict:
 
 
 def material_properties() -> dict:
-    """name -> `aicad.materials.Property`, every kit's that `project.toml`'s `[materials.<name>]` takes (one with a
-    `parse`)."""
-    return {m.name: m for k in kits() for m in k.properties if m.parse is not None}
+    """name -> `aicad.materials.Property`, every one `project.toml`'s `[materials.<name>]` takes (one with a `parse`):
+    the core's (expansion, conductivity) and each kit's, in the registry's order."""
+    return {name: p for name, p in registry.properties().items() if p.parse is not None}
 
 
 def material_property(name: str, material: str | None, profile=None) -> tuple | None:
     """`(value, source words, given)` of the material property `name` for `material`: the project's
-    `[materials.<material>] <name>` where `profile` gives one (`given` True), else its kit's default table's (`given`
-    False), else None."""
+    `[materials.<material>] <name>` where `profile` gives one (`given` True), else its owner's default table's (a
+    `Property.default`), else the registry's value (`given` False), else None."""
     prop = material_properties().get(name)
     if prop is None:
         raise AnalysisError(f"no material property {name!r}: the kits read {', '.join(sorted(material_properties()))}")
@@ -358,5 +359,8 @@ def material_property(name: str, material: str | None, profile=None) -> tuple | 
         given = profile.material_props.get(material, {})
         if name in given:
             return given[name], f"project.toml [materials.{material}] {name}", True
-    found = None if prop.default is None else function(prop.default)(material)
-    return None if found is None else (*found, False)
+    if prop.default is not None:
+        found = function(prop.default)(material)
+        return None if found is None else (*found, False)
+    found = registry.value(material, name)
+    return None if found is None or found.number is None else (found.number, str(found.source), False)

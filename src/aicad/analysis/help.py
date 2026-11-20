@@ -7,10 +7,18 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
 from aicad.analysis.facets import FACETS, READERS
-from aicad.analysis.kits import has_analysis, tables
+from aicad.analysis.kits import has_analysis, material_properties, tables
 from aicad.analysis.plugin import read_name
 from aicad.kit import kits
 from aicad.kit_help import of as help_of
+
+
+def _keys(kit) -> list:
+    """The `[materials.<name>]` keys of `kit`'s analyses: the properties it owns or gives the built-in materials values
+    of (the growth kit's expansion, the core's), each one `project.toml` takes (`material_properties`)."""
+    taken = material_properties()
+    given = {prop for v in kit.material_values for prop in (*v.values, *(p for _, p in v.process_values))}
+    return [name for name in taken if taken[name].owner == kit.name or name in given]
 
 
 def _wrap(text: str, indent: str = "  ") -> list:
@@ -67,7 +75,7 @@ def analyses_text() -> str:
         topic = f" (aicad help {_topic(k)})" if _topic(k) else ""
         lines += _wrap(f"{k.name}{topic}: {k.summary}" + (
             f"; codes {', '.join(c.code for c in k.codes)}" if k.codes else "") + (
-            f"; [materials.<name>] {', '.join(m.name for m in k.properties)}" if k.properties else ""))
+            f"; [materials.<name>] {', '.join(_keys(k))}" if _keys(k) else ""))
     asking = " ".join(k.asking for k in every if k.asking)
     lines += [""] + _wrap(f"Asking for an analysis: {asking} Analyses are deferred: aicad analyse FILE [--facet "
                           f"{','.join(tables())}] [--why PATH] runs them and prints each facet as a "

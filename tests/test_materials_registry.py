@@ -137,7 +137,8 @@ def test_each_value_has_its_owner():
     assert registry.owner("pla", "density") == "core" and registry.owner("steel", "modulus") == "core"
     assert registry.owner("pla", "modulus", "fdm") == "fdm" and registry.owner("pla", "modulus") is None
     assert registry.properties()["hdt"].owner == "fdm" and registry.properties()["modulus"].owner == "core"
-    assert registry.properties()["expansion"].owner == "growth"  # the core's by the spec once its table moves (T3)
+    assert registry.properties()["expansion"].owner == "core" and registry.properties()["conductivity"].owner == "core"
+    assert registry.owner("steel", "expansion") == "growth" and registry.owner("steel", "conductivity") == "thermal"
 
 
 # --- a kit's materials, and ownership --------------------------------------------------------------------------

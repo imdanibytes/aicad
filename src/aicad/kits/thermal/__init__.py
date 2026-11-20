@@ -33,7 +33,7 @@ from aicad.materials import Property
 from aicad.analysis.kits import Code, Solver, Table
 from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
-from aicad.kits.thermal.thermal_data import FREE_AIR_H, ThermalFigure
+from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
 from aicad.checks import _CHECKING, Declaration, Measured
 from aicad.core.declaration import check_part, short_name
@@ -230,14 +230,6 @@ def temps_ok(part, *, below, network: str | None = None, name: str | None = None
                    source=line, function="thermal.temps_ok")
 
 
-def _conductivity(raw) -> float:
-    """`[materials.<name>] conductivity`: W/(m·K), a plain number over 0 and under 2500 (diamond's)."""
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 < raw < 2500:
-        raise ValueError(f"expected a thermal conductivity in W/(m·K) as a plain number, like 160 (an aluminium's), "
-                         f"got {raw!r}")  # builtin-ok: the profile makes it a bad-profile error
-    return float(raw)
-
-
 _KERNEL = "aicad.kits.thermal.kernel.thermal_reader"
 
 KIT = register(Kit(
@@ -254,10 +246,9 @@ KIT = register(Kit(
            Code("temperature-band", "thermal.temps_ok: a band that straddles the limit (the assumed figures decide "
                                     "it)"),
            Code("heat-stated-twice", "thermal.network: one part's heat stated by two thermal.source lines")),
-    properties=(Property("conductivity", "W/(m·K)", "its thermal conductivity: thermal.network's Biot number caveat "
-                         "and which joint family a contact is (metal over 10, polymer under 1)", "thermal",
-                         parse=_conductivity, default="aicad.kits.thermal.thermal_data:conductivity_of",
-                         example="0.2"),),
+    properties=(Property("emissivity", "1", "its surface's total hemispherical emissivity (a finish the model does not "
+                         "say: its typical one): thermal.network's radiation", "thermal"),),
+    material_values=THERMAL_VALUES,
     tables=(Table("temperature", hide_zero=False),),
     asking="A thermal network is yielded from checks(): yield thermal.network(ambient=30), with thermal.source(part, "
            "W) for a heat the circuits do not give and thermal.temps_ok(part, below=) to hold a part under a limit "

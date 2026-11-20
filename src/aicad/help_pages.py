@@ -9,6 +9,7 @@ import textwrap
 from collections.abc import Sequence
 from importlib import import_module
 
+from aicad.analysis.kits import material_properties
 from aicad.kit import kits
 from aicad.kit_help import REFUSED as KIT_REFUSED, KitHelpError, builtin as builtin_kit, kits as kit_helps, of as kit_help_of, topics as kit_topics
 
@@ -210,23 +211,17 @@ _SAME_NAMES = (
 )
 
 
-# Not real material densities: fitted so a bought-in part's solid envelope (aicad.parts) weighs what the part does.
-_EFFECTIVE = {
-    "stepper_motor": "  (an effective density, not a material's: fitted so aicad.parts.Nema(17, 40mm) weighs a"
-                     " NEMA 17-40's 280g; a NEMA 23-55's ~575g from it is an estimate)",
-    "rolling_bearing": "  (an effective density, not a material's: fitted so an LM8UU's and a 608's solid rings weigh"
-                       " about their typical 14g and 12g: 14.9g and 11.3g)",
-    "gt2_belt": "  (an effective density, not a material's: a GT2 belt's 11.0 g/m over its 6 x 1.38mm bounding section)",
-}
-
-
 def materials_text() -> str:
     """The registered materials and their densities, in the registry's order (`aicad.materials`: the core's, then each
     kit's); a project's [materials.<name>] adds one or overrides it."""
     from aicad import materials as registry
 
     lines = ["aicad materials: a part's material = \"<name>\" (or [project] material); mass = volume x density", ""]
-    lines += [f"  {name}  {registry.density(name):g}g/cm³{_EFFECTIVE.get(name, '')}" for name in registry.names()]
+    def how(name: str) -> str:  # a pseudo-material's density says how it was fitted (`aicad.materials.pseudo`)
+        src = registry.value(name, "density").source
+        return "" if src is None else f"  ({src.title}: {src.where})"
+
+    lines += [f"  {name}  {registry.density(name):g}g/cm³{how(name)}" for name in registry.names()]
     lines += ["", "  mdf, hdf and hardboard are typical, from makers' datasheets (Roseburg MDF, Kronospan thin HDF, "
               "EN 622-2 hardboard at 0.9 or more)",
               "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
@@ -276,15 +271,21 @@ _KIT_SECTIONS = object()  # and each kit's settings section (`_kit_section_lines
 
 
 def _kit_material_lines() -> list:
-    """Each kit's material property that `[materials.<name>]` takes (`aicad.materials.Property` with a `parse`): its
-    example value, what it means, its unit and its kit."""
+    """Each material property that `[materials.<name>]` takes (`aicad.materials.Property` with a `parse`), the core's
+    then each kit's: its example value, what it means, its unit and the page of the kit that owns it (a core
+    property's: of each kit that gives the built-in materials their values)."""
     out = []
-    for kit in kits():
-        for m in (p for p in kit.properties if p.parse is not None):
+    for m in material_properties().values():
+        # a kit's own property: its page; the core's: the page of each kit that gives the built-in materials theirs
+        readers = [k for k in kits() if k.name == m.owner or (m.owner == "core" and any(
+            m.name in v.values or any(p == m.name for _, p in v.process_values) for v in k.material_values))]
+        pages = []
+        for kit in readers:
             helped = kit_help_of(kit.module)
-            where = f"aicad help {helped.topics[0].name}" if helped and helped.topics else f"the {kit.name} kit"
-            out += textwrap.wrap(f"{m.name} = {m.example}  {m.meaning}, in {m.unit} ({where}); a built-in's own figure "
-                                 f"stands unless it is given", 116, initial_indent="  ", subsequent_indent="    ")
+            pages.append(f"aicad help {helped.topics[0].name}" if helped and helped.topics else f"the {kit.name} kit")
+        where = ", ".join(pages) or "aicad help materials"
+        out += textwrap.wrap(f"{m.name} = {m.example}  {m.meaning}, in {m.unit} ({where}); a built-in's own figure "
+                             f"stands unless it is given", 116, initial_indent="  ", subsequent_indent="    ")
     return out
 PAGE_WIDTH = 116  # the project page's widest line
 

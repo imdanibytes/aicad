@@ -160,7 +160,7 @@ context round a build's lints: cnc's stored findings, wood's boards held flat), 
 `hole_edge.PLATE_PROCESSES`), `pack` (was `fab_module`), `exports` (`aicad export --format flat`), `in_house`
 (`kernel/xcaf.py`'s `"self"` colour), `part_check`, `places`, `print_pose` (`export --each` and `render --print`: cnc's
 STEP as modelled), `turned` (`hole-edge`'s bore on a lathe's axis: turn, gear), `unlisted_holes` (a tube's bore and
-vents listed by `welds.md`), `reach` (an `aicad.process.Reach`: the ratio and holder `kernel/cnc_brep.py` reads a
+vents listed by `welds.md`), `reach` (an `aicad.process.CutterReach`: the ratio and holder `kernel/cnc_brep.py` reads a
 body's pockets and setups by, the machining kit's Hubs 4 x and Ø16 holder; a process with none, and a bought part cut
 in-house, read with the in-house process's: `process.reach_of`). The CNC lints' helpers `hole_edge` uses moved to
 `kernel/lint_common.py`; guillotine nesting to the wood kit (`kits.wood.guillotine`, the framing kit's sheets nest on

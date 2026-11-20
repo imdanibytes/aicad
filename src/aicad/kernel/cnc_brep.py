@@ -1,10 +1,10 @@
 """The CNC lints read from the B-rep (R2 spec §6 as amended by the feasibility study's items 24–28), on one `cnc`
 part's body as modelled (local coordinates), graded by `aicad.kits.machining.cnc_rules`; a pocket's depth and a
-holder's reach by the reach rules it is read with (`read(node, reach)`, an `aicad.process.Reach`: the part's process's,
+holder's reach by the reach rules it is read with (`read(node, reach)`, an `aicad.process.CutterReach`: the part's process's,
 `aicad.process.reach_of`; the machining kit's are Hubs' 4 x and a Ø16 holder). Setup directions are the part's six local
 axes (the machining STEP is in the part's own axes).
 
-- **Reach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
+- **CutterReach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
   ray from each sample (nudged 0.01mm off the face and along d) along d leaves the part (Regli et al.; the spec's ray
   rule). `cnc-undercut` (error): a face no direction reaches. A slot open at both ends reads as reached along it, so a
   T-slot cutter must be named (the allow says which). `cnc-setups` (info): the fewest directions that reach every
@@ -138,7 +138,7 @@ class _Face:
 @dataclass(eq=False)
 class CncBody:
     """A `cnc` body as the B-rep lints read it, made once (`read`): its faces, edge and vertex adjacency, rays, a
-    classifier, its box, and the reach rules its pockets and setups are graded by (`rules`, an `aicad.process.Reach`;
+    classifier, its box, and the reach rules its pockets and setups are graded by (`rules`, an `aicad.process.CutterReach`;
     None: only what needs none is read, `reached`, `thin_walls`, `samples`)."""
 
     shape: object
@@ -201,7 +201,7 @@ class CncBody:
 def read(node, reach=None) -> CncBody:
     """The body of `node` as modelled, with its faces' kinds and their `Holes` tags (a face a `Holes` feature made, or
     a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row), read with the reach rules
-    `reach` (an `aicad.process.Reach`: what `corners`, `pockets` and the setups grade by; None, a reading that needs
+    `reach` (an `aicad.process.CutterReach`: what `corners`, `pockets` and the setups grade by; None, a reading that needs
     none: `reached`, `thin_walls`)."""
     from aicad.core.features import Holes
     from aicad.cables.clips import MountCut

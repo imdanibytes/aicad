@@ -9,7 +9,7 @@ Wood and MDF read the plastics column (labelled assumed: the research gives meta
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kits.machining.kernel.cnc_lints`)."""
 from aicad.cards._core import Source, sourced
 from aicad.core.units import mm
-from aicad.process import Reach
+from aicad.process import CutterReach
 from aicad.structure.data import Factor
 
 HUBS = Source("Hubs (Protolabs Network), CNC machining design guide",
@@ -139,7 +139,7 @@ AICAD_HOLDER = Source("aicad's reading of a stepped cavity", "a step at least as
 HOLDER = sourced(16 * mm, AICAD_HOLDER)  # a step this wide or wider: the holder enters it
 # the machining processes' reach (`aicad.process.Process.reach`): what the core's reading of reach and setups grades a
 # pocket and a step by (`aicad.kernel.cnc_brep`)
-REACH = Reach(POCKET_DEPTH.value, HOLDER.value)
+REACH = CutterReach(POCKET_DEPTH.value, HOLDER.value)
 
 
 def corner_need(depth: float, cutter: float | None) -> float:

@@ -239,7 +239,7 @@ def test_a_second_in_house_process_is_refused_naming_both():
     ({"blank": "notes"}, "blank is a 'module:function' or None"),
     ({"part_check": "x"}, "part_check is a 'module:function' or None"),
     ({"colour": None}, "colour is a string"),
-    ({"reach": (4.0, 16.0)}, "reach is an aicad.process.Reach or None"),
+    ({"reach": (4.0, 16.0)}, "reach is an aicad.process.CutterReach or None"),
 ])
 def test_a_process_field_of_the_wrong_type_is_refused(fields, why):
     with pytest.raises(KitError, match=f"process 'slipcast': {why}"):
@@ -262,7 +262,7 @@ def test_a_parts_reach_is_its_processes_else_the_in_house_ones():
     machine), never rules of its own."""
     from aicad import Part
     from aicad.kits.machining.cnc_rules import REACH
-    from aicad.process import Reach, reach_of
+    from aicad.process import CutterReach, reach_of
     from aicad.profile import Profile
 
     class Milled(Part):
@@ -276,7 +276,7 @@ def test_a_parts_reach_is_its_processes_else_the_in_house_ones():
 
     assert (REACH.ratio, REACH.holder) == (4.0, 16.0)
     assert all(reach_of(cls(), Profile()) is REACH for cls in (Milled, Casting, Spoilboard))
-    own = Reach(2.0, 10.0)
+    own = CutterReach(2.0, 10.0)
 
     class Spun(Part):
         process = "spin"

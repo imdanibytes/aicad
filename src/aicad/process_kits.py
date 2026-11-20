@@ -24,7 +24,7 @@ from dataclasses import replace
 
 from aicad import lints as _lints
 from aicad.kit import KitError
-from aicad.process import CORE, EXPORT_FORMATS, PROCESSES, Process, Reach
+from aicad.process import CORE, EXPORT_FORMATS, PROCESSES, Process, CutterReach
 
 error = KitError
 
@@ -72,8 +72,8 @@ def _field_problem(p: Process) -> str | None:
             return f"{name} is a tuple of diagnostic codes"
     if not isinstance(p.places, int) or isinstance(p.places, bool) or p.places < 0:
         return "places is a whole number of decimals, 0 or more"
-    if p.reach is not None and not isinstance(p.reach, Reach):
-        return "reach is an aicad.process.Reach or None"
+    if p.reach is not None and not isinstance(p.reach, CutterReach):
+        return "reach is an aicad.process.CutterReach or None"
     return None
 
 

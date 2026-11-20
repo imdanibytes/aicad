@@ -591,9 +591,7 @@ def _kit_formats() -> tuple:
 def _export_format(value: str) -> str:
     """`--format`'s value: one of the core's formats or a process's (`aicad.process.export_hooks`, read only when the
     command runs: the registry loads the kits), refused as argparse refuses a choice."""
-    from aicad.process import export_hooks
-
-    every = (*EXPORT_FORMATS, *export_hooks())
+    every = (*EXPORT_FORMATS, *_kit_formats())
     if value not in every:
         raise argparse.ArgumentTypeError(f"invalid choice: {value!r} (choose from "
                                          f"{', '.join(repr(c) for c in every)})")

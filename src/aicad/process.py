@@ -71,7 +71,7 @@ from aicad.core.part_fields import optional
 
 
 @dataclass(frozen=True)
-class Reach:
+class CutterReach:
     """How a cutter reaches into a part, a machining kit's rules (`Process.reach`) that the core's reading of a body's
     reach and setups grades by (`aicad.kernel.cnc_brep.read(node, reach)`): `ratio`, how deep a pocket may be for its
     width (a pocket deeper than `ratio` x its width is too deep); `holder` (mm), how wide a step must be for the
@@ -101,9 +101,9 @@ class Process:
       of no process (`none`) whose own `shop = "self"` (the router's spoilboard, cut on the machine: the machining
       kit's `cnc`): its colour in the assembly STEP (`aicad.kernel.xcaf`), what its supply needs
       (`aicad.kernel.supply_needs`) and its reach (`reach_of`).
-    - `reach`: the `Reach` its parts' reach and setups are read with (`reach_of`: the shop frame's up side and a hole's
-      setup, `aicad.kernel.shop_frame`), None: the in-house process's (a cast part's machined faces, a welded tube's
-      bore and a timber member are cut on the shop's machine).
+    - `reach`: the `CutterReach` its parts' reach and setups are read with (`reach_of`: the shop frame's up side and
+      a hole's setup, `aicad.kernel.shop_frame`), None: the in-house process's (a cast part's machined faces, a welded
+      tube's bore and a timber member are cut on the shop's machine).
     - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.cables.clip_rules`; a CAM row's
       slicing note, `aicad.fab.cam`).
     - `plate`: whether the `hole-edge` lint reads its parts as plates: a round hole cut through a plate that no `Holes`
@@ -194,7 +194,7 @@ class Process:
     print_pose: bool = True
     turned: bool = False
     unlisted_holes: bool = True
-    reach: Reach | None = None
+    reach: CutterReach | None = None
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
@@ -633,8 +633,8 @@ def in_house_process() -> Process | None:
     return next((p for p in processes().values() if p.in_house), None)
 
 
-def reach_of(part, profile) -> Reach:
-    """The `Reach` `part`'s body is read with for its setups (`aicad.kernel.cnc_brep.read`): its process's own
+def reach_of(part, profile) -> CutterReach:
+    """The `CutterReach` `part`'s body is read with for its setups (`aicad.kernel.cnc_brep.read`): its process's own
     (`Process.reach`), else the in-house process's (`in_house_process`: the machine the shop cuts its parts on); with
     neither (no machining kit registered) `bad-kit`: a kit is missing. With no `profile` (a shop frame read with none,
     `aicad.drawing.kernel.drawing_dims.run_drawing`), a part that declares no process of its own or an owner's is read

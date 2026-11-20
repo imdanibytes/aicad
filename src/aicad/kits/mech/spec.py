@@ -14,7 +14,9 @@ from typing import ClassVar
 from aicad.checks import Check, declares
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.process import process_of, processes
 from aicad.profile import active_profile, gear_backlash_for
+from aicad.run_context import checking_part, part_recording
 
 # A shift this far (in modules) below the undercut limit is a slight undercut, accepted: 16 teeth unshifted at 20deg,
 # as KHK's own internal-pair example uses (Gear Solutions: "16 teeth or less can be usable").
@@ -57,6 +59,17 @@ def inv_inverse(v: float) -> float:
         if abs(step) < 1e-15:
             break
     return a
+
+
+def extruded(profile, part=None) -> bool:
+    """Whether a gear's teeth are extruded prints (`aicad.process.Process.extruded`: FDM's top land at least the nozzle,
+    its module 1mm or more), read from the process of `part`, else of the part whose checks run (`checking_part`: a
+    spec's checks yielded from a part's `checks()`), else of the part recording (a spec searched in a `build()`),
+    else, with no part at all (a module-level `Planetary.options()`), the project's (`[project] process`)."""
+    for owner in (part, checking_part.get(), part_recording.get()):
+        if owner is not None:
+            return processes()[process_of(owner, profile).value].extruded
+    return processes()[profile.process].extruded
 
 
 def check_of(name: str, ok: bool, measured=None, expected=None, fix: str | None = None,
@@ -471,12 +484,13 @@ class GearSpec:
     @declares(many=True)  # a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """The spec's own checks, at the user's line (`yield from spec.checks()` in a part's `checks()`): no
-        undercut; the top land (at least the nozzle on an FDM project, else more than 0mm); on FDM, the module
+        undercut; the top land (at least the nozzle on an FDM part, else more than 0mm); on FDM, the module
         at least 1mm (a warning note only: it always passes); on FDM, a helical gear's helix angle at most 30deg (45deg
-        for a herringbone; a warning note only)."""
+        for a herringbone; a warning note only). FDM is the process of the part whose checks yield them (`extruded`),
+        not the project's."""
         label = name or self.label
         profile = active_profile()
-        fdm = profile.process == "fdm"
+        fdm = extruded(profile)
         expected = None if self.internal else (f">= {self._limit():.2f} (down to {UNDERCUT_SLACK} below it is a slight "
                                                f"undercut, accepted)")
         yield check_of(f"{label}: no undercut", not self.undercut, measured=None if self.internal else self.shift,

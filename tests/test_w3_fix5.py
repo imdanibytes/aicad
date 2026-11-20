@@ -44,7 +44,7 @@ def test_the_d2f_holes_are_the_makers_2mm_named_for_m2():
     spec = case.holes.spec
     assert spec.bore_d == 2 * mm and spec.named and spec.item is M2
     assert str(spec) == "hole.clearance(M2, d=2*mm, named=True)"
-    assert NAMED_HOLE in spec.sources and "no clearance" in spec.explain("none")
+    assert NAMED_HOLE in spec.sources and "no clearance" in spec.explain(process="none")
 
 
 def test_a_named_hole_passes_its_screw_and_refuses_a_smaller_hole():

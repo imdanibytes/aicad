@@ -42,7 +42,7 @@ from OCP.IntCurveSurface import IntCurveSurface_In, IntCurveSurface_Out
 
 from aicad.diagnostics import Diagnostic
 from aicad.kernel.lint_common import SKIPPED, _face_sources, face_diag as _diag, feature_faces as _feature_faces
-from aicad.process import process_of, processes
+from aicad.process import HoleRules, ThreadRules, process_of, processes
 
 CODE = "hole-edge"
 BREAKOUT = 0.1  # mm: a wall thinner than this at a hole's side is a break-out (a circle tangent to the edge reads 0)
@@ -512,12 +512,13 @@ def _own_depth(walls, a) -> float | None:
 
 
 def _resolved(spec, process: str, profile):
-    """`spec` as `process` cuts it. Off FDM a hole is cut nominal, whatever the profile's FDM fields say: what the
-    resolution reads of them (its `max_overhang`) is not recorded, so a cnc part's findings stay keyed by its own
-    fields (`cnc_lints.LINT_FIELDS`)."""
+    """`spec` as `process` cuts it. Where its `HoleRules` and `ThreadRules` add nothing (off FDM) a hole is cut
+    nominal, whatever the profile's FDM fields say: what the resolution reads of them (its `max_overhang`) is not
+    recorded, so a cnc part's findings stay keyed by its own fields (`cnc_lints.LINT_FIELDS`)."""
     from aicad.profile import recording_reads
 
-    if process == "fdm":
+    made = processes()[process]
+    if made.holes != HoleRules() or made.threads != ThreadRules():
         return spec.resolve(process, profile)
     with recording_reads():
         return spec.resolve(process, profile)
@@ -537,8 +538,9 @@ def _made(node, profile) -> list[Diagnostic]:
     if not holes:
         return _plates(node, process, [])
     made = process != "none"
-    # a teardrop's point (the print direction) is FDM's alone: a cnc part's findings read no profile field for it
-    direction = print_direction_of(part, profile).value if process == "fdm" else None
+    # a teardrop's point (the print direction) is a process's that cuts teardrops (FDM's): a cnc part's findings read
+    # no profile field for it
+    direction = print_direction_of(part, profile).value if processes()[process].holes.teardrop else None
     turn = turn_axis_of(part, profile).value if processes()[process].turned else None  # a lathe's (a gear's blank)
     table, source = node.local_body.table.faces, _face_sources(node)
     near = _Near(node.local_body.shape)

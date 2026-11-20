@@ -77,7 +77,7 @@ def test_every_pipe_size_draws(size, external):
     t = thread.pipe(f"G{size}")
     assert t.minor_d < t.pitch_d < t.major_d
     assert t.foot_width() < t.pitch.value and t.min_pitch() < t.pitch.value
-    points = t.form(external, "turn").points
+    points = t.form(external, process="turn").points
     assert [round(v, 9) for _, v in points] == [round(-v, 9) for _, v in reversed(points)]
     assert t.tap_drill < t.major_d and t.tap_drill > t.minor_d
 

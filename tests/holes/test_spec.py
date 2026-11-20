@@ -120,9 +120,9 @@ def test_the_fdm_tapped_refusal_reads_true_at_every_size():
 
 def test_a_pilot_on_a_machined_part_says_what_it_is_there():
     """Minor 8: a pilot's sizes are for a print; explain() on another process says so, without refusing."""
-    text = hole.pilot(M3, kind="machine").explain("cnc", NONE)
+    text = hole.pilot(M3, kind="machine").explain(process="cnc", profile=NONE)
     assert "note: a pilot is sized for a print" in text and "hole.tapped(M3)" in text
-    assert "note:" not in hole.pilot(M3, kind="machine").explain("fdm", FDM)
+    assert "note:" not in hole.pilot(M3, kind="machine").explain(process="fdm", profile=FDM)
     assert hole.pilot(M3, kind="forming").resolve("cnc", NONE).segments[0].d == pytest.approx(2.4)
 
 
@@ -200,19 +200,19 @@ def test_a_seated_hole_checks_what_is_left_under_its_seat():
 
 
 def test_explain_gives_each_number_its_derivation_and_source():
-    text = hole.clearance(M3_FLAT, seat="countersink").explain()
+    text = hole.clearance(M3_FLAT, seat="countersink").explain(process="fdm")
     assert text.splitlines()[0] == "hole.clearance(M3_FLAT, seat='countersink') under fdm:"
     assert ("countersink mouth (M3_FLAT, ISO 10642, 90deg): head 6.72mm + recess 2 x 0.2mm x tan(45deg) = 7.12mm, "
             "+ FDM hole allowance ([fits] hole) 0.2mm = 7.32mm") in text
     assert "bore: ISO 273 normal (medium, H13) = 3.4mm, + FDM hole allowance ([fits] hole) 0.2mm = 3.6mm" in text
     assert "engineersedge.com/hardware/bs_en_iso_10642_14583.htm" in text and "optimas.com" in text
     assert "check under seat: the profile's min_wall" in text
-    drilled = hole.clearance(M3).explain("none", NONE)
+    drilled = hole.clearance(M3).explain(process="none", profile=NONE)
     assert "bore: ISO 273 normal (medium, H13) = 3.4mm (none: nominal, no allowance)" in drilled
 
 
 def test_explain_says_a_refusal_instead_of_raising():
-    assert "refused (bad-thread): M3x0.5: printed threads below M5 do not hold" in hole.tapped(M3).explain("fdm")
+    assert "refused (bad-thread): M3x0.5: printed threads below M5 do not hold" in hole.tapped(M3).explain(process="fdm")
 
 
 def test_from_aicad_import_hole():
@@ -230,14 +230,14 @@ def _screw(name, d, pitch, **kw):
 def test_a_users_metric_bolt_is_metric_whatever_its_name():
     screw = _screw("screw3", 3 * mm, 0.5 * mm)
     assert hole.designation(screw) == "M3x0.5" and hole.tapped(screw).thread == "M3x0.5"
-    text = hole.clearance(screw).explain("none", NONE)
+    text = hole.clearance(screw).explain(process="none", profile=NONE)
     assert "ISO 273" in text and "ASME" not in text
 
 
 def test_a_users_inch_bolt_is_inch_whatever_its_name():
     mine = _screw("Mini", UNC6_32.d, UNC6_32.pitch)
     assert hole.designation(mine) == "6-32 UNC"
-    text = hole.clearance(mine).explain("none", NONE)
+    text = hole.clearance(mine).explain(process="none", profile=NONE)
     assert "M3.5" in text and "ASME" not in text and "ISO 273" in text  # 6-32 takes ISO 273's M3.5 row
 
 
@@ -251,8 +251,8 @@ def test_a_users_bolt_of_a_size_that_is_neither_gets_a_neutral_designation():
 
 def test_a_bolts_own_clearances_cite_themselves_and_inch_bolts_cite_asme():
     own = _screw("screw3", 3 * mm, 0.5 * mm, clearances={"normal": 3.3 * mm})
-    assert "screw3's own clearances" in hole.clearance(own).explain("none", NONE)
-    assert "ASME" in hole.clearance(UNC1_4_20).explain("none", NONE)
+    assert "screw3's own clearances" in hole.clearance(own).explain(process="none", profile=NONE)
+    assert "ASME" in hole.clearance(UNC1_4_20).explain(process="none", profile=NONE)
 
 
 @pytest.mark.parametrize("process", ["FDM", "fmd", "", None, 3])
@@ -262,7 +262,7 @@ def test_an_unknown_process_is_refused_listing_the_processes(process):
         spec.resolve(process, NONE)
     assert exc.value.code == "bad-hole"
     assert "fdm, sls, cnc, turn, gear, cast, wound, mould, sheet, cut, tube, sewn, wood, timber, board, none" in exc.value.message
-    assert "refused (bad-hole)" in spec.explain(process, NONE)
+    assert "refused (bad-hole)" in spec.explain(process=process, profile=NONE)
 
 
 def test_the_known_processes_resolve():
@@ -271,7 +271,7 @@ def test_the_known_processes_resolve():
 
 
 def test_a_zero_hole_allowance_reads_as_none_added():
-    text = hole.clearance(M3).explain("fdm", Profile(process="fdm", hole_allowance=0 * mm))
+    text = hole.clearance(M3).explain(process="fdm", profile=Profile(process="fdm", hole_allowance=0 * mm))
     assert "bore: ISO 273 normal (medium, H13) = 3.4mm (no FDM hole allowance ([fits] hole = 0))" in text
     assert "+ FDM" not in text
 

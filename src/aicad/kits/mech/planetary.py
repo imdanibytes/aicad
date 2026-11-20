@@ -34,7 +34,7 @@ from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
-from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of
+from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of, extruded
 from aicad.profile import active_profile
 
 MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries each, larger teeth print better
@@ -395,7 +395,7 @@ class Planetary:
         if from_profile:
             min_top_land = profile.nozzle
         require(min_top_land, "length", "Planetary.options min_top_land", source)
-        if profile.process == "fdm" and min_top_land.value < profile.nozzle.value:
+        if extruded(profile) and min_top_land.value < profile.nozzle.value:
             # GearSpec's top land check holds an FDM land to the nozzle: a lower floor here would be overridden
             raise GearError(f"min_top_land {min_top_land} is under the FDM nozzle {profile.nozzle}, which sets the "
                             f"floor for printed teeth; set a smaller [fdm] nozzle in project.toml to go lower",

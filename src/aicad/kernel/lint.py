@@ -61,7 +61,7 @@ from aicad.timing import span
 from aicad.traits import has
 from aicad.kernel.lint_common import (Vec, _evaluation_notes, _face_names, _face_sources,
                                      _nut_flange_loads, _placed, _tight_bounds, _walk)
-from aicad.kernel.port_lints import LAYERED, _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
+from aicad.kernel.port_lints import _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
 from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
 
 
@@ -134,7 +134,8 @@ def implemented() -> dict[str, tuple[str, ...] | None]:
     every = processes()
     return {
         **{code: tuple(kind for kind, p in every.items() if code in p.lints) for code in body_lints()},
-        "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": LAYERED,
+        "unused-port": None, "port-obstructed": None, "load-on-brace": None,
+        "load-across-layers": tuple(kind for kind, p in every.items() if p.extruded),
         "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
         "load-path": None, **{code: kinds for code, (_, kinds) in tree_lints().items()}, "parts-overlap": None,
     }

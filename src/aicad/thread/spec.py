@@ -130,11 +130,13 @@ def _num(x: float) -> str:
     return f"{x:.10g}"
 
 
-def _process(process: object, source: str | None) -> str:
+def _printed(process: object, source: str | None) -> bool:
+    """Whether a `process` part's threads are printed (`aicad.process.ThreadRules.printed`: FDM's); an unknown process
+    is `bad-thread` naming the kinds."""
     kinds = processes()
     if not isinstance(process, str) or process not in kinds:
         raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})", source=source)
-    return process
+    return kinds[process].threads.printed
 
 
 def _name_hint(name: object, pattern: re.Pattern) -> str:
@@ -389,18 +391,20 @@ class ThreadSpec:
                               f"{self.pitch.value:g}mm pitch); use a pitch of {self.min_pitch():g}mm or more",
                               source=source)
 
-    def clearance(self, process: str = "fdm", profile: Profile | None = None) -> Quantity:
-        """The clearance per side `form()` applies: `[fits] thread` on FDM, else 0mm."""
-        return thread_clearance_for(profile) if _process(process, caller_source()) == "fdm" else 0 * mm
+    def clearance(self, *, process: str, profile: Profile | None = None) -> Quantity:
+        """The clearance per side `form()` applies to a `process` part's thread: `[fits] thread` where its threads are
+        printed (FDM: `aicad.process.ThreadRules.printed`), else 0mm."""
+        return thread_clearance_for(profile) if _printed(process, caller_source()) else 0 * mm
 
-    def form(self, external: bool = True, process: str = "fdm", profile: Profile | None = None) -> ThreadForm:
-        """The thread a `process` part gets (G2a spec §2.1): on FDM the basic outline moved `[fits] thread` in
-        (external) or out (internal), a metric thread below M5 refused (`bad-thread`) and M5 warned; elsewhere the
-        basic outline and the tolerance class for the drawing (6g/6H metric, 7e/7H Tr, typical)."""
+    def form(self, external: bool = True, *, process: str, profile: Profile | None = None) -> ThreadForm:
+        """The thread a `process` part gets (G2a spec §2.1): where its threads are printed (FDM:
+        `aicad.process.ThreadRules.printed`) the basic outline moved `[fits] thread` in (external) or out (internal), a
+        metric thread below M5 refused (`bad-thread`) and M5 warned; elsewhere the basic outline and the tolerance
+        class for the drawing (6g/6H metric, 7e/7H Tr, typical)."""
         source = caller_source()
         self.check_foot(source)
         p = profile if profile is not None else active_profile()
-        fdm = _process(process, source) == "fdm"
+        fdm = _printed(process, source)
         d = self.major_d.value
         if fdm and self.family in SEALING:
             what = "a taper" if self.tapered else "an Rp, the parallel socket of a sealing R"
@@ -412,7 +416,7 @@ class ThreadSpec:
         if fdm and self.family == "metric" and d < FLOOR_D - 1e-9:
             raise ThreadError(f"{self.label}: printed threads below M5 do not hold; use hole.insert(...) or a pilot "
                               f"(hole.pilot(...)) for a screw into a print, and buy the screw", source=source)
-        c = self.clearance(process, p).value
+        c = self.clearance(process=process, profile=p).value
         shift = -c if external else c
         big = d / 2
         foot = big - self.depth.value - FOOT
@@ -437,9 +441,10 @@ class ThreadSpec:
                    if fdm and self.family == "metric" and d < RELIABLE_D - 1e-9 else None)
         return ThreadForm(self, external, big + shift, big - self.depth.value + shift, c, points, tolerance, warning)
 
-    def profile(self, external: bool = True, process: str = "fdm", profile: Profile | None = None) -> Sketch:
-        """`form(...).sketch`: the outline for a `HelicalSweep`."""
-        return self.form(external, process, profile).sketch
+    def profile(self, external: bool = True, *, process: str, profile: Profile | None = None) -> Sketch:
+        """`form(...).sketch`: the outline for a `HelicalSweep`, for a `process` part (`thread.metric("M8").profile(
+        process="cnc")`)."""
+        return self.form(external, process=process, profile=profile).sketch
 
     def to_plain(self) -> dict:
         out = {"designation": self.designation, "family": self.family, "major_d": self.major_d.to_plain(),

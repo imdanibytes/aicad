@@ -82,6 +82,41 @@ class CutterReach:
 
 
 @dataclass(frozen=True)
+class HoleRules:
+    """How a process makes a spec hole beyond its nominal sizes (`Process.holes`, read by `aicad.hole.spec.HoleSpec.
+    resolve` and the hole kernel), each False by default (a drilled, machined or bought part: the standard's sizes):
+
+    - `allowance`: each segment gains `[fits] hole` (a bore its printed fit's allowance; a nut pocket's and a belt
+      slot's play are every process's); without it a bore is drawn with its ISO 286 class, and a pilot is noted as a
+      tap drill or a thread-forming screw's hole (the `_build` hint to give a bare hole a spec reads it too).
+    - `teardrop`: across an axis near horizontal along the part's print direction (`print_direction_of`), a plain
+      round bore is cut as a teardrop, a D turns its flat toward the print direction, a nut trap's hex a flat toward
+      it, a slotted nut trap's slot is read along it (`Holes(..., teardrop=False)` keeps a bore round).
+    - `roof`: a nut trap's `roof="bridge"` is a one-layer bridge where its pocket prints as a ceiling; without it
+      the roof is open."""
+
+    allowance: bool = False
+    teardrop: bool = False
+    roof: bool = False
+
+
+@dataclass(frozen=True)
+class ThreadRules:
+    """How a process makes a thread (`Process.threads`, read by `aicad.thread.spec.ThreadSpec.form`, a tapped hole's
+    resolution and `threads_mate`), each False by default (a cut or rolled thread: its basic outline, a tolerance
+    class on the drawing, a tapped hole cosmetic unless `modelled=True`):
+
+    - `modelled`: a tapped hole is modelled (its thread cut in the body) unless `modelled=False`, which is refused
+      (`bad-hole`: a print cannot take a tap drill and its thread as metadata).
+    - `printed`: the outline is moved `[fits] thread` a side (in on a screw, out on a nut) and carries no class; a
+      metric thread under M5 is refused and M5 warned (printed threads under M6 hold poorly), a sealing pipe thread
+      refused (it seals on its flanks); `threads_mate` reads `[fits] thread` on its printed side."""
+
+    modelled: bool = False
+    printed: bool = False
+
+
+@dataclass(frozen=True)
 class Process:
     """A manufacturing process, the registry's entry (`processes()`):
 
@@ -162,7 +197,14 @@ class Process:
       is a bore, not a hole in a plate (`aicad.hole.kernel.hole_edge`).
     - `unlisted_holes`: whether `unlisted-hole` reads its parts' bores that no feature lists, beside their hole table
       (`aicad.hole.kernel.fab_holes.hole_rows`); False where its fab-pack folder lists them (a welded tube's bore and
-      vents: `welds.md`)."""
+      vents: `welds.md`).
+    - `holes`: a `HoleRules`, how its parts' spec holes are made beyond their nominal sizes (a printed allowance, a
+      teardrop, a nut trap's bridged roof); `threads`: a `ThreadRules`, how its threads are (a tapped hole modelled,
+      a printed thread's clearance and floor). The defaults: nominal, round, cosmetic, the basic outline.
+    - `extruded`: its parts are printed as fused filament, extruded roads in layers: weak across the layers
+      (`load-across-layers` reads its parts), a section's walls `[fdm] walls` round an `[fdm] infill`
+      (`aicad.kernel.members.section_reduction`), a gear's top land at least the nozzle and its module 1mm or more
+      (the mech kit), its walls held to `[fdm] min_wall` as their own (a hole's wall under a seat)."""
 
     kind: str
     description: str
@@ -195,6 +237,9 @@ class Process:
     turned: bool = False
     unlisted_holes: bool = True
     reach: CutterReach | None = None
+    holes: HoleRules = HoleRules()
+    threads: ThreadRules = ThreadRules()
+    extruded: bool = False
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the

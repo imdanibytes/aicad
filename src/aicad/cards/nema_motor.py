@@ -41,6 +41,7 @@ from aicad.cards._core import plain, project_allowance, whole
 from aicad.cards._geometry import dot, fit_rectangle, mm_text, perpendiculars, xyz
 from aicad.catalog import M3, M4, Bolt
 from aicad.core.units import Quantity, inch, mm
+from aicad.process import processes
 
 register_card(Card(
     name="nema_motor",
@@ -191,7 +192,7 @@ def pilot_fit(m, spec):
     lo = plain(spec.pilot) + a
     hi = lo + plain(spec.pilot_headroom)
     want = f"{lo} to {hi} (the {spec.pilot} boss plus the {a} allowance, at most {spec.pilot_headroom} more)"
-    if m.process("pilot") == "fdm":
+    if processes()[m.process("pilot")].holes.teardrop:
         want += (": in an upright wall `Holes(hole.bore(spec.pilot, fit=\"slide\"))` is cut a teardrop that fits "
                  "(`teardrop=False` keeps it round)")
     p = _pilot(m)

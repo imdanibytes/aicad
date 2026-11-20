@@ -150,7 +150,7 @@ SNIPPETS = (
     'yield no_interference(self.knob, self.shaft)',
     'yield no_interference(self.pin, self.hub, allow=8*mm3)',
 )
-EXPLAIN = 'print(hole.clearance(M3_FLAT, seat="countersink").explain())'
+EXPLAIN = 'print(hole.clearance(M3_FLAT, seat="countersink").explain(process="fdm"))'
 EXPORT = "aicad export parts/case.py --format stl --each"
 
 WORKED = '''"""The help's worked case: a printed case and lid screwed together, a knob on a pot's shaft, a drilled
@@ -236,7 +236,7 @@ def test_every_snippet_is_in_the_text_and_in_the_worked_case():
     for snippet in SNIPPETS:
         assert snippet in WORKED, snippet
     # no code line of the text escapes this list
-    markers = ("Holes(hole.", "yield ", ".explain()", "aicad export")
+    markers = ("Holes(hole.", "yield ", ".explain(process", "aicad export")
     for line in text.splitlines():
         if any(m in line for m in markers):
             assert any(s in line for s in (*SNIPPETS, EXPLAIN, EXPORT)), line

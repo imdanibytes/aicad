@@ -21,7 +21,8 @@ from aicad.core.pattern import Pose
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import MIN_TEETH, PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, inv
+from aicad.kits.mech.spec import (MIN_TEETH, PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, extruded,
+                                  inv)
 from aicad.kits.mech.tooth import FLANK_POINTS
 from aicad.profile import active_profile, gear_backlash_for
 
@@ -381,7 +382,7 @@ class WormPair:
         wheel = self.wheel
         own = f"{wheel.label}: module at least 1mm"  # GearSpec.checks' name for it, replaced by the pair's below
         yield from (c for c in wheel.checks() if getattr(c, "label", None) != own)  # a Refused has none
-        if active_profile().process != "fdm":
+        if not extruded(active_profile()):
             return
         note = None
         if wheel.module.value < self.module.value and wheel.module.value < FDM_MODULE:

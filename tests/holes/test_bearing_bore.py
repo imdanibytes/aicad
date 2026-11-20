@@ -124,9 +124,9 @@ def test_a_shielded_688_takes_its_shielded_lip():
 
 
 def test_the_lip_says_which_bearing_it_is_sized_for():
-    text = hole.bore(ball_bearing("608"), fit="press", shoulder=True).explain()
+    text = hole.bore(ball_bearing("608"), fit="press", shoulder=True).explain(process="fdm")
     assert "the open bearing's" in text and "shoulder=" in text and "[fits] hole" in text
-    assert "shielded" in hole.bore(ball_bearing("688ZZ"), fit="press", shoulder=True).explain()
+    assert "shielded" in hole.bore(ball_bearing("688ZZ"), fit="press", shoulder=True).explain(process="fdm")
 
 
 def test_a_flanged_bearing_takes_its_round_twin_s_lip():

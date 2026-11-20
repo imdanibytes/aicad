@@ -69,8 +69,8 @@ def test_nh_3_4():
     assert t.major_d.value == pytest.approx(1.0725 * INCH) and t.pitch.value == pytest.approx(25.4 / 11.5)
     assert t.pitch_d.value == pytest.approx(1.016 * INCH, abs=0.002)  # B1.20.7's 2B least pitch diameter
     assert t.tap_drill.value == pytest.approx(0.9595 * INCH, abs=1e-4)
-    assert t.form(True, "cnc").tolerance == "2A" and t.form(False, "cnc").tolerance == "2B"
-    assert t.form(True, "fdm").crest_r < t.major_d.value / 2  # printed: like metric, [fits] thread in
+    assert t.form(True, process="cnc").tolerance == "2A" and t.form(False, process="cnc").tolerance == "2B"
+    assert t.form(True, process="fdm").crest_r < t.major_d.value / 2  # printed: like metric, [fits] thread in
 
 
 @pytest.mark.parametrize("make, name, match", [

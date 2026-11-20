@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
 from aicad.errors import AicadError, caller_source
-from aicad.process import processes
+from aicad.process import HoleRules, processes
 from aicad.profile import Profile, active_profile
 
 
@@ -99,11 +99,13 @@ class ResolvedSegment:
 
 @dataclass(frozen=True)
 class Resolved:
-    """A `HoleSpec` for one process: its `segments`; `teardrop` True for a plain round bore on FDM (the kernel cuts
-    it as a teardrop when its axis lies horizontal; a D on FDM there it turns flat up and clips a teardrop at its
-    flat, `kernel.holes.hole_outline`); `max_overhang` the profile's (deg), at which its sides rise;
-    `fit_class` a machined bore's ISO 286 class; `lines`, the explanation; `thread` a modelled tapped hole's
-    internal `ThreadForm` (G2a: the kernel cuts it after the bore), else None."""
+    """A `HoleSpec` for one process: its `segments`; `teardrop` True for a plain round bore where the process cuts
+    teardrops (`HoleRules.teardrop`, FDM's: the kernel cuts it as a teardrop when its axis lies horizontal; a D there
+    turns flat up and clips a teardrop at its flat, `kernel.holes.hole_outline`); `max_overhang` the profile's (deg),
+    at which its sides rise; `fit_class` a machined bore's ISO 286 class; `lines`, the explanation; `thread` a
+    modelled tapped hole's internal `ThreadForm` (G2a: the kernel cuts it after the bore), else None; `rules` the
+    process's `HoleRules` (`aicad.process.Process.holes`), which the kernel reads for a teardrop's point and a nut
+    trap's bridge."""
 
     process: str
     segments: tuple[ResolvedSegment, ...]
@@ -114,6 +116,7 @@ class Resolved:
     thread: object = None
     # a slotted clearance hole's `(free length mm, along)` (`hole.clearance(..., slot=, along=)`)
     slot: tuple | None = None
+    rules: HoleRules = HoleRules()
 
 
 @dataclass(frozen=True)
@@ -196,18 +199,20 @@ class HoleSpec(HoleSpecBase):
 
     def resolve(self, process: str, profile: Profile | None = None) -> Resolved:
         """The sizes a part of `process` builds (M6a spec §3), the allowances read from `profile` (default: the
-        active one): on FDM each segment plus its allowance; under any other process the nominal sizes. A tapped
-        hole is modelled on FDM and wherever `modelled=True` (`_resolve_modelled`), and `modelled=False` on FDM is
-        refused (`bad-hole`)."""
+        active one), as the process's `HoleRules` and `ThreadRules` say (`aicad.process.Process.holes`, `.threads`):
+        each segment plus its allowance where it has `allowance` (FDM), else the nominal sizes. A tapped hole is
+        modelled where the process's threads are `modelled` (FDM) and wherever `modelled=True` (`_resolve_modelled`),
+        and `modelled=False` there is refused (`bad-hole`)."""
         kinds = processes()
         if not isinstance(process, str) or process not in kinds:
             raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})",
                             source=caller_source())
         p = profile if profile is not None else active_profile()
-        fdm = process == "fdm"
-        if self.purpose == "tapped" and (self.modelled if self.modelled is not None else fdm):
-            return self._resolve_modelled(process, p, fdm)
-        if fdm and self.purpose == "tapped":
+        made = kinds[process]
+        rules, threads = made.holes, made.threads
+        if self.purpose == "tapped" and (self.modelled if self.modelled is not None else threads.modelled):
+            return self._resolve_modelled(process, p, threads.printed)
+        if threads.modelled and self.purpose == "tapped":
             raise HoleError(_tapped_on_fdm(self.item, self))
         segments, lines = [], [f"{self} under {process}:"]
         for s in self.segments:
@@ -216,7 +221,7 @@ class HoleSpec(HoleSpecBase):
             elif s.allowance == "clamp":  # G2b: a belt clamp's slot, its play across the belt on every process
                 add, why = p.fits["clearance"].value, "[fits] clearance (a belt slot's play, every process)"
             else:
-                add, why = _fdm_allowance(s, p) if fdm else (0.0, f"{process}: nominal, no allowance")
+                add, why = _fdm_allowance(s, p) if rules.allowance else (0.0, f"{process}: nominal, no allowance")
             r = ResolvedSegment(s.shape, s.d.value + add, None if s.length is None else s.length.value, s.role,
                                 None if s.flat is None else s.flat.value + add,
                                 None if s.d_end is None else s.d_end.value + add,
@@ -225,7 +230,8 @@ class HoleSpec(HoleSpecBase):
             lines.append(_line(s, r, add, why))
         depth = self.depth
         lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
-        fit_class = (self.iso_fit or MACHINED_FITS.get(self.fit)) if self.purpose == "bore" and not fdm else None
+        fit_class = (self.iso_fit or MACHINED_FITS.get(self.fit)) if self.purpose == "bore" and not rules.allowance \
+            else None
         if fit_class is not None:
             lines.append(f"  fit: {fit_class} (ISO 286)")
         if self.thread is not None:
@@ -234,7 +240,7 @@ class HoleSpec(HoleSpecBase):
             lines.append(f"  engagement: at least {mm_text(self.engagement.value)} (EJOT PT in {self.plastic})"
                          + (f"; the boss stands on a {mm_text(self.wall.value)} wall (mould-boss-sink)"
                             if self.wall is not None else ""))
-        elif self.purpose == "pilot" and not fdm and getattr(self.item, "kind", None) != "wood_screw":
+        elif self.purpose == "pilot" and not rules.allowance and getattr(self.item, "kind", None) != "wood_screw":
             lines.append(f"  note: a pilot is sized for a print; on a {process} part this is a tap drill (machine) or "
                          f"a thread-forming screw's hole; hole.tapped({_who(self.item)}) records the thread")
         lines += [f"  check {c.kind}: {_bounds(c)}" for c in self.checks]
@@ -244,18 +250,18 @@ class HoleSpec(HoleSpecBase):
             lines.append(f"  slot: {mm_text(slot[0])} free along {self.slot_along} (each segment a slot its own "
                          f"width wide, {mm_text(slot[0])} longer than wide: the screw sits anywhere over the "
                          f"{mm_text(slot[0])}, +/-{mm_text(slot[0] / 2)} from the hole's centre)"
-                         + ("; never a teardrop" if fdm else ""))
-        teardrop = fdm and len(segments) == 1 and segments[0].shape == "circle" and slot is None
+                         + ("; never a teardrop" if rules.teardrop else ""))
+        teardrop = rules.teardrop and len(segments) == 1 and segments[0].shape == "circle" and slot is None
         if teardrop:
             lines.append("  across a horizontal axis on FDM: cut as a teardrop (Holes(..., teardrop=False) keeps it "
                          "round)")
-        elif fdm and len(segments) == 1 and segments[0].shape == "d" and segments[0].flat_toward is None:
+        elif rules.teardrop and len(segments) == 1 and segments[0].shape == "d" and segments[0].flat_toward is None:
             lines.append("  across a horizontal axis on FDM: its flat turned toward the print direction, the round part "
                          "rising in a teardrop's sides to it (Holes(..., teardrop=False) keeps a plain D, flat on +v)")
         if self.purpose == "nut_trap":
             down = ("the pocket's floor prints as a ceiling (the hole drilled up the print direction), or a buried "
                     "pocket's top does (drilled down it)")
-            roof = "open" if not self.roof else (f"a one-layer bridge over the bore where {down}" if fdm else
+            roof = "open" if not self.roof else (f"a one-layer bridge over the bore where {down}" if rules.roof else
                                                  f"open under {process} (roof='bridge' is printed: FDM only)")
             lines.append(f"  roof: {roof}")
             if self.slot:
@@ -268,16 +274,17 @@ class HoleSpec(HoleSpecBase):
                 lines.append(f"  slot: toward {self.slot} out of the part, the pocket's across-flats wide, "
                              f"inset {mm_text(self.inset.value)}")
         lines += ["  sources:", *(f"    {source}" for source in self.sources)]
-        return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines), slot=slot)
+        return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines), slot=slot,
+                        rules=rules)
 
-    def _resolve_modelled(self, process: str, p: Profile, fdm: bool) -> Resolved:
+    def _resolve_modelled(self, process: str, p: Profile, printed: bool) -> Resolved:
         """A modelled tapped hole (G2a spec §2.2): one round bore at the thread's internal root (D1, plus
-        `[fits] thread` a side on FDM), never a teardrop; the thread itself is `Resolved.thread`, which the kernel
+        `[fits] thread` a side where the process's threads are `printed`, FDM's), never a teardrop; the thread itself is `Resolved.thread`, which the kernel
         cuts after the bore (`kernel.threads.tapped_threads`)."""
         from aicad.thread.spec import CLEARANCE, FLOOR_D, ThreadError, thread_of
 
         spec = self.thread_spec if self.thread_spec is not None else thread_of(self.item)
-        if fdm and spec.family == "metric" and spec.major_d.value < FLOOR_D - 1e-9:
+        if printed and spec.family == "metric" and spec.major_d.value < FLOOR_D - 1e-9:
             raise ThreadError(_floor_on_fdm(self.item, spec))
         form = spec.form(external=False, process=process, profile=p)
         bore = ResolvedSegment("circle", 2 * form.root_r, None, "wall")
@@ -295,15 +302,16 @@ class HoleSpec(HoleSpecBase):
                      f"(the thread starts 0.01mm inside the faces, OCCT-043)")
         depth = self.depth
         lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
-        lines += ["  sources:", *(f"    {s}" for s in (spec.source, *((CLEARANCE,) if fdm else ())))]
-        return Resolved(process, (bore,), False, p.max_overhang.value, None, tuple(lines), thread=form)
+        lines += ["  sources:", *(f"    {s}" for s in (spec.source, *((CLEARANCE,) if printed else ())))]
+        return Resolved(process, (bore,), False, p.max_overhang.value, None, tuple(lines), thread=form,
+                        rules=processes()[process].holes)
 
     def note_profile_reads(self) -> None:
         """Read the profile fields this spec's evaluation uses (`note_profile_reads`, by its purpose)."""
         note_profile_reads(thread=self.purpose == "tapped", nut=self.purpose == "nut_trap",
                            clamp=self.purpose == "belt_clamp")
 
-    def explain(self, process: str = "fdm", profile: Profile | None = None) -> str:
+    def explain(self, *, process: str, profile: Profile | None = None) -> str:
         """The resolution as text (M6a spec §1): each segment's nominal size and its derivation, what `process`
         adds and why, the depth, the fit or thread, the checks and the sources. A refusal is returned as text."""
         from aicad.thread.spec import ThreadError

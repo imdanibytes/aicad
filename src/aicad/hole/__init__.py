@@ -4,7 +4,7 @@
 `hole.dowel(pin, fit="press")` (hardware spec §3; `hole.clearance` and `hole.pilot` take a `WoodScrew` too) or
 `hole.clinch("CLS-M3-1")` (a PEM clinch nut's or standoff's hole in a sheet, hardware spec §5): each a
 `HoleSpec`, which `Holes(spec, at=...).through(face)` cuts at the size the part's process builds, with its own checks.
-`spec.explain()` says how each number came about; `aicad help holes` has the rest.
+`spec.explain(process="fdm")` says how each number came about for a part of that process; `aicad help holes` has the rest.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.hole.help import holes_text

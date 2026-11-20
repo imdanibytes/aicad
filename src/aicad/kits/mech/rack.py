@@ -15,7 +15,7 @@ from aicad.checks import declares
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _number, _user_source, check_of
+from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _number, _user_source, check_of, extruded
 from aicad.profile import active_profile, gear_backlash_for
 
 
@@ -188,7 +188,7 @@ class RackSpec:
         label = name or self.label
         profile = active_profile()
         land = 2 * self.half_width(self.addendum * self.module.value)
-        if profile.process != "fdm":
+        if not extruded(profile):
             yield check_of(f"{label}: top land", land > 0, measured=round(land, 4) * mm, expected="> 0mm",
                            fix="a larger module, a smaller addendum, or less backlash")
             return

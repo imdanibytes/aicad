@@ -101,10 +101,10 @@ def test_the_numbers_in_the_text_are_aicads():
     assert f"{nut.across_flats.value:g}mm across flats, {nut.thickness.value:g}mm thick" in text
     for name, share in (("M6", 26), ("M8", 41), ("M10", 51)):
         t = metric(name)
-        engaged = t.form(True).crest_r - t.form(False).root_r
+        engaged = t.form(True, process="fdm").crest_r - t.form(False, process="fdm").root_r
         assert round(100 * engaged / t.depth.value) == share, name
     m5 = metric("M5")
-    assert round(100 * (m5.form(True).crest_r - m5.form(False).root_r) / m5.depth.value) == 8 and "M5 8%" in text
+    assert round(100 * (m5.form(True, process="fdm").crest_r - m5.form(False, process="fdm").root_r) / m5.depth.value) == 8 and "M5 8%" in text
     from aicad.thread.kernel.thread_checks import (
         RADIAL,  # threads_mate's floor: crest over bore by RADIAL of the depth
     )

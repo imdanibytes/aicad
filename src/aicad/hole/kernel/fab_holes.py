@@ -156,22 +156,22 @@ def _face_name(frame, n) -> str:
     return ("+" if v[k] > 0 else "-") + "XYZ"[k]
 
 
-def _setups(node, frame) -> tuple:
+def _setups(node, frame, profile) -> tuple:
     """`(body, cover)`: the part's `cnc_brep` body and its setup cover (indices into `cnc_brep.AXES`), the shop
     frame's up axis first (`shop_frame.setup_cover_of` makes both once per node)."""
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.shop_frame import setup_cover_of
 
-    body, cover = setup_cover_of(node)
+    body, cover = setup_cover_of(node, profile)
     return body, tuple(sorted(cover, key=lambda k: (brep.AXIS_NAMES[k] != frame.up, k)))
 
 
-def _setup_of(node, frame, n, point) -> str:
+def _setup_of(node, frame, profile, n, point) -> str:
     """The setup that cuts a hole drilled from `n` at `point` (part axes): the cover's axis along `n`, else the first
     cover axis reaching the hole's wall (a bore from the other side of a through hole)."""
     from aicad.kernel import cnc_brep as brep
 
-    body, cover = _setups(node, frame)
+    body, cover = _setups(node, frame, profile)
     n = np.asarray(n, float)
     for i, k in enumerate(cover):
         if float(np.array(brep.AXES[k]) @ n) > 0.999:
@@ -293,12 +293,12 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
         feature = f"{name}[{a.number}]" if a.index is None else (
             name if len(holes.at) == 1 else f"{name} #{a.number}")
         screw = screw_ids.get((node.part.path, holes.path, a.index, a.number), "")
-        out.append(HoleRow("", feature, _face_name(frame, n), _setup_of(node, frame, n, a.point), x, y, z, kind, size,
+        out.append(HoleRow("", feature, _face_name(frame, n), _setup_of(node, frame, profile, n, a.point), x, y, z, kind, size,
                            depth, seat, screw or fit, _measure_path(holes, a), call))
     return out
 
 
-def _mount_row(node, frame, assembly, clip, screw_ids):
+def _mount_row(node, frame, profile, assembly, clip, screw_ids):
     """The row of `clip`'s mount hole in `node`'s part, or None where its mount cuts none."""
     from aicad.hole.checks import size_name
     from aicad.cables.kernel.clip_bodies import mount_hole, plan_of_mount, seat_of
@@ -328,7 +328,7 @@ def _mount_row(node, frame, assembly, clip, screw_ids):
     else:
         call = HoleCall("clearance", "clearance", mount.drill, depth, item=name, feature=feature)
     kind, size, deep, seat, _ = _cells_of(call)
-    return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, n, mount.point), x, y, z,
+    return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, profile, n, mount.point), x, y, z,
                    kind, size, deep, seat, screw_ids.get((node.part.path, clip.path), ""), "", call), mount
 
 
@@ -371,13 +371,13 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
         for child in assembly.children.values():
             clip = child.part
             if has(clip, "clip") and clip.host.path == node.part.path:
-                got = _mount_row(node, frame, assembly, clip, screw_ids)
+                got = _mount_row(node, frame, profile, assembly, clip, screw_ids)
                 if got is not None:
                     groups.append([got[0]])
                     axes.append((got[1].point, got[1].axis))
         from aicad.kernel.split_bores import split_rows
 
-        for rows, axis in split_rows(node, frame, assembly):  # its half of a bore shared with the part bolted on
+        for rows, axis in split_rows(node, frame, profile, assembly):  # its half of a bore shared with the part bolted on
             groups.append(rows)
             axes.append(axis)
     axes += _turned_axes(node)  # a bore a cutting Revolve turned on its axis: its drawing dimensions it (round two)

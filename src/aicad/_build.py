@@ -436,9 +436,20 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         if check_pool.WORK.get() is None:  # a check worker measures its checks alone (`check_pool`): no lints
             _stage("lint", part)
             # each process's build hook round the lints (`Process.build`: X1 §5, each cnc part's findings beside its
-            # body in the cache)
+            # body in the cache); every hook is entered and its after kept though another's entry fails (its error
+            # then stops the lints, as a lint's would: the wood process's held-flat step still runs after the checks)
             with span("build.lint"), contextlib.ExitStack() as hooks:
-                afters = [a for a in (hooks.enter_context(named(h)(cache)) for h in _build_hooks()) if a is not None]
+                failed = None
+                for hook in _build_hooks():
+                    try:
+                        after = hooks.enter_context(named(hook)(cache))
+                    except Exception as err:  # raised again below, once every other hook is entered
+                        failed = failed or err
+                        continue
+                    if after is not None:
+                        afters.append(after)
+                if failed is not None:
+                    raise failed
                 diagnostics = lint(built, profile)
     except Exception as err:
         linted = False
@@ -1270,8 +1281,10 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
     (flagging both parts), `on` is a direct child holding either; or, for
     `internal-void` (flagging its cut),
-    `on` is the part the cut cuts; or, for `mould-inside-corner` (flagging
-    the features whose faces meet in the corner), `on` is either of them."""
+    `on` is the part the cut cuts; or, for a lint whose info says `either`
+    (`aicad.lints.LintInfo.either`: the mould kit's `mould-inside-corner`,
+    flagging the features whose faces meet in the corner), `on` is any of
+    them."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
     ports = [f for f in flags if isinstance(f, Port)]
@@ -1284,8 +1297,11 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
         # its message and help recommend
         return any(allow_covers(on, f) for f in ports)
-    if code == "mould-inside-corner":
-        # the corner is where two features meet (a wear bar's root in its groove): the one allowed is the one left square
+    from aicad.lints import lints
+
+    info = lints().get(code)
+    if info is not None and info.either:
+        # its flags meet (a corner between two features: a wear bar's root in its groove): the one allowed is left
         return any(allow_covers(on, f) for f in flags)
     if code == "parts-overlap" and isinstance(on, Part):
         # its flags are the two parts: a child holding either covers it, as load-unstated's ends

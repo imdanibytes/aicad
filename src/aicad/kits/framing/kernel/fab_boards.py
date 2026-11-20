@@ -4,7 +4,7 @@
 - **The cut list**: each board with its BOM id, its product (the timber card's plywood or OSB, else its material),
   its thickness, its cut size (its length along its grain first), whether the cut list may turn it, its cut-outs
   (a raked or shaped outline, openings) and its mass.
-- **The sheets to buy**: each product's pieces nested on the sheets sold (`aicad.guillotine.nest`: a guillotine first fit
+- **The sheets to buy**: each product's pieces nested on the sheets sold (`aicad.kits.wood.guillotine.nest`: a guillotine first fit
   decreasing layout with the saw's kerf, `[board] kerf`), each sheet the smallest size sold that holds its pieces,
   with its pieces, the area used and its offcut (its largest free rectangle, and its yield).
 - **The layouts**: `boards/<product>-<n>.svg`, each sheet at 1:1 in mm, its pieces drawn and labelled by BOM id and
@@ -15,7 +15,7 @@ groove, a breather membrane or roofing felt: `boards.md` says so."""
 import re
 from pathlib import Path
 
-from aicad import guillotine
+from aicad.kits.wood import guillotine
 from aicad.kits.framing import board_rules as rules
 from aicad.core.graph import walk as _walk
 from aicad.core.wording import xml_escape as _xml

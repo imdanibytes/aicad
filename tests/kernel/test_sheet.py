@@ -149,6 +149,32 @@ def test_a_louvre_on_a_part_that_is_not_sheet_is_still_a_louvre():
     assert not [d for d in result.diagnostics if d.code.startswith("sheet-")]
 
 
+class Vent(Louvres):
+    """A project's own louvres: a subclass, pressed as the `Louvres` it is."""
+
+
+class Vented(Part):
+    def build(self):
+        self.base = Extrude(Sketch.rect(100 * mm, 60 * mm), 1 * mm)
+        self.vents = Vent(self.base.end, 30 * mm, 6 * mm, 3 * mm, at=[(0 * mm, -15 * mm), (0 * mm, 0 * mm)])
+
+
+class Plain(Part):
+    def build(self):
+        self.base = Extrude(Sketch.rect(100 * mm, 60 * mm), 1 * mm)
+        self.vents = Louvres(self.base.end, 30 * mm, 6 * mm, 3 * mm, at=[(0 * mm, -15 * mm), (0 * mm, 0 * mm)])
+
+
+def test_a_louvres_subclass_is_pressed_as_louvres():
+    """O2 fix batch: the sheet kit's feature hook reads a feature's class up its bases (a subclass of `Louvres` was a
+    KeyError)."""
+    from aicad.kernel.faces import volume
+
+    got, plain = build(Vented(), SHEET), build(Plain(), SHEET)
+    assert not [d for d in got.diagnostics if d.level == "error"], got.diagnostics
+    assert volume(got.built.local_body.shape) == pytest.approx(volume(plain.built.local_body.shape), rel=1e-9)
+
+
 def test_export_flat_writes_a_dxf_an_svg_and_a_bend_table(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "project.toml").write_text('[project]\nprocess = "sheet"\nmaterial = "steel"\n')

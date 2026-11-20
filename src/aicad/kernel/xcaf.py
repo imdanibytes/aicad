@@ -60,7 +60,7 @@ from aicad.kernel.export import (
     _write,
 )
 from aicad.kernel.occt_errors import OCCT_ERRORS
-from aicad.process import processes
+from aicad.process import in_house_process, processes
 from aicad.timing import timed
 from aicad.kernel.common import short_path as _short
 
@@ -72,7 +72,7 @@ def process_colours() -> dict:
     part made in-house (`"self"`) as the process that makes it (`Process.in_house`: a milled one; with none, a bought
     one's), cables black: by process kind, as the registry stands."""
     every = processes()
-    made = next((p for p in every.values() if p.in_house), every["none"])
+    made = in_house_process() or every["none"]
     return {**{kind: p.colour for kind, p in every.items()}, "self": made.colour, "cable": "#202020"}
 
 

@@ -27,10 +27,12 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   round, or another shape by its box.
 - **External threads** are drawn cosmetically (ISO 6410): the thread band is a plain cylinder at its major
   diameter with thin lines at its minor (`drawing_views.cosmetic_body`, `thread_lines`).
-- **A process's notes** (`aicad.process.Process.drawing`): its parts' sheets carry what the process says of them, and
-  the feature paths those notes give are not dimensioned nor asked of by the lint: a gear says how its teeth are cut,
-  a casting what is machined, a welded tube its stock, cut length and how each end is cut (a coped end by its 1:1
-  template, which covers its copes and bore), a timber member its stock, cut length, ends and notches.
+- **A process's notes** (`aicad.process.Process.drawing`): every registered process's hook is asked of every part,
+  each saying which parts it notes (`aicad.process.drawing_hooks`), and the feature paths those notes give are not
+  dimensioned nor asked of by the lint: a gear says how its teeth are cut, a casting what is machined, a welded tube
+  (any part with the `tube` trait, whatever its process) its stock, cut length and how each end is cut (a coped end by
+  its 1:1 template, which covers its copes and bore), a timber member (a `Member`) its stock, cut length, ends and
+  notches.
 - **A process's extra view** (`aicad.process.Process.view`): a sheet-metal part is drawn with its flat pattern as
   well, out of projection, its bend lines and notes, overall sizes and bend lines' ordinates
   (`aicad.kits.sheet.kernel.drawing_flat`).
@@ -54,7 +56,7 @@ from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
 from aicad.drawing.lint import undimensioned, undimensioned_body
 from aicad.errors import AicadError
-from aicad.process import named, process_of, processes
+from aicad.process import drawing_hooks, named, process_of, processes
 from aicad.drawing.kernel.drawing_auto import (
     auto_dims,
     body_needs,
@@ -382,9 +384,12 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
         extra.append((more[0], more[1], None, None))
         views2d[more[0]], marks[more[0]] = more[1], []
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
-    # its process's notes, and the features they give (a welded tube: its templates, never dimensioned)
-    own_notes, templated = (named(own.drawing)(result.built, node, parent, bom, profile) if own.drawing is not None
-                            else ([], set()))
+    # the processes' notes on it, and the features they give (a welded tube: its templates, never dimensioned): every
+    # registered drawing hook, each saying which parts it notes (its process's, a trait's: a tube of any process)
+    own_notes, templated = [], set()
+    for hook in drawing_hooks():
+        got, covered = named(hook)(result.built, node, parent, bom, profile)
+        own_notes, templated = [*own_notes, *got], templated | set(covered)
     cuts = cut_items(result, node, frame, parent, templated)  # a tube's copes are its templates', never dimensioned
     bore = node.part.bore if has(node.part, "tube") else None
     if bore is not None:  # a welded tube's bore is its stock's (its note), never a pocket

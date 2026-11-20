@@ -9,9 +9,15 @@ Wood and MDF read the plastics column (labelled assumed: the research gives meta
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kits.machining.kernel.cnc_lints`)."""
 from aicad.cards._core import Source, sourced
 from aicad.core.units import mm
-from aicad.reach_rules import HUBS
+from aicad.process import Reach
 from aicad.structure.data import Factor
 
+HUBS = Source("Hubs (Protolabs Network), CNC machining design guide",
+              "recommended and feasible values: hole depth 4 x nominal diameter (typical 10 x, feasible 40 x); hole "
+              "diameter 2.5mm (0.05mm feasible by micro-machining); threads M6 or larger (M1 feasible); walls 0.8mm "
+              "in metal (0.5 feasible), 1.5mm in plastic (1.0 feasible); cavity depth 4 x its width; internal "
+              "vertical corner radius at least a third of the cavity's depth", "public",
+              url="https://hubs.com/knowledge-base/how-design-parts-cnc-machining")
 HUBS_COST = Source("Hubs, reducing CNC machining costs: 13 design tips",
                    "unthreaded length at the bottom of a blind hole at least half its diameter; a corner radius "
                    "slightly larger than the cutter's (a 12mm cavity: an 8mm tool, a 5mm radius); stock at least 3mm "
@@ -113,6 +119,7 @@ AICAD_ACUTE = Source("aicad's design choice on knife edges", "a material edge un
 
 CORNER_DEPTH = Factor(1 / 3, HUBS)  # a corner's radius at least this x its cavity's depth
 CORNER_TOOL = Factor(1.25, HUBS_COST)  # and this x the cutter's radius: one worked example (5mm on an 8mm tool)
+POCKET_DEPTH = Factor(4.0, HUBS)  # a cavity no deeper than this x its width (recommended; no feasible line)
 WALLS = {  # column -> (recommended, feasible), mm (Hubs)
     "metal": (sourced(0.8 * mm, HUBS), sourced(0.5 * mm, HUBS)),
     "plastic": (sourced(1.5 * mm, HUBS), sourced(1.0 * mm, HUBS)),
@@ -124,6 +131,15 @@ STOCK_ALLOWANCE = sourced(3 * mm, HUBS_COST)  # a blank at least this much large
 RAIL_FLAT = sourced(0.05 * mm, HIWIN_MG)  # per RAIL_SPAN, Z0/ZF; half for Z1 or two rails on one face
 RAIL_SPAN = sourced(200 * mm, HIWIN_MG)
 ACUTE = 45.0  # deg, `AICAD_ACUTE`
+AICAD_HOLDER = Source("aicad's reading of a stepped cavity", "a step at least as wide as the smallest collet nut aicad "
+                      "knows (the DC52's ERM11 chuck, about Ø16mm) lets the holder in; a narrower one the tool reaches "
+                      "through, so it counts in the depth of the cavity below it", "typical",
+                      note="assumed: Hubs' 4 x is a cavity's depth over its width and names no holder; the Ø16 is "
+                           "the DC52 listing's chuck part (parts.tool_data.DC52_BODY), a larger holder enters less")
+HOLDER = sourced(16 * mm, AICAD_HOLDER)  # a step this wide or wider: the holder enters it
+# the machining processes' reach (`aicad.process.Process.reach`): what the core's reading of reach and setups grades a
+# pocket and a step by (`aicad.kernel.cnc_brep`)
+REACH = Reach(POCKET_DEPTH.value, HOLDER.value)
 
 
 def corner_need(depth: float, cutter: float | None) -> float:

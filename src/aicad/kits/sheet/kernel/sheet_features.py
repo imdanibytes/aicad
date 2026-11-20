@@ -885,4 +885,4 @@ def apply(feature, body: TaggedShape | None, datums: dict, roles: dict) -> Tagge
         return corner(body, feature)
     frame = local_frame(body, datums, feature.face, feature, roles)
     op = {Louvres: louvres, Embosses: embosses, ExtrudedHoles: extruded_holes, Perforation: perforation}
-    return op[type(feature)](body, frame, feature)
+    return next(op[cls] for cls in type(feature).__mro__ if cls in op)(body, frame, feature)  # a subclass as its base

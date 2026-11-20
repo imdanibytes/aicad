@@ -15,6 +15,7 @@ import pytest
 from aicad import (M5, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, build, deg, hole, mm,
                    xyz)
 from aicad.kernel import cnc_brep as B
+from aicad.kits.machining.cnc_rules import REACH
 from aicad.kernel.evaluate import evaluate
 from aicad.parts import Rail
 from aicad.profile import Profile
@@ -203,7 +204,7 @@ class Step(_Cnc):  # a rabbet along the top's +y edge: open on three sides, no t
 
 
 def _body(cls):
-    return B.read(evaluate(cls()))
+    return B.read(evaluate(cls()), REACH)
 
 
 def _widths(cls) -> list:

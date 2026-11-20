@@ -5,7 +5,7 @@ yard sells, the fewest boards it can, per species and quarter, with a saw kerf b
 equal share, plus the width allowance, by its rough length), a part of one board one blank; each blank's grain runs
 along its length, and so along the board's: a blank is never turned.
 
-**Packing** (`lay_out`): first fit decreasing guillotine packing, `aicad.guillotine.nest`'s (the sheet goods' too),
+**Packing** (`lay_out`): first fit decreasing guillotine packing, `aicad.kits.wood.guillotine.nest`'s (the sheet goods' too),
 with `turns` off. Blanks go largest first; each takes the first free rectangle of the first board it fits, and the rest of
 the rectangle is split by one straight cut (a rip or a crosscut), the kerf between. A blank no open board holds opens a
 new board of the largest size sold. Boards already bought (`offcuts`: a thicker quarter's of the same species, the
@@ -22,7 +22,7 @@ each came from.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.guillotine import Laid, Piece, nest, place, sizes_of
+from aicad.kits.wood.guillotine import Laid, Piece, nest, place, sizes_of
 from aicad.kits.wood.wood_rules import KERF
 
 

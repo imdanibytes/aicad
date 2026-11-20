@@ -8,7 +8,7 @@ EN 1995-1-1 is sold, not read (as `aicad.kits.framing.framing_rules` says): its 
 guides summarise, each labelled `typical`. A project's engineer replaces them.
 
 **Nesting**: the pieces are nested on the sheets sold (`SHEETS`, `[board] sheets`) with the saw's `KERF` by
-`aicad.guillotine.nest`.
+`aicad.kits.wood.guillotine.nest`.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math

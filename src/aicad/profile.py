@@ -54,7 +54,7 @@ FDM printer's settings, the fit allowances and the materials.
   length that is easy to carry home; unset, any length the timber card sells. A piece longer than it is still bought,
   on the shortest length sold that holds it, and the pack says so.
 - `[board]` (sheet goods: the shed's deck, cladding and sheathing): `sheets = [["2440mm", "1220mm"], ["2400mm",
-  "1200mm"]]`, the sheet sizes the cut list nests on and buys (`aicad.guillotine.nest`; each the length and width,
+  "1200mm"]]`, the sheet sizes the cut list nests on and buys (`aicad.kits.wood.guillotine.nest`; each the length and width,
   either order); unset, each product's own (the timber card's plywood and OSB sheets), else those two. `kerf = "3mm"`,
   the saw's kerf between pieces on a sheet.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection

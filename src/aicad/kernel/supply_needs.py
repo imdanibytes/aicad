@@ -12,10 +12,11 @@ def needs_of(result, design: str) -> list[Need]:
     from aicad.kernel.export import _same_body
     from aicad.kernel.fab_bom import _leaves, _short
     from aicad.kernel.shop_frame import _box_corners, shop_frame
-    from aicad.process import machined, material_of, process_of, processes
+    from aicad.process import in_house_process, machined, material_of, process_of, processes
 
     profile, root = result.profile, result.built
-    in_house = next((k for k, p in processes().items() if p.in_house), "none")  # what a part of shop "self" is made by
+    made_by = in_house_process()
+    in_house = made_by.kind if made_by is not None else "none"  # what a part of shop "self" is made by
     groups: list = []
     for node, _ in _leaves(root):
         process = process_of(node.part, profile).value

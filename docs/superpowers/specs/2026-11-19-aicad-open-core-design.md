@@ -160,8 +160,14 @@ context round a build's lints: cnc's stored findings, wood's boards held flat), 
 `hole_edge.PLATE_PROCESSES`), `pack` (was `fab_module`), `exports` (`aicad export --format flat`), `in_house`
 (`kernel/xcaf.py`'s `"self"` colour), `part_check`, `places`, `print_pose` (`export --each` and `render --print`: cnc's
 STEP as modelled), `turned` (`hole-edge`'s bore on a lathe's axis: turn, gear), `unlisted_holes` (a tube's bore and
-vents listed by `welds.md`). The CNC lints' helpers `hole_edge` uses moved to `kernel/lint_common.py`; the cutter's
-reach rules the core reads to `aicad.reach_rules`. A check that holds a part flat says so itself
+vents listed by `welds.md`), `reach` (an `aicad.process.Reach`: the ratio and holder `kernel/cnc_brep.py` reads a
+body's pockets and setups by, the machining kit's Hubs 4 x and Ø16 holder; a process with none, and a bought part cut
+in-house, read with the in-house process's: `process.reach_of`). The CNC lints' helpers `hole_edge` uses moved to
+`kernel/lint_common.py`; guillotine nesting to the wood kit (`kits.wood.guillotine`, the framing kit's sheets nest on
+it too). The fix batch: every process's `drawing` hook is asked of every part, each keeping its own guard (a `tube`
+part's notes whatever its process); a kit's export format is refused where it is the core's or another kit's, and
+`aicad export --help` lists the kits' formats; one process is `in_house`; a lint's `either` (its allow on any feature
+it flags covers it: `mould-inside-corner`) in place of the core's branch on that code. A check that holds a part flat says so itself
 (`Declaration.held_flat`), not by the wood kit's class. Not in O2, as planned: `holes`/`threads` hooks and the
 `"fdm"` defaults, the settings readers (O3). The toy kit (`tests/kits_toy/pottery`) adds `slipcast` from the tests
 with no core edit: a `slip-wall` lint, a `FootRing` feature, a kiln drawing note, BOM words and rows and a fab-pack

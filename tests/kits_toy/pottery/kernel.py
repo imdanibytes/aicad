@@ -68,7 +68,12 @@ def _slipcast(root, profile):
 
 
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
-    """`(notes, covered)`: a slip-cast part's sheet notes, its foot rings covered (sized by the note, not dimensioned)."""
+    """`(notes, covered)`: a slip-cast part's sheet notes, its foot rings covered (sized by the note, not dimensioned);
+    none for any other part (every part's drawing asks every process's hook)."""
+    from aicad.process import process_of
+
+    if process_of(node.part, profile).value != "slipcast":
+        return [], set()
     feet = _feet(node.part)
     notes = [f"SLIP CAST: plaster mould, drained at {MIN_WALL:g}mm wall; drawn fired size, made "
              f"{SHRINKAGE * 100:g}% over in the mould; kiln fired"]

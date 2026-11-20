@@ -30,7 +30,10 @@ class LintInfo:
     the processes whose `lints` list it, read off the registry:
     `processes_of`), what it `measures`, the `fix` its message suggests,
     and its `origin` (`"core"`, or the kit's module that brings it, set
-    when the kit registers)."""
+    when the kit registers). `either`: its finding flags features that
+    meet (a corner between two), so a scoped `allow(code, on=)` on any one
+    of them covers it (`aicad._build._covered`: the one allowed is the one
+    left as it is); else `on` must hold every flag."""
 
     code: str
     level: str
@@ -38,6 +41,7 @@ class LintInfo:
     measures: str
     fix: str
     origin: str = "core"
+    either: bool = False
 
 
 _FDM = ("fdm",)

@@ -1,7 +1,8 @@
 """The machining kit's processes (`process = "cnc"`, `process = "turn"`, `process = "gear"`): each an
 `aicad.process.Process`, registered by the kit's `Kit(processes=...)` (open core spec §4.3). Light: it imports
-`aicad.process` and `aicad.lints` alone (never OCP, `aicad.kernel` or the kit's heavier modules); its kernel modules
-are named as strings, read on first use."""
+`aicad.process`, `aicad.lints` and the kit's pure rules (`cnc_rules.REACH`, its processes' reach) alone (never OCP,
+`aicad.kernel` or the kit's heavier modules); its kernel modules are named as strings, read on first use."""
+from aicad.kits.machining.cnc_rules import REACH
 from aicad.lints import LintInfo
 from aicad.process import Process
 
@@ -158,6 +159,7 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
                "hole-edge"),
               lints_module="aicad.kits.machining.kernel.cnc_lints", lint_infos=CNC_LINTS, machined=True, plate=True,
               in_house=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
+              reach=REACH,  # Hubs' 4 x pocket and the Ø16 holder: the core's reach and setups reading's rules
               print_pose=False,  # export --each writes its STEP as modelled, for CAM (router probe)
               # the setups and the stock read the whole part
               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
@@ -174,7 +176,7 @@ TURN = Process("turn", "turned on a lathe from round bar (its axis the part's tu
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                 "turn-off-axis", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.turn_lints", lint_infos=TURN_LINTS, machined=True,
-               tolerance=True, turned=True,
+               tolerance=True, turned=True, reach=REACH,
                scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                          "turn-off-axis", "hole-edge"),
                blank="aicad.kits.machining.kernel.turn_lints:blank")
@@ -187,7 +189,7 @@ GEAR = Process("gear", "a gear: its blank turned on a lathe about its turn_axis 
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                 "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.gear_lints", lint_infos=GEAR_LINTS, machined=True,
-               tolerance=True, turned=True,  # its blank is turned
+               tolerance=True, turned=True, reach=REACH,  # its blank is turned
                # the teeth's info reads the whole part
                scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                          "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),

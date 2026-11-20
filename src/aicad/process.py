@@ -66,8 +66,19 @@ from dataclasses import dataclass
 
 from aicad.core.units import Quantity
 from aicad.errors import AicadError, _plain
-from aicad.kit import load_builtin, loading
+from aicad.kit import KitError, load_builtin, loading
 from aicad.core.part_fields import optional
+
+
+@dataclass(frozen=True)
+class Reach:
+    """How a cutter reaches into a part, a machining kit's rules (`Process.reach`) that the core's reading of a body's
+    reach and setups grades by (`aicad.kernel.cnc_brep.read(node, reach)`): `ratio`, how deep a pocket may be for its
+    width (a pocket deeper than `ratio` x its width is too deep); `holder` (mm), how wide a step must be for the
+    cutter's holder to follow it in (a narrower one the tool reaches through, so it counts in the depth below it)."""
+
+    ratio: float
+    holder: float
 
 
 @dataclass(frozen=True)
@@ -86,9 +97,13 @@ class Process:
       (`aicad.diagnostics.allowable()`).
     - `machined`: whether its parts are cut on a machine (a STEP in the shop frame, a hole table, a drawing; `machined`
       below); None: only a part whose own `shop = "self"` is (a bought part's process, `none`).
-    - `in_house`: the process a part of no process (`none`) whose own `shop = "self"` is made by (the router's
-      spoilboard, cut on the machine: `cnc`): its colour in the assembly STEP (`aicad.kernel.xcaf`) and what its
-      supply needs (`aicad.kernel.supply_needs`).
+    - `in_house`: True for the one process (`in_house_process()`; two are refused at registration) that makes a part
+      of no process (`none`) whose own `shop = "self"` (the router's spoilboard, cut on the machine: the machining
+      kit's `cnc`): its colour in the assembly STEP (`aicad.kernel.xcaf`), what its supply needs
+      (`aicad.kernel.supply_needs`) and its reach (`reach_of`).
+    - `reach`: the `Reach` its parts' reach and setups are read with (`reach_of`: the shop frame's up side and a hole's
+      setup, `aicad.kernel.shop_frame`), None: the in-house process's (a cast part's machined faces, a welded tube's
+      bore and a timber member are cut on the shop's machine).
     - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.cables.clip_rules`; a CAM row's
       slicing note, `aicad.fab.cam`).
     - `plate`: whether the `hole-edge` lint reads its parts as plates: a round hole cut through a plate that no `Holes`
@@ -121,10 +136,12 @@ class Process:
       reads the faces it makes: `DERIVED_ROLES`, the roles of its faces that are derived (no nominal frame:
       `aicad.kernel.feature_apply`), and `KEEP_ENDS`, the roles whose faces' end edges a coplanar merge keeps
       (`aicad.kernel.ops`: a flange's leg and bend).
-    - `drawing`: `"module:function"` called as `(root, node, parent, bom, profile)` for each part of the process on its
-      drawing (`aicad.drawing.kernel.drawing`), giving `(notes, covered)`: the notes its sheet carries (a tube's stock
-      and copes, a casting's machined faces, a gear's teeth, a timber member's cut), and the feature paths they give
-      (the `undimensioned-feature` lint asks nothing of them, and they are not dimensioned).
+    - `drawing`: `"module:function"` called as `(root, node, parent, bom, profile)` for every part on its drawing,
+      whatever its process (`drawing_hooks`, `aicad.drawing.kernel.drawing`), giving `(notes, covered)`: the notes its
+      sheet carries, none for a part the hook does not note (each hook says which: its own process's parts, a casting's
+      machined faces, a gear's teeth; a trait's, a `tube` part's stock and copes; a class's, a timber `Member`'s cut),
+      and the feature paths they give (the `undimensioned-feature` lint asks nothing of them, and they are not
+      dimensioned).
     - `view`: `"module:function"` called as `(node, profile)` for each part of the process on its drawing, giving an
       extra view (a sheet part's flat pattern): None for none, a note (text) where it has none to draw, else
       `(key, View2D, dims)`, `dims(view, first, places)` its automatic dimensions `(records, marks, notes)`.
@@ -177,6 +194,7 @@ class Process:
     print_pose: bool = True
     turned: bool = False
     unlisted_holes: bool = True
+    reach: Reach | None = None
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
@@ -186,6 +204,8 @@ PROCESSES = {
                     machined=None, scopable=("hole-edge",)),
 }
 CORE = ("none",)  # the core's processes: a kit's kind is none of them
+# the core's `aicad export --format` formats: a kit's (`Process.exports`) is none of them (refused at registration)
+EXPORT_FORMATS = ("stl", "3mf", "step", "cables", "fab")
 
 
 def processes() -> dict:
@@ -198,8 +218,10 @@ def processes() -> dict:
 def known(kind: object) -> bool:
     """Whether `kind` is a process: one already registered (the core's `none` among them) answers without loading the
     kits. While the built-in kits load (a `Profile` made as a kit's module imports: a class default read off the active
-    profile) the registry is not whole, so any other string is let through, not refused: a part's process is checked
-    against the whole registry when it is built (`process_of`). Otherwise it is looked up in `processes()`."""
+    profile) the registry is not whole, so any other string is let through, not refused here: it is checked against
+    the whole registry once they have loaded, wherever a part's process is read (`process_of`, strict: the part's own,
+    an owner's or the profile's `[project] process`; `check_parts` reads every part's before a build), a typo there
+    (`"shet"`) `unknown-process` naming it and the kinds. Otherwise it is looked up in `processes()`."""
     if not isinstance(kind, str):
         return False
     return kind in PROCESSES or loading() or kind in processes()
@@ -421,9 +443,13 @@ def _setter_source(part, attr: str) -> str | None:
 
 def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     """`part`'s effective process under `profile`. With `strict`, an unknown
-    kind raises `unknown-process`; without, it is returned as is."""
+    kind raises `unknown-process` (the profile's too: one made while the kits
+    loaded was let through, `known`); without, it is returned as is."""
     value, where = _declared(part, "process")
     if where is None:
+        if strict and profile.process not in processes():
+            raise UnknownProcessError(f"unknown process {_shown(profile.process)} (kinds: {process_kinds()})",
+                                      path="project.process")
         return ResolvedValue(profile.process, "project")
     if strict and (not isinstance(value, str) or value not in processes()):
         raise UnknownProcessError(
@@ -601,9 +627,39 @@ def part_file_of(part, profile) -> str | None:
     return "step" if machined(part, profile) else processes()[process_of(part, profile).value].part_file
 
 
+def in_house_process() -> Process | None:
+    """The process a part of no process whose own `shop = "self"` is made by (`Process.in_house`: one at most, the
+    registry refuses a second), else None."""
+    return next((p for p in processes().values() if p.in_house), None)
+
+
+def reach_of(part, profile) -> Reach:
+    """The `Reach` `part`'s body is read with for its setups (`aicad.kernel.cnc_brep.read`): its process's own
+    (`Process.reach`), else the in-house process's (`in_house_process`: the machine the shop cuts its parts on); with
+    neither (no machining kit registered) `bad-kit`: a kit is missing. With no `profile` (a shop frame read with none,
+    `aicad.drawing.kernel.drawing_dims.run_drawing`), a part that declares no process of its own or an owner's is read
+    with the in-house process's."""
+    declared = profile is not None or _declared(part, "process")[1] is not None
+    own = processes()[process_of(part, profile).value].reach if declared else None
+    made = in_house_process()
+    found = own if own is not None else made.reach if made is not None else None
+    if found is None:
+        raise KitError(f"{part.path}: no registered process says how a cutter reaches into it (Process.reach), so "
+                       f"its setups cannot be read: register a kit whose process has one (the machining kit)",
+                       path=part.path)
+    return found
+
+
+def drawing_hooks() -> list:
+    """Each process's drawing hook (`Process.drawing`), in the registry's order, each once: every one is asked of every
+    part, and says itself which parts it notes."""
+    return list(dict.fromkeys(p.drawing for p in processes().values() if p.drawing is not None))
+
+
 def export_hooks() -> dict:
     """`format -> "module:function"`: the `aicad export --format` formats the processes write beyond the core's
-    (`Process.exports`: the sheet kit's `flat`), in the registry's order."""
+    (`EXPORT_FORMATS`; `Process.exports`: the sheet kit's `flat`; a kit's is never one of the core's, refused at
+    registration), in the registry's order."""
     return {fmt: hook for p in processes().values() for fmt, hook in p.exports}
 
 

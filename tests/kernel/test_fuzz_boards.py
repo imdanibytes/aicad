@@ -1,5 +1,5 @@
 """Fuzz the sheet-goods rules (plan rev 2 item 10, `aicad.kits.framing.board_rules`) and their nesting
-(`aicad.guillotine`): `nest` places every piece once or leaves it
+(`aicad.kits.wood.guillotine`): `nest` places every piece once or leaves it
 out only when no sheet sold holds it; each piece lies inside its sheet at its own size, turned only where its grain
 lets it; no two pieces on a sheet overlap and each pair is a kerf apart; the offcut left never overlaps a piece; each
 sheet is bought as the smallest size sold that holds its layout. And `nail_row`'s fewest nails keep within the most
@@ -9,7 +9,7 @@ import math
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad import guillotine
+from aicad.kits.wood import guillotine
 from aicad.kits.framing import board_rules as rules
 from aicad.kits.framing.framing_rules import NAILS
 

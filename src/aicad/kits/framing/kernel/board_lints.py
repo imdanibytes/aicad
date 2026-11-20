@@ -10,7 +10,7 @@ in its own axes, its cut size the other two (the longer its length), its product
   outline, openings, a body smaller than its box) and its mass.
 - `board-size` (warning): a cut size no sheet sold holds (`sheets_for`: `[board] sheets`, else its product's own
   sheet, else `board_rules.SHEETS`), turned across the sheet only where it may (`SheetPanel.grain`)."""
-from aicad import guillotine
+from aicad.kits.wood import guillotine
 from aicad.kits.framing import board_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import volume

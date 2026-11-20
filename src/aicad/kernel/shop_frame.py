@@ -72,25 +72,26 @@ def _override(node):
     return up, long
 
 
-def setup_cover_of(node) -> tuple:
-    """`(body, cover)`: `node`'s `cnc_brep` body and its setup cover (`cnc_brep.setup_cover` over the faces' reaching
-    sets and the floor edges' options, the `cnc-setups` lint's own cover), made once per node: the frame and the hole
-    tables both read it."""
+def setup_cover_of(node, profile) -> tuple:
+    """`(body, cover)`: `node`'s `cnc_brep` body, read with its process's reach rules (`aicad.process.reach_of`), and
+    its setup cover (`cnc_brep.setup_cover` over the faces' reaching sets and the floor edges' options, the
+    `cnc-setups` lint's own cover), made once per node: the frame and the hole tables both read it."""
     from aicad.kernel import cnc_brep as brep
+    from aicad.process import reach_of
 
     memo = node.__dict__.get("_fab_cover")
     if memo is None:
-        body = brep.read(node)
+        body = brep.read(node, reach_of(node.part, profile))
         memo = node.__dict__["_fab_cover"] = (
             body, brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body)))
     return memo
 
 
-def _first_up(node, axis: int) -> str:
+def _first_up(node, axis: int, profile) -> str:
     """The sign of the first setup on `axis` (`setup_cover_of`; `AXES` puts + first); + when no setup is on it."""
     from aicad.kernel import cnc_brep as brep
 
-    for k in setup_cover_of(node)[1]:
+    for k in setup_cover_of(node, profile)[1]:
         if brep.AXIS_NAMES[k][1] == "xyz"[axis]:
             return brep.AXIS_NAMES[k]
     return "+" + "xyz"[axis]
@@ -109,7 +110,7 @@ def shop_frame(node, profile) -> ShopFrame:
         order = sorted(range(3), key=lambda i: (round(float(ext[i]) / TIE), i))
         thin = order[0]
         a = min((i for i in range(3) if i != thin), key=lambda i: (-round(float(ext[i]) / TIE), i))
-        up, long = _first_up(node, thin), "+" + "xyz"[a]
+        up, long = _first_up(node, thin, profile), "+" + "xyz"[a]
     z, x = np.array(AXIS[up], float), np.array(AXIS[long], float)
     y = np.cross(z, x)
     rot = np.array([x, y, z])

@@ -2,14 +2,14 @@
 nailed to the members under it (`kernel.framing.sheet_nail_facts`): the fewest nails at Eurocode 5's sheathing
 spacings, 150mm where the sheet's edge lands and 300mm on an intermediate support, too few or too short nails failing,
 a nail run out of the far side warning, end grain refused; a sheet never nailed into; the `board-stock` and
-`board-size` lints and `[board]`; `aicad.guillotine.nest` and `nail_row`; the fab pack's `boards.md` and its layouts."""
+`board-size` lints and `[board]`; `aicad.kits.wood.guillotine.nest` and `nail_row`; the fab pack's `boards.md` and its layouts."""
 import math
 
 import pytest
 
 from aicad import Assembly, Box, Part, build, mm
-from aicad import guillotine
-from aicad.guillotine import Piece
+from aicad.kits.wood import guillotine
+from aicad.kits.wood.guillotine import Piece
 from aicad.kits.framing import board_rules as rules
 from aicad.cards import timber
 from aicad.kits import framing
@@ -246,7 +246,7 @@ def test_board_reads_from_the_profile(tmp_path):
 # --- nesting ---------------------------------------------------------------------------------------------------------
 
 def _nest(pieces):
-    """The sheet goods' nest (`aicad.guillotine.nest`) on the sheets sold with the saw's kerf."""
+    """The sheet goods' nest (`aicad.kits.wood.guillotine.nest`) on the sheets sold with the saw's kerf."""
     return guillotine.nest(pieces, rules.SHEETS, rules.KERF)
 
 

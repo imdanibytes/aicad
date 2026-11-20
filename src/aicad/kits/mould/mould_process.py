@@ -34,6 +34,7 @@ MOULD_LINTS = (
         "a concave edge between two moulded faces (sharp), or a concave fillet between them under half a turn whose "
         "radius is under [mould] fillet (0.5mm, aicad's choice: Protolabs asks for fillets about the wall)",
         "round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., reason=...)",
+        either=True,  # the corner is where two features meet (a wear bar's root in its groove): either is allowed
     ),
     LintInfo(
         "mould-boss-sink", "info", ("mould",),

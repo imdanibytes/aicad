@@ -792,7 +792,7 @@ def _gear_hints(tree: dict | None) -> list[Diagnostic]:
     source = f"{file}:{line}"
     return [Diagnostic(INFO, "gears-available", tree["path"],
                        f"{display_source(source, find_root(file))} names {named}: aicad has involute gears (aicad help "
-                       "gears, aicad://reference/gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, "
+                       "gears, aicad://reference/gears): mech.Planetary.options(ratio=, planets=, fits_in=, process=) picks the tooth counts, "
                        "mech.gear_sketch and mech.ring_sketch draw them, mech.meshes_ok and mech.turns_ok prove they mesh "
                        "and turn", source=source)]
 
@@ -986,9 +986,8 @@ def _hole_hints(part: Part, profile: Profile | None) -> list[Diagnostic]:
     constructors that know the screw, the process and the checks. A literal is read from the source (AST), never
     guessed from words (G1's lesson). Never breaks a build.
 
-    Only parts whose process adds a hole allowance (`aicad.process.HoleRules.allowance`: FDM's; M6a Task 8 decision):
-    there a hand-typed diameter is wrong in a way the spec fixes (no `[fits]
-    hole`, no teardrop). A part that is not printed (a drilled board, a bought or machined plate) is left alone:
+    Only parts whose process adds a hole allowance (`aicad.process.HoleRules.allowance`: FDM's; M6a Task 8
+    decision): there a hand-typed diameter is wrong in a way the spec fixes (no `[fits] hole`, no teardrop). A part that is not printed (a drilled board, a bought or machined plate) is left alone:
     its bare diameters are the author's drilled sizes, which the spec would mostly reproduce (ISO 273's nominal
     sizes), and hinting at them added noise to existing non-printed parts (a process-`none` M4 plate's 4.5mm holes);
     the hint is skipped there even for the old `clearance()` size, which the spec would change."""

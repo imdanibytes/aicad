@@ -404,16 +404,16 @@ class ThreadSpec:
         source = caller_source()
         self.check_foot(source)
         p = profile if profile is not None else active_profile()
-        fdm = _printed(process, source)
+        printed = _printed(process, source)
         d = self.major_d.value
-        if fdm and self.family in SEALING:
+        if printed and self.family in SEALING:
             what = "a taper" if self.tapered else "an Rp, the parallel socket of a sealing R"
             raise ThreadError(f"{self.label} is a sealing pipe thread ({what}): it seals metal to metal on its "
                               f"flanks and sealant, which a print does not hold, so aicad does not print it; on a "
                               f"print use a G thread sealed by an O-ring or a flat gasket "
                               f'(thread.pipe("G{self.size}"), aicad help fluid), or a brass threaded insert, or make '
                               f'the part machined (process = "cnc")', source=source)
-        if fdm and self.family == "metric" and d < FLOOR_D - 1e-9:
+        if printed and self.family == "metric" and d < FLOOR_D - 1e-9:
             raise ThreadError(f"{self.label}: printed threads below M5 do not hold; use hole.insert(...) or a pilot "
                               f"(hole.pilot(...)) for a screw into a print, and buy the screw", source=source)
         c = self.clearance(process=process, profile=p).value
@@ -425,7 +425,7 @@ class ThreadSpec:
                               f"foot would reach the axis; use under {foot:g}mm", source=source)
         points = ((foot + shift, -self.half_width(foot)), (big + shift, -self.half_width(big)),
                   (big + shift, self.half_width(big)), (foot + shift, self.half_width(foot)))
-        if fdm:
+        if printed:
             tolerance = None
         elif self.family == "metric":
             tolerance = "6g" if external else "6H"
@@ -438,7 +438,7 @@ class ThreadSpec:
         else:
             tolerance = "7e" if external else "7H"
         warning = (f"{self.label} prints, but M6 and up print reliably ({FDM_FLOOR})"
-                   if fdm and self.family == "metric" and d < RELIABLE_D - 1e-9 else None)
+                   if printed and self.family == "metric" and d < RELIABLE_D - 1e-9 else None)
         return ThreadForm(self, external, big + shift, big - self.depth.value + shift, c, points, tolerance, warning)
 
     def profile(self, external: bool = True, *, process: str, profile: Profile | None = None) -> Sketch:

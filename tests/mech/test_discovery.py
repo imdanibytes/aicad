@@ -176,9 +176,9 @@ class Drive(Assembly):
 
     def checks(self):
         train = self.train()
-        yield from HELICAL.checks()
-        yield from HERRINGBONE.checks()
-        yield from DRIVE.checks()
+        yield from HELICAL.checks(part=self.helical)
+        yield from HERRINGBONE.checks(part=self.herringbone)
+        yield from DRIVE.checks(parts=(self.worm, self.wheel))
         yield mech.meshes_ok(self.worm, self.wheel, DRIVE)
         yield mech.meshes_ok(self.pinion, self.rack, RACK)
         yield mech.turns_ok(self, train)
@@ -207,7 +207,7 @@ class RackPair(Assembly):
         self.rack = mech.Rack(PINION, 80*mm, 10*mm).at(RACK.pose_b(angle_a=self.turn, at=-90*deg))
 
     def checks(self):
-        yield from RACK.checks()
+        yield from RACK.checks(parts=(self.pinion, self.rack))
         yield mech.meshes_ok(self.pinion, self.rack, RACK)
         yield mech.turns_ok(self.pinion, self.rack, RACK)
 

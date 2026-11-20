@@ -72,7 +72,7 @@ class RackPair(Assembly):
         self.rack = mech.Rack(PINION, 60 * mm, 10 * mm).at(MESH.pose_b(angle_a=PHI, at=-90 * deg))
 
     def checks(self):
-        yield from MESH.checks()
+        yield from MESH.checks(parts=(self.pinion, self.rack))
         yield mech.meshes_ok(self.pinion, self.rack, MESH)
         yield no_interference(self.pinion, self.rack)
 
@@ -200,9 +200,9 @@ def test_the_rack_pairs_contact_ratio_and_flank_check():
     expected = (s1 - 18 * math.sin(a) + 1.5 / math.sin(a)) / (math.pi * 1.5 * math.cos(a))
     assert MESH.contact_ratio == pytest.approx(expected, rel=1e-12)
     assert MESH.flank_gap.value == pytest.approx(RACK.backlash.value * math.cos(a), rel=1e-12)
-    assert all(c.ok for c in MESH.checks())
+    assert all(c.ok for c in MESH.checks(process="none"))
     low = mech.GearSpec(16, 1.5 * mm, shift=0)  # a slight undercut, accepted alone
-    [flank] = [c for c in mech.Mesh(low, mech.RackSpec.of(low)).pair_checks() if "involute" in c.label]
+    [flank] = [c for c in mech.Mesh(low, mech.RackSpec.of(low)).pair_checks(process="none") if "involute" in c.label]
     assert not flank.ok and "shift >= 0.07 on 16T m1.5mm" in flank.fix
 
 
@@ -253,10 +253,10 @@ def test_tooth_depths_that_cross_are_refused():
 
 
 def test_the_pair_checks_tip_and_root_clearance():
-    [ok] = [c for c in MESH.pair_checks() if "tips clear" in c.label]
+    [ok] = [c for c in MESH.pair_checks(process="none") if "tips clear" in c.label]
     assert ok.ok and ok.measured.value == pytest.approx(0.25 * 1.5)
     deep = mech.RackSpec(1.5 * mm, addendum=1.25, dedendum=1.5)
-    [bad] = [c for c in mech.Mesh(PINION, deep).pair_checks() if "tips clear" in c.label]
+    [bad] = [c for c in mech.Mesh(PINION, deep).pair_checks(process="none") if "tips clear" in c.label]
     assert not bad.ok and "RackSpec.of(pinion)" in bad.fix
 
 

@@ -35,7 +35,7 @@ from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse, printed
 from aicad.kits.mech.tooth import fillet_for_start, flank_start
 
 CONTACT_MIN = 1.2  # the least contact ratio accepted (KHK, Shigley: 1.2 at least)
@@ -53,7 +53,7 @@ class Mesh:
         mesh = mech.Mesh(sun, planet)
         mesh.centre_distance                      # Quantity, mm
         self.b = Planet().at(mesh.pose_b(angle_a=self.crank, at=30 * deg))  # a Part extruding gear_sketch(planet)
-        yield from mesh.checks()                  # both gears' checks, then the pair's
+        yield from mesh.checks(parts=(self.a, self.b))  # each gear's checks by its part's process, the pair's
 
     A pair that cannot mesh is refused at its line (`bad-gear`), naming
     different modules or pressure angles, a ring as a, two rings,
@@ -245,14 +245,23 @@ class Mesh:
     # --- checks -------------------------------------------------------------------------
 
     @declares(many=True)  # a refusal fails these checks only, as every check function's does
-    def checks(self, name: str | None = None):
-        """Both gears' own checks (`GearSpec.checks`), then the pair's (`pair_checks`), at the user's line:
-        `yield from mesh.checks()` in a part's `checks()`."""
-        yield from self.a.checks()
-        yield from self.b.checks()
-        yield from self.pair_checks(name)
+    def checks(self, name: str | None = None, *, parts=None, process=None):
+        """Both gears' own checks (`GearSpec.checks`), each by the process it is made by, then the pair's
+        (`pair_checks`), at the user's line: `yield from mesh.checks(parts=(self.sun, self.planet))` in a part's
+        `checks()`. `parts=` the two gears' parts (a, b: each its own process), or `process=`, a kind for both or one
+        each; one of them is required (`spec.printed`)."""
+        fdm = printed("Mesh.checks", ("a", "b"), None, parts, process)
+        yield from self.a._checks(None, fdm[0])
+        yield from self.b._checks(None, fdm[1])
+        yield from self._pair_checks(name, fdm)
 
-    def pair_checks(self, name: str | None = None):
+    @declares(many=True)  # a refusal fails these checks only, as every check function's does
+    def pair_checks(self, name: str | None = None, *, parts=None, process=None):
+        """The pair's own checks (`checks()` without each gear's): `parts=` or `process=` as `checks()` takes them,
+        read by a fix that suggests a shift (each shifted gear must pass its own checks, by its process)."""
+        yield from self._pair_checks(name, printed("Mesh.pair_checks", ("a", "b"), None, parts, process))
+
+    def _pair_checks(self, name: str | None, fdm: tuple[bool, bool]):
         """The pair's analytic checks, each labelled `"<name or 'mesh a / b'>: ..."`: the same module and pressure
         angle; for a ring, more teeth than its mate, a shift at least the mate's, KHK's unshifted 20deg rules (above
         34 teeth, a difference above 9) and its tip clear of the pinion's interference point; each gear's involute
@@ -261,7 +270,7 @@ class Mesh:
         label = name or f"mesh {self.a.label} / {self.b.label}"
         a, b = self.a, self.b
         if self.rack:
-            yield from self._rack_checks(label)
+            yield from self._rack_checks(label, fdm)
             return
         yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
                        expected="one module and one pressure angle")
@@ -281,7 +290,7 @@ class Mesh:
                                expected=f"> {KHK_DIFFERENCE}",
                                fix=f"a ring at least {KHK_DIFFERENCE + 1} teeth larger than its mate")
             yield self._ring_tip_check(label)
-        yield from self._flank_checks(label)
+        yield from self._flank_checks(label, fdm)
         eps = self.contact_ratio
         note = None
         if CONTACT_MIN <= eps < CONTACT_TYPICAL:
@@ -373,12 +382,12 @@ class Mesh:
             along = line - s2 if gear is self.a else line - s1
         return along, math.hypot(gear.radii()[1], max(along, 0.0))
 
-    def _flank_checks(self, label: str):
+    def _flank_checks(self, label: str, fdm: tuple[bool, bool]):
         """Each gear's involute must reach the mate's contact: an external gear's flank start (`flank_start`, where
         the involute begins above the root fillet) at most the radius where the mate's tip first touches it (the
         start of the active profile); a ring's at least the radius the pinion's tip reaches in it."""
-        yield self._flank_check(label, self.a, self.b)
-        yield self._flank_check(label, self.b, self.a)
+        yield self._flank_check(label, self.a, self.b, fdm)
+        yield self._flank_check(label, self.b, self.a, fdm)
 
     def _flank_ok(self, gear: GearSpec) -> bool:
         """`gear`'s involute reaches its mate's contact (`gear` is this pair's a or b); False for a mate's tip past
@@ -392,7 +401,7 @@ class Mesh:
             return False
         return start >= contact - _TOL if gear.internal else start <= contact + _TOL
 
-    def _flank_check(self, label: str, gear: GearSpec, mate: GearSpec):
+    def _flank_check(self, label: str, gear: GearSpec, mate: GearSpec, fdm: tuple[bool, bool]):
         what = f"{label}: {gear.label}'s involute reaches {mate.label}'s contact"
         try:
             start = flank_start(gear).value
@@ -402,7 +411,7 @@ class Mesh:
         if along < 0:
             return check_of(what, False, measured=round(along, 4) * mm,
                             expected=f">= 0mm ({mate.label}'s tip, along the line of action from where it touches "
-                                     f"{gear.label}'s base circle)", fix=self._interference_fix(gear, mate))
+                                     f"{gear.label}'s base circle)", fix=self._interference_fix(gear, mate, fdm))
         if gear.internal:
             ok = start >= contact - _TOL
             expected = f">= {contact:.4f}mm (the deepest {mate.label}'s tip reaches in the ring)"
@@ -410,18 +419,19 @@ class Mesh:
             ok = start <= contact + _TOL
             expected = f"<= {contact:.4f}mm (where {mate.label}'s tip first touches it)"
         return check_of(what, ok, measured=round(start, 4) * mm, expected=expected,
-                        fix=None if ok else self._flank_fix(gear, mate, contact))
+                        fix=None if ok else self._flank_fix(gear, mate, contact, fdm))
 
-    def _shifted(self, gear: GearSpec, spec: GearSpec, sign: int) -> float | None:
+    def _shifted(self, gear: GearSpec, spec: GearSpec, sign: int, fdm: tuple[bool, bool]) -> float | None:
         """The least change of `spec`'s shift (one of this pair's gears), in steps of 0.01 up to 1.00 in the
         direction `sign`, after which `gear`'s involute reaches its mate's contact; each shifted spec must pass its
         own checks first, and the search stops at the first that does not (or that cannot be made or meshed). The
-        new shift, or None."""
+        new shift, or None. `fdm`: whether gear a and gear b are extruded prints (the checks each shifted spec
+        must pass)."""
         first = gear is self.a
         for step in range(1, 101):
             try:
                 moved = spec.with_shift(spec.shift + sign * step / 100)
-                if not all(c.ok for c in moved.checks()):
+                if not all(c.ok for c in moved._checks(None, fdm[0] if spec is self.a else fdm[1])):
                     return None
                 pair = Mesh(moved, self.b) if spec is self.a else Mesh(self.a, moved)
             except GearError:
@@ -430,23 +440,23 @@ class Mesh:
                 return moved.shift
         return None
 
-    def _flank_fix(self, gear: GearSpec, mate: GearSpec, contact: float) -> str:
+    def _flank_fix(self, gear: GearSpec, mate: GearSpec, contact: float, fdm: tuple[bool, bool]) -> str:
         """A smaller fillet on `gear` (the largest whose involute reaches the contact), or more shift on the mate
         (the least that passes, its own checks passing too); each computed."""
         rho = math.floor(fillet_for_start(gear, contact) * 1000) / 1000
         fix = f"root_fillet <= {rho:.3f}mm on {gear.label}"
-        shift = self._shifted(gear, mate, +1)
+        shift = self._shifted(gear, mate, +1, fdm)
         return fix if shift is None else f"{fix}, or more shift on {mate.label} (shift >= {shift:.2f})"
 
-    def _interference_fix(self, gear: GearSpec, mate: GearSpec) -> str:
+    def _interference_fix(self, gear: GearSpec, mate: GearSpec, fdm: tuple[bool, bool]) -> str:
         """The mate's tip passes `gear`'s interference point (no fillet helps): the least raise of `gear`'s shift, or
         of the mate's (it lowers the contact's start: the centre distance grows faster than the mate's tip), that
         passes, their own checks passing too."""
         options = []
-        up = self._shifted(gear, gear, +1)
+        up = self._shifted(gear, gear, +1, fdm)
         if up is not None:
             options.append(f"shift >= {up:.2f} on {gear.label}")
-        mate_up = self._shifted(gear, mate, +1)
+        mate_up = self._shifted(gear, mate, +1, fdm)
         if mate_up is not None:
             options.append(f"shift >= {mate_up:.2f} on {mate.label}")
         head = f"{mate.label}'s tip passes where the line of action touches {gear.label}'s base circle"
@@ -469,15 +479,15 @@ class Mesh:
         along = 0.0 if abs(along) <= _TOL else along
         return along, math.hypot(rb, max(along, 0.0))
 
-    def _rack_checks(self, label: str):
+    def _rack_checks(self, label: str, fdm: tuple[bool, bool]):
         """A rack pair's analytic checks: the same module, the pinion's involute reaching the rack tip's contact
         (a smaller root fillet, or more shift on the pinion), each tip clear of the other's root, the contact
         ratio (at least 1.2, a note under 1.3)."""
         a = self.a
         yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
                        expected="one module and one pressure angle")
-        yield self._rack_flank_check(label)
-        yield self._rack_clearance_check(label)
+        yield self._rack_flank_check(label, fdm)
+        yield self._rack_clearance_check(label, fdm)
         eps = self.contact_ratio
         note = None
         if CONTACT_MIN <= eps < CONTACT_TYPICAL:
@@ -487,7 +497,7 @@ class Mesh:
                        expected=f">= {CONTACT_MIN} ({CONTACT_TYPICAL} typical for smooth running)",
                        fix="more teeth on the pinion at a smaller module", note=note)
 
-    def _rack_clearance_check(self, label: str):
+    def _rack_clearance_check(self, label: str, fdm: tuple[bool, bool]):
         """Each tip clear of the other's root: the rack's tip line outside the pinion's root circle by (h_f,pinion −
         h_a,rack)·m_n, the pinion's tip inside the rack's root line by (h_f,rack − h_a,pinion)·m_n (the shift moves
         both together)."""
@@ -505,7 +515,7 @@ class Mesh:
                         expected=f"> 0mm (the rack's tip to {a.label}'s root {pinion_root:.4g}mm, {a.label}'s tip to "
                                  f"the rack's root {rack_root:.4g}mm; 0.25·m standard)", fix=fix)
 
-    def _rack_flank_check(self, label: str):
+    def _rack_flank_check(self, label: str, fdm: tuple[bool, bool]):
         a, b = self.a, self.b
         what = f"{label}: {a.label}'s involute reaches {b.label}'s contact"
         try:
@@ -514,7 +524,7 @@ class Mesh:
             return check_of(what, False, fix=exc.message)
         along, contact = self._rack_contact()
         if along < 0:
-            shift = self._shifted(a, a, +1)
+            shift = self._shifted(a, a, +1, fdm)
             more = (f"shift >= {shift:.2f} on {a.label}" if shift is not None else
                     f"no shift within 1.00 clears it; more teeth on {a.label}")
             return check_of(what, False, measured=round(along, 4) * mm,
@@ -527,7 +537,7 @@ class Mesh:
         if not ok:
             rho = math.floor(fillet_for_start(a, contact) * 1000) / 1000
             fix = f"root_fillet <= {rho:.3f}mm on {a.label}"
-            shift = self._shifted(a, a, +1)
+            shift = self._shifted(a, a, +1, fdm)
             if shift is not None:
                 fix += f", or more shift on {a.label} (shift >= {shift:.2f})"
         return check_of(what, ok, measured=round(start, 4) * mm,

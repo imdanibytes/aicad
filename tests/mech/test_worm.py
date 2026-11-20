@@ -71,10 +71,10 @@ def test_bad_pairs_are_bad_gear(kwargs, words):
 
 def test_on_fdm_a_small_lead_angle_and_module_note():
     with using(Profile(process="fdm")):
-        checks = list(mech.WormPair(1.5 * mm, 1, 30, lead_angle=2.5 * deg).checks())
+        checks = list(mech.WormPair(1.5 * mm, 1, 30, lead_angle=2.5 * deg).checks(process="fdm"))
         [lead] = [c for c in checks if "lead angle" in c.label]
         assert lead.ok and "overhangs a lot when printed with its axis vertical" in lead.note
-        [module] = [c for c in mech.WormPair(0.8 * mm, 1, 30, 10 * mm).checks() if c.label.endswith("module at least 1mm")]
+        [module] = [c for c in mech.WormPair(0.8 * mm, 1, 30, 10 * mm).checks(process="fdm") if c.label.endswith("module at least 1mm")]
         assert module.ok and module.note.startswith("warning: module")
 
 
@@ -95,7 +95,7 @@ class Drive(Assembly):
         self.wheel = mech.WormWheel(PAIR, 8 * mm).at(PAIR.pose_wheel())
 
     def checks(self):
-        yield from PAIR.checks()
+        yield from PAIR.checks(parts=(self.worm, self.wheel))
         yield mech.meshes_ok(self.worm, self.wheel, PAIR)
         yield no_interference(self.worm, self.wheel)
 
@@ -243,9 +243,9 @@ def test_on_fdm_the_wheels_normal_module_is_the_one_noted():
     """The wheel's tooth is cut at the normal module m_x·cosγ: m_x 1.0 at 25deg is 0.906mm, under the FDM floor;
     one module check, its note naming the wheel's normal module."""
     with using(Profile(process="fdm")):
-        [module] = [c for c in mech.WormPair(1.0 * mm, 4, 40, lead_angle=25 * deg).checks()
+        [module] = [c for c in mech.WormPair(1.0 * mm, 4, 40, lead_angle=25 * deg).checks(process="fdm")
                     if c.label.endswith("module at least 1mm")]
-        [fine] = [c for c in PAIR.checks() if c.label.endswith("module at least 1mm")]
+        [fine] = [c for c in PAIR.checks(process="fdm") if c.label.endswith("module at least 1mm")]
     assert module.ok and module.note.startswith("warning: module") and "0.906" in module.note
     assert fine.ok and fine.note is None
 

@@ -16,7 +16,6 @@ from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.process import process_of, processes
 from aicad.profile import active_profile, gear_backlash_for
-from aicad.run_context import checking_part, part_recording
 
 # A shift this far (in modules) below the undercut limit is a slight undercut, accepted: 16 teeth unshifted at 20deg,
 # as KHK's own internal-pair example uses (Gear Solutions: "16 teeth or less can be usable").
@@ -61,15 +60,42 @@ def inv_inverse(v: float) -> float:
     return a
 
 
-def extruded(profile, part=None) -> bool:
-    """Whether a gear's teeth are extruded prints (`aicad.process.Process.extruded`: FDM's top land at least the nozzle,
-    its module 1mm or more), read from the process of `part`, else of the part whose checks run (`checking_part`: a
-    spec's checks yielded from a part's `checks()`), else of the part recording (a spec searched in a `build()`),
-    else, with no part at all (a module-level `Planetary.options()`), the project's (`[project] process`)."""
-    for owner in (part, checking_part.get(), part_recording.get()):
-        if owner is not None:
-            return processes()[process_of(owner, profile).value].extruded
-    return processes()[profile.process].extruded
+def printed(what: str, gears: tuple[str, ...], part=None, parts=None, process=None) -> tuple[bool, ...]:
+    """Whether each of `gears` (their names, in order) is an extruded print (`aicad.process.Process.extruded`: FDM's
+    top land at least the nozzle, its module 1mm or more, its helix and lead notes), read from the process each is
+    made by: `part=` (one gear: its `Part`) or `parts=` (a `Part` per gear, in `gears`' order; a pattern of
+    them, `at_each`'s planets, as its prototype), each part's own process
+    (`process_of`: its own, an owner's or the project's), or `process=`, a kind for every gear or one per gear. A spec
+    is a value, not a part: `what` (`"Mesh.checks"`) refuses a call naming neither (`bad-gear`), never assuming the
+    project's process."""
+    from aicad.core.part import Part, PartPattern
+
+    source = _user_source()
+    one = len(gears) == 1
+    given = [k for k, v in (("part", part), ("parts", parts), ("process", process)) if v is not None]
+    if len(given) != 1:
+        how = ("part= (the gear's Part) or process= (a kind, \"fdm\")" if one else
+               f"parts= (a Part per gear: {', '.join(gears)}) or process= (a kind, \"fdm\", or one per gear)")
+        raise GearError(f"{what} reads the process the gear{'' if one else 's'} {'is' if one else 'are'} made by: "
+                        f"give {how}" + (f", not both {' and '.join(given)}" if given else ""), source=source)
+    profile = active_profile()
+    every = processes()
+    if process is not None:
+        kinds = (process,) * len(gears) if isinstance(process, str) else \
+            tuple(process) if isinstance(process, (tuple, list)) else None
+        if kinds is None or len(kinds) != len(gears) or not all(isinstance(k, str) and k in every for k in kinds):
+            raise GearError(f"{what} process= is a process kind ({', '.join(every)})"
+                            + ("" if one else f", or one per gear ({', '.join(gears)})")
+                            + f", got {value_text(process)}", source=source)
+        return tuple(every[k].extruded for k in kinds)
+    owners = (part,) if part is not None else tuple(parts) if isinstance(parts, (tuple, list)) else None
+    if owners is not None:  # a patterned gear (`at_each`: the planets) is its prototype's process
+        owners = tuple(o.prototype if isinstance(o, PartPattern) else o for o in owners)
+    if owners is None or len(owners) != len(gears) or not all(isinstance(o, Part) for o in owners):
+        raise GearError(f"{what} {'part=' if one else 'parts='} is "
+                        + ("the gear's Part" if one else f"a Part per gear ({', '.join(gears)})")
+                        + f", got {value_text(part if one else parts)}", source=source)
+    return tuple(every[process_of(o, profile).value].extruded for o in owners)
 
 
 def check_of(name: str, ok: bool, measured=None, expected=None, fix: str | None = None,
@@ -482,15 +508,18 @@ class GearSpec:
     # --- checks -------------------------------------------------------------------------
 
     @declares(many=True)  # a refusal fails these checks only, as every check function's does
-    def checks(self, name: str | None = None):
-        """The spec's own checks, at the user's line (`yield from spec.checks()` in a part's `checks()`): no
-        undercut; the top land (at least the nozzle on an FDM part, else more than 0mm); on FDM, the module
-        at least 1mm (a warning note only: it always passes); on FDM, a helical gear's helix angle at most 30deg (45deg
-        for a herringbone; a warning note only). FDM is the process of the part whose checks yield them (`extruded`),
-        not the project's."""
+    def checks(self, name: str | None = None, *, part=None, process=None):
+        """The spec's own checks, at the user's line (`yield from spec.checks(part=self.gear)` in a part's
+        `checks()`): no undercut; the top land (at least the nozzle on an FDM gear, else more than 0mm); on FDM, the
+        module at least 1mm (a warning note only: it always passes); on FDM, a helical gear's helix angle at most 30deg
+        (45deg for a herringbone; a warning note only). FDM is the process the gear is made by: its `part=`'s, or
+        `process=` (`printed`); one of them is required."""
+        yield from self._checks(name, *printed("GearSpec.checks", ("gear",), part, None, process))
+
+    def _checks(self, name: str | None, fdm: bool):
+        """`checks()` with whether the gear is an extruded print (`fdm`) known."""
         label = name or self.label
         profile = active_profile()
-        fdm = extruded(profile)
         expected = None if self.internal else (f">= {self._limit():.2f} (down to {UNDERCUT_SLACK} below it is a slight "
                                                f"undercut, accepted)")
         yield check_of(f"{label}: no undercut", not self.undercut, measured=None if self.internal else self.shift,

@@ -129,7 +129,7 @@ def test_the_tree_shows_the_backlash_used_and_where_it_came_from():
 
 def test_the_specs_checks_on_fdm():
     with using(Profile(process="fdm")):
-        checks = list(mech.GearSpec(12, 0.8 * mm).checks())
+        checks = list(mech.GearSpec(12, 0.8 * mm).checks(process="fdm"))
     module = next(c for c in checks if "module" in c.label)
     assert module.ok and module.note.startswith("warning")
     land = next(c for c in checks if "top land" in c.label)
@@ -167,7 +167,7 @@ class Pinion(Part):
         self.body = Extrude(Sketch.circle(self.spec.root_d / 2), 3 * mm)
 
     def checks(self):
-        yield from self.spec.checks(name="pinion")
+        yield from self.spec.checks(name="pinion", part=self)
 
 
 def test_a_failed_checks_message_ends_with_its_fix_and_a_passed_one_reads_its_note():
@@ -193,7 +193,7 @@ def test_pointedness_at_construction_is_geometry_not_the_backlash_in_force():
     with using(Profile(gear_backlash=0.3 * mm)):
         s = mech.GearSpec(12, 1 * mm, shift=0.7)
     assert s.top_land.value < 0  # 0.1mm, the default profile's, in force here
-    land = next(c for c in s.checks() if "top land" in c.label)
+    land = next(c for c in s.checks(process="none") if "top land" in c.label)
     assert not land.ok and "fewer, larger teeth" in land.fix
     with pytest.raises(mech.GearError, match="pointed"):
         mech.GearSpec(12, 1 * mm, shift=0.7, backlash=0.1 * mm)
@@ -234,9 +234,9 @@ def test_the_undercut_floor_is_one_number_in_the_message_and_the_check():
     with pytest.raises(mech.GearError) as exc:
         mech.GearSpec(25, 1 * mm, shift=-0.8)
     assert 'shift="auto" applies 0.00 (or give shift >= -0.46)' in exc.value.message
-    check = next(c for c in mech.GearSpec(25, 1 * mm, shift=-0.5).checks() if "undercut" in c.label)
+    check = next(c for c in mech.GearSpec(25, 1 * mm, shift=-0.5).checks(process="none") if "undercut" in c.label)
     assert check.ok and check.expected.startswith(">= -0.46")
-    check = next(c for c in mech.GearSpec(12, 1 * mm).checks() if "undercut" in c.label)
+    check = next(c for c in mech.GearSpec(12, 1 * mm).checks(process="none") if "undercut" in c.label)
     assert check.expected.startswith(">= 0.30")
 
 

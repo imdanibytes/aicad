@@ -2,7 +2,7 @@
 
 The gear kit: a planetary gearbox from `mech.Planetary.options`, helical gears, worms, racks and trains, proved to mesh and turn; the full reference is `uv run aicad help gears`. [Back to the README](../../README.md#documentation)
 
-An agent never draws a tooth by hand. It starts at the top, `mech.Planetary.options(ratio=, planets=, fits_in=)` (`from aicad.kits import mech`), which picks tooth counts that mesh, fit and assemble, ranked and explained. The kit returns the gears' specs and their poses for any turn of the carrier (`crank`); the agent designs the carrier, the hubs and the bores itself, as ordinary parts. `mech.SpurGear` and `mech.RingGear` are ready-made gears, and `mech.gear_sketch` and `mech.ring_sketch` the outlines for a gear of your own. This is [examples/gearbox/](../../examples/gearbox/):
+An agent never draws a tooth by hand. It starts at the top, `mech.Planetary.options(ratio=, planets=, fits_in=, process=)` (`from aicad.kits import mech`), which picks tooth counts that mesh, fit and assemble, ranked and explained. The kit returns the gears' specs and their poses for any turn of the carrier (`crank`); the agent designs the carrier, the hubs and the bores itself, as ordinary parts. `mech.SpurGear` and `mech.RingGear` are ready-made gears, and `mech.gear_sketch` and `mech.ring_sketch` the outlines for a gear of your own. This is [examples/gearbox/](../../examples/gearbox/):
 
 ```toml project.toml
 [project]
@@ -32,7 +32,7 @@ cable here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
 from aicad.kits import mech
 
-GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)[0]  # sun 15, planets 18, ring 51, module 1mm
+GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, process="fdm")[0]  # sun 15, planets 18, ring 51, module 1mm
 WIDTH = 6 * mm
 PIN = 3 * mm
 SHAFT_D, SHAFT_FLAT = 5 * mm, 4.5 * mm  # the D-shaft's diameter and the size across its flat
@@ -70,7 +70,7 @@ class Gearbox(Assembly):
         self.shaft = Shaft().at(GB.sun_pose(self.crank, n=-10 * mm))  # turned with the sun, its flat on the bore's
 
     def checks(self):
-        yield from GB.checks()
+        yield from GB.checks(parts=(self.sun, self.planets, self.ring))
         yield mech.meshes_ok(self.sun, self.planets, GB.sun_planet)
         yield mech.meshes_ok(self.planets, self.ring, GB.planet_ring)
         yield mech.turns_ok(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
@@ -82,7 +82,7 @@ class Gearbox(Assembly):
 __main_part__ = Gearbox
 ```
 
-Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: undercut, top land, contact ratio and the planetary conditions. `mech.meshes_ok` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns_ok` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](../images/g1/gearbox-iso.png), [top](../images/g1/gearbox-top.png)
+Three checks prove it works. `GB.checks(parts=...)` is analytic and takes milliseconds, each gear held to the rules of the process its part is made by (an FDM gear's top land at least the nozzle; `process=` where there is no part, never the project's process; `options()` takes `process=` the same way, a search having no part): undercut, top land, contact ratio and the planetary conditions. `mech.meshes_ok` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns_ok` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](../images/g1/gearbox-iso.png), [top](../images/g1/gearbox-top.png)
 
 Helical gears, worms, racks and trains (G2a) follow the same layers. `mech.GearSpec(20, 1.5*mm, helix_angle=20*deg, hand="right")` is a helical gear: `module` is the normal module, a pair has opposite hands (`mech.Mesh` refuses one hand, naming the fix), and `mech.SpurGear` twists its teeth along a true helix (`Extrude(..., twist=)`; with `herringbone=True`, one Extrude whose two halves twist opposite ways). `mech.WormPair(module=, starts=, wheel_teeth=, worm_d=)` is a worm drive: the worm's axial module, its ratio, lead angle, centre distance and a `self_locking` band that is never a guarantee; `mech.Worm` is a ZI worm swept along a true helix, `mech.WormWheel` a plain helical wheel (point contact). `mech.Mesh(PINION, mech.RackSpec.of(PINION))` is a rack pair (`travel_per_turn` is π·m·z) and `mech.Rack` the rack, running its length along +x from its origin, in `segments=` when it is longer than the bed. A `mech.Train` chains pairs through shared shafts: one input turn places every member (`train.poses(train.input_at(member, position))`), and parts fixed to a member move with it (`carried=`: a carriage jointed to the rack's `back` port).
 
@@ -141,7 +141,7 @@ class Drive(Assembly):
 
     def checks(self):
         train = self.train()
-        yield from DRIVE.checks()
+        yield from DRIVE.checks(parts=(self.worm, self.wheel))
         yield mech.meshes_ok(self.worm, self.wheel, DRIVE)
         yield mech.meshes_ok(self.pinion, self.rack, RACK)
         yield mech.turns_ok(self, train)

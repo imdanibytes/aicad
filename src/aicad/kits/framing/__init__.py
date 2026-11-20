@@ -1391,4 +1391,4 @@ KIT = register(Kit(
     processes=PROCESSES, settings=SETTINGS,
     # its checks' warnings (`kernel.framing`): a nail out of the far side, a member a nail may split, a deep notch
     warnings=("framing-nail-through", "framing-nail-split", "framing-notch"),
-    materials=framing_materials.MATERIALS))
+    properties=framing_materials.PROPERTIES, materials=framing_materials.MATERIALS))

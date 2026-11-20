@@ -17,7 +17,7 @@ grain along its declared `grain` axis or its longest (`aicad.kits.wood.wood_rule
   flat: a `wood.movement_ok` check naming the part as its board (its breadboards, buttons or battens `held_by`) does,
   and the build drops the warning once the checks have declared (`held_flat`).
 
-A part of a material aicad has no movement for (not in `SPECIES`) is named as such in `wood-stock`; an engineered
+A part of a material aicad has no movement for (not in `species_names()`) is named as such in `wood-stock`; an engineered
 sheet (plywood, MDF) is read as a sheet: its thickness and outline, no quarter and no movement."""
 from contextlib import contextmanager
 import math
@@ -98,7 +98,7 @@ def what_text(d: dict) -> str:
     """`white oak, quartersawn`, or the material's name for a wood aicad has no movement for."""
     sp = d["species"]
     if sp is None:
-        return f"{d['material']} (no movement data: not one of aicad.kits.wood.wood_rules.SPECIES)"
+        return f"{d['material']} (no movement data: not one of aicad.kits.wood.wood_rules.species_names())"
     if sp.stable:
         return sp.title
     if not isinstance(d["sawn"], str):

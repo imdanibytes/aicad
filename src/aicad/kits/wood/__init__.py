@@ -891,7 +891,7 @@ def seasonal(material: str, size: Quantity, *, sawn: str = "flat", across: str =
     sp = rules.species(material) if isinstance(material, str) else None
     if sp is None:
         raise ModelError(f"wood.seasonal({value_text(material)}): no movement data for it; a wood of "
-                         f"{', '.join(n for n, v in rules.SPECIES.items() if not v.stable)}", code="bad-feature-args",
+                         f"{', '.join(n for n in rules.species_names() if not rules.species(n).stable)}", code="bad-feature-args",
                          source=source)
     if sawn not in rules.SAWN or across not in ("width", "thickness"):
         raise ModelError(f"wood.seasonal() sawn={value_text(sawn)}, across={value_text(across)}: sawn is one of "
@@ -1106,4 +1106,4 @@ KIT = register(Kit(
     # its checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a glued tenon moving
     # more than `wood_rules.GLUE_MOVE` across its glue line over the year
     warnings=("wood-tenon", "wood-tenon-width"),
-    materials=wood_materials.MATERIALS))
+    properties=wood_materials.PROPERTIES, materials=wood_materials.MATERIALS))

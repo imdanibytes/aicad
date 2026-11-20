@@ -14,7 +14,7 @@ from aicad.kits.wood import wood_rules as rules
 from aicad.kits import wood
 from aicad.profile import Profile
 
-WOODS = [n for n, s in rules.SPECIES.items() if not s.stable]
+WOODS = [n for n in rules.species_names() if not rules.species(n).stable]
 
 
 @given(st.sampled_from(WOODS), st.sampled_from(rules.SAWN), st.sampled_from(("width", "thickness")),

@@ -14,7 +14,7 @@ from aicad.kits import wood
 from aicad.profile import Profile
 
 OAK = Profile(process="wood", material="white_oak")
-WOODS = [n for n, s in rules.SPECIES.items() if not s.stable]
+WOODS = [n for n in rules.species_names() if not rules.species(n).stable]
 
 
 @given(st.floats(0, 94), st.floats(0.1, 5), st.floats(0, 40))

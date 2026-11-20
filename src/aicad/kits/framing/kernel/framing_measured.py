@@ -385,7 +385,7 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
 
     if isinstance(a_part, SheetPanel):
         return sheet_nail_facts(a_built, b_built, a_part, b_part, nails, size)
-    rho = rules.RHO_K.get(getattr(a_part.spec, "grade", None) or "", rules.RHO_K_DEFAULT)
+    rho = rules.rho_k(getattr(a_part.spec, "grade", None))
     need = rules.PENETRATION * d
     if skew:
         return skew_facts(a_built, b_built, a_part, b_part, nails, size)
@@ -710,7 +710,7 @@ def run_uplift(node, decl, call) -> CheckResult:
 # --- a nail joint's capacity -----------------------------------------------------------------------------------
 
 def _rho(part) -> float:
-    return rules.RHO_K.get(getattr(optional(part, "spec"), "grade", None) or "", rules.RHO_K_DEFAULT)
+    return rules.rho_k(getattr(optional(part, "spec"), "grade", None))
 
 
 def nail_capacity(f: dict, a_part, b_part, nails: int, service: int = 2, secondary: bool = False) -> dict:
@@ -860,7 +860,7 @@ def sheet_nail_rd(kind: str, t: float, size: str, rho_frame: float, duration: st
     1.3, times 1.2 at the sheet's edge)."""
     d, length = rules.nail(size)
     pen = length - t
-    rho_sheet = rules.RHO_K_OSB if kind == "osb" else rules.RHO_K_PLYWOOD
+    rho_sheet = rules.sheet_rho_k(kind)
     fh1, fh2 = rules.embedment_panel(d, kind, t, rho_sheet), rules.embedment(d, rho_frame)
     fax = rules.withdrawal(d, pen, t, rho_frame, rho_sheet)
     fv, mode = rules.johansen(fh1, fh2, t, pen, d, rules.yield_moment(d), fax)

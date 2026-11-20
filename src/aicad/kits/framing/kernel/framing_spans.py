@@ -420,7 +420,7 @@ def span_facts(m_built, supports: list, part, dead: float, imposed: float, spaci
     spec = part.spec
     if isinstance(spec, Metric):
         fg, fq, f = GAMMA_G, GAMMA_Q, spec.fm_d.value
-        fv, kcr = KMOD * rules.FV_K.get(spec.grade, rules.FV_K["C16"]) / GAMMA_M, rules.K_CR
+        fv, kcr = KMOD * rules.fv_k(spec.grade) / GAMMA_M, rules.K_CR
         rule = f"EN 1995-1-1: 1.35G + 1.5Q against {spec.grade}'s fm,d {f:.2f}MPa"
     elif isinstance(spec, Dimensional) and spec.fb is not None:
         fg, fq, f, fv, kcr = 1.0, 1.0, spec.fb.value, rules.FV_NDS_SPF, 1.0

@@ -12,6 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
+from aicad import materials as registry
 from aicad.cards._core import Source
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import turn as _turn
@@ -77,16 +78,41 @@ ALONG_PRE, ACROSS_PRE, END_PRE, EDGE_PRE = 5.0, 3.0, 7.0, 3.0
 END_LOADED_PRE = 12.0
 SKEW_FROM = 1.0 / 3.0  # of its length: where a skew nail starts, from the joint's face (`SKEW_START`)
 SKEW_DEG = 30.0  # deg: a skew nail to the square of the joint's face (`SKEW_ANGLE`)
-# characteristic densities (kg/m3) by strength class (the timber card's C16, Polarlog; C24 350), for MIN_T's second
-# figure; a member of no listed class reads 350
-RHO_K = {"C16": 310.0, "C24": 350.0}
-RHO_K_DEFAULT = 350.0
+RHO_K_DEFAULT = 350.0  # kg/m3: a member of no strength class's characteristic density (`rho_k`), MIN_T's second figure
 
 NOTCH_MAX = 1.0 / 3.0  # of the depth: a birdsmouth's seat cut (`BIRDSMOUTH`)
 SAG = 300.0  # span / this: the instantaneous deflection limit (`DEFLECTION`)
 
 KERF = 3.0  # mm between pieces on one length (`CUT_LIST`)
 END_TRIM = 5.0  # mm off each end of a length sold
+
+
+def strength_class(grade) -> str | None:
+    """The registered material (`c16`, `c24`) of a strength class as a member's spec spells it (`"C16"`), else
+    None."""
+    if not isinstance(grade, str) or not grade.startswith("C") or not registry.known(grade.lower()):
+        return None
+    return grade.lower()
+
+
+def rho_k(grade) -> float:
+    """The characteristic density (kg/m3) of a member of strength class `grade` (the framing kit's `rho_k` of its
+    material), else `RHO_K_DEFAULT`."""
+    found = registry.value(strength_class(grade), "rho_k")
+    return RHO_K_DEFAULT if found is None else found.number
+
+
+def sheet_rho_k(kind: str) -> float:
+    """A sheathing sheet's characteristic density (kg/m3): OSB/3's (`kind` "osb") or plywood's (any other), the
+    framing kit's `rho_k` of `osb3` or `plywood`."""
+    return registry.value("osb3" if kind == "osb" else "plywood", "rho_k").number
+
+
+def fv_k(grade) -> float:
+    """The characteristic shear strength f_v,k (MPa, `EC5_SHEAR`) of a member of strength class `grade` (the framing
+    kit's `fv_k` of its material), else C16's."""
+    found = registry.value(strength_class(grade), "fv_k")
+    return (found if found is not None else registry.value("c16", "fv_k")).number
 
 
 def nail(name: str) -> tuple[float, float] | None:
@@ -508,14 +534,10 @@ END_GRAIN_PEN = 10.0  # d: ... at least this far in, and at least `END_GRAIN_NAI
 END_GRAIN_NAILS = 3
 K_N_SOLID = 5.0  # 6.5.2's k_n for solid timber (`EC5_NOTCH`)
 K_CR = 0.67  # 6.1.7's crack factor for solid timber (`EC5_SHEAR`)
-FV_K = {"C16": 3.2, "C24": 4.0}  # MPa (`EC5_SHEAR`)
 FV_NDS_SPF = 135 * 0.006894757293168  # MPa: NDS Fv, SPF No.1/No.2 (`NDS_FV`)
 RACKING_EDGE = 1.2  # a sheet's edge fastener's lateral design capacity, times (`EC5_RACKING`)
 BUCKLE = 100.0  # b_net / t: the sheathing's buckling disregarded up to this (`EC5_RACKING`)
 NARROW = 0.25  # of the wall's height: a narrower sheathed panel is not counted (`EC5_RACKING`)
-RHO_K_OSB = 550.0  # kg/m3: OSB/3's characteristic density, for a nail head's pull-through (typical, from memory)
-RHO_K_PLYWOOD = 410.0  # kg/m3: an exterior softwood plywood's characteristic density, its embedment strength and a
-# nail head's pull-through (typical, from memory: EN 12369-2 gives none; a maker's declaration governs)
 
 
 def k_mod(duration: str, service: int = 2, kind: str = "timber") -> float | None:

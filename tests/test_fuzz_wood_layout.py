@@ -64,7 +64,7 @@ def test_offcuts_never_overlap(first, then, kerf):
             assert not any(overlaps(c, o, kerf) for o in b.cuts[i + 1:])
 
 
-WOODS = [n for n, s in rules.SPECIES.items() if not s.stable]
+WOODS = [n for n in rules.species_names() if not rules.species(n).stable]
 
 
 @given(st.sampled_from(WOODS), st.lists(st.tuples(st.sampled_from(rules.SAWN), st.floats(20, 300)), min_size=2,

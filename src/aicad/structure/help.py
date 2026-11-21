@@ -57,7 +57,7 @@ def structure_text() -> str:
     """The page."""
     from aicad.structure import data as d
 
-    petg = d.PRINTED["petg"]
+    petg = d.material("petg")
     along = d.allowable(petg, True, "sustained").value.value
     across = d.allowable(petg, False, "sustained").value.value
     warm = d.temperature_factor(petg, d.STEPPER_TEMP).value
@@ -218,8 +218,8 @@ def structure_text() -> str:
         "  a welded tube frame's nominal stress ranges: below); creep",
         "  only as a week's clamp loss. One slicing axis per part: an L's other leg is no beam of its own. Cases are",
         "  solved separately, not summed (contacts make them non-additive). A path part's allowables are its",
-        f"  material's, whatever its process: the printed ones ({', '.join(d.PRINTED)}) and the metals",
-        f"  ({', '.join(d.METAL)}), at their typical yield (aicad help materials; an",
+        f"  material's, whatever its process: the printed ones ({', '.join(d.printed())}) and the metals",
+        f"  ({', '.join(d.metals())}), at their typical yield (aicad help materials; an",
         "  aicad.parts extrusion is aluminium_6063's), so a machined aluminium_6061 plate is rated. Wood, plywood",
         "  and the other materials have none: a path part with no strength data fails the check, naming it: leave",
         "  it off the path (a plywood board is a Support). Feet and supports hold both ways: tipping or lifting off",

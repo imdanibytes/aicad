@@ -18,6 +18,7 @@ from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.ops import fuse
 from aicad.kernel.print_lints import thin_walls
 from aicad.kernel.tagged import TaggedShape
+from aicad.process import material_of, material_value
 from aicad.refs.tags import Tag, TagTable
 from tests.kits_toy.pottery.features import FootRing
 
@@ -26,13 +27,22 @@ SLIP_DENSITY = 1.8  # g/ml: a casting slip's (about 1.75 to 1.85 for stoneware)
 
 
 def _slip_wall(shape, part, names, sources, profile) -> list:
-    """`slip-wall` warnings: every wall of `shape` under `[slipcast] min_wall` between opposite flat faces."""
+    """`slip-wall` warnings: every wall of `shape` under `[slipcast] min_wall` between opposite flat faces, as cast:
+    a part is drawn fired, and cast in the mould wider by its clay body's `firing_shrinkage` (the kit's material
+    property, `aicad.process.material_value`: stoneware's, or the project's own), none for a material without one."""
     least = profile.settings("slipcast").min_wall.value
+    found = material_value(part, profile, "firing_shrinkage")
+    shrink = 0.0 if found is None else found.number
+
+    def cast(t: float) -> str:
+        return "" if found is None else (f" fired, cast {t / (1 - shrink):.3g}mm at "
+                                         f"{material_of(part, profile).value}'s {shrink * 100:g}% firing shrinkage")
+
     return [face_diag("warning", "slip-wall", part,
-                      f"slip-cast wall between {names(a)} and {names(b)} is {t:g}mm thick (min {least:g}mm: "
+                      f"slip-cast wall between {names(a)} and {names(b)} is {t:g}mm thick{cast(t)} (min {least:g}mm: "
                       "thinner slumps or cracks as the mould opens)",
-                      sources, (a, b), measured=t * mm, expected=Bound(">=", least * mm), location=mid)
-            for t, a, b, mid in thin_walls(shape, least)]
+                      sources, (a, b), measured=t / (1 - shrink) * mm, expected=Bound(">=", least * mm), location=mid)
+            for t, a, b, mid in thin_walls(shape, least * (1 - shrink))]
 
 
 def _settings(profile):

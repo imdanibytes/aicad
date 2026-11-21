@@ -14,8 +14,9 @@ clearances in `checks()`, registered as the `growth` analysis kit (`KIT`).
   joints), each part growing about the point its path enters it (`aicad.kits.growth.growth_model`). T is `temperature` by
   facet name: a `thermal.network` of the same checks() where there is one (the core composes it; `network=` names one
   of several), else each part's `service_temp`. α is the part class's `expansion`, else the project's
-  `[materials.<name>] expansion`, else the kit's table (`growth_data`, sourced, with a band). **Free expansion only**:
-  no thermal stress, no bowing, no constrained mismatch where two paths meet.
+  `[materials.<name>] expansion`, else the registry's (the kit gives the built-in materials theirs: `growth_data`,
+  sourced, with a band). **Free expansion only**: no thermal stress, no bowing, no constrained mismatch where two
+  paths meet.
 - `gap_hot_ok(a, b, min=)`: the gap between two ports as drawn (the core's `kernel.measure.static.cold_gap`) plus their
   ends' free growth along its normal, over its band: pass, fail (`hot-gap`) or a pass that warns `hot-gap-band`.
 
@@ -25,7 +26,9 @@ run them. The kit imports no other kit: it reads `temperature` by name. Its kern
 from dataclasses import dataclass
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import Code, MaterialProperty, Solver, Table, solver_for
+from aicad.materials import Property
+from aicad.kits.growth.growth_data import VALUES
+from aicad.analysis.kits import Code, Solver, Table, solver_for
 from aicad.kit import Kit, register
 from aicad.checks import Declaration, Measured, _face_name
 from aicad.core.declaration import check_part
@@ -33,7 +36,6 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.growth.growth_data import parse_expansion
 from aicad.kits.growth.growth_model import T_REF, FreeGrowth
 
 _KERNEL = "aicad.kits.growth.kernel.growth_reader"
@@ -175,8 +177,9 @@ KIT = register(Kit(
     codes=(Code("hot-gap", "growth.gap_hot_ok: a gap under its limit once grown, across its band"),
            Code("hot-gap-band", "growth.gap_hot_ok: a hot gap's band that straddles its limit (the assumed figures "
                                 "decide it)")),
-    properties=(MaterialProperty("expansion", "1/K", "its linear thermal expansion α: growth.free's strain and shifts",
-                                parse_expansion, "aicad.kits.growth.growth_data:expansion_of", "23e-6"),),
+    properties=(Property("expansion_along", "1/K", "a wood's linear thermal expansion along its grain (its expansion is "
+                         "across it): growth.free's strain and shifts", "growth", sourced=True),),
+    material_values=VALUES,
     tables=(Table("shift"), Table("strain", cell=_micro)),
     asking="Free thermal growth is yielded from checks(): yield growth.free(anchor=self.frame) (from aicad.kits import "
            "growth), with growth.gap_hot_ok(a, b, min=) to hold a clearance hot (aicad help growth).",

@@ -17,7 +17,7 @@ from aicad.core.vec import dot as _dot
 from aicad.cards.timber import Dimensional, GAMMA_G, GAMMA_M, GAMMA_Q, KMOD, Metric
 from aicad.kernel.measure import _child, _result
 from aicad.kits.framing import joints_of
-from aicad.process import MATERIALS
+from aicad.materials import density as density_of
 
 
 TOUCH = 0.02  # mm: two members this near touch
@@ -420,7 +420,7 @@ def span_facts(m_built, supports: list, part, dead: float, imposed: float, spaci
     spec = part.spec
     if isinstance(spec, Metric):
         fg, fq, f = GAMMA_G, GAMMA_Q, spec.fm_d.value
-        fv, kcr = KMOD * rules.FV_K.get(spec.grade, rules.FV_K["C16"]) / GAMMA_M, rules.K_CR
+        fv, kcr = KMOD * rules.fv_k(spec.grade) / GAMMA_M, rules.K_CR
         rule = f"EN 1995-1-1: 1.35G + 1.5Q against {spec.grade}'s fm,d {f:.2f}MPa"
     elif isinstance(spec, Dimensional) and spec.fb is not None:
         fg, fq, f, fv, kcr = 1.0, 1.0, spec.fb.value, rules.FV_NDS_SPF, 1.0
@@ -520,7 +520,7 @@ def span_of(node, span, decl, depth: int = 0) -> dict:
     m = _child(node, span.member, decl)
     sups = [_child(node, s, decl) for s in span.supports]
     name = getattr(span.member, "material", None)  # framing.member sets its strength class
-    density = MATERIALS.get(name) if isinstance(name, str) else None
+    density = density_of(name)
     points = []
     for load, at in span.point:
         pg, pq = load_gq(node, load, decl, depth + 1)

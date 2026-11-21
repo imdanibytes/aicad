@@ -24,6 +24,7 @@ from aicad.fab.gaps import FabGap
 from aicad.core.graph import walk as _walk
 from aicad.core.part_fields import optional
 from aicad.traits import has
+from aicad.materials import density
 
 DIR = "welds"
 INDEX = "welds.md"
@@ -149,14 +150,14 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     from aicad.core.boolean import Cut
     from aicad.kits.weld.kernel.tube_lints import describe, shape_text, stock_text
     from aicad.kits.weld import TubeEnvelope
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
 
     part = node.part
     if not has(part, "tube") or node.local_body is None:
         return [], set()
     ends = cut_ends(root, bom)[0].get(part, {})
     name = material_of(part, profile).value
-    d = describe(part, node.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
+    d = describe(part, node.local_body.shape, density(name))
     words = [ends.get(i, d["ends"][i]).replace("`", "") for i in (0, 1)]
     shaped = shape_text(d).rstrip("; ")
     out = [f"TUBE: {stock_text(d)}, cut {d['cut']:g} long (its longest generator {d['generator']:.1f} and an "
@@ -202,13 +203,13 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
              "Templates are at 1:1: print at 100% and check the 10mm square.", "",
              "## Cut list", "",
              "| id | tube | stock | cut (mm) | start | end | mass (g) |", "|---|---|---|---|---|---|---|"]
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
 
     buy: dict = {}
     for n in tubes:
         p = n.part
         name = material_of(p, profile).value
-        d = describe(p, n.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
+        d = describe(p, n.local_body.shape, density(name))
         e = ends.get(p, {})
         words = [e.get(i, d["ends"][i]) for i in (0, 1)]
         if e.get("vents"):

@@ -79,7 +79,8 @@ def test_a_kit_that_takes_another_kits_name_is_refused(kit):
     from dataclasses import replace
 
     with pytest.raises(facets.AnalysisError, match="its facet 'loudness' is the toy kit's"):
-        registry.register(replace(kit, name="toy2"))
+        # its facets are what clash (its property, which names its owner, is left out)
+        registry.register(replace(kit, name="toy2", properties=()))
     with pytest.raises(facets.AnalysisError, match="its code 'too-hot'"):
         registry.register(replace(kit, name="toy3", facets=(), fallbacks=(), plugins=(), views=(), properties=(),
                               codes=(kits.Code("too-hot", "a copy"),)))

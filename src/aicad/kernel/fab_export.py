@@ -759,9 +759,10 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
 def _yield_text(material: str) -> str:
     """The yield the model reads for `material` (the CAM index's material column), "" for a material without one."""
-    from aicad.structure.data import METAL
+    from aicad.structure.data import metals
 
-    metal = METAL.get(material) or METAL.get(f"aluminium_{material}")
+    every = metals()
+    metal = every.get(material) or every.get(f"aluminium_{material}")
     if metal is None:
         return ""
     return f"yield {metal.yield_.value / 1e6:g}MPa as the model reads it" if metal.yield_.value > 1e5 else \

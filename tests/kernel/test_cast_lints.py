@@ -123,10 +123,10 @@ def test_cast_section_refuses_bad_values(tmp_path, text):
 
 
 def test_grey_iron_is_a_material_with_stiffness():
-    from aicad.process import MATERIALS
+    from aicad.materials import density
     from aicad.structure.data import material
 
-    assert MATERIALS["grey_iron"] == 7.20
+    assert density("grey_iron") == 7.20
     assert material("grey_iron").e.value == 103000
 
 

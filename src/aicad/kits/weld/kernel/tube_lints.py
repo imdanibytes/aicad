@@ -16,6 +16,7 @@ from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import area, centroid, faces_of, is_planar, plane_normal, volume
 from aicad.core.part_fields import optional
 from aicad.traits import has
+from aicad.materials import density
 
 SQUARE = 1e-3  # mm: an end face this near the stock's end, square to the axis, is a square cut
 
@@ -140,14 +141,14 @@ def shape_text(d: dict) -> str:
 
 
 def _stock(shape, part, names, sources, profile) -> list[Diagnostic]:
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
 
     if not has(part, "tube"):
         return [Diagnostic(INFO, "tube-stock", part.path, f"{part.path}: a tube part that is not a weld.Tube: aicad "
                            f"reads no OD or wall from it, so names no stock", source=part.__dict__.get("_call_source") or part._source,
                            measured="not a Tube", expected="a weld.Tube")]
     name = material_of(part, profile).value
-    d = describe(part, shape, MATERIALS.get(name) if isinstance(name, str) else None)
+    d = describe(part, shape, density(name))
     weight = f"; {d['mass']:.0f}g" if d["mass"] is not None else ""
     shaped = shape_text(d)
     return [Diagnostic(INFO, "tube-stock", part.path,
@@ -166,12 +167,12 @@ def bends(part, profile=None) -> list[dict]:
     Empty for a straight tube."""
     from aicad.kits.weld import bend_stations, wall_at
     from aicad.process import material_of
-    from aicad.structure.data import METAL
+    from aicad.structure.data import metals
 
     if not optional(part, "centreline"):
         return []
     name = material_of(part, profile).value
-    metal = METAL.get(name) if isinstance(name, str) else None
+    metal = metals().get(name) if isinstance(name, str) else None
     od = part.od.value
     out = []
     for at, angle, radius in bend_stations(part):

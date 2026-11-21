@@ -64,7 +64,7 @@ RIB_TALL = Factor(3.0, FABCON_RULES)  # a rib no taller than this x the wall it 
 RIB_THIN = Factor(0.4, FABCON_RULES)  # nor thinner than this x it
 SINK = Factor(0.6, FABCON_RULES)  # `[mould] sink`'s default: a rib or boss wall over this x the wall sinks
 
-# the materials read as elastomers (aicad.process.MATERIALS): the lints cite rubber's sources for them, and the plastic
+# the materials read as elastomers (aicad.materials): the lints cite rubber's sources for them, and the plastic
 # injection moulding's (PROTOLABS_IM, FABCON_IM) for every other material (the drill housing, 2026-10-27: its ABS
 # halves' findings had cited liquid silicone and said rubber tears)
 ELASTOMERS = frozenset({"rubber", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",

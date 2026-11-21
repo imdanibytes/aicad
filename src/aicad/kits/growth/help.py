@@ -7,7 +7,7 @@ from aicad.kits.growth.growth_data import ALUMINIUM_A, PETG_A, PLA_A, STAINLESS_
 def growth_text() -> str:
     """`aicad help growth`: free thermal expansion and hot clearances."""
     def fig(a) -> str:
-        return f"{a.nominal * 1e6:g} ({a.low * 1e6:g} to {a.high * 1e6:g})"
+        return f"{a.number * 1e6:g} ({a.band[0] * 1e6:g} to {a.band[1] * 1e6:g})"
 
     lines = [
         "aicad help growth: free thermal expansion and clearances checked hot (the analysis layer, step P5)",

@@ -6,7 +6,8 @@ import pytest
 from aicad import Box, Part, build, mm
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
-from aicad.process import MATERIALS, mechanical_of, service_temp_of
+from aicad.materials import density
+from aicad.process import mechanical_of, service_temp_of
 from aicad.profile import Profile, load_profile
 from aicad.settings import ProfileError
 from aicad.structure import data as d
@@ -15,7 +16,7 @@ MPA = Quantity(1.0, "stress")
 
 
 def test_petg_from_the_datasheet_table():
-    p = d.PRINTED["petg"]
+    p = d.material("petg")
     assert p.e == 1500 * MPA and p.e.source.kind == "maker" and "Prusament PETG" in p.e.source.title
     assert p.s_xy == 47 * MPA and p.z_ratio.value == 0.81 and "Bambu" in p.z_ratio.source.title
     assert abs(p.s_z.value - 23.5) < 1e-9  # 47 x min(0.5, 0.81)
@@ -24,27 +25,27 @@ def test_petg_from_the_datasheet_table():
 
 
 def test_the_petg_sustained_allowable_is_about_12_along_and_6_across():
-    along = d.allowable(d.PRINTED["petg"], True, "sustained")
-    across = d.allowable(d.PRINTED["petg"], False, "sustained")
+    along = d.allowable(d.material("petg"), True, "sustained")
+    across = d.allowable(d.material("petg"), False, "sustained")
     assert along.value.value == pytest.approx(11.75) and across.value.value == pytest.approx(5.875)
     assert along.sf.value == 4 and "design choice" in along.sf.source.note
     assert across.k_orient.value == 0.5 and "assumed" in across.k_orient.source.note
     assert along.text().startswith("11.8MPa: σ_XY 47MPa (Prusament PETG technical data sheet v1.1 (2022), maker) x "
                                    "k_orient 1 along the layers")  # each term's source: the final review's I3
-    assert d.allowable(d.PRINTED["petg"], True, "short").value.value == pytest.approx(18.8)
+    assert d.allowable(d.material("petg"), True, "short").value.value == pytest.approx(18.8)
 
 
 def test_the_lower_across_layer_share_governs():
-    wet = d.allowable(d.PRINTED["pa_wet"], False, "sustained")  # the datasheet's Z 0.40 under the proposal's 0.5
+    wet = d.allowable(d.material("pa_wet"), False, "sustained")  # the datasheet's Z 0.40 under the proposal's 0.5
     assert wet.k_orient.value == 0.40 and wet.value.value == pytest.approx(34.3 * 0.40 / 4)
-    abs_ = d.allowable(d.PRINTED["abs"], False, "sustained")  # unenclosed ABS/ASA: CNC Kitchen's 0.3
+    abs_ = d.allowable(d.material("abs"), False, "sustained")  # unenclosed ABS/ASA: CNC Kitchen's 0.3
     assert abs_.k_orient.value == 0.3
 
 
 def test_infill_and_heat_factors():
     assert d.core_stiffness(0.4).value == pytest.approx(1084 / 1924)
     assert d.infill_strength(0.2).value == pytest.approx(23.43 / 43.56)  # ~0.54 at 20% (the research's 0.55)
-    petg, pla = d.PRINTED["petg"], d.PRINTED["pla"]
+    petg, pla = d.material("petg"), d.material("pla")
     assert d.temperature_factor(petg, 25).value == 1.0
     assert d.temperature_factor(pla, 50).value == 0.0  # PLA at 50°C: do not use
     assert d.temperature_factor(petg, 50).value == pytest.approx(0.52)  # ~0.5 at 50–60°C
@@ -61,7 +62,7 @@ def test_struts_buckle_by_euler_and_johnson():
 
 
 def test_new_materials_and_the_lookup():
-    assert MATERIALS["asa"] == 1.07 and MATERIALS["pa"] == 1.12 and MATERIALS["pa_wet"] == 1.12
+    assert density("asa") == 1.07 and density("pa") == 1.12 and density("pa_wet") == 1.12
     assert d.material("steel").e.value == 200000 and d.material("plywood") is None
 
     class Printed(Part):
@@ -72,7 +73,7 @@ def test_new_materials_and_the_lookup():
 
     result = build(Printed())
     name, data = mechanical_of(result.built.part, result.profile)
-    assert name == "petg" and data is d.PRINTED["petg"]
+    assert name == "petg" and data is d.material("petg")
 
 
 def test_service_temp():
@@ -130,20 +131,20 @@ def test_help_materials_has_the_strength_table():
 
 
 def test_the_metals_are_labelled_assumed_not_from_the_research():
-    src = d.METAL["steel"].e.source
+    src = d.material("steel").e.source
     assert src.note.startswith("assumed:") and "not in the E1 research" in src.note
 
 
 def test_abs_and_asas_hdt_is_a_hook_tests_softening_temperature():
-    asa, abs_ = d.PRINTED["asa"].hdt.source, d.PRINTED["abs"].hdt.source
+    asa, abs_ = d.material("asa").hdt.source, d.material("abs").hdt.source
     assert asa.note.startswith("assumed:") and "hook" in asa.note and "not an HDT" in asa.note
     assert abs_.note.startswith("assumed:") and "ASA's" in abs_.note
-    assert "dry" in d.PRINTED["pa_wet"].hdt.source.note  # the wet nylon's HDT is the dry one's
+    assert "dry" in d.material("pa_wet").hdt.source.note  # the wet nylon's HDT is the dry one's
 
 
 def test_the_week_of_clamp_left_is_derived_from_amza():
     for name, loss in (("pla", "3.3%"), ("petg", "11.5%")):
-        src = d.PRINTED[name].creep.source
+        src = d.material(name).creep.source
         assert src.note.startswith("derived:") and loss in src.note and "Amza" in src.title
 
 
@@ -224,7 +225,7 @@ def test_preload_is_torque_over_k_d():
 
 
 def test_an_allowables_text_names_each_terms_source():
-    text = d.allowable(d.PRINTED["petg"], False, "sustained").text()
+    text = d.allowable(d.material("petg"), False, "sustained").text()
     assert text.startswith("5.88MPa: σ_XY 47MPa (Prusament PETG technical data sheet v1.1 (2022), maker)")
     assert "x k_orient 0.5 across the layers (E1 research: Frame strength for printed machines, typical, assumed)" \
         in text
@@ -235,7 +236,7 @@ def test_an_allowables_text_names_each_terms_source():
 def test_a_metals_allowable_is_its_yield_over_the_safety_factor():
     from aicad.structure.kernel.structure_readings import _metal_allowable
 
-    text = _metal_allowable(d.METAL["steel"], "sustained", None).text()
+    text = _metal_allowable(d.material("steel"), "sustained", None).text()
     assert text == ("62.5MPa: yield 250MPa (Engineering ToolBox, typical, assumed) / SF 4 (E1 research: Frame "
                     "strength for printed machines, typical, design choice)")
     assert "layers" not in text and "infill" not in text

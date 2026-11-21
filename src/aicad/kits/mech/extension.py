@@ -33,6 +33,7 @@ from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.kits.mech.checks import _units
 from aicad.kits.mech.spec import check_of
+from aicad import materials as registry
 from aicad.kits.mech.spring import EN_10270, WIRES, CompressionSpring, SpringError
 from aicad.kits.mech.swing import Follower
 from aicad.mechanism import Mech, MechanismError
@@ -47,8 +48,6 @@ PUSH = 0.5  # a compression spring at its shortest: of Rm (`spring.STATIC`)
 LOOPS = {"full": 1.0, "half": 0.65}  # a loop's inside length L_H, of the coil's inside diameter D_i
 GAP = 1e-3  # mm: a drawn loop ends this short of the coil, so its solids never overlap (a boolean reads them apart)
 BEND_RADIUS = 2.0  # r2 / d: the bend from the body into a loop
-# g/cm3 per wire: carbon spring steel's 7.85 (EN 10270-1) and austenitic stainless 1.4310's 7.9 (EN 10088-1)
-WIRE_DENSITY = {"music_wire": 7.85, "stainless_302": 7.9}
 INDEX = (4.0, 20.0)  # EN 13906-2's spring index w = D/d
 EN_13906_2 = Source("EN 13906-2:2013, cylindrical helical extension springs", "rate G d^4 / (8 D^3 n); F = F0 + R (L - "
                     "L0); close wound body L_K = (n + 1) d; a German (full) loop's inside length 0.8 to 1.1 D_i, a half "
@@ -455,7 +454,8 @@ class SpringBetween(Part):
         else:
             coils = s.total
         wire = coils * math.hypot(math.pi * s.D.value, s.d.value)  # mm: each turn's helix
-        return math.pi * s.d.value ** 2 / 4 * wire * WIRE_DENSITY[s.material] / 1000
+        density = registry.density(WIRES[s.material][4])  # g/cm3: the wire's material's (steel, stainless_302)
+        return math.pi * s.d.value ** 2 / 4 * wire * density / 1000
 
     def solve(self, a: MemberEnd, b: MemberEnd) -> MemberState:
         """Its state between ends `a` and `b` (`aicad.mechanism.member`)."""

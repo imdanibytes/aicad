@@ -17,7 +17,7 @@ grain along its declared `grain` axis or its longest (`aicad.kits.wood.wood_rule
   flat: a `wood.movement_ok` check naming the part as its board (its breadboards, buttons or battens `held_by`) does,
   and the build drops the warning once the checks have declared (`held_flat`).
 
-A part of a material aicad has no movement for (not in `SPECIES`) is named as such in `wood-stock`; an engineered
+A part of a material aicad has no movement for (not in `species_names()`) is named as such in `wood-stock`; an engineered
 sheet (plywood, MDF) is read as a sheet: its thickness and outline, no quarter and no movement."""
 from contextlib import contextmanager
 import math
@@ -53,10 +53,10 @@ def describe(part, shape, profile) -> dict:
     `rules.Sawings`: its width's the sum of its boards'), and `cup` (mm, the worst of its boards' cups, each at its
     own width and sawing, over the
     year's swing: `rules.cup`; None for a sheet or a wood with no movement data)."""
-    from aicad.process import material_of
+    from aicad.process import material_of, project_materials
 
     material = material_of(part, profile).value
-    sp = rules.species(material if isinstance(material, str) else None)
+    sp = rules.species(material if isinstance(material, str) else None, project_materials(profile))
     ext = extents(shape)
     grain, declared = rules.grain_axis(part, ext)
     width_axis, thickness_axis = rules.axes_across(grain, ext)
@@ -98,7 +98,7 @@ def what_text(d: dict) -> str:
     """`white oak, quartersawn`, or the material's name for a wood aicad has no movement for."""
     sp = d["species"]
     if sp is None:
-        return f"{d['material']} (no movement data: not one of aicad.kits.wood.wood_rules.SPECIES)"
+        return f"{d['material']} (no movement data: not one of aicad.kits.wood.wood_rules.species_names())"
     if sp.stable:
         return sp.title
     if not isinstance(d["sawn"], str):

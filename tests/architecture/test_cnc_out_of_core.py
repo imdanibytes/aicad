@@ -27,7 +27,7 @@ ALLOWED = {
     "aicad.parts.drive_data": (71, "the boards' data: the MKS DLC32 (its firmware, FluidNC, and its spindle output) and the EiBotBoard"),
     "aicad.catalog_kinds": (5, "the catalogue's kinds, the kit's spindle, collet and end_mill among them"),
     "aicad.replies": (15, "the catalogue's 'your own' templates, one per kind, the kit's kinds among them"),
-    "aicad.process": (7, "the effective densities of the catalogue's spindle bodies (a bought part's mass)"),
+    "aicad.materials.pseudo": (7, "the effective densities of the catalogue's spindle bodies (a bought part's mass)"),
     "aicad.access": (1, "reach out='s refusal example (out={self.spindle: \"+z\"})"),
     "aicad.traits": (17, "the traits' catalogue of who carries each and who reads it (Spindle, tip_ok, the controller)"),
     # the electrics: a spindle is a load like any other, a board's firmware names its pins

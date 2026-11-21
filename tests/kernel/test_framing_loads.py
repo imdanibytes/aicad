@@ -507,7 +507,7 @@ def test_racking_method_a_by_hand():
     # spacing of its edge rows, at most the sheathing's 150mm
     d, t, pen = 2.65, 9.0, 41.0
     fv, mode = rules.johansen(rules.embedment_panel(d, "osb", t), rules.embedment(d, 310), t, pen, d,
-                              rules.yield_moment(d), rules.withdrawal(d, pen, t, 310, rules.RHO_K_OSB))
+                              rules.yield_moment(d), rules.withdrawal(d, pen, t, 310, rules.sheet_rho_k("osb")))
     rd = 1.2 * math.sqrt(1.1 * 0.9) * fv / 1.3
     s = _spacing(c)
     assert 100 < s <= 150, c.message

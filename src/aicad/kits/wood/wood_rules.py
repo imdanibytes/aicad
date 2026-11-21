@@ -15,7 +15,7 @@ that set it.
 **Movement** (Wood Handbook, chapters 4 and 13): wood takes up and gives off water until it reaches the equilibrium
 moisture content (EMC) of the air round it, which the Hailwood-Horrobin sorption model gives from the relative
 humidity and temperature (`emc`); between 6% and 14% moisture content a board's size across its grain changes by
-`D · C · ΔMC` (`movement`), C the species' tangential or radial dimensional change coefficient (`SPECIES`; a glue-up of
+`D · C · ΔMC` (`movement`), C the species' tangential or radial dimensional change coefficient (`species`; a glue-up of
 mixed sawings moves across its width by the sum of its boards', each by its own C, and through its thickness by its
 worst board's), and along its grain by about a fiftieth of that (modelled as none). The project's `[wood]` section
 sets the indoor humidity's seasonal range (`rh = ["30%", "65%"]`, a heated home's winter to its humid summer,
@@ -42,7 +42,9 @@ table's species rows; longleaf pine keeps the 1999 row.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
+from aicad import materials as registry
 from aicad.cards._core import Source
+from aicad.materials import Value
 from aicad.errors import AicadError
 from aicad.process import _declared
 
@@ -135,27 +137,21 @@ class Species:
         return self.radial == 0 and self.tangential == 0
 
 
-# by material name (`aicad.process.MATERIALS`): the Wood Handbook's table 13-5 (`WOOD_HANDBOOK_SHRINK`)
-SPECIES = {
-    "white_oak": Species("white oak", 0.00194, 0.00376),
-    "oak": Species("white oak", 0.00194, 0.00376),  # the built-in "oak" (0.75g/cm³) is white oak
-    "red_oak": Species("northern red oak", 0.00137, 0.00304),
-    "walnut": Species("black walnut", 0.00190, 0.00274),
-    "cherry": Species("black cherry", 0.00126, 0.00248),
-    "maple": Species("sugar (hard) maple", 0.00165, 0.00353),
-    "ash": Species("white ash", 0.00169, 0.00274),
-    "beech": Species("American beech", 0.00190, 0.00431),
-    "birch": Species("yellow birch", 0.00256, 0.00338),
-    "poplar": Species("yellow-poplar", 0.00158, 0.00289),
-    "douglas_fir": Species("Douglas-fir (coast)", 0.00165, 0.00267),
-    "pine": Species("longleaf (southern yellow) pine", 0.00176, 0.00263),  # 0.55g/cm³; 1999's row (2021's unread)
-    "white_pine": Species("eastern white pine", 0.00071, 0.00212),
-    "plywood": Species("plywood", 0.0, 0.0),
-    "birch_plywood": Species("birch plywood", 0.0, 0.0),
-    "mdf": Species("MDF", 0.0, 0.0),
-    "hdf": Species("HDF", 0.0, 0.0),
-    "hardboard": Species("hardboard", 0.0, 0.0),
-}
+SHRINK = "1/%"  # a dimensional change coefficient's unit: per 1% of moisture content
+# a sheet the registry has no material of (a project's own [materials.birch_plywood]), as engineered as plywood
+UNREGISTERED = {"birch_plywood": Species("birch plywood", 0.0, 0.0)}
+
+
+def shrink(row: str, radial: float, tangential: float, source=WOOD_HANDBOOK_SHRINK) -> dict:
+    """A material's movement as registry values (`aicad.materials.Value`): its `shrinkage_radial` and
+    `shrinkage_tangential` (`SHRINK`), each sourced to `row`, the table's row it is read from (`Species.title`)."""
+    said = Source(source.title, row, source.kind, url=source.url, note=source.note)
+    return {"shrinkage_radial": Value(radial, SHRINK, said), "shrinkage_tangential": Value(tangential, SHRINK, said)}
+
+
+ENGINEERED = Source("an engineered sheet's movement", "none in its plane", "typical",
+                    note="its cross-laminated or random fibres hold it to a few hundredths of a percent: read as none")
+
 
 SAWN = ("flat", "quarter", "rift")
 RH_DEFAULT = (30.0, 65.0)  # %, `RH_RANGE`
@@ -194,9 +190,28 @@ def emc(rh: float, temperature: float = TEMPERATURE_DEFAULT) -> float:
     return 1800 / w * (kh / (1 - kh) + (k1 * kh + 2 * k1 * k2 * kh * kh) / (1 + k1 * kh + k1 * k2 * kh * kh))
 
 
-def species(material: str | None) -> Species | None:
-    """`material`'s species (`SPECIES`), None for a material that is not a wood aicad knows."""
-    return SPECIES.get(material or "")
+def species(material: str | None, project: tuple | None = None) -> Species | None:
+    """`material`'s species: its movement in the registry (the wood kit's `shrinkage_radial` and
+    `shrinkage_tangential`, `aicad.materials`; its title the table's row they are read from), else `UNREGISTERED`'s;
+    None for a material that is not a wood aicad knows. `project` the project's materials laid over the registry
+    (`aicad.process.project_materials`: its own values, or a wood of its own that `extends` a species), None the
+    running build's (`aicad.process.active_project`)."""
+    from aicad.process import active_project
+
+    project = active_project() if project is None else project
+    name = material or ""
+    if not registry.known(name, project):
+        return UNREGISTERED.get(name)
+    radial, tangential = (registry.value(name, p, project=project) for p in ("shrinkage_radial",
+                                                                             "shrinkage_tangential"))
+    if radial is None or tangential is None:
+        return None
+    return Species(radial.source.where, radial.number, tangential.number)
+
+
+def species_names() -> tuple:
+    """Every material with movement data: the registry's in its order, then `UNREGISTERED`'s."""
+    return (*(m for m, kind in registry.given("shrinkage_tangential") if kind is None), *UNREGISTERED)
 
 
 class Sawings(tuple):
@@ -449,14 +464,15 @@ PITH_FACE = 0.5  # how far the pith face's coefficient is from C_T toward C_R in
 
 def cup(sp, sawn: str, width: float, thickness: float, swing: float) -> float:
     """The cup (mm: the sagitta across its width) one board of species `sp` (a `Species`, or a material name in
-    `SPECIES`), sawn `sawn`, `width` x `thickness` mm, takes over a moisture swing of `swing` % (`Season.swing`:
+    `species_names()`), sawn `sawn`, `width` x `thickness` mm, takes over a moisture swing of `swing` % (`Season.swing`:
     the year's): `width^2 de / (8 thickness)`, `de` the two faces' strain difference, `PITH_FACE (C_T - C_R) swing`
     for a flatsawn board and none for a quartersawn or riftsawn one (`CUPPING`, a typical model). 0 for an
     engineered sheet. Refused (`bad-profile`) for a size not over 0, an unknown species or sawing."""
     if isinstance(sp, str):
         name, sp = sp, species(sp)
         if sp is None:
-            raise AicadError(f"cup: no movement data for {name!r}; one of {', '.join(SPECIES)}", code="bad-profile")
+            raise AicadError(f"cup: no movement data for {name!r}; one of {', '.join(species_names())}",
+                             code="bad-profile")
     if not isinstance(sp, Species):
         raise AicadError(f"cup: a Species or a material name, got {sp!r}", code="bad-profile")
     if sawn not in SAWN:
@@ -470,9 +486,9 @@ def cup(sp, sawn: str, width: float, thickness: float, swing: float) -> float:
     return width * width * de / (8 * thickness)
 
 
-__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "CUP_LIMIT", "DEFECTS", "GLUE_MOVE", "QUARTERS", "SAWN", "SPECIES",
+__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "CUP_LIMIT", "DEFECTS", "GLUE_MOVE", "QUARTERS", "SAWN",
            "Sawings", "Season", "Species", "board_feet", "coefficient", "cup", "emc", "movement", "quarter_for",
-           "season", "species"]
+           "season", "species", "species_names"]
 
 
 # --- joinery, round two (`aicad.kits.wood`: dovetails, a mortise's extra depth, drawbores, wedges, tenons that meet) --
@@ -504,7 +520,7 @@ TENONS_MEET = Source("two tenons meeting in one leg", "mitre their ends, or shor
                      "them; tenons closer than about 0.5mm, or overlapping, cannot both seat", "typical",
                      note="aicad's choice (from memory of common practice)")
 
-SOFTWOODS = frozenset({"douglas_fir", "pine", "white_pine"})  # the softwoods of `SPECIES`
+SOFTWOODS = frozenset({"douglas_fir", "pine", "white_pine"})  # the softwoods of `species_names()`
 DOVETAIL_SLOPE = {"hardwood": 8.0, "softwood": 6.0}  # run per unit rise: 1:8, 1:6, `DOVETAILS`
 DOVETAIL_SLOPES = (5.0, 9.0)  # 1:5 to 1:9, `DOVETAILS`
 DOVETAIL_PIN_MIN = 3.0  # mm at a pin's narrow end, `DOVETAILS`

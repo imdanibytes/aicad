@@ -239,6 +239,74 @@ After this milestone: reconciling disagreeing values in its own commit against f
 temperature-dependent values when a check needs them (solid FEA will); bought parts carrying their own mass in place of
 the pseudo-materials (keeping `extrusion_*` until frame members have a real mass and 6063 a stiffness of its own).
 
+**Landed in O4** (plan `docs/superpowers/plans/2026-11-20-aicad-open-core-o4-plan.md`; values unchanged, goldens
+identical):
+
+- *The API.* `aicad.materials` (pure): `Property(name, unit, meaning, owner, parse=, default=, example=, sourced=)`
+  (`sourced`: its readers cite each value's source, so a kit's value without one is refused at registration);
+  `Value(number, unit, source, band)`; `Material(name, family, extends=, values=, process_values=)`;
+  `Values(material, values, process_values)` (values given to another owner's material); `Model(name, properties,
+  optional=, build=)`. Lookups, each taking `project=` (a project's materials laid over the registry): `material`,
+  `value(name, property, process=None)` (per process, then the material's own, then along `extends`), `model` (refused
+  naming the missing properties and the `[materials.<name>]` lines, each in its unit), `missing`, `density`, `names`,
+  `known`, `chain`, `processes_of`, `given`, `owner`, `properties`, `models`; `generation()` (read after the kits load)
+  for a reader's cache. A kit's section is `Kit(properties=, models=, materials=, material_values=)`, checked by
+  `aicad.material_kits` against the core's merged index: one owner per property, model, material and value (per
+  material, process, property), refused naming both owners; each value in its property's unit, on a registered
+  material and process, sourced where its property says.
+- *Readers.* `aicad.process`: `material_of`, `material_density`, `material_names`, `mechanical_of`,
+  `project_materials(profile)` and `material_value(part, profile, property)`. `aicad.structure.data.material(name,
+  process, project)` builds a `Metal` (family `metal`, or extending one, with E and yield) and leaves a per-process
+  object to the model that builds it (`Model.build`, `"module:function"` of `(name, values)`): the fdm kit's `printed`
+  builds the `Printed` its checks read, so the core names no kit's model or property (`per_process`, `figure`); the 15
+  callers and 14 `isinstance` checks are unchanged, one object per material and value while the registry is.
+- *Project materials.* `[materials.<name>]` takes any declared property (a number in its unit, or the number and its
+  unit; `density` as before; a property a kit parses, as the analysis kits' expansion and conductivity, by its parser,
+  kept in `Profile.material_props` so the check cache keys it per check) and `extends`; an unknown key is refused
+  naming the declared ones, an `extends` cycle (through built-ins too) or unknown material by line. `Profile.materials` holds a `Material` per
+  entry (family `project`, each value sourced to its line); a built-in of the name keeps its family and every value
+  the project does not give.
+- *Ownership by family.* The core (`aicad.materials.core`): the properties above and `elastic`, `strength`,
+  `thermal`, `expansion`; the plastics (pla, petg, abs, asa, pa, pa_wet, nylon, pa12), the metals (the aluminiums,
+  steels, stainless, titanium, grey iron, copper, brass, carbide), FR-4, rubber; the metals' E, yield and G.
+  `aicad.materials.pseudo`: the catalogue's effective densities, family `pseudo`, until O5 splits it. fdm: the
+  across-layer and heat properties, the `printed` model, every printed coupon per (material, `fdm`). wood: the species
+  and their movement (`shrinkage_radial`, `shrinkage_tangential`). framing: strength-class timber and sheet goods,
+  `rho_k`, `fv_k`. mould: the elastomer compounds. composite: plies and fibres. sewn: canvas. growth: the built-ins'
+  expansion and its own `expansion_along`. thermal: their conductivity and its own `emissivity`. rf: `permittivity`
+  and `permittivity_tc` (no built-in values: a project gives them).
+- *Moved* (T1 to T3): `process.MATERIALS` (densities), `structure.data.PRINTED`/`METAL`, the growth kit's expansion
+  and the thermal kit's conductivity and emissivity (name-pattern tables become explicit values; the unregistered
+  names still read by `LIKE`), the wood kit's species movement, the framing kit's ρk and f_v,k, the spring wire
+  densities.
+- *Stayed*, with why: tables that are not a property of a material alone (a supplier's stock list, a process setting,
+  a cutter's feeds by material, a fastener's pull-out in a print, `structure.data.capacity`); a curve the registry has
+  no value kind for (`flex_rules.FATIGUE`, printed PETG's S-N points); a kit's own figure that disagrees with another
+  owner's value of the same property, kept beside its check until the reconciling commit (below); `drive_data.E_STEEL`.
+  The ratchet `tests/architecture/test_materials_out_of_core.py` holds the core to no material-keyed numeric table
+  (a dict, nested or with tuple keys or splats, a `dict(...)` of keywords, a tuple of pairs) but `flex_rules.FATIGUE`,
+  `structure.data.capacity` and the device catalogue's inductive sensors' reduction factors by target, each allowance
+  with its reason.
+- *Disagreements to reconcile later* (each kit reads its own, so values stay unchanged; one commit against frozen
+  goldens settles each): ultimate strength of `steel` 400MPa (fluid `ENDURANCE`, sheet `UTS`) against 360MPa (mech
+  `stands.F_U`); `stainless_316` 515 (fluid) / 520 (stands) / 580 (sheet); `brass` 330 (fluid) against 350 (sheet);
+  `steel_4130`'s sources differ between the weld kit's and `stands`' tensile strength and the core's E and yield;
+  `nbr` is of family `elastomer` but not in the mould kit's `ELASTOMERS`;
+  `drive_data.E_STEEL` carries its own source beside the core's steel modulus.
+- *Toy kit.* The pottery kit adds `firing_shrinkage` (sourced, unit 1), a `fired` model and a `stoneware` clay body,
+  read by its `slip-wall` lint (a fired wall is cast wider by it); a project's `[materials.porcelain] extends =
+  "stoneware"` gives its own.
+- *The project's values everywhere.* A project's own value of a material wins at each step of the chain, over a
+  kit's per-process value too (`[materials.pla] modulus` over the fdm kit's coupon, under any process; a material
+  extending PLA takes it). Every kit reader reads the project's layer: with a profile, `project_materials(profile)`
+  (the wood kit's lints and fab pack, the growth and thermal readers, `material_property`, which also follows
+  `extends` to a project's value or a default table); without one, the running build's (`process.active_project()`:
+  `wood.species`, the framing kit's ρk and f_v,k, `stands`' metal). The registry's and `structure.data`'s caches keep
+  at most `LAYERS` (64) project layers.
+- *Carry-overs.* Per-process values in `[materials.<name>]` (a project's own printed coupons) wait for a syntax.
+  `help.json.gz` re-recorded for the materials page's properties and models and the project page's
+  `[materials.<name>]` lines.
+
 ### 4.6 Traits
 
 `Trait` becomes a registry kits add to. The core keeps `seal`, `spring`, `foot`, `section`, `cable`, `belt` and the

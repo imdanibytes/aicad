@@ -116,7 +116,7 @@ def test_help_structure_says_metals_are_rated():
 
     text = " ".join(structure_text().split())
     assert "CNC frames have no allowables" not in text
-    for name in d.METAL:
+    for name in d.metals():
         assert name in text, name
     assert "a machined aluminium_6061 plate is rated" in text
     assert "leave it off the path (a plywood board is a Support)" in text

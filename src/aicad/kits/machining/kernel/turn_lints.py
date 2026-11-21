@@ -164,9 +164,9 @@ def _envelope(shape, axis) -> tuple[float, float]:
 
 
 def _density(name) -> float | None:
-    from aicad.process import MATERIALS
+    from aicad.materials import density
 
-    return MATERIALS.get(name) if isinstance(name, str) else None
+    return density(name)
 
 
 def _direction(axis) -> str:

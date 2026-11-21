@@ -13,7 +13,7 @@ from aicad.structure import data as d
 from aicad.structure import joints as jt
 
 PETG = Profile(process="fdm", material="petg")
-PETG_D = d.PRINTED["petg"]
+PETG_D = d.material("petg")
 
 
 def test_the_m3_insert_holds_1_17kn_in_petg_and_preload_is_t_over_kd():
@@ -159,7 +159,7 @@ def test_torque_caps_are_by_size_or_unknown():
     m2 = _rate(jt.Share(0.0, 20.0), screw=M2, t_through=3.0, t_into=3.0)
     assert "held by friction" not in " ".join(m2.lines) and m2.governs == "shank bearing"
     assert "no torque cap" in m2.unknown
-    tapped = _rate(jt.Share(0.0, 20.0), kind="tapped", into=d.METAL["steel"])
+    tapped = _rate(jt.Share(0.0, 20.0), kind="tapped", into=d.material("steel"))
     assert "no torque cap" in tapped.unknown
 
 
@@ -296,7 +296,7 @@ def test_float_noise_neither_governs_nor_prints():
 
 def test_the_shank_bearing_line_names_the_weaker_plys_strength():
     # ASA has no sourced compressive strength: its σ_XY stands in, and the line says so, not "Amza"
-    asa = d.PRINTED["asa"]
+    asa = d.material("asa")
     line = next(x for x in _rate(jt.Share(0.0, 400.0), into=asa, through=asa).lines if "shank bears" in x)
     bears = line.split("the shank bears")[1]
     assert "σ_XY for σ_c: none sourced" in bears and "Amza" not in bears

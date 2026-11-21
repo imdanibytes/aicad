@@ -1,0 +1,157 @@
+"""The core's materials (open core spec §4.5, O4 plan "Ownership"): the properties the core owns, its models, and the
+materials every process shares (the structural metals, the common plastics the anonymous material and fasteners use,
+FR-4, carbide, rubber), with their densities (typical, as before: each comment says where it comes from) and the
+metals' stiffness and strength (E1, R1, the capsule's and the bridge's: textbook values but where a maker or a
+standard is named). A kit's materials and values are its own (`Kit.materials`, `Kit.material_values`): the core's
+expansion and conductivity have their values from the growth and thermal kits, which read their sources.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.core.sources import Source
+from aicad.materials import DENSITY_UNIT, Model, Property, Value, Values, dense
+
+STRESS = "MPa"
+
+
+def parse_expansion(raw) -> float:
+    """`[materials.<name>] expansion`: α in 1/K, a plain number over -1e-4 and under 1e-3 (like 23e-6)."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not -1e-4 < raw < 1e-3:
+        raise ValueError(f"expected a linear expansion in 1/K like 23e-6 (an aluminium's), "
+                         f"got {raw!r}")  # builtin-ok: the profile makes it a bad-profile error
+    return float(raw)
+
+
+def parse_conductivity(raw) -> float:
+    """`[materials.<name>] conductivity`: W/(m·K), a plain number over 0 and under 2500 (diamond's)."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 < raw < 2500:
+        raise ValueError(f"expected a thermal conductivity in W/(m·K) as a plain number, like 160 (an aluminium's), "
+                         f"got {raw!r}")  # builtin-ok: the profile makes it a bad-profile error
+    return float(raw)
+
+
+PROPERTIES = (
+    Property("density", DENSITY_UNIT, "its mass per volume: a part's mass is its volume times this", "core",
+             example='"1.2g/cm3"'),
+    # the stresses `aicad.structure.data` builds a `Metal` or `Printed` of: each a `Sourced`, which a value without a
+    # source cannot be (`sourced`)
+    Property("modulus", STRESS, "its elastic (Young's) modulus E", "core", example="200000", sourced=True),
+    Property("shear_modulus", STRESS, "its shear modulus G (else E/(2(1 + ν)))", "core", example="77000",
+             sourced=True),
+    Property("poisson", "1", "its Poisson's ratio ν", "core", example="0.3"),
+    Property("yield_strength", STRESS, "its yield (or proof) strength", "core", example="250", sourced=True),
+    Property("ultimate_strength", STRESS, "its ultimate tensile strength", "core", example="400", sourced=True),
+    Property("elongation", "%", "its elongation at break", "core", example="20"),
+    Property("specific_heat", "J/(kg·K)", "its specific heat capacity", "core", example="900"),
+    Property("resistivity", "Ω·m", "its electrical resistivity", "core", example="1.7e-8"),
+    Property("max_service_temp", "°C", "the highest temperature it is used at", "core", example="60"),
+    # the analysis kits read them, and give the built-in materials' values (`Kit.material_values`), each worded with
+    # its source; a project gives its own in [materials.<name>]
+    Property("expansion", "1/K", "its linear thermal expansion α (a wood's across its grain)", "core",
+             parse=parse_expansion, example="23e-6", sourced=True),
+    Property("conductivity", "W/(m·K)", "its thermal conductivity", "core", parse=parse_conductivity, example="0.2",
+             sourced=True),
+)
+
+MODELS = (
+    Model("elastic", ("modulus",)),
+    Model("strength", ("yield_strength",)),
+    Model("thermal", ("conductivity", "specific_heat")),
+    Model("expansion", ("expansion",)),
+)
+
+
+PLASTIC, METAL = "plastic", "metal"
+
+MATERIALS = (
+    dense("pla", PLASTIC, 1.24),
+    dense("petg", PLASTIC, 1.27),
+    dense("abs", PLASTIC, 1.04),
+    # E1: printed ASA and PolyMide CoPA (dry, and conditioned at 70% RH), typical (assumed: no density in the research's
+    # sources; makers list about 1.07 and 1.12)
+    dense("asa", PLASTIC, 1.07),
+    dense("pa", PLASTIC, 1.12),
+    dense("pa_wet", PLASTIC, 1.12),
+    dense("nylon", PLASTIC, 1.01),  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
+    dense("pa12", PLASTIC, 1.01),  # the same as nylon
+    dense("aluminium_6061", METAL, 2.70),
+    # the capsule (2026-10-30), typical: Ti-6Al-4V 4.43 (ASM; a spacecraft's propellant tanks and COPV liners);
+    # 2219-T87 2.84 (ASM; the welded or spun-formed aluminium of crewed pressure shells and launch vehicle tanks)
+    dense("titanium_6al4v", METAL, 4.43),
+    dense("aluminium_2219", METAL, 2.84),
+    # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
+    dense("grey_iron", METAL, 7.20),
+    dense("steel", METAL, 7.85),
+    # typical: SAE 4130 chromoly, normalized, 7.8 (MakeItFrom, Normalized 4130 Cr-Mo Steel); frame tube
+    dense("steel_4130", METAL, 7.85),
+    # typical: S355J2H structural hollow section (EN 10210-1), a bridge's or a building's steel; 7.85 (EN 1991-1-1
+    # Table A.4's 77 to 78.5kN/m³)
+    dense("steel_s355", METAL, 7.85),
+    dense("stainless_316", METAL, 8.00),
+    dense("copper", METAL, 8.96),  # hardware spec §5: a DIN 7603 sealing ring's (pure copper, 8.94 to 8.96)
+    dense("brass", METAL, 8.50),  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
+    dense("fr4", "laminate", 1.85),  # typical: FR-4 circuit board, 1.8 to 1.9
+    # typical: cemented carbide, WC-6%Co 14.95 (Goodfellow, https://www.azom.com/article.aspx?ArticleID=2278); WC-Co
+    # grades run 13.4 (20% Co) to 15 (a hobby end mill's 6 to 10% Co, about 14.5 to 14.95); the research gives none.
+    # A cermet, read as a metal by the frame checks (its tensile strength standing for a yield)
+    dense("carbide", METAL, 14.95),
+    # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
+    dense("rubber", "elastomer", 1.10),
+    # the hose valve's spring wire (typical): EN 10270-3 1.4310 (AISI 302) 7.9
+    dense("stainless_302", METAL, 7.90),
+    # R1: EN AW-6063, the T-slot extrusions' metal (the catalogue's extrusions extend it: `aicad.materials.pseudo`)
+    dense("aluminium_6063", METAL, 2.70),
+)
+
+
+# --- the metals' stiffness and strength (E1: what `aicad.structure.data.material` builds a `Metal` from) -------------
+
+METALS = Source("Engineering ToolBox", "Young's modulus and yield of common metals", "typical",
+                url="https://www.engineeringtoolbox.com/young-modulus-d_417.html",
+                note="assumed: textbook values, not in the E1 research (its notes neither give nor fetch them); a "
+                     "rod or extrusion's datasheet replaces them")
+# R1: an EndMill is carbide; a holds path through one needs its stiffness and strength
+CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modulus 600GPa, tensile strength 1440MPa, "
+                 "compressive strength 5300 to 7000MPa", "typical",
+                 url="https://www.azom.com/article.aspx?ArticleID=2278",
+                 note="assumed: a handbook value, not in the R1 research; carbide is brittle: its tensile strength "
+                      "stands for the yield")
+# grey cast iron EN-GJL-250 (EN 1561): brittle, no yield; its 0.1% proof stress (Rp0.1, 165 to 228MPa) stands for it
+GJL_250 = Source("KIPP, EN-GJL-250 material sheet", "E 103 to 118 kN/mm², Rm 250 to 350MPa, Rp0.1 165 to 228MPa, "
+                 "density 7.20g/cm³", "maker", url="https://kipp.es/en/en-gjl-250",
+                 note="the lower ends: E 103GPa, Rp0.1 165MPa standing for a yield grey iron does not have")
+# SAE 4130 chromoly, normalized: a welded frame's tube (the bicycle)
+CHROMOLY = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "elastic modulus 190GPa, yield strength 440MPa, "
+                  "tensile strength 670MPa, density 7.8g/cm³", "public",
+                  url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel",
+                  note="the parent tube's; a weld's heat-affected zone is softer, and no figure for it is read here")
+# S355 structural steel (the truss bridge's hollow sections): EN 1993-1-1's design values
+S355 = Source("EN 1993-1-1:2005 3.2.6 and Table 3.1; EN 10210-1 S355J2H", "E 210000MPa, G 81000MPa; S355 hot finished "
+              "hollow sections, t <= 40mm: f_y 355MPa, f_u 490MPa (EN 1993-1-1 Table 3.1; EN 10210-1 gives f_y 355MPa "
+              "to 16mm, 345MPa to 40mm, and f_u 470 to 630MPa)", "standard",
+              note="from memory, unread: the design values Eurocode 3 takes; walls over 16mm yield at 345MPa")
+# R1: EN AW-6063 T5, the T-slot extrusions' metal
+HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t ≤ 10mm) Rp0.2 130MPa", "maker",
+               url="https://hydro.com/globalassets/08-about-hydro/hydro-worldwide/austria/nenzing/alloy-data-sheets/"
+                   "hydro-en-aw-6063.pdf",
+               note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
+
+
+def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None) -> Values:
+    """A metal's E, yield and (where its source gives one) G, in MPa."""
+    values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source)}
+    if g is not None:
+        values["shear_modulus"] = Value(g, STRESS, source)
+    return Values(name, values)
+
+
+# in the order the frame checks list them (`aicad.structure.data.metals`)
+VALUES = (
+    _metal("steel_s355", 210000, 355, S355, g=81000),
+    _metal("steel_4130", 190000, 440, CHROMOLY),
+    _metal("grey_iron", 103000, 165, GJL_250),
+    _metal("steel", 200000, 250, METALS),
+    _metal("stainless_316", 193000, 205, METALS),
+    _metal("aluminium_6061", 69000, 276, METALS),
+    _metal("brass", 100000, 200, METALS),
+    _metal("carbide", 600000, 1440, CARBIDE),
+    _metal("aluminium_6063", 69000, 130, HYDRO, g=26000),  # E, yield (T5), G
+)

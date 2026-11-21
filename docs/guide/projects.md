@@ -34,6 +34,6 @@ hole = "0.2mm"
 clearance = "0.3mm"
 press = "-0.1mm"
 
-[materials.fr4]        # add to, or override, the built-in materials
+[materials.fr4]        # add to the built-in materials, or give your values of one (any declared property)
 density = "1.85g/cm3"
 ```

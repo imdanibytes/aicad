@@ -24,13 +24,13 @@ from aicad.parts import coupler  # noqa: E402
 from aicad.parts.data import MGN12H  # noqa: E402
 from aicad.parts.screw_data import BK10, SFU1204  # noqa: E402
 from aicad.parts.tool_data import C3D_201, ERM11, stickout  # noqa: E402
-from aicad.structure.data import METAL  # noqa: E402
+from aicad.structure.data import material  # noqa: E402
 
 # ---------------------------------------------------------------------------------------------------- inputs
-E_AL = METAL["aluminium_6061"].e.value          # 69000 MPa (aicad structure/data.py)
+E_AL = material("aluminium_6061").e.value       # 69000 MPa (aicad.materials.core, via structure/data.py)
 NU_AL = 0.33                                    # 6061 (typical); G = 26 GPa as the research uses (Hydro, 6063)
 G_AL = 26000.0
-E_CARB = METAL["carbide"].e.value               # 600000 MPa (aicad CARBIDE; MMC's rule takes E 600GPa)
+E_CARB = material("carbide").e.value            # 600000 MPa (aicad CARBIDE; MMC's rule takes E 600GPa)
 E_SCREW, G_SCREW = 206000.0, 80000.0            # THK eq. 38's E; steel's G (typical)
 K_RAD = MGN12H.stiffness("Z0").value            # 63000 N/mm (HIWIN table 3.77, Z0)
 K_RAD_Z1 = MGN12H.stiffness("Z1").value         # 81000

@@ -11,7 +11,8 @@ from aicad import Box, Part, build, min_wall, mm
 from aicad.cache import BuildCache
 from aicad.core.units import Quantity
 from aicad.kernel.measure_expr import measure
-from aicad.process import MATERIALS, processes, material_of, process_of
+from aicad.materials import dense, density, names
+from aicad.process import processes, material_of, process_of
 from aicad.profile import Profile, load_profile
 from aicad.project import build_file
 from tests.helpers import without_deprecated
@@ -148,7 +149,7 @@ def test_naming_the_default_material_is_the_anonymous_one():
 
 
 def test_the_builtin_materials():
-    assert set(MATERIALS) == {"pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
+    assert set(names()) == {"pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
                               "stainless_316", "grey_iron", "pine", "oak", "plywood", "brass", "fr4", "carbide", "stepper_motor", "rolling_bearing",
                               # the valve example: the O-rings' and the spring's
                               "nbr", "stainless_302",
@@ -188,7 +189,7 @@ def test_the_builtin_materials():
 def test_the_fibreboards_are_built_in():
     """Router probe: MDF (a spoilboard) and hardboard (a plotter's backing) were [materials.<name>] of the agent's
     own, assumed. Each is typical, from a maker's datasheet; a part of them weighs by it."""
-    assert (MATERIALS["mdf"], MATERIALS["hdf"], MATERIALS["hardboard"]) == (0.75, 0.86, 0.95)
+    assert (density("mdf"), density("hdf"), density("hardboard")) == (0.75, 0.86, 0.95)
 
     class Spoilboard(Slab):
         material = "mdf"
@@ -199,7 +200,7 @@ def test_the_fibreboards_are_built_in():
 
 
 def test_a_project_material_overrides_a_builtin_one():
-    profile = Profile(materials={"pla": Quantity(1.3, "density"), "walnut": Quantity(0.65, "density")})
+    profile = Profile(materials={"pla": dense("pla", "project", 1.3), "walnut": dense("walnut", "project", 0.65)})
     result = build(PrintedSlab(), profile)
     assert material_of(result.built.part, profile).density == Quantity(1.3, "density")
 
@@ -240,7 +241,7 @@ def test_an_unknown_process_on_a_child_names_the_child():
 
 
 def test_an_unknown_material_stops_the_build_listing_the_known_ones():
-    result = build(Unobtainium(), Profile(materials={"walnut": Quantity(0.65, "density")}))
+    result = build(Unobtainium(), Profile(materials={"walnut": dense("walnut", "project", 0.65)}))
     [d] = result.diagnostics
     assert (d.code, d.path) == ("unknown-material", "unobtainium")
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
@@ -512,4 +513,4 @@ def test_the_anonymous_material_reads_default_in_measure_and_inspect():
 
 
 def test_pa12_is_an_alias_of_nylon():
-    assert MATERIALS["pa12"] == MATERIALS["nylon"] == 1.01
+    assert density("pa12") == density("nylon") == 1.01

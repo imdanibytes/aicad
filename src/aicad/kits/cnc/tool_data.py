@@ -508,9 +508,9 @@ class ToolSpec(_BoughtIn):
 
     @property
     def material(self) -> str:
-        """Its effective material: its mass over its modelled body. The six catalogue heads have theirs in
-        `aicad.process.MATERIALS` (`spindle_<name>`); a spec of your own is `spindle_custom_<name>`, whose density
-        its `Spindle` carries (`Spindle.own_density`, from `effective_density()`: nothing global is written, and a
+        """Its effective material: its mass over its modelled body. The six catalogue heads' are registered
+        (`aicad.materials.pseudo`: `spindle_<name>`); a spec of your own is `spindle_custom_<name>`, whose density its
+        `Spindle` carries (`Spindle.own_density`, from `effective_density()`: nothing global is written, and a
         catalogue head's name with other numbers is yours, not the catalogue's). A spec with no mass or no body reads
         the project's default material: `Spindle` refuses it when it builds."""
         if SPINDLES.get(self.name) == self:

@@ -49,12 +49,13 @@ from aicad.cards._core import Source, sourced
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.structure.data import S355
+from aicad.materials.core import S355
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import bad_check_args as _err
 from aicad.core.vec import sub as _sub
 from aicad.core.part_fields import optional
+from aicad.materials import density
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
 REACH = 1.0  # mm past a tube's outside a load or hold without on= may lie and still be on it
@@ -289,13 +290,14 @@ class TubeFrame:
 def _material(part, source):
     from aicad.process import material_of
     from aicad.profile import active_profile
-    from aicad.structure.data import METAL
+    from aicad.structure.data import metals
 
     name = material_of(part, active_profile(), strict=False).value
-    metal = METAL.get(name)
+    every = metals()
+    metal = every.get(name) if isinstance(name, str) else None
     if metal is None:
         raise _err(f"weld.frame_checks: {part.path or part.name}'s material {value_text(name)} has no stiffness or "
-                   f"strength data (metals: {', '.join(METAL)}): give the tube or the project one of them", source)
+                   f"strength data (metals: {', '.join(every)}): give the tube or the project one of them", source)
     e = metal.e.value
     g = metal.g.value if metal.g is not None else e / (2 * (1 + NU))
     return name, metal, e, g
@@ -707,14 +709,14 @@ def _curves() -> tuple:
 def _own_weight(tf: TubeFrame, factor: float, source) -> dict:
     """node -> its share (N, down) of the tubes' own weight times `factor`: each stretch's mass halved onto its two
     nodes."""
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
     from aicad.profile import active_profile
 
     out: dict = {}
     sf = tf.model
     for m, part in enumerate(tf.member_parts):
         name = material_of(part, active_profile(), strict=False).value
-        rho = MATERIALS.get(name) if isinstance(name, str) else None
+        rho = density(name)
         if rho is None:
             raise _err(f"weld.Weight: {part.name}'s material {value_text(name)} has no density", source)
         mem = sf.members[m]

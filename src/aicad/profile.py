@@ -22,12 +22,19 @@ settings section.
   0.2mm; M6a), `thread`, a printed thread's clearance per side (default
   0.2mm; G2a) and `nut`, the play a nut trap's pocket (`hole.nut_trap`)
   adds to the nut's across-flats on every process (default 0.3mm; D1).
-- `[materials.<name>]`: a named material, with its `density`; it
-  overrides a built-in material (`aicad.process.MATERIALS`) of that name.
-  An analysis kit's material properties (`aicad.analysis.kits.MaterialProperty`,
-  `material_properties()`) are keys of it too, each parsed by its kit and kept
-  in `material_props` (material -> key -> value); given alone, without a
-  density, for a built-in material.
+- `[materials.<name>]`: a material of the project's own, or its values of a
+  registered one (`aicad.materials`) of that name: any declared material
+  property (`aicad.materials.properties()`, the core's and each kit's) by its
+  name, and `extends = "<material>"` (the material it takes any value it lacks
+  from). Kept in `materials` (name -> an `aicad.materials.Material` of family
+  `project`, each value sourced to its line), which joins the registry for the
+  project's builds (`aicad.process.project_materials`). `density` is
+  `"1.2g/cm3"`; a property a kit parses (`Property.parse`: the analysis kits'
+  expansion, conductivity, ...) is parsed by it and kept apart, in
+  `material_props` (material -> key -> value: the check cache keys on it per
+  check); any other is a number in its unit, or the number and its unit as a
+  string (`modulus = 3500` or `modulus = "3500 MPa"`). A new material needs a
+  density or `extends`; one of the registry's needs neither.
 - `[material]`: the anonymous default material, whose one key is
   `density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24),
   used by a part with no material named anywhere.
@@ -61,9 +68,11 @@ from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from pathlib import Path
 
+from aicad import materials as registry
+from aicad.materials import Material, Value
 from aicad.analysis.kits import material_properties
 from aicad.core.units import Quantity, mm
-from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, known, process_kinds, processes
+from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
 from aicad.settings import ProfileError as _ProfileError, section_names as _section_names
 from aicad.settings import (Settings, declared, defaults, read_quantity, refused, sections, unchecked, unknown_section,
@@ -76,7 +85,7 @@ from aicad.run_context import profile_reads as _reads, active_profile as _active
 class Profile:
     """A project's profile: its default `process` (`"none"` by default) and
     `material` (None: the anonymous one, of `density`), its named
-    `materials` (name -> density), the fit allowances, the drawings' settings,
+    `materials` (name -> its `aicad.materials.Material`), the fit allowances, the drawings' settings,
     and the kits' settings sections given (`sections`: section -> its
     `aicad.settings.Settings`), read through `settings(section)`.
 
@@ -109,7 +118,8 @@ class Profile:
     drawing_formats: tuple | None = None
     process: str = "none"  # `[project] process`, one of `processes()`
     material: str | None = None  # `[project] material`
-    materials: dict = field(default_factory=dict)  # `[materials.<name>] density`
+    # `[materials.<name>]`: name -> `aicad.materials.Material` (its density, extends and every property no kit parses)
+    materials: dict = field(default_factory=dict)
     # `[materials.<name>]`'s analysis kits' keys (`aicad.analysis.kits.material_properties`): material -> key -> value
     material_props: dict = field(default_factory=dict)
     # the kits' sections given (`aicad.settings`): section -> its Settings, those at their defaults left out
@@ -134,6 +144,11 @@ class Profile:
         problem = _bad_nut_allowance(get("nut_allowance"))
         if problem is not None:
             raise _ProfileError(problem, path="fits.nut")
+        bad = [n for n, m in get("materials").items() if not isinstance(m, Material) or m.name != n]
+        if bad:
+            raise _ProfileError(f"materials is a dict of name -> its aicad.materials.Material, of that name (as "
+                                f"[materials.{bad[0]}] reads), got {get('materials')[bad[0]]!r}",
+                                path=f"materials.{bad[0]}")
         for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
                              ("sheet", _bad_sheet(get("drawing_sheet"))),
                              ("formats", _bad_formats(get("drawing_formats")))):
@@ -275,7 +290,8 @@ DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS 
 _PROJECT_KEYS = ("process", "material", "kits")
 _CACHE_KEYS = ("max_size",)
 _CATALOG_KEYS = ("local",)  # the parts catalog's (`aicad.library`): the folders its project source reads
-_MATERIAL_KEYS = ("density",)
+_MATERIAL_KEYS = ("density",)  # `[material]`'s
+_EXTENDS = "extends"  # `[materials.<name>] extends`: the material it takes any value it lacks from
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
 
@@ -348,11 +364,11 @@ def _unknown_process(kind: object) -> str:
 def _known_material(name: object, materials: dict) -> bool:
     """Whether `name` is a project material (`materials`), a built-in one or
     `"default"` (the anonymous material, `[material] density`)."""
-    return isinstance(name, str) and (name in materials or name in MATERIALS or name == ANONYMOUS)
+    return isinstance(name, str) and (name in materials or registry.known(name) or name == ANONYMOUS)
 
 
 def _unknown_material(name: object, materials: dict) -> str:
-    names = sorted(set(MATERIALS) | set(materials) | {ANONYMOUS})
+    names = sorted(set(registry.names()) | set(materials) | {ANONYMOUS})
     return f"unknown material {name!r} (materials: {', '.join(names)})"
 
 
@@ -507,25 +523,44 @@ def load_profile(path: Path | None) -> Profile:
 
     materials, props = {}, {}
     kit_keys = material_properties()  # the analysis kits' (`[materials.<name>] conductivity = 200`)
+    every = registry.properties()
     for name, entry in data.get("materials", {}).items():
         where = f"materials.{name}"
         if not isinstance(entry, dict):
             raise refused(filename, where, f'expected a table like [materials.{name}] density = "1.2g/cm3", got '
                                            f'{entry!r}')
         for key in entry:
-            if key not in _MATERIAL_KEYS and key not in kit_keys:
+            if key not in every and key != _EXTENDS:
                 raise refused(filename, f"{where}.{key}",
-                              f"unknown key (keys: {', '.join([*_MATERIAL_KEYS, *kit_keys])})")
+                              f"unknown key (keys: {_EXTENDS}, then the declared properties: {', '.join(every)})")
         for key in (k for k in entry if k in kit_keys):
             try:
                 props.setdefault(name, {})[key] = kit_keys[key].parse(entry[key])
             except ValueError as err:
                 raise refused(filename, f"{where}.{key}", str(err)) from None
-        if "density" not in entry and name in props and name in MATERIALS:  # a kit's keys alone, for a built-in
+        values = {key: _material_value(name, every[key], raw, filename)
+                  for key, raw in entry.items() if key in every and key not in kit_keys}
+        extends = entry.get(_EXTENDS)
+        if extends is not None and not isinstance(extends, str):
+            raise refused(filename, f"{where}.{_EXTENDS}", f"expected a material's name, like {_EXTENDS} = \"pla\", "
+                                                           f"got {extends!r}")
+        if entry and not values and extends is None and registry.known(name):  # a kit's keys alone, for a built-in
             continue
-        if "density" not in entry:
-            raise refused(filename, where, 'missing density, like density = "1.2g/cm3"')
-        materials[name] = _parse_density(entry["density"], filename, f"{where}.density")
+        if not entry or ("density" not in values and extends is None and not registry.known(name)):
+            raise refused(filename, where, 'missing density, like density = "1.2g/cm3" (or extends = "<a material>", '
+                                           'whose density it takes)')
+        materials[name] = Material(name, registry.PROJECT, extends=extends, values=values)
+    layer = tuple(materials.values())
+    for name, m in materials.items():
+        if m.extends is None:
+            continue
+        if m.extends not in materials and not registry.known(m.extends):
+            raise refused(filename, f"materials.{name}.{_EXTENDS}", _unknown_material(m.extends, materials))
+        along = registry.chain(name, layer)  # the whole chain, built-ins too: it stops where it repeats
+        last = registry.material(along[-1], layer)
+        if last is not None and last.extends in along:
+            raise refused(filename, f"materials.{name}.{_EXTENDS}",
+                          f"extends itself: {' -> '.join((*along, last.extends))}")
     kwargs["materials"] = materials
     if props:
         kwargs["material_props"] = props
@@ -565,6 +600,22 @@ def _parse_density(raw: object, filename: str, key: str) -> Quantity:
     if not (value > 0 and math.isfinite(value)):
         raise refused(filename, key, f"must be > 0, got {raw!r}")
     return Quantity(value, "density")
+
+
+def _material_value(name: str, prop, raw: object, filename: str) -> Value:
+    """`[materials.<name>] <prop>` as a registry `Value`, sourced to its line: a density as `"1.2g/cm3"`; any other
+    property a number in its unit, or the number and its unit as a string (`"3500 MPa"`)."""
+    where = f"materials.{name}.{prop.name}"
+    if prop.name == "density":
+        number = _parse_density(raw, filename, where).value
+    else:
+        match = re.fullmatch(rf"({_NUMBER})\s*{re.escape(prop.unit)}", raw.strip()) if isinstance(raw, str) else None
+        number = float(match.group(1)) if match is not None else raw
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+            unit = f" or \"{prop.example} {prop.unit}\"" if prop.unit not in ("", "1") else ""
+            raise refused(filename, where, f"expected {prop.meaning}, in {prop.unit or 'no unit'}: a number like "
+                                           f"{prop.example}{unit}, got {raw!r}")
+    return Value(float(number), prop.unit, registry.project_source(name, prop.name))
 
 
 PROJECT_FILE = "project.toml"

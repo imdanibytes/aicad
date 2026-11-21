@@ -62,7 +62,7 @@ PT_BOSS = {
     "PP-TF20": (0.72, 2.00, 2.00), "PPO": (0.85, 2.50, 2.20), "PS": (0.80, 2.00, 2.00), "PVC": (0.80, 2.00, 2.00),
     "PEEK": (0.85, 2.00, 2.00), "SAN": (0.77, 2.00, 1.90),
 }
-# aicad's materials (`aicad.process.MATERIALS`) as the table's plastics; a print's PLA or PETG is read as PET, the
+# aicad's materials (`aicad.materials`) as the table's plastics; a print's PLA or PETG is read as PET, the
 # nearest the table has (typical)
 MATERIAL_PLASTIC = {"abs": "ABS", "asa": "ASA", "pa": "PA 6", "pa_wet": "PA 6", "nylon": "PA 6", "pa12": "PA 6",
                     "pa66": "PA 6.6", "petg": "PET", "pla": "PET"}

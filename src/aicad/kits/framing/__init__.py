@@ -1382,6 +1382,7 @@ def racking_ok(wall, *, wind: Quantity, face, shared: int = 2, duration: str = "
 
 from aicad.kits.framing.framing_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 from aicad.kits.framing.framing_settings import SETTINGS  # noqa: E402 (its settings, declared beside it)
+from aicad.kits.framing import framing_materials  # noqa: E402 (its materials, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/framing.kit`
 KIT = register(Kit(
@@ -1389,4 +1390,5 @@ KIT = register(Kit(
     summary="sawn timber frames: members cut from stock, notched or trimmed, nailed; spans and racking",
     processes=PROCESSES, settings=SETTINGS,
     # its checks' warnings (`kernel.framing`): a nail out of the far side, a member a nail may split, a deep notch
-    warnings=("framing-nail-through", "framing-nail-split", "framing-notch")))
+    warnings=("framing-nail-through", "framing-nail-split", "framing-notch"),
+    properties=framing_materials.PROPERTIES, materials=framing_materials.MATERIALS))

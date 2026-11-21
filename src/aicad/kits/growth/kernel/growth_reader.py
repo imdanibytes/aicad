@@ -31,9 +31,10 @@ from aicad.kernel.measure.base import _result
 from aicad.kernel.measure.static import FramesMeet, cold_gap
 from aicad.kernel.units import unit_of, units, view
 from aicad.kits.growth import temperature_writers
-from aicad.kits.growth.growth_data import figures, parse_expansion
+from aicad.kits.growth.growth_data import figures
+from aicad.materials.core import parse_expansion
 from aicad.kits.growth.growth_model import BAND, FREE, Expansion, FreeGrowth, GrowthPart, GrowthPort, hot_gap
-from aicad.process import material_of
+from aicad.process import material_of, project_materials
 from aicad.kits.wood.kernel.wood_lints import extents
 from aicad.kits.wood.wood_rules import grain_axis
 
@@ -131,9 +132,14 @@ def _own_expansion(own) -> tuple:
         return None, str(err)
 
 
+def _triple(figure) -> tuple:
+    """A banded registry value as `(nominal, low, high)`."""
+    return (figure.number, *figure.band)
+
+
 def expansion(part, profile) -> tuple:
     """`(Expansion, origin)` of `part`'s material, or `(None, why)`: its class's `expansion` (1/K), else the
-    project's `[materials.<name>] expansion` (the kit's material property), else the kit's table (`growth_data`)."""
+    project's `[materials.<name>] expansion` (the core's material property), else the registry's (`growth_data`)."""
     name = _material_name(part, profile)
     shown = str(name)
     if hasattr(type(part), "expansion"):
@@ -145,10 +151,11 @@ def expansion(part, profile) -> tuple:
     given = material_property("expansion", name, profile) if isinstance(name, str) else None
     if given is not None and given[2]:
         return Expansion(shown, (given[0],) * 3, None, given[1]), "declared"
-    across, along = figures(name)
+    across, along = figures(name, project_materials(profile))
     if across is not None:
-        said = str(across.source) + (f"; along the grain {along.nominal * 1e6:.3g}e-6/K" if along is not None else "")
-        return Expansion(shown, across.triple, None if along is None else along.triple, said), across.source.kind
+        said = str(across.source) + (f"; along the grain {along.number * 1e6:.3g}e-6/K" if along is not None else "")
+        return (Expansion(shown, _triple(across), None if along is None else _triple(along), said),
+                across.source.kind)
     named = name not in (None, "None", "default")
     key = f"[materials.{name}] expansion = 23e-6" if named else "a material (material = \"...\")"
     return None, (f"{part.path}: its material {name if named else '(none named)'} has no thermal expansion (α) in "

@@ -118,11 +118,11 @@ def test_mould_section_refuses_bad_values(tmp_path, text):
 
 
 def test_rubber_compounds_and_cords_are_materials():
-    from aicad.process import MATERIALS
+    from aicad.materials import density
 
     for name in ("tread_compound", "sidewall_compound", "apex_compound", "liner_compound", "skim_compound",
                  "polyester", "pa66"):
-        assert 1.0 < MATERIALS[name] < 1.5, name
+        assert 1.0 < density(name) < 1.5, name
 
 
 def test_two_plate_pieces():

@@ -72,7 +72,8 @@ class Spindle(Part):
 
     def own_density(self, name: str):
         """The density of its spec's own material (a `ToolSpec` of your own: its mass over its body), for
-        `aicad.process.material_of`; None for any other material (a catalogue head's is in `MATERIALS`)."""
+        `aicad.process.material_of`; None for any other material (a catalogue head's is
+        registered, `aicad.materials`)."""
         s = self.spec
         if name != s.material or not name.startswith("spindle_custom_"):
             return None

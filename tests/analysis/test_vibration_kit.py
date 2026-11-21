@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from aicad.materials import dense
 from aicad import Assembly, Hz, N, build, mm, structure
 from aicad.analysis import kits
 from aicad import kit as registry
@@ -219,8 +220,8 @@ def test_the_store_replays_the_solve(tmp_path):
     assert _checks(again, "vibration.")["vibration.modes"].measured == \
         _checks(first, "vibration.")["vibration.modes"].measured
     fs.reset_counts()
-    heavy = build(Rig(), Profile(materials={"aluminium_6061": Quantity(5.4, "density")}), only=["vibration"],
-                  cache=cache)
+    heavy = build(Rig(), Profile(materials={"aluminium_6061": dense("aluminium_6061", "project", 5.4)}),
+                  only=["vibration"], cache=cache)
     assert fs.COUNTS["solves"]["vibration.modes"] >= 1
     assert _checks(heavy, "vibration.")["vibration.modes"].measured < _checks(first, "vibration.")[
         "vibration.modes"].measured

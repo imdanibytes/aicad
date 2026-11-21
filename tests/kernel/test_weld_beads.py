@@ -8,6 +8,7 @@ import math
 import numpy as np
 import pytest
 
+from aicad.materials import dense
 from aicad import Assembly, build, check, g, kg, mass, mm
 from aicad.kits.weld import tube_rules as rules
 from aicad.kernel.faces import solids_of, volume
@@ -239,7 +240,8 @@ def test_a_bead_is_its_branchs_material_and_weighed_by_the_projects_density(tmp_
     class Ti(weld.Tube):
         material = "ti_3al_2v"
 
-    profile = Profile(process="none", material="steel_4130", materials={"ti_3al_2v": Quantity(4.48, "density")})
+    profile = Profile(process="none", material="steel_4130",
+                      materials={"ti_3al_2v": dense("ti_3al_2v", "project", 4.48)})
 
     class Tee(Assembly):
         def build(self):

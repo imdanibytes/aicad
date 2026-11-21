@@ -15,6 +15,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from aicad.materials import dense
 from aicad import N, build, mm, structure
 from aicad.core.units import Quantity
 from aicad.kits import vibration
@@ -70,7 +71,8 @@ class Rig(BASE):
 
 
 def _f1(density: float) -> float:
-    got = build(Rig(), Profile(materials={"aluminium_6061": Quantity(density, "density")}), only=["vibration"])
+    profile = Profile(materials={"aluminium_6061": dense("aluminium_6061", "project", density)})
+    got = build(Rig(), profile, only=["vibration"])
     [modes] = [c for c in got.checks if c.name == "vibration.modes"]
     assert modes.status == "pass", modes.message
     return modes.measured

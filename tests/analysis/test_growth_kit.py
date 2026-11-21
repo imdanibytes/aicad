@@ -24,7 +24,7 @@ from aicad.cache import BuildCache
 from aicad.kits import growth
 from aicad.kits.growth.growth_data import ALUMINIUM_A, STEEL_A
 
-ALPHA = ALUMINIUM_A.nominal
+ALPHA = ALUMINIUM_A.number
 
 
 class Bar(Part):
@@ -85,7 +85,7 @@ def test_a_uniform_bar_grows_alpha_dt_l():
     assert solved["shift"].values[PortKey(f"{root}.bar.left")] == pytest.approx((0, 0, 0), abs=1e-12)
     assert solved["strain"].values[PartKey(f"{root}.bar")] == pytest.approx(ALPHA * 50, rel=1e-12)
     lo, hi = solved["shift"].bands[PortKey(f"{root}.bar.right")]
-    assert lo[0] == pytest.approx(ALUMINIUM_A.low * 50 * 300) and hi[0] == pytest.approx(ALUMINIUM_A.high * 50 * 300)
+    assert lo[0] == pytest.approx(ALUMINIUM_A.band[0] * 50 * 300) and hi[0] == pytest.approx(ALUMINIUM_A.band[1] * 50 * 300)
     assert "free expansion only" in " ".join(str(a.value) for a in solved["shift"].assumed)
 
 
@@ -151,7 +151,7 @@ def _hand_hot_gap() -> float:
     """0.2mm, less the plate's end moving 150mm x α_Al x 40K toward the stop, plus the frame carrying the stop: from
     the frame's centre (0, 0, 10) to its contact with the stop (155.2, 0, 20), 155.2mm x α_steel x 5K, less the stop's
     own 5mm back from that contact to its face."""
-    return 0.2 - 150 * ALPHA * 40 + 155.2 * STEEL_A.nominal * 5 - 5 * STEEL_A.nominal * 5
+    return 0.2 - 150 * ALPHA * 40 + 155.2 * STEEL_A.number * 5 - 5 * STEEL_A.number * 5
 
 
 def test_the_plate_on_the_frame_closes_its_gap_hot():

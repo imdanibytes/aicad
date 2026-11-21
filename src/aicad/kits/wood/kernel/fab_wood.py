@@ -42,6 +42,8 @@ def stock_sizes(profile, material, sp, quarter: str) -> tuple:
     pairs (mm), from `[wood] stock` (each entry of that quarter, its species unnamed or this one: the material's
     name or a material of the same species), else the defaults (`STOCK_WIDTHS` by `STOCK_LENGTHS`); `named` is False
     when `[wood] stock` is set but sells none of them (the defaults are used)."""
+    from aicad.process import project_materials
+
     defaults = tuple((length, width) for width in rules.STOCK_WIDTHS for length in rules.STOCK_LENGTHS)
     stock = profile.settings("wood").stock if profile is not None else None
     if not stock:
@@ -50,7 +52,7 @@ def stock_sizes(profile, material, sp, quarter: str) -> tuple:
     def same(name):
         if name is None or name == material:
             return True
-        other = rules.species(name)
+        other = rules.species(name, project_materials(profile))
         return sp is not None and other is not None and other.title == sp.title
 
     sizes = tuple((float(length.value), float(width.value)) for q, width, length, name in stock

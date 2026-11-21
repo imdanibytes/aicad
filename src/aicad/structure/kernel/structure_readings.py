@@ -10,6 +10,7 @@ from aicad.kernel.loads import (
     balanced, belt_forces, belt_name, carry, default_supports, drive_forces, holder_at, neighbour_supports, units_of,
     user_force, weight_forces,
 )
+from aicad.materials.core import METALS
 from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 from aicad.traits import has
@@ -558,8 +559,8 @@ def _tab(model, j, points, load, path, case, profile):
 def _metal_allowable(data, kind: str, profile):
     """A metal's allowable: its typical yield / the safety factor."""
     sf = d.safety(kind, profile)
-    return d.Allowable(data.yield_ / sf.value, data.yield_, d.Factor(1.0, d.METALS), d.Factor(1.0, d.METALS),
-                       d.Factor(1.0, d.METALS), sf, True, data.name)
+    return d.Allowable(data.yield_ / sf.value, data.yield_, d.Factor(1.0, METALS), d.Factor(1.0, METALS),
+                       d.Factor(1.0, METALS), sf, True, data.name)
 
 
 def _sag(model, m, sol) -> float:

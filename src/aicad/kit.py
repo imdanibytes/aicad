@@ -15,7 +15,8 @@ A kit's module ends with its declaration, registered on import:
 - the process section: `processes`, its manufacturing processes (`aicad.process.Process`, one kit per kind, with
   their hooks and lint infos), merged into the process registry; `packs`, the kernel modules that write its own folders
   of the fab pack (each `pack_of(result)`: the cnc kit's `controller/`); `warnings`, the codes its checks warn with,
-  which `allow()` takes (a weld's acute dihedral); each by its handler, `aicad.process_kits`.
+  which `allow()` takes (a weld's acute dihedral); `stops`, the codes its refusals and failed checks stop a build
+  with, which `allow()` refuses (a gear refused at its line); each by its handler, `aicad.process_kits`.
 
 - the settings section: `settings`, its `project.toml` sections (`aicad.settings.Settings` classes, one kit per
   section), merged into the settings registry, by its handler, `aicad.settings_kits`.
@@ -109,6 +110,7 @@ class Kit:
     processes: tuple = ()
     packs: tuple = ()
     warnings: tuple = ()
+    stops: tuple = ()
     # the settings section (`aicad.settings_kits`)
     settings: tuple = ()
     # the materials section (`aicad.material_kits`)

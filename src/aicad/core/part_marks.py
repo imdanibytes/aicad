@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import deg, require, value_text
-from aicad.diagnostics import ADVISORY, STOPPING, allowable, scopable
+from aicad.diagnostics import ADVISORY, allowable, scopable, stopping
 from aicad.errors import caller_source
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ class PartMarks:
                 path=self.path, code="bad-allow", source=source,
             )
         if not isinstance(code, str) or code not in allowable():
-            if isinstance(code, str) and code in STOPPING:
+            if isinstance(code, str) and code in stopping():
                 why = f"'{code}': it is an error that stops the build; fix the model instead"
             elif code == "unused-allow":
                 why = f"'{code}': it reports on allow() itself; remove the allow it names instead"

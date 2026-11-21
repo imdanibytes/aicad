@@ -7,6 +7,7 @@ from aicad import (BEARING_608, D_SHAFT_6, M3, M3_FLAT, M3_HEATSET, M4_FLAT, M4_
                    SHAFT_1_4, UNC1_4_20, UNC6_32, Bolt, Insert, deg, hole, inch, mm)
 from aicad.catalog import CatalogError
 from aicad.hole import CheckSpec, HoleError, HoleSpec
+from aicad.process import process_kinds
 from aicad.profile import Profile
 
 FDM, NONE = Profile(process="fdm"), Profile()
@@ -261,7 +262,7 @@ def test_an_unknown_process_is_refused_listing_the_processes(process):
     with pytest.raises(HoleError) as exc:
         spec.resolve(process, NONE)
     assert exc.value.code == "bad-hole"
-    assert "fdm, sls, cnc, turn, gear, cast, wound, mould, sheet, cut, tube, sewn, wood, timber, board, none" in exc.value.message
+    assert process_kinds() in exc.value.message  # the registry's kinds (open core O6)
     assert "refused (bad-hole)" in spec.explain(process=process, profile=NONE)
 
 

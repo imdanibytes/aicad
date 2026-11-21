@@ -325,4 +325,18 @@ KIT = register(Kit(
     rows=("aicad.kits.mech.catalogue.data:ITEMS", "aicad.kits.mech.catalogue.drive_data:ITEMS",
           "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
     kinds=mech_kinds.KINDS,
-    materials=mech_materials.MATERIALS))  # its parts' pseudo-materials (effective densities)
+    materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities)
+    # its checks' warnings (`aicad.process_kits`): Gates' rules for quiet belt running (G2b), a clamp's span off its
+    # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,
+    # a servo holding a preload, a rod's sag over its judged limit; a screw drive's axis that falls when unpowered, a
+    # stalled motor's thrust past its support's or coupler's rating (R1)
+    warnings=("belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align", "inertia-ratio", "servo-preload",
+              "rod-sag", "backdrives", "stall-thrust"),
+    # the codes that stop a build: a GearSpec, Mesh or Planetary refused at its line, with the fix (G1); a planar
+    # linkage or its statics refused (the folding chair: its degrees of freedom, pins that do not meet, a range past
+    # a toggle or out of reach); a belt that cannot be solved (G2b: fewer than two wraps, crossing spans, a wrap or
+    # clamp off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps); a
+    # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
+    # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
+    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "gear-mesh-gap", "gear-interference",
+           "calibration-out-of-range")))

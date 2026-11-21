@@ -222,9 +222,15 @@ def test_checks_holds_only_the_protocol():
 
 # --- P2-2 names ----------------------------------------------------------------------------------------------------
 
-KITS = ("aicad.kits.mech", "aicad.kits.fluid", "aicad.kits.composite", "aicad.kits.weld", "aicad.kits.wood",
-        "aicad.kits.flex", "aicad.kits.framing", "aicad.kits.sewn", "aicad.kits.fdm", "aicad.kits.electronics",
-        "aicad.structure")
+def _kits() -> tuple:
+    """Every built-in kit's module (`aicad.kit.builtin_files`, one per `aicad/builtin_kits/<name>.kit`: found, not
+    listed, open core O6), and `aicad.structure`, whose names read as a kit's."""
+    from aicad.kit import builtin_files
+
+    return (*builtin_files().values(), "aicad.structure")
+
+
+KITS = _kits()
 
 
 def _public(module: str) -> dict:

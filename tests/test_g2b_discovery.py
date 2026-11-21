@@ -23,7 +23,8 @@ def test_the_mcp_serves_the_page():
     pytest.importorskip("mcp")
     import anyio
 
-    from aicad.mcp_server import BELTS_URI, INSTRUCTIONS, create_server
+    from aicad.mcp_server import INSTRUCTIONS, create_server
+    BELTS_URI = "aicad://reference/belts"  # a kit's topic (the core names no kit's URI)
 
     [served] = list(anyio.run(create_server().read_resource, BELTS_URI))
     assert served.content == mech.belts_text() and BELTS_URI in INSTRUCTIONS

@@ -15,6 +15,8 @@ from aicad.process import Process, processes
 from aicad.profile import Profile, field_names, load_profile, not_checked, recording_reads
 from aicad.settings import CORE, ProfileError, Settings, defaults, help_lines, keys, section_names, sections, setting
 
+# the sections the built-in kits had at O3 and their owners: a kit added since is checked by the registry's own rules
+# (one owner per section), not listed here (open core O6)
 BUILT_IN = {"fdm": ("fdm", "sls"), "machining": ("cnc",), "cast": ("cast",), "mould": ("mould",), "sheet": ("sheet",),
             "cut": ("cut",), "sewn": ("sewn",), "wood": ("wood",), "framing": ("timber", "board")}
 
@@ -51,7 +53,9 @@ def _section(text: str, name: str) -> list:
 
 def test_each_built_in_section_is_its_kits_in_the_kits_order():
     owners = {c.section: k.name for k in registry.kits() for c in k.settings}
-    assert owners == {s: kit for kit, ss in BUILT_IN.items() for s in ss}
+    assert {s: kit for kit, ss in BUILT_IN.items() for s in ss}.items() <= owners.items()
+    every = [c.section for k in registry.kits() for c in k.settings]
+    assert len(every) == len(set(every))  # one owner each
     assert list(sections()) == [c.section for k in registry.kits() for c in k.settings]
     assert section_names() == ("project", *sections(), *CORE[1:])
     for kind, p in processes().items():

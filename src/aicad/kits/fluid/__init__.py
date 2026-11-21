@@ -95,4 +95,5 @@ __all__ = [
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fluid.kit`
 KIT = register(Kit(
     name="fluid", module=__name__, requires=("mech",),
-    summary="sealed passages and pressure: O-ring glands, passages and walls, springs, pipe threads"))
+    summary="sealed passages and pressure: O-ring glands, passages and walls, springs, pipe threads",
+    stops=("bad-seal",)))  # an O-ring or a gland refused at its line

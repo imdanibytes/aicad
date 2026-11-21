@@ -50,7 +50,8 @@ def test_help_gears_is_the_text_the_mcp_resource_serves(capsys):
     pytest.importorskip("mcp")
     import anyio
 
-    from aicad.mcp_server import GEARS_URI, create_server
+    from aicad.mcp_server import create_server
+    GEARS_URI = "aicad://reference/gears"  # a kit's topic (the core names no kit's URI)
 
     assert GEARS_URI == "aicad://reference/gears"
     from aicad.mcp_server import INSTRUCTIONS

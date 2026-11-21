@@ -102,25 +102,32 @@ def test_find_holds_every_kit_class_and_function():
 def test_the_core_lists_no_kit():
     from aicad import help_pages, help_names
 
-    core = [e for e in help_pages._CORE_TOPICS if e is not help_pages._KIT_TOPICS]
-    assert not [name for name, page, _ in core if page.startswith("aicad.kits.")]
+    assert not [name for name, page, *_ in help_pages._CORE_TOPICS if page.startswith("aicad.kits.")]
     assert not [m for _, m, _ in help_names.NAMESPACES if m.startswith("aicad.kits")]
     source = Path(import_module("aicad.mcp_server").__file__).read_text(encoding="utf-8")
     assert not re.findall(r"^from aicad\.kits", source, re.M)
 
 
-def test_kit_topics_are_in_the_index_after_analyses():
-    from aicad.help_pages import help_index_text, topic_names, topic_text
+def test_kit_topics_follow_the_cores_grouped_by_kit():
+    """Open core O6 (spec §4.8): `aicad help` lists the core's topics first, then each kit's under the kit."""
+    from aicad.help_pages import core_topic_names, help_index_text, topic_names, topic_text
 
     names = topic_names()
     kit_names = [t.name for t in kit_help.topics()]
     assert {"gears", "belts", "cutting", "controller", "tip", "fluid", "composite", "fdm", "flex", "thermal", "rf",
             "growth", "vibration", "brand", "cabinet"} <= set(kit_names)
-    at = names.index("analyses") + 1
-    assert list(names[at:at + len(kit_names)]) == kit_names
-    index = help_index_text()
+    core = len(core_topic_names())
+    assert set(names[:core]) == core_topic_names() and list(names[core:]) == kit_names
+    index = help_index_text().splitlines()
+    for h in kit_help.kits():
+        if not h.topics:
+            continue
+        at = index.index(f"  {h.prefix} kit ({h.imports})")  # after every core topic's line
+        assert at > max(i for i, line in enumerate(index) if line.split()[:1] and line.split()[0] in
+                        core_topic_names() and line.startswith("  " + line.split()[0]))
+        for k, t in enumerate(h.topics, start=1):  # its topics right under it, a level in
+            assert re.match(rf"^    {t.name} +{re.escape(t.summary)}$", index[at + k]), (h.module, index[at + k])
     for t in kit_help.topics():
-        assert f"  {t.name}" in index and t.summary in index
         assert t.page.startswith(t.kit), f"{t.name}'s page {t.page} is outside its kit {t.kit}"
         assert topic_text(t.name).strip()
 

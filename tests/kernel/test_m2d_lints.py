@@ -488,17 +488,14 @@ def test_each_registered_lint_matches_its_implementation():
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
                                            "blend-corner",  # freeform round two: a G2 fillet's corner note
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
-                                           # G2b Task 7: warnings from belt_ok's checks, not lints
-                                           "belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align",
-                                           # G2b Task 8: warnings from drives, lifts and sag, not lints
-                                           "inertia-ratio", "servo-preload", "rod-sag",
+                                           # the mech kit's belt, drive, lift and sag warnings (G2b, R1) are
+                                           # its Kit(warnings=) since open core O6: in `warned`
                                            # E1: warnings from screw_fits(load=), holds and belt_ok's frame rule,
                                            # not lints (Tasks 6, 7, 8; Fix C1's screw-protrudes)
                                            "capacity-unknown", "fixity-decides", "needs-fea", "printed-near-heat",
                                            "screw-protrudes",
-                                           # R1: warnings from drives' thrust and holding rules (Task 8) and
-                                           # feet_ok (Task 10), not lints
-                                           "stall-thrust", "backdrives", "foot-load",
+                                           # R1: feet_ok's warning (Task 10), not a lint
+                                           "foot-load",
                                            # W1: cables_ok's warnings, not lints (spec §6; fix batch 2: unpinned)
                                            "cable-turn", "cable-unrated", "cable-clamp", "cable-current",
                                            "chain-separator", "chain-fill", "chain-narrow",

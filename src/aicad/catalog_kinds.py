@@ -29,11 +29,9 @@ KIND_QUERIES = {
     "bolt": "M3", "insert": "M3 heatset", "bearing": "608", "connector": "usb-c", "contact": "aa spring",
     "wood_screw": "#8 wood screw", "shaft": "d shaft", "panel_part": "panel",
     "hex_key": "hex key 2.5", "screwdriver": "ph2", "foot": "bumpon",
-    "drag_chain": "drag chain", "cable": "chainflex", "terminal": "jst xh",
+    "cable": "chainflex", "terminal": "jst xh",
     "clip": "tie mount", "tie": "cable tie",  # W2
-    "socket": "terminal block", "limit_switch": "limit switch", "power_supply": "psu",
-    "stepper_driver": "stepper driver", "speed_controller": "speed controller",  # W3
-    "inlet": "iec inlet", "fuse": "fuse", "pushbutton": "e-stop", "contactor": "contactor",  # W4
+    "socket": "terminal block",  # W3
     "hex_bolt": "m8 hex bolt", "hex_nut": "m8 nyloc", "washer": "m8 washer", "shoulder_bolt": "shoulder bolt",
     "chicago_screw": "chicago screw", "rivet": "rivet", "blind_rivet": "blind rivet",
     "spacer_sleeve": "spacer sleeve",  # hardware spec §2

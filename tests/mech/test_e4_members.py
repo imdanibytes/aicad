@@ -530,7 +530,7 @@ def test_a_members_bisection_bound_is_its_own_ends_speed():
     from aicad.mechanism.member import bound
 
     bands = _Bands.__new__(_Bands)
-    bands.belts, bands.chains = {"m": object(), "belt": object()}, {}
+    bands.belts, bands.rolled = {"m": object(), "belt": object()}, {}
     bands.members = {"m": bands.belts["m"]}
     still = MemberEnd((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
     t = math.radians(30)

@@ -14,7 +14,7 @@ from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.parts import electrics_ok, estop_ok
 from aicad.cables.catalogue import CABLES
 from aicad.electrics.circuits import circuits
-from aicad.electrics.mains_catalogue import BUTTONS
+from aicad.kits.devices.mains_catalogue import BUTTONS
 
 from tests.w4_fixtures import Mains
 

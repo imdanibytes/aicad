@@ -19,12 +19,12 @@ from aicad.hole import HoleError
 from aicad.hole.make import NAMED_HOLE
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of, volume
-from aicad.parts import LimitSwitch, PowerSupply, SpeedController, StepperDriver
+from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController, StepperDriver
 from aicad.kits.mech import Nema
 from aicad.parts.data import PartError
 from aicad.kits.cnc.board_data import MKS_DLC32, BoardPort
-from aicad.electrics.devices import SwitchCase, switch_geometry
-from aicad.electrics.device_catalogue import (
+from aicad.kits.devices.devices import SwitchCase, switch_geometry
+from aicad.kits.devices.device_catalogue import (
     BOX_MASS, D2F_MOUNT, DRIVER_EARS, OWN_CASE, ControllerSpec, DriverSpec, SwitchSpec, case_top, controller, driver,
     switch,
 )

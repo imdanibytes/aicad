@@ -34,10 +34,10 @@ from aicad import Assembly, Box, Cylinder, Datum, Part, Pose, build, deg, evalua
 from aicad.kernel.faces import bounds, volume
 from aicad.structure.kernel.feet_measured import _inside, shares
 from aicad.kits import mech
-from aicad.parts import DragChain, Foot, PartError
+from aicad.parts import Foot, PartError
 from aicad.parts import foot_data as fd
-from aicad.parts import chain_data as cd
-from aicad.parts.frame import END_GAP
+from aicad.kits.cnc import DragChain, chain_data
+from aicad.kits.cnc.chains import END_GAP
 from aicad.materials import density
 
 AX = "xyz"
@@ -548,14 +548,14 @@ def test_feet_ok_names_the_centre_of_mass_in_the_machines_own_axes():
 
 # --- DragChain: its length, bend and runs ---------------------------------------------------------------------------
 
-IGUS = sorted(cd.IGUS_08_CHAINS)
+IGUS = sorted(chain_data.IGUS_08_CHAINS)
 GAP = END_GAP.value
 
 
 @st.composite
 def chain_specs(draw):
     """A catalogue chain, or one of your own made from it: another bend radius, k (None: π·R + 2·pitch) or pitch."""
-    spec = cd.IGUS_08_CHAINS[draw(st.sampled_from(IGUS))]
+    spec = chain_data.IGUS_08_CHAINS[draw(st.sampled_from(IGUS))]
     changes = {}
     if draw(st.booleans()):
         changes["r"] = draw(st.floats(spec.outer_h.value / 2 + 0.5, 120)) * mm
@@ -665,7 +665,7 @@ def test_a_nan_position_is_refused():
 @st.composite
 def built_chains(draw):
     """A catalogue chain, its k sometimes changed, a stroke and its moving end's place."""
-    spec = cd.IGUS_08_CHAINS[draw(st.sampled_from(IGUS))]
+    spec = chain_data.IGUS_08_CHAINS[draw(st.sampled_from(IGUS))]
     if draw(st.booleans()):
         spec = dataclasses.replace(spec, k=draw(st.integers(80, 400)) * mm)
     stroke = draw(st.integers(20, 900))
@@ -719,7 +719,7 @@ def chain_runs(draw):
     """A catalogue chain on a carriage's slide over its stroke (its moving end built at the slide's `at`), a post's
     face `gap` in front of where the bend's ring could first reach it, at a height `pz` (its bottom) from under the
     chain to over its bend."""
-    spec = cd.IGUS_08_CHAINS[draw(st.sampled_from(IGUS))]
+    spec = chain_data.IGUS_08_CHAINS[draw(st.sampled_from(IGUS))]
     stroke = draw(st.integers(40, 600))
     at = draw(st.integers(-stroke // 2, stroke // 2))
     r, h = spec.r.value, spec.outer_h.value
@@ -741,7 +741,7 @@ def test_turns_meets_a_post_where_the_half_speed_bend_reaches_it(case):
     """The post's face at x = bend(q*) + the ring's reach at its heights, q* a `travel` share of the way from the
     moving end as built to the stroke's end: turns fails at the carriage's q* when it lies in range (the bend, at
     half the carriage's travel, reaching it there), and passes when q* lies past the stroke's end."""
-    spec = cd.IGUS_08_CHAINS[case["name"]]
+    spec = chain_data.IGUS_08_CHAINS[case["name"]]
     stroke, at, pz = case["stroke"], case["at"], case["pz"]
     reach = _ring_reach(spec, pz)
     assume(reach is not None and reach > 1)

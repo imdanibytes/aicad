@@ -8,8 +8,9 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, evaluate, mm, no_interference
 from aicad.kernel.faces import bounds, volume
 from aicad.kernel.mass import MassReader
-from aicad.parts import Cable, DragChain
-from aicad.parts.frame import PA_DENSITY
+from aicad.parts import Cable
+from aicad.kits.cnc import DragChain
+from aicad.kits.cnc.chains import PA_DENSITY
 from aicad.profile import Profile
 
 

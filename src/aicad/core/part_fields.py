@@ -37,6 +37,8 @@ OPTIONAL: dict[str, OptionalField] = {
     "momentary": OptionalField(False, "a switch is momentary (springs back)"),
     "cache_mates": OptionalField(None, "the mates a part's check cache keys on"),
     "solved_by_owner": OptionalField(False, "the kernel builds its body after its owner's members (a solved part)"),
+    "flexible": OptionalField(None, "how a sweep re-solves its body at each pose (`aicad.flexible.Flexible`): a "
+                              "belt, a cable, a sheath, a drag chain"),
 }
 
 

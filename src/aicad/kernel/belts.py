@@ -16,8 +16,10 @@ from OCP.gp import gp_Dir, gp_Pnt
 
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.flexible_body import FlexibleBody
 from aicad.kernel.member_body import member_step
 from aicad.kernel.tagged import TaggedShape
+from aicad.core.units import mm
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.belt import BeltError
 from aicad.kits.mech.belt_path import Arc2, Circle2, PathError, Point2, solve, teeth_in_mesh
@@ -410,3 +412,112 @@ def band_step(built: Built, belt) -> None:
     # key is the root's, which covers the assembly's source. A cache that keys a band by this key alone would mix up
     # two belts' bands: Task 6's sweep memoises re-solved bands by (belt name, step key), never by this key.
     built.children[belt.name] = band_built(belt, band_shape(solved), key=old.key)
+
+
+class BeltBody(FlexibleBody):
+    """A belt's re-solver (`aicad.flexible`, held): its band solved at a sweep's pose from its wraps' and clamps'
+    moves (`solve_belt`), checked. A path that cannot be solved raises `_BandBroken` at the pose's label, worded for
+    what moved; while no wrap moves (fix round 2 R1: a carriage's stroke, its clamps moving past still pulleys), so
+    does an open belt whose length ranges, over the poses solved so far and as built, more than
+    `drive_data.stroke_limit` (`_hold_length`), and one whose clamp runs past its wrap's tangent point as built
+    (`_held_ahead`). A stroke that moves a wrap (a tensioner, a moving idler) changes the belt's length by design."""
+
+    shared = True  # a solve at its holders' moves alike up to a common translation is that solve moved
+
+    def holders(self, bands, belt) -> tuple:
+        return (*belt.wrap_parts, *belt.clamp_owners)
+
+    def solve(self, bands, name: str, moves: dict, key):
+        from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken
+
+        belt = bands.belts[name]
+        moved = self._moved_wraps(bands, belt, moves)
+        sig = bands._signature(belt, moves)
+        entry = None if sig is None else bands._shapes.get((name, sig[0]))
+        try:
+            solved = entry[1] if entry is not None else solve_belt(bands.node, belt, moves)
+        except BeltError as err:
+            where = "the stroke" if bands.hold else "the position"
+            fix = STROKE_BELT_FIX if bands.hold else "choose a position (reach at=) where the belt can run"
+            if moved:
+                names = ", ".join(moved)
+                raise _BandBroken(bands._label(key), f"at {bands._label(key)}, the belt cannot be routed: {where} "
+                                  f"moves {names}, a wrap of {belt.path}, where {err.message}; "
+                                  f"{'shorten the stroke (Slide range=, turns over=)' if bands.hold else 'choose a position (reach at=)'} so "
+                                  f"{names} stays where the belt can run round it", err.code) from None
+            raise _BandBroken(bands._label(key), f"at {bands._label(key)}, {err.message}: {where} takes the "
+                              f"belt where it cannot run (a clamp runs into or past its pulley); "
+                              f"{fix}", err.code) from None
+        if sig is not None and entry is None:
+            bands._shapes[(name, sig[0])] = [sig[1], solved, None]
+        if bands.hold and not belt.closed and not moved:
+            self._hold_length(bands, name, belt, solved, key)
+        return solved
+
+    def unit(self, bands, name: str, solved):
+        from aicad.kernel.measure.distance import _Unit
+
+        return _Unit(band_built(bands.belts[name], band_shape(solved)), divide=False)
+
+    def _hold_length(self, bands, name: str, belt, solved, key) -> None:
+        """Fail the stroke (`_BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved
+        so far and as built, more than `drive_data.stroke_limit`: its tension would change by more than Gates'
+        minimum running tension (G2b Task 7 fix round 1 I2)."""
+        from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken, _turned
+        from aicad.kits.mech.catalogue.drive_data import stroke_limit
+
+        if name not in bands._built:
+            bands._built[name] = solve_belt(bands.node, belt)
+            bands._range[name] = [open_length(bands._built[name])] * 2
+        built, now = bands._built[name], open_length(solved)
+        self._held_ahead(bands, belt, built, solved, key)
+        seen = bands._range[name]
+        seen[0], seen[1] = min(seen[0], now), max(seen[1], now)
+        was, spec = open_length(built), belt.spec
+        limit = stroke_limit(spec, was * mm).value
+        if seen[1] - seen[0] > limit + 1e-12:
+            change = seen[1] - seen[0]
+            turned = max(_turned(a, b) for a, b in ((built.path.spans[0], solved.path.spans[0]),
+                                                     (built.path.spans[-1], solved.path.spans[-1])))
+            raise _BandBroken(bands._label(key), (
+                f"at {bands._label(key)}, {belt.path}'s length has changed {round(change, 4):g}mm over the stroke "
+                f"({now * mm} of belt where {was * mm} was built), so its tension changes "
+                f"{spec.ea.value * change / was:.3g}N (EA·ΔL/L), more than Gates' minimum running tension "
+                f"{spec.t_min.value:.3g}N (Table 7; {limit:.3g}mm on this belt): an open belt keeps its length, so a "
+                f"clamp's span is not parallel to the stroke, or a clamp has passed its wrap's tangent point (a "
+                f"clamp's span here turns {round(turned, 2):g}deg from as built): put the clamp on the line of its pulley's "
+                f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
+
+    def _held_ahead(self, bands, belt, built, solved, key) -> None:
+        """Fail the stroke (`_BandBroken`) once a clamp has run past the point where its span met its wrap as built
+       : the path solver refuses a clamp onto the tangent point ('too close'), but one a millimetre
+        or two past it solves, bent round the clamp's mouth, within the length limit, so a longer stroke passed
+        where a shorter one failed. The wraps do not move here, so the built tangent point stays where it was."""
+        from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken
+
+        for i, end in enumerate(solved.ends):
+            span = built.path.spans[0] if i == 0 else built.path.spans[-1]
+            meet = span.end if i == 0 else span.start  # where the built span met its wrap
+            ahead = (meet[0] - end.point[0]) * end.direction[0] + (meet[1] - end.point[1]) * end.direction[1]
+            if ahead < -1e-6 and span.length > 1e-6:
+                wrap = belt.wraps[0 if i == 0 else -1].spec.label
+                clamp = f"{end.port.owner.name}.{end.port.name}"
+                label = bands._label(key)
+                raise _BandBroken(label, (
+                    f"at {label}, {belt.path}'s clamp {clamp} has run {round(-ahead, 3):g}mm past the tangent "
+                    f"point of its wrap, {wrap} (where its span met the wrap as built), so the belt bends round the "
+                    f"clamp's mouth: keep each clamp short of its wrap's tangent point over the stroke; "
+                    f"{STROKE_BELT_FIX}"))
+
+    def _moved_wraps(self, bands, belt, moves: dict) -> list[str]:
+        """The paths (`rel`, A1) of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its
+        own axis moves none)."""
+        out = []
+        for w in belt.wraps:
+            if not any(moves.get(rel(bands.node, p)) is not None for p in w.parts):
+                continue
+            here, there = wrap_frame(bands.node, w, None, belt.source)[0], wrap_frame(bands.node, w, moves,
+                                                                                       belt.source)[0]
+            if math.dist(here, there) > 1e-6:
+                out.append(rel(bands.node, w.part))
+        return out

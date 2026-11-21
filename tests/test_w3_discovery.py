@@ -21,7 +21,7 @@ from aicad.kits.cnc import GRBL
 from aicad.parts import Cable, electrics_ok
 from aicad.electrics import elec_help as eh
 from aicad.electrics.circuits import circuits
-from aicad.electrics.device_catalogue import SWITCHES
+from aicad.kits.devices.device_catalogue import SWITCHES
 from aicad.parts.help import cables_text
 from tests.w3_fixtures import FIXTURE, Junction, Load, Src
 from tests.w3_trips_bed import bed
@@ -121,7 +121,7 @@ def test_the_pages_numbers_are_the_codes():
     from aicad.kits.mech.kernel import trips_measured as kt
     from aicad.electrics import ampacity as amp
     from aicad.electrics.electrics_ok import MARGIN
-    from aicad.electrics.device_catalogue import DRIVERS
+    from aicad.kits.devices.device_catalogue import DRIVERS
 
     text = _flat(eh.electrics_text())
     assert eh.HARD_STOP_ROOM == kt.ROOM and f"plus {kt.ROOM:g}mm" in text
@@ -317,7 +317,7 @@ def test_a_motor_over_its_drivers_range_warns_driver_current(sources):
     variant = sources["bay"].replace('StepperDriver("DM556T")', 'StepperDriver(spec=replace(driver("DM556T"), '
                                      'name="DM_2A", amps=(1.0, 2.0)))').replace(
         "from aicad.kits.cnc import MKS_DLC32, Board", "from dataclasses import replace\n\nfrom aicad.kits.cnc import MKS_DLC32, "
-        "Board\nfrom aicad.electrics.device_catalogue import driver")
+        "Board\nfrom aicad.kits.devices.device_catalogue import driver")
     wired = _checks(build(_machine(variant)))["electrics_ok(wired, driver.motor)"]
     assert wired.passed and wired.warns == "driver-current", (wired.status, wired.warns, wired.message)
     assert "2.8A" in wired.message and "2A" in wired.message and "allow('driver-current'" in wired.message
@@ -414,7 +414,7 @@ def _trips_args(*args, **kw):
 
 
 def _led_wiring():
-    from aicad.parts import LimitSwitch
+    from aicad.kits.devices import LimitSwitch
     return lambda: LimitSwitch("D2HW_ROLLER", wiring="sideways")
 
 

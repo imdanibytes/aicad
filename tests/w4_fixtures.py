@@ -176,7 +176,7 @@ class Panel(Assembly):
     bonded = True
 
     def build(self):
-        from aicad.parts import Contactor, EarthStud, IecInlet, MainsButton, PowerSupply, SpeedController
+        from aicad.kits.devices import Contactor, EarthStud, IecInlet, MainsButton, PowerSupply, SpeedController
 
         self.inlet = IecInlet("SCHURTER_KD", fuse=self.fuse, mains=self.mains).at(0 * mm, 0 * mm, 0 * mm)
         self.stop = MainsButton("XB5AS8444", mains=self.mains).at(150 * mm, 0 * mm, 0 * mm)

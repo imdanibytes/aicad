@@ -14,10 +14,11 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.kits.cnc import Board, Spindle
-from aicad.parts import Cable, LimitSwitch, PowerSupply, SpeedController, electrics_ok
+from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController
+from aicad.parts import Cable, electrics_ok
 from aicad.kits.cnc.board_data import MKS_DLC32
-from aicad.electrics.devices import _contact_power
-from aicad.electrics.device_catalogue import supply, switch
+from aicad.kits.devices.devices import _contact_power
+from aicad.kits.devices.device_catalogue import supply, switch
 from aicad.electrics.electrics_ok import RULES, ElectricsRule
 from tests.w3_fixtures import FIXTURE, BLOCK, Junction, Load, Pass, Src
 
@@ -554,7 +555,7 @@ def test_the_volts_fix_names_a_supply_that_passes_at_the_declarations_margin_and
     assert cool != hot, hot  # a hotter bay at a wider margin asks for more supply
     for name, text in (("cool", cool), ("hot", hot)):
         named = next(s for s in ("LRS-350-24", "LRS-600-24", "LRS-50-24", "LRS-150-24") if s in text)
-        from aicad.electrics.device_catalogue import supply as _supply_row
+        from aicad.kits.devices.device_catalogue import supply as _supply_row
         row = _supply_row(named)
         frac, _basis = row.derate(40 if name == "cool" else 65)
         margin = 0.2 if name == "cool" else 0.3
@@ -564,7 +565,7 @@ def test_the_volts_fix_names_a_supply_that_passes_at_the_declarations_margin_and
 def test_the_volts_fix_never_names_a_supply_that_fails_the_supply_rule():
     """The Task 10 review's Minor 3: where no row in the window carries the draw at the declaration's ambient and
     margin, the fix says so and asks for a second supply, never the smallest row (which the supply rule fails)."""
-    from aicad.electrics.device_catalogue import SUPPLIES
+    from aicad.kits.devices.device_catalogue import SUPPLIES
 
     class Huge(Assembly):
         def build(self):
@@ -671,8 +672,9 @@ def test_the_key_holds_its_arguments_and_refuses_a_cable_above_the_machine():
 
 PROJECT = """\
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import Cable, PowerSupply, electrics_ok
-from aicad.electrics.device_catalogue import Socket
+from aicad.kits.devices import PowerSupply
+from aicad.parts import Cable, electrics_ok
+from aicad.electrics.device_sockets import Socket
 
 BLOCK = Socket("FIX_BLOCK", rating=16.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,
                ferrule_max=2.5, source="a fixture")

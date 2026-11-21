@@ -19,6 +19,7 @@ import pytest
 from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 
+from aicad.kits.cnc import chain_data
 from aicad import M4, N, build, feet_ok, mm, s, xyz
 from aicad.core.units import _DIMS, Quantity
 from aicad.errors import AicadError
@@ -29,7 +30,7 @@ from aicad.kits.cnc import (Bracket, EndMill, Extrusion, Spindle, TNut, bracket,
                             t_nut)
 from aicad.kits.cnc import frame_data
 from aicad.kits.mech.catalogue import data
-from aicad.parts import CHAINS, DragChain, drag_chain
+from aicad.kits.cnc import CHAINS, DragChain, drag_chain
 from aicad.kits.cnc import cutting_force
 from aicad.kits.cnc import tool_data
 from aicad.kits.cnc.cutting import CUT_MATERIALS

@@ -19,11 +19,13 @@ from aicad.core.part import Port, port_origin
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
+from aicad.kernel.flexible_body import FlexibleBody
 from aicad.kernel.tagged import TaggedShape
-from aicad.kernel.units import _below, rel
+from aicad.kernel.units import _below, fresh, rel
 from aicad.cables.path import PIECE_TOL, PathLine, Way, chain_line, moved_piece, moved_spans, reversed_piece
 from aicad.cables.cable import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
+from aicad import flexible
 from aicad.traits import has
 from aicad.kernel.common import moved_point as _moved
 
@@ -246,18 +248,16 @@ def label(node: Built, port) -> str:
 
 
 def chain_at(node: Built, chain, moves=None, decl=None) -> tuple:
-    """`(q, rigid, built)`: the chain's moving end's place at `moves` (mm from mid-stroke, as `kernel.chains` reads
-    it: its slide's roll, `moves.rolls`), the rigid move another motion gives the whole chain (None), its placed
+    """`(q, rigid, built)`: the chain's moving end's place at `moves` (mm from mid-stroke, as its re-solver reads it,
+    `aicad.flexible.body(chain).travel`: its slide's roll, `moves.rolls`), the rigid move another motion gives the whole chain (None), its placed
     node. The moving bracket goes with the carriage; `moves.get(chain)` alone is the roll's half travel (R1)."""
-    from aicad.kernel.chains import travel_of
-
     built = _below(node, chain)
     key = rel(node, chain)
     rolled = None if moves is None else getattr(moves, "rolls", {}).get(key)
     if rolled is None:
         return chain.place.value, None if moves is None else moves.get(key), built
     rigid, travel = rolled
-    return chain.place.value + travel_of(built, travel, decl), rigid, built
+    return chain.place.value + flexible.body(chain).travel(built, travel, decl), rigid, built
 
 
 def clamp_way(node: Built, chain, port, slot: float, moves=None, decl=None) -> Way:
@@ -627,3 +627,55 @@ def cable_step(built: Built, cable) -> None:
     shape, tags, _ = cable_shape(solve_cable(built, cable))
     old = built.children[cable.name]
     built.children[cable.name] = cable_built(cable, shape, tags, key=old.key)
+
+
+class CableBody(FlexibleBody):
+    """A cable's re-solver (`aicad.flexible`, held, W1): solved at a sweep's pose under its plan, read once as built
+    (`cable_plan`): a span that can't turn is drawn as its chord, for cables_ok's turn rule to name; a chain's moving
+    end past its stroke is the chain's own failure. Its unit: its free spans, piece by piece (the in-chain section is
+    never swept), each pipe drawn again measured as the unit made of it (W3 speed pass)."""
+
+    shared = True  # a solve at its holders' moves alike up to a common translation is that solve moved
+
+    def holders(self, bands, cable) -> tuple:
+        """What holds its ends and clips, and each chain it rides; and those of each cable it lies over (crossings
+        spec §2: `kernel.crossings.holders`), read once per sweep."""
+        from aicad.cables.kernel.crossings import holders as cable_holders
+
+        if id(cable) not in bands._holders:
+            bands._holders[id(cable)] = (cable, cable_holders(cable))
+        return bands._holders[id(cable)][1]
+
+    def solve(self, bands, name: str, moves: dict, key):
+        cable = bands.belts[name]
+        if name not in bands._plans:
+            bands._plans[name] = cable_plan(bands.node, cable)
+        sig = bands._signature(cable, moves)
+        entry = None if sig is None else bands._shapes.get((name, sig[0]))
+        solved = entry[1] if entry is not None else solve_cable(bands.node, cable, moves, bands._plans[name],
+                                                                 bands.decl)
+        if sig is not None and entry is None:
+            bands._shapes[(name, sig[0])] = [sig[1], solved, None]
+        return solved
+
+    def unit(self, bands, name: str, solved):
+        from aicad.kernel.measure.distance import _Pieces, _Unit
+        belt = bands.belts[name]
+        shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else bands._pipes)
+        r = belt.spec.od.value / 2
+        pieces = drawn(solved, free_only=True)  # one per pipe, in its order
+        rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}  # a bundle's span
+        keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), rho.get(tag, r))
+                for tag, p in pieces]  # each pipe's own radius, as `cable_shape` draws it
+        # W3 speed pass: a pipe drawn again (`cable_shape`'s memo) is measured as the unit made of it
+        made = []
+        for p in pipes:
+            hit = None if fresh() else bands._piece_units.get(id(p))
+            if hit is None or hit[0] is not p or hit[1] is not belt:
+                hit = (p, belt, _Unit(Built(belt, TaggedShape(p, TagTable({}))), divide=False))
+                bands._piece_units[id(p)] = hit
+                while len(bands._piece_units) > 2 * PIPE_MEMO:
+                    del bands._piece_units[next(iter(bands._piece_units))]
+            made.append(hit[2])
+        return _Pieces(cable_built(belt, shape, tags), None, keys,
+                       [int(tag[len("span"):]) for tag, _ in pieces], units=made)

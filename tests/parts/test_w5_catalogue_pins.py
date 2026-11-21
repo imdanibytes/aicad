@@ -5,8 +5,9 @@ import pytest
 
 from aicad import A, V, mm
 from aicad.core.pins import check_pins, commons, pins_of
-from aicad.parts import (BUTTONS, CONTACTORS, CONTROLLERS, DRIVERS, INLETS, SUPPLIES, SWITCHES, Contactor, EarthStud,
-                         IecInlet, LimitSwitch, MainsButton, PowerSupply, SpeedController, StepperDriver)
+from aicad.kits.devices import (BUTTONS, CONTACTORS, CONTROLLERS, DRIVERS, INLETS, SUPPLIES, SWITCHES, Contactor,
+                                EarthStud, IecInlet, LimitSwitch, MainsButton, PowerSupply, SpeedController,
+                                StepperDriver)
 from aicad.kits.mech import NEMA23_MODELS, SERVOS, Nema, Servo
 from aicad.kits.cnc import SPINDLES, Board, Spindle
 from aicad.kits.cnc.board_data import BOARDS, BoardPort
@@ -69,8 +70,8 @@ def test_every_catalogue_power_port_declares_sourced_pins_that_pass_check_pins(k
 
 @pytest.mark.parametrize("name", UNBUILT)
 def test_an_unbuilt_sensors_pins_pass_check_pins(name):
-    from aicad.electrics.devices import _contact_power
-    from aicad.electrics.device_catalogue import switch, switch_pins
+    from aicad.kits.devices.devices import _contact_power
+    from aicad.kits.devices.device_catalogue import switch, switch_pins
 
     pins = switch_pins(switch(name))
     assert pins and check_pins(pins, _contact_power(switch(name))) == pins
@@ -155,7 +156,7 @@ def test_switches_and_sensors_by_family():
                                                                               ("NC", "nc")]
     npn = _record(lambda: LimitSwitch("LJ12A3-4-Z-BX", wiring="no"))
     assert [(p.name, p.role) for p in npn.case.ports["contacts"].pins] == [("BN", "+"), ("BU", "-"), ("BK", "out")]
-    from aicad.electrics.device_catalogue import switch, switch_pins
+    from aicad.kits.devices.device_catalogue import switch, switch_pins
     two = switch_pins(switch("E2E-X4MD1"))  # its solid is not drawn (no length)
     assert [(p.name, p.role) for p in two] == [("BN", "no"), ("BU", "com")]
     assert all(p.source.startswith("typical:") for p in two)

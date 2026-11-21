@@ -1,5 +1,6 @@
 """The terminal blocks and sockets a device's wires land on (`Socket`, `socket()`): screw and lever terminals, PCB
-headers, each with its datasheet. Split out of `electrics.device_catalogue`, which re-exports these names."""
+headers, each with its datasheet (W3). The core's: the devices kit's catalogue
+(`aicad.kits.devices.device_catalogue`) reads them, and `aicad.parts` sells them."""
 import math
 from dataclasses import dataclass, field
 from typing import ClassVar
@@ -354,3 +355,9 @@ def socket(name: str = "KF301_508") -> Socket:
                 'Socket(name="MY_BLOCK", rating=10.0, wire=(0.2, 1.5), takes=("ferrule",), pitch=5.08, poles=2, '
                 'source="its datasheet") (rating amps per contact, wire the core sections it clamps in mm²)')
     return SOCKETS[key]
+
+
+ITEMS = list(SOCKETS.values())
+globals().update({n.replace("-", "_"): v for n, v in SOCKETS.items() if n.replace("-", "_").isidentifier()})
+__all__ = ["SOCKETS", "Socket", "socket",
+           *[n.replace("-", "_") for n in SOCKETS if n.replace("-", "_").isidentifier()]]

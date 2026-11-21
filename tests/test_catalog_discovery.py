@@ -180,3 +180,31 @@ def test_the_mcp_catalog_with_no_query_lists_the_kinds_as_the_cli_does(capsys):
         assert miss.content[0].text == _run(capsys, "catalog", "hot", "end")[1].rstrip("\n")
     finally:
         client.close()
+
+
+# --- a kit's rows' rank (open core O5 T3: Kit(rank=)) -----------------------------------------------------------------
+
+# each query's first names as aicad.parts listed them before the catalogue split (a6f1093): a kit's rows keep the place
+# their rank gives them, a machine's parts before what wires it
+RANKED = {
+    "spindle": ["DC52_500W", "DC52_500W_48V", "VFD65_1500W", "VFD80_2200W", "MAKITA_RT0701C", "DEWALT_DWP611",
+                "KRESS_800", "KIT_GOVERNOR_500W", "PWM_10_50V_40A"],
+    "controller": ["arduino_uno", "eibotboard", "skr_mini_e3_v3", "mks_dlc32", "KIT_GOVERNOR_500W", "PWM_10_50V_40A"],
+    "t8": ["T8", "LF218_T8A"],
+    "fuse": ["LF218_T6A3", "LF218_T8A", "LF218_T10A"],
+    "socket": ["USB_C", "KF301_508", "BLOCKMASTER_508"],
+}
+
+
+@pytest.mark.parametrize("query", sorted(RANKED))
+def test_a_kits_rows_rank_where_its_rank_puts_them(query):
+    names = [i.name for i in lookup(query)]
+    assert names[:len(RANKED[query])] == RANKED[query], names
+
+
+def test_the_devices_kit_ranks_its_rows_as_wiring_and_a_bad_rank_is_refused():
+    from aicad.kit import Kit, KitError, kits
+
+    assert {k.name: k.rank for k in kits() if k.rows} == {"devices": "wiring", "mech": "parts", "cnc": "parts"}
+    with pytest.raises(KitError, match="rank is where its rows rank in a search"):
+        Kit(name="ranked", module="ranked", rows=("ranked:ITEMS",), rank="first")

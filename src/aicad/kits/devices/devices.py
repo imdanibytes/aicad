@@ -3,7 +3,7 @@ for a lever or a plunger, its `SwitchActuator`: the actuator's swept envelope, s
 `PowerSupply`, `StepperDriver` and `SpeedController` boxes. Each is a bought part (`process = "none"`) whose ports
 carry the hardware and the `power=` the electrical checks read: facts sit on ports, nothing reads a part's class.
 
-Every dimension is its row's (`aicad.electrics.device_catalogue`) or the maker PDFs' read in research_notes/Electrical
+Every dimension is its row's (`aicad.kits.devices.device_catalogue`) or the maker PDFs' read in research_notes/Electrical
 parts/datasheets.md, named with its `Source` below; a dimension no source gives is labelled "assumed:" with its
 basis in its `Source`'s note (a switch's case height, a terminal's place on a face, a box's mass).
 
@@ -22,7 +22,7 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes
-from aicad.electrics.device_catalogue import (
+from aicad.kits.devices.device_catalogue import (
     BOX_TERMINALS, CASE_TOPS, DM556_OUTLINE, MW_LRS50_CURVE, MW_LRS50_HOLES, MW_LRS350_CURVE, MW_LRS350_HOLES,
     MW_LRS600_CURVE, MW_LRS600_HOLES, MW_RSP500_CURVE, MW_RSP500_HOLES, MW_SE600_CURVE, MW_SE600_HOLES, OWN_CASE,
     ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, case_post, case_top, controller, controller_pins, driver,
@@ -43,7 +43,7 @@ def _screw(text: str):
 # --- a switch's case and actuator -------------------------------------------------------------------------------------
 
 # the case tops (`CASE_TOPS`, `case_top`: by the row's origin, never its name) and their Sources (`SS_CASE`, `V_CASE`,
-# `D2HW_CASE`, `OWN_CASE`) are `aicad.electrics.device_catalogue`'s, which the catalogue's reply names ("case")
+# `D2HW_CASE`, `OWN_CASE`) are `aicad.kits.devices.device_catalogue`'s, which the catalogue's reply names ("case")
 SLOT_DEPTH = Source("a slot sensor's slot depth", "half its body's height", "typical",
                     note="assumed: no slot depth or beam height in the row; the beam at the slot's middle depth")
 SENSOR_PARTS = "abs"  # assumed: a switch's or sensor's case and lever as one plastic (their mass is grams)
@@ -292,7 +292,7 @@ class LimitSwitch(Assembly):
 # --- supplies, drivers and speed controllers --------------------------------------------------------------------------
 
 # BOX_TERMINALS (where a box's terminals sit), BOX_MASS (a box with no mass in its row) and DRIVER_EARS are
-# `aicad.electrics.device_catalogue`'s, named in each row's catalogue reply ("assumed") and in its ports' power sources
+# `aicad.kits.devices.device_catalogue`'s, named in each row's catalogue reply ("assumed") and in its ports' power sources
 # a Mean Well series' base holes as (x from the terminal end, y from the -y long edge) and the face they are in,
 # from datasheets.md (each its `Source`); SE-600's are in its -y side (z from its base), none in its base
 SUPPLY_HOLES = {
@@ -385,7 +385,7 @@ class PowerSupply(Part):
         """The maker's word for `holes`' drawn depth (`hole_checks`' bought-thread rule): a catalogue
         row's base_thread depth with its source; None where the depth is assumed (a supply of your own, drawn 3mm,
         or a row whose depth is unpublished)."""
-        from aicad.electrics.device_catalogue import SUPPLIES
+        from aicad.kits.devices.device_catalogue import SUPPLIES
 
         s = self.spec
         if holes is not getattr(self, "mount_holes", None) or s.base_thread is None or s.base_thread[2] is None:

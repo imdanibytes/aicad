@@ -327,10 +327,10 @@ def _still(assembly, moving, rides) -> tuple:
 
 def _deformable(part) -> bool:
     """A belt, a cable (W1) or a member (E4: a spring between two ports): a unit the kernel re-solves at every step
-    its holders move apart."""
-    from aicad.kits.mech.belt import Belt
+    its holders move apart (`aicad.flexible.held`)."""
+    from aicad import flexible
 
-    return isinstance(part, Belt) or has(part, "cable", "member")
+    return flexible.held(part)
 
 
 def _held_by(part) -> tuple:
@@ -424,8 +424,8 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
 
 
 def _is_actuator(part) -> bool:
-    """A limit switch's actuator (W3: `aicad.parts.SwitchActuator`), whose pairs `turns` sets apart."""
-    from aicad.electrics.devices import SwitchActuator
+    """A limit switch's actuator (W3: `aicad.kits.devices.SwitchActuator`), whose pairs `turns` sets apart."""
+    from aicad.kits.devices.devices import SwitchActuator
 
     return isinstance(part, SwitchActuator)
 

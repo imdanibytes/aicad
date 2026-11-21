@@ -1,26 +1,24 @@
-"""A sweep's belt and cable bands: the pairs a moving belt or chain may touch along its run, solved per sample and
-refused when a band breaks. Split out of `measure.sweep`, which re-exports these names."""
+"""A sweep's flexible bodies (`aicad.flexible`): the belts, cables and members a check lists and every rolled body
+below its node, each re-solved at each pose by its own kernel re-solver (`FlexibleBody`), and refused
+when one breaks. Split out of `measure.sweep`, which re-exports these names."""
 import math
 
 import numpy as np
 
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
-from OCP.TopLoc import TopLoc_Location
 
-from aicad.checks import RigidSweep, short_name
+from aicad.checks import RigidSweep
 from aicad.core.part import port_origin
-from aicad.core.units import mm
 from aicad.kernel.common import bnd_box
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.measure.base import _is_cable
 from aicad.kernel.measure.distance import _compound, _Pieces, _Unit, _unit
-from aicad.kernel.member_body import end_of, seated, solid_of
-from aicad.kernel.belts import band_built, band_shape, open_length, solve_belt, wrap_frame
-from aicad.kernel.chains import bracket_boxes, chain_at, is_chain, outside, travel_of, up_from_tray
+from aicad.kernel.member_body import seated, solid_of
+from aicad import flexible
 from aicad.kernel.tagged import TagTable, TaggedShape
 from aicad.mechanism.member import Hoop, bound
 from aicad.traits import has
-from aicad.kernel.units import fresh, rel, units
+from aicad.kernel.units import rel, units
 
 
 MEMBER_SAFETY = 1.5  # a member's ends' measured moves between steps are taken this many times over (as a cable's,
@@ -36,8 +34,8 @@ def _turned(was, now) -> float:
 
 
 class _BandBroken(Exception):
-    """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2), or a drag
-    chain whose moving end a step takes past its stroke: the stroke fails at `label` with `message`
+    """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2), or a rolled
+    body a step takes past its range (a drag chain's moving end past its stroke): the stroke fails at `label` with `message`
     (and `code`, `bad-belt` for a path that cannot be solved; `expected`, what was expected)."""
 
     def __init__(self, label: str, message: str, code: str | None = None, expected: str | None = None):
@@ -126,19 +124,21 @@ class _Bands:
     every owner only translates, and by the same vector as a set of moves already solved, the belt is that solve
     moved, so its solve and its `_Unit` are reused, the translation its transform (`placed`); a turning wrap (a belt
     train's pulley) is solved afresh. Two slides' lines share one store (`shared`): its solves, and the length held
-    over all of them, as one stroke's."""
+    over all of them, as one stroke's.
+
+    Each body is re-solved by its kind's re-solver (`aicad.flexible.body`): the belts, cables and members
+    `RigidSweep.belts` lists (held), and every rolled body below the node (`rolled`: a drag chain its slide rolls),
+    placed where its roll puts it (`place`). `store` is the shared store a re-solver keeps its own memos in, `own` this
+    sweep's."""
 
     def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
         # `hold` False (`reach(at=)`): a pose, not a stroke, so the open length is not held
         self.node, self.decl, self.belts, self.hold = node, decl, {rel(node, b): b for b in decl.belts}, hold
         self.members = {k: b for k, b in self.belts.items() if has(b, "member")}  # E4: re-solved members
         store = {} if shared is None else shared
-        if "chains" not in store:  # every drag chain unit below the node, by path: re-solved too
-
-            store["chains"] = {k: b for k, b in units(node).items() if is_chain(b.part)}
-        self.chains = store["chains"]
-        self._chain_shapes = store.setdefault("chain_shapes", {})  # (chain id, place) -> the chain built there
-        self._chain_units = store.setdefault("chain_units", {})  # (path, place) -> its _Unit
+        if "rolled" not in store:  # every rolled body below the node, by path: re-solved too
+            store["rolled"] = {k: b for k, b in units(node).items() if flexible.rolled(b.part)}
+        self.rolled, self.store, self.own = store["rolled"], store, {}
         self._memo: dict = {}
         self._member_units = store.setdefault("member_units", {})  # E4: (name, item, its primitive) -> its _Unit
         self._member_pieces = store.setdefault("member_pieces", {})  # E4: (name, its primitives) -> its _Pieces
@@ -148,8 +148,7 @@ class _Bands:
         self._plans: dict = {}  # W1: each cable's plan, read once as built
         self._holders: dict = {}  # id(cable) -> (cable, what moves its body: `kernel.crossings.holders`)
         self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
-        self.trayed: dict = {}  # (`_trayed`): the same, for a drag chain and its tray
-        self.mount_ends: dict = {}  # (`_mounted`): (id(chain), id(part)) -> `_mount_end`'s
+        self.lifts: dict = {}  # (`_lift`): the same, for a rolled body and a part it rests on
         self._pipes = store.setdefault("pipes", {})  # W3 speed pass: (piece, radius) -> its pipe (`cable_shape`)
         self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its _Unit)
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
@@ -160,7 +159,7 @@ class _Bands:
         self._range = store.setdefault("range", {})  # belt path -> [shortest, longest] open length so far, as built
 
     def __contains__(self, name) -> bool:
-        return name in self.belts or name in self.chains
+        return name in self.belts or name in self.rolled
 
     def lifted(self, follows: set) -> set:
         """The members (E4) a port of which is on a unit of `follows` (a follower's moving parts, by path): a sweep's
@@ -169,218 +168,44 @@ class _Bands:
                                                           for p in m.ends)}
 
 
-    def chain_place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
-        """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its
-        slide's travel along its runs, `kernel.chains.travel_of`) and its rigid transform (another slide carrying
-        it); a place past its stroke raises `_BandBroken` at `key`'s label, naming reverse=True where
-        the place's other sign fits."""
-
-        built = self.chains[name]
-        rolled = getattr(moves, "rolls", {}).get(name)
-        if rolled is None:
-            return built.part.place.value, moves.get(name)
-        rigid, travel = rolled
-        q = built.part.place.value + travel_of(built, travel, self.decl)
-        why = outside(built.part, q, flips=True)
-        if why is not None:
-            label = self._label(key)
-            raise _BandBroken(label, f"at {label}, {why}", expected=f"{short_name(built.part)}'s moving end within "
-                              f"its stroke at every step")
-        return q, rigid
-
-    def tray_envelope(self, name: str, q0: float, q1: float) -> _Unit:
-        """The drag chain `name`'s whole sweep with its moving end from `q0` to `q1`, as one unit that
-        holds it: the chain at each end (its lower run longest at one, its upper run's far end at the other) and a box
-        from its bend's nearest place to its farthest place's outside, its full height and width (each place's bend
-        lies in it, its ring's hole filled: conservative, for its tray alone, under it)."""
-        k = (name, "tray", round(q0, 9), round(q1, 9))
-        if k not in self._chain_units:
-            from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-
-
-            built = self.chains[name]
-            chain, s = built.part, built.part.spec
-            ends = [chain_at(built, q, self._chain_shapes) for q in (q0, q1)]
-            b0, b1 = (chain._bend_at(q) for q in (q0, q1))
-            r, h, w = s.r.value, s.outer_h.value, s.outer_w.value
-            box = BRepPrimAPI_MakeBox(gp_Pnt(b0, -w / 2, 0.0), gp_Pnt(b1 + r + h / 2, w / 2, 2 * r + h)).Shape()
-            if built.placement is not None:
-                box = box.Moved(TopLoc_Location(built.placement))
-            whole = _compound([e.shape for e in ends] + [box])
-            self._chain_units[k] = _Unit(Built(chain, TaggedShape(whole, TagTable({}))), divide=False)
-        return self._chain_units[k]
-
-    def bracket_envelope(self, name: str, q0: float, q1: float, end: str) -> _Unit:
-        """The drag chain `name`'s whole sweep with its moving end from `q0` to `q1`, as its `end` bracket ("fixed" or
-        "moving") sees it (W1 Task 9b: a mount there moves with it), placed where the chain is built: one unit of
-        `kernel.chains.bracket_boxes`' boxes (each run's places, the bend's, the ring's hole filled)."""
-        k = (name, "mount", end, round(q0, 9), round(q1, 9))
-        if k not in self._chain_units:
-            from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-
-
-            built = self.chains[name]
-            whole = _compound([BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
-                               for lo, hi in bracket_boxes(built.part, q0, q1, end)])
-            if built.placement is not None:
-                whole = whole.Moved(TopLoc_Location(built.placement))
-            self._chain_units[k] = _Unit(Built(built.part, TaggedShape(whole, TagTable({}))), divide=False)
-        return self._chain_units[k]
-
-    def chain_unit(self, name: str, q: float) -> _Unit:
-        """The drag chain `name` built whole with its moving end at `q`, as a `_Unit` (made once per place)."""
-
-        k = (name, round(q, 9))
-        if k not in self._chain_units:
-            self._chain_units[k] = _Unit(chain_at(self.chains[name], q, self._chain_shapes), divide=False)
-        return self._chain_units[k]
+    def place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
+        """The rolled body `name`'s place at `moves` and its rigid transform (`FlexibleBody.place`)."""
+        return flexible.body(self.rolled[name].part).place(self, name, moves, key)
 
     def _label(self, key) -> str:
         kind, at = key
         return self.decl.steps[at][0] if kind == "step" else self.decl.between(at)[0]
 
     def solved(self, name: str, moves: dict, key):
-        """The belt `name` solved at `moves` (`key` names the step or probe), checked. A cable (W1) solved under its
-        plan, read once as built (`kernel.cables.cable_plan`): a span that can't turn is drawn as its chord, for
-        cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure. A member (E4):
-        its `MemberState` between its ends as `moves` puts them (`kernel.member_body`)."""
-        if name in self.members:
-            if (name, key) not in self._solved:
-                member = self.members[name]
-                ends = tuple(end_of(self.node, p, moves) for p in member.ends)
-                self._ends[(name, key)] = ends
-                self._solved[(name, key)] = member.solve(*ends)
-            return self._solved[(name, key)]
-        if (name, key) not in self._solved and _is_cable(self.belts[name]):
-            from aicad.cables.kernel.solve import cable_plan, solve_cable
-
-            cable = self.belts[name]
-            if name not in self._plans:
-                self._plans[name] = cable_plan(self.node, cable)
-            sig = self._signature(cable, moves)
-            entry = None if sig is None else self._shapes.get((name, sig[0]))
-            solved = entry[1] if entry is not None else solve_cable(self.node, cable, moves, self._plans[name],
-                                                                     self.decl)
-            if sig is not None and entry is None:
-                self._shapes[(name, sig[0])] = [sig[1], solved, None]
-            self._solved[(name, key)] = solved
+        """The held body `name` solved at `moves` (`key` names the step or probe), checked, by its re-solver
+        (`FlexibleBody.solve`: a belt's band, `kernel.belts.BeltBody`; a cable's spans under its plan,
+        `cables.kernel.solve.CableBody`; a member's state between its ends, `kernel.member_body.MemberBody`)."""
         if (name, key) not in self._solved:
-            from aicad.kits.mech.belt import BeltError
-
-            belt = self.belts[name]
-            moved = self._moved_wraps(belt, moves)
-            sig = self._signature(belt, moves)
-            entry = None if sig is None else self._shapes.get((name, sig[0]))
-            try:
-                solved = entry[1] if entry is not None else solve_belt(self.node, belt, moves)
-            except BeltError as err:
-                where = "the stroke" if self.hold else "the position"
-                fix = STROKE_BELT_FIX if self.hold else "choose a position (reach at=) where the belt can run"
-                if moved:
-                    names = ", ".join(moved)
-                    raise _BandBroken(self._label(key), f"at {self._label(key)}, the belt cannot be routed: {where} "
-                                      f"moves {names}, a wrap of {belt.path}, where {err.message}; "
-                                      f"{'shorten the stroke (Slide range=, turns over=)' if self.hold else 'choose a position (reach at=)'} so "
-                                      f"{names} stays where the belt can run round it", err.code) from None
-                raise _BandBroken(self._label(key), f"at {self._label(key)}, {err.message}: {where} takes the "
-                                  f"belt where it cannot run (a clamp runs into or past its pulley); "
-                                  f"{fix}", err.code) from None
-            if sig is not None and entry is None:
-                self._shapes[(name, sig[0])] = [sig[1], solved, None]
-            if self.hold and not belt.closed and not moved:
-                self._hold_length(name, belt, solved, key)
-            self._solved[(name, key)] = solved
+            self._solved[(name, key)] = flexible.body(self.belts[name]).solve(self, name, moves, key)
         return self._solved[(name, key)]
 
-    def _hold_length(self, name: str, belt, solved, key) -> None:
-        """Fail the stroke (`_BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved
-        so far and as built, more than `drive_data.stroke_limit`: its tension would change by more than Gates'
-        minimum running tension (G2b Task 7 fix round 1 I2)."""
-        from aicad.kits.mech.catalogue.drive_data import stroke_limit
-
-        if name not in self._built:
-            self._built[name] = solve_belt(self.node, belt)
-            self._range[name] = [open_length(self._built[name])] * 2
-        built, now = self._built[name], open_length(solved)
-        self._held_ahead(belt, built, solved, key)
-        seen = self._range[name]
-        seen[0], seen[1] = min(seen[0], now), max(seen[1], now)
-        was, spec = open_length(built), belt.spec
-        limit = stroke_limit(spec, was * mm).value
-        if seen[1] - seen[0] > limit + 1e-12:
-            change = seen[1] - seen[0]
-            turned = max(_turned(a, b) for a, b in ((built.path.spans[0], solved.path.spans[0]),
-                                                     (built.path.spans[-1], solved.path.spans[-1])))
-            raise _BandBroken(self._label(key), (
-                f"at {self._label(key)}, {belt.path}'s length has changed {round(change, 4):g}mm over the stroke "
-                f"({now * mm} of belt where {was * mm} was built), so its tension changes "
-                f"{spec.ea.value * change / was:.3g}N (EA·ΔL/L), more than Gates' minimum running tension "
-                f"{spec.t_min.value:.3g}N (Table 7; {limit:.3g}mm on this belt): an open belt keeps its length, so a "
-                f"clamp's span is not parallel to the stroke, or a clamp has passed its wrap's tangent point (a "
-                f"clamp's span here turns {round(turned, 2):g}deg from as built): put the clamp on the line of its pulley's "
-                f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
-
-    def _held_ahead(self, belt, built, solved, key) -> None:
-        """Fail the stroke (`_BandBroken`) once a clamp has run past the point where its span met its wrap as built
-       : the path solver refuses a clamp onto the tangent point ('too close'), but one a millimetre
-        or two past it solves, bent round the clamp's mouth, within the length limit, so a longer stroke passed
-        where a shorter one failed. The wraps do not move here, so the built tangent point stays where it was."""
-        for i, end in enumerate(solved.ends):
-            span = built.path.spans[0] if i == 0 else built.path.spans[-1]
-            meet = span.end if i == 0 else span.start  # where the built span met its wrap
-            ahead = (meet[0] - end.point[0]) * end.direction[0] + (meet[1] - end.point[1]) * end.direction[1]
-            if ahead < -1e-6 and span.length > 1e-6:
-                wrap = belt.wraps[0 if i == 0 else -1].spec.label
-                clamp = f"{end.port.owner.name}.{end.port.name}"
-                label = self._label(key)
-                raise _BandBroken(label, (
-                    f"at {label}, {belt.path}'s clamp {clamp} has run {round(-ahead, 3):g}mm past the tangent "
-                    f"point of its wrap, {wrap} (where its span met the wrap as built), so the belt bends round the "
-                    f"clamp's mouth: keep each clamp short of its wrap's tangent point over the stroke; "
-                    f"{STROKE_BELT_FIX}"))
-
-    def _moved_wraps(self, belt, moves: dict) -> list[str]:
-        """The paths (`rel`, A1) of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its
-        own axis moves none)."""
-
-        out = []
-        for w in belt.wraps:
-            if not any(moves.get(rel(self.node, p)) is not None for p in w.parts):
-                continue
-            here, there = wrap_frame(self.node, w, None, belt.source)[0], wrap_frame(self.node, w, moves,
-                                                                                       belt.source)[0]
-            if math.dist(here, there) > 1e-6:
-                out.append(rel(self.node, w.part))
-        return out
-
     def first_broken(self, steps: list) -> tuple[int, "_BandBroken"] | None:
-        """The first step (`(index, _BandBroken)`) at which a belt cannot be, or a drag chain's moving end is past
-        its stroke, in stroke order, else None."""
+        """The first step (`(index, _BandBroken)`) at which a belt cannot be, or a rolled body is past its range, in
+        stroke order, else None."""
         for k, (_, moves) in enumerate(steps):
             try:
                 for name in self.belts:
                     self.solved(name, moves, ("step", k))
                 for name in getattr(moves, "rolls", {}):
-                    if name in self.chains:
-                        self.chain_place(name, moves, ("step", k))
+                    if name in self.rolled:
+                        self.place(name, moves, ("step", k))
             except _BandBroken as broke:
                 return k, broke
         return None
 
     def _signature(self, belt, moves: dict) -> tuple | None:
         """`(each owner's translation less the first's, the first's)` for the belt's wraps and clamps' owners at
-        `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly). A cable's
-        (W1): what holds its ends and clips, and each chain it rides, its moving bracket one more (the chain's own move
-        and its slide's travel, `moves.rolls`); and those of each cable it lies over (`kernel.crossings.holders`)."""
+        `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly). Its
+        holders are its re-solver's (`FlexibleBody.holders`). A cable's (W1): what holds its ends and clips, and each chain it
+        rides, its moving bracket one more (the chain's own move and its slide's travel, `moves.rolls`); and those of
+        each cable it lies over (`kernel.crossings.holders`)."""
         found = []
-        if _is_cable(belt):  # crossings spec §2: and what moves each cable it lies over
-            from aicad.cables.kernel.crossings import holders as cable_holders
-
-            if id(belt) not in self._holders:
-                self._holders[id(belt)] = (belt, cable_holders(belt))
-            holders = self._holders[id(belt)][1]
-        else:
-            holders = (*belt.wrap_parts, *belt.clamp_owners)
+        holders = flexible.body(belt).holders(self, belt)
         rolls = getattr(moves, "rolls", {})
         for part in holders:  # what holds each clamp, as it moves
             key = rel(self.node, part)
@@ -485,7 +310,7 @@ class _Bands:
             if k in self.members and ko not in self:
                 state = self.solved(k, moves, key)
                 tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
-                tx, ty = _trayed(self, x, y, *_allowed(self, x, y, tx, ty))
+                tx, ty = _lift(self, x, y, *_allowed(self, x, y, tx, ty))
                 t = ty if other is y else tx
                 back = None if t is None else t.Inverted()
                 a, b = (e.point if back is None else _xyz(gp_Pnt(*e.point).Transformed(back))
@@ -529,61 +354,35 @@ class _Bands:
         return max(floor, MEMBER_SAFETY * speed) * most + MEMBER_SAFETY * turn * loop
 
     def placed(self, name: str, moves: dict, key) -> tuple[_Unit, gp_Trsf | None]:
-        """The belt `name`'s band at `moves` as `(unit, transform)`: a band solved before at the same moves up to a
-        common translation is that unit, moved by it (None: not moved); else its own, in the world. A drag chain
-       : built whole where its slide puts its moving end, moved by any other slide carrying it. A member (E4): its
-        solids between its ends there, in the world, one piece per primitive (`_Pieces`, its spans the primitives'
-        indices: `cleared` leaves out what sits on a part by design); a primitive where another pose put it is that
-        pose's piece."""
-        if name in self.members:
-            if (name, key) not in self._memo:
-                self._memo[(name, key)] = (self._member_unit(name, self.solved(name, moves, key)), None)
+        """The body `name` at `moves` as `(unit, transform)`, its re-solver's (`FlexibleBody`). A held body's
+        solve (`unit`): one solved before at the same moves up to a common translation (`shared`) is that unit, moved
+        by it (None: not moved); else its own, in the world. A rolled body: built whole where its roll puts it
+        (`unit_at` its `place`), moved by any other slide carrying it."""
+        if (name, key) in self._memo:
             return self._memo[(name, key)]
-        if name in self.chains and name not in self.belts:
-            if (name, key) not in self._memo:
-                q, rigid = self.chain_place(name, moves, key)
-                self._memo[(name, key)] = (self.chain_unit(name, q), rigid)
+        if name in self.rolled and name not in self.belts:
+            q, rigid = self.place(name, moves, key)
+            self._memo[(name, key)] = (flexible.body(self.rolled[name].part).unit_at(self, name, q), rigid)
             return self._memo[(name, key)]
-        if (name, key) not in self._memo:
-
-            def body(belt, solved) -> _Unit:
-                if _is_cable(belt):  # W1: its free spans, piece by piece; the in-chain section is never swept
-                    from aicad.cables.kernel.solve import PIPE_MEMO, cable_built, cable_shape, drawn
-
-                    shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else self._pipes)
-                    r = belt.spec.od.value / 2
-                    pieces = drawn(solved, free_only=True)  # one per pipe, in its order
-                    rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}  # a bundle's span
-                    keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), rho.get(tag, r))
-                            for tag, p in pieces]  # each pipe's own radius, as `cable_shape` draws it
-                    # W3 speed pass: a pipe drawn again (`cable_shape`'s memo) is measured as the unit made of it
-                    made = []
-                    for p in pipes:
-                        hit = None if fresh() else self._piece_units.get(id(p))
-                        if hit is None or hit[0] is not p or hit[1] is not belt:
-                            hit = (p, belt, _Unit(Built(belt, TaggedShape(p, TagTable({}))), divide=False))
-                            self._piece_units[id(p)] = hit
-                            while len(self._piece_units) > 2 * PIPE_MEMO:
-                                del self._piece_units[next(iter(self._piece_units))]
-                        made.append(hit[2])
-                    return _Pieces(cable_built(belt, shape, tags), None, keys,
-                                   [int(tag[len("span"):]) for tag, _ in pieces], units=made)
-                return _Unit(band_built(belt, band_shape(solved)), divide=False)
-
-            solved = self.solved(name, moves, key)
-            sig = self._signature(self.belts[name], moves)
-            entry = None if sig is None else self._shapes.get((name, sig[0]))
-            if entry is None:
-                self._memo[(name, key)] = (body(self.belts[name], solved), None)
-            else:
-                if entry[2] is None:
-                    entry[2] = body(self.belts[name], entry[1])
-                shift = tuple(a - b for a, b in zip(sig[1], entry[0]))
-                trsf = None
-                if any(abs(c) > 1e-12 for c in shift):
-                    trsf = gp_Trsf()
-                    trsf.SetTranslation(gp_Vec(*shift))
-                self._memo[(name, key)] = (entry[2], trsf)
+        belt = self.belts[name]
+        body = flexible.body(belt)
+        solved = self.solved(name, moves, key)
+        if not body.shared:
+            self._memo[(name, key)] = (body.unit(self, name, solved), None)
+            return self._memo[(name, key)]
+        sig = self._signature(belt, moves)
+        entry = None if sig is None else self._shapes.get((name, sig[0]))
+        if entry is None:
+            self._memo[(name, key)] = (body.unit(self, name, solved), None)
+        else:
+            if entry[2] is None:
+                entry[2] = body.unit(self, name, entry[1])
+            shift = tuple(a - b for a, b in zip(sig[1], entry[0]))
+            trsf = None
+            if any(abs(c) > 1e-12 for c in shift):
+                trsf = gp_Trsf()
+                trsf.SetTranslation(gp_Vec(*shift))
+            self._memo[(name, key)] = (entry[2], trsf)
         return self._memo[(name, key)]
 
 
@@ -605,30 +404,24 @@ def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, k
             out += [_unit(units, b), moves.get(k)]
     ux, tx, uy, ty = out
     tx, ty = _allowed(bands, x, y, tx, ty)
-    tx, ty = _trayed(bands, x, y, tx, ty)
+    tx, ty = _lift(bands, x, y, tx, ty)
     return ux, uy, tx, ty
 
 
-TRAY_LIFT = 0.01  # mm: a drag chain is swept against its tray lifted this far off it (its lower run rests on it)
-
-
-def _trayed(bands: "_Bands", x: Built, y: Built, tx, ty):
-    """(`DragChain(tray=)`): a drag chain's pair with its tray (or one of its parts: a pattern, a
-    sub-assembly) is measured with the chain lifted `TRAY_LIFT` off it along its own +z (as built), so its lower run
-    resting on it is no collision, and anything deeper (a run sunk into it, its bend or upper run meeting it) is.
-    Memoised per pair on `bands`."""
-
-    memo = getattr(bands, "trayed", None)
+def _lift(bands: "_Bands", x: Built, y: Built, tx, ty):
+    """A rolled body's pair with a part it rests on by design (`FlexibleBody.lift`: a drag chain's tray) is
+    measured with the body moved by its re-solver's transform (the chain lifted off its tray), so resting there is no
+    collision and anything deeper is. Memoised per pair on `bands`."""
+    memo = getattr(bands, "lifts", None)
     if memo is None:  # a reach pose's stand-in
         return tx, ty
     key = (id(x.part), id(y.part))
     if key not in memo:
         memo[key] = None
-        for side, chain, other in (("x", x, y), ("y", y, x)):
-            tray = getattr(chain.part, "tray", None) if is_chain(chain.part) else None
-            if tray is not None and _within(other.part.path, tray):
-                shift = gp_Trsf()
-                shift.SetTranslation(gp_Vec(*(TRAY_LIFT * c for c in up_from_tray(chain))))
+        for side, mine, other in (("x", x, y), ("y", y, x)):
+            body = flexible.body(mine.part) if flexible.rolled(mine.part) else None
+            shift = None if body is None else body.lift(bands, mine, other)
+            if shift is not None:
                 memo[key] = (side, shift)
                 break
     found = memo[key]

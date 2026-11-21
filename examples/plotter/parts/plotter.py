@@ -140,9 +140,8 @@ against belt_ok's need under 8mm); drive-sizing (mech.drives_ok and mech.sag_ok 
 on the carriage, which it never leaves, so it never flexes; from there the chain-rated CF9_3X014 across X, the one
 span that moves, at R22, its 71.6mm of slack named, tied down the left end block and the inner post's toe in printed
 tie slots (W2: a push mount's barbs would stand in the base under the toe; an adhesive clip there would sit on a face
-printed up); every end
-at a terminal port; cables_ok(self, by=[x.travel, y.travel]) passes, the pen lift moving no end; the cut list
-exported).
+printed up); every end at a terminal port; cables_ok(self, by=[x.travel, y.travel]) passes, the pen lift moving no
+end; the cut list exported).
 designing-for-fdm: each part's docstring names the face on the bed; the tiles print flat, the odd two upside down
 (fdm.split), their inserts' floors then short bridges (allowed); the carriage's lead slot's roof a 5mm bridge
 (allowed); the board's tray flat, standoffs up; the base is 10mm, not 8, because fdm.split refuses
@@ -155,7 +154,8 @@ from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes,
                    hole, holds_ok, joint, min_wall, mm, reach, screw_fits, xyz)
 from aicad.kits import fdm, mech
 from aicad.kits.cnc import EIBOTBOARD, Board
-from aicad.parts import Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok, wiring_ok
+from aicad.kits.devices import PowerSupply
+from aicad.parts import Cable, CableSpec, Foot, cables_ok, electrics_ok, wiring_ok
 
 from lib.axis import PAPER_Z, X_GEO, Y_GEO, BedAxis, PenAxis
 

@@ -31,7 +31,7 @@ from hypothesis import assume, event, example, given
 from hypothesis import strategies as st
 
 from aicad.core.units import mm
-from aicad.parts import DragChain, chain_data as fd
+from aicad.kits.cnc import DragChain, chain_data
 from aicad.cables import path as cable_path
 from aicad.cables.path import PIECE_TOL, PathArc, Motion, Way, _solve, chain_line, sample, solve, span
 
@@ -346,7 +346,7 @@ def test_a_swing_is_never_short_of_a_fine_sweep(moved, still, radius, origin, ax
     assert (steps[_same_word(s1, s2, t1, t2)] <= rate * (fine[1] - fine[0]) + 1e-6).all()  # the premise, in a word
 
 
-@given(st.sampled_from(sorted(n for n, c in fd.CHAINS.items() if c.pitch is not None)), st.integers(100, 1200),
+@given(st.sampled_from(sorted(n for n, c in chain_data.CHAINS.items() if c.pitch is not None)), st.integers(100, 1200),
        st.floats(-0.5, 0.5), st.floats(-10, 10))
 def test_the_in_chain_section_is_the_chains_length_at_any_place(name, stroke, where, slot):
     chain = DragChain(name, stroke=stroke * mm, position=where * stroke * mm)

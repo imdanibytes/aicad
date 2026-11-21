@@ -1,5 +1,7 @@
-"""A machine's drag chain (R1 spec §2): `DragChain` (whole: its runs and its bend, re-solved by `turns` as its slide
-moves) and `SlotPort`, where a cable leaves its bracket. Pure Python."""
+"""The drag chain (R1 spec §2, W1, W2; the cnc kit's since O5): `DragChain`, whole: its runs and its bend,
+re-solved by `turns` as its slide moves (its re-solver `kits.cnc.kernel.chain_body.ChainBody`, `aicad.flexible`), its
+closed envelope `ChainEnvelope` it is measured as, and `SlotPort`, where a cable leaves it. Its catalogue is
+`kits.cnc.chain_data`. Pure Python."""
 import math
 
 from aicad.core.datums import Datum
@@ -8,9 +10,10 @@ from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _plain, check_size
+from aicad.flexible import Flexible
 from aicad.materials import density
-from aicad.parts.chain_data import IGUS_08_CHAINS, ChainSpec, drag_chain
+from aicad.parts.data import PartError, _plain, check_size
+from aicad.kits.cnc.chain_data import IGUS_08_CHAINS, ChainSpec, drag_chain
 
 
 END_GAP = 0.01 * mm  # a chain's ends stop this short of its ports: a bracket there does not touch it
@@ -98,6 +101,7 @@ class DragChain(Part):
     and `belt_ok`'s frame read no stiffness through it (a chain is no member)."""
 
     traits = frozenset({"cable-carrier"})
+    flexible = Flexible("aicad.kits.cnc.kernel.chain_body:ChainBody", rolled=True)  # re-solved where its slide rolls it
 
     process = "none"
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
@@ -355,7 +359,7 @@ class DragChain(Part):
 class ChainEnvelope(DragChain):
     """A drag chain's closed envelope (soundness 3), R1's solid: its runs `outer_w` x `outer_h` boxes,
     its bend a half ring of that section. aicad measures and sweeps a `DragChain` as this against every other part
-    (`kernel.chains.chain_at`, `envelope_of`): a series-08 chain's crossbars close the side its open channel leaves
+    (`kits.cnc.kernel.chain_body.chain_at`, `envelope_of`): a series-08 chain's crossbars close the side its open channel leaves
     open, and its cables fill it. The chain is drawn, and weighs, as its open channel. Never a model's part."""
 
     def build(self):

@@ -30,8 +30,9 @@ A kit's module ends with its declaration, registered on import:
   capabilities the core's checks read it by), merged into the trait registry, by its handler, `aicad.trait_kits`.
 
 - the catalogue section: `rows`, its catalogue rows (`"module:attr"` names of lists of rows, read on first use after
-  the core's), and `kinds`, the kinds of row it adds (`aicad.catalog_kinds.Kind`: a query, how to declare your own),
-  by its handler, `aicad.catalog_kits`.
+  the core's), `rank`, where they rank in a search (`"parts"`, a machine's parts, before the core's; `"wiring"`, what
+  wires a machine, after the core's cables, clips and sockets), and `kinds`, the kinds of row it adds
+  (`aicad.catalog_kinds.Kind`: a query, how to declare your own), by its handler, `aicad.catalog_kits`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -118,6 +119,7 @@ class Kit:
     traits: tuple = ()
     # the catalogue section (`aicad.catalog_kits`)
     rows: tuple = ()
+    rank: str = "parts"
     kinds: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 

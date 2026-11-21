@@ -3,10 +3,12 @@ naming its source and the catalogue entry that passes. A rig: a carriage over a 
 base; each cable from a port on the carriage through the chain to a port on the base."""
 import pytest
 
+from aicad.kits.cnc import chain_data
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kits import mech
-from aicad.parts import Cable, CableSpec, DragChain, cables_ok, chain_data as fd
+from aicad.parts import Cable, CableSpec, cables_ok
+from aicad.kits.cnc import DragChain, chain_data
 
 
 class Base(Part):
@@ -48,7 +50,7 @@ class Rig(Assembly):
 
     def build(self):
         self.base = self.base_kind()
-        spec = self.chain_name if isinstance(self.chain_name, fd.ChainSpec) else fd.drag_chain(self.chain_name)
+        spec = self.chain_name if isinstance(self.chain_name, chain_data.ChainSpec) else chain_data.drag_chain(self.chain_name)
         h = spec.outer_h.value
         self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=self.separator,
                                pitch=0 * mm if spec.pitch is not None else 15 * mm, tray=self.base)
@@ -165,7 +167,7 @@ def test_the_chain_a_fix_names_bends_for_its_stiffest_cable():
 
 def test_a_compartment_over_60_percent_warns():
     """Kabelschlepp p.2.05: a 9mm cable alone in a chain of your own 10mm square inside: 64%."""
-    tight = fd.ChainSpec("MY_10X10", *(v * mm for v in (10, 10, 14, 16, 48, 110, 125)), pitch=20 * mm)
+    tight = chain_data.ChainSpec("MY_10X10", *(v * mm for v in (10, 10, 14, 16, 48, 110, 125)), pitch=20 * mm)
     rules, _ = _rules(chain_name=tight, cables=("CF10_4G15C",))
     fill = rules["chain:fill"]
     assert fill.warns == "chain-fill" and "a compartment is 64% full, over 60%" in fill.message, fill.message
@@ -719,7 +721,7 @@ class EndForEnd(Rig):
     def build(self):
         turn = 180 * deg
         self.base = self.base_kind().at(0 * mm, 0 * mm, 0 * mm, turn=turn)
-        spec = fd.drag_chain(self.chain_name)
+        spec = chain_data.drag_chain(self.chain_name)
         h = spec.outer_h.value
         self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, tray=self.base,
                                reverse=self.reverse).at(0 * mm, 0 * mm, 0 * mm, turn=turn)

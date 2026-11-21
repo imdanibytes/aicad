@@ -70,7 +70,7 @@ class Slide(Exported):
     proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
     a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried="). `chains` (R1):
-    `aicad.parts.DragChain` children fixed at mid-stroke, their moving end going with the part, their bend at half
+    `cnc.DragChain` children fixed at mid-stroke, their moving end going with the part, their bend at half
     its travel (`half`; each re-solved whole there): in `turns` against still parts, the slide's own and its
     rides, and in `to()`."""
 
@@ -181,16 +181,16 @@ def _within(p, moving) -> bool:
 
 
 def _chains(chains, source) -> tuple:
-    """`Slide(chains=)` (R1): the drag chains whose loop the slide rolls at half its travel (`aicad.parts.DragChain`
+    """`Slide(chains=)` (R1): the drag chains whose loop the slide rolls at half its travel (`cnc.DragChain`
     children of the slide's own assembly)."""
     if not chains:
         return ()
-    from aicad.parts.frame import DragChain
+    from aicad import flexible
 
     out = expand(chains if isinstance(chains, (list, tuple)) else (chains,), "Slide chains", source)
     for c in out:
-        if not isinstance(c, DragChain):
-            raise GearError(f"Slide chains takes aicad.parts.DragChain children (their loop rolls at half the slide's "
+        if not flexible.rolled(c):  # a body a slide rolls, re-solved where it puts it (`aicad.flexible`)
+            raise GearError(f"Slide chains takes cnc.DragChain children (their loop rolls at half the slide's "
                             f"travel), got {value_text(c)}", source=source)
     return out
 

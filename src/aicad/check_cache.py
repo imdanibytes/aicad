@@ -138,7 +138,7 @@ from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
 
-from aicad import verdicts
+from aicad import flexible, verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _versions, check_dump
 from aicad.check_run import covering, solved_near, solved_scope
@@ -741,14 +741,12 @@ def _below(node, part) -> list | None:
 
 def _solved_elsewhere(built) -> str | None:
     """Why a node in a narrowed check's operand reads parts outside it, or None: a cable's or a belt's body is solved
-    by its assembly (`solved_by_owner`), a drag chain's envelope from its tray and cables; the check keeps the wide
-    key."""
-    from aicad.kernel.chains import is_chain
-
+    by its assembly (`solved_by_owner`), and any flexible body is re-solved with them (`aicad.flexible`: a drag
+    chain's envelope from its tray and cables); the check keeps the wide key."""
     stack = [built]
     while stack:
         b = stack.pop()
-        if getattr(type(b.part), "solved_by_owner", False) or is_chain(b.part):
+        if getattr(type(b.part), "solved_by_owner", False) or flexible.of(b.part) is not None:
             return f"{b.part.path} is solved with parts outside it"
         stack.extend(b.children.values())
     return None

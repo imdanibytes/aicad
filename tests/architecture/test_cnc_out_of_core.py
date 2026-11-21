@@ -24,14 +24,13 @@ KIT = "aicad.kits.cnc"
 ALLOWED = {
     # the catalogue sells the kit's parts from the kit (open core O5: Kit(rows=...), Kit(kinds=...)): no allowance
     # the electrics: a spindle is a load like any other, a board's firmware names its pins
-    "aicad.electrics.devices": (6, "a speed controller's spindle output port (SpeedController feeds a spindle)"),
-    "aicad.electrics.device_catalogue": (7, "the spindle controllers' catalogue rows"),
-    "aicad.electrics.circuits": (4, "an input's stock pull-up, sourced to grbl's wiki (a stated amps= overrides it)"),
+    "aicad.kits.devices.devices": (6, "a speed controller's spindle output port (SpeedController feeds a spindle)"),
+    "aicad.kits.devices.device_catalogue": (7, "the spindle controllers' catalogue rows"),
     "aicad.electrics.electrics_ok": (4, "the NC-switch advice, sourced to grbl's wiring guide"),
     "aicad.electrics.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
                                                    "speed controller's spindle output"),
     "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
-    "aicad.electrics.elec_help": (17, "the electrics page's sources (grbl's wiring guide, pull-ups and pull-off) and trips_ok's homing=cnc.GRBL"),
+    "aicad.electrics.elec_help": (15, "the electrics page's sources (grbl's wiring guide and pull-off) and trips_ok's homing=cnc.GRBL"),
     "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
     "aicad.fab_help": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),

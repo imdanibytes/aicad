@@ -14,12 +14,12 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import evaluate, mm
-from aicad.kernel.chains import RANGE_TOL, bracket_box, bracket_boxes, outside
+from aicad.kits.cnc.kernel.chain_body import RANGE_TOL, bracket_box, bracket_boxes, outside
 from aicad.kernel.faces import bounds
-from aicad.parts import DragChain
+from aicad.kits.cnc import DragChain
 from aicad.kits.mech import Nema
 from aicad.kits.mech.catalogue.data import _LENGTHS
-from aicad.parts.chain_data import IGUS_08_CHAINS
+from aicad.kits.cnc.chain_data import IGUS_08_CHAINS
 from aicad.kits.mech.catalogue.motors import LEAD_SIDES
 
 CHAINS = sorted(IGUS_08_CHAINS)

@@ -1,5 +1,5 @@
-"""Drag chains, bought in (R1 spec §2): igus' series 08 drag chain and a generic 10x15 one (length from the stroke,
-L = S/2 + K). Every value is a `Sourced` value or a `Factor` on its `Source`.
+"""Drag chains, bought in (R1 spec §2; the cnc kit's since O5): igus' series 08 drag chain and a generic 10x15 one
+(length from the stroke, L = S/2 + K). Every value is a `Sourced` value on its `Source`.
 
 The numbers come from docs/superpowers/research/research_notes/Router drive parts and tool tip/
 frame_motors_chains.md (retrieved 2026-10-12).
@@ -14,7 +14,6 @@ from aicad.core.units import Quantity, mm, require
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 
-# --- drag chains ------------------------------------------------------------------------------------------------------
 
 IGUS_08 = Source("igus E2 micro series 08", "inner height 15, outer 19.3, pitch 20; inner widths 10 to 50 (outer "
                  "+8.2); R 025, 028, 038, 048 with bend height H 69, 75, 95, 115 and add-on K 120, 130, 160, 195; "
@@ -86,6 +85,8 @@ CHAINS = {**IGUS_08_CHAINS, CHAIN_10X15.name: CHAIN_10X15}
 
 
 def drag_chain(name: str = "IGUS_08_20_R38") -> ChainSpec:
+    """A catalogue drag chain's row by name (`CHAINS`: igus' series 08, `IGUS_08_<inner width>_R<radius>`, and the
+    generic `CHAIN_10X15_R18`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CHAINS:
         _refuse("DragChain", name, "igus series 08 (IGUS_08_<inner width>_R<radius>: widths 10, 13, 16, 20, 30, 40, "
@@ -93,6 +94,6 @@ def drag_chain(name: str = "IGUS_08_20_R38") -> ChainSpec:
     return CHAINS[key]
 
 
-ITEMS = [*CHAINS.values()]
+ITEMS = list(CHAINS.values())
 globals().update(IGUS_08_CHAINS)  # IGUS_08_20_R38 ... importable by name
 __all__ = ["CHAINS", "CHAIN_10X15", "ChainSpec", "IGUS_08_CHAINS", *IGUS_08_CHAINS, "drag_chain"]

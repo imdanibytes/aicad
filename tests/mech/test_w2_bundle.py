@@ -204,7 +204,8 @@ def test_a_chains_slots_are_read_and_placed_on():
     assert origin[0] == pytest.approx(way.point[0]) and origin[1] == pytest.approx(way.point[1])
     assert origin[2] == pytest.approx(0.0)  # projected onto the base's top
 
-    from aicad.parts import CableError, DragChain
+    from aicad.parts import CableError
+    from aicad.kits.cnc import DragChain
 
     chain = DragChain("IGUS_08_30_R48", stroke=300 * mm)
     with pytest.raises(CableError, match=r"a chain's slot: no waypoint \(the chain section already ends there\)"):
@@ -218,7 +219,8 @@ def test_a_slot_named_by_two_cables_is_refused_naming_both(monkeypatch):
     ambiguous: refused, naming both, never the first taken."""
     from types import SimpleNamespace
 
-    from aicad.parts import DragChain, PartError
+    from aicad.parts import PartError
+    from aicad.kits.cnc import DragChain
     from aicad.cables import ok as cable_checks
 
     riding = (SimpleNamespace(name="z", path="m.left.z"), SimpleNamespace(name="z", path="m.right.z"))

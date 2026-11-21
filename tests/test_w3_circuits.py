@@ -7,9 +7,11 @@ import pytest
 from aicad import A, Assembly, V, W, mm
 from aicad.errors import AicadError
 from aicad.kits.cnc import Board
-from aicad.parts import Cable, LimitSwitch
+from aicad.kits.devices import LimitSwitch
+from aicad.parts import Cable
 from aicad.cables.cable import end_sense
-from aicad.electrics.circuits import SIGNAL_AMPS, circuits
+from aicad.electrics.circuits import circuits
+from aicad.kits.cnc.pull_up import SIGNAL_AMPS
 from aicad.kits.cnc.board_data import MKS_DLC32
 from tests.w3_fixtures import Junction, Load, Pass, Src, motor_on
 
@@ -340,10 +342,11 @@ def test_the_refusal_texts_read():
 
 
 def test_the_pull_up_is_a_derived_figure():
-    """M2: grbl's wiki is firmware documentation, the 5mA derived from it: typical, its note saying so."""
-    from aicad.electrics.circuits import GRBL_PULL_UP
+    """M2: grbl's wiki is firmware documentation, the 5mA derived from it: typical, its note saying so (the cnc
+    kit's since O5 T3)."""
+    from aicad.kits.cnc.pull_up import PULL_UP
 
-    assert GRBL_PULL_UP.kind == "typical" and GRBL_PULL_UP.note.startswith("derived:")
+    assert PULL_UP.kind == "typical" and PULL_UP.note.startswith("derived:")
 
 
 def test_a_feeds_current_rule_names_its_motor_cable():

@@ -140,13 +140,14 @@ def _passing_chain(chain, need_r: float | None = None, also=None) -> str:
     `chain`'s R and its stiffest cable's k_moving·d) and holds its cables (`_holds`, a separator `chain`'s given
     thickness) (Decision 22: bend, slot, width and stack name it the same way); `also(spec, items, separator)` a rule
     it must pass too (fill's, narrow's)."""
-    from aicad.parts.chain_data import CHAINS
+    from aicad.catalog_search import all_items
 
     items = _items(chain)
     stiff = max((c.spec.radius(True) for c in chain_cables(chain)), default=0.0)
     r = max(chain.spec.r.value, stiff) if need_r is None else need_r
     given = chain.separator.value if chain.separator.value > 0 else None
-    found = sorted((c for c in CHAINS.values() if c.r.value >= r - 1e-9 and _holds(c, items, given)
+    offered = [c for c in all_items() if c.kind == chain.spec.kind]  # the catalogue's chains (the cnc kit's rows)
+    found = sorted((c for c in offered if c.r.value >= r - 1e-9 and _holds(c, items, given)
                     and (also is None or also(c, items, given))), key=lambda c: (c.r.value, c.inner_w.value))
     return found[0].name if found else NO_CHAIN
 

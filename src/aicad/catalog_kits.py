@@ -5,6 +5,9 @@ section's handler (`aicad.kit.SECTIONS`):
   a `kind` and a `name`), read on first use by `aicad.catalog_search.all_items` after the core's, in the kits' load
   order: `aicad catalog` lists and finds them, and a row says it is imported from the kit (`from aicad.kits.mech import
   NEMA17`);
+- `rank="parts"` or `"wiring"`: where its rows rank in a search (`lookup` keeps the catalogue's order): a machine's
+  parts (the mech kit's motors, the cnc kit's spindles and boards) right after the catalog's own items, what wires a
+  machine (the devices kit's switches, supplies, drivers and mains side) after the core's cables, clips and sockets;
 - `kinds=(Kind(...), ...)`: the kinds of row it adds (`aicad.catalog_kinds.Kind`: the query that finds one, how to
   declare one of your own), merged into `aicad.catalog_kinds.KINDS`.
 
@@ -17,6 +20,7 @@ from aicad.catalog_kinds import KIND_QUERIES, KINDS, Kind
 from aicad.kit import KitError
 
 error = KitError
+RANKS = ("parts", "wiring")  # a kit's rows: a machine's parts (before the core's), or what wires it (after its cables)
 
 
 def invalid(kit) -> str | None:
@@ -25,6 +29,8 @@ def invalid(kit) -> str | None:
     if not isinstance(kit.rows, tuple) or not all(isinstance(r, str) and r.count(":") == 1 and all(r.split(":"))
                                                    for r in kit.rows):
         return "rows is a tuple of \"module:attr\" names, each a list of catalogue rows (\"aicad.kits.mech.data:ITEMS\")"
+    if kit.rank not in RANKS:
+        return f"rank is where its rows rank in a search, one of {', '.join(map(repr, RANKS))}, got {kit.rank!r}"
     if not isinstance(kit.kinds, tuple) or not all(isinstance(k, Kind) for k in kit.kinds):
         return "kinds is a tuple of aicad.catalog_kinds.Kind entries"
     for k in kit.kinds:

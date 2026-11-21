@@ -816,12 +816,6 @@ CUSTOM_BY_KIND = {
              'reach read)',
              '  (its maker\'s load window per foot, which feet_ok reads: FootSpec(..., load_min=2*kg, load_max=6*kg, '
              'source="..."); without them feet_ok cannot check its load)'],
-    "drag_chain": ['your own: DragChain(spec=ChainSpec(name="MY_CHAIN", inner_h=15*mm, inner_w=20*mm, '
-                   'outer_h=19.3*mm, outer_w=28.2*mm, r=38*mm, bend_h=95*mm, clearance=110*mm, pitch=20*mm, '
-                   'source="..."), stroke=300*mm)',
-                   '  (r to its pitch line; k= the length\'s add-on for its bend (default π·R + 2·pitch); on the '
-                   'slide: mech.Slide(..., chains=[self.chain]), the whole chain re-solved as it moves, its bend at '
-                   'half the travel; tray= the part its lower run rests on)'],
     # W1: a cable and a terminal of your own
     "cable": ['your own: CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, mm2=0.5*mm2, '
               'source="its datasheet"), then Cable(spec, ends=(a, b))  (flex_rated=False with no k for a cable with '

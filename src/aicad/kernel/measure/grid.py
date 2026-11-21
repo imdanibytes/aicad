@@ -11,6 +11,7 @@ import numpy as np
 from OCP.gp import gp_Pnt
 from OCP.TopLoc import TopLoc_Location
 
+from aicad import flexible
 from aicad.checks import FAIL, PASS, CheckResult, RigidSweep, Shift, Swept, short_name
 from aicad.core.graph import ModelError
 from aicad.core.units import mm
@@ -20,7 +21,7 @@ from aicad.kernel.units import fresh, rel
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _own_message, _result, _unit_of, _units
 from aicad.kernel.measure.distance import _extrema, _midpoint, _node_axis, _pairs, _unit
 from aicad.kernel.measure.sweep import (
-    _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_chains, Sample,
+    _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_units, Sample,
     _step_moves, _sweep_with_bands,
 )
 from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _pair_units
@@ -51,7 +52,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> C
             return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}{note}",
                            code=err.code)
     bands, broken = _Bands(node, decl, shared), None
-    if decl.belts or _rolled_chains(decl):  # a chain's moving end past its stroke fails there too
+    if decl.belts or _rolled_units(decl):  # a rolled body past its range (a chain's stroke) fails there too
         stepped = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
         bands.stepped = (decl.steps, stepped)  # W3 speed pass: the sweep reads the same moves (`sweep_samples`)
         found = bands.first_broken(stepped)
@@ -329,9 +330,9 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
     line = RigidSweep(steps=(), pairs=((a, b),), between=pose, belts=tuple(x for x in decl.belts if x is a or x is b),
                       fix=decl.fix, source=decl.source, name=decl.name, allow=decl.allow)
-    store = {k: shared.setdefault(k, {}) for k in ("chain_shapes", "chain_units", "pipes", "piece_units")}
-    if "chains" in shared:
-        store["chains"] = shared["chains"]
+    store = {k: shared.setdefault(k, {}) for k in ("rolled_memo", "pipes", "piece_units")}
+    if "rolled" in shared:
+        store["rolled"] = shared["rolled"]
     bands = _Bands(node, line, store)
     name = rel(node, cable)
     pairs = _pairs(_unit_of(node, a, decl), _unit_of(node, b, decl))
@@ -679,8 +680,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         message = (f"each pair along each of its slides in turn, the others on lines (where they are built, and "
                    f"spaced under the pair's combined width across each over the band where their boxes meet): "
                    f"{count(lines_total, met)}{tail}")
-    if any(x.chains for x in grid.slides):  # what a drag chain's width is along its own slide
-        message += "; a drag chain's width along its own slide its height (its bend's thickness, its least)"
+    # what a rolled body's width is along its own slide (a drag chain's: its height), its re-solver's words
+    message += "".join(dict.fromkeys(flexible.body(c).grid_words for x in grid.slides for c in x.chains))
     message += _never_text(never, across, nearest) + boxed
     measured = [r for r in results if r.measured is not None]
     if measured:
@@ -722,14 +723,15 @@ def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared:
 
 def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict, vs, shared: dict,
                  gaps: list | None = None) -> list[float]:
-    """The pair's lines along `grid.slides[i]` (`_grid_sweep`'s): a drag chain's own slide `_chain_lines`, else the
-    rigid band's (`grid_lines`), and where it is built when their boxes meet there. None (they never meet along it)
-    appends the boxes' least gap along it to `gaps` (`grid_gap`)."""
+    """The pair's lines along `grid.slides[i]` (`_grid_sweep`'s): a body the slide rolls its re-solver's
+    (`FlexibleBody.lines`: a drag chain's own slide's), else the rigid band's (`grid_lines`), and where it is
+    built when their boxes meet there. None (they never meet along it) appends the boxes' least gap along it to
+    `gaps` (`grid_gap`)."""
     slide = grid.slides[i]
     chain = next((p for p in (a, b) if any(p is c for c in slide.chains)), None)
     if chain is not None:
-        return _chain_lines(node, decl, grid, i, chain, b if chain is a else a, units, vs[i],
-                            shared.setdefault("chain_shapes", {}), gaps)
+        return flexible.body(chain).lines(node, decl, grid, i, chain, b if chain is a else a, units, vs[i], shared,
+                                          gaps)
     s = grid.moves(a, i) - grid.moves(b, i)
     bends = any(x is a or x is b for x in grid.bent[i])
     ia, ib = _across(node, decl, a, units, vs[i]), _across(node, decl, b, units, vs[i])
@@ -908,42 +910,6 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
         message += f"; nearest line: {near.message}"
         return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location)
     return _result(node, decl, PASS, message)
-
-
-def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, units: dict, v: tuple,
-                 store: dict, gaps: list | None = None) -> list[float]:
-    """A drag chain's pair's lines along the chain's own slide (`grid.slides[i]`): the slide re-solves
-    the chain (its runs change length), so the rigid band (`grid_band`) does not hold. Where the chain's extent
-    along the slide over its whole range (its two ends' boxes hold every place between: `kernel.chains.extent_along`)
-    meets the other's (moved with the slide too, when it moves it), lines over the band of positions at which the
-    other's extent meets that one (the whole range when the slide does not move it), spaced under the pair's
-    combined width along it: the other's and the chain's height (final review carry-over 8: the other's alone made
-    a 0.3mm part's sweep take 45s; every piece of the drawn chain, a run or its bend, is at least its height along
-    the slide and moves at most as fast as the slide, relative to the other too, so a region where they touch spans
-    at least that width), the band's ends and where it is built; else none (they never meet)."""
-    from aicad.kernel.chains import extent_along, travel_of
-
-    slide = grid.slides[i]
-    built = _unit_of(node, chain, decl)
-    sigma = 1.0 if travel_of(built, v, decl) > 0 else -1.0  # refuses a chain whose runs do not lie along it
-    half = chain.stroke.value / 2
-    qs = [max(-half, min(half, chain.place.value + sigma * (p - slide.at))) for p in (slide.lo, slide.hi)]
-    c0, c1 = extent_along(built, qs, v, store)
-    o0, o1 = _across(node, decl, other, units, v)
-    moved = grid.moves(other, i) if not any(other is c for c in slide.chains) else 0.0
-    d0, d1 = sorted((moved * (slide.lo - slide.at), moved * (slide.hi - slide.at)))
-    if c1 < o0 + d0 or o1 + d1 < c0:
-        if gaps is not None:
-            gaps.append(max(o0 + d0 - c1, c0 - (o1 + d1)))
-        return []
-    p0, p1 = slide.lo, slide.hi
-    if moved:  # where the other's extent, moved with the slide, meets the chain's whole sweep
-        p0, p1 = grid_band(slide, (o0, o1), (c0, c1), moved) or (slide.lo, slide.hi)
-    width = (o1 - o0) + chain.spec.outer_h.value
-    k = max(1, math.ceil((p1 - p0) / max(width - GRID_EPS, GRID_EPS)))
-    k += 1 - k % 2
-    lines = [p0 + (j + 0.5) * (p1 - p0) / k for j in range(k)]
-    return sorted({round(p, 9) for p in (*lines, p0, p1, *((slide.at,) if p0 <= slide.at <= p1 else ()))})
 
 
 def _swept(node: Built, decl: Swept) -> CheckResult:

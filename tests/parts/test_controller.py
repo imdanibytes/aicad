@@ -8,7 +8,7 @@ from aicad.checks import CheckResult, Input
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
 from aicad.kits.cnc import controller_tables as fc
-from aicad.parts import StepperDriver
+from aicad.kits.devices import StepperDriver
 from aicad.kits.cnc import controller_ok
 from aicad.kits.cnc import controller as ct
 from aicad.parts.data import PartError

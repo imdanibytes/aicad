@@ -47,7 +47,6 @@ ALLOWED = {
     "aicad.kernel.measure.grid": (("mech",), _MECH),
     "aicad.kernel.measure.run": (("fdm", "mech"), "the measure loop's kit checks (seams, slides)"),
     "aicad.kernel.measure.sweep": (("mech",), _MECH),
-    "aicad.kernel.measure.sweep_bands": (("mech",), _MECH),
     "aicad.kernel.overlaps": (("mech",), _MECH),
     "aicad.kernel.split_bores": (("mech",), _MECH),
     "aicad.kits": (("composite", "framing", "weld", "wood"), "kit joints' permanent pairs for the build order"),

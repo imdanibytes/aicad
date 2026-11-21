@@ -7,8 +7,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.parts.data import PartError
-from aicad.electrics.devices import switch_geometry
-from aicad.electrics.device_catalogue import SWITCHES, SwitchSpec
+from aicad.kits.devices.devices import switch_geometry
+from aicad.kits.devices.device_catalogue import SWITCHES, SwitchSpec
 
 pos = st.floats(min_value=0.1, max_value=60, allow_nan=False)
 

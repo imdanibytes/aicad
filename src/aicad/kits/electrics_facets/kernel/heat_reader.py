@@ -29,7 +29,7 @@ from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
 from aicad.core.part import PartPattern, port_origin
-from aicad.electrics.devices import PowerSupply
+from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.kernel.measure import circuits_for, records_of
 from aicad.kits.electrics_facets.loss_data import rule_loss

@@ -1,4 +1,4 @@
-"""The cnc kit's catalogue kinds (open core spec §4.7; `Kit(kinds=...)`): the kinds of its rows (a machine's frame, head and boards), each
+"""The cnc kit's catalogue kinds (open core spec §4.7; `Kit(kinds=...)`): the kinds of its rows (a machine's frame, head, boards and drag chains), each
 with a query that finds it (`aicad catalog` alone prints it) and how to declare one of your own (shown under any row
 of it). Pure Python."""
 from aicad.catalog_kinds import Kind
@@ -23,4 +23,10 @@ KINDS = (
                  'flutes=2), collet="ER11")',)),
     Kind('board', 'board', ('your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
               'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))',)),
+    Kind('drag_chain', 'drag chain', ('your own: cnc.DragChain(spec=cnc.ChainSpec(name="MY_CHAIN", inner_h=15*mm, '
+                  'inner_w=20*mm, outer_h=19.3*mm, outer_w=28.2*mm, r=38*mm, bend_h=95*mm, clearance=110*mm, '
+                  'pitch=20*mm, source="..."), stroke=300*mm)',
+                  '  (r to its pitch line; k= the length\'s add-on for its bend (default π·R + 2·pitch); on the '
+                  'slide: mech.Slide(..., chains=[self.chain]), the whole chain re-solved as it moves, its bend at '
+                  'half the travel; tray= the part its lower run rests on)')),
 )

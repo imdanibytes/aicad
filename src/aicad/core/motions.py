@@ -36,7 +36,7 @@ class Roll(Shift):
     """A drag chain's motion on its slide (`mech.Slide.half`): `vector` its bend's, half the slide's
     travel (a fixed end at mid-stroke: igus), so a reader that moves the chain rigidly moves its bend right; the
     kernel's sweeps and `reach(at=)` re-solve the whole chain instead, its moving end moved twice `vector` along its
-    runs (`kernel.chains`). Never summed with a `Shift` (`sum_shifts`)."""
+    runs (its re-solver, `aicad.flexible`). Never summed with a `Shift` (`sum_shifts`)."""
 
 
 @dataclass(frozen=True)

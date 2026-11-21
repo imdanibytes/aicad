@@ -13,7 +13,8 @@ current is found once, by walking its circuit from its source.
 - **The loads.** Every `Power.into` or `"signal_in"` port in the component. What each draws (Decision 3), at the
   circuit's volts `U`: `amps` when given; else `watts / U`; else, for a pass-through, `share ×` its feeds' currents
   or their watts `/ (efficiency × U)`, its feeds (its own `out` ports) walked first (a pass-through feeding itself is
-  refused); a signal input `SIGNAL_AMPS` (Decision 13); a mains input "not checked: mains".
+  refused); a signal input its own `amps=`, else its controller's pull-up (Decision 13, `aicad.electrics.pull_ups`:
+  a kit's, declared for its board), else not found; a mains input "not checked: mains".
 - **A set current**: on a circuit from a `Power.out(..., set_by="motor")` port, a load whose own
   figure is over the port's `amps` (a motor wound for 2A on a driver that sets at most 1.25A) draws `amps`: the
   driver holds it there, so every check reads the one figure (`Load.asked` keeps the load's own, for `wired`'s
@@ -32,15 +33,7 @@ from dataclasses import dataclass, field
 from aicad.cards._core import Source
 from aicad.core.part import port_origin
 from aicad.core.units import A, Quantity, value_text
-
-# a signal input's pull-up current where its port states none (`Power.signal("in", amps=)`, E7): the least pull-up a
-# controller's input carries in the research's survey, 1kΩ at 5V (grbl's wiki gives 1 to 4.7kΩ)
-PULL_UP = Source("grbl wiki, Wiring Limit Switches", "a 1 to 4.7kΩ pull-up on each input: 5V over the least, "
-                 "1kΩ, is 5mA", "typical", url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
-                 note="derived: 5V / 1kΩ (docs/superpowers/research/reports/Limit switches and homing.md)")
-GRBL_PULL_UP = PULL_UP  # its old name
-SIGNAL_AMPS = 0.005 * A  # a signal input's pull-up current (Decision 13): fit-checked, not rated
-SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"  # what a cable to an input that states none is held to
+from aicad.electrics import pull_ups
 
 
 @dataclass(frozen=True)
@@ -379,7 +372,12 @@ class Circuits:
             if pw.amps is not None:  # its own pull-up (E7), as its board states it
                 return CircuitLoad(port, pw.amps, f"{name}: signal: {value_text(pw.amps)} (its own pull-up)", src,
                                    basis)
-            return CircuitLoad(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", PULL_UP, "typical")
+            found = pull_ups.of(port, source_port, root=self.__dict__.get("root"))  # its controller's (O5 T3)
+            if found is not None:
+                return CircuitLoad(port, found.amps, f"{name}: {found.rule}", found.source, "typical")
+            return CircuitLoad(port, None, f"{name}: signal: its pull-up current is not given: Power.signal(\"in\", "
+                                           f"amps=) from its board, or the kit of its controller declares its board's "
+                                           f"(aicad.electrics.pull_ups)", src, basis)
         if pw.ac and pw.ac_amps:  # W4: its maker's input current at rated load, at the circuit's volts
             if volts is None:
                 return CircuitLoad(port, None, f"{name}: its circuit's volts are not found (a pass-through's passes= reaches "

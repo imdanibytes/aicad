@@ -16,9 +16,9 @@ inlet's N to a five-way lever splice on the case's back, the coil's return (A2) 
 from it to its supply's N (`neutral=`). The neutral is not switched (a single-pole contactor feed, as the stop's)."""
 from aicad import *
 from aicad import hole
-from aicad.parts import (GLAND_M16, ButtonHead, Cable, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
-                         MainsButton, Splice, button, inlet)
-
+from aicad.kits.devices import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
+                                MainsButton, Splice, button, inlet)
+from aicad.parts import Cable
 from lib.stage import tap
 
 # the case, in world mm: on the panel's outer face (x 290), overhanging the base's edge

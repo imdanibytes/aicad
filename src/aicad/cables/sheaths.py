@@ -12,6 +12,7 @@ import math
 
 from aicad.core.part import Part
 from aicad.core.units import Quantity
+from aicad.flexible import Flexible
 from aicad.traits import has
 
 
@@ -25,6 +26,7 @@ class Sheath(Part):
 
     process = "none"
     solved_by_owner = True  # the kernel draws it after its members (`kernel.sheaths.sheath_step`)
+    flexible = Flexible(swept=False)  # a sweep measures its member cables, never it (`aicad.flexible`)
 
     def __init__(self, clips):
         super().__init__()

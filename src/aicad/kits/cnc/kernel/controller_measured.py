@@ -83,7 +83,7 @@ def measure_controller(node, decl, declared):
     from aicad.kernel.evaluate import placed_direction
     from aicad.kernel.measure import _result, circuits_for
     from aicad.kernel.units import frame_of
-    from aicad.electrics.devices import LimitSwitch, StepperDriver
+    from aicad.kits.devices.devices import LimitSwitch, StepperDriver
 
     machine, board = decl.machine, decl.board
     if machine is not node.part:

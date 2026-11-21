@@ -4,7 +4,8 @@ rated for per contact, the core sections it clamps, and what it takes (ferrules 
 mates). Every value is the maker's with its `Source`; where a maker rates the device's port and not its block, the
 socket's rating is None and the port's `Power` carries it (Decision 14).
 
-The limit switches (`SwitchSpec`), mains supplies (`SupplySpec`), stepper drivers (`DriverSpec`) and spindle speed
+The devices kit's (moved from `aicad.electrics` in O5 T3; the sockets stay in the core, `aicad.electrics.device_sockets`):
+the limit switches (`SwitchSpec`), mains supplies (`SupplySpec`), stepper drivers (`DriverSpec`) and spindle speed
 controllers (`ControllerSpec`) follow. A row's values are plain numbers in mm, A, V, W, N and %; its
 `origin` is the `Source` of the row, and `field_sources` names a different `Source` for a field whose value comes
 from elsewhere (a reseller's body height, an IEC bound, a figure inferred from drawing callouts), so
@@ -29,8 +30,8 @@ from aicad.cables import catalogue as cd
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.data import pin_source
 from aicad.core.units import is_number as _num_ok
-from .device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
-from .device_sockets import Socket, socket  # noqa: F401  (the catalogue's names, `__all__`: aicad.parts sells them)
+from aicad.electrics.device_pins import DC_PAIR
+from aicad.electrics.device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -655,6 +656,7 @@ def _assumed(*pairs) -> str:
 
 
 def switch(name: str = "SS-5GL") -> SwitchSpec:
+    """A catalogue limit switch's or sensor's row by name (`SWITCHES`); an unknown name is refused, listing them."""
     key = name.strip().upper().replace("/", "-") if isinstance(name, str) else None
     if key not in SWITCHES:
         _refuse("LimitSwitch", name, ", ".join(SWITCHES) + " (aicad catalog limit switch)",
@@ -848,6 +850,7 @@ SUPPLIES = {s.name: s for s in (
 
 
 def supply(name: str = "LRS-350-48") -> SupplySpec:
+    """A catalogue power supply's row by name (`SUPPLIES`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in SUPPLIES:
         _refuse("PowerSupply", name, ", ".join(SUPPLIES) + " (aicad catalog psu)",
@@ -929,6 +932,11 @@ class DriverSpec(_ElecSpec):
         return _assumed(("its terminals' places", BOX_TERMINALS), *((("its ears", DRIVER_EARS),) if self.ears else ()),
                         *((("its mass", BOX_MASS),) if not self.mass else ()))
 
+    def pins(self) -> dict:
+        """W5: its pins per port (`driver_pins`), as the row answers them to a reader that has only the row (the
+        wiring page's opto level)."""
+        return driver_pins(self)
+
 
 # (the re-review's I-a): Geckodrive's 67% is its own drivers' rule, taken for another maker's driver:
 # a public rule of thumb applied, so "typical" on the driver rows (the EiBotBoard's `GECKO_SHARE` stays "assumed"
@@ -957,6 +965,7 @@ DRIVERS = {d.name: d for d in (
 
 
 def driver(name: str = "DM556") -> DriverSpec:
+    """A catalogue stepper driver's row by name (`DRIVERS`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in DRIVERS:
         _refuse("StepperDriver", name, ", ".join(DRIVERS) + " (aicad catalog stepper driver)",
@@ -1058,6 +1067,7 @@ CONTROLLERS = {c.name: c for c in (
 
 
 def controller(name: str = "KIT_GOVERNOR_500W") -> ControllerSpec:
+    """A catalogue spindle speed controller's row by name (`CONTROLLERS`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CONTROLLERS:
         _refuse("SpeedController", name, ", ".join(CONTROLLERS) + " (aicad catalog governor)",
@@ -1107,8 +1117,6 @@ SLOT_TERMINALS = Source("a slot sensor's terminals", "EE-SX670: +, OUT, - (its L
                         "modelled); TCST2103: A and K (its LED), C and E (its phototransistor)", "typical",
                         note="typical: the rows' sheets not read for their terminals; the TCST2103's collector taken "
                              "as its output, pulled up by the input, its LED's series resistor yours (assumed)")
-DC_PAIR = Source("a DC device's two terminals", "+ and -", "typical",
-                 note="typical: its maker prints no terminal names that were read; a DC load's or source's pair")
 GOVERNOR_TERMINALS = Source(VXB_GOVERNOR.title, "mains in L, N and its case's PE; spindle out + and -; the 0-10V "
                             "input and its GND", "typical", url=VXB_GOVERNOR.url,
                             note="typical: an unbranded kit's terminals are not published; its 0-10V input "
@@ -1118,13 +1126,6 @@ LOW_SIDE = Source("a DC motor speed controller's output stage", "low-side switch
                   note="typical: the PWM motor boards and the kit governor publish no schematic; a single-quadrant "
                        "PWM motor controller switches the motor's low side (an N-MOSFET to its 0V, a freewheel diode "
                        "across the motor), so its M- is never its 0V or its control's GND")
-SERVO_WIRES = Source("a TowerPro micro servo's lead", "brown ground, red +, orange signal", "typical",
-                     url="https://www.towerpro.com.tw/product/sg90-7/",
-                     note="typical: the hobby servo colours (the TowerPro page not reachable from the cloud box, "
-                          "2026-10-28); the orange signal a PWM input (its pulse), a pin of the lead's port beside its "
-                          "supply")
-NEMA_COILS = Source("a bipolar stepper's four lead ends", "A+, A-, B+, B-", "typical",
-                    note="typical: no stock lead, or its row gives no colours, so the ends are named by their phase")
 
 
 def _strip(name: str, n: int) -> tuple:
@@ -1240,35 +1241,11 @@ def controller_pins(spec: "ControllerSpec") -> dict:
     return out
 
 
-def dc_pair_pins(what: str) -> tuple:
-    """W5: a DC load's + and - where its maker names none (a spindle's motor terminals), typical."""
-    t = pin_source(DC_PAIR, what)
-    return Pin("+", "+", source=t), Pin("-", "-", source=t)
 
-
-def servo_pins(name: str) -> tuple:
-    """W5: a hobby servo's lead as its power port's pins: brown -, red +, orange its pulse (an `in`, net "pwm"; its
-    window unpublished) (typical, SERVO_WIRES)."""
-    t = pin_source(SERVO_WIRES, name)
-    return Pin("BN", "-", source=t), Pin("RD", "+", source=t), Pin("OR", "in", net="pwm", source=t)
-
-
-def lead_pins(lead: str) -> tuple:
-    """W5: a stepper's lead: its four coil ends, named by the stock lead's colours where its row gives them
-    (LEAD_17HS19 and LEAD_23HS22: BK A+, GN A-, RD B+, BU B-, their makers' sheets), else by their phase (NEMA_COILS, typical)."""
-    spec = cd.CABLES.get(lead) if lead else None
-    if spec is not None and spec.colors and spec.pins:
-        t = pin_source(getattr(spec.stock, "source", None) or NEMA_COILS,
-                       f"its stock lead {spec.name}'s colours and pins")
-        return tuple(Pin(c, "coil", net=n, source=t) for c, n in zip(spec.colors, spec.pins))
-    t = pin_source(NEMA_COILS, f"its lead {lead}" if lead else "its lead")
-    return tuple(Pin(n, "coil", net=n, source=t) for n in ("A+", "A-", "B+", "B-"))
-
-
-ITEMS = [*SOCKETS.values(), *SWITCHES.values(), *SUPPLIES.values(), *DRIVERS.values(), *CONTROLLERS.values()]
-for _group in (SOCKETS, SWITCHES, SUPPLIES, DRIVERS, CONTROLLERS):  # `LRS_350_48`, `DM556`, `D2F_L`
+ITEMS = [*SWITCHES.values(), *SUPPLIES.values(), *DRIVERS.values(), *CONTROLLERS.values()]
+for _group in (SWITCHES, SUPPLIES, DRIVERS, CONTROLLERS):  # `LRS_350_48`, `DM556`, `D2F_L`
     globals().update({n.replace("-", "_"): v for n, v in _group.items() if n.replace("-", "_").isidentifier()})
-__all__ = ["CONTROLLERS", "ControllerSpec", "DRIVERS", "DriverSpec", "SOCKETS", "SUPPLIES", "SWITCHES", "Socket",
-           "SupplySpec", "SwitchSpec", "controller", "driver", "socket", "supply", "switch",
-           *[n.replace("-", "_") for g in (SOCKETS, SWITCHES, SUPPLIES, DRIVERS, CONTROLLERS) for n in g
+__all__ = ["CONTROLLERS", "ControllerSpec", "DRIVERS", "DriverSpec", "SUPPLIES", "SWITCHES",
+           "SupplySpec", "SwitchSpec", "controller", "driver", "supply", "switch",
+           *[n.replace("-", "_") for g in (SWITCHES, SUPPLIES, DRIVERS, CONTROLLERS) for n in g
              if n.replace("-", "_").isidentifier()]]

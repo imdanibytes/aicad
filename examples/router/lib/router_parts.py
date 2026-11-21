@@ -1,11 +1,11 @@
 """The router's own parts: everything that is neither the generic stage (lib/stage.py) nor a bought catalogue part
-(the cnc kit's spindle, cutter and controller board; aicad.parts' drag chain and feet)."""
+(the cnc kit's spindle, cutter, controller board and drag chain; aicad.parts' feet)."""
 
 from aicad import *  # hole among them
 from aicad.cards import Source
 from aicad.core.units import Quantity
-from aicad.kits.cnc import C3D_201, MKS_DLC32, EndMill, collet, stickout
-from aicad.parts import JST_VH, drag_chain
+from aicad.kits.cnc import C3D_201, MKS_DLC32, EndMill, collet, drag_chain, stickout
+from aicad.parts import JST_VH
 from aicad.electrics.device_sockets import socket
 
 from lib.mains_box import CASE_SCREWS

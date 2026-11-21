@@ -3,7 +3,7 @@
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.electrics.device_catalogue import SUPPLIES, SupplySpec
+from aicad.kits.devices.device_catalogue import SUPPLIES, SupplySpec
 
 names = st.sampled_from(sorted(SUPPLIES))
 ambient = st.floats(min_value=-30, max_value=100, allow_nan=False)

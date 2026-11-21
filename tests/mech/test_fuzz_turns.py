@@ -710,7 +710,7 @@ class Run(Assembly):
         return part.at(_q(px + self.move[0]), _q(py + self.move[1]), _q(pz + self.move[2]), turn=self.turn * deg)
 
     def build(self):
-        from aicad.parts import DragChain
+        from aicad.kits.cnc import DragChain
 
         self.chain = self.place(DragChain("IGUS_08_20_R38", stroke=300 * mm, position=self.start * mm), 0, 0, LIFT)
         self.carriage = self.place(Blk(sx=40 * mm, sy=60 * mm, sz=10 * mm), self.start, 0, 200)

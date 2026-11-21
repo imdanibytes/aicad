@@ -96,7 +96,7 @@ KIT = register(Kit(
     # O3: settings=(WoodSettings,),          [wood] in project.toml (4.4)
     # O4: material_data=(WHITE_OAK, ...),    materials it adds or values it gives (4.5); properties= its own (4.5)
     # O5: traits=(),                         part roles it adds (4.6)
-    # O5: rows=("module:ITEMS",), kinds=(),  catalogue rows it sells and their kinds (4.7)
+    # O5: rows=("module:ITEMS",), kinds=(),  catalogue rows it sells and their kinds (4.7); rank= where they rank
 ))
 ```
 
@@ -349,7 +349,7 @@ asks the registry by capability ("any trait declaring `guide`").
   default into kits. Where electrics and cables live is decided with milestone B (designed boards).
 
 **Landed in O5** (plan `docs/superpowers/plans/2026-11-21-aicad-open-core-o5-plan.md`, T2; the flexible-body hook,
-drag chains and the electrics catalogues are T3's, landed separately):
+drag chains and the electrics catalogues are T3's, below):
 
 - *The API.* A kit's catalogue section is `Kit(rows=("module:ITEMS", ...), kinds=(Kind(...), ...))`, checked by
   `aicad.catalog_kits`: `rows` lists of catalogue rows read on first use by `aicad.catalog_search.all_items` after the
@@ -361,8 +361,8 @@ drag chains and the electrics catalogues are T3's, landed separately):
   its `__all__` as before.
 - *Kept in `aicad.parts`:* the joining hardware (fasteners, nuts, washers, sleeves, rivets, pins, clinch nuts and
   standoffs, thread-forming screws, circlips, seals, shims, plugs), the tools that reach a screw (`HexKey`,
-  `Screwdriver`, `SetScrew`), feet (`Foot`, `foot_data`, read by the core's stance checks), drag chains
-  (`DragChain`, `chain_data`, until T3) and, until milestone B, the cables, clips and electrics.
+  `Screwdriver`, `SetScrew`), feet (`Foot`, `foot_data`, read by the core's stance checks) and, until milestone B, the cables,
+  clips, sockets and the electrics' checks.
 - *Moved to the mech kit* (`aicad.kits.mech.catalogue`, its names on `aicad.kits.mech`): steppers, DC motors and
   servos, couplers, lead screws and flange nuts, rods, linear bearings, shaft supports, bearing blocks, rails and
   carriages, ball bearings and pillow blocks, GT2 pulleys, idlers and belts, ball screws, ball nuts and end supports,
@@ -383,6 +383,44 @@ drag chains and the electrics catalogues are T3's, landed separately):
   belt clamp's GT2 belt and a bearing's shoulder; `structure_measured`, `sweep_bands`).
 - *Ratchets.* The CNC-word ratchet's catalogue allowances are 0 (`aicad.parts`, its data, `catalog_kinds`,
   `replies`, `materials.pseudo`, `access`).
+
+**Landed in O5 T3** (plan `docs/superpowers/plans/2026-11-21-aicad-open-core-o5-plan.md`, branch `o5-t3`, merged
+over T2):
+
+- The flexible-body hook: a part class declares `flexible = Flexible("module:Class", rolled=..., swept=...)`
+  (`aicad.flexible`, pure; the field is in `aicad.core.part_fields`). Its re-solver is an
+  `aicad.kernel.flexible_body.FlexibleBody`: a held body (`solve`, `unit`, `holders`, `shared`) is re-solved where
+  its holders' moves put it when its check lists it; a rolled body (`place`, `unit_at`, `travel`, and the optional
+  `measured`, `rests`, `apart`, `lift`, `resting`, `hint`, `rest_words`, `lines`) where a motion's `Roll` puts it,
+  every one below a sweep's node. `Belt` (`kernel.belts.BeltBody`), `Cable` (`cables.kernel.solve.CableBody`) and any
+  `member`-trait part (`flexible.MEMBER`, `kernel.member_body.MemberBody`) are held; `Sheath` is `swept=False` (its
+  member cables stand for it); the drag chain is rolled. The five sweep modules (`sweep`, `sweep_bands`,
+  `sweep_bounds`, `grid`, `base`) and `static`, `check_cache`, the cables' solve and the mech kit's `Slide` ask the
+  hook, never a class: the core names no drag chain.
+- Drag chains moved to the cnc kit: `cnc.DragChain`, `cnc.SlotPort`, `cnc.ChainEnvelope` (`kits/cnc/chains.py`), the
+  rows `cnc.CHAINS`, `cnc.IGUS_08_CHAINS`, `cnc.CHAIN_10X15`, `cnc.ChainSpec`, `cnc.drag_chain()`
+  (`kits/cnc/chain_data.py`, sold by the kit's `Kit(rows=...)`, its kind `drag_chain` a `cnc_kinds` `Kind`), and the
+  re-solver `kits/cnc/kernel/chain_body.py` (`ChainBody`: its place, unit, envelope, tray and mount proofs, bounds,
+  hints and grid lines; `TRAY_LIFT`).
+- The grbl pull-up left the core: a signal input draws its port's `Power.signal("in", amps=)`, else its
+  controller's pull-up, which a kit declares for a board by name (`aicad.electrics.pull_ups.declare`, read for the
+  input's part, the circuit's source's, else the model's controller board), else nothing: the load is named "not given" and its cables are
+  fit-checked at no current. The cnc kit declares grbl's 5mA for the MKS DLC32 (`kits/cnc/pull_up.py`). A cable on
+  a signal circuit never counts toward a chain's grouping.
+- The device and mains catalogues went to a new kit, `aicad.kits.devices` (general devices: the router, the plotter,
+  the mouse and the cabinet kit use them): `LimitSwitch`, `PowerSupply`, `StepperDriver`, `SpeedController` and the
+  mains side's parts with their rows (`device_catalogue`, `mains_catalogue`, sold by `Kit(rows=..., rank="wiring")`;
+  their kinds, `limit_switch` to `contactor`, the kit's `devices_kinds`). The mech, cnc, cabinet and electrics kits
+  require it. The core keeps the sockets (`electrics.device_sockets`, sold by `aicad.parts`) and the pins of a device
+  whose maker names none (`electrics.device_pins`: `lead_pins`, `servo_pins`, `dc_pair_pins`); its checks and help
+  read the kit's rows through the catalog (`catalog_search.rows(kind)`, every kit's `Kit.rows` through the
+  registry), a limit switch by its spec's kind.
+- `Kit(rank=)` (the catalogue section, `aicad.catalog_kits.RANKS`): where a kit's rows rank in a search, whose order
+  is the catalogue's. `"parts"` (the default: the mech kit's motors, the cnc kit's spindles, boards and chains) come
+  right after the catalog's own items; `"wiring"` (the devices kit's) after the core's cables, clips and sockets, as
+  when they were all `aicad.parts`': `aicad catalog motor`, `spindle`, `controller`, `servo`, `t8`, `chain`,
+  `switch`, `supply` and `fuse` list as they did at a6f1093 (the DC motors aside, which T2 moved up with the mech
+  kit's rows).
 
 ### 4.8 Help and docs
 

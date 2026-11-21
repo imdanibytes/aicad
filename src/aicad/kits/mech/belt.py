@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.flexible import Flexible
 
 SENSES = {"ccw": 1, "cw": -1}
 
@@ -146,6 +147,7 @@ class Belt(Part):
     process = "none"
     material = "gt2_belt"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.belts.band_step`)
+    flexible = Flexible("aicad.kernel.belts:BeltBody")  # a sweep re-solves its band at each pose (`aicad.flexible`)
 
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
                  tension=None):

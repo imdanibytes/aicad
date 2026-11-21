@@ -7,37 +7,37 @@ import pytest
 from aicad import Assembly, Box, Length, Part, build, deg, evaluate, mm
 from aicad.checks import Roll, Shift
 from aicad.kernel.faces import bounds, volume
-from aicad.kits import mech
-from aicad.parts import DragChain, PartError, chain_data as fd
+from aicad.kits import cnc, mech
+from aicad.parts import PartError
 from tests.mech.test_slide import Glide
 from tests.mech.test_w1_chain_mounts import Riser
 
 
 def test_igus_series_08():
-    c = fd.drag_chain("IGUS_08_20_R38")
+    c = cnc.chain_data.drag_chain("IGUS_08_20_R38")
     assert (c.inner_w, c.inner_h, c.outer_w, c.outer_h) == (20 * mm, 15 * mm, 28.2 * mm, 19.3 * mm)
-    assert (c.r, c.bend_h, c.k, c.pitch) == (38 * mm, 95 * mm, 160 * mm, 20 * mm) and c.r.source is fd.IGUS_08
-    assert fd.drag_chain("IGUS_08_10_R25").k == 120 * mm and fd.CHAIN_10X15.pitch is None
+    assert (c.r, c.bend_h, c.k, c.pitch) == (38 * mm, 95 * mm, 160 * mm, 20 * mm) and c.r.source is cnc.chain_data.IGUS_08
+    assert cnc.chain_data.drag_chain("IGUS_08_10_R25").k == 120 * mm and cnc.chain_data.CHAIN_10X15.pitch is None
     with pytest.raises(PartError) as exc:
-        fd.drag_chain("IGUS_08_20_R25X")
+        cnc.chain_data.drag_chain("IGUS_08_20_R25X")
     assert "igus series 08 (IGUS_08_<inner width>_R<radius>" in exc.value.message
 
 
 def test_the_length_from_the_stroke():
     """igus: L = S/2 + K with the fixed end at mid-stroke, in whole links: 600mm on R38: 300 + 160 = 460, 23 links."""
-    chain = DragChain("IGUS_08_20_R38", stroke=600 * mm)
+    chain = cnc.DragChain("IGUS_08_20_R38", stroke=600 * mm)
     assert chain.length.value == pytest.approx(460) and chain.links == 23
-    assert DragChain("IGUS_08_20_R38", stroke=300 * mm).length.value == pytest.approx(320)  # 310 up to whole links
+    assert cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm).length.value == pytest.approx(320)  # 310 up to whole links
     assert chain.bend(0 * mm).value == pytest.approx((460 - 3.14159265 * 38) / 2, abs=1e-6)
     assert chain.bend(300 * mm).value - chain.bend(0 * mm).value == pytest.approx(150)  # half the travel
 
 
 def test_a_generic_chains_pitch_is_a_parameter():
     with pytest.raises(PartError) as exc:
-        DragChain("CHAIN_10X15_R18", stroke=300 * mm).length
+        cnc.DragChain("CHAIN_10X15_R18", stroke=300 * mm).length
     assert "its pitch is unpublished: give it, pitch=15*mm" in exc.value.message
     # K = π·R + 2·pitch (igus' rule, unpublished for it): 150 + 86.5 = 236.5, 16 links of 15
-    assert DragChain("CHAIN_10X15_R18", stroke=300 * mm, pitch=15 * mm).length.value == pytest.approx(240)
+    assert cnc.DragChain("CHAIN_10X15_R18", stroke=300 * mm, pitch=15 * mm).length.value == pytest.approx(240)
 
 
 # --- batch 7 (USER-VISIBLE): the whole chain, its runs and its bend, at its moving end's place ----------------------
@@ -53,7 +53,7 @@ def test_the_runs_at_both_stroke_ends_and_mid(position, lower, upper):
     (340.62 + p)/2, the upper (bend back to the moving end) (340.62 - p)/2; the chain built there: its lower run from
     0.01 (its end short of its port) to the bend, the ring 47.65 past it, its upper run back to the moving end at p,
     the whole 95.3 tall (2·R + outer height: igus' bend height H 95) and 28.2 wide."""
-    chain = DragChain("IGUS_08_20_R38", stroke=600 * mm, position=position * mm)
+    chain = cnc.DragChain("IGUS_08_20_R38", stroke=600 * mm, position=position * mm)
     low, up = chain.runs(position * mm)
     assert (low.value, up.value) == pytest.approx((lower, upper), abs=0.01)
     built = evaluate(chain)
@@ -67,7 +67,7 @@ def test_the_runs_at_both_stroke_ends_and_mid(position, lower, upper):
 
 
 def test_a_chains_ports_are_its_ends():
-    chain = DragChain("IGUS_08_20_R38", stroke=600 * mm, position=-120 * mm)
+    chain = cnc.DragChain("IGUS_08_20_R38", stroke=600 * mm, position=-120 * mm)
     built = evaluate(chain)
     fixed, moving = (built.frame_of(chain.ports[name].ref) for name in ("fixed", "moving"))
     assert tuple(fixed.origin) == pytest.approx((0, 0, 9.65)) and tuple(fixed.n) == pytest.approx((-1, 0, 0))
@@ -75,16 +75,16 @@ def test_a_chains_ports_are_its_ends():
 
 
 @pytest.mark.parametrize("make, words", [
-    (lambda: DragChain("IGUS_08_20_R38", stroke=-5 * mm), "stroke is its moving end's travel, a length over 0: "
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=-5 * mm), "stroke is its moving end's travel, a length over 0: "
                                                             "stroke=300*mm, got -5mm"),
-    (lambda: DragChain("IGUS_08_20_R38", stroke=0 * mm), "a length over 0"),
-    (lambda: DragChain("IGUS_08_20_R38", stroke=300 * mm, position=200 * mm),
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=0 * mm), "a length over 0"),
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=200 * mm),
      "position is its moving end's place from mid-stroke (its fixed end), within ±150mm for its stroke 300mm, got "
      "200mm: a longer stroke=, or a place within it"),
-    (lambda: DragChain("IGUS_08_20_R38", stroke=600 * mm).bend(-400 * mm),
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=600 * mm).bend(-400 * mm),
      "bend position is its moving end's place from mid-stroke (its fixed end), within ±300mm for its stroke 600mm, "
      "got -400mm"),
-    (lambda: DragChain("IGUS_08_20_R38", stroke=600 * mm, tray="beam"), "tray is the part its lower run rests on, a "
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=600 * mm, tray="beam"), "tray is the part its lower run rests on, a "
                                                                           "child part like tray=self.beam"),
 ])
 def test_a_chain_refuses_what_it_cannot_be(make, words):
@@ -115,7 +115,7 @@ LIFT = -9.65 * mm  # the chain's lower run's pitch line on z = 0 (the loop's tes
 
 def _chain():
     """A 300mm chain, its fixed end at x = 0, its moving end at mid-stroke over it, its bend at 100.31."""
-    return DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT)
+    return cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT)
 
 
 class Run(Assembly):
@@ -127,7 +127,7 @@ class Run(Assembly):
     turn = 0 * deg  # the chain's, about z
 
     def build(self):
-        self.chain = DragChain("IGUS_08_20_R38", stroke=self.stroke).at(0 * mm, 0 * mm, LIFT, turn=self.turn)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=self.stroke).at(0 * mm, 0 * mm, LIFT, turn=self.turn)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.post = Post().at(self.post_x, 0 * mm, 60 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
@@ -153,7 +153,7 @@ def test_slide_chains_takes_drag_chains():
             self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), chains=[self.post])
 
     result = build(Bad())
-    assert not result.ok and any("Slide chains takes aicad.parts.DragChain children" in d.message
+    assert not result.ok and any("Slide chains takes cnc.DragChain children" in d.message
                                  for d in result.diagnostics), [d.message for d in result.diagnostics]
 
 
@@ -311,7 +311,7 @@ class Lifted(Glide):
 
     def build(self):
         super().build()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(300 * mm, 0 * mm, 0 * mm, axis="+x",
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm).at(300 * mm, 0 * mm, 0 * mm, axis="+x",
                                                                       turn=90 * deg)
         self.block = Post().at(347.65 * mm, 0 * mm, self.block_z)
 
@@ -448,7 +448,7 @@ def test_a_belt_driven_slide_rolls_its_chain():
 
         def build(self):
             super().build()
-            self.chain = DragChain("IGUS_08_20_R38", stroke=200 * mm, position=-100 * mm).at(0 * mm, 60 * mm, 0 * mm)
+            self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=200 * mm, position=-100 * mm).at(0 * mm, 60 * mm, 0 * mm)
             self.block = Post().at(self.block_x + 5 * mm, 60 * mm, 0 * mm)
 
         def slide(self):
@@ -488,7 +488,7 @@ def test_a_trains_export_holds_its_slides_chains():
 
     class Cables(Assembly):
         def build(self):
-            self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm)
+            self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm)
 
     def stage(what):
         class Stage(Glide):
@@ -511,12 +511,12 @@ def test_a_trains_export_holds_its_slides_chains():
 
 
 def test_the_your_own_line_for_a_drag_chain_makes_one():
-    from aicad.parts import ChainSpec
+    from aicad.kits import cnc
     from aicad.replies import own_lines
 
     line = own_lines("drag_chain")[0]
-    assert line.startswith("your own: DragChain(spec=ChainSpec("), line
-    chain = eval(line.removeprefix("your own: "), {"DragChain": DragChain, "ChainSpec": ChainSpec, "mm": mm})
+    assert line.startswith("your own: cnc.DragChain(spec=cnc.ChainSpec("), line
+    chain = eval(line.removeprefix("your own: "), {"cnc": cnc, "mm": mm})
     assert chain.length.value == pytest.approx(320)  # 150 + π·38 + 2·20, up to whole links
     assert any("load_min=" in x and "load_max=" in x for x in own_lines("foot")), own_lines("foot")
 
@@ -546,7 +546,7 @@ class Tray(Run):
 
     def build(self):
         self.beam = Beam(top=self.top)
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam if self.tray else None).at(
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam if self.tray else None).at(
             0 * mm, 0 * mm, LIFT)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.post = Post().at(self.post_x, 0 * mm, 60 * mm)
@@ -614,7 +614,7 @@ class TrayAxis(Assembly):
 
     def build(self):
         self.beam = Beam()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
                                 chains=[self.chain])
@@ -687,7 +687,7 @@ def test_reach_at_a_chain_across_its_slide_is_refused_at_its_line():
     class AcrossAxis(Assembly):
         def build(self):
             self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
-            self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT, turn=90 * deg)
+            self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT, turn=90 * deg)
             self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
                                     chains=[self.chain])
             self.port("travel", self.slide)
@@ -713,15 +713,15 @@ def test_a_chain_whose_k_leaves_no_run_is_refused_at_its_line():
     150 = -9.38, a run of -4.69mm): refused where the chain is made, naming the k= that fits; the one it names builds."""
     import dataclasses
 
-    spec = dataclasses.replace(fd.IGUS_08_CHAINS["IGUS_08_20_R38"], k=100 * mm)
+    spec = dataclasses.replace(cnc.chain_data.IGUS_08_CHAINS["IGUS_08_20_R38"], k=100 * mm)
     with pytest.raises(PartError) as exc:
-        DragChain(spec=spec, stroke=300 * mm)
+        cnc.DragChain(spec=spec, stroke=300 * mm)
     assert "a run would be -4.69026mm long at the stroke's end (position ±150mm): its length 260mm is short of π·R " \
            "+ stroke/2 (its ChainSpec k=100mm too small): a larger ChainSpec(..., k=), over π·R + 2·0.01mm " \
            "(119.401mm), or k=None for the default π·R + 2·pitch (159.381mm)" in exc.value.message, exc.value.message
     assert "test_r1_chains.py" in str(exc.value.source), exc.value.source
     for k in (None, 120 * mm):
-        chain = DragChain(spec=dataclasses.replace(spec, k=k), stroke=300 * mm, position=150 * mm)
+        chain = cnc.DragChain(spec=dataclasses.replace(spec, k=k), stroke=300 * mm, position=150 * mm)
         assert volume(build(chain).built.shape) > 0
 
 
@@ -774,7 +774,7 @@ class Shared(Assembly):
     order = "zab"
 
     def build(self):
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.other = Plate().at(0 * mm, 0 * mm, 120 * mm)
         self.head = Plate().at(-300 * mm, 0 * mm, 300 * mm)
@@ -802,8 +802,8 @@ def test_the_one_line_refusal_does_not_depend_on_the_lists_order(order):
 def test_a_reversed_chain_is_the_plain_chain_at_the_negated_position(position):
     """reverse=True reads position= along the chain's own -x: its body, its ports, its bend and its runs are the
     plain chain's at -position, and `place` (its moving end along its own runs) says so."""
-    rev = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=position * mm, reverse=True)
-    plain = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=-position * mm)
+    rev = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=position * mm, reverse=True)
+    plain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=-position * mm)
     assert rev.reverse is True and plain.reverse is False and rev.position.value == position
     assert rev.place.value == pytest.approx(-position) and plain.place.value == pytest.approx(-position)
     a, b = evaluate(rev), evaluate(plain)
@@ -822,8 +822,8 @@ def test_a_reversed_chain_and_a_plain_one_at_one_position_are_two_bodies():
 
     class Two(Assembly):
         def build(self):
-            self.a = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=100 * mm, reverse=True)
-            self.b = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=100 * mm).at(0 * mm, 100 * mm, 0 * mm)
+            self.a = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=100 * mm, reverse=True)
+            self.b = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=100 * mm).at(0 * mm, 100 * mm, 0 * mm)
 
     built = build(Two()).built
     a, b = (bounds(built.children[k].shape) for k in ("a", "b"))
@@ -833,7 +833,7 @@ def test_a_reversed_chain_and_a_plain_one_at_one_position_are_two_bodies():
 @pytest.mark.parametrize("given", ["yes", 1, 0.0])
 def test_reverse_is_true_or_false(given):
     with pytest.raises(PartError) as exc:
-        DragChain("IGUS_08_20_R38", stroke=300 * mm, reverse=given)
+        cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, reverse=given)
     assert "reverse is True (a chain laid end for end, its runs along its slide's -x: position= is the slide's " \
            "position as is) or False" in exc.value.message, exc.value.message
     assert "test_r1_chains.py" in str(exc.value.source), exc.value.source
@@ -855,7 +855,7 @@ class Flipped(Assembly):
                  "plain": {"position": self.pos}, "unturned": {"position": self.pos, "reverse": True}}[self.how]
         turn = 0 * deg if self.how == "unturned" else 180 * deg
         self.beam = Beam()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam, **place).at(
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam, **place).at(
             0 * mm, 0 * mm, LIFT, turn=turn)
         self.carriage = Plate().at(self.pos, 0 * mm, 200 * mm)
         self.riser = Riser().at(self.pos, 0 * mm, 76 * mm, turn=turn)

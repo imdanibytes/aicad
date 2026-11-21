@@ -154,9 +154,9 @@ def w1_motor_to_tray() -> MotorToTray:
 # --- W3 Task 9: a small bay for the outputs' tests ---------------------------------------------------------------------
 
 from aicad import deg, s  # noqa: E402
-from aicad.kits.cnc import Board
-from aicad.parts import PowerSupply, StepperDriver, cables_ok, electrics_ok  # noqa: E402
-from aicad.kits.cnc.board_data import MKS_DLC32  # noqa: E402
+from aicad.kits.cnc import MKS_DLC32, Board  # noqa: E402
+from aicad.kits.devices import PowerSupply, StepperDriver  # noqa: E402
+from aicad.parts import cables_ok, electrics_ok  # noqa: E402
 from tests.w3_trips_bed import Checked  # noqa: E402
 
 

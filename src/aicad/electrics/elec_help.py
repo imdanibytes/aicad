@@ -7,10 +7,12 @@ import importlib
 import textwrap
 
 from aicad.electrics import ampacity as amp
-from aicad.electrics.circuits import GRBL_PULL_UP, SIGNAL_AMPS
-from aicad.electrics.device_catalogue import DRIVERS, SWITCHES
+from aicad.electrics import pull_ups
+from aicad.catalog_search import rows
 from aicad.electrics.electrics_ok import GRBL_WIRING, JAMECO, MARGIN, MEAN_WELL_70
 
+SWITCHES = rows("limit_switch")  # the catalogue's switches and drivers (the devices kit's), by name
+DRIVERS = rows("stepper_driver")
 tr = importlib.import_module("aicad.kits.mech.trips")
 hm = importlib.import_module("aicad.kits.cnc.homing")  # the kit's grbl homing: its seek
 
@@ -93,6 +95,9 @@ def _sensor_line() -> str:
 def electrics_text() -> str:
     """`aicad help electrics` (no trailing newline)."""
     share = DRIVERS["DM556"].share
+    pull_ups.of()  # the kits' declared pull-ups, loaded
+    declared = "; ".join(f"{board}: {p.amps.value * 1000:g}mA, {p.source.title}: {p.source.where}"
+                         for board, p in pull_ups.PULL_UPS.items()) or "none declared"
     factors = ", ".join(f"{t}°C {f:g}" for t, f in sorted(amp.AMBIENT_FACTORS.items()))
     vde = ", ".join(f"{s:g}mm² {a:g}A" for s, a in sorted(amp.VDE_GROUP2.items()))
     cores = ", ".join(f"{n}: {f:g}" for n, f in sorted(amp.CORE_FACTORS.items()))
@@ -147,8 +152,9 @@ def electrics_text() -> str:
             "Gecko's ceiling; Leadshine says 50 to 70% for an unregulated supply; a linear regulator's 1.0) or its feeds' "
             "watts over efficiency x volts; a motor on a driver that sets less than its winding draws the driver's "
             "top, through any junctions (its cables, the supply and drives read that one figure); "
-            f"a signal input {SIGNAL_AMPS.value * 1000:g}mA ({GRBL_PULL_UP.title}: 5V over the least pull-up, "
-            "1kΩ). A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and rated "
+            "a signal input its own Power.signal(\"in\", amps=), else its controller's pull-up, which the kit of its "
+            f"firmware declares for its board ({declared}), else none: its cables are fit-checked at no current. "
+            "A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and rated "
             "lists it: give Power.into(..., amps=). A cable's current is the sum of the loads beyond it from the source, so a daisy "
             "chain carries more near the supply and a star each branch its own. A given Cable(current=10.4*A) wins, the "
             "circuit's own figure stated beside it. A cable with no power anywhere is W1's: current= or a motor's "

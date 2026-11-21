@@ -8,7 +8,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
 from aicad.core.pins import COIL_NETS, ROLES
-from aicad.electrics.device_catalogue import DRIVERS, driver_pins
+from aicad.catalog_search import rows
 from aicad.electrics.wiring_ok import LED_DROP, RULES
 
 WIDTH = 116
@@ -26,15 +26,9 @@ HEADINGS = (
 EXAMPLE = '''"""A driver bay wired to the pin: the guide's bay with its step cable, every core landed by matching."""
 from aicad import Assembly, deg, mm
 from aicad.kits.cnc import MKS_DLC32, Board
+from aicad.kits.devices import LimitSwitch, PowerSupply, StepperDriver
 from aicad.kits.mech import Nema
-from aicad.parts import (
-    Cable,
-    LimitSwitch,
-    PowerSupply,
-    StepperDriver,
-    electrics_ok,
-    wiring_ok,
-)
+from aicad.parts import Cable, electrics_ok, wiring_ok
 
 
 class WiredBay(Assembly):
@@ -72,7 +66,7 @@ def _p(text: str, indent: str = "  ", more: str | None = None) -> list[str]:
 
 def opto():
     """The DM556T's PUL+ level (an `OptoLevel`), as its row declares it."""
-    return driver_pins(DRIVERS["DM556T"])["control"][0].level
+    return rows("stepper_driver")["DM556T"].pins()["control"][0].level  # the devices kit's row
 
 
 def estimate(volts: float) -> float:

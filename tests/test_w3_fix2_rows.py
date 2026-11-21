@@ -10,7 +10,7 @@ from aicad.cli import main
 from aicad.cards._core import Source
 from aicad.core.units import V, mm
 from aicad.parts.data import PartError
-from aicad.electrics.device_catalogue import (
+from aicad.kits.devices.device_catalogue import (
     CONTROLLERS,
     DRIVERS,
     SUPPLIES,

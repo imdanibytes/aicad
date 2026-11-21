@@ -6,7 +6,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import A, Pin, Power, V, mm
-from aicad.parts import Cable, Splice
+from aicad.kits.devices import Splice
+from aicad.parts import Cable
 from aicad.electrics.circuits import circuits
 from aicad.electrics.landing import NEUTRAL_DECLARED, Landings
 from aicad.electrics.nets import nets

@@ -669,7 +669,7 @@ class Chained(Axis):
     """The axis with a drag chain on its slide, its loop off the table's side."""
 
     def build(self):
-        from aicad.parts import DragChain
+        from aicad.kits.cnc import DragChain
 
         super().build()
         self.chain = DragChain("IGUS_08_20_R38", stroke=200 * mm).at(0 * mm, 150 * mm, 0 * mm)
@@ -954,7 +954,7 @@ class BareChained(Bare):
     """Bare's slide (a printed bushing's μ 0.25, so a chain's weight on the guides would show) with Chained's chain."""
 
     def build(self):
-        from aicad.parts import DragChain
+        from aicad.kits.cnc import DragChain
 
         super().build()
 

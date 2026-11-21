@@ -37,7 +37,7 @@ from aicad.core.part import port_origin
 from aicad.kernel.faces import faces_of
 from aicad.kernel.measure.base import _is_cable, _unit_of, _units
 from aicad.kernel.measure.distance import _Pieces, _unit
-from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _trayed
+from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _lift
 from aicad.kernel.member_body import end_of
 from aicad.kernel.units import frame_of, fresh, rel
 from aicad.mechanism.member import Hoop, bound
@@ -481,7 +481,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
         rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}
         r = belt.spec.od.value / 2
         tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
-        tx, ty = _trayed(bands, x, y, *_allowed(bands, x, y, tx, ty))
+        tx, ty = _lift(bands, x, y, *_allowed(bands, x, y, tx, ty))
         t = ty if other is y else tx
         unit = _unit(units, other)
         shape = unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t))

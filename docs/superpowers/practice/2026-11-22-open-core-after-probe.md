@@ -122,3 +122,17 @@ Everything the task asked for was done with no `src/` edit. Two things the docs 
 - Name a kit in help by its `Kit.name`.
 - Let a process word its own `cam.md` row and boilerplate, as `blank` does for the BOM's stock, so a printed process
   gets no spindle text.
+
+## Follow-up (fixed on the O6 branch)
+
+- Finding 1 and stuck point 1: the build cache keys every project kit's source (`aicad.cache.kit_sources`: each file
+  of the kit's package, or its module and the project files it imports), so a kit edit misses with no
+  `aicad cache --clear` (`tests/test_project_kits.py`).
+- Finding 2: `aicad help` loads the project's profile, from the working directory or `--root DIR`, and so does
+  `aicad mcp serve`, so a project kit's sections, lints, materials and topics show
+  (`aicad.help_pages.load_project_kits`).
+- Finding 5: the index names a kit by its `Kit.name` ("resin kit (import resin_kit)").
+- Findings 1, 3 and 4 of the docs: `docs/guide/kits.md`, the kit-writing guide with a resin kit worked through, and
+  `aicad help kits`. The lint helpers are public, in `aicad.kernel.lint_common`: `diag`, `face_diag`, `flags_of`,
+  `tight_bounds` and `mm_text`, renamed from `_diag`, `_flags_of` and `_tight_bounds` with their callers.
+- Findings 6 to 9 are carry-overs in `docs/superpowers/roadmap.md` §5.

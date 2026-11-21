@@ -165,6 +165,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [Skills](docs/guide/skills.md): the skills, the Check items a build lists, and reading them from the CLI and over MCP.
 - [The CLI](docs/guide/cli.md): every command and the options they share; the spec cards.
 - [Use with Claude Code](docs/guide/claude-code.md): the plugin, the MCP server, its tools, resources and prompts.
+- [Writing a kit](docs/guide/kits.md): a kit's `Kit(...)` declaration and each section, project kits, the lint signature and helpers, and a resin-printing kit worked through.
 - [This repository](docs/guide/repository.md): the source tree and running the tests.
 
 ## The CLI and the MCP server

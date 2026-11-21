@@ -32,8 +32,8 @@ from aicad.kernel.faces import centroid
 from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
-from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, _diag, _flags_of, _is_bridge_layer,
-                                      _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, _tight_bounds,
+from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, flags_of, _is_bridge_layer,
+                                      _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
                                       _to_local, _unit, _wide_roof_text)
 from aicad.kernel.port_lints import _Classifier
 from aicad.process import print_direction_of
@@ -85,7 +85,7 @@ def thin_walls(shape, limit: float):
         def local(entries):
             out = []
             for face, _ in entries:
-                x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
+                x0, y0, _z0, x1, y1, _z1 = tight_bounds(face, loc)
                 out.append((_dot(centroid(face), axis), (x0, y0, x1, y1), face))
             return sorted(out, key=lambda e: e[0])
 
@@ -115,12 +115,12 @@ def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagno
         if _is_bridge_layer(source, face_a, face_b) or _is_clamp_tooth(source, face_a, face_b):
             continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a clamp's ridge a tooth's size
         sep = thickness * mm
-        diags.append(_diag(
+        diags.append(diag(
             WARNING, "thin-wall", part,
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
             f"(min {profile.settings("fdm").min_wall}; heuristic: opposite flat faces)",
             source(face_a, face_b), measured=sep, expected=Bound(">=", profile.settings("fdm").min_wall), location=mid,
-            flags=_flags_of(source, face_a, face_b),
+            flags=flags_of(source, face_a, face_b),
         ))
     return diags
 
@@ -502,7 +502,7 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     own plate."""
     d = _unit(direction)
     loc = _to_local(d, _basis(d)[0])
-    floor = _tight_bounds(shape, loc)[2]
+    floor = tight_bounds(shape, loc)[2]
     steep_from = limit + OVERHANG_MARGIN
     sin_steep = math.sin(math.radians(min(max(steep_from, -90.0), 90.0)))
     rounds: dict = {}  # surface key -> [_Steep]
@@ -510,7 +510,7 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
         adaptor = BRepAdaptor_Surface(face)
         kind = adaptor.GetType()
         if kind == GeomAbs_Plane:
-            if _tight_bounds(face, loc)[5] - floor <= plate + _EPS:
+            if tight_bounds(face, loc)[5] - floor <= plate + _EPS:
                 continue  # lying on the build plate, in the first layer (a face rising higher is judged)
             down = -_dot(plane_normal(face), d)
             if down <= 0:
@@ -522,7 +522,7 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
         if kind == GeomAbs_SurfaceOfExtrusion and _along(adaptor, d):
             continue  # swept along the print direction (a gear's flank): its normal is horizontal everywhere
         kind = _KINDS.get(kind, "free")
-        if kind == "free" and _tight_bounds(face, loc)[5] - floor <= plate + _EPS:
+        if kind == "free" and tight_bounds(face, loc)[5] - floor <= plate + _EPS:
             continue  # a freeform face lying on the build plate
         sampler = _Sampler(face, adaptor, d, floor)
         found = _turning(sampler, kind, sin_steep, everything) if kind in ("cylinder", "cone") else "sample"
@@ -954,10 +954,10 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
         else:
             what = (f"over a round underside {found.width * mm} across; use a chamfer or cone under it "
                     f"(max {limit}, or a round up to {max_round} across; heuristic: ignores bridges/supports)")
-        diags.append(_diag(
+        diags.append(diag(
             WARNING, "potential-overhang", part, f"{name(found.face)} overhangs {measured} from vertical {what}",
             source(found.face), measured=measured, expected=Bound("<=", limit), location=found.location,
-            flags=_flags_of(source, found.face),
+            flags=flags_of(source, found.face),
         ))
     return diags
 
@@ -965,7 +965,7 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
 def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
     """The body's world-axis bounding box against the build volume, axis by
     axis. Does not try other orientations that might fit."""
-    x0, y0, z0, x1, y1, z1 = _tight_bounds(shape)
+    x0, y0, z0, x1, y1, z1 = tight_bounds(shape)
     size = (x1 - x0, y1 - y0, z1 - z0)
     limit = tuple(q.value for q in profile.settings("fdm").build_volume)
     over = [axis for axis, s, lim in zip("xyz", size, limit) if s > lim + _EPS]
@@ -973,7 +973,7 @@ def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
         return []
     measured = tuple(s * mm for s in size)
     expected = Bound("<=", tuple(profile.settings("fdm").build_volume))
-    return [_diag(
+    return [diag(
         WARNING, "exceeds-build-volume", part,
         f"body is {' x '.join(map(str, measured))}, larger than the build volume "
         f"{' x '.join(map(str, profile.settings("fdm").build_volume))} along {', '.join(over)}",

@@ -161,7 +161,11 @@ or by the first one that needs it.
 | The core's `machines` help topic speaks of drag chains and extrusions (the cnc kit's since O5) | O6 T1 | 4.4 (the vocabulary sweep) |
 | Automatic step and wall dimensions in drawings (the `undimensioned-body` info names the parts that need a declared `Dim`) | M9, roadmap addenda 2026-10-23 and 2026-10-25 | any drawings round; before 4.5's stack-ups read drawn limits |
 | Two-motor gantry axes (the router has a fixed gantry) | back-cast roadmap, 2026-10-23 | when a reference object needs them |
-| The after-probe's own findings (resin printing) | O6 T3 | fixed in a follow-up, per the O6 plan |
+| A printed part's fab pack still carries machining text: `cam.md` speaks of "+Z is the first setup's spindle side" and 6061 tempers for a resin part; a process should word its own `cam.md` row, as `blank` words the BOM's stock | O6 after-probe (finding 7) | 4.4 (the vocabulary sweep), or the first printed kit's pack pass |
+| `bom.md` lists "screws: 0, none in the model" rows for a single printed part with no hardware | O6 after-probe (finding 7) | 4.4, with the cam text |
+| A hole meant to stop in a hollow (a resin drain) cannot be marked as meant: `hole-stops-at-wall` fires on it as an info, and neither the part nor the kit can say so (a `Holes(..., into="hollow")` or a kit-declared drain) | O6 after-probe (finding 8) | when a second kit drains a hollow, or a holes round |
+| A process's `colour` reaches only the assembly STEP: `aicad render` draws the part in the default colour | O6 after-probe (finding 9) | any render round |
+| A project kit's folder is on `sys.path` only while its kits import and while a build loads the parts: a one-file kit that names a sibling module by string after loading may not import it (documented in `docs/guide/kits.md`: make a kit of several files a package) | O6 after-probe (finding 6) | when a project kit needs it; else a loader pass that keeps the root importable for the kit's lazy names |
 
 ## 6. How this file is kept
 

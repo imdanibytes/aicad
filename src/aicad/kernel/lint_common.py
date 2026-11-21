@@ -1,6 +1,11 @@
 """What the lints share (split out of `aicad.kernel.lint`): a body's face names and the lines that made them, a part's
 flags, bases and frames, and the walk over the built tree.
 
+A kit's body lints (`Process.lints_module`, docs/guide/kits.md) use the public names: `diag` (a finding at a part),
+`face_diag` (one read off faces: its source line and flags from them), `flags_of` (the flags `allow(on=)` matches a
+finding by), `tight_bounds` (a shape's exact bounds) and `mm_text` (a length in a message); with
+`aicad.kernel.print_lints.thin_walls` (the walls between opposite flat faces) and `aicad.kernel.common.findings_lint`.
+
 All lengths are in mm."""
 from OCP.BRepBndLib import BRepBndLib
 from OCP.Bnd import Bnd_Box
@@ -190,7 +195,7 @@ def _roof_span(face, d) -> float:
     for k in range(36):
         a = math.radians(5 * k)
         w = tuple(math.cos(a) * x + math.sin(a) * y for x, y in zip(u, v))
-        lo, _, _, hi, _, _ = _tight_bounds(face, _to_local(d, w))
+        lo, _, _, hi, _, _ = tight_bounds(face, _to_local(d, w))
         best = min(best, hi - lo)
     return best
 
@@ -212,14 +217,17 @@ def _is_clamp_tooth(source, a, b) -> bool:
     return table is not None and is_clamp_tooth(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
 
 
-def _flags_of(source, *faces) -> frozenset:
-    """A body lint's `flags` for `faces` (`_face_sources`' `flags`), or
-    none when `source` is not one of its closures."""
+def flags_of(source, *faces) -> frozenset:
+    """A body lint's `flags` for `faces` (`_face_sources`' `flags`: the tags `allow(code, on=...)` matches a finding
+    by), or none when `source` is not one of its closures. A kit's lint gives them as `Diagnostic(flags=...)`."""
     flags = getattr(source, "flags", None)
     return flags(*faces) if flags is not None else frozenset()
 
 
-def _diag(level: str, code: str, part: Part, message: str, source: str | None = None, **kw) -> Diagnostic:
+def diag(level: str, code: str, part: Part, message: str, source: str | None = None, **kw) -> Diagnostic:
+    """A finding of `code` at `part`'s path: `level` is `aicad.diagnostics.WARNING`, `ERROR` or `INFO`; `source`
+    the line it points to (default: the part's own); `kw` the `Diagnostic`'s other fields (`measured`, `expected`,
+    `location`, `flags`, ...)."""
     return Diagnostic(level, code, part.path, message, source=source or part._source, **kw)
 
 
@@ -264,7 +272,7 @@ def _to_local(axis: Vec, u: Vec) -> TopLoc_Location:
     return TopLoc_Location(trsf)
 
 
-def _tight_bounds(shape, loc: TopLoc_Location | None = None):
+def tight_bounds(shape, loc: TopLoc_Location | None = None):
     """Tight bounds (no tolerance gap, no triangulation) of `shape`, optionally
     after moving it by `loc`: (xmin, ymin, zmin, xmax, ymax, zmax)."""
     box = Bnd_Box()

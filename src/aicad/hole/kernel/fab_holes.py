@@ -393,7 +393,7 @@ def _turned_axes(node) -> list:
     axis at the middle of its extent (a turned bore, which a lathe bores and the drawing dimensions as the turned
     profile's: `kernel.drawing_auto._turned`, never a `Holes` feature)."""
     from aicad.core.features import Revolve
-    from aicad.kernel.lint_common import _tight_bounds
+    from aicad.kernel.lint_common import tight_bounds
 
     body = node.local_body
     cuts = [f for f in node.part.features if isinstance(f, Revolve) and getattr(f, "cut", False)]
@@ -410,7 +410,7 @@ def _turned_axes(node) -> list:
         ax = srf.Cylinder().Axis()
         o, d = ax.Location(), ax.Direction()
         o, d = (o.X(), o.Y(), o.Z()), (d.X(), d.Y(), d.Z())
-        b = _tight_bounds(face)
+        b = tight_bounds(face)
         mid = tuple((b[i] + b[i + 3]) / 2 for i in range(3))
         t = _dot(tuple(m - c for m, c in zip(mid, o)), d)
         out.append((tuple(c + t * e for c, e in zip(o, d)), d))

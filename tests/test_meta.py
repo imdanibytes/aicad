@@ -25,7 +25,7 @@ def _const(node) -> str | None:
 def _codes(tree: ast.AST) -> set[str]:
     """Every code string in a module: `code = "..."` class attributes,
     `code="..."` keywords, `code="..."` parameter defaults, the code argument
-    of `Diagnostic(level, code, ...)` / `_diag(level, code, ...)`, and
+    of `Diagnostic(level, code, ...)` / `diag(level, code, ...)`, and
     constants named `*CODE*` (`USER_CODE_ERROR`)."""
     found = set()
     for node in ast.walk(tree):
@@ -35,7 +35,7 @@ def _codes(tree: ast.AST) -> set[str]:
                 found.add(_const(node.value))
         elif isinstance(node, ast.keyword) and node.arg == "code":
             found.add(_const(node.value))
-        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "_diag"):
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "diag", "_diag"):
             if len(node.args) > 1:
                 found.add(_const(node.args[1]))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

@@ -236,15 +236,23 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
 
 
 def _reaches(target, tool) -> bool:
-    """Whether `tool` overlaps `target` by more than the noise floor (`ops._noise` of the tool's volume): its boxes
-    first, then their common volume."""
+    """Whether `tool` overlaps `target` by more than the noise floor: its boxes first, then their common volume.
+    The common is at most the smaller of the two, so its noise is the smaller one's (`op_guards._noise`), as the cut
+    guard reads it (`op_guards._no_effect`): a large plate grazing a small bead by 0.0027mm shares 0.0007mm3 with
+    it, under the plate's noise (1e-6 of 1141mm3) but 9 times the bead's (weld-tab fuzz)."""
     a, b = Bnd_Box(), Bnd_Box()
     BRepBndLib.Add_s(target, a)
     BRepBndLib.Add_s(tool, b)
     if a.IsOut(b):
         return False
     op = nd_common(target, tool)
-    return op.IsDone() and volume_props(op.Shape()).Mass() > _noise(_guard_volume(tool))
+    if not op.IsDone():
+        return False
+    common = volume_props(op.Shape()).Mass()
+    tool_volume = _guard_volume(tool)
+    if common > _noise(tool_volume):
+        return True
+    return common > _noise(min(tool_volume, _guard_volume(target)))
 
 
 def _owned(body: TaggedShape, shapes: list, cut: Cut) -> tuple[TaggedShape, list]:

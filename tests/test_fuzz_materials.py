@@ -3,8 +3,9 @@
 - Lookups: random materials a kit adds, each extending another or none (a cycle allowed: the chain stops where it
   repeats), with random values of their own and per process, read as the reference reads them: under a process its
   value for that process first, then its own, then the same along its `extends` chain; `processes_of` the processes
-  any of the chain has a value for; and the same with a random project's materials laid over them (a project's values
-  first, its `extends` in place of the kit's where it gives one).
+  any of the chain has a value for; and the same with a random project's materials laid over them (at each material,
+  a project's own value before even its value for the process; its `extends` in place of the kit's where it gives
+  one).
 - Ownership: two kits declaring random materials, properties and values from one small pool: the second is refused
   exactly when it takes a name the first has, naming both kits; a name the core has is refused naming the core; a
   refusal changes nothing.
@@ -36,11 +37,15 @@ def _material(name: str, extends, values: dict, family: str = "fuzz") -> Materia
     return Material(name, family, extends=extends, values=own, process_values=per)
 
 
-def _reference(decl: dict, name: str, prop: str, kind) -> float | None:
-    seen = []
+def _reference(decl: dict, name: str, prop: str, kind, own: dict | None = None) -> float | None:
+    """The value as `aicad.materials.value` reads it: at each material along the chain, a project's own value first
+    (`own`: material -> its project values), then the one for `kind`, then the material's own."""
+    seen, own = [], own or {}
     while name is not None and name in decl and name not in seen:
         seen.append(name)
         extends, values = decl[name]
+        if (None, prop) in own.get(name, {}):
+            return own[name][(None, prop)]
         if kind is not None and (kind, prop) in values:
             return values[(kind, prop)]
         if (None, prop) in values:
@@ -79,7 +84,8 @@ def test_a_lookup_reads_the_process_then_the_material_then_what_it_extends(decl,
                     got = materials.value(name, prop, kind)
                     assert (None if got is None else got.number) == _reference(decl, name, prop, kind)
                     got = materials.value(name, prop, kind, project=layer)
-                    assert (None if got is None else got.number) == _reference(laid, name, prop, kind)
+                    want = _reference(laid, name, prop, kind, {n: vals for n, (_, vals) in project.items()})
+                    assert (None if got is None else got.number) == want
                 if (None, prop) in project.get(name, (None, {}))[1]:
                     assert materials.owner(name, prop, project=layer) == "project"
                 assert set(materials.processes_of(name, prop)) == _kinds(decl, name, prop)

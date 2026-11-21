@@ -1,5 +1,11 @@
 # Back-cast roadmap: from here to "design a small desktop CNC router"
 
+> **Retired 2026-11-21 (open core O6).** This back-cast is no longer the north star: aicad is general-purpose
+> engineering (Daniel, 2026-11-18), and the roadmap to follow is [`roadmap.md`](roadmap.md), with the router one of
+> eight reference objects re-probed after each milestone. This file is kept unchanged below as a dated record
+> (2026-09-29 to 2026-10-29) of how aicad got from M2 to the router; its milestone B and M9 carry-overs moved to
+> `roadmap.md` §4.7 and §5.
+
 **Date:** 2026-09-29. **Status:** proposal for the maintainer; nothing here is decided.
 **Written from:** spec `specs/2026-09-26-aicad-design.md` (§1, §3, §4.4, §6, §8, §10, §11), the friction log, the practice list and the tier 1 and tier 2 reports, the modelling-paradigms research, the placement briefing, the M2b plan and spike report, and a skim of `src/aicad/` at commit `f8f7e87` (branch `m2b`).
 

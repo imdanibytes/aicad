@@ -42,8 +42,9 @@ def _below_root(part) -> str:
 
 def _signal(cable) -> bool:
     """Whether `cable` is on a signal circuit (W3 Decision 13: a pull-up's few mA, never a heat source)."""
-    found = circuits_for(_root_part(cable))
-    return found.refused(cable) is None and getattr(found.of(cable), "kind", None) == "signal"
+    walk = circuits_for(_root_part(cable))
+    found = None if walk.refused(cable) is not None else walk.of(cable)
+    return found is not None and found.kind == "signal"
 
 
 def currents(sub) -> tuple:

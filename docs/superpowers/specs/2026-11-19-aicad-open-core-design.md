@@ -486,3 +486,33 @@ Each step merges on its own with the affected tests green and every golden ident
 - No shims, no deprecations: each move updates every caller and deletes the old path.
 - Over-generalising: the contract only gets fields an existing kit needs today.
 - Test time: registry steps select most of the suite (about an hour on the cloud box).
+
+## Outcome
+
+Closed 2026-11-21. O1 to O6 merged to master one at a time (O1 0ea1fb0b, O2 01acf094, O3 047575cc, O4 bd267d52, O5
+df7e682b, O6 this merge), each with every example golden identical; the help golden was re-recorded only where the
+diff was order, a moved name or a new topic, each diff read. The "Landed in" notes under §4.3 to §4.7 say what moved
+where. O6 added:
+
+- `aicad help` with the core's topics first, then each kit's under the kit's name; the hand-kept lists (the MCP
+  resources, the diagnostic codes, through `Kit(warnings=, stops=)`, the audit's kit list, the examples list) made
+  from the registries, held by `tests/architecture/test_generated_lists.py`.
+- `docs/superpowers/roadmap.md`: general-purpose engineering measured on eight reference objects across classes;
+  the router back-cast retired as the north star.
+- The after-probe (`docs/superpowers/practice/2026-11-22-open-core-after-probe.md`): a fresh agent, reading only the
+  help, CLAUDE.md, the guides and the source, added a resin-printing kit as a project kit (a process with three lints,
+  a settings section, a material, a fab-pack page and a help topic) and built, checked and exported a hollow part
+  with it, with no edit under `src/`, in about 68 tool calls and 6 minutes. Its two findings that needed the core
+  were fixed here: the build cache keys a project kit's source (`cache.kit_sources`), and `aicad help` and
+  `aicad mcp serve` load the project's kits (`help --root`). `docs/guide/kits.md` and `aicad help kits` now teach
+  the contract, and the lint helpers a kit needs are public (`lint_common.diag`, `flags_of`, `tight_bounds`).
+- Two real flaws found by fuzz runs on the way: `thermal.network` depended on link order and its bands missed peaks
+  between grid points; a may-miss cut was skipped against the larger part's noise, leaving a weld tab's sliver.
+
+OCCT block 730-739: none used.
+
+Carry-overs are in `docs/superpowers/roadmap.md` §5 (material value reconciliation, per-process project material
+values, the sweep's per-kind bounds, the core's remaining mech-catalogue imports, electrics and cables in the core,
+the internal code field, the `machines` topic's wording, the after-probe's cam and BOM text, drain holes, render
+colour and a one-file kit's import path). Not done here: making Hypothesis's `ci` profile independent of what else
+the process imported (some fuzz failures show only in a large run), and a full suite on theaiserver this milestone.

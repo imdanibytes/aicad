@@ -95,24 +95,32 @@ def strength_class(grade) -> str | None:
     return grade.lower()
 
 
+def _value(name: str, prop: str):
+    """`name`'s `prop`, the running build's project materials laid over the registry (`aicad.process.active_project`:
+    `[materials.c24] fv_k = 4.5`)."""
+    from aicad.process import active_project
+
+    return registry.value(name, prop, project=active_project())
+
+
 def rho_k(grade) -> float:
     """The characteristic density (kg/m3) of a member of strength class `grade` (the framing kit's `rho_k` of its
-    material), else `RHO_K_DEFAULT`."""
-    found = registry.value(strength_class(grade), "rho_k")
+    material, or the project's), else `RHO_K_DEFAULT`."""
+    found = _value(strength_class(grade), "rho_k")
     return RHO_K_DEFAULT if found is None else found.number
 
 
 def sheet_rho_k(kind: str) -> float:
     """A sheathing sheet's characteristic density (kg/m3): OSB/3's (`kind` "osb") or plywood's (any other), the
-    framing kit's `rho_k` of `osb3` or `plywood`."""
-    return registry.value("osb3" if kind == "osb" else "plywood", "rho_k").number
+    framing kit's `rho_k` of `osb3` or `plywood` (or the project's)."""
+    return _value("osb3" if kind == "osb" else "plywood", "rho_k").number
 
 
 def fv_k(grade) -> float:
     """The characteristic shear strength f_v,k (MPa, `EC5_SHEAR`) of a member of strength class `grade` (the framing
-    kit's `fv_k` of its material), else C16's."""
-    found = registry.value(strength_class(grade), "fv_k")
-    return (found if found is not None else registry.value("c16", "fv_k")).number
+    kit's `fv_k` of its material, or the project's), else C16's."""
+    found = _value(strength_class(grade), "fv_k")
+    return (found if found is not None else _value("c16", "fv_k")).number
 
 
 def nail(name: str) -> tuple[float, float] | None:

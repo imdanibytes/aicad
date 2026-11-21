@@ -435,6 +435,14 @@ def project_materials(profile) -> tuple:
     return tuple(out)
 
 
+def active_project() -> tuple:
+    """The running build's project materials (`project_materials` of `aicad.profile.active_profile()`, set for a
+    build's whole run): what a kit's reader given no profile reads the registry with (`project=`)."""
+    from aicad.profile import active_profile
+
+    return project_materials(active_profile())
+
+
 def material_value(part, profile, prop: str) -> "registry.Value | None":
     """`part`'s material's value of the property `prop` (`aicad.materials.value`), under the part's process, the
     project's own materials laid over the registry (`project_materials`); None where it has none."""

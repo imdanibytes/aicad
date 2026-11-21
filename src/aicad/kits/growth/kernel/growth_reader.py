@@ -34,7 +34,7 @@ from aicad.kits.growth import temperature_writers
 from aicad.kits.growth.growth_data import figures
 from aicad.materials.core import parse_expansion
 from aicad.kits.growth.growth_model import BAND, FREE, Expansion, FreeGrowth, GrowthPart, GrowthPort, hot_gap
-from aicad.process import material_of
+from aicad.process import material_of, project_materials
 from aicad.kits.wood.kernel.wood_lints import extents
 from aicad.kits.wood.wood_rules import grain_axis
 
@@ -151,7 +151,7 @@ def expansion(part, profile) -> tuple:
     given = material_property("expansion", name, profile) if isinstance(name, str) else None
     if given is not None and given[2]:
         return Expansion(shown, (given[0],) * 3, None, given[1]), "declared"
-    across, along = figures(name)
+    across, along = figures(name, project_materials(profile))
     if across is not None:
         said = str(across.source) + (f"; along the grain {along.number * 1e6:.3g}e-6/K" if along is not None else "")
         return (Expansion(shown, _triple(across), None if along is None else _triple(along), said),

@@ -904,6 +904,7 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
     and `Sling`s) and its own weight (`weight`), on `feet` (`(link, (u, v))`: where it stands on the floor) and
     `stops` (`Stop`s). `material` the tubes' metal (`aicad.structure.data`), `sides` 2 (a chair's left and right,
     each load split between them by lever) or 1 (one plane), `curve` the tubes' EN 1993-1-1 buckling curve."""
+    from aicad.process import active_project
     from aicad.structure.data import material as metal_of
 
     source = caller_source()
@@ -932,7 +933,7 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
     for link in parts:
         if linkage.link_of(link) is not link:
             raise _bad(f"stands: {short_name(link)} is no link of {linkage.name}", source)
-    metal = metal_of(material)
+    metal = metal_of(material, project=active_project())  # the project's own values of it too
     if metal is None or not hasattr(metal, "yield_"):
         raise _bad(f"stands material {material!r} has no metal's yield in aicad.structure.data", source)
     yield_, e_mod = float(metal.yield_.value), float(metal.e.value)  # MPa

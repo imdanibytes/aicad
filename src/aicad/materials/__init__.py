@@ -187,7 +187,7 @@ class _Index:
         return out
 
 
-LAYERS = 64  # the project layers kept merged (`_index`), at most: a build reads one, a test run a few dozen
+LAYERS = 64  # the project layers kept merged (`_index`, and `processes_of`'s answers), at most: a build reads one
 _STATE = {"core": None, "all": None, "layers": {}, "kinds": {}, "generation": 0}
 
 
@@ -303,18 +303,36 @@ def chain(name: object, project: tuple = ()) -> tuple:
     return tuple(_chain(name, _index(project))) if isinstance(name, str) else ()
 
 
-def _lookup(index: _Index, name: str, prop: str, process) -> Value | None:
+def _key(index: _Index, name: str, prop: str, process) -> tuple | None:
+    """The key `value` reads `name`'s `prop` from: at each material along the chain, a project's own value first (it
+    stands for the material whatever the process: `[materials.pla] modulus` over the fdm kit's coupons), then the one
+    for `process`, then the material's own."""
     for each in _chain(name, index):
+        own = (each, None, prop)
+        if own in index.values and index.owners.get(own) == PROJECT:
+            return own
         if process is not None and (each, process, prop) in index.values:
-            return index.values[(each, process, prop)]
-        if (each, None, prop) in index.values:
-            return index.values[(each, None, prop)]
+            return each, process, prop
+        if own in index.values:
+            return own
     return None
+
+
+def _lookup(index: _Index, name: str, prop: str, process) -> Value | None:
+    key = _key(index, name, prop, process)
+    return None if key is None else index.values[key]
+
+
+def where(name: object, prop: str, process: str | None = None, project: tuple = ()) -> tuple | None:
+    """`(material, process or None, property)`: the key `value(name, prop, process, project)` is read from (its owner
+    is `owner(*key)`), else None."""
+    return _key(_index(project), name, prop, process) if isinstance(name, str) else None
 
 
 def value(name: object, prop: str, process: str | None = None, project: tuple = ()) -> Value | None:
     """`name`'s value of `prop`: the one for `process` (when given) first, then the material's own, then the same along
-    its `extends` chain, each laid over by `project`'s; None where it has none. A core material's own core value is
+    its `extends` chain, each laid over by `project`'s (a project's own value first at each: `_key`); None where it has
+    none. A core material's own core value is
     answered without loading the kits (no kit may give another)."""
     if not isinstance(name, str):
         return None
@@ -339,7 +357,10 @@ def processes_of(name: object, prop: str, project: tuple = ()) -> tuple:
     """The process kinds `name` (or a material it extends) has a value of `prop` for, in declaration order."""
     if not isinstance(name, str):
         return ()
-    kinds, key = _STATE["kinds"], (name, prop, project)
+    every = _STATE["kinds"]
+    if project not in every and len(every) >= LAYERS:
+        every.clear()
+    kinds, key = every.setdefault(project, {}), (name, prop)
     if key not in kinds:
         index = _index(project)
         along = _chain(name, index)
@@ -353,8 +374,8 @@ def given(prop: str, project: tuple = ()) -> tuple:
 
 
 def owner(name: str, prop: str | None = None, process: str | None = None, project: tuple = ()) -> str | None:
-    """Who declares the material `name` (`prop` None) or gives its value of `prop` (for `process`): `"core"`, a kit's
-    name or `"project"`; None where no one does."""
+    """Who declares the material `name` (`prop` None) or gives its value of `prop` (for `process`; `where`'s key read
+    as `owner(material, prop, process)`): `"core"`, a kit's name or `"project"`; None where no one does."""
     return _index(project).owners.get(("material", name) if prop is None else (name, process, prop))
 
 
@@ -404,4 +425,4 @@ def model(name: str, model_name: str, process: str | None = None, project: tuple
 __all__ = ["CORE", "DENSITY_UNIT", "PROJECT", "Material", "MaterialError", "Model", "Property", "Value", "Values",
            "chain", "contributions", "core_declarations", "core_index", "dense", "density", "generation", "given",
            "known", "material", "missing", "model", "models", "names", "owner", "processes_of", "project_source",
-           "properties", "said", "value"]
+           "properties", "said", "value", "where"]

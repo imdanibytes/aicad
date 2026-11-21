@@ -550,13 +550,17 @@ def load_profile(path: Path | None) -> Profile:
             raise refused(filename, where, 'missing density, like density = "1.2g/cm3" (or extends = "<a material>", '
                                            'whose density it takes)')
         materials[name] = Material(name, registry.PROJECT, extends=extends, values=values)
+    layer = tuple(materials.values())
     for name, m in materials.items():
-        if m.extends is not None and m.extends not in materials and not registry.known(m.extends):
+        if m.extends is None:
+            continue
+        if m.extends not in materials and not registry.known(m.extends):
             raise refused(filename, f"materials.{name}.{_EXTENDS}", _unknown_material(m.extends, materials))
-        along = registry.chain(name, tuple(materials.values()))
-        if along[-1] in materials and materials[along[-1]].extends in along:
+        along = registry.chain(name, layer)  # the whole chain, built-ins too: it stops where it repeats
+        last = registry.material(along[-1], layer)
+        if last is not None and last.extends in along:
             raise refused(filename, f"materials.{name}.{_EXTENDS}",
-                          f"extends itself: {' -> '.join((*along, materials[along[-1]].extends))}")
+                          f"extends itself: {' -> '.join((*along, last.extends))}")
     kwargs["materials"] = materials
     if props:
         kwargs["material_props"] = props

@@ -263,7 +263,7 @@ identical):
 - *Project materials.* `[materials.<name>]` takes any declared property (a number in its unit, or the number and its
   unit; `density` as before; a property a kit parses, as the analysis kits' expansion and conductivity, by its parser,
   kept in `Profile.material_props` so the check cache keys it per check) and `extends`; an unknown key is refused
-  naming the declared ones, an `extends` cycle or unknown material by line. `Profile.materials` holds a `Material` per
+  naming the declared ones, an `extends` cycle (through built-ins too) or unknown material by line. `Profile.materials` holds a `Material` per
   entry (family `project`, each value sourced to its line); a built-in of the name keeps its family and every value
   the project does not give.
 - *Ownership by family.* The core (`aicad.materials.core`): the properties above and `elastic`, `strength`,
@@ -284,7 +284,9 @@ identical):
   no value kind for (`flex_rules.FATIGUE`, printed PETG's S-N points); a kit's own figure that disagrees with another
   owner's value of the same property, kept beside its check until the reconciling commit (below); `drive_data.E_STEEL`.
   The ratchet `tests/architecture/test_materials_out_of_core.py` holds the core to no material-keyed numeric table
-  but the first two, each allowance with its reason.
+  (a dict, nested or with tuple keys or splats, a `dict(...)` of keywords, a tuple of pairs) but `flex_rules.FATIGUE`,
+  `structure.data.capacity` and the device catalogue's inductive sensors' reduction factors by target, each allowance
+  with its reason.
 - *Disagreements to reconcile later* (each kit reads its own, so values stay unchanged; one commit against frozen
   goldens settles each): ultimate strength of `steel` 400MPa (fluid `ENDURANCE`, sheet `UTS`) against 360MPa (mech
   `stands.F_U`); `stainless_316` 515 (fluid) / 520 (stands) / 580 (sheet); `brass` 330 (fluid) against 350 (sheet);
@@ -294,10 +296,15 @@ identical):
 - *Toy kit.* The pottery kit adds `firing_shrinkage` (sourced, unit 1), a `fired` model and a `stoneware` clay body,
   read by its `slip-wall` lint (a fired wall is cast wider by it); a project's `[materials.porcelain] extends =
   "stoneware"` gives its own.
-- *Carry-overs.* A kit's own readers (wood movement, growth, thermal, rf) read the registry without the project's layer
-  but through `material_property` (a parsed key the project gives); a project material extending a species does not
-  yet take its movement. Per-process values in `[materials.<name>]` (a project's own printed coupons) wait for a
-  syntax. `help.json.gz` re-recorded for the materials page's properties and models and the project page's
+- *The project's values everywhere.* A project's own value of a material wins at each step of the chain, over a
+  kit's per-process value too (`[materials.pla] modulus` over the fdm kit's coupon, under any process; a material
+  extending PLA takes it). Every kit reader reads the project's layer: with a profile, `project_materials(profile)`
+  (the wood kit's lints and fab pack, the growth and thermal readers, `material_property`, which also follows
+  `extends` to a project's value or a default table); without one, the running build's (`process.active_project()`:
+  `wood.species`, the framing kit's ρk and f_v,k, `stands`' metal). The registry's and `structure.data`'s caches keep
+  at most `LAYERS` (64) project layers.
+- *Carry-overs.* Per-process values in `[materials.<name>]` (a project's own printed coupons) wait for a syntax.
+  `help.json.gz` re-recorded for the materials page's properties and models and the project page's
   `[materials.<name>]` lines.
 
 ### 4.6 Traits

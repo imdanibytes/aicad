@@ -190,14 +190,20 @@ def emc(rh: float, temperature: float = TEMPERATURE_DEFAULT) -> float:
     return 1800 / w * (kh / (1 - kh) + (k1 * kh + 2 * k1 * k2 * kh * kh) / (1 + k1 * kh + k1 * k2 * kh * kh))
 
 
-def species(material: str | None) -> Species | None:
+def species(material: str | None, project: tuple | None = None) -> Species | None:
     """`material`'s species: its movement in the registry (the wood kit's `shrinkage_radial` and
     `shrinkage_tangential`, `aicad.materials`; its title the table's row they are read from), else `UNREGISTERED`'s;
-    None for a material that is not a wood aicad knows."""
+    None for a material that is not a wood aicad knows. `project` the project's materials laid over the registry
+    (`aicad.process.project_materials`: its own values, or a wood of its own that `extends` a species), None the
+    running build's (`aicad.process.active_project`)."""
+    from aicad.process import active_project
+
+    project = active_project() if project is None else project
     name = material or ""
-    if not registry.known(name):
+    if not registry.known(name, project):
         return UNREGISTERED.get(name)
-    radial, tangential = registry.value(name, "shrinkage_radial"), registry.value(name, "shrinkage_tangential")
+    radial, tangential = (registry.value(name, p, project=project) for p in ("shrinkage_radial",
+                                                                             "shrinkage_tangential"))
     if radial is None or tangential is None:
         return None
     return Species(radial.source.where, radial.number, tangential.number)

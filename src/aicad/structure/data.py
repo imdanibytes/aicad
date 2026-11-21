@@ -233,12 +233,15 @@ def material(name: str, process: str | None = None, project: tuple = ()):
     unchanged."""
     if not isinstance(name, str):
         return None
-    objects = _cache()["objects"]
-    asked = ("asked", name, process, project)
+    every = _cache()["objects"]  # project -> its objects, as many projects kept as the registry keeps layers
+    if project not in every and len(every) >= registry.LAYERS:
+        every.clear()
+    objects = every.setdefault(project, {})
+    asked = ("asked", name, process)
     if asked in objects:
         return objects[asked]
     found = per_process(name, process, project)
-    key = (name, None if found is None else found[1], project)
+    key = (name, None if found is None else found[1])
     if key not in objects:
         if found is not None:
             model, kind = found

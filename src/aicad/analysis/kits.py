@@ -350,8 +350,12 @@ def material_properties() -> dict:
 
 def material_property(name: str, material: str | None, profile=None) -> tuple | None:
     """`(value, source words, given)` of the material property `name` for `material`: the project's
-    `[materials.<material>] <name>` where `profile` gives one (`given` True), else its owner's default table's (a
-    `Property.default`), else the registry's value (`given` False), else None."""
+    `[materials.<material>] <name>` where `profile` gives one, or a material it `extends` along the project's
+    materials (`aicad.process.project_materials`) whose value the project gives (`given` True), else its owner's
+    default table's (a `Property.default`) for it or a material it extends, else the registry's value along the chain
+    (`given` False), else None."""
+    from aicad.process import project_materials
+
     prop = material_properties().get(name)
     if prop is None:
         raise AnalysisError(f"no material property {name!r}: the kits read {', '.join(sorted(material_properties()))}")
@@ -359,8 +363,15 @@ def material_property(name: str, material: str | None, profile=None) -> tuple | 
         given = profile.material_props.get(material, {})
         if name in given:
             return given[name], f"project.toml [materials.{material}] {name}", True
+    project = project_materials(profile) if profile is not None else ()
+    key = registry.where(material, name, project=project)
+    found = None if key is None else registry.value(key[0], name, key[1], project)
+    if key is not None and registry.owner(key[0], name, key[1], project) == registry.PROJECT:
+        return found.number, f"project.toml [materials.{key[0]}] {name}", True
     if prop.default is not None:
-        found = function(prop.default)(material)
-        return None if found is None else (*found, False)
-    found = registry.value(material, name)
+        for each in registry.chain(material, project) or (material,):
+            own = function(prop.default)(each)
+            if own is not None:
+                return (*own, False)
+        return None
     return None if found is None or found.number is None else (found.number, str(found.source), False)

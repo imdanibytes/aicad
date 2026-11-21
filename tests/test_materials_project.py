@@ -199,3 +199,84 @@ def test_a_project_material_takes_its_density_through_extends(tmp_path):
 
     profile = _profile(tmp_path, '[materials.cork]\nextends = "steel"\n')
     assert material_density("cork", profile).value == 7.85 and registry.density("cork") is None
+
+
+# --- the review's fixes: a project's value wins, and every kit's reader sees it -----------------------------------
+
+
+def test_a_projects_own_value_wins_over_a_kits_per_process_value(tmp_path):
+    """`[materials.pla] modulus = 1000` stands for PLA whatever the process (the fdm kit's coupons' 2300 under fdm),
+    and for a material extending it; the coupons' other figures stay; a number given for the bond band records no
+    band."""
+    profile = _profile(tmp_path, '[materials.pla]\nmodulus = 1000\nbond_band = 0.4\n\n[materials.my_pla]\n'
+                                 'extends = "pla"\n')
+    for name, kind in (("pla", "fdm"), ("pla", "cnc"), ("pla", "none"), ("my_pla", "fdm"), ("my_pla", "cnc")):
+        _, got = mechanical_of(_part(name, kind), profile)
+        assert isinstance(got, d.Printed) and got.e.value == 1000, (name, kind)
+        assert str(got.e.source) == "project.toml, [materials.pla] modulus"
+        assert got.s_xy.value == 51 and got.bond == (), (name, kind)
+    assert mechanical_of(_part("pla", "fdm"), Profile())[1].e.value == 2300
+    project = project_materials(profile)
+    assert registry.where("my_pla", "modulus", "fdm", project) == ("pla", None, "modulus")
+    assert registry.where("my_pla", "ultimate_strength", "fdm", project) == ("pla", "fdm", "ultimate_strength")
+
+
+def test_the_kits_readers_see_the_projects_values(tmp_path):
+    """The wood kit's movement, the growth kit's along-the-grain expansion, the thermal kit's emissivity, the framing
+    kit's characteristic values, `material_property` and `stands`' metal read the project's own values and what a
+    project material extends."""
+    from aicad.analysis.kits import material_property
+    from aicad.kits.framing import framing_rules
+    from aicad.kits.growth.growth_data import figures
+    from aicad.kits.thermal.thermal_data import thermal_material
+    from aicad.kits.wood import wood_rules
+    from aicad.process import active_project
+    from aicad.profile import using
+
+    profile = _profile(tmp_path, '[materials.oak]\nshrinkage_radial = 0.009\nexpansion_along = 5e-6\n\n'
+                                 '[materials.my_oak]\nextends = "oak"\n\n[materials.steel]\nemissivity = 0.5\n'
+                                 'yield_strength = 300\n\n[materials.myal]\nextends = "aluminium_6061"\n\n'
+                                 '[materials.c24]\nfv_k = 4.5\nrho_k = 400\n\n[materials.osb3]\nrho_k = 600\n')
+    project = project_materials(profile)
+    oak, mine = wood_rules.species("oak", project), wood_rules.species("my_oak", project)
+    assert oak.radial == mine.radial == 0.009 and oak.tangential == wood_rules.species("oak", ()).tangential
+    assert wood_rules.species("oak", ()).radial != 0.009
+    assert figures("oak", project)[1].number == 5e-6 and figures("my_oak", project)[1].number == 5e-6
+    assert figures("myal", project)[0] is registry.value("aluminium_6061", "expansion")
+    assert thermal_material("steel", project).emissivity.nominal == 0.5
+    assert thermal_material("myal", project).conductivity == thermal_material("aluminium_6061").conductivity
+    al = material_property("expansion", "myal", profile)
+    assert al is not None and al[0] == registry.value("aluminium_6061", "expansion").number and al[2] is False
+    assert framing_rules.fv_k("C24") != 4.5  # outside a build: the registry's
+    with using(profile):
+        assert wood_rules.species("oak").radial == 0.009  # the running build's project
+        assert (framing_rules.fv_k("C24"), framing_rules.rho_k("C24"), framing_rules.sheet_rho_k("osb")) == \
+            (4.5, 400, 600)
+        steel = d.material("steel", project=active_project())  # what stands_ok reads its tubes' metal as
+        assert steel.yield_.value == 300
+
+
+def test_a_project_value_through_extends_is_the_projects(tmp_path):
+    from aicad.analysis.kits import material_property
+
+    profile = _profile(tmp_path, '[materials.base]\ndensity = "2g/cm3"\nexpansion = 2e-5\n\n[materials.child]\n'
+                                 'extends = "base"\n')
+    assert material_property("expansion", "child", profile) == (2e-5, "project.toml [materials.base] expansion", True)
+
+
+def test_an_extends_cycle_through_built_ins_is_refused(tmp_path):
+    from aicad.settings import ProfileError
+
+    with pytest.raises(ProfileError) as err:
+        _profile(tmp_path, '[materials.aluminium_6063]\nextends = "extrusion_hfs5_2040"\n')
+    assert err.value.path == "materials.aluminium_6063.extends"
+    assert err.value.message == "extends itself: aluminium_6063 -> extrusion_hfs5_2040 -> aluminium_6063"
+
+
+def test_the_caches_keep_a_bounded_number_of_projects():
+    """`processes_of`'s answers and `structure.data`'s objects are kept per project layer, as many as the layers."""
+    for n in range(registry.LAYERS + 6):
+        project = (Material(f"m{n}", "project", extends="pla"),)
+        assert isinstance(d.material(f"m{n}", project=project), d.Printed)
+        assert len(registry._STATE["kinds"]) <= registry.LAYERS and len(registry._STATE["layers"]) <= registry.LAYERS
+        assert len(d._BUILT["objects"]) <= registry.LAYERS

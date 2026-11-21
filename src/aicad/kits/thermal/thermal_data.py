@@ -180,13 +180,16 @@ def _figure(value: Value) -> ThermalFigure:
     return ThermalFigure(value.number, low, high, value.source)
 
 
-def thermal_material(name) -> ThermalMaterial:
-    """`name`'s thermal figures: the registry's (a material it does not have as `LIKE` says), else an unknown
-    material's (no conductivity, emissivity 0.1 to 0.9)."""
-    like = name if isinstance(name, str) else None
-    if like is not None and not registry.known(like):
-        like = next((m for test, m in LIKE if test(like)), None)
-    k, e = registry.value(like, "conductivity"), registry.value(like, "emissivity")
+def thermal_material(name, project: tuple = ()) -> ThermalMaterial:
+    """`name`'s thermal figures: the registry's, `project`'s materials laid over it (`aicad.process.
+    project_materials`: its own values, or a material of its own extending one); each figure a material the registry
+    does not have lacks read as `LIKE` says; else an unknown material's (no conductivity, emissivity 0.1 to 0.9)."""
+    own = name if isinstance(name, str) else None
+    like = own
+    if own is not None and not registry.known(own):
+        like = next((m for test, m in LIKE if test(own)), None)
+    k, e = ((registry.value(own, p, project=project) or registry.value(like, p, project=project))
+            for p in ("conductivity", "emissivity"))
     return ThermalMaterial(str(name), None if k is None else _figure(k),
                            UNKNOWN_E if e is None else _figure(e))
 

@@ -104,8 +104,8 @@ def printed(name: str, values: dict) -> Printed:
     """The `printed` model's builder (`aicad.materials.Model.build`): `name`'s `Printed` from its values under a
     process (`aicad.structure.data.material`), each figure the one object of its value (`figure`)."""
     figures = {attr: figure(values[prop], as_) if prop in values else None for attr, prop, as_ in FIELDS}
-    bond = values.get(BOND)
-    return Printed(name, bond=bond.band if bond is not None else (), **figures)
+    bond = values.get(BOND)  # a band; a number alone (a project's) records no band
+    return Printed(name, bond=bond.band if bond is not None and bond.band is not None else (), **figures)
 
 
 K_ACROSS = (0.5, PROPOSAL)  # across the layers (bond tests 0.3–0.55 of in-plane)

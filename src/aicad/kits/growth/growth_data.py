@@ -152,13 +152,16 @@ LIKE = (
 )
 
 
-def figures(name) -> tuple:
+def figures(name, project: tuple = ()) -> tuple:
     """`(across, along)`: `name`'s expansion (a wood's across its grain) and a wood's along its grain (else None), each
-    a `Value`; a material the registry does not have reads as `LIKE` says; `(None, None)` for one with no figure."""
+    a `Value`, `project`'s materials laid over the registry (`aicad.process.project_materials`: its own values, or a
+    material of its own extending one); a material neither has a figure of reads as `LIKE` says; `(None, None)` for
+    one with no figure."""
     if not isinstance(name, str):
         return None, None
-    if registry.known(name):
-        return registry.value(name, "expansion"), registry.value(name, "expansion_along")
+    across, along = (registry.value(name, p, project=project) for p in ("expansion", "expansion_along"))
+    if registry.known(name) or across is not None:
+        return across, along
     for test, like in LIKE:
         if test(name):
             return (like if isinstance(like, Value) else registry.value(like, "expansion")), None

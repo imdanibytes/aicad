@@ -48,7 +48,7 @@ from aicad.kits.thermal.thermal_network import (
     ThermalNetwork,
     ThermalNode,
 )
-from aicad.process import material_of
+from aicad.process import material_of, project_materials
 from aicad.traits import has
 
 
@@ -66,7 +66,7 @@ def _material(part, profile):
         name = material_of(part, profile).value
     except AicadError:  # a material the project does not define reads as unknown
         name = None
-    made = thermal_material(name)
+    made = thermal_material(name, project_materials(profile))
     given = material_property("conductivity", name, profile)
     if given is not None and given[2]:  # the project's [materials.<name>] conductivity
         made = replace(made, conductivity=ThermalFigure(given[0], given[0], given[0],

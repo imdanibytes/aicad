@@ -53,10 +53,10 @@ def describe(part, shape, profile) -> dict:
     `rules.Sawings`: its width's the sum of its boards'), and `cup` (mm, the worst of its boards' cups, each at its
     own width and sawing, over the
     year's swing: `rules.cup`; None for a sheet or a wood with no movement data)."""
-    from aicad.process import material_of
+    from aicad.process import material_of, project_materials
 
     material = material_of(part, profile).value
-    sp = rules.species(material if isinstance(material, str) else None)
+    sp = rules.species(material if isinstance(material, str) else None, project_materials(profile))
     ext = extents(shape)
     grain, declared = rules.grain_axis(part, ext)
     width_axis, thickness_axis = rules.axes_across(grain, ext)

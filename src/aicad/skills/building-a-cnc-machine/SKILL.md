@@ -9,14 +9,14 @@ A CNC machine is a mechanism (building-mechanisms: its guides, screws, belts, mo
 tool over work. What makes it a machine tool is checked on top: the tool reaches every point of its area and no
 further than the spoilboard, the cut it is driven against is stated, its tip holds a stated tolerance under that
 cut, it stands on rated feet, it homes against its controller's switches, and its controller's settings come from
-the model. The kit is `aicad.kits.cnc` (aicad.parts and mech keep its names: Spindle, EndMill, cutting_force,
+the model. The kit is `aicad.kits.cnc` (its names: Spindle, EndMill, cutting_force,
 cnc.tip_ok, controller_ok).
 
 ## Check
 
 - [ ] axes: One axis class per kind of axis, built once in its own frame and placed per axis (a router's ball-screw stage three times, Z on X's plate; a plotter's belt axis twice, the bed's turned 90deg), each exporting its travel (self.port("travel", slide)) and the parts the machine checks; every axis is building-mechanisms' (guide-rods, lead-screw, belt, motor-mount, drive-sizing).
 - [ ] travel: The machine sweeps every axis at once with the tool allowed into the spoilboard and nothing else: mech.turns_ok(self, [x, y, z], allow=[(cutter, spoilboard, 2*mm)]); its working area by mech.covers_ok(cutter.tip, area, by=[x, y, z], on=spoilboard), every slide that moves the tip listed, Z included, the area's corners read where the parts are built.
-- [ ] tool: The spindle is an aicad.parts Spindle clamped by its band (joint(self.plate.saddle, self.spindle.clamp)), its nose= measured where no maker publishes it, and says so; the cutter an EndMill in its collet jointed to the spindle's nut (joint(spindle.nut, cutter.nut)), its tip from the stickout, never placed by hand.
+- [ ] tool: The spindle is a cnc.Spindle clamped by its band (joint(self.plate.saddle, self.spindle.clamp)), its nose= measured where no maker publishes it, and says so; the cutter an EndMill in its collet jointed to the spindle's nut (joint(spindle.nut, cutter.nut)), its tip from the stickout, never placed by hand.
 - [ ] cut: The cut is stated, never assumed: cutting_force(material, cutter, fz=, ap=, ae=, spindle=) for the hardest material it is meant for (aicad help cutting), its force the one each axis is driven against (drives_ok(..., force=)) and the tip is loaded with.
 - [ ] drives: Each axis passes mech.drives_ok with the cut's force and its driver's supply (supply=48 for a NEMA 23), a ball screw as a mech.BallScrewPair with its supports and coupler, no stall-thrust or backdrives warning, a vertical axis held by a brake or counter= (aicad help screws).
 - [ ] tip: A machine that cuts checks its tip with the cut's force and a stated tolerance: cnc.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z]) passes, or straddles with its decides: line acted on (a fix, or its test) or allowed saying what decides each axis and the test that settles it (self.allow("stiffness-straddles", reason=...)); its top term is read before buying stiffer rails, and no stiffness is typed but a measured one (Spindle(..., stiffness=), a coupon's Bracket(..., stiffness=), a dial's measured=[cnc.Dial(...)]; aicad help tip); no tip_ok on a machine that does not cut.

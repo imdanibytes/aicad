@@ -71,17 +71,16 @@ A cable's current is the sum of the loads beyond it from the source: a daisy cha
 """A driver bay: a 48V supply, a stepper driver and its motor, a 24V supply for the controller board, and a limit
 switch wired to the board's X- input."""
 from aicad import Assembly, deg, mm
+from aicad.kits.cnc import MKS_DLC32, Board
+from aicad.kits.mech import Nema
 from aicad.parts import (
-    Board,
     Cable,
     LimitSwitch,
-    Nema,
     PowerSupply,
     StepperDriver,
     cables_ok,
     electrics_ok,
 )
-from aicad.parts.drive_data import MKS_DLC32
 
 
 class Bay(Assembly):
@@ -260,17 +259,16 @@ The bay of section 3, with its step cable and `wiring_ok`:
 ```python
 """A driver bay wired to the pin: the guide's bay with its step cable, every core landed by matching."""
 from aicad import Assembly, deg, mm
+from aicad.kits.cnc import MKS_DLC32, Board
+from aicad.kits.mech import Nema
 from aicad.parts import (
-    Board,
     Cable,
     LimitSwitch,
-    Nema,
     PowerSupply,
     StepperDriver,
     electrics_ok,
     wiring_ok,
 )
-from aicad.parts.drive_data import MKS_DLC32
 
 
 class WiredBay(Assembly):

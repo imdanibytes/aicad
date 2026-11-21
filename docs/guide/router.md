@@ -7,7 +7,7 @@ A router's axes are ball screws, rails and a spindle, all bought: `aicad catalog
 ```python fragment
 from aicad import Assembly, N, deg, joint, mm, s
 from aicad.kits import mech
-from aicad.parts import BallNut, BallScrew, Coupler, EndSupport, Nema
+from aicad.kits.mech import BallNut, BallScrew, Coupler, EndSupport, Nema
 
 
 class Axis(Assembly):

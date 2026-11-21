@@ -1,7 +1,7 @@
 # Numbers
 
 Each value from its maker's drawing or standard, or labelled typical (a vendor's listing, not a standard). The
-CNC kit's full tables, with their sources: `aicad catalog <name>` (aicad.kits.cnc, kept in aicad.parts).
+CNC kit's full tables, with their sources: `aicad catalog <name>` (aicad.kits.cnc).
 
 | part | value | source |
 |---|---|---|

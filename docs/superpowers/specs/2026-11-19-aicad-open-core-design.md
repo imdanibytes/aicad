@@ -96,6 +96,7 @@ KIT = register(Kit(
     # O3: settings=(WoodSettings,),          [wood] in project.toml (4.4)
     # O4: material_data=(WHITE_OAK, ...),    materials it adds or values it gives (4.5); properties= its own (4.5)
     # O5: traits=(),                         part roles it adds (4.6)
+    # O5: rows=("module:ITEMS",), kinds=(),  catalogue rows it sells and their kinds (4.7)
 ))
 ```
 
@@ -314,6 +315,29 @@ flexible body. Machine roles (`rail`, `carriage`, `ball-screw`, `ball-nut`, `scr
 `tool-holder`, `cable-carrier`, `slotted`, `slot-nut`) move to `mech` and `cnc`. A generic check needing a kit's role
 asks the registry by capability ("any trait declaring `guide`").
 
+**Landed in O5** (plan `docs/superpowers/plans/2026-11-21-aicad-open-core-o5-plan.md`, T1):
+
+- *The API.* `aicad.traits`: `Trait(name, means, provides="", capabilities=frozenset())`; `CAPABILITIES`, what a
+  generic check asks for (`rail-track`, `rail-runner`, `screw-track`, `screw-runner`, `thrust-support`,
+  `drive-train`, `guide-rod`, `rod-runner`, `t-slot`, `slot-clamp`, `slot-bracket`, `hanging-flange`, `rigid-block`,
+  `mesh-axis`, `meshes`, `goes-with-shaft`, `stock-bore`, `tube-member`); `TRAITS` the merged registry (the core's
+  `CORE`, then each kit's in load order); `has(part, name)` for a core trait, `capable(part, *capabilities)` for a
+  kit's role, `declaring`, `capabilities_of`, `owner`. A kit's section is `Kit(traits=...)`, checked by
+  `aicad.trait_kits`: one owner per trait name (a kit's that the core or another kit has is refused naming both);
+  each capability one of `CAPABILITIES`. `aicad help traits` (`aicad.traits_help`) lists the core's, then each kit's
+  under its name, then the capabilities, each trait with the catalogue classes that declare it.
+- *Kept in the core*, each read by a core check that is not a machine role: `motor`, `lead`, `dc-motor` (the cables'
+  and electrics' loads and stock leads, core until milestone B), `section` (a member's section), `foot`, `seal`,
+  `spring`, `belt`, `cable`, `sheath`, `clip`, `cable-carrier` (with drag chains, T3's), `member` (the flexible body).
+- *Moved:* the mech kit (`aicad.kits.mech.mech_traits`): `rod`, `bushing`, `rail`, `carriage`, `ball-screw`,
+  `ball-nut`, `screw-support`, `drive`, `flange-nut`, `gear`, `key`, `teeth`; the cnc kit
+  (`aicad.kits.cnc.cnc_traits`): `slotted`, `slot-nut`, `bracket`, `cutter`, `tool-holder`; the weld kit: `tube`.
+- *Readers.* The stiffness loop, holds, part states, the build order, lints, the fab cuts, evaluate, loads,
+  connections, overlaps, the cables' clips and spans, drawings and `mech.stands` ask by capability, so a kit's own
+  trait declaring one is read alike. The ratchet `tests/architecture/test_traits_out_of_core.py` holds the core to no
+  kit trait's name.
+- *Toy kit.* The pottery kit's `kiln-shelf` trait (a `rigid-block`) on its `KilnShelfPost`.
+
 ### 4.7 Catalog, flexible bodies, electrics
 
 - Catalog: `aicad.parts` keeps fasteners, inserts, pins, washers and nuts. Motion parts to `kits.mech`, CNC and frame
@@ -323,6 +347,42 @@ asks the registry by capability ("any trait declaring `guide`").
 - Electrics deferred: electrics and cables are 23k lines the core imports in 32 files, and ports carry `power=`,
   `pins=`, `isolated=`, `common=`. This milestone moves only the device and mains catalogues and the grbl pull-up
   default into kits. Where electrics and cables live is decided with milestone B (designed boards).
+
+**Landed in O5** (plan `docs/superpowers/plans/2026-11-21-aicad-open-core-o5-plan.md`, T2; the flexible-body hook,
+drag chains and the electrics catalogues are T3's, landed separately):
+
+- *The API.* A kit's catalogue section is `Kit(rows=("module:ITEMS", ...), kinds=(Kind(...), ...))`, checked by
+  `aicad.catalog_kits`: `rows` lists of catalogue rows read on first use by `aicad.catalog_search.all_items` after the
+  core's, in the kits' load order (`kit_rows()`, `module_of(row)`: the module a row is imported from); `kinds`
+  (`aicad.catalog_kinds.Kind(name, query, own)`: the query that finds it, how to declare one of your own) merged into
+  `catalog_kinds.KINDS`, one owner per kind (a core kind, `KIND_QUERIES`, or another kit's refused naming both). A
+  row says it is imported from its kit (`from aicad.kits.mech import NEMA17`), a refused name says whose catalogue it
+  searched ("the mech kit has ..."), and `aicad.library` lists a kit's rows from its module and its part classes from
+  its `__all__` as before.
+- *Kept in `aicad.parts`:* the joining hardware (fasteners, nuts, washers, sleeves, rivets, pins, clinch nuts and
+  standoffs, thread-forming screws, circlips, seals, shims, plugs), the tools that reach a screw (`HexKey`,
+  `Screwdriver`, `SetScrew`), feet (`Foot`, `foot_data`, read by the core's stance checks), drag chains
+  (`DragChain`, `chain_data`, until T3) and, until milestone B, the cables, clips and electrics.
+- *Moved to the mech kit* (`aicad.kits.mech.catalogue`, its names on `aicad.kits.mech`): steppers, DC motors and
+  servos, couplers, lead screws and flange nuts, rods, linear bearings, shaft supports, bearing blocks, rails and
+  carriages, ball bearings and pillow blocks, GT2 pulleys, idlers and belts, ball screws, ball nuts and end supports,
+  and their data (`data`, `drive_data`, `screw_data`, `stock_data`, `dc_motor_data`); `aicad help screws`.
+- *Moved to the cnc kit* (`aicad.kits.cnc`): T-slot extrusions, T-nuts and brackets (`frame`, `frame_data`, its
+  traced outlines), controller boards (`boards`, `board_data`: the MKS DLC32, the EiBotBoard, the Uno, the SKR Mini),
+  beside its spindles, collets and end mills.
+- *Moved to the examples:* tires (`examples/tire/lib/tires.py`), LEGO (`examples/lego/lib/lego.py`); a test reads
+  them through `tests.helpers.example_lib`.
+- *Pseudo-materials* move with their parts as `Kit(materials=...)`, family `pseudo` (`aicad.materials.pseudo`'s
+  `pseudo` and `fitted` make them): the mech kit's `stepper_motor`, `rolling_bearing`, `gt2_belt`, `servo`,
+  `servo_mg90s`; the cnc kit's `spindle_*` and `extrusion_*`. The core keeps `pcb_assembly` (the electrics' boxed
+  modules).
+- *Generic in the core:* a T-nut is a catalogue row of kind `t-nut` (the clips' screwed mounts read its `free` depth),
+  a board a row of kind `board` (`wiring_ok`), a stepper's loss a row of kind `motor` (the electrics kit), an
+  extrusion's end tap its spec's `tap_depth`, a ball screw's fixed end its journal's thread (the fab cuts). The core
+  still imports the mech kit's catalogue where `tests/architecture/test_kit_requires.py` records it (`hole.make`: the
+  belt clamp's GT2 belt and a bearing's shoulder; `structure_measured`, `sweep_bands`).
+- *Ratchets.* The CNC-word ratchet's catalogue allowances are 0 (`aicad.parts`, its data, `catalog_kinds`,
+  `replies`, `materials.pseudo`, `access`).
 
 ### 4.8 Help and docs
 

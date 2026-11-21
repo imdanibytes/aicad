@@ -1,7 +1,7 @@
 # Numbers
 
 Each value from its maker's drawing or standard, or labelled typical (a vendor's listing, not a standard). The
-bought-in parts' full tables, with their sources: `aicad catalog <name>` (aicad.parts).
+bought-in parts' full tables, with their sources: `aicad catalog <name>` (the mech kit's, aicad.kits.mech).
 
 | part | value | source |
 |---|---|---|

@@ -108,7 +108,7 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
 ## A shaft's axial stack
 
 - Two 608s on one shaft, a spacer between them, are a `Stack` along the
-  shaft, its widths from the bearings themselves (`from aicad.parts import
+  shaft, its widths from the bearings themselves (`from aicad.kits.mech import
   B608`):
 
       STACK = Stack(lower=B608.width, spacer=4 * mm, upper=B608.width)

@@ -153,7 +153,7 @@ def api_text() -> str:
         groups.setdefault(_AREAS.get(module, "subpackages (aicad.<name>)"), []).append(name)
     lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import",
              "aicad help <name> prints one's signature, docstring and fields (aicad help mech.Swing, aicad help "
-             "BallBearingSpec, aicad help parts.NEMA17); aicad help --find WORD searches every page",
+             "BallBearingSpec, aicad help mech.NEMA17); aicad help --find WORD searches every page",
              "Your project's own modules: a part file imports another by its path from the project root (on the path, "
              "not parts/): from parts.pcb import Pcb", ""]
     notes = _area_notes()
@@ -510,7 +510,7 @@ def help_index_text() -> str:
         "", *(f"  {name:<{width}}  {summary}" for name, _, summary in TOPICS), "",
         *(f"A kit's help left out: {why}" for why in KIT_REFUSED.values()),
         "aicad help <name>: an exported name's signature, docstring and fields (aicad help mech.Swing, aicad help",
-        "  BallBearingSpec, aicad help parts.NEMA17).",
+        "  BallBearingSpec, aicad help mech.NEMA17).",
         "aicad help --find WORD [WORD ...]: one search over every topic, name, guide, skill and example, best first",
         "  (the MCP tool find).",
         "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",

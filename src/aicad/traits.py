@@ -149,12 +149,6 @@ def capable(part, *capabilities: str) -> bool:
     return bool(capabilities_of(part) & set(capabilities))
 
 
-def declaring(capability: str) -> tuple:
-    """The registered traits that declare `capability`, by name."""
-    load()
-    return tuple(n for n, t in TRAITS.items() if capability in t.capabilities)
-
-
 def owner(name: str) -> str:
     """The kit that declares the trait `name` ("core" for the core's)."""
     if name in CORE:

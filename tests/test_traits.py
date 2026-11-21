@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 import aicad.parts as parts_pkg
 from aicad.core.part import Part
 from aicad.kit import load_builtin
-from aicad.traits import CAPABILITIES, CORE, TRAITS, capable, declaring, has, owner
+from aicad.traits import CAPABILITIES, CORE, TRAITS, capable, has, owner
 from aicad.traits_help import traits_text
 
 load_builtin()  # the kits' traits registered (the registry loads them on first read too)
@@ -128,7 +128,8 @@ def test_the_registry():
                       ("slot-nut", "cnc"), ("bracket", "cnc"), ("tube", "weld")):
         assert name not in CORE and owner(name) == kit, name
     assert all(t.capabilities <= set(CAPABILITIES) for t in TRAITS.values())
-    assert declaring("rail-track") == ("rail",) and set(declaring("meshes")) == {"gear", "teeth"}
+    declaring = lambda c: {n for n, t in TRAITS.items() if c in t.capabilities}  # noqa: E731
+    assert declaring("rail-track") == {"rail"} and declaring("meshes") == {"gear", "teeth"}
 
 
 def test_capable():

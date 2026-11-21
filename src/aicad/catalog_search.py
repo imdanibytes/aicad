@@ -25,11 +25,13 @@ def kit_rows() -> list[tuple[str, object]]:
 
 
 def all_items() -> list[object]:
-    """The catalog's items, then the bought-in parts' of the core (`aicad.parts`: the tools that reach a screw, feet,
-    drag chains, pivot hardware, pins, clinch nuts, plastics screws and gearbox hardware; the cables', clips' and
-    electrics'), then each kit's rows (`Kit.rows`: the mech kit's motion parts, the cnc kit's frame, head and boards)."""
-    return [*ITEMS, *TOOLS, *FEET, *CHAINS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
-            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX, *(item for _, item in kit_rows())]
+    """The catalog's items, then each kit's rows (`Kit.rows`: the mech kit's motion parts, the cnc kit's frame, head
+    and boards), then the rest of the core's bought-in parts (`aicad.parts`: the tools that reach a screw, feet, drag
+    chains; the cables', clips' and electrics'; fasteners, pins, clinch nuts, plastics screws and gearbox hardware).
+    The order is a query's ranking (`lookup`): a machine's parts (a motor, a spindle, a board) before what wires or
+    fixes them (a driver, a governor, a cable), as when they were all aicad.parts'."""
+    return [*ITEMS, *(item for _, item in kit_rows()), *TOOLS, *FEET, *CHAINS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES,
+            *ELECTRICS, *MAINS, *FASTENERS, *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX]
 
 
 def module_of(item) -> str:

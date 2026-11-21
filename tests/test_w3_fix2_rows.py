@@ -241,7 +241,7 @@ def test_lookup_orders_are_pinned():
     assert key.index("hex_key") < key.index("contact")  # fix 5 (re-review n4): the order, not only membership
     assert all(not getattr(i, "bought_in", False) or i.kind not in ("limit_switch", "power_supply") for i in lookup("screw"))
     ctl = [i.kind for i in lookup("controller")]
-    assert ctl.index("speed_controller") < ctl.index("board")  # a kit's rows (cnc's boards) follow the core's (O5)
+    assert ctl.index("board") < ctl.index("speed_controller")  # a kit's rows (cnc's boards) rank before the wiring's
 
 
 # --- m10: the CLI finds the new kinds -----------------------------------------------------------------------------------

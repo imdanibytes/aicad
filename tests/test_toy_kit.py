@@ -350,7 +350,7 @@ def test_its_trait(kit):
 
     assert traits.TRAITS["kiln-shelf"] is pottery.TRAITS[0] and traits.owner("kiln-shelf") == "pottery"
     assert traits.has(KilnShelfPost, "kiln-shelf") and traits.capable(KilnShelfPost, "rigid-block")
-    assert "kiln-shelf" in traits.declaring("rigid-block")
+    assert "rigid-block" in traits.TRAITS["kiln-shelf"].capabilities
     assert _kind(Cast()) == "member" and _kind(CastPost()) == "block"
     text = traits_help.traits_text()
     assert "The pottery kit's (tests.kits_toy.pottery):\nkiln-shelf\n" in text and "capabilities: rigid-block" in text

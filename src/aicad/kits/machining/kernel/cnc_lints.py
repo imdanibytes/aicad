@@ -41,7 +41,7 @@ from aicad.kernel.common import findings_lint
 from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature_faces as _feature_faces
 from aicad.core.vec import dot as _dot
 from aicad.process import process_of
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
 from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at
@@ -533,18 +533,18 @@ def blank(node, frame, text: str, material: str, profile) -> str:
 
 
 def rail_datums(built, profile) -> list[Diagnostic]:
-    """R2 `rail-datum` (info): in each assembly, each cnc child's planes an `mech.Rail` child stands on, flush
+    """R2 `rail-datum` (info): in each assembly, each cnc child's planes a rail child (`rail-track`) stands on, flush
     (`kernel.connections.contacts`): skim them flat to Hiwin's 0.05mm per 200mm, halved where two rails stand on one
     plane. At the part's line, its world point the contact's centre."""
     from aicad.kernel.connections import contacts
 
     out = []
     for node in _walk(built):
-        rails = [(k, c) for k, c in node.children.items() if has(c.part, "rail") and c.solids()]
+        rails = [(k, c) for k, c in node.children.items() if capable(c.part, "rail-track") and c.solids()]
         if not rails:
             continue
         for kid in node.children.values():
-            if kid.local_body is None or has(kid.part, "rail") or kid.part.kind == "tool":
+            if kid.local_body is None or capable(kid.part, "rail-track") or kid.part.kind == "tool":
                 continue
             if process_of(kid.part, profile).value != "cnc":
                 continue

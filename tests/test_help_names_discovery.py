@@ -146,3 +146,22 @@ def test_a_docstring_that_points_at_its_module_shows_the_module_docstring():
         main(["help", "mech.Linkage"])
     assert "the module docstring (aicad.kits.mech.linkage):" in out.getvalue()
     assert "Planar linkages" in out.getvalue()
+
+
+def test_every_name_the_help_offers_as_an_example_resolves():
+    """The index's, `help api`'s, the CLI's and help_names' own examples of `aicad help <name>` each print a page
+    (open core O5: `parts.NEMA17` moved to `mech.NEMA17` with the mech kit's catalogue)."""
+    import re
+    from pathlib import Path
+
+    from aicad.help_names import name_text
+    from aicad.help_pages import api_text, help_index_text
+
+    src = Path(__file__).resolve().parents[1] / "src" / "aicad"
+    texts = [api_text(), help_index_text(), (src / "cli.py").read_text(encoding="utf-8"),
+             (src / "help_names.py").read_text(encoding="utf-8")]
+    named = {n for t in texts for n in re.findall(r"aicad help ([A-Za-z_][\w]*\.[\w.]*\w)", t)}
+    named |= {"mech.NEMA17", "mech.NEMA17.torque"}
+    assert "mech.NEMA17" in named and not any(n.startswith("parts.") for n in named), named
+    for name in sorted(named):
+        assert name_text(name), name

@@ -499,11 +499,66 @@ _CORE_TOPICS = (
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart",
      ("simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the CSV and chart (the text "
       "of aicad help sim)")),
+    ("kits", "aicad.help_pages:kits_text",
+     "writing a kit: Kit(...) and its sections, project kits, the lint signature and helpers (docs/guide/kits.md)",
+     ("writing a kit: the Kit(...) declaration and what each section adds, project, built-in and installed kits, the "
+      "lint signature and the lint helpers (the text of aicad help kits; docs/guide/kits.md walks one through)")),
     ("project", "aicad.help_pages:project_text",
      "every project.toml key: its default and the lint or check that reads it",
      ("every key project.toml takes: its default and the lint or check that reads it (the text of aicad help "
       "project)")),
 )
+
+
+def kits_text() -> str:
+    """`aicad help kits`: the kit contract in short (docs/guide/kits.md is the whole of it, with a worked kit)."""
+    return """writing a kit: docs/guide/kits.md (a resin-printing kit worked through)
+
+A kit is a package that ends with one declaration, registered on import:
+
+  from aicad.kit import Kit, register
+  KIT = register(Kit(name="resin", module=__name__, summary="...", requires=(), processes=..., settings=...))
+
+  name, module, summary   the kit's name (aicad help shows it), always __name__, one line on what it adds
+  requires=("mech",)      the kits it imports, loaded first; one missing or a cycle is refused by name
+  parts="my_kit.parts"    the module the parts catalog reads its part classes from (default: module)
+
+Its sections (each handler module's docstring is the contract; a name has one owner, a clash is refused):
+  processes=(Process(...),)   aicad.process.Process: kind, settings section, lints, lints_module, lint_infos,
+                              scopable, pack, plain fields (printed, plate, part_file, colour, ...) and hooks
+                              named by "module:function" (aicad.process_kits)
+  packs, warnings, stops      its own fab-pack folders; codes allow() takes; codes that stop a build
+  settings=(MySettings,)      project.toml sections: aicad.settings.Settings, fields setting(default, shown,
+                              help, unit=, check=, read=); read as profile.settings("section")
+  properties, models, materials, material_values   aicad.materials: Property, Model, Material, Values
+  traits=(Trait(...),)        part traits and the capabilities the core reads them by (aicad help traits)
+  rows, rank, kinds           catalogue rows ("module:ITEMS"), their rank, new row kinds
+  facets, solvers, ...        analyses (aicad help analyses)
+Keep the declaration light (no OCP, no aicad.kernel); name the heavy modules by string.
+
+Where a kit is found:
+  a project's own   [project] kits = ["resin_kit"]: a module or package in the project folder, imported when
+                    the profile loads (the folder is on sys.path only then and while a build loads the parts:
+                    make a kit of several files a package and name its modules in full, "resin_kit.lints").
+                    aicad help inside the project (or --root DIR) shows it; the build cache keys its files.
+  built in          src/aicad/builtin_kits/<name>.kit, holding the module's name
+  installed         a package's aicad.kits entry point: <name> = "<module>"
+
+A process's lints module: CODES (its codes) and lint(code), each lint called on each part of the process as
+  lint(shape, part, names, sources, profile) -> [Diagnostic]
+  shape     the part's body (OCP TopoDS_Shape), in its own axes, mm
+  part      the part (part.path names the finding)
+  names     names(face): the face's name ("base.hollow.end")
+  sources   sources(*faces): the file:LINE of the feature that made them; sources.flags(*faces): what
+            allow(code, on=...) matches; sources.node: the built part
+  profile   the project's profile: profile.settings("sla")
+Helpers (aicad.kernel.lint_common): diag(level, code, part, message, source=None, **fields),
+  face_diag(level, code, part, message, sources, faces, **fields) (source and flags from the faces),
+  flags_of(sources, *faces), tight_bounds(shape) -> (xmin, ymin, zmin, xmax, ymax, zmax), mm_text(x);
+  aicad.kernel.print_lints.thin_walls(shape, limit) -> (t, face_a, face_b, midpoint), ...;
+  aicad.kernel.common.findings_lint(findings, code).
+
+A kit's help: help.toml in its package (format, prefix, imports, [[topic]] name, page, summary: aicad.kit_help)."""
 
 
 class _Topics(Sequence):
@@ -570,16 +625,44 @@ def _kit_groups() -> list:
     return [(h, topics) for h in helps if (topics := [t for t in kept if t.kit == h.module])]
 
 
+def _kit_names() -> dict:
+    """kit module -> the kit's name (`Kit.name`), for the index's kit lines: a kit is named as it registers, not by
+    its module ("resin kit", not "resin_kit kit")."""
+    return {k.module: k.name for k in kits()}
+
+
+def load_project_kits(root=None) -> str | None:
+    """Load the project's profile, so its own kits (`[project] kits`) are registered and `aicad help`, its topics,
+    pages, `--find` and the MCP resources show their sections, lints, processes, materials and help topics. The
+    project is `root`'s, else the nearest one holding the working directory (`aicad.profile.find_root`); none, nothing
+    is loaded. A `project.toml` that does not load is a note (returned, for stderr), never an error: help still
+    shows the rest."""
+    from pathlib import Path
+
+    from aicad.errors import AicadError
+    from aicad.profile import PROJECT_FILE, find_root, load_profile
+
+    path = (Path(root).resolve() if root is not None else find_root(Path.cwd())) / PROJECT_FILE
+    if not path.is_file():
+        return None
+    try:
+        load_profile(path)
+    except AicadError as err:
+        return f"{path} does not load, so its own kits are left out: {err}"
+    return None
+
+
 def help_index_text() -> str:
     """`aicad help` alone: the core's topics, then each kit's under the kit (its name and import), and what each
     topic's page has."""
     kits = _kit_groups()
+    names = _kit_names()
     width = max([len(name) for name, *_ in _CORE_TOPICS] + [len(t.name) + 2 for _, topics in kits for t in topics])
     lines = [f"  {name:<{width}}  {summary}" for name, _, summary, _ in _CORE_TOPICS]
     if kits:
         lines += ["", "The kits' topics, by kit (each kit's names: aicad help <kit>.<Name>):"]
         for h, topics in kits:
-            lines += [f"  {h.prefix} kit ({h.imports})",
+            lines += [f"  {names.get(h.module, h.prefix)} kit ({h.imports})",
                       *(f"    {t.name:<{width - 2}}  {t.summary}" for t in topics)]
     return "\n".join([
         "aicad help: the reference pages; aicad help <topic> prints one (the MCP server's aicad://reference/<topic>)",

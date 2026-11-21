@@ -798,8 +798,17 @@ def cmd_compare(args) -> int:
 def cmd_help(args) -> int:
     """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`); an exported name's page
     (`aicad help mech.Swing`: `aicad.help_names`), a name nothing exports being bad usage (2), naming the close
-    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage."""
-    from aicad.help_pages import help_index_text, topic_text
+    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage.
+    Inside a project (or with `--root`), its profile is loaded first, so its own kits' sections, lints, materials and
+    topics show (`aicad.help_pages.load_project_kits`); a `--root` that is no directory is bad usage."""
+    from aicad.help_pages import help_index_text, load_project_kits, topic_text
+
+    if args.root is not None and not Path(args.root).is_dir():
+        print(f"aicad help: --root {args.root} is not a directory", file=sys.stderr)
+        return 2
+    note = load_project_kits(args.root)
+    if note is not None:
+        print(f"aicad help: note: {note}", file=sys.stderr)
 
     if args.find:
         if args.topic:
@@ -1393,6 +1402,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
                      "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "
                      "best first (the lines near all the words first)")
+    cmd.add_argument("--root", help="the project whose own kits ([project] kits) the pages show too (default: the "
+                     "nearest directory holding project.toml)")
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

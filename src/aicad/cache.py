@@ -59,6 +59,14 @@ mates are re-applied on every build, which is cheap. Entries are
   package files that can change a result (the engine, the checks and the
   catalog: every file but `UNKEYED`'s, the skills, guides, help text and
   front ends), build123d's and OCP's versions, and the entry format;
+- `kits`: `[path, sha256]` of the source of every registered kit that is not
+  aicad's or an installed package's (a project's `[project] kits`, a test's
+  own): each file of its package (`__pycache__` and names starting with `.`
+  left out), or its one module file, and every project file its imported
+  modules import, transitively (as `sources`), so editing a project kit's
+  lint or process hook misses every key (`kit_sources`). A kit module that
+  changed on disk since it was executed, or imports dynamically, makes the
+  part uncacheable, as a part's own source does;
 - `children`: `[name, key]` of each child part, sorted by name.
 
 A part has no key (`None`, never cached, nor is any ancestor of it) when
@@ -581,6 +589,9 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
     if scanned is None:
         return None
     sources, data, import_reads = scanned
+    kits = kit_sources(memo)
+    if kits is None:
+        return None
     data = {**data, **dict(part.__dict__.get("_data_deps", ()))}
     try:
         classes, params, external = _state(part, memo)
@@ -606,8 +617,56 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         # and those its source modules' top levels read at import, at the values they saw
         "import_profile": import_reads,
         "versions": _versions(),
+        "kits": kits,
         "children": children,
     }
+
+
+def kit_sources(memo: dict | None = None) -> list[list[str]] | None:
+    """`[path, sha256]` of the source of every registered kit outside aicad and the installed packages (the module
+    docstring's `kits`), sorted; None when one cannot be keyed (a kit module changed on disk since it was executed,
+    or one imports dynamically). Once per build (`memo`)."""
+    memo = {} if memo is None else memo
+    slot = ("kits",)
+    if slot not in memo:
+        try:
+            memo[slot] = _kit_sources()
+        except _Uncacheable:
+            memo[slot] = None
+    return memo[slot]
+
+
+def _kit_sources() -> list[list[str]]:
+    from aicad.kit import kits
+
+    protected = _protected()
+    digests: dict[str, str] = {}
+    for kit in kits():
+        module = sys.modules.get(kit.module)
+        file = getattr(module, "__file__", None) if module is not None else None
+        if not file or _under(file, protected):
+            continue
+        file = Path(file).resolve()
+        package = getattr(module, "__path__", None)
+        base = file.parent.parent if package else file.parent  # the folder the kit is imported from
+        if package:
+            top = file.parent
+            files = [p for p in top.rglob("*") if p.is_file()
+                     and not any(part == "__pycache__" or part.startswith(".") for part in p.relative_to(top).parts)]
+        else:
+            files = [file]
+        for path in files:
+            try:
+                digests[_display(path, base)] = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError as err:
+                raise _Uncacheable(f"cannot read {path}") from err
+        scan = _Scan(base)
+        prefix = kit.module + "."
+        for name, mod in list(sys.modules.items()):
+            if mod is not None and (name == kit.module or name.startswith(prefix)) and getattr(mod, "__file__", None):
+                listed, _, _ = scan.sources(mod)
+                digests.update((path, digest) for path, digest in listed)
+    return sorted([path, digest] for path, digest in digests.items())
 
 
 def _sources(root: Path, file: Path, module, memo: dict):

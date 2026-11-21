@@ -120,7 +120,7 @@ from aicad.skills import SkillError, UnknownSkillError, example_text, resource_t
 from aicad.skills import index_text as skills_index_text
 from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, resolve_timeout
 from aicad.prompts import design_prompt, review_structure_prompt
-from aicad.help_pages import help_index_text, topic_resources, topic_text
+from aicad.help_pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -1207,6 +1207,11 @@ def serve_stdio() -> int | None:
     except TimeoutSettingError as err:  # a bad AICAD_TIMEOUT stops the server at start, naming it
         print(f"aicad mcp serve: {err}", file=sys.stderr)
         return 2
+    # the working directory's project: its own kits' topics are resources, and its sections, lints and materials
+    # are on the core's pages (`aicad help` does the same)
+    note = load_project_kits()
+    if note is not None:
+        print(f"aicad mcp serve: note: {note}", file=sys.stderr)
     try:
         create_server(tools).run("stdio")
     except KeyboardInterrupt:

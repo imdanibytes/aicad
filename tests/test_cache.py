@@ -183,7 +183,7 @@ def test_evaluate_takes_a_cache_too():
 def test_key_material_names_every_input():
     material = key_material(Base(), Profile())
     assert set(material) == {"class", "root", "module", "sources", "class_state", "params", "external", "data",
-                             "profile", "import_profile", "versions", "children"}
+                             "profile", "import_profile", "versions", "kits", "children"}
     assert material["class"] == "Base"
     assert material["module"].endswith("test_cache.py")
     assert set(material["versions"]) >= {"aicad", "aicad_source", "build123d", "OCP", "format"}

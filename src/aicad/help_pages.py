@@ -224,12 +224,30 @@ def materials_text() -> str:
     lines += [f"  {name}  {registry.density(name):g}g/cm³{how(name)}" for name in registry.names()]
     lines += ["", "  mdf, hdf and hardboard are typical, from makers' datasheets (Roseburg MDF, Kronospan thin HDF, "
               "EN 622-2 hardboard at 0.9 or more)",
-              "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
-              "that name); [material] density = ... for parts that name none",
+              "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (or extends = \"<name>\"; your "
+              "values of a built-in of that name override its own); [material] density = ... for parts that name none",
               "  the woods and boards (pine, oak, plywood, mdf, hdf, hardboard) have no strength data: holds fails a "
               "path part of them, naming it; make it a Support instead (aicad help structure)"]
-    lines += ["", *strength_lines()]
+    lines += ["", *property_lines(), "", *strength_lines()]
     return "\n".join(lines)
+
+
+def property_lines() -> list[str]:
+    """The declared material properties (`aicad.materials.properties()`, the core's then each kit's) and the models
+    the checks ask of a material, from the registry: what `[materials.<name>]` takes."""
+    from aicad import materials as registry
+
+    out = ["Properties (a material's values; [materials.<name>] <property> = ... gives your own, extends = \"<name>\" "
+           "takes the rest):"]
+    for p in registry.properties().values():
+        owner = "" if p.owner == registry.CORE else f", the {p.owner} kit's"
+        out += textwrap.wrap(f"{p.name} ({p.unit or 'no unit'}{owner})  {p.meaning}", PAGE_WIDTH,
+                             initial_indent="  ", subsequent_indent="    ")
+    out.append("Models (the properties a check asks of a material; a material lacking one is refused naming the "
+               "project.toml lines):")
+    out += textwrap.wrap(", ".join(f"{m.name} ({', '.join(m.properties)})" for m in registry.models().values()),
+                         PAGE_WIDTH, initial_indent="  ", subsequent_indent="  ")
+    return out
 
 
 def strength_lines() -> list[str]:
@@ -349,11 +367,14 @@ _PROJECT_LINES = (
     "  thread = \"0.2mm\"  a printed thread's clearance per side (Thread, hole.tapped; aicad help threads)",
     "  nut = \"0.3mm\"  the play hole.nut_trap's pocket adds to the nut's across-flats, on every process",
     "",
-    "[materials.cf_petg]  a material of your own, named after the dot (cf_petg is an example); it replaces a built-in",
-    "  of that name",
-    "  density = \"1.3g/cm3\"  required (unless only the analysis kits' keys below are given, for a built-in): mass()",
-    "    weighs a part of material = \"cf_petg\" by it",
+    "[materials.cf_petg]  a material of your own, named after the dot (cf_petg is an example), or your values of a",
+    "  built-in of that name (it keeps the rest of its own); either joins the registry for the project's builds",
+    "  density = \"1.3g/cm3\"  required for a new material that extends none: mass() weighs a part of",
+    "    material = \"cf_petg\" by it",
+    "  extends = \"petg\"  the material it takes any value it lacks from (its density, a print's coupons, E and yield)",
     _KIT_MATERIAL_LINE,
+    "  any other declared material property by its name (aicad help materials lists them), a number in its unit or",
+    "    the number and its unit (modulus = 3500 or \"3500 MPa\"): mechanical_of, holds and the kits read it",
     "",
     "[material]  the anonymous material, of a part with no material named anywhere",
     "  density = \"1.24g/cm3\"  its one key (PLA's): mass()",

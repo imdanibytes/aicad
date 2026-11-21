@@ -1,7 +1,9 @@
 """The toy kit (open core spec §4.9): `tests/kits_toy/pottery`, a kit that lives in the tests, never in `src`, and
 plugs in with no core edit. O1: it registers as a `Kit`, lists, and its catalog part is found by `aicad catalog`.
 O2: its process, `slipcast`, with a feature, a lint and a drawing note. O3: its settings section, `[slipcast]`, read by
-its hooks. Each section a later step adds (O4-O5) has its test here, skipped until it lands."""
+its hooks. O4: its materials section, a property (`firing_shrinkage`), a model and a material (`stoneware`) read by its
+lint, and a project's own `[materials.<name>]` of them. Each section a later step adds (O5) has its test here, skipped
+until it lands."""
 import math
 
 import pytest
@@ -243,14 +245,94 @@ def test_its_lint_and_notes_read_its_settings(kit):
     assert rows["P01"].stock == "60 x 60 x 44 mm fired, 10% over in the mould"
 
 
-@pytest.mark.skip(reason=LATER)
-def test_its_material():
-    """O4: a `stoneware` material."""
+# --- O4: its materials section: a property (`firing_shrinkage`), a model (`fired`) and a material (`stoneware`) ------
 
 
-@pytest.mark.skip(reason=LATER)
-def test_its_property():
-    """O4: a fired-strength property, given per material."""
+class StonewarePot(Pot):
+    """A stoneware pot of 2.7mm walls fired: cast at 3.07mm, over `[slipcast] min_wall`'s 3mm."""
+
+    material = "stoneware"
+    wall: Length = 2.7 * mm
+
+
+class PorcelainPot(StonewarePot):
+    material = "porcelain"  # the project's own, `extends = "stoneware"`
+
+
+def test_its_material(kit):
+    """`stoneware` is a registered material while the kit is: the kit's, of family `ceramic`, with its density; its
+    pots weigh by it, and its lint reads the clay's firing shrinkage: a 2.7mm fired wall is cast at 3.07mm, over the
+    3mm least, where the same wall of the anonymous material is flagged."""
+    from aicad import materials
+    from aicad.process import material_density
+
+    assert materials.owner("stoneware") == "pottery" and materials.material("stoneware").family == "ceramic"
+    assert materials.density("stoneware") == 2.4 and "stoneware" in materials.names()
+    assert material_density("stoneware", Profile()).value == 2.4
+    assert _codes(build(StonewarePot()), "slip-wall") == []
+    anonymous = _codes(build(Pot(wall=2.7 * mm)), "slip-wall")
+    assert len(anonymous) == 6 and all("thick (min 3mm" in d.message for d in anonymous)
+    found = _codes(build(StonewarePot(wall=2 * mm)), "slip-wall")
+    assert len(found) == 6 and all(d.measured.value == pytest.approx(2 / 0.88) for d in found)
+    assert "is 2mm thick fired, cast 2.27mm at stoneware's 12% firing shrinkage (min 3mm" in found[0].message
+
+
+def test_its_material_is_gone_once_its_block_ends():
+    from aicad import materials
+
+    with registry.registered(pottery.KIT):
+        assert materials.known("stoneware")
+    assert not materials.known("stoneware") and "firing_shrinkage" not in materials.properties()
+
+    class Tile(Part):
+        material = "stoneware"
+
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 2 * mm)
+
+    [d] = build(Tile()).diagnostics  # a part of it, the kit unregistered: refused by name
+    assert d.code == "unknown-material" and "'stoneware'" in d.message
+
+
+def test_its_property(kit, tmp_path):
+    """`firing_shrinkage` is the kit's property and `fired` its model; a material lacking it is refused by the model
+    naming it and the project.toml line; a project's `[materials.<name>]` gives it (and `extends` the kit's
+    stoneware), and the lint reads the project's value."""
+    from aicad import materials
+    from aicad.materials import MaterialError
+    from aicad.process import material_density, project_materials
+    from aicad.profile import load_profile
+    from aicad.settings import ProfileError
+
+    prop = materials.properties()["firing_shrinkage"]
+    assert (prop.owner, prop.unit, prop.sourced) == ("pottery", "1", True)
+    assert materials.model("stoneware", "fired")["firing_shrinkage"].number == 0.12
+    with pytest.raises(MaterialError, match=r"pla has no firing_shrinkage, which the fired model needs: give them in "
+                                            r"project.toml as \[materials.pla\] firing_shrinkage = 0.12 \(each in "
+                                            r"its unit: firing_shrinkage 1\)"):
+        materials.model("pla", "fired")
+    toml = tmp_path / "project.toml"
+    toml.write_text('[project]\nprocess = "slipcast"\n\n[materials.porcelain]\nextends = "stoneware"\n'
+                    'firing_shrinkage = 0.2\n\n[materials.pla]\nfiring_shrinkage = "0.05 1"\n')
+    profile = load_profile(toml)
+    project = project_materials(profile)
+    assert materials.model("porcelain", "fired", project=project)["firing_shrinkage"].number == 0.2
+    assert materials.model("pla", "fired", project=project)["firing_shrinkage"].number == 0.05
+    assert materials.owner("porcelain", "firing_shrinkage", project=project) == "project"
+    assert material_density("porcelain", profile).value == 2.4  # stoneware's, through `extends`
+    # 2.5mm fired: cast 3.125mm at the project's 20% (no finding), 2.84mm at stoneware's 12%
+    assert _codes(build(PorcelainPot(wall=2.5 * mm), profile), "slip-wall") == []
+    assert len(_codes(build(StonewarePot(wall=2.5 * mm), profile), "slip-wall")) == 6
+    for body, path, words in (("glaze = 1", "materials.porcelain.glaze", "unknown key (keys: extends, then the "
+                                                                         "declared properties: density, "),
+                              ('firing_shrinkage = "12%"', "materials.porcelain.firing_shrinkage",
+                               "expected a clay body's linear shrinkage in the kiln, a fraction"),
+                              ('extends = "porcelain"', "materials.porcelain.extends", "extends itself: porcelain")):
+        toml.write_text(f'[materials.porcelain]\ndensity = "2.4g/cm3"\n{body}\n')
+        with pytest.raises(ProfileError) as err:
+            load_profile(toml)
+        assert err.value.path == path and err.value.message.startswith(words), err.value.message
+        assert body != "glaze = 1" or ", firing_shrinkage" in err.value.message
 
 
 @pytest.mark.skip(reason=LATER)

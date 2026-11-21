@@ -200,7 +200,7 @@ Status is taken from the code at `f8f7e87` and from spec §10:
 | Capability | Router needs it for | Status | Milestone |
 |---|---|---|---|
 | Physical units: force, stress, torque, time, frequency, speed, acceleration, inertia; length × length | every check | missing (six string dimensions in `core/units.py`) | M5 |
-| Materials with E, ν, yield, UTS, damping ratio and CTE, each sourced | every check | missing (`process.MATERIALS` holds densities only) | M5 |
+| Materials with E, ν, yield, UTS, damping ratio and CTE, each sourced | every check | missing at the time (2026-09; since M5 and open core O4 the materials registry, `aicad.materials`, holds sourced E, yield, UTS, expansion and per-process values; damping still missing) | M5 |
 | Load cases (force or moment on a port; acceleration of an assembly; gravity) | every check | missing | M5 |
 | Section properties from geometry (A, I, J of a planar section) | beam checks on real extrusions | missing | M5 |
 | Analytic checks: beam deflection, bolt shear and thread strip, screw critical speed and buckling, motor torque and acceleration, rail life, first natural frequency | the justification | missing | M5 |

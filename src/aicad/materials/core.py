@@ -29,21 +29,26 @@ def parse_conductivity(raw) -> float:
 
 
 PROPERTIES = (
-    Property("density", DENSITY_UNIT, "its mass per volume: a part's mass is its volume times this", "core"),
-    Property("modulus", STRESS, "its elastic (Young's) modulus E", "core"),
-    Property("shear_modulus", STRESS, "its shear modulus G (else E/(2(1 + ν)))", "core"),
-    Property("poisson", "1", "its Poisson's ratio ν", "core"),
-    Property("yield_strength", STRESS, "its yield (or proof) strength", "core"),
-    Property("ultimate_strength", STRESS, "its ultimate tensile strength", "core"),
-    Property("elongation", "%", "its elongation at break", "core"),
-    Property("specific_heat", "J/(kg·K)", "its specific heat capacity", "core"),
-    Property("resistivity", "Ω·m", "its electrical resistivity", "core"),
-    Property("max_service_temp", "°C", "the highest temperature it is used at", "core"),
-    # the analysis kits read them, and give the built-in materials' values (`Kit.material_values`); a project gives
-    # its own in [materials.<name>]
+    Property("density", DENSITY_UNIT, "its mass per volume: a part's mass is its volume times this", "core",
+             example='"1.2g/cm3"'),
+    # the stresses `aicad.structure.data` builds a `Metal` or `Printed` of: each a `Sourced`, which a value without a
+    # source cannot be (`sourced`)
+    Property("modulus", STRESS, "its elastic (Young's) modulus E", "core", example="200000", sourced=True),
+    Property("shear_modulus", STRESS, "its shear modulus G (else E/(2(1 + ν)))", "core", example="77000",
+             sourced=True),
+    Property("poisson", "1", "its Poisson's ratio ν", "core", example="0.3"),
+    Property("yield_strength", STRESS, "its yield (or proof) strength", "core", example="250", sourced=True),
+    Property("ultimate_strength", STRESS, "its ultimate tensile strength", "core", example="400", sourced=True),
+    Property("elongation", "%", "its elongation at break", "core", example="20"),
+    Property("specific_heat", "J/(kg·K)", "its specific heat capacity", "core", example="900"),
+    Property("resistivity", "Ω·m", "its electrical resistivity", "core", example="1.7e-8"),
+    Property("max_service_temp", "°C", "the highest temperature it is used at", "core", example="60"),
+    # the analysis kits read them, and give the built-in materials' values (`Kit.material_values`), each worded with
+    # its source; a project gives its own in [materials.<name>]
     Property("expansion", "1/K", "its linear thermal expansion α (a wood's across its grain)", "core",
-             parse=parse_expansion, example="23e-6"),
-    Property("conductivity", "W/(m·K)", "its thermal conductivity", "core", parse=parse_conductivity, example="0.2"),
+             parse=parse_expansion, example="23e-6", sourced=True),
+    Property("conductivity", "W/(m·K)", "its thermal conductivity", "core", parse=parse_conductivity, example="0.2",
+             sourced=True),
 )
 
 MODELS = (

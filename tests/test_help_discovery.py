@@ -13,8 +13,8 @@ from aicad.analysis.kits import material_properties
 from aicad.cli import _filled, main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
-from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _MATERIAL_KEYS, _PROJECT_KEYS,
-                           Profile, gear_backlash_for, load_profile, read_value)
+from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _EXTENDS, _FITS_ALLOWANCES, _MATERIAL_KEYS,
+                           _PROJECT_KEYS, Profile, gear_backlash_for, load_profile, read_value)
 from aicad.settings import keys, section_names, sections
 from aicad.structure import data
 from tests.reach.test_g2b_reach import Block, Roof
@@ -82,8 +82,19 @@ def _parser_keys() -> dict[str, set[str]]:
     """Every key load_profile accepts, by section, from the parser's own tables and each kit's settings class."""
     return {"project": set(_PROJECT_KEYS), **{s: set(keys(cls)) for s, cls in sections().items()},
             "drawing": set(_DRAWING_KEYS),
-            "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {*_MATERIAL_KEYS, *material_properties()},
+            "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {_EXTENDS, *_MATERIAL_KEYS, *material_properties()},
             "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS), "catalog": set(_CATALOG_KEYS)}
+
+
+def test_every_other_material_property_is_on_the_materials_page():
+    """`[materials.<name>]` takes every declared property: the project page lists `extends`, density and the parsed
+    ones, and points to `aicad help materials` for the rest, which lists each with its unit."""
+    from aicad.help_pages import materials_text
+    from aicad.materials import properties
+
+    text = materials_text()
+    assert all(f"  {p.name} ({p.unit or 'no unit'}" in text for p in properties().values())
+    assert "any other declared material property by its name (aicad help materials" in project_text()
 
 
 def test_help_project_lists_every_key_the_parser_accepts():

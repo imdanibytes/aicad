@@ -13,7 +13,8 @@ Each is merged into `aicad.materials`' registry, read through its lookups, in th
 declared order). A property, a model and a material have one owner, and so has each value, per (material, process,
 property): one another kit has, or the core (`aicad.materials.core`), is refused naming both (`aicad.kit.register`,
 `bad-kit`). A value's material, property and process, a material's `extends` and a model's properties are each one the
-registry has, and a value is in its property's unit.
+registry has, and a value is in its property's unit and, where its property's readers cite each value's source
+(`Property.sourced`: E, yield, a print's coupons), has one.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad import materials as registry
@@ -84,21 +85,13 @@ def owned(kit) -> dict:
             "material value": _value_names((*kit.materials, *kit.material_values))}
 
 
-def _core() -> dict:
-    out = {"material property": set(), "material model": set(), "material": set(), "material value": set()}
-    for properties, models, materials, values in registry.core_declarations():
-        out["material property"] |= {p.name for p in properties}
-        out["material model"] |= {m.name for m in models}
-        out["material"] |= {m.name for m in materials}
-        out["material value"] |= _value_names((*materials, *values))
-    return out
-
-
 def core_clash(kit) -> str | None:
     """Why `kit` takes a name the core has (`aicad.materials.core`), else None."""
-    core, mine = _core(), owned(kit)
+    core, mine = registry.core_index(), owned(kit)
+    theirs = {"material property": set(core.properties), "material model": set(core.models),
+              "material": set(core.materials), "material value": {said(key) for key in core.values}}
     for what in mine:
-        taken = sorted(mine[what] & core[what])
+        taken = sorted(mine[what] & theirs[what])
         if taken:
             return f"its {what} {taken[0]!r} is the core's (aicad.materials.core)"
     return None
@@ -106,12 +99,12 @@ def core_clash(kit) -> str | None:
 
 def refs(kit, every: dict) -> str | None:
     """Why `kit`'s names of other things do not resolve among `every` (kit name -> kit, the registry with it) and the
-    core's, or None: each value's material, property (and its unit) and process; each material's `extends`; each
-    model's properties."""
-    props = {p.name: p for decl in registry.core_declarations() for p in decl[0]}
+    core's, or None: each value's material, property (and its unit) and process, and its source where its property's
+    readers cite one (`Property.sourced`); each material's `extends`; each model's properties."""
+    core = registry.core_index()
+    props = dict(core.properties)
     props.update({p.name: p for k in every.values() for p in k.properties})
-    known = {m.name for decl in registry.core_declarations() for m in decl[2]}
-    known |= {m.name for k in every.values() for m in k.materials}
+    known = {*core.materials, *(m.name for k in every.values() for m in k.materials)}
     kinds = {*core_processes, *(p.kind for k in every.values() for p in k.processes)}
     for m in kit.materials:
         if m.extends is not None and m.extends not in known:
@@ -128,6 +121,9 @@ def refs(kit, every: dict) -> str | None:
                 return f"{said(key)} is in {v.unit!r}, not its property's unit, {props[prop].unit!r}"
             if kind is not None and kind not in kinds:
                 return f"{said(key)}: {kind!r} is no registered process"
+            if props[prop].sourced and v.source is None:
+                return (f"{said(key)} has no source: the {props[prop].owner} property {prop!r} is read with its "
+                        f"source (give the value an aicad.core.sources.Source)")
     for m in kit.models:
         bad = sorted(set(m.properties) - set(props))
         if bad:

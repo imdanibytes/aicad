@@ -11,7 +11,7 @@ from aicad import Box, Part, build, min_wall, mm
 from aicad.cache import BuildCache
 from aicad.core.units import Quantity
 from aicad.kernel.measure_expr import measure
-from aicad.materials import density, names
+from aicad.materials import dense, density, names
 from aicad.process import processes, material_of, process_of
 from aicad.profile import Profile, load_profile
 from aicad.project import build_file
@@ -200,7 +200,7 @@ def test_the_fibreboards_are_built_in():
 
 
 def test_a_project_material_overrides_a_builtin_one():
-    profile = Profile(materials={"pla": Quantity(1.3, "density"), "walnut": Quantity(0.65, "density")})
+    profile = Profile(materials={"pla": dense("pla", "project", 1.3), "walnut": dense("walnut", "project", 0.65)})
     result = build(PrintedSlab(), profile)
     assert material_of(result.built.part, profile).density == Quantity(1.3, "density")
 
@@ -241,7 +241,7 @@ def test_an_unknown_process_on_a_child_names_the_child():
 
 
 def test_an_unknown_material_stops_the_build_listing_the_known_ones():
-    result = build(Unobtainium(), Profile(materials={"walnut": Quantity(0.65, "density")}))
+    result = build(Unobtainium(), Profile(materials={"walnut": dense("walnut", "project", 0.65)}))
     [d] = result.diagnostics
     assert (d.code, d.path) == ("unknown-material", "unobtainium")
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"

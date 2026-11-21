@@ -8,7 +8,7 @@ strength for printed machines/ (printed_material_properties.md) and its report, 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.sources import Source
 from aicad.materials import Model, Property, Value, Values
-from aicad.structure.data import PROPOSAL
+from aicad.structure.data import PROPOSAL, Printed, figure
 
 PRUSAMENT_PLA = Source("Prusament PLA technical data sheet v1.1 (2022)", "tensile, flexural, HDT; ISO 527-1",
                        "maker", url="https://www.matterhackers.com/r/xFvGl8",
@@ -65,25 +65,48 @@ CLAMP_LEFT = Source("Amza et al., Polymers 13:4132 (2021)", "an M6 bolted joint'
 FDM = "fdm"  # the kit's process: every value here is a printed coupon's
 STRESS, RATIO, CELSIUS = "MPa", "1", "°C"
 
+# each but the bond band a stress (`Sourced`) or a factor (`Factor`) of a `Printed`, which cite their source
+# (`sourced`)
 PROPERTIES = (
     Property("across_modulus_ratio", RATIO, "a print's across-layer modulus as a share of its in-plane one (the "
-             "lowest datasheet's: stiffness barely depends on direction)", "fdm"),
+             "lowest datasheet's: stiffness barely depends on direction)", "fdm", sourced=True),
     Property("across_strength_ratio", RATIO, "a print's across-layer tensile strength as a share of its in-plane one, "
-             "the datasheets' lowest", "fdm"),
+             "the datasheets' lowest", "fdm", sourced=True),
     Property("bond_band", RATIO, "the bond tests' band of a print's across-layer strength share (a record, not read)",
              "fdm"),
     Property("k_across", RATIO, "the orientation factor of a stress across a print's layers (the research's proposal)",
-             "fdm"),
+             "fdm", sourced=True),
     Property("compressive_strength", STRESS, "a print's compressive strength (none sourced: its in-plane tensile "
-             "strength stands in)", "fdm"),
-    Property("hdt", CELSIUS, "a print's heat deflection temperature at 0.45MPa", "fdm"),
-    Property("glass_transition", CELSIUS, "a print's glass transition temperature (recorded, not read)", "fdm"),
-    Property("clamp_left", RATIO, "the share of a bolted joint's clamp left in a print after a week (creep)", "fdm"),
-    Property("friction_steel", RATIO, "a printed surface's friction coefficient against steel", "fdm"),
+             "strength stands in)", "fdm", sourced=True),
+    Property("hdt", CELSIUS, "a print's heat deflection temperature at 0.45MPa", "fdm", sourced=True),
+    Property("glass_transition", CELSIUS, "a print's glass transition temperature (recorded, not read)", "fdm",
+             sourced=True),
+    Property("clamp_left", RATIO, "the share of a bolted joint's clamp left in a print after a week (creep)", "fdm",
+             sourced=True),
+    Property("friction_steel", RATIO, "a printed surface's friction coefficient against steel", "fdm", sourced=True),
 )
 
+# a `Printed`'s fields and the properties they are read from, each as a stress (`Sourced`, MPa) or a factor
+# (`Factor`): the `printed` model's (its optional ones a `Printed` holds None for where a material has none)
+FIELDS = (("e", "modulus", "stress"), ("e_ratio", "across_modulus_ratio", "factor"),
+          ("s_xy", "ultimate_strength", "stress"), ("z_ratio", "across_strength_ratio", "factor"),
+          ("k_across", "k_across", "factor"), ("s_c", "compressive_strength", "stress"), ("hdt", "hdt", "factor"),
+          ("tg", "glass_transition", "factor"), ("creep", "clamp_left", "factor"), ("mu", "friction_steel", "factor"))
+BOND = "bond_band"
+
 MODELS = (Model("printed", ("modulus", "across_modulus_ratio", "ultimate_strength", "across_strength_ratio",
-                            "k_across", "hdt")),)
+                            "k_across", "hdt"),
+                optional=("compressive_strength", "glass_transition", "clamp_left", "friction_steel", BOND),
+                build="aicad.kits.fdm.fdm_materials:printed"),)
+
+
+def printed(name: str, values: dict) -> Printed:
+    """The `printed` model's builder (`aicad.materials.Model.build`): `name`'s `Printed` from its values under a
+    process (`aicad.structure.data.material`), each figure the one object of its value (`figure`)."""
+    figures = {attr: figure(values[prop], as_) if prop in values else None for attr, prop, as_ in FIELDS}
+    bond = values.get(BOND)
+    return Printed(name, bond=bond.band if bond is not None else (), **figures)
+
 
 K_ACROSS = (0.5, PROPOSAL)  # across the layers (bond tests 0.3–0.55 of in-plane)
 K_OPEN = (0.3, CNC_HOOKS)  # ABS and ASA printed without an enclosure (CNC Kitchen's ASA hook, 29%)
@@ -98,7 +121,7 @@ def _printed(name: str, e, e_ratio, s_xy, z_ratio, bond: tuple, k_across, s_c, h
                "clamp_left": (creep, RATIO), "friction_steel": (mu, RATIO)}
     values = {(FDM, prop): Value(fig[0], unit, fig[1]) for prop, (fig, unit) in figures.items() if fig is not None}
     if bond:
-        values[(FDM, "bond_band")] = Value(None, RATIO, band=bond)
+        values[(FDM, BOND)] = Value(None, RATIO, band=bond)
     return Values(name, process_values=values)
 
 

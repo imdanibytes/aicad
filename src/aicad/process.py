@@ -29,9 +29,10 @@ pack's own folder for them (`aicad.kernel.fab_export`), whether its drawings
 carry the general tolerance, and its colour in the assembly STEP.
 
 **Materials** are the registry's (`aicad.materials`: the core's and each
-kit's, each with its density) plus the project's own
-`[materials.<name>] density = "..."` entries (`Profile.materials`), which
-override a registered one of the same name.
+kit's, each with its density) plus the project's own `[materials.<name>]`
+(`Profile.materials`, `Profile.material_props`), laid over the registry for
+the project's builds (`project_materials`): a new material, or the project's
+values of a registered one of the same name.
 
 An unknown process on a part is `unknown-process`, an unknown material
 `unknown-material`; both stop the build, at the line of the class that set
@@ -66,6 +67,7 @@ import math
 from dataclasses import dataclass
 
 from aicad import materials as registry
+from aicad.materials import Material, Value
 from aicad.core.units import Quantity
 from aicad.errors import AicadError, _plain
 from aicad.kit import KitError, load_builtin, loading
@@ -416,13 +418,36 @@ def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     return ResolvedValue(value, _origin(part, where))
 
 
+def project_materials(profile) -> tuple:
+    """The project's own materials (`[materials.<name>]`) as `aicad.materials`' lookups take them (`project=`): each of
+    `profile.materials`, with the analysis kits' keys given for it (`profile.material_props`) among its values (a
+    registered material given those keys alone, a `Material` of them alone)."""
+    own, props = profile.materials, profile.material_props
+    if not props:
+        return tuple(own.values())
+    every = registry.properties()
+    out = []
+    for name in dict.fromkeys((*own, *props)):
+        base = own.get(name) or Material(name, registry.PROJECT)
+        given = {k: Value(float(v), every[k].unit, registry.project_source(name, k))
+                 for k, v in props.get(name, {}).items()}
+        out.append(Material(name, base.family, base.extends, {**base.values, **given}))
+    return tuple(out)
+
+
+def material_value(part, profile, prop: str) -> "registry.Value | None":
+    """`part`'s material's value of the property `prop` (`aicad.materials.value`), under the part's process, the
+    project's own materials laid over the registry (`project_materials`); None where it has none."""
+    name = material_of(part, profile, strict=False).value
+    kind = process_of(part, profile, strict=False).value
+    return registry.value(name, prop, kind, project_materials(profile))
+
+
 def material_density(name: str, profile) -> Quantity | None:
-    """The density of the material `name`: the project's entry, else the
-    registry's (`aicad.materials.density`), else the anonymous material's for `"default"`, else None."""
+    """The density of the material `name`: the project's (its own, or along its `extends`), else the registry's
+    (`aicad.materials.density`), else the anonymous material's for `"default"`, else None."""
     materials = profile.materials
-    if name in materials:
-        return materials[name]
-    found = registry.density(name)
+    found = registry.density(name, tuple(materials.values()) if name in materials else ())
     if found is not None:
         return Quantity(found, "density")
     if name == ANONYMOUS:
@@ -527,15 +552,17 @@ def turn_axis_of(part, profile) -> ResolvedValue:
 def mechanical_of(part, profile):
     """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
     `Metal`, built from the registry's values), or `(name, None)` when aicad has none for it (E1). A material printed
-    under more than one process is read under the part's own (`aicad.structure.data.printed_process`); one printed
-    under one only (each today: the fdm kit's coupons) is read under it whatever the part's process."""
+    under more than one process is read under the part's own (`aicad.structure.data.per_process`); one printed
+    under one only (each today: the fdm kit's coupons) is read under it whatever the part's process. The project's
+    own materials join the registry (`project_materials`)."""
     from aicad.structure.data import material
 
     name = material_of(part, profile).value
     if not isinstance(name, str):
         return name, None
-    printed = registry.processes_of(name, "modulus")
-    return name, material(name, process_of(part, profile, strict=False).value if len(printed) > 1 else None)
+    project = project_materials(profile)
+    printed = registry.processes_of(name, "modulus", project)
+    return name, material(name, process_of(part, profile, strict=False).value if len(printed) > 1 else None, project)
 
 
 def _temp_ok(value: object) -> bool:

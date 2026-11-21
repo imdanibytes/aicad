@@ -18,6 +18,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from aicad.materials import dense
 from aicad import M3, M4, Assembly, Box, Cut, Cylinder, Extrude, Holes, Part, Sketch, Tool, build, hole, mm
 from aicad.cache import BuildCache
 from aicad.core.part_class import FlagSets
@@ -182,7 +183,7 @@ class Anonymous(Plate):
 
 @pytest.mark.parametrize("kind, before, after", [
     (Plate, CNC, Profile(process="cnc", material="aluminium_6061",
-                         materials={"aluminium_6061": Quantity(2.8, "density")})),
+                         materials={"aluminium_6061": dense("aluminium_6061", "project", 2.8)})),
     (Anonymous, Profile(process="cnc"), Profile(process="cnc", density=Quantity(1.5, "density"))),
 ])
 def test_a_material_or_density_change_misses(counted, kind, before, after):

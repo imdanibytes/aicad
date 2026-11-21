@@ -178,7 +178,7 @@ KIT = register(Kit(
            Code("hot-gap-band", "growth.gap_hot_ok: a hot gap's band that straddles its limit (the assumed figures "
                                 "decide it)")),
     properties=(Property("expansion_along", "1/K", "a wood's linear thermal expansion along its grain (its expansion is "
-                         "across it): growth.free's strain and shifts", "growth"),),
+                         "across it): growth.free's strain and shifts", "growth", sourced=True),),
     material_values=VALUES,
     tables=(Table("shift"), Table("strain", cell=_micro)),
     asking="Free thermal growth is yielded from checks(): yield growth.free(anchor=self.frame) (from aicad.kits import "

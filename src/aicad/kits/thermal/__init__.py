@@ -247,7 +247,7 @@ KIT = register(Kit(
                                     "it)"),
            Code("heat-stated-twice", "thermal.network: one part's heat stated by two thermal.source lines")),
     properties=(Property("emissivity", "1", "its surface's total hemispherical emissivity (a finish the model does not "
-                         "say: its typical one): thermal.network's radiation", "thermal"),),
+                         "say: its typical one): thermal.network's radiation", "thermal", sourced=True),),
     material_values=THERMAL_VALUES,
     tables=(Table("temperature", hide_zero=False),),
     asking="A thermal network is yielded from checks(): yield thermal.network(ambient=30), with thermal.source(part, "

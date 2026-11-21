@@ -7,7 +7,9 @@ SPIROL), `public` (peer-reviewed: Amza 2021, Krawulski 2025, Gkougkousi 2024, Do
 "design choice:"). A material without stiffness and strength data has no allowable: `holds` names the ones that
 do. The materials' own values (printed coupons per (material, process), the metals' E and yield) are registry values
 (`aicad.materials`: the fdm kit's printing data, `aicad.kits.fdm.fdm_materials`; the core's metals,
-`aicad.materials.core`), and `material` builds the `Printed` and `Metal` objects the checks read from them.
+`aicad.materials.core`). `material` gives the objects the checks read: a `Metal` it builds, and a per-process model's
+object its kit's builder makes (`aicad.materials.Model.build`: the fdm kit's `printed` makes a `Printed`), so the core
+names no kit's model or property.
 
 The numbers come from docs/superpowers/research/research_notes/Frame strength for printed machines/
 (printed_material_properties.md, joints_in_printed_parts.md, stiffness_without_fea.md) and its report, retrieved
@@ -21,6 +23,7 @@ from aicad import materials as registry
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.core.sources import Factor
 from aicad.core.units import Quantity
+from aicad.kit import function
 
 MPA = Quantity(1.0, "stress")  # 1 MPa = 1 N/mm²
 
@@ -160,22 +163,24 @@ class Metal:
 EXTRUSION_PREFIX = "extrusion_"  # an aicad.parts.Extrusion's effective-density material: `extrusion_<profile>`
 EXTRUSION_METAL = "aluminium_6063"  # the metal a spec of your own's extrusion is (a catalogue one's `extends` it)
 
-# a `Printed`'s fields and the properties they are read from (the fdm kit's `printed` model and its optional ones),
-# each as a stress (`Sourced`, MPa) or a factor (`Factor`), and whether a material may lack it
-_PRINTED = (("e", "modulus", "stress", False), ("e_ratio", "across_modulus_ratio", "factor", False),
-            ("s_xy", "ultimate_strength", "stress", False), ("z_ratio", "across_strength_ratio", "factor", False),
-            ("k_across", "k_across", "factor", False), ("s_c", "compressive_strength", "stress", True),
-            ("hdt", "hdt", "factor", False), ("tg", "glass_transition", "factor", True),
-            ("creep", "clamp_left", "factor", True), ("mu", "friction_steel", "factor", True))
-PRINTED_MODEL, BOND = "printed", "bond_band"
 METAL_FAMILY = "metal"
-_BUILT: dict = {"generation": None, "objects": {}, "figures": {}}
+_BUILT: dict = {"generation": None, "objects": {}, "figures": {}, "lists": {}}
 
 
-def _figure(value, as_: str):
-    """A registry `Value` as the `Sourced` stress or the `Factor` E1's objects hold, one object per value (so two
-    materials reading one value, an extrusion and EN AW-6063, hold the same object)."""
-    figures = _BUILT["figures"]
+def _cache() -> dict:
+    """The objects built from the registry, kept while it is unchanged (`aicad.materials.generation`, read first: it
+    loads the kits, which changes it)."""
+    now = registry.generation()
+    if _BUILT["generation"] != now:
+        _BUILT.update(generation=now, objects={}, figures={}, lists={})
+    return _BUILT
+
+
+def figure(value, as_: str):
+    """A registry `Value` as the `Sourced` stress (`as_` "stress", in MPa) or the `Factor` (`"factor"`) E1's objects
+    hold, one object per value (so two materials reading one value, an extrusion and EN AW-6063, hold the same
+    object): what a per-process model's builder makes its figures with (the fdm kit's `printed`)."""
+    figures = _cache()["figures"]
     key = (value, as_)
     if key not in figures:
         figures[key] = sourced(value.number * MPA, value.source) if as_ == "stress" else Factor(value.number,
@@ -183,94 +188,87 @@ def _figure(value, as_: str):
     return figures[key]
 
 
-def _cache() -> dict:
-    """The objects built from the registry, kept while it is unchanged (`aicad.materials.generation`)."""
-    if _BUILT["generation"] != registry.generation():
-        _BUILT.update(generation=registry.generation(), objects={}, figures={})
-    return _BUILT["objects"]
+def _built_models() -> tuple:
+    """The per-process models a kit builds objects of (`aicad.materials.Model.build`), in the registry's order."""
+    return tuple(m for m in registry.models().values() if m.build is not None)
 
 
-def printed_process(name: str, process: str | None = None) -> str | None:
-    """The process `name`'s printed data is read under: `process` where it has data for it, else the one it has (the
-    first declared: a printed material's coupons stand for it whatever a part's process, E1), else None."""
-    kinds = registry.processes_of(name, "modulus")
-    kinds = tuple(k for k in kinds if not registry.missing(name, PRINTED_MODEL, k))
-    if not kinds:
-        return None
-    return process if process in kinds else kinds[0]
+def per_process(name: str, process: str | None = None, project: tuple = ()) -> tuple | None:
+    """`(model, process)`: the per-process model `name`'s object is built by (`aicad.materials.Model.build`: the fdm
+    kit's `printed`) and the process its values are read under: `process` where they complete the model under it,
+    else the first process they do (a printed material's coupons stand for it whatever a part's process, E1); None
+    where no such model's values are complete for it."""
+    for found in _built_models():
+        kinds = tuple(k for k in registry.processes_of(name, found.properties[0], project)
+                      if not registry.missing(name, found.name, k, project))
+        if kinds:
+            return found, (process if process in kinds else kinds[0])
+    return None
 
 
-def _printed(name: str, kind: str) -> Printed:
-    figures = {}
-    for attr, prop, as_, optional in _PRINTED:
-        found = registry.value(name, prop, kind)
-        figures[attr] = None if found is None and optional else _figure(found, as_)
-    bond = registry.value(name, BOND, kind)
-    return Printed(name, bond=bond.band if bond is not None else (), **figures)
-
-
-def _is_metal(name: str) -> bool:
+def _is_metal(name: str, project: tuple) -> bool:
     """Whether `name`, or a material it extends, is of the metal family."""
-    seen = []
-    while isinstance(name, str) and name not in seen:
-        seen.append(name)
-        found = registry.material(name)
-        if found is None:
-            return False
-        if found.family == METAL_FAMILY:
-            return True
-        name = found.extends
-    return False
+    return any(m is not None and m.family == METAL_FAMILY
+               for m in (registry.material(n, project) for n in registry.chain(name, project)))
 
 
-def _metal(name: str, of: str) -> Metal | None:
+def _metal(name: str, of: str, project: tuple = ()) -> Metal | None:
     """A `Metal` named `name` from the values of `of` (its own, or along its `extends` chain): E and yield, and G where
     given; None where it lacks E or yield."""
-    e, y, g = (registry.value(of, p) for p in ("modulus", "yield_strength", "shear_modulus"))
+    e, y, g = (registry.value(of, p, project=project) for p in ("modulus", "yield_strength", "shear_modulus"))
     if e is None or y is None:
         return None
-    return Metal(name, _figure(e, "stress"), _figure(y, "stress"), None if g is None else _figure(g, "stress"))
+    return Metal(name, figure(e, "stress"), figure(y, "stress"), None if g is None else figure(g, "stress"))
 
 
-def material(name: str, process: str | None = None):
-    """The `Printed` or `Metal` data of the material `name`, built from the registry (`aicad.materials`), or None (no
-    stiffness or strength data). A material with printed values (the fdm kit's `printed` model, per (material,
-    process)) is `Printed`, read under `process` where it has data for it, else under the process it has data for
-    (`printed_process`); a metal (family `metal`, or extending one) with E and yield is `Metal`. R1: an extrusion's
+def material(name: str, process: str | None = None, project: tuple = ()):
+    """The stiffness and strength data of the material `name`, built from the registry (`aicad.materials`, laid over
+    by `project`'s materials: `aicad.process.project_materials`), or None (no stiffness or strength data). A material
+    whose values complete a per-process model (`per_process`: the fdm kit's `printed`, per (material, process)) is
+    that model's builder's object (a `Printed`), read under `process` where it has data for it, else under the process
+    it has data for; a metal (family `metal`, or extending one) with E and yield is `Metal`. R1: an extrusion's
     effective-density material (a catalogue profile's `extrusion_hfs5_2040` extends EN AW-6063; a spec of your own's
     `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
-    `[materials.extrusion_foo]` is not. The same object for the same name and process while the registry is
+    `[materials.extrusion_foo]` is not. The same object for the same name, process and project while the registry is
     unchanged."""
     if not isinstance(name, str):
         return None
-    objects = _cache()
-    asked = ("asked", name, process)
+    objects = _cache()["objects"]
+    asked = ("asked", name, process, project)
     if asked in objects:
         return objects[asked]
-    kind = printed_process(name, process)
-    key = (name, kind)
+    found = per_process(name, process, project)
+    key = (name, None if found is None else found[1], project)
     if key not in objects:
-        if kind is not None:
-            objects[key] = _printed(name, kind)
+        if found is not None:
+            model, kind = found
+            objects[key] = function(model.build)(name, registry.model(name, model.name, kind, project))
         elif name.startswith(EXTRUSION_PREFIX + "custom_"):
             objects[key] = _metal(name, EXTRUSION_METAL)
         else:
-            objects[key] = _metal(name, name) if _is_metal(name) else None
+            objects[key] = _metal(name, name, project) if _is_metal(name, project) else None
     objects[asked] = objects[key]
     return objects[key]
 
 
 def printed() -> dict:
-    """name -> `Printed`: every material with printed data, in the order its values are declared."""
-    names = dict.fromkeys(m for m, k in registry.given("across_strength_ratio") if k is not None)
-    return {n: material(n) for n in names if isinstance(material(n), Printed)}
+    """name -> `Printed`: every built-in material with printed data, in the order its values are declared."""
+    lists = _cache()["lists"]
+    if "printed" not in lists:
+        names = dict.fromkeys(m for model in _built_models() for m, k in registry.given(model.properties[0])
+                              if k is not None)
+        lists["printed"] = {n: p for n in names if isinstance(p := material(n), Printed)}
+    return dict(lists["printed"])
 
 
 def metals() -> dict:
-    """name -> `Metal`: every metal with E and yield of its own (not an extrusion's, which extends one), in the order
-    its values are declared."""
-    names = dict.fromkeys(m for m, k in registry.given("modulus") if k is None)
-    return {n: material(n) for n in names if isinstance(material(n), Metal)}
+    """name -> `Metal`: every built-in metal with E and yield of its own (not an extrusion's, which extends one), in
+    the order its values are declared."""
+    lists = _cache()["lists"]
+    if "metals" not in lists:
+        names = dict.fromkeys(m for m, k in registry.given("modulus") if k is None)
+        lists["metals"] = {n: m for n in names if isinstance(m := material(n), Metal)}
+    return dict(lists["metals"])
 
 
 # --- the allowable's factors -----------------------------------------------------------------------------------------

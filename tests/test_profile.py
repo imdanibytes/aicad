@@ -7,6 +7,7 @@ import pytest
 
 from aicad.core.units import Quantity, cm, deg, mm
 from aicad.errors import AicadError
+from aicad.materials import Material, Value, project_source
 from aicad.profile import Profile, find_profile, load_profile
 from aicad.settings import ProfileError
 
@@ -456,7 +457,8 @@ def test_the_project_material_may_be_built_in_or_defined(tmp_path):
     assert _load(tmp_path, '[project]\nmaterial = "pine"\n').material == "pine"
     profile = _load(tmp_path, '[project]\nmaterial = "walnut"\n\n[materials.walnut]\ndensity = "0.65g/cm3"\n')
     assert profile.material == "walnut"
-    assert profile.materials == {"walnut": Quantity(0.65, "density")}
+    assert profile.materials == {"walnut": Material("walnut", "project", values={
+        "density": Value(0.65, "g/cm³", project_source("walnut", "density"))})}
 
 
 def test_a_project_material_overrides_a_built_in_one(tmp_path):
@@ -475,8 +477,10 @@ def test_an_unknown_project_material_is_bad_profile(tmp_path):
 
 
 @pytest.mark.parametrize("body, key, message", [
-    ('[materials.oak]\ncolour = "brown"\n', "materials.oak.colour", "unknown key (keys: density, "),
-    ("[materials.oak]\n", "materials.oak", 'missing density, like density = "1.2g/cm3"'),
+    ('[materials.oak]\ncolour = "brown"\n', "materials.oak.colour", "unknown key (keys: extends, then the declared "
+                                                                     "properties: "),
+    ("[materials.oak]\n", "materials.oak", 'missing density, like density = "1.2g/cm3" (or extends = "<a material>", '
+                                          'whose density it takes)'),
     ('[materials.oak]\ndensity = "0.7"\n', "materials.oak.density", "expected a density like 1.24g/cm3, got '0.7'"),
     ('[materials]\noak = "0.7g/cm3"\n', "materials.oak", None),
 ])
@@ -484,11 +488,11 @@ def test_bad_material_entries_are_bad_profile(tmp_path, body, key, message):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, body)
     assert (exc.value.code, exc.value.path) == ("bad-profile", key)
-    if message is not None and message.endswith(", "):  # then every kit's material key, in the kits' order
-        from aicad.analysis.kits import material_properties
+    if message is not None and message.endswith(": "):  # then every declared property, in the registry's order
+        from aicad.materials import properties
 
-        assert exc.value.message == message + ", ".join(material_properties()) + ")"
-        assert "conductivity" in exc.value.message
+        assert exc.value.message == message + ", ".join(properties()) + ")"
+        assert "density, modulus" in exc.value.message and "conductivity" in exc.value.message
     elif message is not None:
         assert exc.value.message == message
 

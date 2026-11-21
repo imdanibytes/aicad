@@ -11,9 +11,11 @@ WOOD = "wood"
 
 PROPERTIES = (
     Property("shrinkage_radial", SHRINK, "a wood's radial dimensional change coefficient: its change across the "
-             "growth rings per 1% of moisture content, 6% to 14% (wood.movement)", "wood"),
+             "growth rings per 1% of moisture content, 6% to 14% (wood.movement)", "wood",
+             sourced=True),
     Property("shrinkage_tangential", SHRINK, "a wood's tangential dimensional change coefficient: its change along "
-             "the growth rings per 1% of moisture content, 6% to 14% (wood.movement)", "wood"),
+             "the growth rings per 1% of moisture content, 6% to 14% (wood.movement)", "wood",
+             sourced=True),
 )
 
 

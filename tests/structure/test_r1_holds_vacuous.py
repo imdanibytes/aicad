@@ -6,7 +6,7 @@ frame was refused "the path is not connected"."""
 import pytest
 
 from aicad import M3, M5, Assembly, Box, Datum, Holes, N, Part, build, deg, hole, joint, mm, xyz
-from aicad.parts import Extrusion, TNut
+from aicad.kits.cnc import Extrusion, TNut
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
 from aicad.parts import Foot

@@ -62,8 +62,8 @@ from aicad.core.units import N
 from aicad.hole import clearance, dowel, pilot
 from aicad.kits import flex
 from aicad.parts import DowelPin, dowel_pin
-from aicad.parts.drive_data import MG90S, horn
-from aicad.parts.servos import Servo, ServoHorn
+from aicad.kits.mech.catalogue.drive_data import MG90S, horn
+from aicad.kits.mech.catalogue.servos import Servo, ServoHorn
 
 DEPTH = 10.0  # mm: the print's height (its leaves' depth)
 T = 0.9  # mm: a leaf, two lines at a 0.4mm nozzle (0.45mm each)
@@ -172,7 +172,7 @@ class Fingers(Part):
 
 
 # the servo hangs upside down over the print, its horn's arm 1mm over the print's top (z = 10), on a bracket that
-# stands on the base; heights from the MG90S's drawing (aicad.parts.drive_data)
+# stands on the base; heights from the MG90S's drawing (aicad.kits.mech.catalogue.drive_data)
 SERVO_BASE = DEPTH + 1 + MG90S.shaft_h.value  # z of the servo's base (its case's far end): the horn's arm top at z 11
 PLATE = (DEPTH + 1 + MG90S.shaft_h.value - MG90S.tab_under.value - MG90S.tab_t.value)  # z of the bracket's top
 BRACKET_SCREWS = (-17.0, -3.0)  # x of the bracket's two M3 screws up through the base, at y = -11

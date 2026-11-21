@@ -31,7 +31,7 @@ from hypothesis import assume, event, example, given
 from hypothesis import strategies as st
 
 from aicad.core.units import mm
-from aicad.parts import DragChain, frame_data as fd
+from aicad.parts import DragChain, chain_data as fd
 from aicad.cables import path as cable_path
 from aicad.cables.path import PIECE_TOL, PathArc, Motion, Way, _solve, chain_line, sample, solve, span
 

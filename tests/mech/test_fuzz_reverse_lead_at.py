@@ -16,10 +16,11 @@ from hypothesis import strategies as st
 from aicad import evaluate, mm
 from aicad.kernel.chains import RANGE_TOL, bracket_box, bracket_boxes, outside
 from aicad.kernel.faces import bounds
-from aicad.parts import DragChain, Nema
-from aicad.parts.data import _LENGTHS
-from aicad.parts.frame_data import IGUS_08_CHAINS
-from aicad.parts.motors import LEAD_SIDES
+from aicad.parts import DragChain
+from aicad.kits.mech import Nema
+from aicad.kits.mech.catalogue.data import _LENGTHS
+from aicad.parts.chain_data import IGUS_08_CHAINS
+from aicad.kits.mech.catalogue.motors import LEAD_SIDES
 
 CHAINS = sorted(IGUS_08_CHAINS)
 STROKES = [100.0, 300.0, 600.0]

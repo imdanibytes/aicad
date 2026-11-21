@@ -30,13 +30,13 @@ X's chain lies on the beam's top.
 
     aicad build variants/weak_router.py --only tip_ok
 
-It lives outside parts/: `aicad test` builds parts/, and this one fails by design.
-"""
+It lives outside parts/: `aicad test` builds parts/, and this one fails by design."""
 from aicad import *
 from aicad import hole
 from aicad.kits import cnc, mech
-from aicad.parts import (MGN12, BallNut, BallScrew, Board, Bracket, Carriage, Coupler, DragChain, EndSupport, Extrusion,
-                         Foot, Nema, Rail, TNut, screw_data)
+from aicad.kits.mech import MGN12, BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail, screw_data
+from aicad.kits.cnc import Board, Bracket, Extrusion, TNut
+from aicad.parts import DragChain, Foot
 
 from lib.router_parts import BRACKET_Y, CHAIN_SPEC, CONTROLLER, ControllerTray, FootBracket
 from lib.stage import COUPLER_TURN, DEPTH, TOP, TRENCH_DEPTH, MotorPlate, tap

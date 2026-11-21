@@ -54,8 +54,8 @@ PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("3. left: "))  # 
 CROSS = "cross: 3.27e+03µm across it at the centre (63%)"  # the weak router's report, along y
 
 _CUTTING = (
-    "aicad cutting: a machine tool's head, its cutter and the cut (the CNC kit: aicad.kits.cnc; aicad.parts keeps",
-    "the names). Its travel, reach, chains, stance and frame are any machine's: aicad help machines.",
+    "aicad cutting: a machine tool's head, its cutter and the cut (the CNC kit: aicad.kits.cnc, its catalogue too).",
+    "Its travel, reach, chains, stance and frame are any machine's: aicad help machines.",
     "",
     "The head and the tip",
     "  Spindle(\"DC52_500W\", nose=45*mm): a 52mm DC spindle (VFD65_1500W, VFD80_2200W; the routers MAKITA_RT0701C,",
@@ -71,7 +71,7 @@ _CUTTING = (
     "    acts. In holds a cutter is a rod of 0.8 x its diameter (Mitsubishi Materials).",
     "",
     "The cut: aicad estimates it, you state the force you design to (no default)",
-    "  from aicad.parts import EndMill, cutting_force",
+    "  from aicad.kits.cnc import EndMill, cutting_force",
     "  cut = cutting_force(\"hardwood\", EndMill(\"C3D_201\"), fz=0.04*mm, ap=3*mm, ae=6.35*mm)",
     "  F̄t = kc·ap·ae·fz·z/(π·D) (Sandvik): kc by Kienzle for aluminium_6061 (kc1.1 350N/mm², at a 1mm chip, x",
     "    hm^-0.25 at the cut's mean chip hm: a thinner chip, a larger kc, which print(cut) shows; ±35%), by unit power",

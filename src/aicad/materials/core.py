@@ -97,7 +97,7 @@ MATERIALS = (
     dense("rubber", "elastomer", 1.10),
     # the hose valve's spring wire (typical): EN 10270-3 1.4310 (AISI 302) 7.9
     dense("stainless_302", METAL, 7.90),
-    # R1: EN AW-6063, the T-slot extrusions' metal (the catalogue's extrusions extend it: `aicad.materials.pseudo`)
+    # R1: EN AW-6063, the T-slot extrusions' metal (the cnc kit's extrusions extend it: `aicad.kits.cnc.cnc_materials`)
     dense("aluminium_6063", METAL, 2.70),
 )
 

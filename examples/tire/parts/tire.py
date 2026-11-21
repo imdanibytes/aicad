@@ -6,7 +6,7 @@ Intake:
   layers built into it on the drum (given: "a Goodyear car tire. That's rubber and patterns", and "banding and multiple
   layers in the rubber").
 - Size: 205/55 R16 91H (assumed: the commonest size of the Assurance range). The size code gives 205mm of section
-  width, 55% of it the sidewall's height, a 16in rim, 615kg of load and 210km/h (`aicad.parts.tires`).
+  width, 55% of it the sidewall's height, a 16in rim, 615kg of load and 210km/h (`lib/tires.py`).
 - What it is checked against (given by Goodyear through tiresize.com, Assurance ComforTred 205/55R16): 24.88in
   (632.0mm) across, 8.07in (205.0mm) of section width on its 6.5in measuring rim, 11/32in (8.73mm) of new tread and
   21lb (9.53kg). TRB's tire report (Special Report 286) puts a steel-belted radial's steel at about 15% of its weight
@@ -28,7 +28,7 @@ Options considered:
    but the tread is one moulding, not 64 parts, and every seam would be a moulded face the lints read.
 
 Pieces (process, material): the casing (mould, tread_compound); the inner liner (none, liner_compound); the body ply,
-two belts and the cap ply (none, each a cord ply: `aicad.parts.tires.CordPly`); two bead bundles (none, steel wire in
+two belts and the cap ply (none, each a cord ply: `lib.tires.CordPly`); two bead bundles (none, steel wire in
 rubber) and two apexes (none, apex_compound). Only the casing is moulded: the others are calendered or extruded,
 built on the drum and cured inside it.
 
@@ -54,7 +54,7 @@ import math
 from aicad import (Assembly, Cut, Datum, Extrude, Layup, Length, Part, Pose, Revolve, Sketch, Wrap, check, deg, mass,
                    mm, pitched)
 from aicad.kits.mould import Mould
-from aicad.parts.tires import CordPly, PlyPart, cord_mass, tire_size
+from lib.tires import CordPly, PlyPart, cord_mass, tire_size
 
 SIZE = tire_size("205/55 R16 91H")
 # Goodyear's own figures for the Assurance ComforTred 205/55R16 (tiresize.com): across, wide, tread and weight

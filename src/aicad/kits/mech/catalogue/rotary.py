@@ -5,8 +5,8 @@ from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.xyz import xyz
-from aicad.parts.data import (BallBearingSpec, PillowBlockSpec, _maker_holes, _plain, _screw_hardware, ball_bearing,
-                              pillow_block)
+from aicad.kits.mech.catalogue.data import BallBearingSpec, PillowBlockSpec, ball_bearing, pillow_block
+from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
 class BallBearing(Part):

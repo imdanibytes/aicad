@@ -23,9 +23,10 @@ from aicad.kernel.chains import bracket_boxes
 from aicad.kernel.evaluate import _own_body
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import BallBearing, Cable, DragChain, Pulley
+from aicad.kits.mech import BallBearing, Pulley
+from aicad.parts import Cable, DragChain
 from aicad.parts.frame import ChainEnvelope
-from aicad.parts.frame_data import IGUS_08_CHAINS
+from aicad.parts.chain_data import IGUS_08_CHAINS
 from tests.mech.test_w1_chain_mounts import LIFT, Beam, Bench, LegCarriage, TermPost, _turns, left_out
 
 

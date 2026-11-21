@@ -7,9 +7,9 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Holes, Part, Pose, build, deg, hole, joint, mm, xyz
 from aicad.kits import mech
-from aicad.parts import LM8UU, FlangeNut, LeadScrew, LinearBearing, Rod, lead_screw
+from aicad.kits.mech import LM8UU, FlangeNut, LeadScrew, LinearBearing, Rod, lead_screw
 from aicad.core.graph import ModelError
-from aicad.parts.data import FlangeNutSpec
+from aicad.kits.mech.catalogue.data import FlangeNutSpec
 
 ROD_X = 25 * mm
 

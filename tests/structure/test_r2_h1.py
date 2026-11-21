@@ -58,7 +58,7 @@ def test_an_mgn_zf_block_is_a_clearance_class_with_no_preload():
     of your own at ZF is not read at the light preload's 0.02·C, assumed (it was: a warning with no preload)."""
     from dataclasses import replace
 
-    from aicad.parts.data import MGN12H
+    from aicad.kits.mech.catalogue.data import MGN12H
     from aicad.structure import springs as sp
 
     for spec in (MGN12H, replace(MGN12H, name="MY12", rail="MY12")):  # Hiwin's series, and a block of your own

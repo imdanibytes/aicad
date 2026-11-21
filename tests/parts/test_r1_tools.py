@@ -9,7 +9,8 @@ from aicad import W, Assembly, build, evaluate, joint, mm
 from aicad.core.units import N, Quantity, g, m, s
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import volume_props
-from aicad.parts import EndMill, PartError, Spindle
+from aicad.kits.cnc import EndMill, Spindle
+from aicad.parts import PartError
 from aicad.kits.cnc import tool_data as td
 from aicad.materials import density, names
 from aicad.process import material_of
@@ -495,9 +496,9 @@ def test_the_catalogs_own_er11_collet_seats_in_the_er11_head():
     """Batch 9 (review): the collet kind's "your own" line was ColletSpec("MY_ER11", ..., nut_d=16*mm, nut_l=12*mm):
     the ERM11 mini nut's size, so the ER11 head (VFD65_1500W) refused the collet its own name says it is. It has the
     ER11's nut (19 x 11.3mm) and seats there."""
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
-    line = CUSTOM_BY_KIND["collet"][0]
+    line = own_lines("collet")[0]
     start, depth = line.index("ColletSpec("), 0
     for i in range(start, len(line)):
         depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0

@@ -4,7 +4,7 @@ import math
 
 from aicad import Angle, Assembly, Length, Pose, deg, joint, mm
 from aicad.kits import mech
-from aicad.parts import Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.kits.mech import Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
 
 from lib.axis import (ROD_Y, ROD_Z, SERVO, SLIDER_Z, X_GEO, Y_GEO, Bed, BedCarriage, Carriage, Deck, EndBlock,
                       FixedEnd, IdlerMount, IdlerSlider, MotorBridge, Pen, PenCarriage, PenSleeve, XBridge, XEnd,

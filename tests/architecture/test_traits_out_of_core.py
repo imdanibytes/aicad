@@ -62,12 +62,6 @@ def _reads(tree) -> tuple:
     return asked, capable, declared
 
 
-# the catalogue's classes still in `aicad.parts` that declare the mech and cnc kits' traits: the catalog split (O5 T2)
-# moves them into their kits
-PENDING = {"aicad.parts.ballscrews", "aicad.parts.frame", "aicad.parts.linear", "aicad.parts.motors",
-           "aicad.parts.screws"}
-
-
 def test_the_core_reads_a_kits_trait_by_its_capabilities():
     from aicad.traits import CAPABILITIES, CORE
 
@@ -81,7 +75,7 @@ def test_the_core_reads_a_kits_trait_by_its_capabilities():
         kit = _kit_of(name, kits)
         allowed = set(CORE) | (set().union(*(own[k] for k in _needs(kit, kits))) if kit else set())
         bad += [f"{name}: has(..., {n!r})" for n in asked if n not in allowed]
-        bad += [f"{name}: traits {n!r}" for n in declared if n not in allowed and name not in PENDING]
+        bad += [f"{name}: traits {n!r}" for n in declared if n not in allowed]
         bad += [f"{name}: capable(..., {c!r}) (no such capability)" for c in capable if c not in CAPABILITIES]
     assert not bad, ("a trait read or declared where its kit is not required (read a kit's role by a capability "
                      f"its trait declares: aicad.traits.capable): {bad}")

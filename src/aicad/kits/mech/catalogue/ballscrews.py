@@ -8,7 +8,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.core.xyz import xyz
 from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware, check_size
-from aicad.parts.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, FixedEnd,
+from aicad.kits.mech.catalogue.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, FixedEnd,
                                     ball_nut, ball_screw, end_support)
 from aicad.errors import caller_source
 

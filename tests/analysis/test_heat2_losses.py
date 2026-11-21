@@ -14,7 +14,7 @@ from aicad.electrics.device_catalogue import controller, driver
 from aicad.electrics.mains_catalogue import button, contactor
 from aicad.kits.cnc.tool_data import spindle
 from aicad.kits.electrics_facets import loss_data as ld
-from aicad.parts.data import nema
+from aicad.kits.mech.catalogue.data import nema
 
 
 def _load(amps, feeds=()):

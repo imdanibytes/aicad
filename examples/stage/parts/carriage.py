@@ -4,7 +4,7 @@ clips), the T8 nut's body up through it, its flange under the carriage so the ca
 load-path note), screwed by four M3 into pilots. Printed upright, the lower pockets' lips (1.7mm rings) and the
 pilots' roofs (2.4mm) are short bridges, allowed on those features alone."""
 from aicad import M3, Box, Datum, Holes, Part, hole, min_wall, mm, xyz
-from aicad.parts import LM8UU, T8
+from aicad.kits.mech import LM8UU, T8
 from parts.frame import ROD_X
 
 

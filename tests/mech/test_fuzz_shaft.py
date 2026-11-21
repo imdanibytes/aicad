@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 
 from aicad import N, deg, m, mm, rpm
 from aicad.kits import mech
-from aicad.parts import ball_bearing
+from aicad.kits.mech import ball_bearing
 from tests.mech.shaft_rig import MESH, rig
 
 helical = st.builds(lambda z1, ratio, mod, helix, hand: mech.Mesh(

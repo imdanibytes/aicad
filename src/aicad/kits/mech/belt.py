@@ -77,7 +77,7 @@ class IdlerStack:
 
 
 def _bearings(item, source) -> tuple | None:
-    from aicad.parts.rotary import BallBearing
+    from aicad.kits.mech.catalogue.rotary import BallBearing
 
     items = list(item.instances) if isinstance(item, PartPattern) else (
         list(item) if isinstance(item, (list, tuple)) else [item])
@@ -89,7 +89,7 @@ def _bearings(item, source) -> tuple | None:
 def wrap_spec(item, source) -> tuple[tuple, WrapSpec]:
     """`(parts, spec)` of a wrap given as a `Pulley`, an `Idler` part, a `BallBearing` (or a list or pattern of them),
     or a `mech.IdlerStack`; else `bad-belt`."""
-    from aicad.parts.drives import Idler as IdlerPart, Pulley
+    from aicad.kits.mech.catalogue.drives import Idler as IdlerPart, Pulley
 
     if isinstance(item, Pulley):
         s = item.spec
@@ -150,7 +150,7 @@ class Belt(Part):
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
                  tension=None):
         from aicad.kits.mech.slide import Slide
-        from aicad.parts.drive_data import gt2_belt
+        from aicad.kits.mech.catalogue.drive_data import gt2_belt
 
         source = caller_source()
         super().__init__()

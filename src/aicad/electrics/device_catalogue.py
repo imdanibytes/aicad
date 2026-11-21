@@ -27,7 +27,7 @@ from aicad.core.units import A, V, value_text
 from aicad.errors import caller_source
 from aicad.cables import catalogue as cd
 from aicad.parts.data import PartError, _BoughtIn, _refuse
-from aicad.parts.drive_data import pin_source  # W5 (drive_data never imports this module)
+from aicad.parts.data import pin_source
 from aicad.core.units import is_number as _num_ok
 from .device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
 from .device_sockets import Socket, socket  # noqa: F401  (the catalogue's names, `__all__`: aicad.parts sells them)
@@ -1067,7 +1067,7 @@ def controller(name: str = "KIT_GOVERNOR_500W") -> ControllerSpec:
 
 
 # --- W5: the catalogue parts' pins (W5 spec §1, §6) --------------------------------------------------------------
-# Each pin set names its Source in each Pin's `source` text, its kind first (`drive_data.pin_source`): "maker: ..."
+# Each pin set names its Source in each Pin's `source` text, its kind first (`aicad.parts.data.pin_source`): "maker: ..."
 # where the maker prints the terminals, "typical: ..." where the names or roles are common practice or assumed.
 _W5 = "retrieved 2026-10-28 (W5 research, research_notes/Electrical parts/w5-pins.md)"
 DM556T_PINS = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§3.1 P1: PUL+, PUL-, DIR+, DIR-, ENA+, "

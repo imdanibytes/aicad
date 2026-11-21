@@ -59,7 +59,7 @@ class _Round:
 
 
 def _bearing_spec(part):
-    from aicad.parts.data import BallBearingSpec
+    from aicad.kits.mech.catalogue.data import BallBearingSpec
 
     spec = optional(part, "spec")
     return spec if isinstance(spec, BallBearingSpec) else None

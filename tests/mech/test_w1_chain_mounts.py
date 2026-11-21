@@ -13,7 +13,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
 from aicad.kernel import measure
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, BallBearing, Cable, DragChain, Pulley
+from aicad.parts import FERRULE_05, JST_XH, Cable, DragChain
 
 LIFT = -9.65 * mm  # the chain's lower run's pitch line on z = 0 (as test_r1_chains places it)
 
@@ -334,8 +334,8 @@ class Looped(Assembly):
     def build(self):
         self.beam = Beam()
         self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
-        self.stack = BallBearing("625").at_each([(self.stack_x, 0 * mm, -4 * mm), (self.stack_x, 0 * mm, 1 * mm)])
-        self.pulley = Pulley(20).at(-80 * mm, -60 * mm, -9 * mm)
+        self.stack = mech.BallBearing("625").at_each([(self.stack_x, 0 * mm, z) for z in (-4 * mm, 1 * mm)])
+        self.pulley = mech.Pulley(20).at(-80 * mm, -60 * mm, -9 * mm)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.belt = mech.Belt([(self.stack, "ccw"), (self.pulley, "ccw")], closed=True)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,

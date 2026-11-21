@@ -8,7 +8,7 @@ from aicad import Assembly, Box, Length, Part, build, deg, evaluate, mm
 from aicad.checks import Roll, Shift
 from aicad.kernel.faces import bounds, volume
 from aicad.kits import mech
-from aicad.parts import DragChain, PartError, frame_data as fd
+from aicad.parts import DragChain, PartError, chain_data as fd
 from tests.mech.test_slide import Glide
 from tests.mech.test_w1_chain_mounts import Riser
 
@@ -512,13 +512,13 @@ def test_a_trains_export_holds_its_slides_chains():
 
 def test_the_your_own_line_for_a_drag_chain_makes_one():
     from aicad.parts import ChainSpec
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
-    line = CUSTOM_BY_KIND["drag_chain"][0]
+    line = own_lines("drag_chain")[0]
     assert line.startswith("your own: DragChain(spec=ChainSpec("), line
     chain = eval(line.removeprefix("your own: "), {"DragChain": DragChain, "ChainSpec": ChainSpec, "mm": mm})
     assert chain.length.value == pytest.approx(320)  # 150 + π·38 + 2·20, up to whole links
-    assert any("load_min=" in x and "load_max=" in x for x in CUSTOM_BY_KIND["foot"]), CUSTOM_BY_KIND["foot"]
+    assert any("load_min=" in x and "load_max=" in x for x in own_lines("foot")), own_lines("foot")
 
 
 # --- batch 7 (USER-VISIBLE): the whole chain swept, its runs re-solved at every step; its lower run on its tray ------

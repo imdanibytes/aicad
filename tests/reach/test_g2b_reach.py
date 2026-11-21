@@ -259,7 +259,8 @@ class Bought(Assembly):
     """A servo and a board on their own, reached by their hole-pattern ports (their docstrings say reach takes them)."""
 
     def build(self):
-        from aicad.parts import Board, Servo
+        from aicad.kits.cnc import Board
+        from aicad.kits.mech import Servo
 
         self.servo = Servo("SG90")
         self.board = Board("eibotboard").at(100 * mm, 0 * mm, 0 * mm)

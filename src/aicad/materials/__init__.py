@@ -32,7 +32,7 @@ Ownership (as every other kit section, `aicad.material_kits` the handler): a pro
 owner, and so has each value, per (material, process, property); registering a kit that takes one the core or another
 kit has is refused naming both (`bad-kit`). The core's own declarations are `aicad.materials.core` (properties, models,
 the materials every process shares: the structural metals, the common plastics, ...) and `aicad.materials.pseudo` (the
-`aicad.parts` catalogue's effective densities, family `pseudo`, the catalogue's until open core O5 splits it).
+core's effective densities, family `pseudo`: a kit's bought parts' are its own, `Kit(materials=...)`).
 
 Lookups: `material(name)`, `value(name, property, process=None)` (the value for that process first, then the
 material's own, then the same along its `extends` chain, `chain(name)`), `model(name, model_name, process=None)` (each

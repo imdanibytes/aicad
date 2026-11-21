@@ -25,17 +25,16 @@ HEADINGS = (
 # builds it and holds the guide's block to it.
 EXAMPLE = '''"""A driver bay wired to the pin: the guide's bay with its step cable, every core landed by matching."""
 from aicad import Assembly, deg, mm
+from aicad.kits.cnc import MKS_DLC32, Board
+from aicad.kits.mech import Nema
 from aicad.parts import (
-    Board,
     Cable,
     LimitSwitch,
-    Nema,
     PowerSupply,
     StepperDriver,
     electrics_ok,
     wiring_ok,
 )
-from aicad.parts.drive_data import MKS_DLC32
 
 
 class WiredBay(Assembly):

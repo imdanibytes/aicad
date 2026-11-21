@@ -2,6 +2,7 @@
 says so (LEGO findings 4); a bought part's BOM row carries the material it names (LEGO 6); moulded and SLS parts are
 made parts (tire 7); a part's colour reaches the renders, the STEP and the BOM (LEGO 5); a clip's blind M3 tap is
 drilled 0.5·D past its thread (the router's buildability item 5)."""
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -316,7 +317,10 @@ def test_a_wall_too_thin_for_the_relief_is_drilled_through():
 
 
 def test_a_layout_makes_a_pattern_per_class_and_colour():
-    from aicad.parts.lego import Brick1x2, Brick1x4, Layout
+    from tests.helpers import example_lib
+
+    with example_lib(Path(__file__).parent.parent / "examples" / "lego"):
+        from lib.lego import Brick1x2, Brick1x4, Layout
 
     lay = Layout(base_colour="Green")
     lay.add(Brick1x4, 0, 0, 0, colour="Red")

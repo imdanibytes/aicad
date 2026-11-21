@@ -8,7 +8,7 @@ from hypothesis import given, strategies as st
 
 from aicad.core.units import mm
 from aicad.fab.tables import CutRow, cuts_md, cuts_tsv
-from aicad.parts.data import RAILS
+from aicad.kits.mech.catalogue.data import RAILS
 
 cell = st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters="\r\n"), max_size=12)
 

@@ -20,8 +20,8 @@ from aicad.core.graph import ModelError
 from aicad.core.units import N, Quantity, g, m, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse, check_size
-from aicad.parts.drive_data import Factor
-from aicad.parts.stock_data import SCREW_CUTS, CutStock
+from aicad.core.sources import Factor
+from aicad.kits.mech.catalogue.stock_data import SCREW_CUTS, CutStock
 from aicad.parts.data import _s
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -342,6 +342,7 @@ BALL_NUTS = {n.name: n for n in (NUT_1204, NUT_1605, NUT_1610, NUT_2005)}
 
 
 def ball_nut(name: str = "SFU1204") -> BallNutSpec:
+    """A ball nut's spec by name (case ignored), as `BallNut(name)` reads it: `ball_nut("SFU1204")`."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in BALL_NUTS:
         _refuse("BallNut", name, ", ".join(BALL_NUTS) + " (DIN 69051 form B, TBI)",
@@ -525,6 +526,7 @@ END_SUPPORTS = {s.name: s for s in (BK10, BK12, BK15, BF10, BF12, BF15, FK10, FK
 
 
 def end_support(name: str = "BK10") -> EndSupportSpec:
+    """A ball screw end support's spec by name (case ignored), as `EndSupport(name)` reads it: `end_support("BK10")`."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in END_SUPPORTS:
         _refuse("EndSupport", name, ", ".join(END_SUPPORTS) + " (THK)",

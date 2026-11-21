@@ -227,7 +227,7 @@ def test_the_tip_recipes_calls_take_the_arguments_they_show():
     import re
 
     from aicad.kits import cnc, mech
-    from aicad.parts import cutting_force
+    from aicad.kits.cnc import cutting_force
 
     text = resource_text("building-a-cnc-machine", "decisions.md")
     section = text[text.index("## A router's tool tip"):]

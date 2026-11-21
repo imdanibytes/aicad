@@ -325,7 +325,7 @@ def test_a_check_over_a_cable_an_outer_cable_lifts_never_replays_stale(tmp_path)
 CHAINED = """\
 from aicad import Assembly, Box, Datum, Part, mm, no_interference
 from aicad.kits import mech
-from aicad.parts import Cable, DragChain, cables_ok, frame_data as fd
+from aicad.parts import Cable, DragChain, cables_ok, chain_data as fd
 from tests.mech.test_w1_chain_rules import Base, Carriage
 
 SPEC = fd.drag_chain("IGUS_08_30_R48")

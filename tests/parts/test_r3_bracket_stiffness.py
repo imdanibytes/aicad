@@ -18,8 +18,8 @@ import pytest
 
 from aicad import N, build, m, mm
 from aicad.errors import AicadError
-from aicad.parts import Bracket
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import Bracket
+from aicad.kits.cnc import frame_data as fd
 from aicad.structure import joint_springs as js
 from tests.mech.test_r3_measured import blocks, corner, tip_of
 

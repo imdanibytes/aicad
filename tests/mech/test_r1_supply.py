@@ -5,7 +5,7 @@ import pytest
 
 from aicad import N, build, g, m, mm, s
 from aicad.kits import mech
-from aicad.parts import Nema
+from aicad.kits.mech import Nema
 from tests.mech.test_sizing import Axis
 
 CM2 = (10 * mm) ** 2
@@ -113,7 +113,7 @@ def test_the_makers_holding_and_an_assumed_rotor():
 
 def test_the_roll_off_speeds_in_the_messages_come_from_the_curve():
     """Past the curve's last reading (1200rpm) as 1/speed to ROLL_OFF times it (2400rpm): the words are derived."""
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     c = _drives(supply=24, speed=1700 * mm / s, accel=200 * mm / s ** 2)  # 2550rpm
     last = dd.M2222_CURVES[0][1][-1][0]

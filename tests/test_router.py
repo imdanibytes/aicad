@@ -665,7 +665,8 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     every flute under 20µm of runout (27.3N); so does the Onsrud at 0.12mm a tooth peak at 81.9N (26.1N mean). (Was
     the Onsrud at 0.12mm a tooth, `FEED`: wood x3.05, aluminium x2.66, on the research's assumed 30µm.)"""
     from aicad import mm
-    from aicad.parts import C3D_201, ONSRUD_63_620, cutting_force
+    from aicad.kits.cnc import C3D_201, ONSRUD_63_620
+    from aicad.kits.cnc import cutting_force
     from aicad.kits.cnc.tool_data import DC52_500W
 
     for cutter, fz in ((ONSRUD_63_620, 0.12), (C3D_201, 0.04)):

@@ -1,6 +1,6 @@
-"""Searching every catalogue: the catalog's own items (`aicad.catalog`) and the bought-in parts', cables', clips' and
-electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`). It sits above them all, so `aicad.catalog` stays a
-leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
+"""Searching every catalogue: the catalog's own items (`aicad.catalog`), the bought-in parts', cables', clips' and
+electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`) and each kit's rows (`Kit.rows`). It sits above them
+all, so `aicad.catalog` stays a leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
 from aicad.catalog import FLAT_WORDS, ITEMS, import_name
@@ -8,25 +8,33 @@ from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
 from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
 from aicad.electrics.device_catalogue import ITEMS as ELECTRICS
 from aicad.electrics.mains_catalogue import ITEMS as MAINS
+from aicad.kit import function, kits
 from aicad.parts.clinch_data import ITEMS as CLINCH
-from aicad.parts.data import ITEMS as BOUGHT_IN
-from aicad.parts.dc_motor_data import ITEMS as DC_MOTORS  # E5
-from aicad.parts.drive_data import ITEMS as DRIVES
+from aicad.parts.data import ITEMS as TOOLS
 from aicad.parts.fastener_data import ITEMS as FASTENERS
-from aicad.parts.frame_data import ITEMS as FRAMES
+from aicad.parts.foot_data import ITEMS as FEET
+from aicad.parts.chain_data import ITEMS as CHAINS
 from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circlips, seals, shims, plugs
 from aicad.parts.pin_data import ITEMS as PINS
 from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
-from aicad.parts.screw_data import ITEMS as SCREWS
-from aicad.kits.cnc.tool_data import ITEMS as TOOLS
+
+
+def kit_rows() -> list[tuple[str, object]]:
+    """`(kit module, row)` for each row a registered kit sells (`Kit.rows`, open core O5), in the kits' load order."""
+    return [(kit.module, item) for kit in kits() for name in kit.rows for item in function(name)]
 
 
 def all_items() -> list[object]:
-    """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
-    G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.kits.cnc.tool_data.ITEMS`, R1;
-    `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.electrics.device_catalogue.ITEMS`, W3; `aicad.electrics.mains_catalogue.ITEMS`, W4)."""
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
-            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX, *DC_MOTORS]
+    """The catalog's items, then the bought-in parts' of the core (`aicad.parts`: the tools that reach a screw, feet,
+    drag chains, pivot hardware, pins, clinch nuts, plastics screws and gearbox hardware; the cables', clips' and
+    electrics'), then each kit's rows (`Kit.rows`: the mech kit's motion parts, the cnc kit's frame, head and boards)."""
+    return [*ITEMS, *TOOLS, *FEET, *CHAINS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
+            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX, *(item for _, item in kit_rows())]
+
+
+def module_of(item) -> str:
+    """The module a bought-in row is imported from: its kit's (`Kit.rows`), else `aicad.parts`."""
+    return next((module for module, row in kit_rows() if row is item), "aicad.parts")
 
 
 def lookup(query: str) -> list[object]:

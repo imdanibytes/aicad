@@ -22,13 +22,16 @@ def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
     from aicad.structure import springs
 
     trips = importlib.import_module("aicad.kits.mech.trips")
-    assert parts.Spindle is cnc.Spindle and parts.EndMill is cnc.EndMill and parts.C3D_201 is tool_data.C3D_201
-    assert parts.cutting_force is cnc.cutting_force and parts.controller_ok is cnc.controller_ok
+    # the kit's catalogue is the kit's alone (open core O5): aicad.parts no longer re-exports it
+    assert cnc.Spindle and cnc.EndMill and cnc.C3D_201 is tool_data.C3D_201
+    assert not [n for n in ("Spindle", "EndMill", "C3D_201", "cutting_force", "controller_ok", "Board", "Extrusion")
+                if hasattr(parts, n)]
     assert aicad.controller_ok is cnc.controller_ok
     for module, names in [(springs, ("nose", "cutter", "FLUTE_STIFF")), (trips, ("SEEK_SPEED", "PULL_OFF")),
                           (mech, ("tip_ok", "Dial"))]:
         assert not [n for n in names if hasattr(module, n)], module.__name__
-    for old in ("aicad.parts.tools", "aicad.electrics.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
+    for old in ("aicad.parts.tools", "aicad.parts.boards", "aicad.parts.motors", "aicad.parts.board_data",
+                "aicad.electrics.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(old)
 

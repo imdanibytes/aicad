@@ -13,7 +13,7 @@ from aicad.core.units import A, V, deg, mm
 from aicad.core.xyz import xyz
 from aicad.hole import clearance
 from aicad.parts.data import _plain
-from aicad.parts.drive_data import SG90, HornSpec, ServoSpec, horn, servo as servo_lookup
+from aicad.kits.mech.catalogue.drive_data import SG90, HornSpec, ServoSpec, horn, servo as servo_lookup
 from aicad.materials import known
 
 LEAD_UP = sourced(4 * mm, Source("a micro servo's lead exit", "the case's far end from the shaft, 4mm over its base",
@@ -93,7 +93,7 @@ class ServoHorn(Part):
     Ports `hub` (n −z, on the axis at the spline's tip, as the servo's `shaft`: `joint(self.servo.shaft,
     self.horn.hub)` seats the hub on the case, over the spline) and `tip` (the first arm's end, n along the arm: where
     a pen's collar rides). The servo is named so the horn knows its spline (`ServoHorn("MG90S")`, or `fits=` a
-    `ServoSpec`); an unknown name is `bad-part`. Assumed sizes (`aicad.parts.drive_data.HORN_ASSUMED`): measure
+    `ServoSpec`); an unknown name is `bad-part`. Assumed sizes (`aicad.kits.mech.catalogue.drive_data.HORN_ASSUMED`): measure
     your horn and give `spec=`."""
 
     process = "none"

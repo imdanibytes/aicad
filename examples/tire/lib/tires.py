@@ -174,7 +174,7 @@ class PlyPart:
 
 def cord_mass(part, mass: Quantity) -> Quantity:
     """The cords' share of `mass` (a `PlyPart`'s own, from `aicad.mass`); 0 for any other part."""
-    ply = optional(part, "ply")
+    ply = getattr(part, "ply", None)  # a PlyPart's own field (the example's, not a core optional field)
     if not isinstance(ply, CordPly):
         return mass * 0
     return mass * ply.cord_mass_fraction

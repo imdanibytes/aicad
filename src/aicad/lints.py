@@ -238,7 +238,7 @@ _core(LintInfo(
 
 _core(LintInfo(
     "load-path", "info", None,
-    "a FlangeNut (aicad.parts) jointed by its flange port whose flange face looks down (its n within 45deg of the "
+    "a FlangeNut (the mech kit's) jointed by its flange port whose flange face looks down (its n within 45deg of the "
     "assembly's -z): the part it carries hangs from the nut's screws in tension",
     "put the flange under the carriage so the load bears on it: turn the nut over, its body up through the carriage",
     origin="kits.mech"))

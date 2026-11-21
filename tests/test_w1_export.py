@@ -17,7 +17,8 @@ RIG = '''from dataclasses import replace
 
 from aicad import Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, cables_ok, chain_data as fd
+from aicad.kits.mech import Nema
 
 LEAD = Nema(17, lead="LEAD_17HS19").record().lead_frame.at  # the lead port in the motor's own frame
 

@@ -149,7 +149,7 @@ def _rod_axis(built_at: float, name: str = "carriage"):
     at `built_at` along the rods, read at -60 and 0mm with 30N down on its top; the carriage's attribute `name`."""
     from aicad import Assembly, Datum, N, Pose, mm
     from aicad.kits import cnc, mech
-    from aicad.parts import Rod
+    from aicad.kits.mech import Rod
     from tests.structure.test_a1_sliding import Base, End, Floating, SlidCarriage
 
     class PenCarriage(SlidCarriage):  # a pen's frame port on its top

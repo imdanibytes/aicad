@@ -393,7 +393,7 @@ class Rodded(Assembly):
     """A steel rod cantilevered 100mm, pushed across at its top: 199MPa at its root, over 250MPa / 2.5."""
 
     def build(self):
-        from aicad.parts import Rod
+        from aicad.kits.mech import Rod
 
         self.rod = Rod(8 * mm, length=100 * mm)
 

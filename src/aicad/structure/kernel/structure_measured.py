@@ -248,7 +248,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     rating (an LM8UU's dynamic C, THK; another bearing's is `capacity-unknown`), or, a rod in a printed bore, against
     the bore's bearing, its weaker printed side's σ_c over the rod's projected area d x length, / SF (as a contact
     bears). Over it, `over` keeps the joint's worst reading (one line a joint)."""
-    from aicad.parts.drive_data import LM8UU_DYNAMIC
+    from aicad.kits.mech.catalogue.drive_data import LM8UU_DYNAMIC
     from aicad.structure.joints import _sc
 
     across = float(np.linalg.norm(tf[:3]))
@@ -261,7 +261,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
             if force > 1e-6 and id(s) not in unknown:
                 unknown.add(id(s))
                 warns.append(("capacity-unknown", f"{s.a}–{s.b} carries {_n(force)} by {s.bearing}, a {s.spec} "
-                                                  f"({r.case.name}): capacity unknown (no rating in aicad.parts)"))
+                                                  f"({r.case.name}): capacity unknown (no rating in the catalogue)"))
             return
         cap = LM8UU_DYNAMIC.value  # N
         inputs.append(Input(f"{s.a}–{s.b} sliding on {s.bearing} {at}", Quantity(force, "force"), "derived",

@@ -117,11 +117,12 @@ def _catalog() -> list[Doc]:
     name two entries share is left out (its --show is refused)."""
     from aicad import library
     from aicad.catalog_replies import entry_lines
+    from aicad.library.builtin import is_row
 
     every = library.entries()
     names = Counter(e.name.lower() for e in every)
     return [Doc(f"catalog {e.name}", "catalog", _numbered("\n".join(entry_lines(e.to_dict()))), e.name.lower())
-            for e in every if not (e.source in ("aicad", "aicad.parts") and e.ref == "row")
+            for e in every if not is_row(e)
             and names[e.name.lower()] == 1 and " " not in e.name]
 
 

@@ -2,7 +2,7 @@
 process; touching is fine; a Tool, a cable, a belt on its own wraps, two toothed parts and a part seated inside its
 holder (`seats_inside`) are left out; an allow on the child holding either accepts it."""
 from aicad import Assembly, Box, Part, build, mm
-from aicad.parts import EndMill, Spindle, collet
+from aicad.kits.cnc import EndMill, Spindle, collet
 from aicad.profile import Profile
 
 NONE, FDM = Profile(process="none"), Profile(process="fdm")

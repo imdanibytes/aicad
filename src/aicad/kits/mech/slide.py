@@ -196,11 +196,11 @@ def _chains(chains, source) -> tuple:
 
 
 def _ends(supports, coupler, source) -> tuple:
-    """`(supports, coupler)` of a screw pair (R1): each support an `aicad.parts.EndSupport` (a BK or FK holds it
+    """`(supports, coupler)` of a screw pair (R1): each support an `mech.EndSupport` (a BK or FK holds it
     fixed, a BF or FF supported) or a `PillowBlock` (supported), at most two; the coupler a `Coupler` part, or None."""
-    from aicad.parts.ballscrews import EndSupport
-    from aicad.parts.motors import Coupler
-    from aicad.parts.rotary import PillowBlock
+    from aicad.kits.mech.catalogue.ballscrews import EndSupport
+    from aicad.kits.mech.catalogue.motors import Coupler
+    from aicad.kits.mech.catalogue.rotary import PillowBlock
 
     items = []
     for p in (supports if isinstance(supports, (list, tuple)) else (supports,)):
@@ -232,7 +232,7 @@ def _an(name: str) -> str:
 
 def _units(style: str, bore: float) -> str:
     """The catalogue's support units of `style` for a journal of `bore` (mm), as calls."""
-    from aicad.parts.screw_data import END_SUPPORTS
+    from aicad.kits.mech.catalogue.screw_data import END_SUPPORTS
 
     return " or ".join(f'EndSupport("{k}")' for k, u in END_SUPPORTS.items()
                        if u.style == style and abs(u.bore.value - bore) < 1e-9)
@@ -243,7 +243,7 @@ def _journals(spec, supports, source) -> None:
     its fixed end's bearing journal, one floating unit (BF, FF, a pillow block) on its floating journal, each by its
     bore; two floating units hold nothing along it, and it has one fixed end. A screw whose ends aicad does not know
     (a spec of your own naming none) is not read here (`drives` refuses two floating units on it)."""
-    from aicad.parts.screw_data import BALL_SCREWS, FIXED_ENDS, FLOATING_ENDS
+    from aicad.kits.mech.catalogue.screw_data import BALL_SCREWS, FIXED_ENDS, FLOATING_ENDS
 
     if spec.fixed not in FIXED_ENDS or not supports or spec.fixed_end is not None or spec.floating_end is not None:
         return  # a spec of your own's journals (fixed-fixed, say) are its drawing's, not read here
@@ -304,7 +304,7 @@ class LeadScrewPair:
     kind = "lead"
 
     def __init__(self, screw, nut=None, *, supports=(), coupler=None):
-        from aicad.parts.data import FlangeNutSpec, LeadScrewSpec
+        from aicad.kits.mech.catalogue.data import FlangeNutSpec, LeadScrewSpec
 
         source = caller_source()
         self.supports, self.coupler = _ends(supports, coupler, source)
@@ -358,7 +358,7 @@ class LeadScrewPair:
 
 class BallScrewPair(LeadScrewPair):
     """`mech.BallScrewPair(screw, nut=None, *, supports=(), coupler=None)` (R1 spec §3): a ball screw
-    (`aicad.parts.BallScrew` or its spec) and its nut (`BallNut` or its spec, for its size), a `LeadScrewPair` in
+    (`mech.BallScrew` or its spec) and its nut (`BallNut` or its spec, for its size), a `LeadScrewPair` in
     every way the kits read one (a `Train` link, `turns`, a `Slide`'s drive), with a ball screw's efficiency (Hiwin:
     about 0.9 both ways) in `drives`, and its `supports` (`EndSupport("BK10")` fixed, `EndSupport("BF10")`
     supported) and `coupler` for its speed, buckling and stall checks: `drives` refuses a ball screw with none."""
@@ -366,7 +366,7 @@ class BallScrewPair(LeadScrewPair):
     kind = "ball"
 
     def __init__(self, screw, nut=None, *, supports=(), coupler=None):
-        from aicad.parts.screw_data import BallNutSpec, BallScrewSpec
+        from aicad.kits.mech.catalogue.screw_data import BallNutSpec, BallScrewSpec
 
         source = caller_source()
         self.supports, self.coupler = _ends(supports, coupler, source)

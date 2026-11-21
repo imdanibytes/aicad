@@ -430,7 +430,7 @@ class ShaftLoads:
     """One shaft's loads (its own axes: the axis along +z): `gears`, each `(rating, "a" or "b", z, toward)` (a
     `Rating`'s pinion or wheel, its face's middle `z` along the shaft, and `toward` the direction from this shaft's
     axis to its mate's, an angle about +z); `bearings`, two `(z, spec)` (a `BallBearingSpec` with its load ratings,
-    `mech`'s bearings: `aicad.parts.ball_bearing("6204")`); `speed`; `turning` "ccw" or "cw" about +z; how the
+    `mech`'s bearings: `mech.ball_bearing("6204")`); `speed`; `turning` "ccw" or "cw" about +z; how the
     bearings take thrust: "cross" (each held outward by a cap: thrust goes to the bearing it points at) or the
     index of the one locating bearing. Power flows from each Rating's a to its b.
 

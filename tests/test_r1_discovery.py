@@ -10,10 +10,12 @@ import pytest
 
 import aicad
 import aicad.parts
+from aicad.kits import cnc, mech
 from aicad import build, mm
 from aicad.cli import main
 from aicad.help_pages import TOPICS, api_text, topic_text
-from aicad.parts import cutting_force, drive_data as dd, screw_data as sd
+from aicad.kits.cnc import cutting_force
+from aicad.kits.mech import drive_data as dd, screw_data as sd
 from aicad.kits.cnc import cutting, tool_data as td
 
 README = Path(__file__).parent.parent / "README.md"
@@ -30,9 +32,9 @@ def _cli(*argv) -> str:
 def test_the_topics_are_listed():
     names = [name for name, _, _ in TOPICS]
     assert "screws" in names and "cutting" in names
-    # the core's drives (screws) and the mech kit's (belts) are both listed; a kit's topics follow `analyses`, from the
-    # kit's own help file (kit help, 2026-11-17), so they no longer sit beside the core's
-    assert "belts" in names and names.index("belts") > names.index("analyses") > names.index("screws")
+    # the mech kit's drives (screws, then belts) are both listed; a kit's topics follow `analyses`, from the kit's own
+    # help file (kit help, 2026-11-17; the screws moved with their catalogue, open core O5)
+    assert "belts" in names and names.index("belts") > names.index("screws") > names.index("analyses")
 
 
 def test_help_screws_holds_the_codes_numbers():
@@ -79,9 +81,9 @@ def test_help_screws_numbers_are_the_checks():
         assert model in text, model
         assert spec.torque.supplies() == (24.0, 45.0, 75.0)
     assert "at 24, 45 and 75V" in text
-    slit = {c.od.value: c.torque for c in (aicad.parts.COUPLER_SLIT_25_6_35X8, aicad.parts.COUPLER_SLIT_20_6_35X8)}
+    slit = {c.od.value: c.torque for c in (mech.COUPLER_SLIT_25_6_35X8, mech.COUPLER_SLIT_20_6_35X8)}
     assert f"the 25mm class ({slit[25.0]}) unless od=20*mm ({slit[20.0]})" in text
-    assert f"rated {aicad.parts.COUPLER_6_35X8.torque} (typical)" in text and aicad.parts.COUPLER_6_35X8.torque.typical
+    assert f"rated {mech.COUPLER_6_35X8.torque} (typical)" in text and mech.COUPLER_6_35X8.torque.typical
     assert f"{dd.NEMA23_MODELS['23HS22-2804S'].torque.holding}" in text  # its 1.26N·m, against the hobby coupler
     for name in ("SFU1204", "SFU1605", "SFU1610", "SFU2005", "BK10", "BF10", "FK10", "FF10"):
         assert name in text and hasattr(sd, name), name
@@ -89,7 +91,7 @@ def test_help_screws_numbers_are_the_checks():
 
 def test_help_cutting_numbers_are_the_cuts():
     text = _cutting()
-    cut = cutting_force("hardwood", aicad.parts.EndMill("C3D_201"), fz=0.04 * mm, ap=3 * mm, ae=6.35 * mm)
+    cut = cutting_force("hardwood", cnc.EndMill("C3D_201"), fz=0.04 * mm, ap=3 * mm, ae=6.35 * mm)
     assert f"cut.ft ({cut.ft.value:.0f}N here)" in text
     ratios = ("0.5·(π/4)·F̄t", "(π/4)·F̄t", "0.3·F̄t")
     assert all(r in text for r in ratios) and cut.feed.value == pytest.approx(0.5 * cut.across.value)
@@ -110,7 +112,7 @@ def test_help_cutting_numbers_are_the_cuts():
     sorbo, newport = aicad.parts.SORBOTHANE_150_70, aicad.parts.NEWPORT_M_SA2_FT_70
     assert f"({sorbo.load_min.value / 1000:.2f} to {sorbo.load_max.value / 1000:.1f}kg each)" in text
     assert f"({newport.load_min.value / 1000:g} to {newport.load_max.value / 1000:g}kg, an M6 stud)" in text
-    assert newport.screw.name == "M6" and f"{aicad.parts.HBLFSN5.allowable.value:.0f}N allowable" in text
+    assert newport.screw.name == "M6" and f"{cnc.HBLFSN5.allowable.value:.0f}N allowable" in text
 
 
 def test_help_screws_names_each_support_units_own_screw_from_its_spec():
@@ -123,7 +125,7 @@ def test_help_screws_names_each_support_units_own_screw_from_its_spec():
         spec = sd.END_SUPPORTS[name]
         made = _maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
         assert re.search(rf"{name}( and \w+)? an {spec.screw.name} \({re.escape(str(made))}\)", text), (name, made)
-        assert str(aicad.parts.EndSupport(name).record().holes.spec) == str(made)
+        assert str(mech.EndSupport(name).record().holes.spec) == str(made)
     assert "FK10 an M4" in text and "FF10 an M3" in text
 
 
@@ -148,13 +150,21 @@ _CALLS = re.compile(r"\b(?:BallScrew|BallNut|EndSupport|Coupler|Nema|Spindle|End
                     r"\((?:\"[^\"]*\"|[^()\"])*\)")
 
 
+def _page_names() -> dict:
+    """The names a page's calls read: aicad's, aicad.parts' and the mech and cnc kits' (their parts, open core O5)."""
+    from aicad.kits import cnc, mech
+
+    return {**vars(aicad), **vars(aicad.parts), **{n: getattr(mech, n) for n in mech.__all__},
+            **{n: getattr(cnc, n) for n in cnc.__all__}, "parts": aicad.parts, "mech": mech, "cnc": cnc}
+
+
 @pytest.mark.parametrize("topic", ["screws", "cutting+machines"])
 def test_each_part_the_pages_place_builds(topic):
     """Every constructor call the page writes in full (no ..., no self) is a part that builds."""
     text = "\n".join(topic_text(t) for t in topic.split("+"))
     calls = [c for c in _CALLS.findall(text) if "..." not in c and "self" not in c]
     assert len(calls) >= 4, calls
-    names = {**vars(aicad), **vars(aicad.parts)}
+    names = _page_names()
     for call in dict.fromkeys(calls):
         result = build(eval(call, names))  # noqa: S307 (the page's own text, held to the code)
         assert result.ok, (call, [d.message for d in result.diagnostics if d.level == "error"])
@@ -163,10 +173,10 @@ def test_each_part_the_pages_place_builds(topic):
 def test_the_pages_cut_runs():
     text = topic_text("cutting")
     [line] = [line.strip() for line in text.splitlines() if line.strip().startswith("cut = cutting_force(")]
-    names = {**vars(aicad), **vars(aicad.parts)}
+    names = _page_names()
     exec(line, names)  # noqa: S102 (the page's own line)
     assert names["cut"].ft.value == pytest.approx(31.28, abs=0.01) and "state the force you design to" in str(names["cut"])
-    assert "from aicad.parts import EndMill, cutting_force" in text
+    assert "from aicad.kits.cnc import EndMill, cutting_force" in text
 
 
 @pytest.mark.parametrize("query, finds", [
@@ -204,10 +214,10 @@ def test_the_skills_and_the_readme_point_to_them():
 
 def _own(kind: str) -> list[str]:
     """The calls in a kind's "your own:" lines (each balanced from its part's name)."""
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
     out = []
-    for line in CUSTOM_BY_KIND[kind]:
+    for line in own_lines(kind):
         match = re.search(r"(Extrusion|TNut|Bracket|Spindle|EndMill)\(", line)
         if match is None:
             continue
@@ -227,8 +237,8 @@ def test_every_r1_kind_has_a_your_own_line_that_builds(kind):
 
     calls = _own(kind)
     assert calls, kind
-    names = {**{n: getattr(aicad, n) for n in dir(aicad) if not n.startswith("_")}, **vars(aicad.parts),
-             "parts": aicad.parts, "dataclasses": dataclasses}
+    names = {**{n: getattr(aicad, n) for n in dir(aicad) if not n.startswith("_")}, **_page_names(),
+             "dataclasses": dataclasses}
     for call in calls:
         assert build(eval(call, names)).ok, call  # noqa: S307 (the catalog's own line)
 

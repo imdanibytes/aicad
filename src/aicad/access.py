@@ -360,7 +360,7 @@ def _out(out, left: tuple, source) -> tuple:
     if out is None:
         return ()
     if not isinstance(out, dict):
-        raise _bad(f"reach out= takes {{part: direction}}, out={{self.spindle: \"+z\"}}, the way a part left out comes "
+        raise _bad(f"reach out= takes {{part: direction}}, out={{self.lid: \"+z\"}}, the way a part left out comes "
                    f"off, got {value_text(out)}", source)
     found = []
     for part, way in out.items():

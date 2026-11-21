@@ -11,7 +11,8 @@ from aicad.core.graph import ModelError
 from aicad.core.units import UnitError
 from aicad.errors import AicadError
 from aicad.kits import cnc, mech
-from aicad.parts import Bracket, Carriage
+from aicad.kits.cnc import Bracket
+from aicad.kits.mech import Carriage
 
 FIX = ("moved=0.06*mm", "force=50*N", "resolution=0.01*mm", "cnc.Dial(along=\"x\"", "a finer dial (0.001*mm)",
        "one a direction", "self.x.travel.to(150*mm)")

@@ -29,7 +29,7 @@ import numpy as np
 from aicad.cards._core import Source
 from aicad.errors import AicadError
 from aicad.cables.path import PIECE_TOL, PathArc, PathLine, _arc, _floats
-from aicad.parts.drive_data import Factor
+from aicad.core.sources import Factor
 
 
 class CrossingError(AicadError, ValueError):

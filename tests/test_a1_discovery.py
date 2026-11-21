@@ -9,7 +9,7 @@ from aicad import Assembly, Pose, build, mm, no_interference, skills
 from aicad.core.graph import EncapsulationError
 from aicad.help_pages import ADDRESSING, SNIPPETS, addressing_text
 from aicad.kits import mech
-from aicad.parts import Rod
+from aicad.kits.mech import Rod
 from aicad.profile import Profile
 from tests.addressing.parts import Axis, Carriage, Gantry, Pad, Rail, TwoAxes
 

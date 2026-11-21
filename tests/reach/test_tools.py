@@ -21,7 +21,8 @@ def test_a_set_screw_takes_iso_4026_s_smaller_key():
     """D1 Task 9 fix round 1: a grub screw (ISO 4026, DIN 913) takes a smaller key than a socket head of its thread:
     M3 1.5mm, M4 2mm, M5 2.5mm, M6 3mm; a coupler's set screws are set screws, so reach sizes them so."""
     from aicad import M5, M6
-    from aicad.parts import Coupler, SetScrew, key_for, set_screw
+    from aicad.kits.mech import Coupler
+    from aicad.parts import SetScrew, key_for, set_screw
 
     assert [key_for(set_screw(b)).s.value for b in (M3, M4, M5, M6)] == [1.5, 2, 2.5, 3]
     assert key_for(M3).s.value == 2.5  # a socket head's, unchanged
@@ -84,7 +85,8 @@ def test_a_set_screw_reads_as_one():
     """Review N6: a coupler's grub screw reads "M3 set screw" (ISO 4026, its source), not a socket head's "M3", in
     reach's message and the tree; its name stays the thread's."""
     from aicad import Assembly, build
-    from aicad.parts import Coupler, set_screw
+    from aicad.kits.mech import Coupler
+    from aicad.parts import set_screw
     from aicad.tree import _port
 
     m3 = set_screw(M3)

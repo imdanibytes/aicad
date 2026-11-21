@@ -22,7 +22,7 @@ from aicad.core.units import N, rpm
 from aicad.kernel.mass import MassReader, mass_inertia
 from aicad.kits import mech
 from aicad.mechanism.statics import G
-from aicad.parts import DcMotor
+from aicad.kits.mech import DcMotor
 from aicad.profile import Profile
 from aicad.structure.holds import Load
 
@@ -237,8 +237,8 @@ def test_the_blowers_impeller_is_driven_by_a_bldc(tmp_path):
 
 
 @pytest.mark.parametrize("make, words", [
-    (lambda: __import__("aicad.parts", fromlist=["Nema"]).Nema(17, 40 * mm), "pull-out"),
-    (lambda: __import__("aicad.parts", fromlist=["Servo"]).Servo("SG90"), "SG90: stall"),
+    (lambda: __import__("aicad.kits.mech", fromlist=["Nema"]).Nema(17, 40 * mm), "pull-out"),
+    (lambda: __import__("aicad.kits.mech", fromlist=["Servo"]).Servo("SG90"), "SG90: stall"),
 ])
 def test_a_stepper_or_a_servo_on_a_swing_reads_its_own_torque_line(make, words):
     class Other(Driven):

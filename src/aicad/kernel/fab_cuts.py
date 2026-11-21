@@ -8,7 +8,7 @@ row for each crimp contact the catalogue names.
 - extrusions: each end's taps from `Extrusion.ends`, and any other `Holes` feature as an access hole;
 - drag chains: their links; belts: their length to buy (`fab_bom.belt_length`); spacer sleeves: cut from the tube
   their spec names (`SleeveSpec.stock`); hardware sold by its size (`sold_by_size`: a bolt, a pin) is no row; any
-  other part with a `length`: its length. A rail's and a ball screw's order comes from its spec's `cut` (`parts.stock_data.CutStock`, spec §6: the
+  other part with a `length`: its length. A rail's and a ball screw's order comes from its spec's `cut` (`mech.stock_data.CutStock`, spec §6: the
   length, the maker's cut tolerance, a ball screw's machined ends, the piece it is cut from; past the maker's longest
   piece, `fab-stock-length`); any other part's stock length is in no spec yet: its row says "gap: see GAPS.md" and has
   a `FabGap` of its own.
@@ -93,13 +93,17 @@ def _rail(node, desig, count, gaps, diags):
 _SHAPE = {"BK": "J", "FK": "H"}  # THK's journal shapes of the fixed units (FixedEnd's docstring)
 
 
+def _fixed(end) -> bool:
+    """Whether a ball screw's machined end is a fixed unit's (BK, FK: its journal steps to a thread and a motor
+    journal), not a floating one's (BF, FF: a plain journal with a snap-ring groove)."""
+    return hasattr(end, "thread_l")
+
+
 def _journal(end, journal=None) -> str:
     """One end's machining as THK's drawing gives it."""
-    from aicad.parts.screw_data import FixedEnd
-
     if end is None:
         return "plain thread to the tip"
-    if isinstance(end, FixedEnd):
+    if _fixed(end):
         e = journal if journal is not None else end.e
         shape = _SHAPE.get(end.unit[:2], "")
         return (f"{end.unit}: {shape + ', ' if shape else ''}Ø{_g(end.bearing.value)} h7 x {_g(e.value)}, "
@@ -139,10 +143,8 @@ def _screw(node, parent, cache):
 
 
 def _extrusion(node, gaps):
-    from aicad.parts.frame_data import TAP_DEPTH
-
     spec, taps = node.part.spec, len(node.part.spec.taps())
-    tap = f"{spec.tap.name} tap x {taps}, {_g(TAP_DEPTH.value)}mm deep"
+    tap = f"{spec.tap.name} tap x {taps}, {_g(spec.tap_depth.value)}mm deep"
     return tuple(tap if e == "tap" else "none" for e in node.part.ends)
 
 
@@ -165,14 +167,12 @@ def _access(node, desig, ids, count) -> list:
 def _machined(spec) -> str:
     """A ball screw's ends as its order names them: each end's support unit and THK's shape ("BF10 (THK shape K) at
     end a, BK10 (J) at end b"), a plain end "a plain thread"."""
-    from aicad.parts.screw_data import FixedEnd
-
     fixed, floating = spec.ends()
 
     def one(e):
         if e is None:
             return "a plain thread"
-        shape = _SHAPE.get(e.unit[:2], "") if isinstance(e, FixedEnd) else "K"
+        shape = _SHAPE.get(e.unit[:2], "") if _fixed(e) else "K"
         return f"{e.unit} (THK shape {shape})" if shape else e.unit
 
     return f"{one(floating)} at end a, {one(fixed)} at end b"

@@ -4,8 +4,8 @@ from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
-from aicad.parts.data import (FlangeNutSpec, LeadScrewSpec, _maker_holes, _plain, _screw_hardware, flange_nut,
-                              lead_screw)
+from aicad.kits.mech.catalogue.data import FlangeNutSpec, LeadScrewSpec, flange_nut, lead_screw
+from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
 class LeadScrew(Part):

@@ -12,9 +12,10 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.units import mm2
 from aicad.cables.kernel.cable_lengths import _current, _resistance
-from aicad.parts import Board, Cable, LimitSwitch, PowerSupply, cables_ok
+from aicad.kits.cnc import Board
+from aicad.parts import Cable, LimitSwitch, PowerSupply, cables_ok
 from aicad.cables.catalogue import FERRULE_05, JST_VH, JST_XH, CableSpec
-from aicad.parts.drive_data import MKS_DLC32
+from aicad.kits.cnc.board_data import MKS_DLC32
 from aicad.electrics.device_sockets import Socket, socket
 from aicad.project import build_file
 from tests.w3_fixtures import FIXTURE, Junction, Load, Src

@@ -1,12 +1,16 @@
-"""`aicad.parts.tires` (the tire example): reading a tire's size code, and cord plies' densities and cord shares."""
+"""The tire example's `lib/tires.py`: reading a tire's size code, and cord plies' densities and cord shares."""
 import math
+from pathlib import Path
 
 import pytest
 
 from aicad import Box, Part, build, check, mass, mm
 from aicad.errors import AicadError
-from aicad.parts.tires import LOAD_INDEX, CordPly, PlyPart, cord_mass, tire_size
 from aicad.materials import density
+from tests.helpers import example_lib
+
+with example_lib(Path(__file__).parents[2] / "examples" / "tire"):  # the example's own lib
+    from lib.tires import LOAD_INDEX, CordPly, PlyPart, cord_mass, tire_size
 
 
 def test_a_metric_size_code():

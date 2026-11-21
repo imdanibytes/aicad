@@ -30,11 +30,12 @@ ALLOWED = {
     "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech"),
     "aicad.cables.cable": (("mech",), _MECH),
     "aicad.cables.ok": (("mech",), _MECH),
-    "aicad.catalog_search": (("cnc",), "the catalogue's rows, the cnc kit's tools among them (O5's catalog split)"),
     "aicad.checks": (("mech",), _MECH),
     "aicad.drawing.kernel.drawing_auto": (("fluid", "mech"), "drawings dimension glands and fits (O2 drawing notes)"),
     "aicad.electrics.elec_help": (("cnc", "mech"), "the electrics page names homing and trips_ok"),
     "aicad.hole.kernel.fab_holes": (("mech",), "a hole's declared fit (mech.fits) in the hole table"),
+    "aicad.hole.make": (("mech",), "hole.belt_clamp's slot is the mech kit's GT2 belt's (its thickness, its clamp's "
+                        "teeth) and hole.bore's shoulder a bearing's (the core's hole vocabulary)"),
     "aicad.kernel.access": (("mech",), _MECH),
     "aicad.kernel.belts": (("mech",), _MECH),
     "aicad.kernel.build_order": (("composite", "weld"), "a build order's permanent joins (wound plies, welds)"),
@@ -50,7 +51,6 @@ ALLOWED = {
     "aicad.kernel.overlaps": (("mech",), _MECH),
     "aicad.kernel.split_bores": (("mech",), _MECH),
     "aicad.kits": (("composite", "framing", "weld", "wood"), "kit joints' permanent pairs for the build order"),
-    "aicad.parts": (("cnc",), "the catalogue sells the cnc kit's parts (O5's catalog split)"),
     "aicad.structure.holds": (("fdm", "mech"), "holds_ok reads print splits' seams and drives"),
     "aicad.structure.kernel.stiffness_loops": (("cnc", "mech"), "the mech kit's slides; ENDS names the cnc kit's "
                                                "ToolEnd, the stiffness ends a measure reads (O5)"),

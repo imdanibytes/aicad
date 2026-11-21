@@ -379,7 +379,7 @@ def test_a_loop_on_its_pin_is_no_finding():
 
 
 def _pen_rig():
-    from aicad.parts import Servo, ServoHorn
+    from aicad.kits.mech import Servo, ServoHorn
     from tests.mech.test_swing import PenLift
 
     class HookCollar(Part):

@@ -1,5 +1,5 @@
 """Motors and couplers (D1 spec §1): `Nema` and `Coupler`, bought-in parts with sourced dimensions
-(`aicad.parts.data`). Pure Python."""
+(`aicad.kits.mech.catalogue.data`). Pure Python."""
 import math
 
 from aicad.core.datums import Datum
@@ -10,8 +10,8 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import A, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import (CouplerSpec, NemaSpec, PartError, _maker_holes, _plain, _screw_hardware, coupler, nema,
-                              set_screw)
+from aicad.kits.mech.catalogue.data import CouplerSpec, NemaSpec, coupler, nema
+from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, set_screw
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
 # so a nut and washer fit behind; the drawings read give the flange, not the body's corners)

@@ -21,9 +21,12 @@ from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.electrics.kernel.fab_electrics import machines
 from aicad.kernel.measure import circuits_for
 from aicad.kits.mech.sizing import _set_current
-from aicad.parts import Board, Cable, Servo, cables_ok, electrics_ok
+from aicad.kits.cnc import Board
+from aicad.parts import Cable, cables_ok, electrics_ok
+from aicad.kits.mech import Servo
 from aicad.electrics.circuits import circuits
-from aicad.parts.drive_data import EIBOTBOARD, SG90
+from aicad.kits.cnc.board_data import EIBOTBOARD
+from aicad.kits.mech.catalogue.drive_data import SG90
 from tests.w3_fixtures import BLOCK, FIXTURE, Load, Src, motor_on
 
 

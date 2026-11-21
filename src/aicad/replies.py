@@ -30,6 +30,7 @@ import re
 import textwrap
 from pathlib import Path
 
+from aicad.catalog_kinds import own_of
 from aicad.catalog_replies import entry_lines, manage_lines, parts_lines, sources_lines
 from aicad.diagnostics import ERROR, WARNING, display_source, partial_text, range_text
 from aicad.profile import find_root
@@ -805,71 +806,10 @@ CUSTOM_WOOD_SCREW = [
 # D1: how to declare each kind of bought-in part the catalog lacks, shown under any item of that kind.
 CUSTOM_BY_KIND = {
     "bearing": ['your own: BallBearingSpec(name="6000", bore=10*mm, od=26*mm, width=8*mm, shaft_shoulder=12*mm, '
-                'housing_shoulder=24*mm, source="the maker\'s drawing")  (from aicad.parts; plain lengths read as '
+                'housing_shoulder=24*mm, source="the maker\'s drawing")  (from aicad.kits.mech; plain lengths read as '
                 'given; hole.bore(spec, shoulder=True) and BallBearing(spec=spec) take it)'],
-    "motor": ['your own: Nema(spec=dataclasses.replace(parts.nema(17), length=38*mm, source="your motor\'s drawing"))'],
-    "coupler": ['your own: Coupler(spec=CouplerSpec(name="MY_5X8", d1=5*mm, d2=8*mm, od=20*mm, length=26*mm, '
-                'set_from_end=5*mm, source="the maker\'s drawing"))'],
-    "lead_screw": ['your own: LeadScrew("Tr10x3", length=200*mm)  (any trapezoidal designation; "Tr8x8(P2)" for '
-                   'four starts)'],
-    "flange_nut": ['your own: FlangeNut(spec=FlangeNutSpec(name="MY_T8", thread_d=8*mm, flange_d=22*mm, '
-                   'flange_t=3.5*mm, length=15*mm, body_d=10.2*mm, hole_d=3.5*mm, pcd=16*mm, source="..."))'],
-    "rod": ['your own: Rod(spec=RodSpec(name="ROD6", d=6*mm, source="..."), length=150*mm)'],
-    "linear_bearing": ['your own: LinearBearingSpec(name="LMK8UU", bore=8*mm, od=15*mm, length=24*mm, '
-                       'groove_pitch=17.5*mm, groove_w=1.1*mm, groove_d=14.3*mm, source="the maker\'s drawing")'],
-    "shaft_support": ['your own: ShaftSupport(spec=ShaftSupportSpec(name=..., shaft=..., axis_h=..., ...))'],
-    "bearing_block": ['your own: BearingBlock(spec=BearingBlockSpec(name=..., shaft=..., axis_h=..., ...))'],
-    "rail": ['your own: Rail(spec=RailSpec(name=..., width=..., height=..., ...), length=...)'],
-    "carriage": ['your own: Carriage(spec=CarriageSpec(name=..., rail=..., height=..., ...))'],
-    "ball_screw": ['your own: BallScrew(spec=BallScrewSpec(name="MY1204", d=12*mm, lead=4*mm, ball=2.5*mm, '
-                   'pitch_d=12.25*mm, root=9.7*mm, ca=5800*N, c0a=11100*N, ca_alt=5800*N, c0a_alt=11100*N, '
-                   'nut_k=255000*N/mm, play=0.05*mm, lead_error=0.05*mm, shaft_mass=870*g/m, nut="SFU1204", '
-                   'fixed="BK10", floating="BF10", source="your screw\'s drawing"), length=400*mm)',
-                   '  (ends for units aicad does not list: fixed_end=FixedEnd(...), floating_end=FloatingEnd(...) '
-                   'from its drawing, a FixedEnd as floating_end for fixed-fixed; fixed=None or floating=None a plain '
-                   'thread to that tip; a catalog size with other ends: BallScrew("SFU1204", length=400*mm, '
-                   'fixed="FK10", floating="FF10"))'],
-    "ball_nut": ['your own: BallNut(spec=BallNutSpec(name=..., screw_d=..., body_d=..., flange_d=..., hole_d=..., '
-                 'screw=M4, ...))'],
-    "end_support": ['your own: EndSupport(spec=EndSupportSpec(name="MY_BK", style="fixed", shape="block", bore=10*mm, '
-                    'length=25*mm, width=60*mm, height=39*mm, hole_d=6.6*mm, cbore_d=10.8*mm, cbore_h=5*mm, '
-                    'pitch=46*mm, mass=390*g, ca=6080*N, axial=3100*N, centre_h=22*mm, body_w=34*mm, ear_h=32.5*mm, '
-                    'pitch_along=13*mm, screw=M6, source="your unit\'s drawing"))',
-                    '  (a floating flange unit: EndSupport(spec=EndSupportSpec(name="MY_FF", style="supported", '
-                    'shape="flange", bore=8*mm, length=12*mm, width=35*mm, height=43*mm, hole_d=3.4*mm, '
-                    'cbore_d=6.5*mm, cbore_h=4*mm, pitch=35*mm, mass=70*g, ca=3350*N, c0=1400*N, flange_d=43*mm, '
-                    'flange_t=7*mm, pilot=28*mm, screw=M3, source="your unit\'s drawing")); a block draws centre_h, '
-                    'body_w, ear_h (pitch_along for four holes), a flange flange_d, flange_t, pilot)'],
-    "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
-    # (carry-over 3): R1's frame and head kinds
-    "extrusion": ['your own: Extrusion(spec=dataclasses.replace(parts.HFS5_2040, name="MY_2040", mass_per_m=900*g/m, '
-                  'source="your profile\'s maker"), length=400*mm)  (and its slot=, slot_depth=, tap=, its section\'s '
-                  'area=, ix=, iy=, j= from its maker\'s table)'],
-    "t-nut": ['your own: TNut(spec=TNutSpec(name="MY_NUT", slot=6*mm, screw=M5, width=5.6*mm, length=10*mm, '
-              'height=5.8*mm, source="your nut\'s maker"))  (slot= its slot\'s opening: it joints only into a profile '
-              'with that slot)'],
-    "bracket": ['your own: Bracket(spec=BracketSpec(name="MY_BRACKET", slot=6*mm, screw=M5, leg=20*mm, width=20*mm, '
-                'thickness=4*mm, hole_d=5.5*mm, holes=1, allowable=1000*N, source="your bracket\'s maker"))'],
-    "spindle": ['your own: Spindle(spec=dataclasses.replace(parts.DC52_500W, name="MY_SPINDLE", mass=1600*g, '
-                'source="your spindle\'s listing"), nose=45*mm)  (a ToolSpec(...): its clamp_d, body_l, nose_d, mass, '
-                'power_in, power_out, rpm_min, rpm_max and collet, the name of the collet its nut takes)'],
-    "collet": ['your own: EndMill("C3D_201", collet=ColletSpec("MY_ER11", range_min=0.5*mm, range_max=7*mm, '
-               'nut_d=19*mm, nut_l=11.3*mm, length=18*mm))  (its nut_d and nut_l are its head\'s nut, here the '
-               'ER11\'s, which the VFD65_1500W takes: a cutter joints into a head whose collet has that nut; the '
-               'DC52_500W\'s ERM11 mini nut is 16 x 12mm; system="router" for a trim router\'s own)'],
-    "end_mill": ['your own: EndMill(spec=EndMillSpec(name="MY_6MM", shank=6*mm, d=6*mm, flute_l=22*mm, oal=50*mm, '
-                 'flutes=2), collet="ER11")'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],
     "screwdriver": ["your own: reach(..., room=<the blade's length>)"],
-    "pulley": ['your own: Pulley(spec=PulleySpec(name="GT2_24T_6", teeth=24, belt=6*mm, bore=8*mm, pd=15.28*mm, '
-               'od=14.77*mm, face=7*mm, flange_d=19*mm, flange_t=1*mm, hub_d=18*mm, hub_l=7*mm, grub_z=3.5*mm, '
-               'source="your pulley\'s drawing"))'],
-    "idler": ['your own: Idler(spec=IdlerSpec(name="MY_IDLER", teeth=20, belt=6*mm, bore=5*mm, od=12.22*mm, '
-              'face=7*mm, flange_d=18*mm, flange_t=1*mm, source="..."))  (a stack of bearings: mech.IdlerStack([...]))'],
-    "belt": ["your own: mech.Belt([...], width=6*mm)  (GT2 6 and 9mm; another profile is not modelled)"],
-    "servo": ['your own: Servo(spec=dataclasses.replace(parts.SG90, name="MY_SERVO", hole_pitch=28*mm, '
-              'source="your servo\'s drawing"))'],
-    "horn": ['your own: ServoHorn(spec=dataclasses.replace(parts.horn("single"), arm=15*mm))'],
     "foot": ['your own: Foot(spec=FootSpec(name="MY_FOOT", family="cylinder", d=15*mm, h=5*mm, source="..."))',
              '  (a recessed one for a screw: FootSpec(name="MY_FOOT", family="screw", d=12.7*mm, h=6.4*mm, '
              'cb_d=6.4*mm, cb_depth=4.7*mm, hole_d=3.2*mm, screw=M3, source="..."); screw= is what screw_fits and '
@@ -882,8 +822,6 @@ CUSTOM_BY_KIND = {
                    '  (r to its pitch line; k= the length\'s add-on for its bend (default π·R + 2·pitch); on the '
                    'slide: mech.Slide(..., chains=[self.chain]), the whole chain re-solved as it moves, its bend at '
                    'half the travel; tray= the part its lower run rests on)'],
-    "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
-              'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
     # W1: a cable and a terminal of your own
     "cable": ['your own: CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, mm2=0.5*mm2, '
               'source="its datasheet"), then Cable(spec, ends=(a, b))  (flex_rated=False with no k for a cable with '
@@ -898,6 +836,11 @@ CUSTOM_BY_KIND = {
     "tie": ['your own: TieSpec(name="MY_TIE", width=3.6*mm, thickness=1.2*mm, bundle=(1.5*mm, 35*mm), loop=180, '
             'source="its datasheet"), then Clip(..., tie=spec)'],
 }
+
+
+def own_lines(kind: str) -> list:
+    """How to declare a row of `kind` of your own: the core's (`CUSTOM_BY_KIND`), else its kit's (`Kind.own`)."""
+    return list(CUSTOM_BY_KIND.get(kind) or own_of(kind))
 
 
 FIT_NAMES = {"close": "close/fine/H12", "normal": "normal/medium/free/H13", "loose": "loose/coarse/H14"}
@@ -935,7 +878,7 @@ def miss_lines(out: dict, carded: bool = False) -> list[str]:
         if "bolt" in found or "insert" in found:
             lines += CUSTOM_HARDWARE
         for kind in found:
-            lines += CUSTOM_BY_KIND.get(kind, [])
+            lines += own_lines(kind)
     if not yet and not near["names"] and not near["kinds"] and not carded:
         from aicad.catalog_kinds import kinds
 
@@ -968,7 +911,7 @@ def catalog_text(out: dict) -> list[str]:
         return [f"no catalog item matches {out['query']!r}", *miss_lines(out, bool(cards)), *parts, *cards]
     lines = []
     for item in out["items"]:
-        bought = item.get("module") == "aicad.parts"  # D1: a bought-in part, with how to place it and its source
+        bought = str(item.get("module", "")).startswith(("aicad.parts", "aicad.kits."))  # D1: a bought-in part, with how to place it and its source
         # a bought part's reply keeps only its own keys (parts.data.REPLY_KEYS): `what`, `clearance` and the like are
         # its dimensions (a carriage's `clearance`), listed with the others; a bolt's are the hole sizes' lines
         own = ("kind", "name", "import", *(("module", "part", "values", "source") if bought else (
@@ -1008,7 +951,7 @@ def catalog_text(out: dict) -> list[str]:
     if any(item["kind"] == "wood_screw" for item in out["items"]):
         lines += CUSTOM_WOOD_SCREW
     for kind in dict.fromkeys(i["kind"] for i in out["items"]):  # D1: the bought-in kinds' own-part lines
-        lines += CUSTOM_BY_KIND.get(kind, [])
+        lines += own_lines(kind)
     return lines + parts + cards
 
 

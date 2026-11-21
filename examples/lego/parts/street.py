@@ -6,7 +6,7 @@ the four cottages are one cottage instanced, 1,028 elements in all.
 from parts.house import GROUND, house
 
 from aicad import Assembly, Length, check, mm
-from aicad.parts.lego import PITCH, Baseplate32, Layout
+from lib.lego import PITCH, Baseplate32, Layout
 
 
 class Cottage(Assembly):

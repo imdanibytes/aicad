@@ -1,4 +1,4 @@
-"""R3 Task 6: solve the catalogue's traced extrusion outlines once, for `aicad.parts.frame_data.SOLVED`.
+"""R3 Task 6: solve the catalogue's traced extrusion outlines once, for `aicad.kits.cnc.frame_data.SOLVED`.
 
 The kernel never solves a catalogue section at build time (R3 spec §2): each Misumi profile's It, C_w and shear centre
 are data in the catalogue, with the mesh and the solver's version they were solved at. This script is how they were
@@ -11,7 +11,7 @@ It prints exactly the block to paste into frame_data.py (`SOLVED_WITH` and `SOLV
 (mm⁶) and the mesh's element count. It refuses a profile whose shear centre is off its centroid by 5µm or more (the
 catalogue takes each at its centroid: all six are symmetric about both axes)."""
 from aicad.structure.kernel import warping
-from aicad.parts.frame_data import OUTLINES
+from aicad.kits.cnc.frame_data import OUTLINES
 
 
 def main() -> None:

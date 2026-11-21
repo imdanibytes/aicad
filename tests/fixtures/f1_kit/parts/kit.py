@@ -5,7 +5,7 @@ to list."""
 import dataclasses
 
 from aicad import (M3, M5, Assembly, Box, Holes, Part, build_order, buy, hole, joint, mm, screw_fits, step_note, xyz)
-from aicad.parts import MGN12, Carriage, Rail
+from aicad.kits.mech import MGN12, Carriage, Rail
 
 NO_ORDER = dataclasses.replace(MGN12, cut=None)
 

@@ -68,9 +68,8 @@ sleeve's grub screws stop 0.7mm short of its bore, the screw's tip breaks the sk
 towers are solid; slicer infill makes them light).
 fitting-parts: every screw's hole is a spec (clearance, counterbore, countersink, insert, nut trap, pilot) and every
 screw has its screw_fits; the M3 flat heads through the board are countersunk, flush under the paper.
-housing-electronics: the board is its own part (fr4) on four standoffs with inserts, the cover locates on a lip
-0.3mm clear and screws into two bosses; vents and a pointed cable slot; no connector is declared (the brief gives none).
-"""
+housing-electronics: the board is its own part (fr4) on four standoffs with inserts, the cover locates on a lip 0.3mm
+clear and screws into two bosses; vents and a pointed cable slot; no connector is declared (the brief gives none)."""
 import math
 
 from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part,
@@ -78,7 +77,8 @@ from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, 
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import LM8UU, Foot, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
+from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.parts import Foot, set_screw
 
 MOTOR = nema_motor.face(17)
 R = Pulley(20).spec.pd / 2  # the 20T's pitch radius

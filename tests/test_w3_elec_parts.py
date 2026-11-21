@@ -8,9 +8,11 @@ from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of
-from aicad.parts import (CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, Board, LimitSwitch, Nema, PowerSupply, Spindle,
-                         SpeedController, StepperDriver)
-from aicad.parts.drive_data import EIBOTBOARD, MKS_DLC32, BoardPort
+from aicad.parts import (CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, LimitSwitch, PowerSupply, SpeedController,
+                         StepperDriver)
+from aicad.kits.cnc import Board, Spindle
+from aicad.kits.mech import Nema
+from aicad.kits.cnc.board_data import EIBOTBOARD, MKS_DLC32, BoardPort
 from aicad.electrics.device_catalogue import switch
 
 

@@ -416,8 +416,6 @@ _CORE_TOPICS = (
      "every feature and sketch: arguments, roles, aliases, sketch keys and default-pose frames"),
     ("frames", "aicad.reference:frames_text", "how u, v and n are chosen"),
     ("lints", "aicad.lints:lints_text", "every lint: what it measures and its fix"),
-    ("screws", "aicad.parts.help:screws_text",
-     "ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, drives' speed, thrust, holding"),
     ("machines", "aicad.parts.help:machines_text",
      "a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, feet_ok, extrusions"),
     ("cables", "aicad.parts.help:cables_text",

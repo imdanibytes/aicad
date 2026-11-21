@@ -6,7 +6,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, joint, mm
 from aicad.kernel.measure_expr import measure
-from aicad.parts import Extrusion, TNut
+from aicad.kits.cnc import Extrusion, TNut
 
 
 class Dashed(Part):

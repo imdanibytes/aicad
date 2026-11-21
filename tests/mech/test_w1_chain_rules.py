@@ -6,7 +6,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kits import mech
-from aicad.parts import Cable, CableSpec, DragChain, cables_ok, frame_data as fd
+from aicad.parts import Cable, CableSpec, DragChain, cables_ok, chain_data as fd
 
 
 class Base(Part):
@@ -421,7 +421,7 @@ class PenLift(Assembly):
 
     def build(self):
         from aicad import deg
-        from aicad.parts import Servo, ServoHorn
+        from aicad.kits.mech import Servo, ServoHorn
 
         self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
         self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
@@ -454,7 +454,7 @@ class CarriedLift(PenLift):
 
     def build(self):
         from aicad import deg
-        from aicad.parts import Servo, ServoHorn
+        from aicad.kits.mech import Servo, ServoHorn
 
         self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
         self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
@@ -483,7 +483,7 @@ class StillPosts(PenLift):
 
     def build(self):
         from aicad import deg
-        from aicad.parts import Servo, ServoHorn
+        from aicad.kits.mech import Servo, ServoHorn
 
         self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
         self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
@@ -508,7 +508,7 @@ class NoCable(StillPosts):
 
     def build(self):
         from aicad import deg
-        from aicad.parts import Servo, ServoHorn
+        from aicad.kits.mech import Servo, ServoHorn
 
         self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
         self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
@@ -531,7 +531,7 @@ class ArmLift(PenLift):
 
     def build(self):
         from aicad import deg
-        from aicad.parts import Servo
+        from aicad.kits.mech import Servo
 
         self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
         self.collar = Collar()

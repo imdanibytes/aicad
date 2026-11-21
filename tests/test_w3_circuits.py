@@ -6,10 +6,11 @@ import pytest
 
 from aicad import A, Assembly, V, W, mm
 from aicad.errors import AicadError
-from aicad.parts import Board, Cable, LimitSwitch
+from aicad.kits.cnc import Board
+from aicad.parts import Cable, LimitSwitch
 from aicad.cables.cable import end_sense
 from aicad.electrics.circuits import SIGNAL_AMPS, circuits
-from aicad.parts.drive_data import MKS_DLC32
+from aicad.kits.cnc.board_data import MKS_DLC32
 from tests.w3_fixtures import Junction, Load, Pass, Src, motor_on
 
 

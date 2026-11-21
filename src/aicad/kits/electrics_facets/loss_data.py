@@ -3,7 +3,8 @@ its catalogue row has no efficiency, by what it is (its spec's catalogue class, 
 kit's devices; a kit's own spec states its loss itself). Each rule gives `(watts, words)` from the load's draw on its circuit; every figure it assumes is
 named, with its kind (`Source`), in the words.
 
-- **A stepper motor** (a `NemaSpec` with a winding resistance, `spec.torque.resistance`): both phases at its set
+- **A stepper motor** (a catalogue row of kind `motor`, the mech kit's `NemaSpec`, with a winding resistance,
+  `spec.torque.resistance`): both phases at its set
   current, 2·I²·R (full step: the most a two-phase winding gives off at its current; sine microstepping gives half),
   its catalogue phase resistance at 20°C (derived; iron losses left out).
 - **A stepper driver** (a `DriverSpec`): a bipolar chopper's bridges and logic at its motor's current I and
@@ -22,7 +23,6 @@ from aicad.core.part_fields import optional
 from aicad.core.sources import Source
 from aicad.electrics.device_catalogue import ControllerSpec, DriverSpec
 from aicad.electrics.mains_catalogue import ButtonSpec, ContactorSpec
-from aicad.parts.data import NemaSpec
 
 ASSUMED = Source("heat round two's loss figures", "aicad.kits.electrics_facets.loss_data", "typical",
                  note="assumed: common figures for the device class, none from the device's maker")
@@ -113,7 +113,7 @@ def _own(spec, ld, circuit, owner, walk) -> tuple | None:
     return None if amps is None or volts is None else spec.loss_in_body(volts, amps)
 
 
-RULES = ((NemaSpec, _motor), (DriverSpec, _driver), (ControllerSpec, _governor), (ContactorSpec, _contactor),
+RULES = ((DriverSpec, _driver), (ControllerSpec, _governor), (ContactorSpec, _contactor),
          (ButtonSpec, _contacts))
 
 
@@ -130,5 +130,6 @@ def rule_loss(owner, ld, circuit, walk) -> tuple | None:
     spec = optional(owner, "spec")
     if hasattr(spec, "loss_in_body"):
         return _own(spec, ld, circuit, owner, walk)
-    rule = next((r for t, r in RULES if isinstance(spec, t)), None)
+    motor = getattr(spec, "kind", None) == "motor"  # a stepper: the mech kit's NemaSpec, read by its kind
+    rule = _motor if motor else next((r for t, r in RULES if isinstance(spec, t)), None)
     return None if rule is None else rule(spec, ld, circuit, owner, walk)

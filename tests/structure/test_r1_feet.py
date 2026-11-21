@@ -4,18 +4,19 @@ windows; the machine's weight shared by equal-stiffness feet under it, rigid; ov
 import pytest
 
 from aicad import Assembly, Box, Length, N, Part, Pose, build, feet_ok, kg, mm
-from aicad.parts import Foot, drive_data as dd
+from aicad.parts import Foot
+from aicad.parts import foot_data as fd
 
 
 def test_the_rated_feet():
-    s = dd.foot("SORBOTHANE_150_70")
+    s = fd.foot("SORBOTHANE_150_70")
     assert s.d.value == pytest.approx(38.1) and s.h.value == pytest.approx(19.05)
     assert s.load_min.to(kg) == pytest.approx(14 * 0.4536) and s.load_max.to(kg) == pytest.approx(30 * 0.4536)
-    assert s.load_max.source is dd.SORBOTHANE and s.window().startswith("6.35kg to 13.6kg per foot (Sorbothane")
-    n = dd.foot("Newport M-SA2-FT-70")
-    assert n is dd.NEWPORT_M_SA2_FT_70 and n.screw.name == "M6" and n.load_min.to(kg) == pytest.approx(8)
-    assert dd.RS_PRO_1264314.load_min is None and dd.RS_PRO_1264314.window().startswith("up to 54.6kg per foot")
-    assert dd.foot("SJ5003").window().startswith("no load rating")
+    assert s.load_max.source is fd.SORBOTHANE and s.window().startswith("6.35kg to 13.6kg per foot (Sorbothane")
+    n = fd.foot("Newport M-SA2-FT-70")
+    assert n is fd.NEWPORT_M_SA2_FT_70 and n.screw.name == "M6" and n.load_min.to(kg) == pytest.approx(8)
+    assert fd.RS_PRO_1264314.load_min is None and fd.RS_PRO_1264314.window().startswith("up to 54.6kg per foot")
+    assert fd.foot("SJ5003").window().startswith("no load rating")
 
 
 class Base(Part):
@@ -169,8 +170,8 @@ def test_mixed_feet_name_each_window():
 
     c = _feet(Mixed)
     windows = {i.name: i.value for i in c.inputs if i.name.endswith(" window")}
-    assert windows == {"SORBOTHANE_150_50 window": dd.foot("SORBOTHANE_150_50").window(),
-                       "SORBOTHANE_150_70 window": dd.foot("SORBOTHANE_150_70").window()}, windows
+    assert windows == {"SORBOTHANE_150_50 window": fd.foot("SORBOTHANE_150_50").window(),
+                       "SORBOTHANE_150_70 window": fd.foot("SORBOTHANE_150_70").window()}, windows
     assert c.warns == "foot-load" and "more[0] 4.02kg, more[1] 4.02kg under SORBOTHANE_150_70's" in c.message and \
         "feet[0]" not in c.message, c.message
 
@@ -179,8 +180,8 @@ def test_a_keystone_foot_is_unrated_and_rs_pro_is_found_by_its_number():
     c = _feet(foot="720")
     assert not c.passed and c.code == "bad-check-args" and \
         "720 has no load rating (none recorded from Keystone's catalogue, read for its sizes)" in c.message, c.message
-    assert dd.foot("RS PRO 1264314") is dd.RS_PRO_1264314 and dd.RS_PRO_1264314.span() == "up to 54.6kg"
-    assert dd.foot("SORBOTHANE_150_50").span() == "3.18kg to 6.35kg"
+    assert fd.foot("RS PRO 1264314") is fd.RS_PRO_1264314 and fd.RS_PRO_1264314.span() == "up to 54.6kg"
+    assert fd.foot("SORBOTHANE_150_50").span() == "3.18kg to 6.35kg"
 
 
 def test_a_foot_of_your_own_with_no_source_is_declared():

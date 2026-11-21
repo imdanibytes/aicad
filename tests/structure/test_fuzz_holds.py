@@ -34,8 +34,8 @@ from hypothesis import strategies as st
 from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, mm
 from aicad.core.units import Quantity
 from aicad.structure.kernel import structure_readings  # where holds solves the frame
-from aicad.parts import Extrusion
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import Extrusion
+from aicad.kits.cnc import frame_data as fd
 from aicad.profile import Profile
 
 E_AL, G_AL = 69000.0, 26000.0  # EN AW-6063 (Hydro), pinned by test_r1_extrusion

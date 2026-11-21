@@ -192,7 +192,7 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.kits.mech.train import Train
-    from aicad.parts.motors import Nema
+    from aicad.kits.mech.catalogue.motors import Nema
 
     source = caller_source()
     from aicad.core.part import export_target
@@ -325,7 +325,7 @@ def sag_ok(rod, load, span=None, *, limit=None, share=None, name: str | None = N
     the simply supported deflection (the bound checked) beside the fixed-end one, against `limit` (default 0.1mm: a
     judgement, no published limit). `span` default: the free length between the two direct children's bores it
     passes through, else its length."""
-    from aicad.parts.linear import Rod
+    from aicad.kits.mech.catalogue.linear import Rod
 
     source = caller_source()
     from aicad.core.part import export_target
@@ -350,7 +350,7 @@ def lifts_ok(servo, load, arm=None, *, preload=None, name: str | None = None) ->
     the horn's, when the load rides on a `ServoHorn`): F x arm against half its stall torque (the half unverified:
     vendor blogs); `preload` (a spring or band pressing the load down) warns, as does a follower that rests on the
     horn at the swing's lowest (the servo then holds the pen all the time: Evil Mad Scientist)."""
-    from aicad.parts.servos import Servo
+    from aicad.kits.mech.catalogue.servos import Servo
 
     source = caller_source()
     from aicad.core.part import export_target

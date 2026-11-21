@@ -4,7 +4,9 @@ curve as 1/speed (Gecko) to twice its last speed; a braked model; a declared NEM
 import pytest
 
 from aicad import N, g, m, mm
-from aicad.parts import Nema, PartError, data, drive_data as dd
+from aicad.kits.mech import Nema, drive_data as dd
+from aicad.parts import PartError
+from aicad.kits.mech.catalogue import data
 
 CM2 = (10 * mm) ** 2
 
@@ -119,8 +121,9 @@ def test_the_catalog_line_gives_the_supplies_and_the_brake():
 
 
 def test_the_star_import_has_the_nema_23_models():
-    """T6 concern: `from aicad.parts import *` gives the six NEMA23_* model constants."""
-    import aicad.parts as parts
+    """T6 concern: `from aicad.kits.mech import *` gives the six NEMA23_* model constants (the mech kit's catalogue,
+    open core O5)."""
+    import aicad.kits.mech as parts
 
     names = {"NEMA23_23HS22", "NEMA23_23HS30", "NEMA23_PKP268", "NEMA23_PKP268_BRAKE", "NEMA23_M_2222",
              "NEMA23_M_2231"}
@@ -151,7 +154,7 @@ def test_a_model_on_a_size_that_is_no_number_is_refused_cleanly():
     """Batch 4 (B3 minor): an unhashable size raised a stray TypeError on the way to the refusal."""
     with pytest.raises(PartError) as exc:
         Nema([17], model="zzz")
-    assert "aicad.parts has models for NEMA 23 only" in exc.value.message, exc.value.message
+    assert "the mech kit has models for NEMA 23 only" in exc.value.message, exc.value.message
 
 
 # --- batch 7 (audit m5, m10; the fact-check) ------------------------------------------------------------------------

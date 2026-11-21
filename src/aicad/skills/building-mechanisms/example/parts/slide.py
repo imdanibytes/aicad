@@ -8,7 +8,7 @@ vertical axis); one LM8UU per rod (chosen: the carriage is short and light) or t
 against tilt, as examples/stage does).
 
 building-mechanisms:
-- bought-in: the rods, the LM8UU, the Tr8x2 screw and the T8 nut are aicad.parts parts (Rod, LinearBearing,
+- bought-in: the rods, the LM8UU, the Tr8x2 screw and the T8 nut are the mech kit's parts (Rod, LinearBearing,
   LeadScrew, FlangeNut), their sizes from aicad catalog; the T8 nut's are vendor-typical.
 - guide-rods: the left rod pressed into the base (fixed: hole.bore(8 * mm, fit="press")), the right one in slide
   bores (floating: hole.bore(8 * mm, fit="slide")), the top's bores both sliding, so the pair never binds; each
@@ -30,7 +30,7 @@ carriage's pockets open upward, their lips on the bed."""
 from aicad import (M3, Assembly, Box, Datum, Holes, Part, Pose, hole, joint, min_wall, mm, no_interference,
                    screw_fits, xyz)
 from aicad.kits import mech
-from aicad.parts import LM8UU, T8, FlangeNut, LeadScrew, LinearBearing, Rod
+from aicad.kits.mech import LM8UU, T8, FlangeNut, LeadScrew, LinearBearing, Rod
 
 ROD_X = 25 * mm
 

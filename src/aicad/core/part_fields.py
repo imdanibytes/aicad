@@ -31,7 +31,6 @@ OPTIONAL: dict[str, OptionalField] = {
     "centreline": OptionalField((), "a tube's centreline, the points it is bent through"),
     "ovals": OptionalField((), "a tube's ovalised sections"),
     "grain": OptionalField(False, "whether a board part's grain direction matters (a cut along it)"),
-    "ply": OptionalField(None, "a moulded part's plies (a tire's carcass)"),
     "fdm_split": OptionalField(None, "a printed part's split into pieces that fit the printer (`fdm.split`)"),
     "own_density": OptionalField(None, "a part's own density, overriding its material's"),
     "class_ii": OptionalField(False, "an electrical part is double insulated (class II: no earth needed)"),

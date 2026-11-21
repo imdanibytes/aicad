@@ -8,18 +8,28 @@ bolts. `not_yet(query)` names a common ask aicad has no part for yet (`NOT_YET`:
 washer, a tube, a D rod), with how to model one as your own. Pure Python."""
 import difflib
 import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Kind:
+    """A kind of catalogue row a kit adds (open core O5, `Kit(kinds=...)`): its `name` (the rows' `kind`), a `query`
+    that finds it (`aicad catalog` alone prints it) and `own`, the lines under any row of it saying how to declare one
+    of your own."""
+
+    name: str
+    query: str
+    own: tuple = ()
+
+
+KINDS: dict = {}  # name -> Kind, each registered kit's (`aicad.catalog_kits`), in load order
 
 # A query that finds each kind (tests/test_catalog_discovery.py holds every kind to one)
 KIND_QUERIES = {
     "bolt": "M3", "insert": "M3 heatset", "bearing": "608", "connector": "usb-c", "contact": "aa spring",
-    "wood_screw": "#8 wood screw", "shaft": "d shaft", "panel_part": "panel", "motor": "nema17",
-    "coupler": "5x8", "lead_screw": "tr8x2", "flange_nut": "t8", "rod": "rod8", "linear_bearing": "lm8uu",
-    "shaft_support": "sk8", "bearing_block": "sc8uu", "rail": "mgn12", "carriage": "mgn12h",
-    "pillow_block": "kfl08", "hex_key": "hex key 2.5", "screwdriver": "ph2", "pulley": "gt2 pulley",
-    "idler": "idler", "belt": "gt2 belt", "servo": "sg90", "horn": "servo horn", "foot": "bumpon",
-    "board": "board", "ball_screw": "sfu1204", "ball_nut": "ball nut", "end_support": "bk12",
-    "extrusion": "2020", "t-nut": "t-nut", "bracket": "corner bracket", "drag_chain": "drag chain",
-    "spindle": "spindle", "collet": "er11", "end_mill": "end mill", "cable": "chainflex", "terminal": "jst xh",
+    "wood_screw": "#8 wood screw", "shaft": "d shaft", "panel_part": "panel",
+    "hex_key": "hex key 2.5", "screwdriver": "ph2", "foot": "bumpon",
+    "drag_chain": "drag chain", "cable": "chainflex", "terminal": "jst xh",
     "clip": "tie mount", "tie": "cable tie",  # W2
     "socket": "terminal block", "limit_switch": "limit switch", "power_supply": "psu",
     "stepper_driver": "stepper driver", "speed_controller": "speed controller",  # W3
@@ -31,8 +41,7 @@ KIND_QUERIES = {
     "clinch_nut": "clinch nut", "standoff": "m3 standoff",  # hardware spec §5
     "circlip": "circlip 25", "lip_seal": "lip seal 25x40", "shim": "shim 42x52", "screw_plug": "drain plug m16",
     "sealing_ring": "sealing ring 16", "breather": "breather",  # hardware spec §5
-    "dc_motor": "bldc",  # E5
-}
+}  # the core's; a kit's kinds give their own (`Kind.query`)
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '
         'screws and a port where it fixes on (examples/enclosure/parts/pcb.py models a bought-in board so)')
@@ -59,6 +68,20 @@ NOT_YET = (
 )
 
 
+def query_of(kind: str) -> str:
+    """The query that finds `kind`: the core's (`KIND_QUERIES`), a kit's (`Kind.query`), else the kind's name."""
+    if kind in KIND_QUERIES:
+        return KIND_QUERIES[kind]
+    found = KINDS.get(kind)
+    return found.query if found is not None else kind
+
+
+def own_of(kind: str) -> list:
+    """How to declare a row of a kit's `kind` of your own (`Kind.own`), else []."""
+    found = KINDS.get(kind)
+    return list(found.own) if found is not None else []
+
+
 def _items():
     from aicad.catalog_search import all_items
 
@@ -69,8 +92,7 @@ def kinds() -> list[dict]:
     """Each kind in the catalogue's order: `{"kind", "count", "try", "names"}`, `names` its first four items'."""
     out: dict[str, dict] = {}
     for item in _items():
-        entry = out.setdefault(item.kind, {"kind": item.kind, "count": 0, "try": KIND_QUERIES.get(item.kind,
-                                                                                                    item.kind),
+        entry = out.setdefault(item.kind, {"kind": item.kind, "count": 0, "try": query_of(item.kind),
                                            "names": []})
         entry["count"] += 1
         if len(entry["names"]) < 4:

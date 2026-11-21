@@ -1,4 +1,4 @@
-"""`DcMotor` (E5): a bought brushless or brushed DC motor (`aicad.parts.dc_motor_data`), placed as a stepper is, for
+"""`DcMotor` (E5): a bought brushless or brushed DC motor (`aicad.kits.mech.catalogue.dc_motor_data`), placed as a stepper is, for
 `mech.drives_ok` on any coordinate. Pure Python."""
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
@@ -8,8 +8,8 @@ from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _plain
-from aicad.parts.motors import shaft_turns
-from aicad.parts.dc_motor_data import DC_MOTORS, BLF42_01, DcMotorSpec
+from aicad.kits.mech.catalogue.motors import shaft_turns
+from aicad.kits.mech.catalogue.dc_motor_data import DC_MOTORS, BLF42_01, DcMotorSpec
 
 
 def dc_motor(name: str = "42BLF01") -> DcMotorSpec:

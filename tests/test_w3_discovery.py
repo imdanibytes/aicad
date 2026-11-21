@@ -316,8 +316,8 @@ def test_a_motor_over_its_drivers_range_warns_driver_current(sources):
     """The fifth code, on the bay: the same motor (2.8A) on a driver of its own whose range tops out at 2A."""
     variant = sources["bay"].replace('StepperDriver("DM556T")', 'StepperDriver(spec=replace(driver("DM556T"), '
                                      'name="DM_2A", amps=(1.0, 2.0)))').replace(
-        "from aicad.parts.drive_data import MKS_DLC32", "from dataclasses import replace\n\nfrom aicad.parts.drive_data import "
-        "MKS_DLC32\nfrom aicad.electrics.device_catalogue import driver")
+        "from aicad.kits.cnc import MKS_DLC32, Board", "from dataclasses import replace\n\nfrom aicad.kits.cnc import MKS_DLC32, "
+        "Board\nfrom aicad.electrics.device_catalogue import driver")
     wired = _checks(build(_machine(variant)))["electrics_ok(wired, driver.motor)"]
     assert wired.passed and wired.warns == "driver-current", (wired.status, wired.warns, wired.message)
     assert "2.8A" in wired.message and "2A" in wired.message and "allow('driver-current'" in wired.message

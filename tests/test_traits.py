@@ -33,10 +33,12 @@ def _catalogue_classes() -> dict:
 
     import aicad.kits.fluid as fluid_pkg
     import aicad.kits.mech as mech_pkg
+    import aicad.kits.mech.catalogue as mech_catalogue
 
     out = {}
     modules = [f"aicad.parts.{m.name}" for m in pkgutil.iter_modules(parts_pkg.__path__)]
     modules += [f"aicad.kits.mech.{m.name}" for m in pkgutil.iter_modules(mech_pkg.__path__)]
+    modules += [f"aicad.kits.mech.catalogue.{m.name}" for m in pkgutil.iter_modules(mech_catalogue.__path__)]
     modules += [f"aicad.kits.fluid.{m.name}" for m in pkgutil.iter_modules(fluid_pkg.__path__)]
     modules += ["aicad.kits.weld"]  # the welded Tube (trait "tube")
     # the catalogue's classes that live in the cables and electrics domains and the CNC kit (once read as aicad.parts.*)
@@ -66,7 +68,9 @@ def _catalogue_classes() -> dict:
                 "aicad.kits.cnc.controller",
                 "aicad.kits.cnc.cutting",
                 "aicad.kits.cnc.tool_data",
-                "aicad.kits.cnc.tools"]
+                "aicad.kits.cnc.tools",
+                "aicad.kits.cnc.frame",
+                "aicad.kits.cnc.boards"]
     for name_ in modules:
         mod = importlib.import_module(name_)
         for name, cls in inspect.getmembers(mod, inspect.isclass):
@@ -163,7 +167,7 @@ def test_has():
 
 
 def test_traits_are_inherited():
-    from aicad.parts.linear import Carriage
+    from aicad.kits.mech.catalogue.linear import Carriage
 
     class MyCarriage(Carriage):
         pass

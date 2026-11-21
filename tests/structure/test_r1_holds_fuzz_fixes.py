@@ -9,8 +9,8 @@ import pytest
 from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, joint, mm
 from aicad.structure.kernel import structure_measured as kstruct
 from aicad.structure.kernel import structure_readings
-from aicad.parts import Extrusion
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import Extrusion
+from aicad.kits.cnc import frame_data as fd
 from aicad.profile import Profile
 from aicad.structure.sections import make
 

@@ -512,7 +512,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
 
 
 def _allow(allow, source) -> tuple:
-    """`allow=[(cutter, part, depth), ...]` (R1): each a child cutter with a `tip` port (`aicad.parts.EndMill`, or
+    """`allow=[(cutter, part, depth), ...]` (R1): each a child cutter with a `tip` port (`cnc.EndMill`, or
     any part with one), a child part it may enter (a sacrificial spoilboard; a part pattern or a sub-assembly: each of
     its parts), and how deep, a length over 0; a cutter is not its own part, and a pair is given once
     (the kernel read the last entry's depth and named the first's)."""
@@ -532,7 +532,7 @@ def _allow(allow, source) -> tuple:
         tip = cutter.ports.get("tip") if isinstance(cutter, Part) else None
         if tip is None:
             raise _bad(f"turns allow: {short_name(cutter)} has no tip port: a cutter enters along its tip's direction "
-                       f"(aicad.parts.EndMill has one; give your part self.port(\"tip\", Datum.frame(..., "
+                       f"(cnc.EndMill has one; give your part self.port(\"tip\", Datum.frame(..., "
                        f"normal=\"-z\")))", source)
         if cutter is part:
             raise _bad(f"turns allow: {short_name(cutter)} is both the cutter and the part it enters: give the "

@@ -8,7 +8,9 @@ import pytest
 from aicad import Box, Datum, Part, evaluate, mm
 from aicad.catalog_search import lookup
 from aicad.kernel.faces import bounds, volume
-from aicad.parts import CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable, frame_data as fd, terminal
+from aicad.parts import CABLES, TERMINALS, CableSpec, DragChain, PartError, Terminal, cable, chain_data as fd, terminal
+from aicad.kits.mech import Nema, Servo
+from aicad.kits.cnc import Spindle
 from aicad.cables import catalogue as cd
 
 RESEARCH = [  # the spec's table (the research's): od mm, g/m, k moving, the chain radius it needs
@@ -202,26 +204,26 @@ def test_your_own_lines_make_one():
     rating with no rating_source, and its extra() raised)."""
     from aicad.actions import catalog_item
     from aicad.profile import Profile
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
     for kind, call in (("cable", "CableSpec"), ("terminal", "Terminal")):
-        line = CUSTOM_BY_KIND[kind][0]
+        line = own_lines(kind)[0]
         made = _made(line, call)
         assert made.name.startswith("MY_"), line
         out = catalog_item(made, Profile())
         assert out["kind"] == kind and out["values"] == "typical", out
-    plug = _made(CUSTOM_BY_KIND["terminal"][0], "Terminal")
+    plug = _made(own_lines("terminal")[0], "Terminal")
     assert plug.allowance.source.title == plug.rating_source.title == "its datasheet" and plug.allowance.typical
     assert catalog_item(plug, Profile())["rating"] == "4A per contact (its datasheet, typical)"
 
 
 def test_the_two_terminal_hints_agree():
     """replies.py's line and terminal()'s refusal show the same call."""
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
     with pytest.raises(PartError) as err:
         terminal("NOPE")
-    assert _made(err.value.message, "Terminal") == _made(CUSTOM_BY_KIND["terminal"][0], "Terminal")
+    assert _made(err.value.message, "Terminal") == _made(own_lines("terminal")[0], "Terminal")
     assert _made(err.value.message, "Terminal").rating_source.title == "its datasheet"
 
 
@@ -415,7 +417,7 @@ def test_a_spindles_and_a_servos_cable_leave_them():
     s = servo.spec
     assert tuple(side.n) == pytest.approx((1, 0, 0))
     assert tuple(side.origin) == pytest.approx((s.body_l.value - s.shaft_from_end.value, 0, 4))  # the far end, 4mm up
-    from aicad.parts import servos
+    from aicad.kits.mech.catalogue import servos
 
     assert servos.LEAD_UP.value == 4 and servos.LEAD_UP.typical and servos.LEAD_UP.source.note.startswith("assumed:")
 

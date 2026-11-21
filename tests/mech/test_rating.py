@@ -9,7 +9,7 @@ from aicad import N, deg, m, mm, rpm
 from aicad.errors import AicadError
 from aicad.kits import mech
 from aicad.kits.mech.rating import HOUR, dynamic_factor, equivalent_load, tooth_form
-from aicad.parts import ball_bearing
+from aicad.kits.mech import ball_bearing
 
 P = mech.GearSpec(19, 2 * mm, helix_angle=15 * deg, hand="left")
 G = mech.GearSpec(67, 2 * mm, helix_angle=15 * deg, hand="right")

@@ -154,8 +154,8 @@ board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into 
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
                    hole, holds_ok, joint, min_wall, mm, reach, screw_fits, xyz)
 from aicad.kits import fdm, mech
-from aicad.parts import (EIBOTBOARD, Board, Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok,
-                         wiring_ok)
+from aicad.kits.cnc import EIBOTBOARD, Board
+from aicad.parts import Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok, wiring_ok
 
 from lib.axis import PAPER_Z, X_GEO, Y_GEO, BedAxis, PenAxis
 

@@ -17,7 +17,7 @@ from aicad import (M5, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Pos
 from aicad.kernel import cnc_brep as B
 from aicad.kits.machining.cnc_rules import REACH
 from aicad.kernel.evaluate import evaluate
-from aicad.parts import Rail
+from aicad.kits.mech import Rail
 from aicad.profile import Profile
 
 CNC = Profile(process="cnc", material="aluminium_6061")

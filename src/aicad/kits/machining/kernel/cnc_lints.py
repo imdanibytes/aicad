@@ -533,7 +533,7 @@ def blank(node, frame, text: str, material: str, profile) -> str:
 
 
 def rail_datums(built, profile) -> list[Diagnostic]:
-    """R2 `rail-datum` (info): in each assembly, each cnc child's planes an `aicad.parts.Rail` child stands on, flush
+    """R2 `rail-datum` (info): in each assembly, each cnc child's planes an `mech.Rail` child stands on, flush
     (`kernel.connections.contacts`): skim them flat to Hiwin's 0.05mm per 200mm, halved where two rails stand on one
     plane. At the part's line, its world point the contact's centre."""
     from aicad.kernel.connections import contacts

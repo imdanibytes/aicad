@@ -7,7 +7,7 @@ import pytest
 
 from aicad import Assembly, Pose, build, deg, joint, mm, s
 from aicad.kits import mech
-from aicad.parts import BallNut, BallScrew, Carriage, Coupler, EndSupport, LinearBearing, Nema, Rail, Rod
+from aicad.kits.mech import BallNut, BallScrew, Carriage, Coupler, EndSupport, LinearBearing, Nema, Rail, Rod
 from tests.mech.test_r1_drives import Axis, Plate, Table
 
 

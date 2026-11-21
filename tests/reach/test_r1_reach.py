@@ -52,7 +52,7 @@ def test_a_bought_parts_bare_hole_is_named_by_its_path_not_its_repr():
     import dataclasses
 
     from aicad.core.graph import ModelError
-    from aicad.parts import EndSupport, screw_data
+    from aicad.kits.mech import EndSupport, screw_data
 
     holes = EndSupport(spec=dataclasses.replace(screw_data.BK10, screw=None)).record().holes
     with pytest.raises(ModelError) as exc:

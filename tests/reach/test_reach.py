@@ -4,7 +4,7 @@ position (`at=`), and a port's screw."""
 import pytest
 
 from aicad import M3, M4, Assembly, Box, Holes, Moved, Part, Shift, ball_key, build, deg, hole, mm, reach
-from aicad.parts import Coupler
+from aicad.kits.mech import Coupler
 
 
 class Plate(Part):

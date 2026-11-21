@@ -111,7 +111,7 @@ SLOT_HOLD = ("a T-nut in its slot", "Misumi rates a bracket with its screws and 
 
 def _in_slot(x: Built, y: Built) -> tuple | None:
     """(carry-over 11): where a T-nut sits in an extrusion's slot (the nut's box centre, world) when one of
-    `x`, `y` is an `aicad.parts.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
+    `x`, `y` is an `cnc.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
     0.2mm clear of the channel, so no contact finds it: its wings under the lip hold it, clamped by its screw."""
     if capable(x.part, "t-slot") and capable(y.part, "slot-clamp"):
         x, y = y, x

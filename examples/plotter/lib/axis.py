@@ -10,10 +10,9 @@ the pen axis exports the servo cable's junction on its carriage and the clips on
 
 Layout of one axis in its own frame (mm): the rods at y ±20, z 25, the belt's plane at z 57; the carriage's origin on
 the axis at x = pos; the end blocks' inner faces at ±(half + 40) (the travel, the carriage's half, 10 clear); the motor
-at -(half + 95), the idler at half + 90. The pen axis stands on its towers `drop` above the base (the paper's
-height), so its z 0 is the paper's level; the bed axis stands on the base. Sizes from examples/plotter_axis (read
-because building-mechanisms points to it) and the E1 probe's plotter, re-sized to A6: half travels 52.5 (X) and 74
-(Y)."""
+at -(half + 95), the idler at half + 90. The pen axis stands on its towers `drop` above the base (the paper's height),
+so its z 0 is the paper's level; the bed axis stands on the base. Sizes from examples/plotter_axis (read because
+building-mechanisms points to it) and the E1 probe's plotter, re-sized to A6: half travels 52.5 (X) and 74 (Y)."""
 import math
 from dataclasses import dataclass
 
@@ -22,7 +21,8 @@ from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, 
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import HARWIN_254, LM8UU, Clip, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
+from aicad.parts import HARWIN_254, Clip, set_screw
+from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
 
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge

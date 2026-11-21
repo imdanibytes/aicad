@@ -289,7 +289,7 @@ def test_a_quantity_pilot_hole_helper_is_plain():
 
 
 def test_the_shaft_fields_are_the_shared_data():
-    from aicad.parts import data
+    from aicad.kits.mech.catalogue import data
 
     assert (N17.shaft_length, N17.flat_length, N17.flat) == (24 * mm, 15 * mm, 4.5 * mm)
     assert (N23.shaft_length, N23.flat_length, N23.flat) == (20.6 * mm, 15 * mm, 5.8 * mm)

@@ -12,14 +12,14 @@ building-a-cnc-machine:
   spoilboard at the bottom of the stroke, nothing else meets.
 - cut: not applicable: no axis is driven here; the machine states its cut (cutting_force) and drives each
   axis against it.
-- tool: the spindle's nose= is measured (45mm, the maker publishes none); the cutter is an aicad.parts EndMill in its
+- tool: the spindle's nose= is measured (45mm, the maker publishes none); the cutter is a cnc EndMill in its
   collet, jointed to the nut, its tip from the stickout.
 - drives, tip, pen-lift, feet, switches, controller: not applicable: one axis, no motor, no frame, no board.
 machining-parts: the saddle is cut from 15mm plate in one setup, its faces as the plate gives them; the example
 shows the machine, not the part's drawing."""
 from aicad import Assembly, Box, Datum, Part, joint, mm, xyz
 from aicad.kits import mech
-from aicad.parts import EndMill, Spindle
+from aicad.kits.cnc import EndMill, Spindle
 
 NOSE = 45 * mm  # measured: DC52 listings give no nose length
 

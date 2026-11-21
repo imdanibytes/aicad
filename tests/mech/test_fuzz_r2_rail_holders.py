@@ -6,7 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.structure.kernel.stiffness_loops import _holder_of
-from aicad.parts import TNut
+from aicad.kits.cnc import TNut
 
 
 def _graph(nuts: int, members: int):

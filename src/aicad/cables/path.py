@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.cards._core import Source
-from aicad.parts.drive_data import Factor
+from aicad.core.sources import Factor
 
 TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is taken as it
 SOLVE_TOL = 1e-9  # mm (per mm of span): the span's closing error that counts as solved

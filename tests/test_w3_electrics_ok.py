@@ -13,8 +13,9 @@ from aicad.check_cache import _canon, _Context
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.electrics.kernel.electrics_measured import measure_rule
-from aicad.parts import Board, Cable, LimitSwitch, PowerSupply, SpeedController, Spindle, electrics_ok
-from aicad.parts.drive_data import MKS_DLC32
+from aicad.kits.cnc import Board, Spindle
+from aicad.parts import Cable, LimitSwitch, PowerSupply, SpeedController, electrics_ok
+from aicad.kits.cnc.board_data import MKS_DLC32
 from aicad.electrics.devices import _contact_power
 from aicad.electrics.device_catalogue import supply, switch
 from aicad.electrics.electrics_ok import RULES, ElectricsRule

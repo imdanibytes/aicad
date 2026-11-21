@@ -15,7 +15,7 @@ from aicad.cards._core import Source, Sourced, sourced
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
-from aicad.parts.drive_data import Factor
+from aicad.core.sources import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
 

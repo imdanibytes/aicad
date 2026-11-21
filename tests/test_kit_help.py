@@ -219,7 +219,8 @@ def test_a_builtin_kits_bad_help_raises(monkeypatch):
 
 
 @pytest.mark.parametrize("name, header", [
-    ("Spindle", "Spindle  (from aicad.parts import Spindle)"),  # parts re-exports the CNC kit's: as examples import it
+    ("Spindle", "cnc.Spindle  (from aicad.kits import cnc)"),  # the CNC kit's alone (open core O5)
+    ("Foot", "Foot  (from aicad.parts import Foot)"),  # the core's own part, ahead of any kit
     ("Swing", "mech.Swing  (from aicad.kits import mech)"),
 ])
 def test_a_bare_name_reads_the_core_first(name, header):

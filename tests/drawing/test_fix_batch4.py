@@ -171,7 +171,7 @@ def test_the_section_form_is_stricter():
 
 
 def test_no_made_parts_is_refused(tmp_path):
-    from aicad.parts import Rail
+    from aicad.kits.mech import Rail
 
     class Bought(Assembly):
         def build(self):

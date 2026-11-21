@@ -21,7 +21,7 @@ from aicad.kits.mech.extension import ExtensionSpec
 from aicad.kits.mech.kernel.sizing_measured import _pullout
 from aicad.kits.mech.kernel.virtual_work import Statics
 from aicad.mechanism.statics import balance_fix, taut
-from aicad.parts.drive_data import SERVO_FRACTION
+from aicad.kits.mech.catalogue.drive_data import SERVO_FRACTION
 
 TWO_PI = 2 * math.pi
 

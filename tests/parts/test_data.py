@@ -4,7 +4,8 @@ import pytest
 
 from aicad import M3, M4, M5, mm
 from aicad.cards import Sourced, nema_motor
-from aicad.parts import data
+from aicad.kits.mech.catalogue import data
+from aicad.parts import data as tools
 from aicad.parts.data import PartError
 
 
@@ -43,7 +44,7 @@ def test_typical_lengths_and_the_connector_say_so():
     (lambda: data.ball_bearing("609"), "623, 624, 625, 626, 688, 608"),
     (lambda: data.coupler(5 * mm, 8 * mm, kind="disc"), "helical, slit, oldham, jaw"),  # R1: Misumi's kinds
     (lambda: data.rod(6 * mm), "8, 10, 12mm"),
-    (lambda: data.hex_key(7), "1.5, 2, 2.5, 3, 4, 5, 6, 8"),
+    (lambda: tools.hex_key(7), "1.5, 2, 2.5, 3, 4, 5, 6, 8"),
     (lambda: data.rail("MGN20"), "MGN9, MGN12, MGN15, HGR15, HGR20"),  # R1: MGN15 and HGR are aicad's
 ])
 def test_an_unknown_size_is_bad_part_naming_the_sizes(call, words):
@@ -77,20 +78,20 @@ def test_the_608_shoulders():
 
 def test_din_911_keys():
     """Spec §9.1: DIN 911 2.5mm key: 56/18."""
-    k = data.hex_key(2.5)
+    k = tools.hex_key(2.5)
     assert (k.s, k.e, k.l1, k.l2) == (2.5 * mm, 2.82 * mm, 56 * mm, 18 * mm)
-    assert data.key_for(M3) is k and data.key_for(M4).s == 3 * mm and data.key_for(M5).s == 4 * mm
+    assert tools.key_for(M3) is k and tools.key_for(M4).s == 3 * mm and tools.key_for(M5).s == 4 * mm
     assert "Böllhoff" in k.source_text and not k.typical
-    assert data.screwdriver("PH1").shaft_d == 4 * mm and data.screwdriver("PH1").handle_d == 18 * mm
-    assert data.screwdriver("PH1").typical and data.HAND_D == 20 * mm
+    assert tools.screwdriver("PH1").shaft_d == 4 * mm and tools.screwdriver("PH1").handle_d == 18 * mm
+    assert tools.screwdriver("PH1").typical and tools.HAND_D == 20 * mm
 
 
 def test_a_flat_head_takes_iso_10642s_key():
     """The vise's finding: an M6 countersunk head takes a 4mm key (ISO 10642), not the M6 cap screw's 5mm."""
     from aicad import M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT
 
-    assert [data.key_for(b).s for b in (M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT)] == [2 * mm, 2.5 * mm, 3 * mm, 4 * mm]
-    assert data.key_for(data.M6).s == 5 * mm
+    assert [tools.key_for(b).s for b in (M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT)] == [2 * mm, 2.5 * mm, 3 * mm, 4 * mm]
+    assert tools.key_for(data.M6).s == 5 * mm
 
 
 def test_vendor_values_are_typical_never_standard():
@@ -110,7 +111,7 @@ def test_lead_screws():
 
 
 def test_every_item_is_sourced():
-    for item in data.ITEMS:
+    for item in (*tools.ITEMS, *data.ITEMS):
         values = item.values()
         assert values, item
         for name, value in values.items():
@@ -155,7 +156,7 @@ def test_nema_returns_its_constants_and_key_for_refuses_a_non_bolt():
     assert data.nema(17) is data.NEMA17 and data.NEMA17.import_name == "NEMA17"
     assert data.nema(17, length=48 * mm).import_name is None
     with pytest.raises(PartError) as exc:
-        data.key_for("M3")
+        tools.key_for("M3")
     assert exc.value.code == "bad-part" and "Bolt" in exc.value.message
 
 

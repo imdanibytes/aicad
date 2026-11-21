@@ -32,10 +32,14 @@ from aicad.catalog import UNC6_32, Bolt
 from aicad.core.graph import ModelError
 from aicad.kernel.evaluate import evaluate
 from aicad.hole.kernel.hole_checks import hole_axes
-from aicad.parts import (BallNut, BearingBlock, Board, Bracket, Carriage, EndSupport, Extrusion, FlangeNut, Foot, Nema,
-                         PillowBlock, Rail, ShaftSupport, TNut, data, drive_data, frame_data, nema, screw_data)
+from aicad.kits.mech import (BallNut, BearingBlock, Carriage, EndSupport, FlangeNut, Nema, PillowBlock, Rail,
+                             ShaftSupport, drive_data, nema, screw_data)
+from aicad.kits.cnc import Board, Bracket, Extrusion, TNut, board_data
+from aicad.kits.cnc import frame_data
+from aicad.kits.mech.catalogue import data
+from aicad.parts import Foot, foot_data
 from aicad.parts.data import HEAD_MARGIN
-from aicad.parts.frame_data import NUT_FREE, TAP_DEPTH
+from aicad.kits.cnc.frame_data import NUT_FREE, TAP_DEPTH
 
 TOL = 1e-6  # the kernel's FIT_TOL: a fit at its limit to within float noise passes
 FUZZ = settings.default.max_examples > 25  # `--hypothesis-profile=fuzz`: every property runs its full count
@@ -124,11 +128,11 @@ def _stated() -> list[Stated]:
         h = _v(s.height)
         out.append(Stated(f"Rail {s.name}", lambda s=s: Rail(spec=s, length=100 * mm), "holes", s.screw,
                           _v(s.hole_d), (_v(s.cbore_d), _v(s.cbore_h)), 2, h, -1, h))
-    for s in drive_data.KEYSTONE_FEET.values():  # "the head in its counterbore from below"
+    for s in foot_data.KEYSTONE_FEET.values():  # "the head in its counterbore from below"
         h = _v(s.h)
         out.append(Stated(f"Foot {s.name}", lambda s=s: Foot(spec=s), "hole", s.screw, _v(s.hole_d),
                           (_v(s.cb_d), _v(s.cb_depth)), 2, -h, +1, h, count=1, grid=((0.0, 0.0),)))
-    for s in drive_data.BOARDS.values():  # "drilled from the board's top", the screws down into standoffs
+    for s in board_data.BOARDS.values():  # "drilled from the board's top", the screws down into standoffs
         t = _v(s.thickness)
         out.append(Stated(f"Board {s.name}", lambda s=s: Board(spec=s), "mounting_holes", s.screw, _v(s.hole_d),
                           None, 2, t, -1, t))

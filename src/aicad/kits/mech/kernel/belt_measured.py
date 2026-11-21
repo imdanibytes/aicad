@@ -12,7 +12,7 @@ from aicad.core.units import Quantity, deg, g, m, mm
 from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import Built, placed_direction
 from aicad.kernel.units import frame_of, rel
-from aicad.parts import drive_data as dd
+from aicad.kits.mech import drive_data as dd
 
 CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's over its engagement (assumed)
 

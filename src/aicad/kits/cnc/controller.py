@@ -111,7 +111,7 @@ def step_ports(board) -> list:
 
 
 def _boards(machine) -> list:
-    from aicad.parts.boards import Board
+    from aicad.kits.cnc.boards import Board
 
     out, stack = [], [machine]
     while stack:
@@ -130,7 +130,7 @@ def controller_ok(machine, *, board=None, firmware="grbl_esp32", tool=None, name
     the part that does the work (a pen, a laser head: the machine axes are its motion relative to the work, ISO 841),
     default the `EndMill`s and `Spindle`s below the machine."""
     from aicad.core.part import export_target
-    from aicad.parts.boards import Board
+    from aicad.kits.cnc.boards import Board
 
     source = caller_source()
     if not isinstance(machine, Assembly):

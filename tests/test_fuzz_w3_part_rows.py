@@ -17,7 +17,7 @@ from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.hole import HoleError
 from aicad.parts.data import PartError
-from aicad.parts.drive_data import MKS_DLC32, BoardPort
+from aicad.kits.cnc.board_data import MKS_DLC32, BoardPort
 from aicad.electrics.devices import switch_geometry
 from aicad.electrics.device_catalogue import SwitchSpec
 

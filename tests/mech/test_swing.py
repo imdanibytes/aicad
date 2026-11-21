@@ -6,7 +6,7 @@ import pytest
 from aicad import Assembly, Box, Part, build, deg, mm, reach
 from aicad.checks import Moved, Rotate
 from aicad.kits import mech
-from aicad.parts import Servo, ServoHorn
+from aicad.kits.mech import Servo, ServoHorn
 
 
 class Collar(Part):

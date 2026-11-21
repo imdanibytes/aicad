@@ -29,6 +29,10 @@ A kit's module ends with its declaration, registered on import:
 - the traits section: `traits`, the part traits it adds (`aicad.traits.Trait`, one kit per name, each with the
   capabilities the core's checks read it by), merged into the trait registry, by its handler, `aicad.trait_kits`.
 
+- the catalogue section: `rows`, its catalogue rows (`"module:attr"` names of lists of rows, read on first use after
+  the core's), and `kinds`, the kinds of row it adds (`aicad.catalog_kinds.Kind`: a query, how to declare your own),
+  by its handler, `aicad.catalog_kits`.
+
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
 name the core has), `refs(kit, every)` (its names of other kits' things), `added`, `dropped`, `ordered(kits)`,
@@ -61,7 +65,7 @@ SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
 # each section's handler module
 SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits",
-            "aicad.trait_kits")
+            "aicad.trait_kits", "aicad.catalog_kits")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
@@ -112,6 +116,9 @@ class Kit:
     material_values: tuple = ()
     # the traits section (`aicad.trait_kits`)
     traits: tuple = ()
+    # the catalogue section (`aicad.catalog_kits`)
+    rows: tuple = ()
+    kinds: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

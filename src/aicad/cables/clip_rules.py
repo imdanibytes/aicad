@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
 from aicad.cables.clip_catalogue import article
-from aicad.parts.drive_data import Factor
+from aicad.core.sources import Factor
 from aicad.process import is_printed
 
 AICAD_MIDDLE = Source("aicad's own mount sizing", "a push mount's hole at its window's middle (a nominal where only "
@@ -202,7 +202,6 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
     from aicad.catalog import data as cat
     from aicad import hole
     from aicad.hole.checks import min_engagement
-    from aicad.parts.frame_data import NUT_FREE
 
     case = case if case is not None else ClipCase(process, wall, slot, allowance, across_layers, bundle)
 
@@ -319,12 +318,13 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                                          ("a T-slot clip for its slot", {"families": ("t_slot",)}),
                                          ("an adhesive base", {"families": ("adhesive_base",)}),
                                          before=('fix="adhesive"',) if spec.adhesive is not None else ()))
-            floor = _tnuts()[nut].height.value + NUT_FREE.value  # its tapped hole runs on to the slot's floor
+            free = _tnuts()[nut].free
+            floor = _tnuts()[nut].height.value + free.value  # its tapped hole runs on to the slot's floor
             return Mount((), f"{article(name)} {name} into a {nut} T-nut in the {slot:g}mm slot",
                          buy=((name, 1), (nut, 1)), kinds={name: "screw", nut: "t-nut"},
                          thread=(ENGAGE_MIN.value * d, floor,
                                  f"at least 1·d ({SCREW_FITS.title}) into the {nut}, its tip no deeper than the "
-                                 f"slot's floor, {floor:g}mm under its mouth ({NUT_FREE.source.title})"),
+                                 f"slot's floor, {floor:g}mm under its mouth ({free.source.title})"),
                          screw=name, engagement=None)
         if fdm:
             insert = getattr(cat, f"{name}_HEATSET", None)
@@ -916,9 +916,11 @@ def split_at(length: float, limit: float) -> list:
 
 
 def _tnuts() -> dict:
-    from aicad.parts.frame_data import TNUTS
+    """The catalogue's T-nuts by name (its rows of kind "t-nut", a kit's: the cnc kit's frame), each with its `slot`,
+    `screw`, core `height` and `free` depth under it."""
+    from aicad.catalog_search import all_items
 
-    return TNUTS
+    return {t.name: t for t in all_items() if t.kind == "t-nut"}
 
 
 def __getattr__(name: str):

@@ -31,7 +31,7 @@ Options
 from aicad import (M3, M3_FLAT, Assembly, N, buy, centre_of_mass, check, deg, gap, joint, m, mm, no_interference, rpm,
                    s, screw_fits)
 from aicad.kits import mech
-from aicad.parts import DcMotor
+from aicad.kits.mech import DcMotor
 
 from parts.housing import BackHalf, FrontHalf
 from parts.impeller import Impeller

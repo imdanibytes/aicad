@@ -30,8 +30,8 @@ from aicad.core.graph import ModelError
 from aicad.structure.kernel import stiffness_measured as tip
 from aicad.kits.mech.kernel import tip_calibrate as tc
 from aicad.kits import cnc, mech
-from aicad.parts import Bracket, Extrusion, TNut
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import Bracket, Extrusion, TNut
+from aicad.kits.cnc import frame_data as fd
 from aicad.structure import springs
 from tests.mech.test_r3_tnut_corner import _Beam
 
@@ -331,7 +331,8 @@ def test_a_cut_reads_the_dials_compliance_at_the_cuts_force(captured):
     is the dial's compliance (moved/force) times it; with no cutter on the loop the line says nothing of one."""
     import re
 
-    from aicad.parts import C3D_201, cutting_force
+    from aicad.kits.cnc import C3D_201
+    from aicad.kits.cnc import cutting_force
 
     cut = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=0 * mm)
     moved = model(captured, "z", 0.5)
@@ -370,7 +371,7 @@ def test_a_factor_outside_0_3_to_3_is_refused(captured, s, side):
 
 
 def test_a_coarse_dial_or_a_stray_direction_is_bad_check_args():
-    from aicad.parts import Carriage
+    from aicad.kits.mech import Carriage
 
     block = Carriage("MGN12H")
 
@@ -440,7 +441,7 @@ NUT_Z = '''
 from aicad import *
 from aicad.kits import cnc, mech
 from dataclasses import replace
-from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle, spindle
+from aicad.kits.cnc import C3D_201, EndMill, EndMillSpec, Spindle, spindle
 from parts.router import COLLET, NOSE, ZStage
 
 

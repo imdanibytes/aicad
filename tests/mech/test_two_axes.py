@@ -182,7 +182,7 @@ class BeltTable(Assembly):
     order = "xy"
 
     def build(self):
-        from aicad.parts import Idler, Pulley
+        from aicad.kits.mech import Idler, Pulley
         from tests.mech.test_belt_motion import Carriage
 
         self.bed = BeltBed()

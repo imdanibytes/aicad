@@ -5,31 +5,11 @@ import pytest
 
 from aicad import A, V, mm
 from aicad.core.pins import check_pins, commons, pins_of
-from aicad.parts import (
-    BUTTONS,
-    CONTACTORS,
-    CONTROLLERS,
-    DRIVERS,
-    INLETS,
-    NEMA23_MODELS,
-    SERVOS,
-    SPINDLES,
-    SUPPLIES,
-    SWITCHES,
-    Board,
-    Contactor,
-    EarthStud,
-    IecInlet,
-    LimitSwitch,
-    MainsButton,
-    Nema,
-    PowerSupply,
-    Servo,
-    SpeedController,
-    Spindle,
-    StepperDriver,
-)
-from aicad.parts.drive_data import BOARDS, BoardPort
+from aicad.parts import (BUTTONS, CONTACTORS, CONTROLLERS, DRIVERS, INLETS, SUPPLIES, SWITCHES, Contactor, EarthStud,
+                         IecInlet, LimitSwitch, MainsButton, PowerSupply, SpeedController, StepperDriver)
+from aicad.kits.mech import NEMA23_MODELS, SERVOS, Nema, Servo
+from aicad.kits.cnc import SPINDLES, Board, Spindle
+from aicad.kits.cnc.board_data import BOARDS, BoardPort
 
 # the rows whose solids are not drawn (no length, no body: W3's test_w3_elec_parts.BUILDABLE): their pins are held
 # against their Power by `test_an_unbuilt_sensors_pins_pass_check_pins`

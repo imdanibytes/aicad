@@ -296,7 +296,7 @@ class _Bands:
         """Fail the stroke (`_BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved
         so far and as built, more than `drive_data.stroke_limit`: its tension would change by more than Gates'
         minimum running tension (G2b Task 7 fix round 1 I2)."""
-        from aicad.parts.drive_data import stroke_limit
+        from aicad.kits.mech.catalogue.drive_data import stroke_limit
 
         if name not in self._built:
             self._built[name] = solve_belt(self.node, belt)

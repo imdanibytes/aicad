@@ -10,7 +10,8 @@ from aicad import Assembly, cables_ok, deg, mm, reach, s
 from aicad.errors import AicadError
 from aicad.help_pages import topic_text
 from aicad.kits import mech
-from aicad.parts import Cable, Idler, Nema, Pulley
+from aicad.parts import Cable
+from aicad.kits.mech import Idler, Nema, Pulley
 from tests.mech.test_swing import PenLift
 from tests.mech.test_w1_sweep_fixes import Arm, Block
 

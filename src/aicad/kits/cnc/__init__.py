@@ -16,25 +16,28 @@
   settings, FluidNC's axes, commissioning; `aicad help controller`);
 - `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`: `GRBL` for grbl's defaults).
 
-The catalogue sells the kit's parts too (`aicad.parts.Spindle`, `aicad.parts.EndMill`, `aicad.parts.cutting_force`), and
-`aicad.controller_ok` is the kit's. Pure Python: never imports OCP or `aicad.kernel`."""
-# the catalogue first: `aicad.parts` re-exports this kit's parts under their old names (Spindle, EndMill,
-# cutting_force), so a first import of the kit loads it before the kit's own modules ask it for their bases
-import aicad.parts  # noqa: F401, E402
-from aicad.kit import Kit, register  # noqa: E402
-from aicad.kits.cnc import cnc_traits  # noqa: E402
-from importlib import import_module  # noqa: E402
+The kit sells a machine's frame, head and boards (`Kit(rows=...)`, open core O5): `Extrusion`, `TNut`, `Bracket`
+(`frame_data`: `HFS5_2040`, `HNTT5_5`, ...), `Spindle`, `EndMill` (`tool_data`) and `Board` (`board_data`:
+`MKS_DLC32`, `ARDUINO_UNO`, ...), each found by `aicad catalog` and imported from here (`from aicad.kits.cnc import
+HFS5_2040`). Pure Python: never imports OCP or `aicad.kernel`."""
+from importlib import import_module
 
-# name -> the kit's module it is read from, on first use (PEP 562): `aicad.parts` loads the cutting head, never
-# tip_ok or the controller's measure
+from aicad.kit import Kit, register
+from aicad.kits.cnc import board_data, cnc_kinds, cnc_materials, cnc_traits, frame_data, tool_data
+from aicad.kits.cnc.board_data import *  # noqa: F403 (the boards' data)
+from aicad.kits.cnc.boards import Board
+from aicad.kits.cnc.frame import Bracket, Extrusion, TNut
+from aicad.kits.cnc.frame_data import *  # noqa: F403 (the frame's data)
+from aicad.kits.cnc.tool_data import *  # noqa: F403 (the cutting head's data)
+from aicad.kits.cnc.tools import EndMill, Spindle
+
+# name -> the kit's module it is read from, on first use (PEP 562): the catalogue loads, never tip_ok or the
+# controller's measure
 _NAMES = {
     **dict.fromkeys(("FIRMWARES", "ControllerOk", "Firmware", "controller_ok"), "aicad.kits.cnc.controller"),
     **dict.fromkeys(("CUT_MATERIALS", "CutForces", "CutMaterial", "cutting_force"), "aicad.kits.cnc.cutting"),
     **dict.fromkeys(("GRBL", "Homing"), "aicad.kits.cnc.homing"),
     **dict.fromkeys(("Dial", "TipOk", "tip_ok"), "aicad.kits.cnc.tip"),
-    **dict.fromkeys(("COLLETS", "END_MILLS", "SPINDLES", "ColletSpec", "EndMillSpec", "SpindleShaft", "ToolSpec",
-                     "collet", "end_mill", "spindle"), "aicad.kits.cnc.tool_data"),
-    **dict.fromkeys(("EndMill", "Spindle"), "aicad.kits.cnc.tools"),
 }
 
 
@@ -46,11 +49,18 @@ def __getattr__(name: str):
     value = globals()[name] = getattr(import_module(module), name)
     return value
 
-__all__ = sorted(_NAMES)
+
+CATALOGUE = ["Board", "Bracket", "EndMill", "Extrusion", "Spindle", "TNut", "board_data", "frame_data", "tool_data",
+             *board_data.__all__, *frame_data.__all__, *tool_data.__all__]
+__all__ = sorted({*_NAMES, *CATALOGUE})
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cnc.kit`
 KIT = register(Kit(
     name="cnc", module=__name__, requires=("mech",),
-    summary="a machine tool's head and controller: Spindle, EndMill, cutting_force, tip_ok, controller_ok, homing",
+    summary="a machine tool's frame, head, boards and controller: Extrusion, TNut, Bracket, Spindle, EndMill, Board, "
+            "cutting_force, tip_ok, controller_ok, homing",
     packs=("aicad.kits.cnc.kernel.fab_controller",),  # the fab pack's controller/ (a passing controller_ok)
-    traits=cnc_traits.TRAITS))
+    traits=cnc_traits.TRAITS,
+    rows=("aicad.kits.cnc.frame_data:ITEMS", "aicad.kits.cnc.tool_data:ITEMS", "aicad.kits.cnc.board_data:ITEMS"),
+    kinds=cnc_kinds.KINDS,
+    materials=cnc_materials.MATERIALS))  # its spindles' and extrusions' pseudo-materials (effective densities)

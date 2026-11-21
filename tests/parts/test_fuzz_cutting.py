@@ -19,7 +19,7 @@ from hypothesis import strategies as st
 from aicad import N, mm, rpm
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
-from aicad.parts import cutting_force
+from aicad.kits.cnc import cutting_force
 from aicad.kits.cnc import tool_data as td
 
 UNIT_POWER = {"hardwood": 273.0, "plywood": 273.0, "oak": 273.0, "pmma": 273.0, "polycarbonate": 273.0,

@@ -1,11 +1,11 @@
 """GT2 pulleys and idlers (G2b spec §1): `Pulley` and `Idler`, bought-in parts with sourced dimensions
-(`aicad.parts.drive_data`); a `mech.Belt` wraps them by their `belt` port. Pure Python."""
+(`aicad.kits.mech.catalogue.drive_data`); a `mech.Belt` wraps them by their `belt` port. Pure Python."""
 from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.parts.data import _plain, set_screw
-from aicad.parts.drive_data import IDLER_20T, PULLEY_20T, IdlerSpec, PulleySpec, idler, pulley
+from aicad.kits.mech.catalogue.drive_data import IDLER_20T, PULLEY_20T, IdlerSpec, PulleySpec, idler, pulley
 
 
 class Pulley(Part):

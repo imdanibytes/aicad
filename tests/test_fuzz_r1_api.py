@@ -23,7 +23,14 @@ from aicad import M4, N, build, feet_ok, mm, s, xyz
 from aicad.core.units import _DIMS, Quantity
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.parts import BallNut, BallScrew, Bracket, Coupler, DragChain, EndMill, EndSupport, Extrusion, Nema, Spindle, TNut, ball_nut, ball_screw, bracket, collet, coupler, cutting_force, data, drag_chain, drive_data, end_mill, end_support, extrusion, frame_data, nema, screw_data, spindle, t_nut
+from aicad.kits.mech import (BallNut, BallScrew, Coupler, EndSupport, Nema, ball_nut, ball_screw, coupler, drive_data,
+                             end_support, nema, screw_data)
+from aicad.kits.cnc import (Bracket, EndMill, Extrusion, Spindle, TNut, bracket, collet, end_mill, extrusion, spindle,
+                            t_nut)
+from aicad.kits.cnc import frame_data
+from aicad.kits.mech.catalogue import data
+from aicad.parts import CHAINS, DragChain, drag_chain
+from aicad.kits.cnc import cutting_force
 from aicad.kits.cnc import tool_data
 from aicad.kits.cnc.cutting import CUT_MATERIALS
 from tests.kernel import fuzz_isolation
@@ -59,7 +66,7 @@ WILD = st.one_of(NUMS, st.floats(-1e4, 1e4))
 quantities = st.builds(Quantity, NUMS, st.sampled_from(sorted(_DIMS)))
 NAMES = sorted({*screw_data.BALL_SCREWS, *screw_data.BALL_NUTS, *screw_data.END_SUPPORTS, *tool_data.COLLETS,
                 *tool_data.END_MILLS, *tool_data.SPINDLES, *frame_data.EXTRUSIONS, *frame_data.TNUTS,
-                *frame_data.BRACKETS, *frame_data.CHAINS, *drive_data.NEMA23_MODELS, *screw_data.FIXED_ENDS,
+                *frame_data.BRACKETS, *CHAINS, *drive_data.NEMA23_MODELS, *screw_data.FIXED_ENDS,
                 *screw_data.FLOATING_ENDS, *CUT_MATERIALS, "helical", "slit", "oldham", "jaw", "red", "blue"})
 names = st.one_of(st.sampled_from(NAMES), st.sampled_from(NAMES).map(lambda n: f" {n.lower()}\t"),
                   st.text(max_size=12))
@@ -98,7 +105,7 @@ LOOKUPS = {
     "extrusion": (extrusion, st.fixed_dictionaries({"name": arg(st.sampled_from(list(frame_data.EXTRUSIONS)))})),
     "t_nut": (t_nut, st.fixed_dictionaries({"name": arg(st.sampled_from(list(frame_data.TNUTS)))})),
     "bracket": (bracket, st.fixed_dictionaries({"name": arg(st.sampled_from(list(frame_data.BRACKETS)))})),
-    "drag_chain": (drag_chain, st.fixed_dictionaries({"name": arg(st.sampled_from(list(frame_data.CHAINS)))})),
+    "drag_chain": (drag_chain, st.fixed_dictionaries({"name": arg(st.sampled_from(list(CHAINS)))})),
     "coupler": (coupler, st.fixed_dictionaries({}, optional={
         "d1": arg(st.sampled_from([5, 6.35, 8, 10]).map(lambda v: v * mm)),
         "d2": arg(st.sampled_from([5, 6.35, 8, 10]).map(lambda v: v * mm)),
@@ -156,7 +163,7 @@ def _parts(arg, tray):
         "Bracket": (Bracket, st.fixed_dictionaries({}, optional={
             "name": arg(st.sampled_from(list(frame_data.BRACKETS)))})),
         "DragChain": (DragChain, st.fixed_dictionaries({}, optional={
-            "name": arg(st.sampled_from(list(frame_data.CHAINS))), "stroke": LEN(1, 600), "pitch": LEN(0, 30),
+            "name": arg(st.sampled_from(list(CHAINS))), "stroke": LEN(1, 600), "pitch": LEN(0, 30),
             "position": LEN(-300, 300), "tray": tray})),
         "Nema": (Nema, st.fixed_dictionaries({}, optional={
             "size": arg(st.sampled_from([14, 17, 23])), "length": arg(st.one_of(st.none(), of("length", 20, 120))),

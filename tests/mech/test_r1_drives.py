@@ -7,7 +7,7 @@ import pytest
 
 from aicad import Assembly, Box, Length, Load, N, Part, Pose, build, deg, joint, mm, s
 from aicad.kits import mech
-from aicad.parts import BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, PillowBlock, Rail, screw_data as sd
+from aicad.kits.mech import BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, PillowBlock, Rail, screw_data as sd
 from tests.mech.test_lead_screw import Stand
 
 
@@ -348,7 +348,7 @@ def test_a_ball_screw_on_one_supported_end_names_a_fixed_one():
 def test_a_lead_screw_drive_gains_three_passing_results():
     """Decisions 23, 24, 27: D1's stand (a vertical Tr8x2, no supports) gives its torque first, then its speed
     (unchecked: no supports), its thrust and its holding (a Tr8x2 self-locks), all passing."""
-    from aicad.parts import Nema
+    from aicad.kits.mech import Nema
 
     class Driven(Stand):
         def build(self):
@@ -391,7 +391,7 @@ def test_a_motor_with_no_torque_data_fails_its_torque_and_thrust_alone():
     thrust = got["drives(motor): thrust"]
     assert thrust.status == "fail" and "peak thrust 13.5N against buckling 9.84kN" in thrust.message, thrust.message
     assert "; the stall thrust (2π·T·η1/l) cannot be read without a holding torque: u.axis.motor (NEMA23 55mm) has " \
-           "no torque data in aicad.parts" in thrust.message
+           "no torque data in the mech kit" in thrust.message
     # batch 7 (audit m11): a NEMA 23's example values, not a NEMA 17's 0.45N·m and 57g·cm²
     assert "Nema(..., torque=1.26*N*m, inertia=300*g*cm**2)" in thrust.message and "0.45" not in thrust.message
     assert got["drives(motor): speed"].status == "pass" and got["drives(motor): holding"].warns == "backdrives"
@@ -459,7 +459,7 @@ def test_a_lead_screw_on_two_supported_ends_reads_its_critical_speed():
 def test_a_stronger_coupler_of_the_same_kind_comes_first():
     """T8 M5: a slit mount over its 1N·m is told the slit od 25 (2N·m), not the cheaper-rated jaw (1.8N·m)."""
     from aicad.kits.mech.kernel.sizing_measured import _stronger_coupler
-    from aicad.parts.data import COUPLERS
+    from aicad.kits.mech.catalogue.data import COUPLERS
 
     slit20 = next(c for c in COUPLERS if c.style == "slit" and c.d2.value == 8 and c.od.value == 20)
     assert _stronger_coupler(slit20, 1.5).startswith('a coupler rated over it (Coupler(6.35*mm, 8*mm, kind="slit", '

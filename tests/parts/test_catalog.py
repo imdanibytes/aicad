@@ -31,7 +31,7 @@ def test_aicad_catalog_lm8uu_says_how_to_place_it(capsys):
     assert main(["catalog", "lm8uu"]) == 0
     out = capsys.readouterr().out
     line = next(line for line in out.splitlines() if line.startswith("linear_bearing LM8UU"))
-    assert "(from aicad.parts import LM8UU)" in line and 'place it: LinearBearing("LM8UU")' in line
+    assert "(from aicad.kits.mech import LM8UU)" in line and 'place it: LinearBearing("LM8UU")' in line
     assert "od=15mm" in line and "groove_pitch=17.5mm" in line and "source MYT" in line
     assert 'your own: LinearBearingSpec(name="LMK8UU"' in out
 
@@ -47,7 +47,7 @@ def test_the_bearings_your_own_line_is_the_working_form_with_its_shoulders(capsy
     BallBearingSpec(...) of aicad.parts adds its shoulders)`, which did not lead to the working form. It is that form,
     and it runs: hole.bore(shoulder=True) takes it."""
     from aicad import hole, mm  # noqa: F401 - the line's names
-    from aicad.parts import BallBearingSpec
+    from aicad.kits.mech import BallBearingSpec
 
     assert main(["catalog", "608"]) == 0
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("your own: "))
@@ -132,7 +132,7 @@ def test_the_nema_line_prints_the_path_of_the_holding_torque_with_its_band(capsy
 
 
 def test_the_nema_23s_supplies_are_a_method_path():
-    from aicad.parts.data import NEMA23_M_2222
+    from aicad.kits.mech.catalogue.data import NEMA23_M_2222
 
     extra = NEMA23_M_2222.extra()
     assert extra["torque.supplies()"] == "24/45/75V" and "supplies" not in extra
@@ -190,7 +190,7 @@ def test_a_dimension_named_like_a_non_bought_reply_key_prints_as_a_dimension(cap
     assert main(["catalog", "mgn12c", "--json"]) == 0
     item = json.loads(capsys.readouterr().out)["items"][0]
     assert item["clearance"] == {"value": 3.0, "unit": "mm"}  # the reply is as before
-    assert item["module"] == "aicad.parts"
+    assert item["module"] == "aicad.kits.mech"  # the row is the mech kit's (open core O5)
 
 
 def test_a_dimension_named_like_a_reply_key_is_refused_in_the_reply():

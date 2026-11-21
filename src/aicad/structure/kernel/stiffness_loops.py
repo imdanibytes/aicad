@@ -1250,7 +1250,7 @@ def _member_band(m, b, joints=(), attach=()) -> tuple:
         sec = catalog(b.part)
         spec = b.part.spec
         source = getattr(getattr(spec, "j", None), "source", None)
-        from aicad.parts.frame_data import TORSION_SOLVED, TORSION_SOLVED_CELLS, TORSION_TYPICAL
+        from aicad.kits.cnc.frame_data import TORSION_SOLVED, TORSION_SOLVED_CELLS, TORSION_TYPICAL
 
         i_min = min(sec["ix"], sec["iy"])
         band = (mb.torsion(sec["j"], i_min, typical=True) if source is TORSION_TYPICAL else

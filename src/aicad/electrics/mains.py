@@ -22,7 +22,7 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import clearance
 from aicad.parts.data import PartError
-from aicad.parts.drive_data import pin_source
+from aicad.parts.data import pin_source
 from aicad.electrics.mains_catalogue import (
     COIL_LIMITS,
     EN_60715,

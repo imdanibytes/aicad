@@ -53,7 +53,7 @@ _HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of d
 
 
 def _nut_flange_loads(built: Built) -> list[Diagnostic]:
-    """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `aicad.parts.FlangeNut`'s `flange` port
+    """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `mech.FlangeNut`'s `flange` port
     whose face, as placed, looks down: the part on the other end hangs from the nut's screws."""
     diags = []
     for node in _walk(built):

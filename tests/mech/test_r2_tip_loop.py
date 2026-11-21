@@ -40,7 +40,7 @@ def test_the_loop_is_the_blocks_between_the_tip_and_the_work():
 
 def test_a_missing_target_is_refused_naming_the_derived_cases():
     from aicad.kits import cnc, mech
-    from aicad.parts import Carriage
+    from aicad.kits.mech import Carriage
 
     block = Carriage("MGN12H")
     with pytest.raises(ModelError) as exc:
@@ -57,7 +57,7 @@ def test_a_missing_target_is_refused_naming_the_derived_cases():
 STAGE = '''
 from aicad import *
 from aicad.kits import cnc, mech
-from aicad.parts import Carriage, Rail, MGN12
+from aicad.kits.mech import Carriage, Rail, MGN12
 from lib.stage import Bed, Plate, Stage
 
 
@@ -130,7 +130,7 @@ def test_a_slide_with_no_drive_is_a_loop_that_does_not_hold(project):
 TIP = '''
 from aicad import *
 from aicad.kits import cnc, mech
-from aicad.parts import C3D_201, EndMillSpec
+from aicad.kits.cnc import C3D_201, EndMillSpec
 from parts.router import Router
 
 

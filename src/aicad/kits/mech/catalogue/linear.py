@@ -8,10 +8,10 @@ from aicad.core.units import Length, mm, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, PartError, RailSpec, RodSpec,
-                              ShaftSupportSpec,
-                              _bare_cbore, _maker_holes, _plain, _screw_hardware, bearing_block, carriage,
-                              linear_bearing, rail, rod, shaft_support)
+from aicad.kits.mech.catalogue.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec,
+                                            ShaftSupportSpec, bearing_block, carriage, linear_bearing, rail, rod,
+                                            shaft_support)
+from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
 
 
 class Rod(Part):

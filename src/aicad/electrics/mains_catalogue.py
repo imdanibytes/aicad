@@ -15,7 +15,7 @@ from aicad.core.pins import Pin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _refuse
-from aicad.parts.drive_data import pin_source
+from aicad.parts.data import pin_source
 from aicad.electrics.device_catalogue import _ElecSpec
 from aicad.electrics.device_sockets import Socket
 

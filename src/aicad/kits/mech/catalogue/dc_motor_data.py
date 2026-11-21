@@ -1,5 +1,5 @@
 """DC motors (E5, engine spec §2.5): brushless (BLDC) and brushed motors with a torque line, for `mech.drives_ok` on
-any coordinate, and the `DcMotor` part (`aicad.parts.dc_motors`) that places one. Pure Python.
+any coordinate, and the `DcMotor` part (`aicad.kits.mech.catalogue.dc_motors`) that places one. Pure Python.
 
 A row's drive figures: its supply `volts`, rated (continuous) torque and speed, rated current, peak torque (what its
 driver lets it give for a few seconds), torque constant `kt` (N·m/A; its no-load speed V/kt rad/s, `no_load`), rotor

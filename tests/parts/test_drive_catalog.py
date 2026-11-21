@@ -19,7 +19,7 @@ def test_aicad_catalog_gt2_and_sg90(capsys):
     assert main(["catalog", "gt2"]) == 0
     out = capsys.readouterr().out
     line = next(line for line in out.splitlines() if line.startswith("pulley GT2_20T_6"))
-    assert "(from aicad.parts import PULLEY_20T)" in line and "place it: Pulley(20, bore=5*mm, belt=6*mm)" in line
+    assert "(from aicad.kits.mech import PULLEY_20T)" in line and "place it: Pulley(20, bore=5*mm, belt=6*mm)" in line
     assert "your own: Pulley(spec=PulleySpec(" in out
     assert main(["catalog", "sg90"]) == 0
     out = capsys.readouterr().out

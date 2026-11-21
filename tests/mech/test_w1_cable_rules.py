@@ -8,7 +8,8 @@ import pytest
 
 from aicad import A, Assembly, Box, Datum, Length, Part, build, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_PH, JST_VH, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+from aicad.parts import FERRULE_05, JST_PH, JST_VH, JST_XH, Cable, DragChain, cables_ok, chain_data as fd
+from aicad.kits.mech import Nema
 
 SPEC = fd.drag_chain("IGUS_08_30_R48")
 H = 2 * SPEC.r.value + SPEC.outer_h.value / 2  # the moving bracket's height over the fixed one's base: 105.65mm

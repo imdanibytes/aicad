@@ -397,9 +397,9 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import cnc, mech, sheet
-from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, DragChain, EndMill,
-                         EndMillSpec, Foot, LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok,
-                         clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
+from aicad.kits.cnc import C3D_201, ONSRUD_63_620, Board, EndMill, EndMillSpec, Spindle, controller_ok, cutting_force
+from aicad.parts import (JST_VH, Cable, ClinchNut, Clip, DragChain, Foot, LimitSwitch, PowerSupply, SpeedController,
+                         StepperDriver, cables_ok, clinch, electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, CableMast,

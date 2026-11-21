@@ -293,7 +293,7 @@ def _loop(layout, stroke=None):
     length): a plate under them that a slide moves, carrying every pulley."""
     from aicad import Assembly, Box, Part, mm
     from aicad.kits import mech
-    from aicad.parts import Pulley
+    from aicad.kits.mech import Pulley
 
     class Plate(Part):
         def build(self):
@@ -373,7 +373,7 @@ def _axis(c: float, a: float, b: float, lo: float, hi: float):
     (a carriage's two clamp frames, its block well clear of the pulleys), a slide over (lo, hi) built at 0."""
     from aicad import Assembly, Box, Datum, Part, deg, mm
     from aicad.kits import mech
-    from aicad.parts import Idler, Pulley
+    from aicad.kits.mech import Idler, Pulley
 
     r = _pitch_r(20)
 
@@ -517,7 +517,7 @@ def test_belt_oks_wrap_rules_judge_any_wraps_in_any_order(wraps, width, spans, d
     from aicad.checks import FAIL, PASS
     from aicad.kits.mech.kernel import belt_measured as bc
     from aicad.kernel.belts import Solved
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     belt = SimpleNamespace(wraps=wraps, spec=dd.gt2_belt(width * mm), closed=False)
     arcs = [SimpleNamespace(degrees=data.draw(st.floats(1.0, 270.0))) for _ in wraps]

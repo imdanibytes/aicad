@@ -1,89 +1,15 @@
-"""`aicad help screws` and `aicad help cutting` (R1 spec §5): a ball-screw drive's parts and checks, and the tool tip,
-the cut and the travel a router's checks read; `aicad help cables` (W1 spec §8): a cable run, its checks, its cut and
+"""`aicad help machines` (R1 spec §5): the travel, reach, stance and frame a machine's checks read; `aicad help cables` (W1 spec §8): a cable run, its checks, its cut and
 its export. The numbers in the text are the parts' and the checks' own, each with its source
 (`tests/test_r1_discovery.py` and `tests/test_w1_discovery.py` hold them to the code). Pure Python."""
 import textwrap
 
 from aicad.cables import catalogue as cable_data, path as cable_path
 from aicad.cables import rules as cr
-from aicad.parts import screw_data
-from aicad.parts.data import _maker_holes
 
-
-def _unit_holes() -> list[str]:
-    """The support units' holes, each unit's from its own spec (T12-I1: the page said M6 for all four), the
-    units with the same hole together: `BK10 and BF10 an M6 (hole.clearance(M6, ...))`, wrapped as the page is."""
-    made: dict = {}
-    for name in ("BK10", "BF10", "FK10", "FF10"):
-        spec = screw_data.END_SUPPORTS[name]
-        hole = _maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
-        made.setdefault((spec.screw.name, str(hole)), []).append(name)
-    said = [f"{' and '.join(names)} an {screw} ({hole})" for (screw, hole), names in made.items()]
-    text = ("Each takes its own screw, in the maker's counterbored hole: " + ", ".join(said[:-1]) + ", " + said[-1]
-            + ". Ports base, axis, shoulder, screws, Holes holes.")
-    return textwrap.wrap(text, 116, initial_indent="    ", subsequent_indent="    ", break_on_hyphens=False)
-
-
-_SCREWS = (
-    "aicad screws: ball and lead screw drives (aicad.parts, aicad.kits.mech)",
-    "",
-    "The parts (each value sourced: aicad catalog sfu1204, aicad catalog bk10)",
-    "  BallScrew(\"SFU1204\", length=450*mm): a rolled SFU (SFU1204, SFU1605, SFU1610, SFU2005: TBI's table, Hiwin's pitch",
-    "    and root diameters, the lower published rating where makers differ), along +z from its floating end's tip. Its",
-    "    ends are machined for the support units it names (BK10/BF10 on a 1204; fixed=\"FK10\", floating=\"FF10\", or",
-    "    floating=None for a plain far end; journal=36*mm for a TBI or Hiwin clone's BK10). Ports bottom, float_shoulder,",
-    "    shoulder, motor_tip, centre.",
-    "  BallNut(\"SFU1204\"): DIN 69051 form B, six holes for its screw (Ø4.5: an M4 on a 1204); ports flange (its flange",
-    "    under the table, the body through it: joint(self.table.nut_seat, self.nut.flange)) and screws, Holes holes.",
-    "  EndSupport(\"BK10\"), (\"BF10\"), (\"FK10\"), (\"FF10\"): THK's units, a BK or FK fixed, a BF or FF supported. A block",
-    "    unit's bore runs along +y at centre_h (22mm), a flange unit's along +z.",
-    *_unit_holes(),
-    "    joint(self.bk.shoulder, self.screw.shoulder) and joint(self.screw.float_shoulder, self.bf.shoulder).",
-    "  Coupler(6.35*mm, 8*mm, kind=\"slit\"): Misumi's clamping slit (or \"oldham\", \"jaw\"), its rated torque and",
-    "    stiffness; the 25mm class (2N·m) unless od=20*mm (1N·m). A hobby helical coupler is rated 1N·m (typical): under",
-    "    a 23HS22-2804S's 1.26N·m holding torque.",
-    "  Nema(23, model=\"23HS22-2804S\"): a NEMA 23 by model (23HS22-2804S, 23HS30-2804S, PKP268D28AA, PKP268D28M-L with",
-    "    its brake, M-2222-3.0, M-2231-3.0). drives needs a model, or torque= and inertia= from your datasheet",
-    "    (Nema(23, torque=..., inertia=...): the lower of Novanta's curves, typical); a plain Nema(23) has no torque.",
-    "    Pull-out curves at 24, 45 and 75V: Novanta's for the two M- models (read by eye, about ±10%), their closest",
-    "    twin's for the others (typical). Its flange holes take M4 (Ø5.0 ±0.25 clears no M5). Nema(...,",
-    "    brake=1.5*N*m) a brake from your datasheet.",
-    "",
-    "The drive",
-    "  from aicad.kits import mech  (a kit: not in from aicad import ...)",
-    "  pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)",
-    "  yield mech.drives_ok(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)",
-    "  It gives four results: drives(motor), drives(motor): speed, : thrust and : holding. The torque is the pull-out",
-    "  at the highest curve at or under the supply (48V reads 45V's), past 1200rpm as 1/speed to 2400rpm. A ball screw",
-    "  needs its supports: the speed result fails without them, naming supports=. The screw, nut, supports and coupler",
-    "  may be a sub-assembly's exports (self.x.screw).",
-    "  supply=48: the driver's supply in volts, a plain number. A NEMA 23 needs it (a supply under its 24V curve reads",
-    "    none); a NEMA 17's curve is MOONS' 24V.",
-    "  force=: an external force on the slide, a force (all of it along the slide) or a Load (its component along it):",
-    "    the cut you design to (aicad help cutting). counter=: a counterbalance's lift along the slide (a gas strut,",
-    "    a spring); a level slide has no weight to counter, so counter= there is refused.",
-    "  speed: the screw's rpm against its critical speed (THK eq. 7, 0.8 in it, the supports' end fixity: BK fixed, BF",
-    "    supported; over the span between them) and the DN limit of a rolled screw (TBI: Dm·n ≤ 50,000): an SFU1204",
-    "    over a 450mm span fixed-supported 7,233rpm, its DN limit 4,082rpm. Over either fails.",
-    "  thrust: the peak thrust against buckling (THK eq. 5, the fixed support to the farthest nut position) and the",
-    "    root's yield: over fails; a stalled motor's thrust (2π·T·η1/l) against the fixed support's axial rating and",
-    "    its holding torque against the coupler's rating warns stall-thrust (2.26N·m into a BK10: 3.2kN, over its",
-    "    3.1kN: a driver current limit, a smaller motor, a larger screw and its unit: an SFU1605 on a BK12).",
-    "  holding: an axis off level must hold when unpowered. A brake of at least twice the back-driving torque holds",
-    "    it. So does the guides' friction, when its weight along the slide less counter= (either way) is within the",
-    "    friction drives reads for the guides. So does a self-locking lead screw. Else it warns backdrives.",
-    "    It falls: add a brake (Nema(..., brake=), or a braked model), or set counter= to its weight along the slide",
-    "    where the guides' friction leaves a band to set it in. With no friction along the guides, or a band finer",
-    "    than the weight's three figures, only a brake is named. A counterbalance over the weight by more than that",
-    "    friction rises. A ball screw back-drives: η2 0.90 on a 1204; 3.5kg on it, about 20mN·m.",
-    "  accuracy is reported, not checked: up to 0.05mm of play in a rolled 1204's nut and ±50µm per 300mm of lead",
-    "    error (C7): firmware removes the play, not the lead error.",
-    "  A lead screw (mech.LeadScrewPair(..., supports=, coupler=)) gives the same four; its supports are optional.",
-)
 
 _MACHINES = (
     "aicad machines: a machine's travel and reach, its drag chains, its stance and its frame (aicad.kits.mech,",
-    "aicad.parts). A machine tool's head, cutter and cut are the CNC kit's: aicad help cutting.",
+    "aicad.kits.cnc, aicad.parts). A machine tool's head, cutter and cut are the CNC kit's: aicad help cutting.",
     "",
     "The travel and the area",
     "  mech.turns_ok(self, [x, y, z], allow=[(self.tool, self.bed, 2*mm)]): every pair along the motion it has",
@@ -143,7 +69,8 @@ _MACHINES = (
 # W1: `aicad help cables`, its worked axis built by tests/test_w1_discovery.py
 CABLE_EXAMPLE = '''from aicad import A, Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, Nema, cables_ok
+from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, cables_ok
+from aicad.kits.mech import Nema
 
 H = 2 * 38 + 19.3 / 2  # IGUS_08_20_R38's moving bracket over its tray: 2·R + its link's height / 2
 
@@ -371,11 +298,6 @@ _CABLES = (
     "A worked axis (aicad builds it in its tests):",
     *("  " + line if line else "" for line in CABLE_EXAMPLE.splitlines()),
 )
-
-
-def screws_text() -> str:
-    """`aicad help screws` (no trailing newline)."""
-    return "\n".join(_SCREWS)
 
 
 def machines_text() -> str:

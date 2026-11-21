@@ -28,9 +28,10 @@ from aicad.errors import AicadError
 from aicad.kit_help import kits as kit_helps
 
 # The core's namespaces: (the prefix, the module, how a part file imports it), in the order a bare name is looked for
-# (the kits' after them, so `Spindle`, which `aicad.parts` re-exports, reads as the examples import it): a namespace with an import line is written by its prefix (`mech.Swing`, after
-# `from aicad.kits import mech`); one without, by the name alone (`from aicad.parts import LM8UU`); "" is aicad's own
-# names (`from aicad import reach`). Every kit's namespace comes from its help file (`aicad.kit_help`): `namespaces()`.
+# (the kits' after them, so a core part, `Foot`, is never read as a kit's): a namespace with an import line is
+# written by its prefix (`mech.Swing`, after `from aicad.kits import mech`); one without, by the name alone
+# (`from aicad.parts import Foot`); "" is aicad's own names (`from aicad import reach`). Every kit's namespace comes
+# from its help file (`aicad.kit_help`): `namespaces()`.
 NAMESPACES = (
     ("", "aicad", None),
     ("parts", "aicad.parts", None),

@@ -11,7 +11,7 @@ from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import unit_of
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.units import newtons_record as _n
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
@@ -353,7 +353,7 @@ def _slid_held(p: str, point, axis, what: str, nb: str) -> GroundHold:
 
 def _rides_on(graph, name: str) -> list:
     """The sliding joints child `name` rides on when it is a linear bearing (A1): each `Slid` of it on a rod."""
-    if not has(graph.kids[name].part, "bushing"):
+    if not capable(graph.kids[name].part, "rod-runner"):
         return []
     return [s for nb in graph.neighbours(name) for s in graph.link(name, nb).slides if s.bearing]
 

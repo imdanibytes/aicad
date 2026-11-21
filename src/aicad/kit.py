@@ -26,7 +26,10 @@ A kit's module ends with its declaration, registered on import:
   the fdm kit's printing data); each owned per name (a value per material, process and property), by its handler,
   `aicad.material_kits`.
 
-Traits join in a later step (the spec's O5), with a handler of its own in `SECTIONS`. Each handler has
+- the traits section: `traits`, the part traits it adds (`aicad.traits.Trait`, one kit per name, each with the
+  capabilities the core's checks read it by), merged into the trait registry, by its handler, `aicad.trait_kits`.
+
+Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
 name the core has), `refs(kit, every)` (its names of other kits' things), `added`, `dropped`, `ordered(kits)`,
 `changed()` and `loaded()`; `error`, the error class it refuses with.
@@ -57,7 +60,8 @@ FOLDER = Path(__file__).parent / "builtin_kits"
 SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
 # each section's handler module
-SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits")
+SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits",
+            "aicad.trait_kits")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
@@ -106,6 +110,8 @@ class Kit:
     models: tuple = ()
     materials: tuple = ()
     material_values: tuple = ()
+    # the traits section (`aicad.trait_kits`)
+    traits: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

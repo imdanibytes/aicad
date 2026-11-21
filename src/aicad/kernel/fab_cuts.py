@@ -22,7 +22,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.gaps import FabGap
 from aicad.fab.tables import CutRow
 from aicad.kernel.fab_bom import _designation, _leaves, _words, belt_length
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.part_fields import optional
 
 ROUND = 3  # mm: end distances and lengths to a thousandth
@@ -119,7 +119,7 @@ def _supports(parent, node, cache) -> list:
     g = cache[id(parent)]
     name = next((n for n, c in parent.children.items() if c is node), None)
     return [parent.children[n].part.spec.name for n in (g.neighbours(name) if name else ())
-            if has(parent.children[n].part, "screw-support")]
+            if capable(parent.children[n].part, "thrust-support")]
 
 
 def _screw(node, parent, cache):
@@ -186,7 +186,7 @@ def _order(node, desig, length, diags):
     cut = getattr(spec, "cut", None)
     if cut is None:
         return None
-    ball = has(node.part, "ball-screw")
+    ball = capable(node.part, "screw-track")
     name = spec.name if ball else f"{spec.name} rail"
     if not cut.fits(length):
         src = getattr(cut.longest, "source", None)
@@ -306,11 +306,11 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             a = b = "" if part.closed else "clamped: its engagement in the length"
             if part.closed:
                 stock = "a closed loop of its pitch length"
-        elif has(part, "rail"):
+        elif capable(part, "rail-track"):
             a, b = _rail(node, desig, count, gaps, diags)
-        elif has(part, "ball-screw"):
+        elif capable(part, "screw-track"):
             a, b = _screw(node, parent, cache)
-        elif has(part, "slotted"):
+        elif capable(part, "t-slot"):
             a, b = _extrusion(node, gaps)
             access += _access(node, desig, ids, count)
         elif has(part, "cable-carrier"):
@@ -319,7 +319,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         elif optional(part, "hardware_kind") == "sleeve":
             a = b = "square, deburred"
             stock = part.spec.stock
-        if has(part, "rail") or has(part, "ball-screw"):
+        if capable(part, "rail-track") or capable(part, "screw-track"):
             stock = _order(node, desig, length, diags)
         elif stock is None and isinstance(optional(part, "stock_length"), Quantity):
             # fab gaps 2026-11-07: a part of its own kind states the bar it is cut from (a DIN rail's 2m)

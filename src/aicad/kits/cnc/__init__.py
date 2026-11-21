@@ -22,6 +22,7 @@ The catalogue sells the kit's parts too (`aicad.parts.Spindle`, `aicad.parts.End
 # cutting_force), so a first import of the kit loads it before the kit's own modules ask it for their bases
 import aicad.parts  # noqa: F401, E402
 from aicad.kit import Kit, register  # noqa: E402
+from aicad.kits.cnc import cnc_traits  # noqa: E402
 from importlib import import_module  # noqa: E402
 
 # name -> the kit's module it is read from, on first use (PEP 562): `aicad.parts` loads the cutting head, never
@@ -51,4 +52,5 @@ __all__ = sorted(_NAMES)
 KIT = register(Kit(
     name="cnc", module=__name__, requires=("mech",),
     summary="a machine tool's head and controller: Spindle, EndMill, cutting_force, tip_ok, controller_ok, homing",
-    packs=("aicad.kits.cnc.kernel.fab_controller",)))  # the fab pack's controller/ (a passing controller_ok)
+    packs=("aicad.kits.cnc.kernel.fab_controller",),  # the fab pack's controller/ (a passing controller_ok)
+    traits=cnc_traits.TRAITS))

@@ -145,7 +145,7 @@ from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text, topic_text
-from aicad.traits import traits_text
+from aicad.traits_help import traits_text
 from aicad.sim import sim_text
 from aicad.analysis.help import analyses_text
 from aicad.kit_help import topics as kit_topics

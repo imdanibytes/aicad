@@ -20,7 +20,7 @@ from aicad.kernel.faces import faces_of, is_planar, plane_normal
 from aicad.kernel.frames import Frame
 from aicad.errors import AicadError
 from aicad.cables.clips import ClipError
-from aicad.traits import has
+from aicad.traits import capable
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 
@@ -210,7 +210,7 @@ def case_of(built, clip, **more):
     norm = math.sqrt(sum(c * c for c in up)) or 1.0
     across, along = face_extent(seat)
     case = ClipCase(process_of(host, profile).value, seat.wall,
-                host.spec.slot.value if has(host, "slotted") else None, profile.hole_allowance.value,
+                host.spec.slot.value if capable(host, "t-slot") else None, profile.hole_allowance.value,
                 abs(_dot(seat.n, up)) / norm > UPRIGHT.value, clip_bundle(clip), edge=across, edge_along=along,
                 off_face=lambda along, across: footprint_off(seat, along, across))
     return replace(case, **more) if more else case

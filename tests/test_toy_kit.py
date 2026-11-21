@@ -2,8 +2,8 @@
 plugs in with no core edit. O1: it registers as a `Kit`, lists, and its catalog part is found by `aicad catalog`.
 O2: its process, `slipcast`, with a feature, a lint and a drawing note. O3: its settings section, `[slipcast]`, read by
 its hooks. O4: its materials section, a property (`firing_shrinkage`), a model and a material (`stoneware`) read by its
-lint, and a project's own `[materials.<name>]` of them. Each section a later step adds (O5) has its test here, skipped
-until it lands."""
+lint, and a project's own `[materials.<name>]` of them. O5: its traits section, `kiln-shelf`, declared by its part and
+read by a core check through the capability it declares."""
 import math
 
 import pytest
@@ -188,9 +188,6 @@ def test_its_bom_and_pack(pots, tmp_path):
     assert "`slipcast.md`" in (pack / "README.md").read_text()
 
 
-LATER = "lands in O4..O5"
-
-
 # --- O3: its settings section, `[slipcast]`, read by its lint, its notes, its BOM and its pack -------------------------
 
 
@@ -335,6 +332,54 @@ def test_its_property(kit, tmp_path):
         assert body != "glaze = 1" or ", firing_shrinkage" in err.value.message
 
 
-@pytest.mark.skip(reason=LATER)
-def test_its_trait():
-    """O5: a `kiln-shelf` trait."""
+# --- O5: its traits section, `kiln-shelf`, read by the core's checks through its capability -----------------------------
+
+
+def test_its_trait(kit):
+    """O5: a `kiln-shelf` trait, declared by its part, listed under the kit, read by the stiffness loop as the rigid
+    block its capability says it is, where a cast part of its process alone is a member."""
+    from aicad import traits, traits_help
+    from aicad.structure.kernel.stiffness_loops import _kind
+    from tests.kits_toy.pottery.parts import KilnShelfPost
+
+    class Cast(Part):
+        process = "slipcast"
+
+    class CastPost(KilnShelfPost):
+        process = "slipcast"
+
+    assert traits.TRAITS["kiln-shelf"] is pottery.TRAITS[0] and traits.owner("kiln-shelf") == "pottery"
+    assert traits.has(KilnShelfPost, "kiln-shelf") and traits.capable(KilnShelfPost, "rigid-block")
+    assert "kiln-shelf" in traits.declaring("rigid-block")
+    assert _kind(Cast()) == "member" and _kind(CastPost()) == "block"
+    text = traits_help.traits_text()
+    assert "The pottery kit's (tests.kits_toy.pottery):\nkiln-shelf\n" in text and "capabilities: rigid-block" in text
+
+
+def test_its_trait_is_gone_once_its_block_ends():
+    from aicad import traits, traits_help
+
+    with registry.registered(pottery.KIT):
+        assert "kiln-shelf" in traits.TRAITS
+    assert "kiln-shelf" not in traits.TRAITS and "pottery" not in traits_help.traits_text()
+    with pytest.raises(KeyError):
+        traits.has(None, "kiln-shelf")
+
+
+def test_a_trait_has_one_owner():
+    """A kit's trait taking the core's name, or another kit's, is refused naming both; a capability the core does not
+    read is refused naming the ones it does."""
+    import dataclasses
+
+    from aicad.kit import Kit, KitError
+    from aicad.traits import Trait
+
+    seal = Trait("seal", "mine")
+    with pytest.raises(KitError, match="its trait 'seal' is the core's"):
+        registry.register(Kit(name="seals", module="tests.seals", traits=(seal,)))
+    rail = Trait("rail", "mine")
+    with pytest.raises(KitError, match="its trait 'rail' is the mech kit's"):
+        registry.register(Kit(name="rails", module="tests.rails", traits=(rail,)))
+    with pytest.raises(KitError, match="no check of the core reads the capability 'glaze'"):
+        Kit(name="glazes", module="tests.glazes", traits=(dataclasses.replace(seal, name="glazed",
+                                                                              capabilities=frozenset({"glaze"})),))

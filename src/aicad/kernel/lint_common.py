@@ -25,7 +25,7 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import FaceKey
 from aicad.refs.tags import Tag
 from aicad.refs.tags import face_label
-from aicad.traits import has
+from aicad.traits import capable
 from dataclasses import replace
 import math
 from aicad.kernel.frames import _axes as _basis
@@ -59,7 +59,7 @@ def _nut_flange_loads(built: Built) -> list[Diagnostic]:
     for node in _walk(built):
         for j in node.part.joints:
             for nut, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
-                if not (isinstance(nut, Port) and nut.name == "flange" and has(nut.owner, "flange-nut")):
+                if not (isinstance(nut, Port) and nut.name == "flange" and capable(nut.owner, "hanging-flange")):
                     continue
                 n = port_frame(built, nut).n
                 if n[2] > -_HANGS:

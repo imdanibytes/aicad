@@ -15,7 +15,7 @@ from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
 from aicad.structure.frame import REF_FORCE, REF_MOMENT, BeamFrame, Tie
 from aicad.structure.frame_linear import Linear
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.part_fields import optional
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.measure import _motion_trsf
@@ -40,16 +40,16 @@ def _kind(part) -> str:
 
     if is_wiring(part) or has(part, "clip") or has(part, "belt") or has(part, "cable-carrier", "foot"):
         return "skip"
-    if has(part, "carriage"):
+    if capable(part, "rail-runner"):
         return "carriage"
-    if has(part, "rail"):
+    if capable(part, "rail-track"):
         return "rail"
-    if has(part, "drive"):
+    if capable(part, "drive-train"):
         return "drive"
     if has(part, "section"):  # its catalogue section, a member however it is bought (a guide rod is a span its
         # sliding joints load where the carriage stands)
         return "member"
-    if has(part, "tool-holder") or part.kind == "tool" or getattr(part, "process", None) == "none":
+    if capable(part, "rigid-block") or part.kind == "tool" or getattr(part, "process", None) == "none":
         return "block"
     return "member"
 
@@ -88,7 +88,7 @@ def _drives(node, g, kinds: dict) -> list[Drive]:
         if pair._nut_part is None or pair._screw_part is None:
             continue
         nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
-        fixed = [u for s in pair.supports if has(s, "screw-support") and s.spec.style == "fixed"
+        fixed = [u for s in pair.supports if capable(s, "thrust-support") and s.spec.style == "fixed"
                  for u in units_of(node, s)]
         if len(nut) != 1 or len(screw) != 1 or not fixed:
             continue
@@ -115,7 +115,7 @@ def _holder_of(g, unit: str, kinds: dict) -> str | None:
     near = [nb for nb in g.neighbours(unit) if kinds.get(nb) in ("member", "block") and g.link(unit, nb).screws]
     if len(near) == 1:
         return near[0]
-    if near and all(has(g.kids[nb].part, "slot-nut") for nb in near):
+    if near and all(capable(g.kids[nb].part, "slot-clamp") for nb in near):
         held = {m for nb in near for m in g.neighbours(nb) if m != unit and kinds.get(m) == "member"
                 and g.link(nb, m).jointed is not None}
         return next(iter(held)) if len(held) == 1 else None
@@ -533,7 +533,7 @@ def _rider(node, t) -> tuple[str, str]:
 
     if t.bearing in (t.a, t.b):
         return (t.a, t.b) if t.bearing == t.a else (t.b, t.a)
-    rods = [has(node.children[x].part, "rod") for x in (t.a, t.b)]
+    rods = [capable(node.children[x].part, "guide-rod") for x in (t.a, t.b)]
     if rods[0] != rods[1]:
         return (t.b, t.a) if rods[0] else (t.a, t.b)
     axis = np.asarray(t.axis, float)
@@ -936,7 +936,7 @@ def _shape(node, decl, profile) -> Loop:
             spec = node.children[blocks[0][0]].part.spec
             for c, r, point in blocks:
                 part = node.children[c].part
-                band = sp.guide(part.spec, optional(part, "preload") if has(part, "carriage") else "Z0")
+                band = sp.guide(part.spec, optional(part, "preload") if capable(part, "rail-runner") else "Z0")
                 ia = at(hr, point + shift[(c, k)] - shift[(r, k)])
                 ib = at(hc, point)
                 along = _axes_of(node, r)[0]
@@ -1044,7 +1044,7 @@ def _box_reads_plate(b, n, t: float, axis) -> tuple:
 
 def _brackets(node, units) -> list:
 
-    return [u for u in units if has(node.children[u].part, "bracket")]
+    return [u for u in units if capable(node.children[u].part, "slot-bracket")]
 
 
 def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
@@ -1064,7 +1064,7 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
     if len(mine) != 1:
         return None
     other = j.b if mine[0] == j.a else j.a
-    if has(node.children[other].part, "slot-nut"):
+    if capable(node.children[other].part, "slot-clamp"):
         if g is None:
             return None
         legs = _nut_legs(node, groups, mine[0], g, kinds)
@@ -1081,7 +1081,7 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
         return node.children[mine[0]].part, len(peers), peers
     far = _far(node, groups, mine[0], other, g, kinds)
     same = [gg for gg in groups if other in (gg.a, gg.b) and (bs := _brackets(node, (gg.a, gg.b)))
-            and not has(node.children[gg.b if gg.a in bs else gg.a].part, "slot-nut")
+            and not capable(node.children[gg.b if gg.a in bs else gg.a].part, "slot-clamp")
             and _far(node, groups, bs[0], other, g, kinds) == far and _near(node, bs[0], mine[0])]
     peers = sorted({b for gg in same for b in _brackets(node, (gg.a, gg.b))})
     return node.children[mine[0]].part, len(same), peers
@@ -1102,7 +1102,7 @@ def _far(node, groups, bracket: str, near: str, g, kinds) -> str | None:
     rest = [n for n in (gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)) if n != near]
     if len(rest) != 1:
         return None
-    if has(node.children[rest[0]].part, "slot-nut"):
+    if capable(node.children[rest[0]].part, "slot-clamp"):
         return _nut_holder(g, rest[0], kinds) if g is not None else None
     return rest[0]
 
@@ -1117,7 +1117,7 @@ def _nut_legs(node, groups, bracket: str, g, kinds) -> dict | None:
     """`{T-nut: its extrusion}` for a bracket's two legs when both are screwed into T-nuts in two different
     extrusions, else None."""
     legs = [gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)]
-    if len(legs) != 2 or not all(has(node.children[n].part, "slot-nut") for n in legs):
+    if len(legs) != 2 or not all(capable(node.children[n].part, "slot-clamp") for n in legs):
         return None
     held = {n: _nut_holder(g, n, kinds) for n in legs}
     if None in held.values() or len(set(held.values())) != 2:

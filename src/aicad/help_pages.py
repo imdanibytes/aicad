@@ -444,7 +444,7 @@ _CORE_TOPICS = (
      "the parts catalog: aicad's rows, its and its kits' part classes and your project's own, searched and used alike"),
     ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),
     ("materials", "aicad.help_pages:materials_text", "the materials, their densities and printed strengths"),
-    ("traits", "aicad.traits:traits_text",
+    ("traits", "aicad.traits_help:traits_text",
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own"),
     ("structure", "aicad.structure:structure_text",
      "holds_ok(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),

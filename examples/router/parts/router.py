@@ -397,9 +397,9 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import cnc, mech, sheet
-from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, DragChain, EndMill,
-                         EndMillSpec, Foot, LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok,
-                         clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
+from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController, StepperDriver
+from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, EndMill, EndMillSpec, Foot,
+                         Spindle, cables_ok, clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, CableMast,
@@ -713,7 +713,7 @@ class XStage(Stage):
         self.allow("short-engagement", on=self.plate, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in the 12mm "
                    "plate, the most a stock length gives under the bed's 6.5mm of floor: an M5x20 would come 1.5mm out "
                    f"of the plate's back face (one of them 6mm short of the chain's riser), {BURR}")
-        self.chain = DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
+        self.chain = cnc.DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
             0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
         # W1 Task 9b: the riser under the chain's moving bracket, its mount (jointed to it), on the plate's back face;
         # in the chain's frame at the port (its y across, X's -z; its z up, X's y), so the plate's back face is

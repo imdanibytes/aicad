@@ -14,7 +14,12 @@
   routers' reference figures; `aicad help tip`);
 - `controller_ok`: the motion controller's settings from the model, and the fab pack's `controller/` (grbl `$`
   settings, FluidNC's axes, commissioning; `aicad help controller`);
-- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`: `GRBL` for grbl's defaults).
+- `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`: `GRBL` for grbl's defaults);
+- `pull_up`: grbl's input pull-up, 5mA, declared for the MKS DLC32 (`aicad.electrics.pull_ups`): what a signal input
+  on it draws where its port states no `amps=`;
+- the drag chain: `DragChain` (`chains`; a slide rolls it, `mech.Slide(..., chains=[self.chain])`, and a sweep re-solves
+  it at each pose by its `aicad.flexible` re-solver, `kernel.chain_body.ChainBody`) and its catalogue (`chain_data`:
+  `drag_chain()`, `ChainSpec`, `CHAINS`, igus' series 08 by name, `cnc.chain_data.IGUS_08_20_R38`).
 
 The catalogue sells the kit's parts too (`aicad.parts.Spindle`, `aicad.parts.EndMill`, `aicad.parts.cutting_force`), and
 `aicad.controller_ok` is the kit's. Pure Python: never imports OCP or `aicad.kernel`."""
@@ -45,10 +50,16 @@ def __getattr__(name: str):
     value = globals()[name] = getattr(import_module(module), name)
     return value
 
-__all__ = sorted(_NAMES)
+# the drag chain, read at once: the catalog lists its part class (`aicad.library`) and its rows by name
+from aicad.kits.cnc.chain_data import CHAIN_10X15, CHAINS, IGUS_08_CHAINS, ChainSpec, drag_chain  # noqa: E402
+from aicad.kits.cnc.chains import DragChain, SlotPort  # noqa: E402
+from aicad.kits.cnc import pull_up  # noqa: F401, E402  grbl's input pull-up, declared for its boards on import
+
+__all__ = sorted([*_NAMES, "CHAINS", "CHAIN_10X15", "ChainSpec", "DragChain", "IGUS_08_CHAINS", "SlotPort",
+                  "drag_chain"])
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cnc.kit`
 KIT = register(Kit(
-    name="cnc", module=__name__, requires=("mech",),
+    name="cnc", module=__name__, requires=("devices", "mech"),
     summary="a machine tool's head and controller: Spindle, EndMill, cutting_force, tip_ok, controller_ok, homing",
     packs=("aicad.kits.cnc.kernel.fab_controller",)))  # the fab pack's controller/ (a passing controller_ok)

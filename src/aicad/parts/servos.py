@@ -81,7 +81,7 @@ class Servo(Part):
                                source=f"{s.power_source or s.name}: its running current {s.run_amps:g}A{said}")
         # W5: its lead's red + and brown - (typical), where it takes the supply; its orange signal is not a pin of
         # this power port
-        from aicad.electrics.device_catalogue import servo_pins
+        from aicad.electrics.device_pins import servo_pins
 
         self.port("lead", self.lead_frame, power=power, pins=None if power is None else servo_pins(s.name))
 

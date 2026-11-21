@@ -6,7 +6,8 @@ link: `microsteps` (0: not set), `drives=False`, `trips=False`, `limit` (the boa
 `step` (the board output cabled to the driver), `speed`, `firmware`."""
 from aicad import Length, deg, mm, s
 from aicad.kits import mech
-from aicad.parts import Board, Cable, FlangeNut, LeadScrew, Nema, StepperDriver, controller_ok
+from aicad.kits.devices import StepperDriver
+from aicad.parts import Board, Cable, FlangeNut, LeadScrew, Nema, controller_ok
 from aicad.parts.drive_data import MKS_DLC32
 from tests.w3_trips_bed import Checked
 

@@ -12,10 +12,8 @@ from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
 from aicad.parts.frame_data import *  # noqa: F403
 from aicad.cables import catalogue as cable_data  # W1: cables (and Task 2: terminals)
 from aicad.cables.catalogue import *  # noqa: F403
-from aicad.electrics import device_catalogue as elec_data  # W3: sockets, switches, supplies, drivers and speed controllers
-from aicad.electrics.device_catalogue import *  # noqa: F403
-from aicad.electrics import mains_catalogue as mains_data  # W4: inlets, fuses, pushbuttons, contactors
-from aicad.electrics.mains_catalogue import *  # noqa: F403
+from aicad.electrics import device_sockets as socket_data  # W3: the sockets a cable ends at (the devices: kits.devices)
+from aicad.electrics.device_sockets import *  # noqa: F403
 from aicad.cables import clip_catalogue as clip_data  # W2: clips and ties
 from aicad.cables.clip_catalogue import *  # noqa: F403
 from aicad.parts import fastener_data  # hardware spec §2: pivot hardware
@@ -34,7 +32,7 @@ from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, car
 from aicad.parts.ballscrews import BallNut, BallScrew, EndSupport
 from aicad.parts.boards import Board, Foot
 from aicad.parts.drives import Idler, Pulley
-from aicad.parts.frame import Bracket, DragChain, Extrusion, SlotPort, TNut
+from aicad.parts.frame import Bracket, Extrusion, TNut
 from aicad.parts.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
 from aicad.parts.motors import Coupler, Nema
 from aicad.parts.dc_motors import DcMotor, dc_motor
@@ -43,8 +41,6 @@ from aicad.parts.rotary import BallBearing, PillowBlock
 from aicad.parts.screws import FlangeNut, LeadScrew
 from aicad.parts.servos import Servo, ServoHorn
 from aicad.kits.cnc.tools import EndMill, Spindle
-from aicad.electrics.devices import (LimitSwitch, PowerSupply, SpeedController, StepperDriver, SwitchActuator,
-                              SwitchCase)
 from aicad.kits.cnc.cutting import cutting_force
 from aicad.cables.cable import Cable, CableError, WiringError
 from aicad.cables.clips import Clip, ClipError, MountCut
@@ -52,8 +48,6 @@ from aicad.cables.sheaths import Sheath
 from aicad.cables.ok import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
 from aicad.electrics.electrics_ok import ElectricsRule, electrics_ok, estop_ok
 from aicad.electrics.wiring_ok import WiringRule, wiring_ok
-from aicad.electrics.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
-                               MainsButton, Splice)
 from aicad.kits.cnc.controller import ControllerOk, controller_ok
 from aicad.parts.pins import DowelPin
 from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
@@ -64,13 +58,10 @@ from aicad.parts.gearbox import Breather, Circlip, LipSeal, ScrewPlug, SealingRi
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
     "EndMill", "Spindle", "cutting_force", "tool_data", *tool_data.__all__,
-    "Bracket", "DragChain", "Extrusion", "SlotPort", "TNut", "frame_data", *frame_data.__all__,
+    "Bracket", "Extrusion", "TNut", "frame_data", *frame_data.__all__,
     "Cable", "CableError", "WiringError", "CableRule", "ChainRule", "ClipRule", "SheathRule", "Sheath", "cables_ok", "cable_data", *cable_data.__all__,
-    "elec_data", *elec_data.__all__,
-    "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator", "SwitchCase",
+    "socket_data", *socket_data.__all__,
     "ElectricsRule", "electrics_ok", "estop_ok", "WiringRule", "wiring_ok",
-    "mains_data", *mains_data.__all__, "ButtonHead", "CableGland", "GlandNut", "GLAND_M16", "Contactor", "DinRail",
-    "EarthStud", "IecInlet", "MainsButton", "Splice",
     "ControllerOk", "controller_ok",
     "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "HexBolt", "HexNut", "Pivot",
     "ShoulderBolt", "Sleeve", "SolidRivet", "Washer", "grip_ok", "grips_ok",

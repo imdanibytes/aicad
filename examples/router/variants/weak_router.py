@@ -35,7 +35,7 @@ It lives outside parts/: `aicad test` builds parts/, and this one fails by desig
 from aicad import *
 from aicad import hole
 from aicad.kits import cnc, mech
-from aicad.parts import (MGN12, BallNut, BallScrew, Board, Bracket, Carriage, Coupler, DragChain, EndSupport, Extrusion,
+from aicad.parts import (MGN12, BallNut, BallScrew, Board, Bracket, Carriage, Coupler, EndSupport, Extrusion,
                          Foot, Nema, Rail, TNut, screw_data)
 
 from lib.router_parts import BRACKET_Y, CHAIN_SPEC, CONTROLLER, ControllerTray, FootBracket
@@ -208,7 +208,7 @@ class WeakX(OneRail, XStage):
         self.allow("short-engagement", on=self.plate, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in the 12mm "
                    "plate, the most a stock length gives under the bed's 6.5mm of floor: an M5x20 would come 1.5mm out "
                    f"of the plate's back face, {BURR}")
-        self.chain = DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
+        self.chain = cnc.DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
             0 * mm, BEAM_Y + 20 * mm, -20 * mm, axis="+y")
 
     def extra_carried(self):

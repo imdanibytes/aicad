@@ -19,12 +19,13 @@ from aicad import build, mm
 from aicad.catalog_search import all_items
 from aicad.parts.data import PartError
 from aicad.parts.drive_data import MKS_DLC32, BoardSpec
+from aicad.kits import cnc, devices
 from aicad.profile import Profile
 
 FILL = {"length": "200*mm", "stroke": "200*mm", "nose": "20*mm", "pitch": "15*mm"}
 CONTEXT = {"Terminal", "Socket", "ClipSpec", "TieSpec", "HexKey", "Screwdriver", "BeltSpec", "CableSpec", "ColletSpec"}
 UNREAD = {"EE-SX670", "E2E-X4MD1"}  # no body or length: the maker's drawing was not read (LimitSwitch says so)
-NAMESPACE = {**vars(aicad), **vars(aicad.parts)}
+NAMESPACE = {**vars(aicad), **vars(aicad.parts), **vars(cnc), **vars(devices)}  # the kits' rows: their own parts
 
 
 def _calls() -> dict[str, tuple[str, str]]:

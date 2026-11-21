@@ -10,8 +10,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import A, V, W
-from aicad.electrics.device_catalogue import controller, driver
-from aicad.electrics.mains_catalogue import button, contactor
+from aicad.kits.devices.device_catalogue import controller, driver
+from aicad.kits.devices.mains_catalogue import button, contactor
 from aicad.kits.cnc.tool_data import spindle
 from aicad.kits.electrics_facets import loss_data as ld
 from aicad.parts.data import nema

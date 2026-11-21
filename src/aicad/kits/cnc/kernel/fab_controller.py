@@ -284,7 +284,7 @@ def fluidnc_pins(result, settings: ControllerSettings | None):
 def _step_timing(nets, settings):
     """`(direction setup μs, the drivers' names, its Source)`: the longest direction setup the axes' drivers' makers
     give (`elec_data.STEP_TIMING`), None where none gives one."""
-    from aicad.electrics.device_catalogue import STEP_TIMING
+    from aicad.kits.devices.device_catalogue import STEP_TIMING
 
     found, names, src = None, [], None
     for a in settings.axes:

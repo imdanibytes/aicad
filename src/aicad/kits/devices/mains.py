@@ -3,7 +3,7 @@ and its protective earth's origin), `MainsButton` (a 22mm panel pushbutton: an e
 contact a pass-through), `Contactor` (its poles pass-throughs switched by its coil), `DinRail` (a TH35 rail) and
 `EarthStud` (an M5 stud a frame's earth conductors land on). Each is a bought part (`process = "none"`) whose ports
 carry the hardware and the `power=` the electrical checks read (facts sit on ports): every value is its row's
-(`aicad.electrics.mains_catalogue`), a value no source gives labelled "assumed:" in its row's field `Source`.
+(`aicad.kits.devices.mains_catalogue`), a value no source gives labelled "assumed:" in its row's field `Source`.
 
 Each panel part's origin is the panel's outer face at its hole's (or cut-out's) centre, +z out of the panel: it is
 placed onto a panel with `.at(...)` turned so +z faces out, its body behind the panel along -z.
@@ -23,7 +23,7 @@ from aicad.errors import caller_source
 from aicad.hole import clearance
 from aicad.parts.data import PartError
 from aicad.parts.drive_data import pin_source
-from aicad.electrics.mains_catalogue import (
+from aicad.kits.devices.mains_catalogue import (
     COIL_LIMITS,
     EN_60715,
     IEC_MARKING,

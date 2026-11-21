@@ -2,7 +2,7 @@
 its hot end, the drivers' outlines and holes, the D2F's and D2HW's mounting."""
 import pytest
 
-from aicad.electrics.device_catalogue import DRIVERS, SUPPLIES, SWITCHES
+from aicad.kits.devices.device_catalogue import DRIVERS, SUPPLIES, SWITCHES
 
 # name: (knee C, fraction past the knee at the hot end, hot end C, hot fraction, lowest C)
 CURVES = {

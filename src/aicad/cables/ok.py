@@ -11,6 +11,7 @@ from aicad.core.graph import ModelError, is_below
 from aicad.core.part import Assembly, port_origin
 from aicad.core.part_class import build_name
 from aicad.core.units import value_text
+from aicad.traits import has
 from aicad.errors import caller_source
 
 # W2: span and lead_in; sheaths spec §3: apart; crossings spec §4: crossing
@@ -294,8 +295,6 @@ def jointed(part) -> tuple:
     from aicad.core.part import Port
     from aicad.kits.mech.belt import Belt
     from aicad.cables.cable import Cable
-    from aicad.parts.frame import DragChain
-
     out = {}
     owner = part.owner
     while owner is not None:
@@ -304,7 +303,8 @@ def jointed(part) -> tuple:
                 if not (isinstance(mine, Port) and isinstance(other, Port)) or port_origin(mine).owner is not part:
                     continue
                 found = port_origin(other).owner
-                if found is not part and found.kind != "assembly" and not isinstance(found, (DragChain, Belt, Cable)):
+                if found is not part and found.kind != "assembly" and not isinstance(found, (Belt, Cable)) \
+                        and not has(found, "cable-carrier"):
                     out[id(found)] = found
         owner = owner.owner
     return tuple(out.values())

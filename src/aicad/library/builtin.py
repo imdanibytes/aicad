@@ -17,7 +17,7 @@ from importlib import import_module
 
 import aicad.kits as kits_package
 from aicad.catalog import import_name
-from aicad.catalog_search import all_items
+from aicad.catalog_search import all_items, row_module
 from aicad.core.part import Assembly, Part
 from aicad.core.units import value_text
 from aicad.kit import kits
@@ -33,15 +33,14 @@ def _own(value, name: str):
 
 
 def _row_entry(item) -> Entry:
-    if _own(item, "bought_in"):
-        imported, mod = item.import_name, "aicad.parts"
-    else:
-        imported, mod = import_name(item), "aicad"
+    imported, mod, frm = import_name(item), "aicad", "aicad"
+    if _own(item, "bought_in"):  # a kit's row imported from its own module (`aicad.kits.cnc.chain_data`)
+        imported, mod, frm = item.import_name, "aicad.parts", row_module(item)
     words = tuple(str(a) for a in item.aliases or ())
     summary = str(_own(item, "what") or "") or item.kind.replace("_", " ")
     return Entry(id=f"{item.kind}:{item.name}", name=item.name,
                  kind=item.kind, origin="builtin", source=mod, summary=summary,
-                 use=f"from {mod} import {imported}" if imported else f"aicad catalog {item.name}", words=words,
+                 use=f"from {frm} import {imported}" if imported else f"aicad catalog {item.name}", words=words,
                  ref="row")
 
 

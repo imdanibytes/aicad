@@ -1,11 +1,11 @@
 """The router's own parts: everything that is neither the generic stage (lib/stage.py) nor a bought part from
 `aicad.parts` (the spindle, the cutter, the drag chain, the feet and the controller board are catalogue parts)."""
-
 from aicad import *
 from aicad import hole
 from aicad.cards import Source
 from aicad.core.units import Quantity
-from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
+from aicad.kits import cnc
+from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, stickout
 from aicad.electrics.device_sockets import socket
 
 from lib.mains_box import CASE_SCREWS
@@ -202,7 +202,7 @@ class YDog(Dog):
     """Y's dog: on the table's overhang beside the bed, its ramp toward -x from the high end (the back)."""
     FRONT, TOWARD, MID = Y_DOG_FRONT, -1, Y_DOG_Y
 CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
-CHAIN = drag_chain(CHAIN_SPEC)
+CHAIN = cnc.drag_chain(CHAIN_SPEC)
 SLOT_Z = 11 * mm            # the Z cable's slot across the chain from its middle (cables_ok(x.chain): stack's layout,
                             # | CF10_4G15C | sep | CF10_4X05C |: it moves if the chain or its cables change)
 BACK_TAPS = (100 * mm, 115 * mm)   # X's plate's back-face taps for the mast, up X's y (its top edge at 122.5)

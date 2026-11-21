@@ -10,6 +10,7 @@ from aicad.core.part import port_origin
 from aicad.kernel.common import compound, moved_point
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.flexible_body import FlexibleBody
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import rel
@@ -103,3 +104,22 @@ def member_step(built: Built, member) -> None:
     cache key, as a belt's band does (`kernel.belts.band_step`)."""
     old = built.children[member.name]
     built.children[member.name] = member_built(member, state_at(built, member), key=old.key)
+
+
+class MemberBody(FlexibleBody):
+    """A member's re-solver (`aicad.flexible.MEMBER`, held, E4: a part with the `member` trait): its `MemberState`
+    between its ends as a sweep's pose puts them, its solids one piece per primitive (`_Bands._member_unit`)."""
+
+    shared = False
+
+    def holders(self, bands, member) -> tuple:
+        return tuple(port_origin(p).owner for p in member.ends)
+
+    def solve(self, bands, name: str, moves: dict, key):
+        member = bands.belts[name]
+        ends = tuple(end_of(bands.node, p, moves) for p in member.ends)
+        bands._ends[(name, key)] = ends
+        return member.solve(*ends)
+
+    def unit(self, bands, name: str, solved):
+        return bands._member_unit(name, solved)

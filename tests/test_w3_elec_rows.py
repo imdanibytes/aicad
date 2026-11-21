@@ -11,7 +11,7 @@ from aicad.catalog_kinds import KIND_QUERIES, NOT_YET, not_yet
 from aicad.cli import main
 from aicad.core.units import A, V
 from aicad.parts.data import PartError
-from aicad.electrics.device_catalogue import (
+from aicad.kits.devices.device_catalogue import (
     CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, controller, driver,
     supply, switch,
 )

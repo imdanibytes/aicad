@@ -5,10 +5,12 @@ needs), each terminal's allowance and rating with its source, the stock leads, a
 is inside its outside, a Nema lead of your own named by the route that works."""
 import pytest
 
+from aicad.kits.cnc import chain_data
 from aicad import Box, Datum, Part, evaluate, mm
 from aicad.catalog_search import lookup
 from aicad.kernel.faces import bounds, volume
-from aicad.parts import CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable, frame_data as fd, terminal
+from aicad.parts import CABLES, TERMINALS, CableSpec, Nema, PartError, Servo, Spindle, Terminal, cable, terminal
+from aicad.kits.cnc import DragChain
 from aicad.cables import catalogue as cd
 
 RESEARCH = [  # the spec's table (the research's): od mm, g/m, k moving, the chain radius it needs
@@ -63,7 +65,7 @@ def test_the_stock_leads():
 
 def test_a_chain_takes_cables_up_to_its_radius_over_k():
     """Spec §10: d_max = R/k at 5·d: 3.6, 5.0, 5.6, 7.6 and 9.6mm at R18, R25, R28, R38 and R48."""
-    radii = sorted({c.r.value for c in fd.CHAINS.values()})
+    radii = sorted({c.r.value for c in chain_data.CHAINS.values()})
     assert radii == [18, 25, 28, 38, 48]
     assert [r / 5 for r in radii] == pytest.approx([3.6, 5.0, 5.6, 7.6, 9.6])
     fits = [n for n, c in CABLES.items() if c.flex_rated and c.radius(True) <= 18]
@@ -421,7 +423,7 @@ def test_a_spindles_and_a_servos_cable_leave_them():
 
 
 def test_a_chain_names_its_separator_and_its_clamps():
-    assert fd.IGUS_08_CHAINS["IGUS_08_20_R38"].separator is None and fd.CHAIN_10X15.separator is None
+    assert chain_data.IGUS_08_CHAINS["IGUS_08_20_R38"].separator is None and chain_data.CHAIN_10X15.separator is None
     chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, separator=1.5 * mm)
     assert chain.separator_t().value == 1.5 and DragChain("IGUS_08_20_R38").separator_t() is None
     assert chain.clamps == ("bracket", "bracket")
@@ -457,7 +459,7 @@ def test_a_negative_separator_is_refused():
     with pytest.raises(PartError, match=r"separator is a separator's thickness, 0mm or more \(0: its spec's; "
                                         r"separator=1.5\*mm\), got -1.5mm"):
         DragChain("IGUS_08_20_R38", separator=-1.5 * mm)
-    own = fd.ChainSpec("MINE", *(v * mm for v in (15, 20, 19.3, 28.2, 38, 95, 110)), pitch=20 * mm,
+    own = chain_data.ChainSpec("MINE", *(v * mm for v in (15, 20, 19.3, 28.2, 38, 95, 110)), pitch=20 * mm,
                        separator=-1 * mm)
     with pytest.raises(PartError, match=r"its ChainSpec MINE's separator is a separator's thickness, 0mm or more "
                                         r"\(None: unpublished; separator=1.5\*mm\), got -1mm"):
@@ -475,7 +477,7 @@ def test_a_chain_of_your_own_is_wider_and_taller_outside(inner_h, inner_w, words
     """Task 4 review: the open channel's walls are (outer − inner)/2; inner == outer crashed build() with a bare
     ZeroDivisionError, inner over outer gave a negative density and a clockwise sketch. Refused at the DragChain line,
     naming the field and igus' sizes."""
-    spec = fd.ChainSpec("MINE", inner_h * mm, inner_w * mm, 19.3 * mm, 28.2 * mm, 38 * mm, 95 * mm, 110 * mm,
+    spec = chain_data.ChainSpec("MINE", inner_h * mm, inner_w * mm, 19.3 * mm, 28.2 * mm, 38 * mm, 95 * mm, 110 * mm,
                         pitch=20 * mm)
     with pytest.raises(PartError) as err:
         DragChain(spec=spec, stroke=300 * mm)

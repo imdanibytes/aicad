@@ -9,8 +9,9 @@ from hypothesis import strategies as st
 from aicad import A, Assembly, mm
 from aicad.checks import FAIL
 from aicad.electrics.kernel.electrics_measured import measure_rule
-from aicad.parts import Cable, PowerSupply, electrics_ok
-from aicad.electrics.device_catalogue import SUPPLIES
+from aicad.kits.devices import PowerSupply
+from aicad.parts import Cable, electrics_ok
+from aicad.kits.devices.device_catalogue import SUPPLIES
 from tests.w3_fixtures import Load
 
 amps = st.floats(0.05, 6.0, allow_nan=False)

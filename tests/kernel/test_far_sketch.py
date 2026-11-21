@@ -6,7 +6,8 @@ import math
 import pytest
 
 from aicad import Datum, Extrude, Part, Sketch, build, mm
-from aicad.parts import BallScrew, DragChain, Extrusion, PartError
+from aicad.parts import BallScrew, Extrusion, PartError
+from aicad.kits.cnc import DragChain
 from aicad.parts.data import SIZE_LIMIT
 
 

@@ -1,5 +1,5 @@
 """Fuzzing a drag chain's mounts (W1 Task 9b): `turns` proves a mount clear once, against the boxes that hold the
-chain's whole sweep as its bracket sees it (`kernel.chains.bracket_boxes`), and leaves it out of the steps. The proof
+chain's whole sweep as its bracket sees it (`kits.cnc.kernel.chain_body.bracket_boxes`), and leaves it out of the steps. The proof
 is only as good as the boxes, so:
 
 - at any place of its moving end in a range, the chain's closed envelope (`ChainEnvelope`, as it is measured), moved
@@ -19,13 +19,14 @@ from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
 from aicad import Assembly, Box, Length, Part, mm
-from aicad.kernel.chains import bracket_boxes
+from aicad.kits.cnc.kernel.chain_body import bracket_boxes
 from aicad.kernel.evaluate import _own_body
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import BallBearing, Cable, DragChain, Pulley
-from aicad.parts.frame import ChainEnvelope
-from aicad.parts.frame_data import IGUS_08_CHAINS
+from aicad.parts import BallBearing, Cable, Pulley
+from aicad.kits.cnc import DragChain
+from aicad.kits.cnc.chains import ChainEnvelope
+from aicad.kits.cnc.chain_data import IGUS_08_CHAINS
 from tests.mech.test_w1_chain_mounts import LIFT, Beam, Bench, LegCarriage, TermPost, _turns, left_out
 
 

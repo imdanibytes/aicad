@@ -20,8 +20,8 @@ named, with its kind (`Source`), in the words.
 `rule_loss` gives `(watts, words)` or None where no rule covers the load (a `thermal.source` line then states it)."""
 from aicad.core.part_fields import optional
 from aicad.core.sources import Source
-from aicad.electrics.device_catalogue import ControllerSpec, DriverSpec
-from aicad.electrics.mains_catalogue import ButtonSpec, ContactorSpec
+from aicad.kits.devices.device_catalogue import ControllerSpec, DriverSpec
+from aicad.kits.devices.mains_catalogue import ButtonSpec, ContactorSpec
 from aicad.parts.data import NemaSpec
 
 ASSUMED = Source("heat round two's loss figures", "aicad.kits.electrics_facets.loss_data", "typical",

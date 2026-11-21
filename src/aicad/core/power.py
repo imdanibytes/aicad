@@ -348,8 +348,8 @@ class Power:
         header's feed, `residual` a 2-wire sensor's on-state volts, `shared` an input that takes two signals. W3 fix
         5: `ratings` a switch's every DC row instead of `rating`, `((2*A, 12*V), (1*A, 24*V), (0.5*A, 42*V))`: kept
         lowest volts first, `rating` the highest-volts row (it covers every circuit up to its volts), `rating_for`
-        the row for a circuit's. E7: `amps` an input's own pull-up current, where its board states one (else
-        electrics_ok charges each input `aicad.electrics.circuits.SIGNAL_AMPS`, a 1kΩ pull-up at 5V)."""
+        the row for a circuit's. E7: `amps` an input's own pull-up current, where its board states one (else its
+        controller's, as a kit declares it for its board, `aicad.electrics.pull_ups`, else none)."""
         if direction not in ("in", "out"):
             raise _bad(f"Power.signal direction is \"in\" or \"out\", got {value_text(direction)}: "
                        f"Power.signal(\"out\", form=\"contact\", rating=(5*A, 30*V))")

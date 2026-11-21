@@ -4,7 +4,7 @@ can sit inside a closed cabinet while the operator's buttons are on its fascia a
 - `ControlStation`: a 3mm 6061 plate carrying the Harmony XB5AS8444 emergency stop over the XB5AA31 start button,
   each head from the front and its blocks clipped on behind (as `MainsBox` fits them), and the link from the stop's 12
   to the start's 13 behind them. Its origin is the plate's front face at its middle, +z out of it (a panel part's
-  convention, `aicad.parts.MainsButton`'s): its host places it with `.at(..., axis=<the way out of its panel>)` and
+  convention, `aicad.kits.devices.MainsButton`'s): its host places it with `.at(..., axis=<the way out of its panel>)` and
   screws it on from the front, four M4 through its corners (`mount`) into the host's taps. Its host is the
   cabinet's fascia; before there is one, a stand-in's (`variants/remote_router.py`).
 - `InletPlate`: a 6mm 6061 plate carrying the Schurter KD inlet (fused T10A, switched) on its two M3 (the box's rear
@@ -20,13 +20,12 @@ stop's NC 11, the stop's 12 on to the start's NO 13 (the station's link) and bac
 (5/L3), the start's 14 back to the coil (A1). So three conductors cross between the station and the box, each a
 different circuit (the feed, the stop's output, the start's output). W5's vocabulary carries one circuit a cable
 (`Cable(ends=(a, b))`, circuits Decision 11: a mains cord's earth and neutral cores ride beside its line as `pe=` and
-`neutral=`, nothing more), so a multi-core control cable whose cores land on three different ports at the box is not
-a `Cable` aicad can declare: the three are H07V-K 1mm² cores (the box's own wire), each its own `Cable`, through one
-M16 gland in the box's front wall with a three-hole sealing insert (`MultiGland`: each core sealed in its own 3.5mm
-hole, as cables_ok's seat reads a gland's bore against its cable: a 2.9mm core in the plain gland's 7.2mm bore sits
-3.6mm off it), in a braided sleeve from the gland to the station (bought). Recorded as a contract gap: a multi-circuit
-cable (each core pair landed on its own ports) would let it be one ÖLFLEX CLASSIC 110 4G1 with a spare, in the plain
-M16 gland.
+`neutral=`, nothing more), so a multi-core control cable whose cores land on three different ports at the box is not a
+`Cable` aicad can declare: the three are H07V-K 1mm² cores (the box's own wire), each its own `Cable`, through one M16
+gland in the box's front wall with a three-hole sealing insert (`MultiGland`: each core sealed in its own 3.5mm hole, as
+cables_ok's seat reads a gland's bore against its cable: a 2.9mm core in the plain gland's 7.2mm bore sits 3.6mm off
+it), in a braided sleeve from the gland to the station (bought). Recorded as a contract gap: a multi-circuit cable (each
+core pair landed on its own ports) would let it be one ÖLFLEX CLASSIC 110 4G1 with a spare, in the plain M16 gland.
 
 The inlet cord: an H05VV-F 3G1 (the supplies' cords), its L from the box's line splice (`lbar`) to the inlet's L, its
 blue from the neutral splice to the inlet's N (`neutral=`), its green-yellow from the stud to the inlet's earth tab
@@ -35,7 +34,8 @@ from the box out, as the supplies' cords do (a gland's ports point out of its pa
 from aicad import *
 from aicad import hole
 from aicad.cards import Source
-from aicad.parts import ButtonHead, Cable, IecInlet, MainsButton, button, inlet
+from aicad.kits.devices import ButtonHead, IecInlet, MainsButton, button, inlet
+from aicad.parts import Cable
 
 from lib.stage import tap
 
@@ -146,10 +146,10 @@ MULTI_BORE = 3.5 * mm
 
 class MultiGland(Part):
     """An M16 cable gland with a three-hole sealing insert (`MULTI_SOURCE`, typical: its sizes assumed), in a panel
-    `wall` thick: the plain gland's dome and thread (`aicad.parts.CableGland`'s, LAPP's SKINTOP ST-M M16, 26mm
+    `wall` thick: the plain gland's dome and thread (`aicad.kits.devices.CableGland`'s, LAPP's SKINTOP ST-M M16, 26mm
     proud), each of its three cores through its own 3.5mm hole. Ports `cable1`..`cable3` and `out1`..`out3`: each core's way into the gland (its
     thread's inner end) and out of it (its dome's tip), on its hole's axis, out of the panel (`via=[gland.cable1,
-    gland.out1]` for a core leaving the box). Its locknut inside is `aicad.parts.GlandNut`, the same wall and origin.
+    gland.out1]` for a core leaving the box). Its locknut inside is `aicad.kits.devices.GlandNut`, the same wall and origin.
     Origin at the panel's outer face on the hole's axis, +z out; its panel hole `hole.panel(GLAND_M16)`."""
 
     process = "none"

@@ -11,8 +11,8 @@ drawn with no source, keeps the rule's failure and says the depth is assumed."""
 from dataclasses import replace
 
 from aicad import M3, M4, Assembly, Box, Datum, Holes, Part, build, hole, mm, screw_fits, xyz
-from aicad.parts import PowerSupply
-from aicad.electrics.device_catalogue import supply
+from aicad.kits.devices import PowerSupply
+from aicad.kits.devices.device_catalogue import supply
 
 HOLES = [xyz(x=x * mm, y=y * mm) for x in (-75, 75) for y in (-25, 25)]  # the supply's base pattern, its own frame
 

@@ -16,6 +16,7 @@ from aicad.diagnostics import point_text
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import memoised, resolve
+from aicad import flexible
 from aicad.traits import has
 
 
@@ -96,19 +97,17 @@ def _units(built: Built) -> list[Built]:
 
 
 def _measured(unit: Built) -> Built:
-    """`unit` as a check measures it (soundness 3): a `DragChain` its closed envelope where it is built
-    (`kernel.chains.envelope_of`: R1's solid, which its crossbars and cables fill; it is drawn as its open channel),
-    an assembly holding one (at any depth) with each such chain so (measured whole, it read the open
-    channel), made once for the placed unit and kept on it (one object, so a sweep's pairs keyed by it stay one); any
-    other unit itself."""
-    from aicad.kernel.chains import envelope_of, is_chain
-
+    """`unit` as a check measures it (soundness 3): a flexible body its re-solver's measured unit where that is not
+    its drawn body (`aicad.flexible`, `FlexibleBody.measured`: a drag chain its closed envelope, R1's solid,
+    which its crossbars and cables fill; it is drawn as its open channel), an assembly holding one (at any depth)
+    with each such body so (measured whole, it read the open channel), made once for the placed unit and kept on it
+    (one object, so a sweep's pairs keyed by it stay one); any other unit itself."""
     found = unit.__dict__.get("_measured_envelope")
     if found is not None:
         return found
-    if is_chain(unit.part):
-        found = envelope_of(unit, {})
-    else:
+    body = flexible.body(unit.part)
+    found = None if body is None else body.measured(unit)
+    if found is None:
         children = {k: c if c.part.kind == "tool" else _measured(c) for k, c in unit.children.items()}
         same = all(children[k] is c for k, c in unit.children.items())
         found = unit if same else dataclasses.replace(unit, children=children)

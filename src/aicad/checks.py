@@ -565,7 +565,7 @@ class RigidSweep(Declaration):
     # the parts whose clash `fix` is for (a train's members: its "place every member at train.poses"), empty for all;
     # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix
     fix_for: tuple = ()
-    # W3 (Decision 24): the pairs of a limit switch's actuator (`aicad.parts.SwitchActuator`) and a unit moving
+    # W3 (Decision 24): the pairs of a limit switch's actuator (`aicad.kits.devices.SwitchActuator`) and a unit moving
     # relative to it, set apart from `pairs`: the kernel passes them as pressed by design when a `mech.trips_ok` in the
     # same checks() names the switch, else sweeps them as any pair (its case is never set apart)
     pressed: tuple = ()

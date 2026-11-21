@@ -101,11 +101,12 @@ _MACHINES = (
     "    are read where the parts are built, so on a table built at a parameter's position give them from it,",
     "    xyz(x=-150*mm, y=self.y_pos - 150*mm, z=...), or the area leaves the table when it is built elsewhere",
     "    (examples/router, a CNC router, does).",
-    "  Slide(..., chains=[self.chain]): a DragChain(\"IGUS_08_20_R38\", stroke=300*mm, position=..., tray=self.beam)",
-    "    (L = S/2 + K, whole links) is drawn whole: its lower run from its fixed end (its origin, the run's underside,",
-    "    the runs along its +x) to its bend at chain.bend(position), the bend, and its upper run back to its moving",
-    "    end, `position` from mid-stroke as built. A chain laid end for end (.at(..., turn=180*deg), its runs along",
-    "    the slide's -x) takes reverse=True: position= is then the slide's position as is (position=self.pos).",
+    "  Slide(..., chains=[self.chain]): a cnc.DragChain(\"IGUS_08_20_R38\", stroke=300*mm, position=..., tray=...)",
+    "    (from aicad.kits import cnc; tray=self.beam; L = S/2 + K, whole links) is drawn whole: its lower run from its",
+    "    fixed end (its origin, the run's underside, the runs along its +x) to its bend at chain.bend(position), the",
+    "    bend, and its upper run back to its moving end, `position` from mid-stroke as built. A chain laid end for end",
+    "    (.at(..., turn=180*deg), its runs along the slide's -x) takes reverse=True: position= is then the slide's",
+    "    position as is (position=self.pos).",
     "    turns re-solves it at every step: the moving end goes with the carriage, the bend at half its speed. Its",
     "    lower run may rest on its tray (tray=); anything else it meets fails. The cables it carries are Cables",
     "    through it (via=[self.chain]): aicad help cables.",
@@ -142,8 +143,8 @@ _MACHINES = (
 
 # W1: `aicad help cables`, its worked axis built by tests/test_w1_discovery.py
 CABLE_EXAMPLE = '''from aicad import A, Assembly, Box, Datum, Length, Part, mm
-from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, Nema, cables_ok
+from aicad.kits import cnc, mech
+from aicad.parts import FERRULE_05, JST_VH, Cable, Nema, cables_ok
 
 H = 2 * 38 + 19.3 / 2  # IGUS_08_20_R38's moving bracket over its tray: 2·R + its link's height / 2
 
@@ -183,7 +184,7 @@ class Axis(Assembly):
 
     def build(self):
         self.base = Base()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=self.pos, tray=self.base)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=self.pos, tray=self.base)
         self.carriage = Carriage().at(self.pos, 0 * mm, (H - 160) * mm)
         # the motor rides the carriage; its lead leaves (-y) 100mm behind the junction and 100mm to its side (28.15
         # and 34.5: the lead port's offset from the motor's origin: aicad inspect parts/axis.py motor.lead)

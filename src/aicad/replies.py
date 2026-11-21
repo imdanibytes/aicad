@@ -876,7 +876,7 @@ CUSTOM_BY_KIND = {
              'reach read)',
              '  (its maker\'s load window per foot, which feet_ok reads: FootSpec(..., load_min=2*kg, load_max=6*kg, '
              'source="..."); without them feet_ok cannot check its load)'],
-    "drag_chain": ['your own: DragChain(spec=ChainSpec(name="MY_CHAIN", inner_h=15*mm, inner_w=20*mm, '
+    "drag_chain": ['your own: cnc.DragChain(spec=cnc.ChainSpec(name="MY_CHAIN", inner_h=15*mm, inner_w=20*mm, '
                    'outer_h=19.3*mm, outer_w=28.2*mm, r=38*mm, bend_h=95*mm, clearance=110*mm, pitch=20*mm, '
                    'source="..."), stroke=300*mm)',
                    '  (r to its pitch line; k= the length\'s add-on for its bend (default π·R + 2·pitch); on the '
@@ -968,7 +968,9 @@ def catalog_text(out: dict) -> list[str]:
         return [f"no catalog item matches {out['query']!r}", *miss_lines(out, bool(cards)), *parts, *cards]
     lines = []
     for item in out["items"]:
-        bought = item.get("module") == "aicad.parts"  # D1: a bought-in part, with how to place it and its source
+        # D1: a bought-in part (aicad.parts', or a kit's row: aicad.kits.cnc.chain_data), with how to place it and
+        # its source
+        bought = str(item.get("module", "")).startswith(("aicad.parts", "aicad.kits."))
         # a bought part's reply keeps only its own keys (parts.data.REPLY_KEYS): `what`, `clearance` and the like are
         # its dimensions (a carriage's `clearance`), listed with the others; a bolt's are the hole sizes' lines
         own = ("kind", "name", "import", *(("module", "part", "values", "source") if bought else (

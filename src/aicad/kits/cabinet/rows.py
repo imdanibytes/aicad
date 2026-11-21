@@ -4,7 +4,7 @@ grille, each a frozen row with its `Source`; and the sums the checks make of the
 
 Every figure here is a catalogue row's: the cabinet makers' and seal makers' usual values, labelled `typical` where
 no one maker's sheet was read (the cloud box cannot open most of their sites), `maker` where one was (the M16 gland,
-read for `aicad.parts.GLAND_M16`). Lengths are plain mm floats, areas mm², flows m³/h.
+read for `aicad.kits.devices.GLAND_M16`). Lengths are plain mm floats, areas mm², flows m³/h.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.core.sources import Source
-from aicad.parts import GLAND_M16 as _PANEL_M16
+from aicad.kits.devices import GLAND_M16 as _PANEL_M16
 
 # --- the rows ------------------------------------------------------------------------------------------------------
 

@@ -22,7 +22,7 @@ cnc.tip_ok, controller_ok).
 - [ ] tip: A machine that cuts checks its tip with the cut's force and a stated tolerance: cnc.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z]) passes, or straddles with its decides: line acted on (a fix, or its test) or allowed saying what decides each axis and the test that settles it (self.allow("stiffness-straddles", reason=...)); its top term is read before buying stiffer rails, and no stiffness is typed but a measured one (Spindle(..., stiffness=), a coupon's Bracket(..., stiffness=), a dial's measured=[cnc.Dial(...)]; aicad help tip); no tip_ok on a machine that does not cut.
 - [ ] pen-lift: A plotter's pen lift is building-mechanisms' pen-lift (mech.Swing + mech.Follower, mech.lifts_ok), carried on the head's carriage so the machine's sweep moves it with the pen: mech.turns_ok(self, [self.x.travel, self.y.travel]) with the pen up clears the bed and the board everywhere.
 - [ ] feet: The machine stands on rated feet (Foot, feet_ok(self)), its weight read from the model, never typed.
-- [ ] switches: Each homed axis has its LimitSwitch tripped by the slide: mech.trips_ok(switch, slide, "high", speed=, accel=, homing=) against the controller's homing (homing=cnc.GRBL for grbl's defaults; another firmware's from its settings: homing=cnc.Homing("Marlin", seek=25*mm/s, pull_off=2*mm); aicad help electrics).
+- [ ] switches: Each homed axis has its LimitSwitch (aicad.kits.devices) tripped by the slide: mech.trips_ok(switch, slide, "high", speed=, accel=, homing=) against the controller's homing (homing=cnc.GRBL for grbl's defaults; another firmware's from its settings: homing=cnc.Homing("Marlin", seek=25*mm/s, pull_off=2*mm); aicad help electrics).
 - [ ] controller: The controller's settings come from the model: yield controller_ok(self) (grbl $ settings or FluidNC axes: steps per mm, travel, homing, speeds), and aicad export --format fab writes them to controller/ (aicad help controller).
 
 ## Steps
@@ -42,7 +42,7 @@ cnc.tip_ok, controller_ok).
 
 | the machine | in aicad |
 |---|---|
-| a desktop router | one ball-screw stage class placed three times, `Spindle("DC52_500W", nose=...)`, `EndMill("C3D_201", collet="ERM11")`, a `DragChain` on the moving axis, rated `Foot`s (examples/router) |
+| a desktop router | one ball-screw stage class placed three times, `Spindle("DC52_500W", nose=...)`, `EndMill("C3D_201", collet="ERM11")`, a `cnc.DragChain` on the moving axis, rated `Foot`s (examples/router) |
 | a pen plotter | one belt axis class placed twice, a servo pen lift, an EiBotBoard (examples/plotter, examples/plotter_axis) |
 | the cut | `cutting_force("hardwood", cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm, spindle=self.spindle)` (aicad help cutting) |
 | how far the tip gives | `cnc.tip_ok(cutter.tip, spoil, load=30*N, within=0.1*mm, by=[x, y, z])` (aicad help tip) |

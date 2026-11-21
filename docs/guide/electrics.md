@@ -59,7 +59,7 @@ A refusal is `bad-power`, at your line, naming the field and an example: a plain
 
 Cables join ports, and the cables make circuits: a circuit is one source (a `Power.out` port, or a signal output) and the loads it reaches. A port two cables share is a junction. A **socket** port (its `hardware` a `Socket`: a terminal block, a header) takes any number of cables and is never one; `Cable(..., terminals=("FERRULE_15", None))` names what each end is crimped with where it lands there (`None`: the socket's mate for a header, else the ferrule of the core's own section). A circuit with two sources or a loop is refused when a check reads it (`bad-cable`), naming the cables; several signal outputs on one input are one signal circuit (two NC switches in series: the input is `shared=True`).
 
-A load draws, at the circuit's volts: its `amps=`; else `watts=` over the volts; else, for a pass-through, its `share` of its feeds' currents. A chopper stepper driver is the case: its `dc_in` is `Power.into((20*V, 50*V), feeds=("motor",), share=0.67)`, Gecko's ceiling of the motor's phase current (Leadshine says 50 to 70% for an unregulated supply), so a 2.8A motor on a DM556T draws 1.876A of the supply, not 2.8A. A linear regulator passes its load's current whole (share 1.0): the EiBotBoard's `dc_in` takes 0.67 of each motor output and 1.0 of its servo output. A motor on a driver that sets less than its winding (the EiBotBoard's 1.25A against a 17HS19's 2A) is carried at the driver's top: its cables, the supply's draw and `drives`' torque all read 1.25A, through any junctions between. A signal input draws 5mA (grbl's wiki: 5V over its least pull-up, 1kΩ). A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and `rated` lists it: give `Power.into(..., amps=)`.
+A load draws, at the circuit's volts: its `amps=`; else `watts=` over the volts; else, for a pass-through, its `share` of its feeds' currents. A chopper stepper driver is the case: its `dc_in` is `Power.into((20*V, 50*V), feeds=("motor",), share=0.67)`, Gecko's ceiling of the motor's phase current (Leadshine says 50 to 70% for an unregulated supply), so a 2.8A motor on a DM556T draws 1.876A of the supply, not 2.8A. A linear regulator passes its load's current whole (share 1.0): the EiBotBoard's `dc_in` takes 0.67 of each motor output and 1.0 of its servo output. A motor on a driver that sets less than its winding (the EiBotBoard's 1.25A against a 17HS19's 2A) is carried at the driver's top: its cables, the supply's draw and `drives`' torque all read 1.25A, through any junctions between. A signal input draws its own `Power.signal("in", amps=)`; else its controller's pull-up, which the kit of the controller's firmware declares for its board (the board at the input, at its circuit's source, else the machine's; `aicad.electrics.pull_ups.declare`: the cnc kit's grbl 5mA on the MKS DLC32, from grbl's wiki, 5V over its least pull-up, 1kΩ); else none, and its cables are fit-checked at no current. The core has no default. A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and `rated` lists it: give `Power.into(..., amps=)`.
 
 A cable's current is the sum of the loads beyond it from the source: a daisy chain carries more near the supply, a star each branch its own. A given `Cable(current=10.4*A)` wins, with the circuit's own figure stated beside it. A cable with no power anywhere is W1's: `current=` or the motor's winding at an end.
 
@@ -71,16 +71,8 @@ A cable's current is the sum of the loads beyond it from the source: a daisy cha
 """A driver bay: a 48V supply, a stepper driver and its motor, a 24V supply for the controller board, and a limit
 switch wired to the board's X- input."""
 from aicad import Assembly, deg, mm
-from aicad.parts import (
-    Board,
-    Cable,
-    LimitSwitch,
-    Nema,
-    PowerSupply,
-    StepperDriver,
-    cables_ok,
-    electrics_ok,
-)
+from aicad.kits.devices import LimitSwitch, PowerSupply, StepperDriver
+from aicad.parts import Board, Cable, Nema, cables_ok, electrics_ok
 from aicad.parts.drive_data import MKS_DLC32
 
 
@@ -111,7 +103,7 @@ __main_part__ = Bay
 3. **Each end's socket**, where the port's hardware is a `Socket`: its rating (a distributor's, like the KF301's 16A, is listed by `rated`); or, where the maker rates the device's port and not its block (Mean Well's barrier strip, a driver's motor terminals), the port's own `Power.out` amps (with no `source=` it is your declaration, and `rated` lists it); a device's block at a `Power.into` port (the DM556's `dc_in`) has neither, and is not rated; whether it takes the terminal and the section; and its poles against the loaded cores landing there (on a DC circuit a cable lands a pair, 2 of its loaded cores, the rest cut back).
 4. **A junction's mate**, crimped with the same terminal: the other cable's core is stated.
 
-**"Not rated"** is said and never passed: no table for the section (under 0.14mm², or a core section nobody published), an ambient past 60°C, a ferrule at a port that names no socket, a terminal or socket with no rating. A rating not read from its maker is no better: a conductor rated only from VDE 0298-4's table or an assumed gauge (LAPP's rows, a stock lead), a housing or socket rated from a distributor's table or sellers' listings, and your own with only `source=` text. `electrics_ok` counts all of these (`rated`, below), each with a fix its maker rates. A link over its rating passes with the warning `cable-current` (`self.allow("cable-current", on=self.lead, reason=...)` narrows it to one cable); one that does not fit (a terminal that does not hold its core, a socket that does not take the terminal or the section, more conductors than poles) fails with `cable-fit`, which cannot be allowed: a crimp that does not hold is not a judgement call. The fits are read whether or not a current is known, and a signal circuit (a limit switch's, 5mA) is fit-checked only. The `resistance` rule adds the loop's volt drop at that current as an info line with no threshold, none being sourced: `drop 0.034V at 1.876A, 0.07% of 48V`.
+**"Not rated"** is said and never passed: no table for the section (under 0.14mm², or a core section nobody published), an ambient past 60°C, a ferrule at a port that names no socket, a terminal or socket with no rating. A rating not read from its maker is no better: a conductor rated only from VDE 0298-4's table or an assumed gauge (LAPP's rows, a stock lead), a housing or socket rated from a distributor's table or sellers' listings, and your own with only `source=` text. `electrics_ok` counts all of these (`rated`, below), each with a fix its maker rates. A link over its rating passes with the warning `cable-current` (`self.allow("cable-current", on=self.lead, reason=...)` narrows it to one cable); one that does not fit (a terminal that does not hold its core, a socket that does not take the terminal or the section, more conductors than poles) fails with `cable-fit`, which cannot be allowed: a crimp that does not hold is not a judgement call. The fits are read whether or not a current is known, and a signal circuit (a limit switch's, at its input's pull-up) is fit-checked only. The `resistance` rule adds the loop's volt drop at that current as an info line with no threshold, none being sourced: `drop 0.034V at 1.876A, 0.07% of 48V`.
 
 ## 4. `electrics_ok`
 
@@ -137,7 +129,7 @@ import math
 
 from aicad import M3, Assembly, Box, Datum, Extrude, Holes, Part, Sketch, hole, mm, s, xyz
 from aicad.kits import cnc, mech
-from aicad.parts import LimitSwitch
+from aicad.kits.devices import LimitSwitch
 
 RAMP, DOG_H, PRESS = 30.0, 5.0, 2.2  # the ramp's angle (deg), the dog's height over the carriage, the depression on its flat
 
@@ -260,16 +252,8 @@ The bay of section 3, with its step cable and `wiring_ok`:
 ```python
 """A driver bay wired to the pin: the guide's bay with its step cable, every core landed by matching."""
 from aicad import Assembly, deg, mm
-from aicad.parts import (
-    Board,
-    Cable,
-    LimitSwitch,
-    Nema,
-    PowerSupply,
-    StepperDriver,
-    electrics_ok,
-    wiring_ok,
-)
+from aicad.kits.devices import LimitSwitch, PowerSupply, StepperDriver
+from aicad.parts import Board, Cable, Nema, electrics_ok, wiring_ok
 from aicad.parts.drive_data import MKS_DLC32
 
 

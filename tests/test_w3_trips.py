@@ -7,7 +7,7 @@ from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kits import mech
 from aicad.kits.cnc import GRBL
-from aicad.electrics.device_catalogue import switch
+from aicad.kits.devices.device_catalogue import switch
 from tests.w3_trips_bed import CONTACT, bed
 
 SEEK = dict(seek_only=True, accel=1000 * mm / s**2)  # grbl's 500mm/min seek on a 1000mm/s² axis

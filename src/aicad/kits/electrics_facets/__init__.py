@@ -223,7 +223,7 @@ def electrics_fallbacks() -> dict:
 _KERNEL = "aicad.kits.electrics_facets.kernel.heat_reader"
 
 KIT = register(Kit(
-    name="electrics", module=__name__,
+    name="electrics", module=__name__, requires=("devices",),
     summary="current, resistance and heat from the W3 circuits, each its facet's fallback (no asking needed)",
     facets=(
         Facet("current", ("cable",), "A", fallback="electrics.current",

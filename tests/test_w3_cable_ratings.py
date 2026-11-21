@@ -169,11 +169,11 @@ def test_the_bare_core_refusal_lists_what_the_socket_takes_review_m5():
 
 def test_the_catalogues_import_lines_work_review_i4():
     import importlib
-    from aicad.catalog_search import all_items
-    parts = importlib.import_module("aicad.parts")
+    from aicad.catalog_search import all_items, row_module
     for item in all_items():
         if getattr(item, "bought_in", False) and item.import_name:  # every module's, not only W3's (fix 5)
-            assert getattr(parts, item.import_name) is item, item.name
+            # from the module its catalog line names: aicad.parts, or a kit's own (O5 T3)
+            assert getattr(importlib.import_module(row_module(item)), item.import_name) is item, item.name
 
 
 @pytest.mark.parametrize("base, ok", [(20, False), (29, False), (30, True), (45, True), (60, True), (61, False)])

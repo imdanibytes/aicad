@@ -697,7 +697,9 @@ def catalog_item(item, profile) -> dict:
         from aicad.parts.data import check_reply_keys
 
         check_reply_keys(item)  # a dimension named like the reply's own keys would overwrite them
-        out = {"kind": item.kind, "name": item.name, "module": "aicad.parts", "part": item.part}
+        from aicad.catalog_search import row_module
+
+        out = {"kind": item.kind, "name": item.name, "module": row_module(item), "part": item.part}
         if item.import_name is not None:
             out["import"] = item.import_name
         out.update({k: _plain(v) for k, v in item.values().items()})

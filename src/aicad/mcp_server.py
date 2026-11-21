@@ -195,7 +195,7 @@ For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, 
 aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
 For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
 mech.BallScrewPair and drives' speed, thrust and holding. For a machine's travel, reach, chains, feet and frame,
-aicad://reference/machines: turns(allow=), covers_ok, DragChain, feet_ok, Extrusion. For a machine tool's spindle,
+aicad://reference/machines: turns(allow=), covers_ok, cnc.DragChain, feet_ok, Extrusion. For a machine tool's spindle,
 cutter and cut (the CNC kit), aicad://reference/cutting: cutting_force (state the force you design to).
 For the cables (a motor's or a spindle's to its controller, through a drag chain), aicad://reference/cables: Cable,
 junctions before the chain, yield from cables_ok(self, by=[...]), aicad export --format cables. To hold them,

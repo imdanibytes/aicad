@@ -450,7 +450,7 @@ def room(a: Way, b: Way, radius: float, reach: float = 4.0) -> float | None:
 # --- the chain section ------------------------------------------------------------------------------------------------
 
 def chain_line(length: float, r: float, h: float, q: float, y: float = 0.0) -> tuple:
-    """The in-chain section on a drag chain's neutral line, in the chain's own frame (`aicad.parts.DragChain`: its
+    """The in-chain section on a drag chain's neutral line, in the chain's own frame (`aicad.kits.cnc.DragChain`: its
     fixed end at the origin, its runs along +x, its lower run on z = 0): from the fixed bracket (0, y, h/2) along the
     lower run to the bend b = (L − π·r + q)/2, round the half ring of radius r, back along the upper run to the moving
     bracket (q, y, 2r + h/2); `y` the cable's slot across the width. Its length is `length` at every q."""

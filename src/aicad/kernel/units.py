@@ -20,7 +20,7 @@ from aicad.core.part import PartPattern, export_gap
 from aicad.core.part_class import export_hint
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import Built
-from aicad.traits import has
+from aicad import flexible
 
 
 # a run's memo (W3 speed pass; `CheckRun.memo`): `(what, id(node), id(part)) -> (node, part, value)`, the node and
@@ -144,8 +144,8 @@ def frame_of(node: Built, motion) -> Built:
 def units(node: Built) -> dict:
     """The units below `node` a check measures one by one, by `rel`: the leaf parts, a sub-assembly replaced by its
     own units, recursively (A1 spec §3: a sweep's and reach's obstacles; a `Tool` is kept, for the caller to leave
-    out). A direct child part is its own unit, as before. A sheath is none (sheaths spec §1: its members stand for it,
-    read at its bundle's D/2 where they share a span; `cables_ok` reads it itself)."""
+    out). A direct child part is its own unit, as before. A sheath is none (sheaths spec §1, `flexible.swept`: its
+    members stand for it, read at its bundle's D/2 where they share a span; `cables_ok` reads it itself)."""
 
     out = {}
 
@@ -153,7 +153,7 @@ def units(node: Built) -> dict:
         for c in b.children.values():
             if c.part.kind == "assembly":
                 walk(c)
-            elif has(c.part, "sheath"):
+            elif not flexible.swept(c.part):
                 continue
             else:
                 out[rel(node, c.part)] = c

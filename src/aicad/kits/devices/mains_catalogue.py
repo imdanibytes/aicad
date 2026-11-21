@@ -16,7 +16,7 @@ from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _refuse
 from aicad.parts.drive_data import pin_source
-from aicad.electrics.device_catalogue import _ElecSpec
+from aicad.kits.devices.device_catalogue import _ElecSpec
 from aicad.electrics.device_sockets import Socket
 
 _DAY = "retrieved 2026-10-26 (W4 research)"
@@ -305,19 +305,24 @@ def _get(table: dict, kind: str, name, example: str):
 
 
 def inlet(name: str = "SCHURTER_KD") -> InletSpec:
+    """A catalogue IEC inlet's row by name (`INLETS`); an unknown name is refused, listing them."""
     return _get(INLETS, "Inlet", name, 'InletSpec(name="MY_INLET", amps=10, volts=250, source="its datasheet")')
 
 
 def fuse(name: str = "LF218_T10A") -> FuseSpec:
+    """A catalogue fuse's row by name (`FUSES`); an unknown name is refused, listing them."""
     return _get(FUSES, "Fuse", name, 'FuseSpec(name="MY_FUSE", amps=6.3, volts=250, breaking=63, source="...")')
 
 
 def button(name: str = "XB5AA31") -> ButtonSpec:
+    """A catalogue panel pushbutton's row by name (`BUTTONS`, an emergency stop among them); an unknown name is
+    refused, listing them."""
     return _get(BUTTONS, "Button", name, 'ButtonSpec(name="MY_BUTTON", contacts=("NO",), ratings=((3, 240),), '
                                          'ith=10, source="...")')
 
 
 def contactor(name: str = "FINDER_22_34_230") -> ContactorSpec:
+    """A catalogue contactor's row by name (`CONTACTORS`); an unknown name is refused, listing them."""
     return _get(CONTACTORS, "Contactor", name, 'ContactorSpec(name="MY_K", poles=3, amps=25, volts=250, aux=("NO",), '
                                                'aux_amps=6, coil=230, coil_va=2, size=(35, 84, 60), source="...")')
 

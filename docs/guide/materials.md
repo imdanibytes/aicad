@@ -107,3 +107,26 @@ mass(kit) = 13.5936g  at (-37.1822, 0, 0.3)
 ```
 
 The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm³; `pa12` is the same entry; FDM PA6 is about 1.14g/cm³, so define your own), `aluminium_6061`, `steel`, `stainless_316`, `brass` (8.5g/cm³) and `fr4` (1.85g/cm³) (both typical), `pine`, `oak` and `plywood`. A part with no material named anywhere is the project's anonymous material, shown as `default` (`[material] density`, PLA's 1.24g/cm³ unless set). An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
+
+## The materials registry
+
+Every material is the registry's (`aicad.materials`): its name, its family (`metal`, `plastic`, `wood`, ...), the material it `extends` (it takes any value it lacks from it) and its values, each in its property's unit with its source. A value may be given per process: a printed PLA's stiffness and strength are its coupons' under `fdm`, not a bulk figure. `uv run aicad help materials` lists every material, every property (the core's and each kit's) and the models the checks ask of a material (`elastic`, `strength`, `thermal`, `expansion`, the fdm kit's `printed`).
+
+The core owns the properties every check shares (density, E, G, Poisson's ratio, yield and ultimate strength, elongation, expansion, conductivity, specific heat, resistivity, max service temperature) and the materials every process shares (the structural metals, the common plastics, FR-4, carbide, rubber). A kit owns the materials of its domain (the wood kit's species, the framing kit's timber and boards, the mould kit's elastomers, the composite kit's plies and fibres) and any property only its checks read (the fdm kit's across-layer shares, the wood kit's movement, the thermal kit's emissivity).
+
+Your own materials, or your values of a built-in one, go in `project.toml`, and join the registry for the project's builds: `mass()`, `holds`, `mechanical_of` and the kits read them as they read a built-in's.
+
+```toml
+[materials.steel]          # your value of a built-in: the rest stays its own
+modulus = 210000           # MPa, its unit
+
+[materials.cf_petg]        # a material of your own
+extends = "petg"           # PETG's printed coupons, and any value it lacks
+density = "1.3g/cm3"
+
+[materials.tool_steel]
+extends = "steel"
+yield_strength = "600 MPa" # or the number and its unit
+```
+
+A key that no kit or the core declares is refused, naming the declared ones; a check that needs a property your material lacks (its `model`) is refused naming the property and the line to add.

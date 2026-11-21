@@ -369,6 +369,25 @@ def test_a_signal_circuit_is_fit_checked_not_rated():
     assert status == FAIL and warns == "cable-fit" and "JST_XH at board.x_limit holds" in message, message
 
 
+def test_a_signal_with_no_pull_up_given_says_both_ways_once():
+    """O5 T3: an input on a board no kit declares a pull-up for has no current; its cable is fit-checked, and its line
+    names both ways to give one once (its board's Power.signal amps=, or the cable's current=)."""
+    import dataclasses
+
+    class Mine(Assembly):
+        def build(self):
+            self.board = Board(spec=dataclasses.replace(MKS_DLC32, name="my_board"))
+            self.switch = LimitSwitch("D2HW_LONG_HINGE").at(0 * mm, 200 * mm, 0 * mm)
+            self.wire = Cable("CF9_3X014", ends=(self.switch.contacts, self.board.x_limit))
+
+    a = _run(Mine)
+    status, message, warns, _ = _rule(a, a.wire)
+    assert status == PASS and warns is None, message
+    assert message.startswith("board.x_limit: signal: its pull-up current is not given: fit only, not rated; give it "
+                              "as Power.signal(\"in\", amps=) on the input's board or as Cable(..., current=)"), message
+    assert message.count("current=") == 1 and "grbl" not in message, message
+
+
 def test_the_drop_is_an_info_line():
     """Decision 16: 2000mm of CF9_4X05 out and back (0.156Ω, IEC 60228) at 5A drops 0.78V, 3.2% of the 24V source:
     an info line in the resistance record, its verdict unchanged."""

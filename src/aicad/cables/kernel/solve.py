@@ -646,6 +646,47 @@ class CableBody(FlexibleBody):
             bands._holders[id(cable)] = (cable, cable_holders(cable))
         return bands._holders[id(cable)][1]
 
+    def cleared(self, bands, name: str, part, moves: dict, key) -> frozenset:
+        """The indices of the cable `name`'s free spans that cables_ok's clear reads against `part`, a part one of its
+        stops sits on (`parts.cable_checks.sits_on`): each span one of whose own two stops sits on it (read less d/2
+        at that stop), and each span whose two ends the same motions move as move it (they never move apart: read as
+        built, as clear reads a still span against the frame). A sweep leaves those out of the cable's pair with
+        `part` (`_pair_units`) and reads the rest (leaving every stop's parts
+        out of the whole cable, a carriage holding the cable's junction ran its skirt through the same cable's span
+        along the base, and neither turns nor clear read it). So each span and stop's part is read by one check: the
+        router's spindle cable lies along the left upright, its clip's part, from the clip on the base on, and clear
+        reads that (lying on a face passes) where a sweep would read it touching. Empty for a part no
+        stop of the cable sits on (the whole cable is swept against it, as before). Each span's stops are read off
+        the cable's solve at `moves` (`key` names the pose): its spans run between the same stops at every pose (its
+        plan is read once, as built); the motions as clear reads them (`kernel.cable_checks._stop_motions`), declared
+        in the node's part or below: a stop's part lies below the cable's owner, which a motion declared above moves
+        whole, so they move it alike whichever assembly runs the check."""
+        seats = bands.store.setdefault("seats", {})  # (cable path, id(part)) -> its spans clear reads against that
+        # part; cable path -> each span's stops' parts and its ends' motions
+        k = (name, id(part))
+        if k not in seats:
+            from aicad.cables.kernel.measured import _motions, _stop_motions
+
+            if name not in seats:
+                from aicad.cables.ok import sits_on
+
+                frees, on = bands.solved(name, moves, key).free, {}
+                for f in frees:
+                    for kind, what in (f.stop_a, f.stop_b):
+                        if kind == "port" and id(what) not in on:
+                            on[id(what)] = frozenset(id(p) for p in sits_on(what, bands.node.part,
+                                                                              lambda p: _motions(bands.node, p)))
+                sat = tuple(frozenset().union(*(on[id(w)] for kind, w in (f.stop_a, f.stop_b) if kind == "port"))
+                            for f in frees)
+                ends = [[_stop_motions(bands.node, s) for s in (f.stop_a, f.stop_b)] for f in frees]
+                rigid = tuple(a if a == b else None for a, b in ends)
+                seats[name] = (sat, rigid, frozenset().union(*sat))
+            sat, rigid, stops = seats[name]
+            how = _motions(bands.node, part) if id(part) in stops else None
+            seats[k] = frozenset() if how is None else frozenset(
+                i for i, ids in enumerate(sat) if id(part) in ids or rigid[i] == how)
+        return seats[k]
+
     def solve(self, bands, name: str, moves: dict, key):
         cable = bands.belts[name]
         if name not in bands._plans:

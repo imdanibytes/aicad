@@ -442,7 +442,7 @@ def refine_scale(node, decl, bands, x, y, steps: list, otherwise, before) -> flo
             if k not in built:  # its ends where built: each on its owner moved by that body's `before`
                 built[k] = tuple(end_of(node, p, {o: before(befores.get(o))}).point
                                  for p, o in zip(bands.members[k].ends, ends[k]))
-            got = member_scale(entries, decl.planar[3], axis, [bands._ends.get((k, ("step", j))) for j in
+            got = member_scale(entries, decl.planar[3], axis, [bands.ends.get((k, ("step", j))) for j in
                                                                 range(len(steps))],
                                [moves.get(other) for _, moves in steps], decl.ts,
                                [st for (name, _), st in bands._solved.items() if name == k], MEMBER_SAFETY, ends[k],

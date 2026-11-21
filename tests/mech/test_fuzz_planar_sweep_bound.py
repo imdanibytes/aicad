@@ -176,8 +176,8 @@ def test_the_spine_bound_never_passes_a_cable_closer_than_it(box, pieces, r, oth
 
 
 def _member(items):
-    """`_Pieces` of a member's `Bar`s and `Hoop`s, keyed as a sweep keys them (`_Bands._member_unit`); None when
-    none is made."""
+    """`_Pieces` of a member's `Bar`s and `Hoop`s, keyed as a sweep keys them (`kernel.member_body.MemberBody.unit`);
+    None when none is made."""
     from aicad.kernel.measure.distance import _Pieces, _Unit
     from aicad.kernel.member_body import solid_of
     from aicad.mechanism.member import Hoop

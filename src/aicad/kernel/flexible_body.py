@@ -7,6 +7,8 @@ A held body (a belt, a cable, a member) is re-solved where its holders' moves pu
   that cannot be raises `sweep_bands._BandBroken` at the pose's label; `bands` is the sweep's `_Bands`, which memoises
   each solve by (name, key);
 - `unit(bands, name, solved)`: that solve as a unit the sweep measures (`distance._Unit` or `_Pieces`);
+- `cleared(bands, name, part, moves, key)`: the indices of its pieces at a pose a sweep leaves out of its pair with
+  `part` (a cable's spans its clear reads against a stop's part, a member's items seated on it), else none;
 - `shared`: True when a solve at moves alike up to a common translation is that solve moved (its `holders` only
   translate), so it is solved once (`_Bands._signature`); `holders(bands, part)` the parts whose moves place it.
 
@@ -55,6 +57,9 @@ class FlexibleBody:
 
     def holders(self, bands, part) -> tuple:
         return ()
+
+    def cleared(self, bands, name: str, part, moves: dict, key) -> frozenset:
+        return frozenset()
 
     # --- rolled -----------------------------------------------------------------------------------------------------
 

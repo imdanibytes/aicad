@@ -375,9 +375,8 @@ class Circuits:
             found = pull_ups.of(port, source_port, root=self.__dict__.get("root"))  # its controller's (O5 T3)
             if found is not None:
                 return CircuitLoad(port, found.amps, f"{name}: {found.rule}", found.source, "typical")
-            return CircuitLoad(port, None, f"{name}: signal: its pull-up current is not given: Power.signal(\"in\", "
-                                           f"amps=) from its board, or the kit of its controller declares its board's "
-                                           f"(aicad.electrics.pull_ups)", src, basis)
+            # the fix is the reader's to name once (cable_lengths' fit line, the heat reader's)
+            return CircuitLoad(port, None, f"{name}: signal: its pull-up current is not given", src, basis)
         if pw.ac and pw.ac_amps:  # W4: its maker's input current at rated load, at the circuit's volts
             if volts is None:
                 return CircuitLoad(port, None, f"{name}: its circuit's volts are not found (a pass-through's passes= reaches "

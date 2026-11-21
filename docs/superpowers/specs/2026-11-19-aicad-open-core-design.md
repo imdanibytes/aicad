@@ -394,9 +394,19 @@ over T2):
   `measured`, `rests`, `apart`, `lift`, `resting`, `hint`, `rest_words`, `lines`) where a motion's `Roll` puts it,
   every one below a sweep's node. `Belt` (`kernel.belts.BeltBody`), `Cable` (`cables.kernel.solve.CableBody`) and any
   `member`-trait part (`flexible.MEMBER`, `kernel.member_body.MemberBody`) are held; `Sheath` is `swept=False` (its
-  member cables stand for it); the drag chain is rolled. The five sweep modules (`sweep`, `sweep_bands`,
-  `sweep_bounds`, `grid`, `base`) and `static`, `check_cache`, the cables' solve and the mech kit's `Slide` ask the
-  hook, never a class: the core names no drag chain.
+  member cables stand for it); the drag chain is rolled. A `Flexible` is checked when declared: a rolled or held body
+  names its re-solver as `"module:Class"` (only `swept=False` has none), a rolled one is swept. The five sweep
+  modules (`sweep`, `sweep_bands`, `sweep_bounds`, `grid`, `base`) and `static`, `check_cache`, the cables' solve and
+  the mech kit's `Slide` ask the hook, never a class: the core names no drag chain. A held body's pieces a sweep
+  leaves out of a pair (`FlexibleBody.cleared`: a cable's spans its clear reads, a member's seated items) and a
+  member's unit are its re-solver's; `_Bands.members` are the bodies whose re-solver is `flexible.MEMBER`, and a held
+  body records its ends at a pose in `_Bands.ends`.
+- *Carry-over (the hook covers part of the core):* the sweep's per-kind bounds still name their kinds. A member's
+  (`_Bands.far`, its capsule's lower bound; `_Bands.member_rate` and `band_scale`, its bisection share;
+  `sweep_bounds.refine_scale`, its planar `member_scale`) read `_Bands.members` and the member ends a `MemberBody`
+  records; a cable's (`sweep_bounds.cable_gap`, its centre lines' lower bound; `sweep`'s cable reads at `_is_cable`;
+  `grid`'s bent cables; `static`'s chain and clip cables) read the `cable` trait and the cable's solve. Each is a
+  candidate `FlexibleBody` hook (`far`, `rate`, `gap`), moved when a kit's flexible body needs one.
 - Drag chains moved to the cnc kit: `cnc.DragChain`, `cnc.SlotPort`, `cnc.ChainEnvelope` (`kits/cnc/chains.py`), the
   rows `cnc.CHAINS`, `cnc.IGUS_08_CHAINS`, `cnc.CHAIN_10X15`, `cnc.ChainSpec`, `cnc.drag_chain()`
   (`kits/cnc/chain_data.py`, sold by the kit's `Kit(rows=...)`, its kind `drag_chain` a `cnc_kinds` `Kind`), and the
@@ -404,9 +414,15 @@ over T2):
   hints and grid lines; `TRAY_LIFT`).
 - The grbl pull-up left the core: a signal input draws its port's `Power.signal("in", amps=)`, else its
   controller's pull-up, which a kit declares for a board by name (`aicad.electrics.pull_ups.declare`, read for the
-  input's part, the circuit's source's, else the model's controller board), else nothing: the load is named "not given" and its cables are
-  fit-checked at no current. The cnc kit declares grbl's 5mA for the MKS DLC32 (`kits/cnc/pull_up.py`). A cable on
-  a signal circuit never counts toward a chain's grouping.
+  input's part, the circuit's source's, else, where neither is a controller board, the model's controller board: a
+  kit declares its board spec types with `pull_ups.controllers`, the cnc kit's `BoardSpec`, so an Arduino's input
+  never reads grbl's figure off an MKS DLC32 elsewhere), else nothing: the load is named "not given" and its cables
+  are fit-checked at no current, in one line naming both ways to give it (`Power.signal("in", amps=)` on the input's
+  board, or `Cable(..., current=)`). The cnc kit declares grbl's 5mA for the MKS DLC32 (`kits/cnc/pull_up.py`); the
+  router's 8 signal loads (its governor's control and its converter's pwm by the model's board) read it as before. A
+  chain-mate counts toward a chain's grouping over a signal's 5mA (`cable_lengths.GROUPING_AMPS`, W3 Decision 7,
+  unchanged), and a signal cable with no pull-up given never does; the thermal reader reads such a cable's heat as
+  0W (its 5mA read ~0W before), never a missing heat.
 - The device and mains catalogues went to a new kit, `aicad.kits.devices` (general devices: the router, the plotter,
   the mouse and the cabinet kit use them): `LimitSwitch`, `PowerSupply`, `StepperDriver`, `SpeedController` and the
   mains side's parts with their rows (`device_catalogue`, `mains_catalogue`, sold by `Kit(rows=..., rank="wiring")`;

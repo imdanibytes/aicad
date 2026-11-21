@@ -11,13 +11,9 @@ from aicad.checks import RigidSweep
 from aicad.core.part import port_origin
 from aicad.kernel.common import bnd_box
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.measure.base import _is_cable
-from aicad.kernel.measure.distance import _compound, _Pieces, _Unit, _unit
-from aicad.kernel.member_body import seated, solid_of
+from aicad.kernel.measure.distance import _Pieces, _Unit, _unit
 from aicad import flexible
-from aicad.kernel.tagged import TagTable, TaggedShape
 from aicad.mechanism.member import Hoop, bound
-from aicad.traits import has
 from aicad.kernel.units import rel, units
 
 
@@ -134,15 +130,14 @@ class _Bands:
     def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
         # `hold` False (`reach(at=)`): a pose, not a stroke, so the open length is not held
         self.node, self.decl, self.belts, self.hold = node, decl, {rel(node, b): b for b in decl.belts}, hold
-        self.members = {k: b for k, b in self.belts.items() if has(b, "member")}  # E4: re-solved members
+        # E4: the members, by their re-solver (`aicad.flexible.MEMBER`), never a trait read here
+        self.members = {k: b for k, b in self.belts.items() if flexible.of(b) == flexible.MEMBER}
         store = {} if shared is None else shared
         if "rolled" not in store:  # every rolled body below the node, by path: re-solved too
             store["rolled"] = {k: b for k, b in units(node).items() if flexible.rolled(b.part)}
         self.rolled, self.store, self.own = store["rolled"], store, {}
         self._memo: dict = {}
-        self._member_units = store.setdefault("member_units", {})  # E4: (name, item, its primitive) -> its _Unit
-        self._member_pieces = store.setdefault("member_pieces", {})  # E4: (name, its primitives) -> its _Pieces
-        self._ends: dict = {}  # E4: (name, key) -> a member's two `MemberEnd`s there
+        self.ends: dict = {}  # (name, key) -> a held body's ends there, as its re-solver records them (a member's)
         self._solid_boxes: dict = {}  # E4 (`far`): id(_Unit) -> (it, its solids' boxes' corners)
         self._solved: dict = {}
         self._plans: dict = {}  # W1: each cable's plan, read once as built
@@ -153,8 +148,6 @@ class _Bands:
         self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its _Unit)
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
-        self._seats = store.setdefault("seats", {})  # (`cleared`): (cable path, id(part)) -> its
-        # spans clear reads against that part; cable path -> each span's stops' parts and its ends' motions
         self._built = store.setdefault("built", {})  # belt path -> its open length as built
         self._range = store.setdefault("range", {})  # belt path -> [shortest, longest] open length so far, as built
 
@@ -232,71 +225,13 @@ class _Bands:
         return (0.0, 0.0, 0.0) if entry is None else tuple(a - b for a, b in zip(sig[1], entry[0]))
 
     def cleared(self, name: str, part, moves: dict, key) -> frozenset:
-        """The indices of the cable `name`'s free spans that cables_ok's clear reads against `part`, a part one of its
-        stops sits on (`parts.cable_checks.sits_on`): each span one of whose own two stops sits on it (read less d/2
-        at that stop), and each span whose two ends the same motions move as move it (they never move apart: read as
-        built, as clear reads a still span against the frame). A sweep leaves those out of the cable's pair with
-        `part` (`_pair_units`) and reads the rest (leaving every stop's parts
-        out of the whole cable, a carriage holding the cable's junction ran its skirt through the same cable's span
-        along the base, and neither turns nor clear read it). So each span and stop's part is read by one check: the
-        router's spindle cable lies along the left upright, its clip's part, from the clip on the base on, and clear
-        reads that (lying on a face passes) where a sweep would read it touching. Empty for a belt, and for a part no
-        stop of the cable sits on (the whole cable is swept against it, as before). Each span's stops are read off
-        the cable's solve at `moves` (`key` names the pose): its spans run between the same stops at every pose (its
-        plan is read once, as built); the motions as clear reads them (`kernel.cable_checks._stop_motions`), declared
-        in the node's part or below: a stop's part lies below the cable's owner, which a motion declared above moves
-        whole, so they move it alike whichever assembly runs the check."""
+        """The indices of the held body `name`'s pieces at `moves` (`key` names the pose) a sweep leaves out of its
+        pair with `part` (`_pair_units`), by its re-solver (`FlexibleBody.cleared`: a cable's spans cables_ok's clear
+        reads against a stop's part, `cables.kernel.solve.CableBody`; a member's items that sit on `part` by design,
+        `kernel.member_body.MemberBody`); empty for any other body or part."""
         belt = self.belts.get(name)
-        if name in self.members:  # E4: what sits on `part` by design (a loop round its pin), its coil swept
-            return seated(belt, self.solved(name, moves, key), part)
-        if belt is None or not _is_cable(belt):
-            return frozenset()
-        k = (name, id(part))
-        if k not in self._seats:
-            from aicad.cables.kernel.measured import _motions, _stop_motions
-
-            if name not in self._seats:
-                from aicad.cables.ok import sits_on
-
-                frees, on = self.solved(name, moves, key).free, {}
-                for f in frees:
-                    for kind, what in (f.stop_a, f.stop_b):
-                        if kind == "port" and id(what) not in on:
-                            on[id(what)] = frozenset(id(p) for p in sits_on(what, self.node.part,
-                                                                              lambda p: _motions(self.node, p)))
-                sat = tuple(frozenset().union(*(on[id(w)] for kind, w in (f.stop_a, f.stop_b) if kind == "port"))
-                            for f in frees)
-                ends = [[_stop_motions(self.node, s) for s in (f.stop_a, f.stop_b)] for f in frees]
-                rigid = tuple(a if a == b else None for a, b in ends)
-                self._seats[name] = (sat, rigid, frozenset().union(*sat))
-            sat, rigid, stops = self._seats[name]
-            how = _motions(self.node, part) if id(part) in stops else None
-            self._seats[k] = frozenset() if how is None else frozenset(
-                i for i, ids in enumerate(sat) if id(part) in ids or rigid[i] == how)
-        return self._seats[k]
-
-    def _member_unit(self, name: str, state) -> _Pieces:
-        """The member `name` at `state` as a `_Pieces` (`placed`)."""
-        member, keys, made, spans = self.members[name], [], [], []
-        for i, item in enumerate(state.shape):
-            # its points, then its sizes (`_Pieces.keys`: a piece moved alike with its other is measured once)
-            k = (item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
-                item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)),
-                (item.inner, item.outer, item.thickness))
-            memo = (name, i, tuple(round(c, 9) for v in k for c in (v if isinstance(v, tuple) else (v,))))
-            if memo not in self._member_units:
-                solid = solid_of(item)
-                self._member_units[memo] = None if solid is None else _Unit(
-                    Built(member, TaggedShape(solid, TagTable({}))), divide=False)
-            if self._member_units[memo] is not None:
-                keys.append(k)
-                made.append(self._member_units[memo])
-                spans.append(i)
-        sig = (name, tuple(id(u) for u in made))
-        if sig not in self._member_pieces:
-            whole = Built(member, TaggedShape(_compound([u.shape for u in made]), TagTable({})))
-            self._member_pieces[sig] = _Pieces(whole, None, keys, spans, units=made)
-        return self._member_pieces[sig]
+        body = None if belt is None else flexible.body(belt)
+        return frozenset() if body is None else body.cleared(self, name, part, moves, key)
 
     def far(self, units: dict, x: Built, y: Built, moves: dict, key) -> float:
         """A lower bound on the distance of a pair of a member and a rigid unit at `moves` (`key` names the pose),
@@ -314,7 +249,7 @@ class _Bands:
                 t = ty if other is y else tx
                 back = None if t is None else t.Inverted()
                 a, b = (e.point if back is None else _xyz(gp_Pnt(*e.point).Transformed(back))
-                        for e in self._ends[(k, key)])
+                        for e in self.ends[(k, key)])
                 unit = _unit(units, other)
                 if id(unit) not in self._solid_boxes:
                     boxes = [_corners_of(box) for box in map(bnd_box, unit.solids) if not box.IsVoid()]
@@ -334,7 +269,7 @@ class _Bands:
         sweep's largest) times `member.bound` (the line between its ends turning), plus each end's axis turning (its
         largest turn between steps over t, as much over) times its loop's largest radius (a loop's plane holds its
         pin's axis, turning about its centre, which the line alone places)."""
-        steps = [(k, self._ends.get((name, ("step", k)))) for k in range(len(decl.steps))]
+        steps = [(k, self.ends.get((name, ("step", k)))) for k in range(len(decl.steps))]
         known = [(decl.ts[k], e) for k, e in steps if e is not None] if len(decl.ts) == len(decl.steps) else []
         speed, turn = 0.0, 0.0
         for (t0, e0), (t1, e1) in zip(known, known[1:]):

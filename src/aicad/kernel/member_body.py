@@ -108,7 +108,8 @@ def member_step(built: Built, member) -> None:
 
 class MemberBody(FlexibleBody):
     """A member's re-solver (`aicad.flexible.MEMBER`, held, E4: a part with the `member` trait): its `MemberState`
-    between its ends as a sweep's pose puts them, its solids one piece per primitive (`_Bands._member_unit`)."""
+    between its ends as a sweep's pose puts them (recorded in `bands.ends`, which the sweep's member bounds read), its
+    solids one piece per primitive."""
 
     shared = False
 
@@ -118,8 +119,38 @@ class MemberBody(FlexibleBody):
     def solve(self, bands, name: str, moves: dict, key):
         member = bands.belts[name]
         ends = tuple(end_of(bands.node, p, moves) for p in member.ends)
-        bands._ends[(name, key)] = ends
+        bands.ends[(name, key)] = ends
         return member.solve(*ends)
 
-    def unit(self, bands, name: str, solved):
-        return bands._member_unit(name, solved)
+    def cleared(self, bands, name: str, part, moves: dict, key) -> frozenset:
+        """What sits on `part` by design (a loop round its pin), its coil swept (`seated`)."""
+        return seated(bands.belts[name], bands.solved(name, moves, key), part)
+
+    def unit(self, bands, name: str, state):
+        """The member `name` at `state` as a `_Pieces` (`_Bands.placed`), a unit per primitive, kept in the sweep's
+        shared store: `member_units` (name, item, its primitive) -> its `_Unit`, `member_pieces` (name, its
+        primitives) -> its `_Pieces`."""
+        from aicad.kernel.measure.distance import _compound, _Pieces, _Unit
+
+        units = bands.store.setdefault("member_units", {})
+        pieces = bands.store.setdefault("member_pieces", {})
+        member, keys, made, spans = bands.belts[name], [], [], []
+        for i, item in enumerate(state.shape):
+            # its points, then its sizes (`_Pieces.keys`: a piece moved alike with its other is measured once)
+            k = (item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
+                item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)),
+                (item.inner, item.outer, item.thickness))
+            memo = (name, i, tuple(round(c, 9) for v in k for c in (v if isinstance(v, tuple) else (v,))))
+            if memo not in units:
+                solid = solid_of(item)
+                units[memo] = None if solid is None else _Unit(Built(member, TaggedShape(solid, TagTable({}))),
+                                                               divide=False)
+            if units[memo] is not None:
+                keys.append(k)
+                made.append(units[memo])
+                spans.append(i)
+        sig = (name, tuple(id(u) for u in made))
+        if sig not in pieces:
+            whole = Built(member, TaggedShape(_compound([u.shape for u in made]), TagTable({})))
+            pieces[sig] = _Pieces(whole, None, keys, spans, units=made)
+        return pieces[sig]

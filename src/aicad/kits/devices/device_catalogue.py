@@ -18,7 +18,6 @@ The numbers come from docs/superpowers/research/reports/Power and wiring ratings
 retrieved 2026-10-23, each source's URL below.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
@@ -26,7 +25,6 @@ from aicad.cards._core import Source
 from aicad.core.pins import Pin
 from aicad.core.units import A, V, value_text
 from aicad.errors import caller_source
-from aicad.cables import catalogue as cd
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.data import pin_source
 from aicad.core.units import is_number as _num_ok

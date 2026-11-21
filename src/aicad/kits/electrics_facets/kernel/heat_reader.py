@@ -40,6 +40,12 @@ def _below_root(part) -> str:
     return part.path.split(".", 1)[-1]
 
 
+def _signal(cable) -> bool:
+    """Whether `cable` is on a signal circuit (W3 Decision 13: a pull-up's few mA, never a heat source)."""
+    found = circuits_for(_root_part(cable))
+    return found.refused(cable) is None and getattr(found.of(cable), "kind", None) == "signal"
+
+
 def currents(sub) -> tuple:
     """`cable_current`: each cable's `(amps or None, its rule or why none)`."""
     values = {}
@@ -52,6 +58,9 @@ def currents(sub) -> tuple:
         powers = [p.power for p in c.ends if p.power is not None]
         if amps is None and powers and all(pw.role == "earth" for pw in powers):
             values[CableKey(c.path)] = (0.0, "a protective earth: no current in use")
+            continue
+        if amps is None and _signal(c):  # no pull-up given (O5 T3): a signal's heat is nil, as its 5mA read before
+            values[CableKey(c.path)] = (0.0, f"{origin}: a signal: no heat in use")
             continue
         if amps is None:
             why = origin or "no load beyond it and no motor at its ends"

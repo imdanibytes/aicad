@@ -22,6 +22,7 @@ from functools import cache
 from importlib import import_module
 
 from aicad.core.part_fields import optional
+from aicad.errors import AicadError
 from aicad.traits import has
 
 
@@ -32,6 +33,18 @@ class Flexible:
     body: str | None = None
     rolled: bool = False
     swept: bool = True
+
+    def __post_init__(self):
+        """A rolled or held body needs its re-solver; `body` is `"module:Class"`; a rolled one is swept."""
+        if self.body is None and (self.rolled or self.swept):
+            kind = "rolled" if self.rolled else "held (swept, not rolled)"
+            raise AicadError(f"Flexible: a {kind} body needs its re-solver: Flexible(\"module:Class\", ...) naming "
+                             f"an aicad.kernel.flexible_body.FlexibleBody; only Flexible(swept=False) has none")
+        if self.body is not None and (not isinstance(self.body, str) or self.body.count(":") != 1
+                                      or not all(self.body.split(":"))):
+            raise AicadError(f"Flexible: body {self.body!r} is not \"module:Class\" (its kernel re-solver)")
+        if self.rolled and not self.swept:
+            raise AicadError("Flexible: a rolled body is swept: Flexible(..., rolled=True) takes no swept=False")
 
 
 MEMBER = Flexible("aicad.kernel.member_body:MemberBody")  # the member trait's: its ends and solve(a, b)

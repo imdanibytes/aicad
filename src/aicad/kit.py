@@ -69,7 +69,8 @@ SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", 
             "aicad.trait_kits", "aicad.catalog_kits")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
-_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
+_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {},
+          "generation": 0}  # generation: bumped at each change of the registry (`generation()`)
 
 
 class KitError(AicadError):
@@ -336,6 +337,7 @@ def unregister(*names: str) -> None:
         if kit is not None:
             for section in _sections():
                 section.dropped(kit)
+    _STATE["generation"] += 1
     for section in _sections():
         section.changed()
 
@@ -368,6 +370,7 @@ def _order() -> None:
         done.add(kit.name)
     KITS.clear()
     KITS.update((k.name, k) for k in ranked)
+    _STATE["generation"] += 1
     for section in _sections():
         section.ordered(ranked)
         section.changed()
@@ -437,6 +440,12 @@ def load_builtin() -> None:
 def loading() -> bool:
     """Whether the built-in kits are being loaded now (the registry not yet whole: a kit's module importing)."""
     return _STATE["loading"]
+
+
+def generation() -> int:
+    """The registry's generation: a number that changes whenever a kit is registered or taken out (a cache keyed by
+    it, `catalog_search.module_of`'s, is rebuilt then)."""
+    return _STATE["generation"]
 
 
 def kits() -> tuple:

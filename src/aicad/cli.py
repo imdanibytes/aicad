@@ -42,24 +42,13 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
                                               every parts/*.py main part, a line each
-    aicad help    [TOPIC | NAME]              the topics, a line each; or a topic's page (features, frames,
-                                              lints, gears, belts, screws, cutting, holes, layout, threads,
-                                              addressing, api, materials, fdm, structure, project): every
-                                              feature and sketch
-                                              (arguments, roles, aliases, frames), how u, v and n are chosen,
-                                              every lint (what it measures, its
-                                              fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
-                                              without hand arithmetic: Stack, xyz, what measures take (L1), or
-                                              modelled threads: specs, Thread, hole.tapped, threads_mate (G2a);
-                                              how faces, patterns, points and frames are named, the exported
-                                              names by area, the materials and their densities (D1), GT2 belt
-                                              drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
-                                              ball-screw drives and a router's tip, cut, travel and feet (R1),
-                                              printing (fdm.split) and frame strength (holds) (E1), every
-                                              project.toml key, its default and what reads it; or an exported
-                                              name's page (aicad help mech.Swing: its signature, docstring and,
-                                              for a dataclass, fields; `aicad.help_names`), a name nothing
-                                              exports a usage error naming the close names
+    aicad help    [TOPIC | NAME] [--root DIR] the topics, the core's first, then each kit's under the kit, a
+                                              line each; or a topic's page (every feature, lint, project.toml
+                                              key, material, ...); or an exported name's page (aicad help
+                                              mech.Swing: its signature, docstring and, for a dataclass,
+                                              fields; `aicad.help_names`), a name nothing exports a usage
+                                              error naming the close names. A project's own kits load first
+                                              (the nearest project.toml's, or --root's)
     aicad help    --find WORD [WORD ...]      every help topic, name page, guide, skill and example
                                               docstring searched: source:line hits, best first
                                               (`aicad.help_find`; the MCP tool `find`)
@@ -798,8 +787,12 @@ def cmd_compare(args) -> int:
 def cmd_help(args) -> int:
     """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`); an exported name's page
     (`aicad help mech.Swing`: `aicad.help_names`), a name nothing exports being bad usage (2), naming the close
-    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage."""
-    from aicad.help_pages import help_index_text, topic_text
+    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage. The
+    project's own kits load first (`aicad.help_pages.load_project_kits`)."""
+    from aicad.help_pages import help_index_text, load_project_kits, topic_text
+
+    if (code := load_project_kits(args.root)) is not None:
+        return code
 
     if args.find:
         if args.topic:
@@ -1393,6 +1386,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
                      "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "
                      "best first (the lines near all the words first)")
+    cmd.add_argument("--root", help="the project whose own kits the pages show too (default: the nearest one)")
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

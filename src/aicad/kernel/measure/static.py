@@ -28,7 +28,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.print_lints import OVERHANG_MARGIN, overhangs, thin_walls
-from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, _tight_bounds
+from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, tight_bounds
 from aicad.process import print_direction_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -47,7 +47,7 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
     level = f"{_mm_text(want_lo)}..{_mm_text(want_hi)}mm"
     spans = []
     for unit in _units(placed):
-        b = _tight_bounds(_in_frame_of(node, _shape(unit)))
+        b = tight_bounds(_in_frame_of(node, _shape(unit)))
         lo, hi = b[i], b[i + 3]
         problems = []
         miss_lo, miss_hi = lo - want_lo, hi - want_hi
@@ -207,7 +207,7 @@ def _faces_text(names: list[str]) -> str:
 
 def _box_text(node: Built, shape) -> str:
     """`x 2..5, y -2..5, z 4..10mm`: `shape`'s tight box in `node`'s frame, to 0.01mm."""
-    b = _tight_bounds(_in_frame_of(node, shape))
+    b = tight_bounds(_in_frame_of(node, shape))
     return ", ".join(f"{axis} {coord_text(b[i])}..{coord_text(b[i + 3])}" for i, axis in enumerate("xyz")) + "mm"
 
 
@@ -561,7 +561,7 @@ def plane_distance(frame, shape) -> tuple[float, tuple]:
     """The distance from `frame`'s unbounded plane to `shape` (0 when the shape crosses it), and the two closest
     points (on the plane, on the shape): measured against a square of the plane large enough that every point of
     the shape projects inside it (moved here from `measure_expr`, L1, so gap() reads it too)."""
-    b = _tight_bounds(shape)
+    b = tight_bounds(shape)
     lo, hi = b[:3], b[3:]
     centre = [(l + h) / 2 for l, h in zip(lo, hi)]
     reach = math.dist(lo, hi) + math.dist(centre, frame.origin) + 1.0
@@ -755,13 +755,13 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     unit of `x` (a pattern's instances): the measured clearance is the
     smallest, and each unit that fails is named."""
     ins = _shape(inside)
-    ib = _tight_bounds(ins)
+    ib = tight_bounds(ins)
     faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
     expected = Bound(">=", decl.margin)
     clear, location, failures = None, None, []
     for unit in _units(x):
         xs = _shape(unit)
-        xb = _tight_bounds(xs)
+        xb = tight_bounds(xs)
         outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
         overlap, where = _common(xs, ins)
         own = _clearance(xs, faces, _jointed_faces(node, unit, inside))

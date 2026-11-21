@@ -234,9 +234,9 @@ def to_shop_shape(shape, node, frame, placed: bool = True):
 
 def shop_bounds(shape, node, frame, placed: bool = True) -> tuple:
     """The tight box `(xmin, ymin, zmin, xmax, ymax, zmax)` of `shape` in `node`'s shop frame (`to_shop_shape`)."""
-    from aicad.kernel.lint_common import _tight_bounds
+    from aicad.kernel.lint_common import tight_bounds
 
-    return _tight_bounds(to_shop_shape(shape, node, frame, placed))
+    return tight_bounds(to_shop_shape(shape, node, frame, placed))
 
 
 def _radius(call) -> float:
@@ -558,7 +558,7 @@ def _inner(a: _Auto, it, X) -> None:
     from OCP.GeomAbs import GeomAbs_Plane
 
     from aicad.core.features import Revolve
-    from aicad.kernel.lint_common import _tight_bounds
+    from aicad.kernel.lint_common import tight_bounds
 
     f = next((x for x in a.node.part.features if x.path == it["feature"]), None)
     if f is None or isinstance(f, Revolve) or a.node.local_body is None:
@@ -578,7 +578,7 @@ def _inner(a: _Auto, it, X) -> None:
         k = int(np.argmax(np.abs(u)))
         if abs(abs(float(u[k])) - 1) > 1e-9:
             continue
-        b = _tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
+        b = tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
         z = (b[k] + b[k + 3]) / 2
         if min(abs(z - lo[k]), abs(z - hi[k]), abs(z), abs(z - X[k])) <= SOLID_TOL:
             continue
@@ -687,7 +687,7 @@ def turned_faces(node, frame, f):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 
-    from aicad.kernel.lint_common import _tight_bounds
+    from aicad.kernel.lint_common import tight_bounds
 
     rot = np.array(frame.rotation, float)
     trsf = frame.trsf()
@@ -699,7 +699,7 @@ def turned_faces(node, frame, f):
             continue
         from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 
-        b = _tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
+        b = tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
         lo, hi = np.array(b[:3]), np.array(b[3:])
         if t == GeomAbs_Cylinder:
             cy = srf.Cylinder()

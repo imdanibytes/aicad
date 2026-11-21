@@ -41,7 +41,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from OCP.IntCurveSurface import IntCurveSurface_In, IntCurveSurface_Out
 
 from aicad.diagnostics import Diagnostic
-from aicad.kernel.lint_common import SKIPPED, _face_sources, face_diag as _diag, feature_faces as _feature_faces
+from aicad.kernel.lint_common import SKIPPED, _face_sources, face_diag as diag, feature_faces as _feature_faces
 from aicad.process import HoleRules, ThreadRules, process_of, processes
 
 CODE = "hole-edge"
@@ -593,7 +593,7 @@ def _made(node, profile) -> list[Diagnostic]:
         if breaks:
             wall, what, a, point, r = min(breaks, key=lambda b: b[0])
             count = _count(len({id(b[2]) for b in breaks}), n)
-            out.append(_diag("warning", CODE, part,
+            out.append(diag("warning", CODE, part,
                              f"{a.name(h)}: {count} ({size}) {_verb(count, 'breaks', 'break')} out of the body's edge (its {what}, Ø{2 * r:g}mm, "
                              f"leaves {wall:.2f}mm of material at its side, under {BREAKOUT:g}mm): the hole shows "
                              f"through the side; fix: move it in from that edge, by at least its radius plus a wall, "
@@ -604,7 +604,7 @@ def _made(node, profile) -> list[Diagnostic]:
             reach, wall, a, point = min(thin, key=lambda b: b[0])
             count = _count(len({id(b[2]) for b in thin}), n)
             need = EDGE_D * nominal
-            out.append(_diag("info", CODE, part,
+            out.append(diag("info", CODE, part,
                              f"{a.name(h)}: {count} ({size}) {_verb(count, 'has its', 'have their')} centre "
                              f"{reach:.2f}mm from the body's edge ({wall:.2f}mm of wall), under {EDGE_D:g}·d = "
                              f"{need:g}mm ({EDGE_SOURCE}, for steel plate: a pointer here, not a rule); fix: move it "
@@ -643,7 +643,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
         if wall is None or at >= need - 1e-6:
             continue
         where = "(" + ", ".join(f"{c:.1f}" for c in a.at(a.t / 2)) + ")"
-        out.append(_diag("info", CODE, part,
+        out.append(diag("info", CODE, part,
                          f"a Ø{a.d0:g}mm hole through its {a.t:g}mm plate at {where} (cut by a Tool or a cut, not a "
                          f"Holes feature) has its centre {at:.2f}mm from the plate's edge ({wall:.2f}mm of material "
                          f"round it), under {EDGE_D:g}·d0 = {need:g}mm ({EDGE_SOURCE}; the least distance round it, "

@@ -32,9 +32,9 @@ def _cli(*argv) -> str:
 def test_the_topics_are_listed():
     names = [name for name, _, _ in TOPICS]
     assert "screws" in names and "cutting" in names
-    # the mech kit's drives (screws, then belts) are both listed; a kit's topics follow `analyses`, from the kit's own
-    # help file (kit help, 2026-11-17; the screws moved with their catalogue, open core O5)
-    assert "belts" in names and names.index("belts") > names.index("screws") > names.index("analyses")
+    # the mech kit's drives (screws, then belts) are both listed; a kit's topics follow the core's, from the kit's own
+    # help file (kit help, 2026-11-17; the screws moved with their catalogue, open core O5; after the core's, O6)
+    assert "belts" in names and names.index("belts") > names.index("screws") > names.index("project")
 
 
 def test_help_screws_holds_the_codes_numbers():

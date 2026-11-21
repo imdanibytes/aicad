@@ -12,7 +12,7 @@ from aicad.cache import BuildCache
 from aicad.core.units import Quantity
 from aicad.kernel.measure_expr import measure
 from aicad.materials import dense, density, names
-from aicad.process import processes, material_of, process_of
+from aicad.process import material_of, process_kinds, process_of, processes
 from aicad.profile import Profile, load_profile
 from aicad.project import build_file
 from tests.helpers import without_deprecated
@@ -225,7 +225,7 @@ def test_an_unknown_process_stops_the_build_at_the_class_line():
     result = build(Lasered())
     [d] = result.diagnostics
     assert (d.level, d.code, d.path) == ("error", "unknown-process", "lasered")
-    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, turn, gear, cast, wound, mould, sheet, cut, tube, sewn, wood, timber, board, none)"
+    assert d.message == f"unknown process 'laser' (kinds: {process_kinds()})"  # the registry's (open core O6)
     assert d.source == f"{HERE}:{line_of('class Lasered(')}"
     assert not result.ok and result.built is None
 

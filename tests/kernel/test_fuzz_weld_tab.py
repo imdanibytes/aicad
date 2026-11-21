@@ -6,7 +6,7 @@ more."""
 import math
 import re
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Part, build, mm
@@ -93,6 +93,8 @@ def _tee(r, wall, t, x, first):
 
 @settings(deadline=None, max_examples=6)
 @given(st.floats(8, 20), st.floats(1.2, 2.5), st.floats(3, 6), st.floats(0, 6), st.sampled_from(("cope", "tab")))
+@example(8, 1.2578125, 3, 0.88671875, "cope")  # the plate grazes the bead by 0.0027mm: 0.0007mm3, under the plate's
+@example(8, 1.2578125, 3, 0.88671875, "tab")  # noise but not the bead's, so `_reaches` must read the smaller's
 def test_a_tab_beside_a_coped_joint_shares_no_metal_with_its_bead(r, wall, t, x, first):
     """Review: whichever call comes first, a plate beside a bead trims it (or, clear of it, is passed over): the
     bead and the plate never share metal and `parts-overlap` stays quiet."""

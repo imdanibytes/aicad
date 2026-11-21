@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad.diagnostics import ADVISORY, allowable, INTERNAL, STOPPING
+from aicad.diagnostics import ADVISORY, INTERNAL, allowable, stopping
 
 SRC = Path(__file__).parents[1] / "src" / "aicad"
 KEBAB = re.compile(r"^[a-z]+(-[a-z]+)*$")
@@ -25,7 +25,7 @@ def _const(node) -> str | None:
 def _codes(tree: ast.AST) -> set[str]:
     """Every code string in a module: `code = "..."` class attributes,
     `code="..."` keywords, `code="..."` parameter defaults, the code argument
-    of `Diagnostic(level, code, ...)` / `_diag(level, code, ...)`, and
+    of `Diagnostic(level, code, ...)` / `diag(level, code, ...)`, and
     constants named `*CODE*` (`USER_CODE_ERROR`)."""
     found = set()
     for node in ast.walk(tree):
@@ -35,7 +35,7 @@ def _codes(tree: ast.AST) -> set[str]:
                 found.add(_const(node.value))
         elif isinstance(node, ast.keyword) and node.arg == "code":
             found.add(_const(node.value))
-        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "_diag"):
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "diag", "_diag"):
             if len(node.args) > 1:
                 found.add(_const(node.args[1]))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -54,13 +54,14 @@ def test_every_code_in_the_source_is_known():
         codes |= _codes(ast.parse(path.read_text()))
     # the collector really finds codes of every kind
     assert {"thin-wall", "unused-port", "unit-mismatch", "bad-profile", "user-code-error", "no-effect"} <= codes
-    known = set(allowable()) | STOPPING | INTERNAL | ADVISORY
-    assert codes - known == set(), "add these to allowable(), STOPPING, INTERNAL or ADVISORY in aicad.diagnostics"
+    known = set(allowable()) | stopping() | INTERNAL | ADVISORY
+    assert codes - known == set(), ("add these to allowable(), STOPPING, INTERNAL or ADVISORY in aicad.diagnostics, "
+                                    "or a kit's Kit(warnings=) or Kit(stops=)")
     assert all(KEBAB.match(c) for c in codes), codes
 
 
 def test_code_sets_are_disjoint_and_kebab_case():
-    sets = [set(allowable()), STOPPING, INTERNAL, ADVISORY]
+    sets = [set(allowable()), stopping(), INTERNAL, ADVISORY]
     for i, a in enumerate(sets):
         for b in sets[i + 1:]:
             assert not (a & b), a & b
@@ -123,5 +124,5 @@ def test_spec_4_2_lists_every_code():
     text = SPEC.read_text()
     section = text[text.index("### 4.2 Two tiers of feedback"):text.index("### 4.3 Structured results")]
     listed = set(re.findall(r"`([a-z]+(?:-[a-z]+)*)`", section))
-    missing = (set(allowable()) | STOPPING | INTERNAL | ADVISORY) - listed
+    missing = (set(allowable()) | stopping() | INTERNAL | ADVISORY) - listed
     assert missing == set(), f"add these codes to spec §4.2: {sorted(missing)}"

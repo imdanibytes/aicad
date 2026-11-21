@@ -36,8 +36,8 @@ def test_help_alone_lists_every_topic(capsys):
     assert out == help_index_text() + "\n"
     names = [name for name, _, _ in TOPICS]
     assert tuple(names) == _help_choices() and "project" in names
-    for name, _, summary in TOPICS:
-        assert re.search(rf"^  {name} +{re.escape(summary)}$", out, re.MULTILINE), name
+    for name, _, summary in TOPICS:  # the core's a level in, a kit's two under its kit (open core O6)
+        assert re.search(rf"^  (  )?{name} +{re.escape(summary)}$", out, re.MULTILINE), name
 
 
 @pytest.mark.parametrize("name", [name for name, _, _ in TOPICS])
@@ -47,10 +47,16 @@ def test_each_topic_prints_its_page(name, capsys):
 
 
 def test_the_mcp_serves_the_index_and_every_topic():
+    """The reference resources are the topics, made from them (open core O6): one per topic, with its description,
+    and none other."""
+    from aicad.help_pages import topic_resources
     from aicad.mcp_server import INSTRUCTIONS, REFERENCE_URI, create_server
 
     server = create_server()
-    served = {str(r.uri) for r in anyio.run(server.list_resources)}
+    listed = {str(r.uri): r for r in anyio.run(server.list_resources)}
+    served = set(listed)
+    assert {u for u in served if u.startswith(REFERENCE_URI + "/")} == {f"{REFERENCE_URI}/{n}" for n, _, _ in TOPICS}
+    assert [(n, listed[f"{REFERENCE_URI}/{n}"].description) for n, _ in topic_resources()] == list(topic_resources())
     [index] = list(anyio.run(server.read_resource, REFERENCE_URI))
     assert index.content == help_index_text() and REFERENCE_URI in INSTRUCTIONS
     for name, _, _ in TOPICS:

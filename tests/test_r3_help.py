@@ -130,7 +130,7 @@ def test_every_tip_ok_code_has_its_entry():
 
     text = _pages()
     r3 = {"calibration-out-of-range"}
-    assert r3 <= diagnostics.STOPPING
+    assert r3 <= diagnostics.stopping()  # the mech kit's (open core O6: `Kit(stops=)`)
     for code in r3 | {"ill-conditioned", "bad-check-args", "bad-load", "stiffness-straddles", "play-exceeds",
                       "low-first-mode", "preload-exceeded", "decompresses", "slips"}:
         assert code in text, code

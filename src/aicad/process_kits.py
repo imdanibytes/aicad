@@ -9,6 +9,8 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
   `write(folder, write)`, `gaps()` and `row` (`aicad.kernel.fab_export.kit_packs`: the cnc kit's `controller/`).
 - `warnings=("code", ...)`: the codes its checks warn with, which `allow()` takes (`aicad.diagnostics.allowable()`:
   the weld kit's `weld-acute`).
+- `stops=("code", ...)`: the codes its refusals and failed checks stop a build with, which `allow()` refuses naming
+  them (`aicad.diagnostics.stopping()`: the mech kit's `bad-gear`).
 
 A process `kind` has one owner: two kits declaring one kind are refused naming both (`aicad.kit.register`, `bad-kit`),
 and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`Process.exports`):
@@ -17,7 +19,7 @@ refused naming it. One process at most is `in_house`, and it gives its `reach` (
 no process with it): a second, in the kit or another, is refused naming both. So is a second `default_when_given` (the
 project's process where its section is given), which needs its `settings`. So has a diagnostic code: a kit's
 lint codes (its processes' `lint_infos`, and the body lints they list that the core does not implement) and its
-`warnings` are its, refused to another kit (an analysis kit's `Code` among them) naming the kit, and to the core
+`warnings` and `stops` are its, refused to another kit (an analysis kit's `Code` among them) naming the kit, and to the core
 (`aicad.diagnostics.core_codes()`). The registries keep the kits' entries in the kits' load order (each kit's in its
 declared order), the core's around them as each registry says.
 
@@ -34,10 +36,10 @@ error = KitError
 
 def _codes(kit) -> set:
     """The diagnostic codes `kit` takes: its processes' lint infos', the body lints they list beyond the core's own
-    (`aicad.lints.CORE`: `hole-edge`, the printing lints), and its `warnings`."""
+    (`aicad.lints.CORE`: `hole-edge`, the printing lints), its `warnings` and its `stops`."""
     infos = {i.code for p in kit.processes for i in p.lint_infos}
     listed = {c for p in kit.processes for c in p.lints if c not in _lints.CORE}
-    return infos | listed | set(kit.warnings)
+    return infos | listed | set(kit.warnings) | set(kit.stops)
 
 
 def _strings(value) -> bool:
@@ -128,6 +130,11 @@ def invalid(kit) -> str | None:
         return "packs is a tuple of module names"
     if not _strings(kit.warnings):
         return "warnings is a tuple of diagnostic codes"
+    if not _strings(kit.stops):
+        return "stops is a tuple of diagnostic codes"
+    both = sorted(set(kit.warnings) & set(kit.stops))
+    if both:
+        return f"its code {both[0]!r} is both a warning and a stop"
     return None
 
 

@@ -35,7 +35,8 @@ ALLOWED = {
     "aicad.fab_help": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
     # the seams and the pages that point into the kit
-    "aicad.mcp_server": (8, "the server's instructions pointing to the kit's resources"),
+    "aicad.mcp_server": (7, "the server's instructions pointing to the kit's resources"),
+    "aicad.help_pages": (1, "the wiring resource's description (FluidNC's pins), moved from the server in O6"),
     "aicad.parts.help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
     "aicad.kits.mech.trips": (4, "the homing and pull-off refusals' examples (homing=cnc.GRBL, grbl's $27)"),
     "aicad.kits.mech.checks": (1, "turns(allow=)'s refusal names the kit's EndMill as a part with a tip port"),

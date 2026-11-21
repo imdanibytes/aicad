@@ -43,7 +43,7 @@ from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.faces import area as face_area, centroid, edges_of, faces_of, is_planar, plane_normal
-from aicad.kernel.lint_common import _basis, _tight_bounds, _to_local
+from aicad.kernel.lint_common import _basis, tight_bounds, _to_local
 from aicad.core.vec import cross as _cross
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
 from aicad.kernel.measure_expr import (
@@ -257,7 +257,7 @@ class KernelMeasure:
         if self._pattern(role) is not None:  # a hole pattern's walls (a port of one has no faces)
             with _measuring(path):
                 frame = _to_local(n, _basis(n)[0])
-                bounds = [_tight_bounds(f, frame) for _, hole in self._holes(role) for f in hole.faces]
+                bounds = [tight_bounds(f, frame) for _, hole in self._holes(role) for f in hole.faces]
                 if not bounds:
                     raise not_measurable(f"{path} has no hole wall left, so it has no span")
             lo, hi = min(b[2] for b in bounds), max(b[5] for b in bounds)
@@ -266,7 +266,7 @@ class KernelMeasure:
             target = self._evaluator.target(_bound(path), whole=True)
             if target.shape is None:
                 raise not_measurable(f"{path} is {target.what}, not faces or a body: it has no span")
-            lo_hi = _tight_bounds(target.shape, _to_local(n, _basis(n)[0]))
+            lo_hi = tight_bounds(target.shape, _to_local(n, _basis(n)[0]))
         return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
 
     def _body(self, role: str):
@@ -290,7 +290,7 @@ class KernelMeasure:
         path = self.path(role)
         n = _direction(axis, "body_span")
         with _measuring(path):
-            lo_hi = _tight_bounds(self._body(role), _to_local(n, _basis(n)[0]))
+            lo_hi = tight_bounds(self._body(role), _to_local(n, _basis(n)[0]))
         return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
 
     def in_body(self, role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool:
@@ -715,7 +715,7 @@ def _in_plane_rectangle(faces: list, shape, n: tuple) -> tuple[tuple[float, floa
             best, direction = area, ex
     x = tuple(direction[0] * cu + direction[1] * cv for cu, cv in zip(u, v))
     y = _cross(n, x)  # `_to_local`'s second axis
-    lo_hi = _tight_bounds(shape, _to_local(n, x))
+    lo_hi = tight_bounds(shape, _to_local(n, x))
     along_x, along_y = lo_hi[3] - lo_hi[0], lo_hi[4] - lo_hi[1]
     if along_y > along_x:
         return (along_y, along_x), (y, x)

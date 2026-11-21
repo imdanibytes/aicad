@@ -9,6 +9,8 @@ from aicad import kit as registry
 from aicad.kit import Kit, KitError
 from aicad.process import PROCESSES, Process, known, process_kinds, processes
 
+# the processes the built-in kits had at O2 and their owners: a kit added since is checked by the registry's own
+# rules (one owner per kind), not listed here (open core O6)
 BUILT_IN = {"fdm": ("fdm", "sls"), "machining": ("cnc", "turn", "gear"), "cast": ("cast",), "mould": ("mould",),
             "sheet": ("sheet",), "cut": ("cut",), "framing": ("timber", "board"), "wood": ("wood",),
             "weld": ("tube",), "sewn": ("sewn",), "composite": ("wound",)}
@@ -21,7 +23,9 @@ def _slipcast(kind="slipcast"):
 def test_each_built_in_process_is_its_kits():
     every = processes()
     owners = {p.kind: k.name for k in registry.kits() for p in k.processes}
-    assert owners == {kind: kit for kit, kinds in BUILT_IN.items() for kind in kinds}
+    assert {kind: kit for kit, kinds in BUILT_IN.items() for kind in kinds}.items() <= owners.items()
+    kinds = [p.kind for k in registry.kits() for p in k.processes]
+    assert len(kinds) == len(set(kinds))  # one owner each
     assert set(every) == {*owners, "none"}
     assert all(every[p.kind] is p for k in registry.kits() for p in k.processes)
 

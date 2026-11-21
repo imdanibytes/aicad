@@ -47,13 +47,6 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "printed-thread-small",
              # a carriage hung from a lead screw nut's screws (D1)
              "load-path",
-             # G2b: a passing engineering check's warning (CheckResult.warns): Gates' rules for quiet running
-             "belt-mesh", "belt-idler", "belt-face", "belt-tensioner",
-             # G2b round 2: a clamp's span off its slide, its tension change under Gates' minimum
-             "belt-align",
-             # a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
-             # servo holding a preload, a rod's sag over its judged limit
-             "inertia-ratio", "servo-preload", "rod-sag",
              # E1: a passing screw_fits(load=) or holds that warns: a joint carrying load with no capacity data
              "capacity-unknown",
              # E1: a passing holds (or belt_ok frame rule) that warns: only its pinned bound fails (joint fixity
@@ -61,9 +54,6 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "fixity-decides", "needs-fea", "printed-near-heat",
              # E1 Fix C1: a passing screw_fits into a through nut trap whose screw's tip stands out of the far face
              "screw-protrudes",
-             # R1: a screw drive's axis that falls when unpowered; a stalled motor's thrust past its support's or
-             # coupler's rating
-             "backdrives", "stall-thrust",
              # R1: a foot loaded under its window (it isolates poorly)
              "foot-load",
              # W1: cables_ok's warnings: a stock lead that can't turn at its typical 10·d, a cable not rated for a
@@ -180,7 +170,8 @@ def scopable() -> tuple:
                                                                                             "potential-overhang")),
             *_SCOPABLE_TAIL)
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
-# named when `allow()` refuses one.
+# named when `allow()` refuses one: the core's own; a kit's are its `Kit(stops=...)` (`stopping()`: a gear refused at
+# its line, `bad-gear`, is the mech kit's).
 STOPPING = frozenset({
     "invalid-solid", "no-effect", "feature-failed", "encapsulation", "port-mismatch", "reference-cardinality",
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
@@ -255,11 +246,6 @@ STOPPING = frozenset({
     "bad-card", "unknown-card", "unknown-spec",
     # a card rule's check (`aicad.kernel.cards.run_follows`, M2e): a failed one fails the build, as a failed check()
     "follows-rule",
-    # a GearSpec, Mesh or Planetary refused at its line, with the fix (G1, aicad.kits.mech)
-    "bad-gear",
-    # a planar linkage or its statics refused at its line, with the fix (the folding chair, aicad.kits.mech.Linkage,
-    # stands): its degrees of freedom, pins that do not meet, a range past a toggle or out of reach
-    "bad-linkage",
     # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have
     "bad-part",
     # a parts catalog name that names no entry or several (aicad.library), a source that gives what is no Entry or
@@ -268,9 +254,6 @@ STOPPING = frozenset({
     # a pinned remote catalog part (library.get(..., version=)) not installed as catalog.lock pins it: no such version
     # locked, its files changed since install, or an index serving other bytes for a frozen release
     "catalog-pin",
-    # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
-    # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
-    "bad-belt",
     # a cable that cannot be declared or solved (W1, aicad.parts.Cable): an end or a clip with no direction, a via that
     # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
     # two cables both start or both end at
@@ -296,17 +279,9 @@ STOPPING = frozenset({
     # (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
     # motion from a soft one (holds, tip_ok)
     "ill-conditioned",
-    # R3 (spec §5): tip_ok(measured=)'s fit needs the joints scaled outside 0.3 to 3x: the model misses a term
-    "calibration-out-of-range",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",
-    # an O-ring, a gland or a spring refused at its line (aicad.kits.fluid, mech.CompressionSpring)
-    "bad-seal", "bad-spring",
-    # a dome, ply, liner or wound vessel refused at its line (aicad.kits.composite)
-    "bad-winding",
-    # the gear checks' failures (G1, mech.meshes_ok and mech.turns_ok), as follows-rule is a card rule's
-    "gear-mesh-gap", "gear-interference",
     # a reach check's failure: a tool's envelope blocked by a part (D1, aicad.access)
     "tool-blocked",
     # a threads_mate with no zero-overlap window, and one whose pair cannot mate before it is turned: another thread,
@@ -336,6 +311,15 @@ STOPPING = frozenset({
     # M9 (aicad.drawing.decl, sheet; kernel.drawing): a section, detail, view, sheet or scale a drawing cannot draw
     "bad-drawing-args",
 })
+
+
+def stopping() -> frozenset:
+    """Every code that stops the build: the core's (`STOPPING`) and each kit's (`Kit.stops`, `aicad.process_kits`),
+    read when asked, so a kit registered later is in it."""
+    from aicad.kit import kits
+
+    return STOPPING | {c for k in kits() for c in k.stops}
+
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
 # during a build; allowing it would only hide a stale allow) and

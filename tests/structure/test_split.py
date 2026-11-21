@@ -395,7 +395,8 @@ def test_help_fdm():
 
     import anyio
 
-    from aicad.mcp_server import FDM_URI, INSTRUCTIONS, create_server
+    from aicad.mcp_server import INSTRUCTIONS, create_server
+    FDM_URI = "aicad://reference/fdm"  # a kit's topic (the core names no kit's URI)
 
     [served] = list(anyio.run(create_server().read_resource, FDM_URI))
     assert served.content == text and FDM_URI in INSTRUCTIONS

@@ -17,7 +17,7 @@ beside a one-file kit (a project's `my_kit.py` and `my_kit.help.toml`):
     resource = "antennas: ..."                # the MCP resource's description (default: the summary)
 
 Every name in the kit module's `__all__` is then a name page (`aicad help rf.PatchArray`) and searched by `--find`;
-the topics are spliced into `aicad help`'s index after `analyses`, by kit. The kits are found, not listed: every kit
+the topics follow the core's in `aicad help`'s index, grouped under their kit. The kits are found, not listed: every kit
 under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered kit's
 module (`aicad.kit`, a project's own kit too) that has one. A file with a key this format does not have,
 a core prefix, a topic or prefix a kit before it took, or (by `aicad.help_pages.TOPICS`) a kit topic the core has, is

@@ -60,7 +60,7 @@ from aicad.profile import Profile
 from aicad.timing import span
 from aicad.traits import has
 from aicad.kernel.lint_common import (Vec, _evaluation_notes, _face_names, _face_sources,
-                                     _nut_flange_loads, _placed, _tight_bounds, _walk)
+                                     _nut_flange_loads, _placed, tight_bounds, _walk)
 from aicad.kernel.port_lints import _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
 from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
 
@@ -179,10 +179,10 @@ def _internal_voids(built: Built) -> list[Diagnostic]:
             for solid in solids_of(after):
                 outer_shell = BRepClass3d.OuterShell_s(solid)
                 voids += [sh for sh in _shells(solid) if not sh.IsSame(outer_shell)]
-            old = [_tight_bounds(sh) for sh in _shells(before)]
+            old = [tight_bounds(sh) for sh in _shells(before)]
             found: dict[int, list] = {}
             for shell in voids:
-                box = _tight_bounds(shell)
+                box = tight_bounds(shell)
                 if any(all(abs(a - b) < 1e-6 for a, b in zip(box, o)) for o in old):
                     continue  # a void the part's own build() made
                 owner = mine[-1]
@@ -216,13 +216,13 @@ def _void_tools(node: Built, target: Built, cut, shells: list) -> list[str]:
     that made the void, not every tool of a multi-tool cut (round 2 of the
     final review). All of them when none can be read (a meeting's region)."""
     loc = None if target.placement is None else TopLoc_Location(target.placement)
-    boxes = [_tight_bounds(sh, loc) for sh in shells]
+    boxes = [tight_bounds(sh, loc) for sh in shells]
     held = []
     for tool in cut.tools:
         tool_node = node.children.get(getattr(tool, "name", None)) if isinstance(tool, Part) else None
         if tool_node is None or tool_node.body is None:
             continue
-        tool_box = _tight_bounds(tool_node.body.shape)
+        tool_box = tight_bounds(tool_node.body.shape)
         if any(_box_holds(tool_box, box) for box in boxes):
             held.append(tool.path)
     return held or [t.path for t in cut.tools]

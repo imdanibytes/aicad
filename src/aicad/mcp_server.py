@@ -65,30 +65,11 @@ is only marked and skips the call; while the worker starts, one helper
 thread retries until the call is in flight or over. Logs go to stderr;
 stdout carries only the protocol.
 
-The resource `aicad://reference/features` is the text of `aicad help
-features`, `aicad://reference/frames` that of `aicad help frames`
-(`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
-help lints` (`aicad.lints`, M2d), `aicad://reference/machines` that of `aicad help machines`
-(`aicad.parts.help`, R1; `/screws` is the mech kit's), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
-`aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
-`aicad://reference/electrics` that of `aicad help electrics` (`aicad.electrics.elec_help`, W3),
-`aicad://reference/wiring` that of `aicad help wiring` (`aicad.electrics.wiring_help`, W5),
-`aicad://reference/fab` that of `aicad help fab` (`aicad.fab_help`, F1),
-`aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
-`aicad://reference/drawing` that of `aicad help drawing` (`aicad.drawing.help`, M9),
-`aicad://reference/holes` that of
-`aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
-`aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
-`aicad help threads` (`aicad.thread.threads_text`, G2a) and `aicad://reference/structure` that of `aicad help structure`
-(`aicad.structure.structure_text`, E1), `aicad://reference/stiffness` that of `aicad help stiffness`
-(`aicad.structure.stiffness_help.stiffness_text`, R2), `aicad://reference/analyses` that of `aicad help analyses`
-(`aicad.analysis.help.analyses_text`, the analysis layer), and `aicad://reference/<topic>` each kit's topic
-(gears, belts, cutting, tip, controller, fluid, composite, fdm, flex, thermal, rf, ...: the help file each kit ships,
-`aicad.kit_help`, read through `aicad.help_pages.topic_text`, so the core names no kit); `aicad://reference/addressing`,
-`/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
-(`aicad.help_pages`, D1), `aicad://reference/project` that of `aicad help project` and `aicad://reference` the
-index of `aicad help` alone (`aicad.help_pages.project_text`, `help_index_text`); all are `text/plain`, one per
-`aicad.help_pages.TOPICS` entry (tests/test_help_discovery.py checks it). The skills (M2d,
+The reference resources are made from the help's topics, never listed here: `aicad://reference/<topic>` is the
+text of `aicad help <topic>` for every `aicad.help_pages.TOPICS` entry, the core's (each with the description
+`_CORE_TOPICS` gives it) and each kit's (from the help file the kit ships, `aicad.kit_help`, so the core names no
+kit), read through `aicad.help_pages.topic_text`; `aicad://reference` is the index of `aicad help` alone
+(`help_index_text`); all are `text/plain` (tests/test_help_discovery.py checks one per topic). The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -139,24 +120,7 @@ from aicad.skills import SkillError, UnknownSkillError, example_text, resource_t
 from aicad.skills import index_text as skills_index_text
 from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, resolve_timeout
 from aicad.prompts import design_prompt, review_structure_prompt
-from aicad.hole import holes_text
-from aicad.layout_help import layout_text
-from aicad.lints import lints_text
-from aicad.reference import features_text, frames_text
-from aicad.thread import threads_text
-from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text, topic_text
-from aicad.traits_help import traits_text
-from aicad.sim import sim_text
-from aicad.analysis.help import analyses_text
-from aicad.kit_help import topics as kit_topics
-from aicad.structure import structure_text
-from aicad.structure.stiffness_help import stiffness_text
-from aicad.electrics.elec_help import electrics_text
-from aicad.electrics.wiring_help import wiring_text
-from aicad.parts.help import cables_text, clips_text, machines_text
-from aicad.fab_help import fab_text
-from aicad.drawing.help import drawing_text as drawing_help_text
-from aicad.render_help import render_text
+from aicad.help_pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -1053,7 +1017,6 @@ TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "dr
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
-GEARS_URI = "aicad://reference/gears"  # aicad help gears (G1)
 HOLES_URI = "aicad://reference/holes"  # aicad help holes (M6a)
 LAYOUT_URI = "aicad://reference/layout"  # aicad help layout (L1)
 THREADS_URI = "aicad://reference/threads"  # aicad help threads (G2a)
@@ -1062,9 +1025,8 @@ API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 TRAITS_URI = "aicad://reference/traits"  # aicad help traits (part traits)
 CATALOG_URI = "aicad://reference/catalog"  # aicad help catalog: the parts catalog (aicad.library)
-BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
-def _kit_page(name: str):
-    """A kit's help topic (`aicad.help_pages.TOPICS`) as a resource's function: read on first use."""
+def _topic_page(name: str):
+    """An `aicad help` topic (`aicad.help_pages.TOPICS`) as a resource's function: read on first use."""
     def page() -> str:
         return topic_text(name)
 
@@ -1072,24 +1034,17 @@ def _kit_page(name: str):
     return page
 
 
-CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1; the CNC kit's since E7)
 MACHINES_URI = "aicad://reference/machines"  # aicad help machines (E7: a machine's travel, chains, feet and frame)
-TIP_URI = "aicad://reference/tip"  # aicad help tip (E7: the CNC kit's tip_ok)
 CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
 WIRING_URI = "aicad://reference/wiring"  # aicad help wiring (W5)
 FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
-CONTROLLER_URI = "aicad://reference/controller"  # aicad help controller
 RENDER_URI = "aicad://reference/render"  # aicad help render (X1)
 DRAWING_URI = "aicad://reference/drawing"  # aicad help drawing (M9)
-FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
-FLEX_URI = "aicad://reference/flex"  # aicad help flex (the gripper)
-FLUID_URI = "aicad://reference/fluid"  # aicad help fluid
-COMPOSITE_URI = "aicad://reference/composite"  # aicad help composite (the COPV)
 SIM_URI = "aicad://reference/sim"  # aicad help sim: simulation mode
 ANALYSES_URI = "aicad://reference/analyses"  # aicad help analyses: the analysis layer's facets
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
@@ -1204,85 +1159,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                         annotations=WRITES if name in WRITING_TOOLS else READ_ONLY)
     if os.environ.get("AICAD_MCP_DEBUG"):
         server.add_tool(tools.debug_info, name="aicad_debug", annotations=READ_ONLY)
-    server.resource(FEATURES_URI, name="features", mime_type="text/plain",
-                    description="every feature and sketch: arguments, roles, aliases, sketch keys and default-pose "
-                                "frames (the text of `aicad help features`)")(features_text)
-    server.resource(FRAMES_URI, name="frames", mime_type="text/plain",
-                    description="the frame conventions: directions, face frames (u, v, n), placement, datums "
-                                "including Datum.axial, and the default-pose frames (the text of aicad help "
-                                "frames)")(frames_text)
-    server.resource(LINTS_URI, name="lints", mime_type="text/plain",
-                    description="every lint: its level, the processes it runs for, what it measures and its fix "
-                                "(the text of aicad help lints)")(lints_text)
-    server.resource(HOLES_URI, name="holes", mime_type="text/plain",
-                    description="the hole vocabulary (aicad.hole): the specs, the process rule, the checks and "
-                                "refusals (the text of aicad help holes)")(holes_text)
-    server.resource(LAYOUT_URI, name="layout", mime_type="text/plain",
-                    description="layout without hand arithmetic: Stack, xyz, what measures and checks take, a "
-                                "part's print direction (the text of aicad help layout)")(layout_text)
-    server.resource(THREADS_URI, name="threads", mime_type="text/plain",
-                    description="the modelled threads' reference: the text of aicad help threads (aicad.thread: "
-                                "specs, [fits] thread, Thread, hole.tapped, threads_mate)")(threads_text)
-    server.resource(ADDRESSING_URI, name="addressing", mime_type="text/plain",
-                    description="how faces, patterns, points and frames are named and when each is refused (the "
-                                "text of aicad help addressing)")(addressing_text)
-    server.resource(API_URI, name="api", mime_type="text/plain",
-                    description="aicad's exported names by area (aicad help api)")(api_text)
-    server.resource(MATERIALS_URI, name="materials", mime_type="text/plain",
-                    description="the built-in materials and their densities (aicad help materials)")(materials_text)
-    server.resource(TRAITS_URI, name="traits", mime_type="text/plain",
-                    description="part traits: what a part is to the engineering checks (rail, carriage, foot, ...), "
-                                "for parts of your own (aicad help traits)")(traits_text)
-    server.resource(CATALOG_URI, name="catalog", mime_type="text/plain",
-                    description="the parts catalog: aicad's rows, the part classes aicad and its kits export and your "
-                                "project's own, searched and used alike (aicad help catalog)")(_kit_page("catalog"))
-    server.resource(MACHINES_URI, name="machines", mime_type="text/plain",
-                    description="a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, "
-                                "feet_ok, extrusions (the text of aicad help machines)")(machines_text)
-    server.resource(CABLES_URI, name="cables", mime_type="text/plain",
-                    description="cable runs: Cable, junctions, clamps, cables_ok's rules, the cut and its WireViz "
-                                "harness (the text of aicad help cables)")(cables_text)
-    server.resource(CLIPS_URI, name="clips", mime_type="text/plain",
-                    description="cable clips and their mounts: Clip, the families, the mount by process, bundles, "
-                                "the clip and span rules, proposals (the text of aicad help clips)")(clips_text)
-    server.resource(ELECTRICS_URI, name="electrics", mime_type="text/plain",
-                    description="electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit "
-                                "switches and mech.trips_ok (the text of aicad help electrics)")(electrics_text)
-    server.resource(WIRING_URI, name="wiring", mime_type="text/plain",
-                    description="wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and "
-                                "junctions, wiring_ok's rules, wiring.md, the wiring diagram and FluidNC's pins (the "
-                                "text of aicad help wiring)")(wiring_text)
-    server.resource(FAB_URI, name="fab", mime_type="text/plain",
-                    description="the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, "
-                                "build order, buy, step_note, build_order, GAPS (the text of aicad help fab)")(fab_text)
-    server.resource(RENDER_URI, name="render", mime_type="text/plain",
-                    description="render: views, highlight, labels, sections, the print pose and exploded views "
-                                "(what they read and move; the text of aicad help render)")(render_text)
-    server.resource(DRAWING_URI, name="drawing", mime_type="text/plain",
-                    description="drawings of the made parts: the views, sections, details, the sheet and scale, the "
-                                "title block, the files, and what a drawing reads and leaves out (the text of aicad "
-                                "help drawing)")(drawing_help_text)
-    server.resource(STRUCTURE_URI, name="structure", mime_type="text/plain",
-                    description="frame strength: holds_ok(), loads and supports, the frame model's bounds and validity, "
-                                "printed allowables, joints and seams (the text of aicad help structure)"
-                    )(structure_text)
-    server.resource(STIFFNESS_URI, name="stiffness", mime_type="text/plain",
-                    description="a point's stiffness: structure.stiffness_ok: the loop, "
-                                "springs, the joint table, bands, "
-                                "break-evens, play and the accuracy evidence (the text of aicad help stiffness)"
-                    )(stiffness_text)
-    server.resource(SIM_URI, name="sim", mime_type="text/plain",
-                    description="simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the "
-                                "CSV and chart (the text of aicad help sim)")(sim_text)
-    server.resource(ANALYSES_URI, name="analyses", mime_type="text/plain",
-                    description="the analysis layer: facets (temperature, modulus), their writers and fallbacks, and "
-                                "the checks that read them (the text of aicad help analyses)")(analyses_text)
-    for topic in kit_topics():  # each kit's topics, from the help file it ships (`aicad.kit_help`)
-        server.resource(f"aicad://reference/{topic.name}", name=topic.name, mime_type="text/plain",
-                        description=topic.resource or topic.summary)(_kit_page(topic.name))
-    server.resource(PROJECT_URI, name="project", mime_type="text/plain",
-                    description="every key project.toml takes: its default and the lint or check that reads it (the "
-                                "text of aicad help project)")(project_text)
+    for name, description in topic_resources():  # every topic, the core's and each kit's (`aicad.help_pages`)
+        server.resource(f"{REFERENCE_URI}/{name}", name=name, mime_type="text/plain",
+                        description=description)(_topic_page(name))
     server.resource(REFERENCE_URI, name="reference", mime_type="text/plain",
                     description="the reference pages, a line each (the text of aicad help)")(help_index_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
@@ -1328,6 +1207,9 @@ def serve_stdio() -> int | None:
     except TimeoutSettingError as err:  # a bad AICAD_TIMEOUT stops the server at start, naming it
         print(f"aicad mcp serve: {err}", file=sys.stderr)
         return 2
+    # the working directory's project: its own kits' topics are resources, and its sections, lints and materials
+    # are on the core's pages (`aicad help` does the same)
+    load_project_kits()
     try:
         create_server(tools).run("stdio")
     except KeyboardInterrupt:

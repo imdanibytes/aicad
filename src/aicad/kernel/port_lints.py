@@ -47,7 +47,7 @@ from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
 from aicad.kernel.faces import ray_inside
 from aicad.kernel.faces import volume_props
-from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, _tight_bounds, _to_local, _unit, _walk
+from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, tight_bounds, _to_local, _unit, _walk
 from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.nondestructive import nd_fuse
 from aicad.kernel.op_guards import _done
@@ -306,7 +306,7 @@ def _outlines(faces, boxes, n: Vec, w0: float):
             xs, ys = [_dot(p, u) for p in corners], [_dot(p, v) for p in corners]
             rects.append([min(xs), min(ys), max(xs), max(ys)])
     for face in faces:
-        x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
+        x0, y0, _z0, x1, y1, _z1 = tight_bounds(face, loc)
         rects.append([x0, y0, x1, y1])
     merged = True
     while merged:  # merge rectangles that overlap with some area, until none do
@@ -898,7 +898,7 @@ def _on_faces(faces: list, n: Vec) -> list:
     loc = _to_local(n, u)
     lo, hi = [math.inf, math.inf], [-math.inf, -math.inf]
     for face in faces:
-        x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
+        x0, y0, _z0, x1, y1, _z1 = tight_bounds(face, loc)
         lo, hi = [min(lo[0], x0), min(lo[1], y0)], [max(hi[0], x1), max(hi[1], y1)]
     w0 = _dot(centroid(faces[0]), n)
     planes = [(BRepAdaptor_Surface(face).Plane(), IntTools_FClass2d(face, _EPS)) for face in faces]
@@ -940,7 +940,7 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     its arm, even with a foot or a lip below it, and material that stands
     beyond the ceiling's end (a fin past an arm's tip) holds nothing (final
     review B1, bounded in round 2). None: no point is on the face."""
-    floor = _tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
+    floor = tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
     u, v = _basis(d)
     classifier = _Classifier(shape)
     hits = IntCurvesFace_ShapeIntersector()
@@ -1069,7 +1069,7 @@ def _unsupported(built: Built, node: Built, face_node: Built, port: Port, leaves
         # a payload (jars, toys, a lid sat on) the model need not hold; unless a part meant to rest on it stands
         # clear (round 3's scorer: a bracket arm lowered 10mm under its shelf)
         return _clear_payload(built, port, face_node, faces, n, w, local, others)
-    extent = max(_tight_bounds(leaf.body.shape, local)[5] for leaf in leaves)
+    extent = max(tight_bounds(leaf.body.shape, local)[5] for leaf in leaves)
     inside = extent - w
     root = built.part.path
     direction = direction_name(n) if not direction_name(n).startswith("(") else _shown(n)[1:-1]
@@ -1109,7 +1109,7 @@ def _clear_payload(built: Built, port: Port, face_node: Built, faces: list, n: V
         for leaf in _leaves(mate):
             if leaf is face_node:
                 continue
-            gap = _tight_bounds(leaf.body.shape, local)[2] - w
+            gap = tight_bounds(leaf.body.shape, local)[2] - w
             if gap > _OUTSIDE and (found is None or gap < found[0]):
                 found = (gap, f"{leaf.part.path} is jointed to it but stands {_mm_text(gap)} clear of its face")
     if found is None:
@@ -1126,7 +1126,7 @@ def _facing_load(built: Built, port: Port, face_node: Built, faces: list, n: Vec
                  others: list[Built]) -> tuple[float, str] | None:
     """The nearest other part's loaded face over the payload `faces` that
     is meant to rest on them (`_clear_payload`), as (gap, why), or None."""
-    lo, hi = _tight_bounds(face_node.body.shape, local)[2::3]
+    lo, hi = tight_bounds(face_node.body.shape, local)[2::3]
     reach = hi - lo
     best: tuple[float, str] | None = None
     for loaded, leaf, qfaces in _loaded_faces(built):
@@ -1330,7 +1330,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
     bodies = [node for node in _walk(asm) if node is not asm and node.body is not None]
     lo, hi = [math.inf] * 3, [-math.inf] * 3
     for node in bodies:
-        b = _tight_bounds(node.body.shape)
+        b = tight_bounds(node.body.shape)
         lo, hi = [min(x, y) for x, y in zip(lo, b[:3])], [max(x, y) for x, y in zip(hi, b[3:])]
     reach = math.dist(lo, hi)
     others = [node for node in bodies if node.part.kind != "tool" and id(node.part) not in hosts]
@@ -1347,7 +1347,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
             common = _done(nd_common(swept, node.body.shape), part, "opening")
             if not faces_of(common) or volume_props(common).Mass() <= floor:
                 continue
-            b = _tight_bounds(common, loc)
+            b = tight_bounds(common, loc)
             diags.append(_opening_diag(asm.part, part, node.part, a, b[2] - seat_w, b[5] - seat_w))
             hit.add(id(node))
         diags += _overmold_inside(asm, tool, loc, seat_w, hit, profile)
@@ -1388,7 +1388,7 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, prof
         common = _done(nd_common(tool.body.shape, shape), tool.part, "opening")
         if not faces_of(common) or volume_props(common).Mass() <= _OPENING_MIN:
             continue
-        outer = _tight_bounds(common, loc)[5] - seat_w
+        outer = tight_bounds(common, loc)[5] - seat_w
         if outer > tip + 1e-6 and bore <= 0:
             diags.append(_overmold_diag(tool.part, target.part, connector, outer))
             continue

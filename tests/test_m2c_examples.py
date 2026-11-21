@@ -85,46 +85,36 @@ def _where(path: Path) -> str:
 # --- what examples/ holds ---------------------------------------------------------------------------
 
 
-def test_the_examples_are_exactly_these():
+def _named_by_a_test(name: str) -> bool:
+    """Whether a test file (this one aside) names the example `name`: `"name"`, `examples/name` or `/ "name"`."""
+    here = Path(__file__).resolve()
+    words = (f'"{name}"', f"'{name}'", f"examples/{name}")
+    return any(any(w in path.read_text(encoding="utf-8") for w in words)
+               for path in (REPO / "tests").rglob("*.py") if path.resolve() != here)
+
+
+def test_the_examples_are_projects_each_with_a_test():
+    """What `examples/` holds is found, not listed (open core O6): each entry is a loose part file (`wall_bracket.py`,
+    `monitor_stand.py`: step-by-step spec §2 E, written as steps), a project (its `project.toml` and the `.gitignore`
+    every project has), or a script folder over other examples with no parts of its own (`chain`, the design chain
+    probe: tests/test_supply.py); and a test names each one."""
     tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "examples"], cwd=REPO,
                              capture_output=True, text=True, check=True)  # what a commit would hold
-    tops = {Path(p).parts[1] for p in tracked.stdout.split()}
-    assert tops == {"wall_bracket.py", "monitor_stand.py",  # step-by-step spec §2 E: written as steps
-                    "enclosure", "bookshelf", "knob", "gearbox",  # G1 Task 7: the gearbox
-                    "slide",  # G2a Task 10: the slide
-                    "stage",  # D1 Task 9: the stage
-                    "plotter_axis",  # G2b Task 11: the plotter axis
-                    "plotter",  # A1 Task 10: the plotter
-                    "router",  # R1 Task 11: the router
-                    "htmcnc",  # R3 Task 9: tip_ok's validation (built and checked by tests/test_r3_htmcnc.py)
-                    "machine_scale",  # M6c Task 1: the scale fixture (tests/test_m6c_fixture.py, tests/budgets)
-                    "vise",  # the cast-iron vise: the casting process (tests/test_vise.py)
-                    "tire",  # the car tire: the moulding process and layups (tests/test_tire.py)
-                    "mouse",  # the freeform mouse: spline-loft shells and smooth() (tests/test_mouse.py)
-                    "bike",  # the welded bicycle: the weld kit and tube stock (tests/test_bike.py)
-                    "drill",  # the drill housing: G2 rims, until=, lettering (tests/test_drill.py)
-                    "pc_case",  # the PC case: sheet metal, flanges, flat patterns, louvres (tests/test_pc_case.py)
-                    "lego",  # the LEGO house: hundreds of small bought parts (tests/test_lego.py)
-                    "reducer",  # the helical reducer: gear rating, bearing lives and keys (tests/test_reducer.py)
-                    "gripper",  # the flexure gripper: the flex kit, a compliant mechanism (tests/test_gripper.py)
-                    "shed",  # the garden shed: timber stock and the framing kit (tests/test_shed.py)
-                    "table",  # the dining table: solid wood, grain, movement, mortise and tenons (tests/test_table.py)
-                    "chair",  # the folding chair: planar linkages, their statics, animation (tests/test_chair.py)
-                    "valve",  # the hose regulator: sealed passages, O-ring glands, springs (tests/test_valve.py)
-                    "copv",  # the breathing-air cylinder: the composite kit, wound plies (tests/test_copv.py)
-                    "junction_box",  # the junction box: mould tooling, its mould cut (tests/test_junction_box.py)
-                    "organic",  # the vase, propeller and controller: skins, formulas, blobs (tests/test_organic.py)
-                    "bridge",  # the truss footbridge: scale, hundreds of welded tubes and nailed boards (tests/test_bridge.py)
-                    "capsule",  # the crew capsule: shells, seals, COPVs, flight sums from the model (tests/test_capsule.py)
-                    "radar",  # the radar head: the rf kit's antennas, beams and detuning (tests/rf/test_rf_radar.py)
-                    "cabinet",  # the cabinet kit's worked example: doors, entries, vents (tests/cabinet/test_example.py)
-                    "chain"}  # the design chain probe: a script over other examples, not a project (tests/test_supply.py)
-    for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "bike", "drill", "pc_case", "lego",
-                 "reducer", "gripper", "shed", "table", "chair", "valve", "copv",
-                 "organic", "junction_box", "bridge", "capsule", "radar", "cabinet"]:
-        assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
-        assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]
+    tops = {p.parts[1] for p in files}
+    assert {"wall_bracket.py", "router", "table", "pc_case", "chain"} <= tops  # the finder finds
+    projects = sorted(t for t in tops if (EXAMPLES / t / "project.toml").is_file())
+    scripts = sorted(t for t in tops if (EXAMPLES / t).is_dir() and t not in projects)
+    loose = sorted(t for t in tops if not (EXAMPLES / t).is_dir())
+    assert all(t.endswith(".py") for t in loose), loose
+    assert set(PROJECTS) <= set(projects)
+    for name in projects:
+        assert (EXAMPLES / name / ".gitignore").is_file(), name
+        assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n", name
+    for name in scripts:  # a script folder: no parts of its own
+        assert not (EXAMPLES / name / "parts").exists(), f"examples/{name} has parts/ but no project.toml"
+    unnamed = [t for t in sorted(tops) if not (_named_by_a_test(t) or _named_by_a_test(t.removesuffix(".py")))]
+    assert not unnamed, f"examples no test names (add a test of each): {unnamed}"
     # R3: HTMCNC's assumptions (frozen before its first result) and its sensitivity record are its own Markdown
     assert all(p.suffix in {".py", ".toml"} or p.name == ".gitignore"
                or p.parts[:2] == ("examples", "htmcnc") and p.name in {"ASSUMPTIONS.md", "SENSITIVITY.md"}

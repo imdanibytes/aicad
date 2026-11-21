@@ -1209,9 +1209,7 @@ def serve_stdio() -> int | None:
         return 2
     # the working directory's project: its own kits' topics are resources, and its sections, lints and materials
     # are on the core's pages (`aicad help` does the same)
-    note = load_project_kits()
-    if note is not None:
-        print(f"aicad mcp serve: note: {note}", file=sys.stderr)
+    load_project_kits()
     try:
         create_server(tools).run("stdio")
     except KeyboardInterrupt:

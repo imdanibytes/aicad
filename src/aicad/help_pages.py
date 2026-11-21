@@ -631,24 +631,28 @@ def _kit_names() -> dict:
     return {k.module: k.name for k in kits()}
 
 
-def load_project_kits(root=None) -> str | None:
+def load_project_kits(root=None) -> int | None:
     """Load the project's profile, so its own kits (`[project] kits`) are registered and `aicad help`, its topics,
     pages, `--find` and the MCP resources show their sections, lints, processes, materials and help topics. The
     project is `root`'s, else the nearest one holding the working directory (`aicad.profile.find_root`); none, nothing
-    is loaded. A `project.toml` that does not load is a note (returned, for stderr), never an error: help still
-    shows the rest."""
+    is loaded. A `root` that is no directory is bad usage (2, said on stderr); a `project.toml` that does not load is
+    a note on stderr, never an error: help still shows the rest (None)."""
+    import sys
     from pathlib import Path
 
     from aicad.errors import AicadError
     from aicad.profile import PROJECT_FILE, find_root, load_profile
 
+    if root is not None and not Path(root).is_dir():
+        print(f"aicad help: --root {root} is not a directory", file=sys.stderr)
+        return 2
     path = (Path(root).resolve() if root is not None else find_root(Path.cwd())) / PROJECT_FILE
     if not path.is_file():
         return None
     try:
         load_profile(path)
     except AicadError as err:
-        return f"{path} does not load, so its own kits are left out: {err}"
+        print(f"aicad help: note: {path} does not load, so its own kits are left out: {err}", file=sys.stderr)
     return None
 
 

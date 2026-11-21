@@ -643,11 +643,11 @@ def _kit_sources() -> list[list[str]]:
     digests: dict[str, str] = {}
     for kit in kits():
         module = sys.modules.get(kit.module)
-        file = getattr(module, "__file__", None) if module is not None else None
+        file = vars(module).get("__file__") if module is not None else None
         if not file or _under(file, protected):
             continue
         file = Path(file).resolve()
-        package = getattr(module, "__path__", None)
+        package = vars(module).get("__path__")
         base = file.parent.parent if package else file.parent  # the folder the kit is imported from
         if package:
             top = file.parent
@@ -663,7 +663,7 @@ def _kit_sources() -> list[list[str]]:
         scan = _Scan(base)
         prefix = kit.module + "."
         for name, mod in list(sys.modules.items()):
-            if mod is not None and (name == kit.module or name.startswith(prefix)) and getattr(mod, "__file__", None):
+            if mod is not None and (name == kit.module or name.startswith(prefix)) and vars(mod).get("__file__"):
                 listed, _, _ = scan.sources(mod)
                 digests.update((path, digest) for path, digest in listed)
     return sorted([path, digest] for path, digest in digests.items())

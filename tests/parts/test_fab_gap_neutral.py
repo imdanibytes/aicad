@@ -6,7 +6,8 @@ import pytest
 from aicad import A, Pin, Power, V, mm
 from aicad.checks import PASS
 from aicad.cables.cable import CableError
-from aicad.parts import Cable, Splice, wiring_ok
+from aicad.kits.devices import Splice
+from aicad.parts import Cable, wiring_ok
 from aicad.electrics.circuits import circuits
 from aicad.electrics.landing import NEUTRAL_DECLARED, Landings
 from aicad.electrics.nets import nets

@@ -1,5 +1,5 @@
 # Listed when a part draws with aicad.kits.mech (a Train, a Slide, gears, a
-# belt), or places a bought-in motion part of aicad.parts (a stepper, a
+# belt), or places a bought-in motion part of the mech kit (a stepper, a
 # coupler, a lead screw and its nut, rods, linear bearings, rails, supports,
 # pillow blocks, GT2 pulleys and idlers, a servo).
 [match]

@@ -9,7 +9,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import cut_direction_of, evaluate, port_frame
 from aicad.kernel.feature_apply import cut_direction
 from aicad.kernel.faces import bounds
-from aicad.parts import Nema, Rod, Servo
+from aicad.kits.mech import Nema, Rod, Servo
 
 
 @pytest.mark.parametrize("axis, frame", [

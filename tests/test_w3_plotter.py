@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from aicad.parts.drive_data import EIBOTBOARD, SG90
+from aicad.kits.cnc.board_data import EIBOTBOARD
+from aicad.kits.mech.catalogue.drive_data import SG90
 from aicad.project import build_file
 
 ROOT = Path(__file__).parents[1] / "examples" / "plotter"

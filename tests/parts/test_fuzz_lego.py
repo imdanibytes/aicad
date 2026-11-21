@@ -4,35 +4,33 @@ baseplate; a turned element's cells are its footprint's; the house's bond covers
 a joint; the box sweep's earlier-meeting lists are the double loop's (the pattern guard's, `kernel.ops`); a sweep
 the build order skips as behind is one its walk goes clear (`kernel.states`); the plane tables keep every pair of
 faces the contacts' double loop reads (`kernel.connections`)."""
-import importlib.util
 from pathlib import Path
 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.parts import lego
-from aicad.parts.lego import (
-    Brick1x2,
-    Brick1x4,
-    Brick2x2,
-    Brick2x4,
-    Layout,
-    PlacedElement,
-    Plate2x4,
-    Slope2x2,
-    Slope4x2,
-)
+from tests.helpers import example_lib
+
+LEGO = Path(__file__).parents[2] / "examples" / "lego"
+with example_lib(LEGO):  # the example's own lib (lib/lego.py), and its house read with it
+    from lib import lego
+    from parts import house as HOUSE
+    from lib.lego import (
+        Brick1x2,
+        Brick1x4,
+        Brick2x2,
+        Brick2x4,
+        Layout,
+        PlacedElement,
+        Plate2x4,
+        Slope2x2,
+        Slope4x2,
+    )
 
 KINDS = st.sampled_from([Brick1x2, Brick1x4, Brick2x2, Brick2x4, Plate2x4, Slope2x2, Slope4x2])
 ITEM = st.tuples(KINDS, st.integers(0, 10), st.integers(0, 10), st.integers(0, 12), st.sampled_from(lego.TURNS))
-HOUSE = Path(__file__).parents[2] / "examples" / "lego" / "parts" / "house.py"
-
-
 def _house():
-    spec = importlib.util.spec_from_file_location("lego_house_fuzz", HOUSE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return HOUSE
 
 
 @given(st.lists(ITEM, max_size=25))

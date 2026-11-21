@@ -51,15 +51,15 @@ pilots and the floor under the screw heads. It reports, and they stay visible be
 posts solid, 4.7mm across at their roots on the 1.8mm wall (`mould-sink`: over Fabcon's 0.6 x, a dimple over each post
 on the buttons; a production mouse cores or ribs its posts), the wheel's axle hole, the base's screw holes and the
 bosses' pilots straight core pins, the pilots also 8mm deep, 4 x their 2mm, over Envalior's 2 x (`mould-core-pin`: a
-`Holes` hole has no draft), and the bosses' sink note (`mould-boss-sink`).
-What it does not check: the tongues' flex and click force (no plastic bending check), the switches' travel through the
-posts, the wheel's yoke and encoder, shrinkage.
-"""
+`Holes` hole has no draft), and the bosses' sink note (`mould-boss-sink`). What it does not check: the tongues' flex
+and click force (no plastic bending check), the switches' travel through the posts, the wheel's yoke and encoder,
+shrinkage. """
 import math
 
 from aicad import (Assembly, Box, Datum, Draft, Extrude, Fillet, Holes, Part, Sketch, Skin, deg, gap, hole, mm,
                    no_interference, xyz)
-from aicad.parts import PT_K25, LimitSwitch
+from aicad.kits.devices import LimitSwitch
+from aicad.parts import PT_K25
 
 WALL = 1.8
 DRAFT = 1.5  # deg: the mould's draft on the cut walls (the slits, the posts, the base's edge)

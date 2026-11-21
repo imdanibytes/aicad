@@ -694,10 +694,11 @@ def catalog_item(item, profile) -> dict:
                                clearance_table, fit, import_name)
 
     if getattr(item, "bought_in", False):  # D1: a bought-in part, its dimensions sourced, the call that places it
+        from aicad.catalog_search import module_of
         from aicad.parts.data import check_reply_keys
 
         check_reply_keys(item)  # a dimension named like the reply's own keys would overwrite them
-        out = {"kind": item.kind, "name": item.name, "module": "aicad.parts", "part": item.part}
+        out = {"kind": item.kind, "name": item.name, "module": module_of(item), "part": item.part}
         if item.import_name is not None:
             out["import"] = item.import_name
         out.update({k: _plain(v) for k, v in item.values().items()})
@@ -768,6 +769,7 @@ def _catalog(params, cache) -> dict:
     from aicad.catalog_kinds import kinds, nearest, not_yet
     from aicad.cards import find_cards
     from aicad import library
+    from aicad.library.builtin import is_row
 
     start = Path(params["root"] or os.getcwd())
     profile = find_profile(start)
@@ -799,7 +801,7 @@ def _catalog(params, cache) -> dict:
     # the parts catalog (aicad.library): the part classes aicad, its kits and the project define, and the kits' rows;
     # the catalogue's own rows are `items`, found by lookup's rules
     parts = [e.to_dict() for e in library.search(query, start, origin=origin)
-             if not (e.ref == "row" and e.source in ("aicad", "aicad.parts"))]
+             if not is_row(e)]
     out = {"query": query, "items": items, "fits": fits, "cards": cards, "parts": parts}
     if not out["items"] and origin in (None, "builtin"):  # quick fix 8: a miss leads on (a row query)
         out.update(nearest=nearest(query), not_yet=not_yet(query))

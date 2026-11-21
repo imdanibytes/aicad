@@ -8,8 +8,8 @@ from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import cnc, mech
-from aicad.parts import (B608, LM8UU, BallNut, BallScrew, Carriage, Coupler, EndSupport, Idler, LeadScrew, Nema, Pulley,
-                         Rail, Rod, Servo, ServoHorn)
+from aicad.kits.mech import (B608, LM8UU, BallNut, BallScrew, Carriage, Coupler, EndSupport, Idler, LeadScrew, Nema,
+                             Pulley, Rail, Rod, Servo, ServoHorn)
 
 MOTOR = nema_motor.face(17)
 
@@ -435,7 +435,7 @@ class BallScrewAxis(Assembly):
 ROUTER_TIP = '''
 from aicad import *
 from aicad.kits import cnc
-from aicad.parts import cutting_force
+from aicad.kits.cnc import cutting_force
 from parts.router import Router
 
 

@@ -72,7 +72,7 @@ from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _rou
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.units import rel, units as _units_of, view
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import dot as _dot
 from aicad.hole.screw_fits import ScrewFits
@@ -378,15 +378,16 @@ def mover_name(node, part) -> str:
 
 def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
     """The units that come off with `movers`: each jointed to one of them and linked to nothing else that remains
-    (`g`, the flat graph), or a key (`aicad.traits` "key": pressed into its shaft, it slides through its hub with it),
-    to a fixed point; the clips on any of them, and what rides on them (`Assembly.ride`, `_riding`)."""
+    (`g`, the flat graph), or a key (a trait declaring `goes-with-shaft`, `aicad.traits`: pressed into its shaft, it
+    slides through its hub with it), to a fixed point; the clips on any of them, and what rides on them
+    (`Assembly.ride`, `_riding`)."""
 
     found = set()
     while True:
         gone = movers | found
         remaining = [k for k in g.kids if k not in gone and k not in left]
         more = {c for c in remaining if any(g.joined(c, m) for m in gone)
-                and ((c in g.kids and has(g.kids[c].part, "key"))  # a key goes with its shaft (the reducer)
+                and ((c in g.kids and capable(g.kids[c].part, "goes-with-shaft"))  # a key goes with its shaft
                      or not any(g.link(c, r) for r in remaining if r != c))}
         if not more:
             break
@@ -432,11 +433,11 @@ class MoverGuide:
 
 
 def _meshed(a, b) -> tuple | None:
-    """The common axis (world) of two gears in mesh (`aicad.traits` "gear", each about its own +z): their axes
-    parallel, at their centre distance within two modules (the pitch radii's sum, or a ring's less its mate's), neither
-    a herringbone (its halves lock it in mesh) nor a rack. Else None. A helical pair turns as it slides; either
-    gear's mate must be free to turn (on its bearings), which the build order assumes."""
-    if not (has(a.part, "gear") and has(b.part, "gear")):
+    """The common axis (world) of two gears in mesh (each of a trait declaring `mesh-axis`, `aicad.traits`, about its
+    own +z): their axes parallel, at their centre distance within two modules (the pitch radii's sum, or a ring's less
+    its mate's), neither a herringbone (its halves lock it in mesh) nor a rack. Else None. A helical pair turns as it
+    slides; either gear's mate must be free to turn (on its bearings), which the build order assumes."""
+    if not (capable(a.part, "mesh-axis") and capable(b.part, "mesh-axis")):
         return None
     sa, sb = getattr(a.part, "spec", None), getattr(b.part, "spec", None)
     if any(getattr(sp, "pitch_d", None) is None or getattr(sp, "herringbone", False) for sp in (sa, sb)):
@@ -465,10 +466,10 @@ def _origin(unit) -> tuple:
 
 
 def _guide_kind(a, b) -> str | None:
-    """"rail" for a carriage and a rail, "screw" for a ball nut and a ball screw (either way round; `aicad.traits`),
-    else None."""
-    for one, two, kind in (("carriage", "rail", "rail"), ("ball-nut", "ball-screw", "screw")):
-        if (has(a, one) and has(b, two)) or (has(a, two) and has(b, one)):
+    """"rail" for a rail's runner and its rail, "screw" for a screw's runner and its screw (a carriage and its rail, a
+    ball nut and its ball screw: their traits' capabilities, `aicad.traits`; either way round), else None."""
+    for one, two, kind in (("rail-runner", "rail-track", "rail"), ("screw-runner", "screw-track", "screw")):
+        if (capable(a, one) and capable(b, two)) or (capable(a, two) and capable(b, one)):
             return kind
     return None
 
@@ -609,7 +610,7 @@ def _through(mover, guide) -> bool:
     """Whether `guide` is the same all along a slide's line where `mover` runs (so no obstacle along it): a `Rod`,
     or a `LinearBearing` on its rod. Any other part a slide joins (a slide bore, a pilot boss's hole) may be blind or
     stand across the line past its bore, so it stays an obstacle (its clearance over `TOUCH`: nothing touches)."""
-    return has(guide, "rod") or (has(guide, "bushing") and has(mover, "rod"))
+    return capable(guide, "guide-rod") or (capable(guide, "rod-runner") and capable(mover, "guide-rod"))
 
 
 def supports(node, g, keys: frozenset) -> frozenset:

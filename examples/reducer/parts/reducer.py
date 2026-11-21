@@ -46,8 +46,8 @@ radius), the housing's stiffness, oil level, churning and heat."""
 from aicad import (M5, M6, M8, Assembly, Angle, Length, Box, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch,
                    build_order, deg, hole, joint, mm, no_interference, rpm, s, screw_fits, sqrt, thread, xyz, N, m)
 from aicad.kits import mech
-from aicad.parts import (BallBearing, Breather, LipSeal, ScrewPlug, SealingRing, Shim, ball_bearing, lip_seal,
-                         screw_plug, shim_for)
+from aicad.kits.mech import BallBearing, ball_bearing
+from aicad.parts import Breather, LipSeal, ScrewPlug, SealingRing, Shim, lip_seal, screw_plug, shim_for
 
 # --- the gears: every size from these specs ---------------------------------------------------------------------
 P1 = mech.GearSpec(19, 1.5 * mm, helix_angle=15 * deg, hand="right")  # the input pinion, cut on the input shaft

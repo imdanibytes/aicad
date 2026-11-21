@@ -6,8 +6,10 @@ import pytest
 
 from aicad import Assembly, Pose, build, mm
 from aicad.kernel.fab_cuts import cut_rows
-from aicad.parts import Extrusion, Rail
-from aicad.parts.data import PartError, rail
+from aicad.kits.cnc import Extrusion
+from aicad.kits.mech import Rail
+from aicad.parts.data import PartError
+from aicad.kits.mech.catalogue.data import rail
 
 
 class Frame(Assembly):
@@ -68,7 +70,7 @@ def test_a_terminal_without_a_contact_is_a_gap():
 
 
 def test_a_ball_screws_journals_follow_thks_shape_and_a_lone_screw_mates_nothing():
-    from aicad.parts import BallScrew
+    from aicad.kits.mech import BallScrew
 
     class Lone(Assembly):
         def build(self):

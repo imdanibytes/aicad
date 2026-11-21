@@ -16,7 +16,7 @@ from aicad.kernel.frame_model import BOUNDS, build_model
 from aicad.kernel.loads import (belt_name, units_of)
 from aicad.structure import data as d
 from aicad.structure.frame import IllConditioned
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.units import newtons_record as _n
 from .structure_readings import Path, _along_layers, _cases, _mm, _more, _readings, _supports
 
@@ -157,7 +157,7 @@ def _drives_off(node, g, path: list) -> str:
         if pair._nut_part is None or pair._screw_part is None:
             continue
         nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
-        fixed = [u for sup in pair.supports if has(sup, "screw-support") and sup.spec.style == "fixed"
+        fixed = [u for sup in pair.supports if capable(sup, "thrust-support") and sup.spec.style == "fixed"
                  for u in units_of(node, sup)]
         if len(nut) != 1 or len(screw) != 1 or not fixed:
             continue
@@ -209,7 +209,7 @@ def _through_bearings(g, path: list, links: dict) -> dict:
 
     out: dict = {}
     for name, kid in g.kids.items():
-        if name in path or not has(kid.part, "bushing"):
+        if name in path or not capable(kid.part, "rod-runner"):
             continue
         # its rods: the path parts it rides (an LM8UU on its rod); its holders: those it is pressed in, or sits in a
         # pocket of with a sliding fit (a snug pocket, +0.25mm: held in it as pressed)
@@ -248,7 +248,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     rating (an LM8UU's dynamic C, THK; another bearing's is `capacity-unknown`), or, a rod in a printed bore, against
     the bore's bearing, its weaker printed side's σ_c over the rod's projected area d x length, / SF (as a contact
     bears). Over it, `over` keeps the joint's worst reading (one line a joint)."""
-    from aicad.parts.drive_data import LM8UU_DYNAMIC
+    from aicad.kits.mech.catalogue.drive_data import LM8UU_DYNAMIC
     from aicad.structure.joints import _sc
 
     across = float(np.linalg.norm(tf[:3]))
@@ -261,7 +261,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
             if force > 1e-6 and id(s) not in unknown:
                 unknown.add(id(s))
                 warns.append(("capacity-unknown", f"{s.a}–{s.b} carries {_n(force)} by {s.bearing}, a {s.spec} "
-                                                  f"({r.case.name}): capacity unknown (no rating in aicad.parts)"))
+                                                  f"({r.case.name}): capacity unknown (no rating in the catalogue)"))
             return
         cap = LM8UU_DYNAMIC.value  # N
         inputs.append(Input(f"{s.a}–{s.b} sliding on {s.bearing} {at}", Quantity(force, "force"), "derived",
@@ -331,7 +331,7 @@ def _t_slot(g, members: list, links: dict) -> list:
     `Bracket`s, screwed to each other): `[(a, b, touching, hardware)]` in members' order. Batch 8 reads such a joint
     only with its hardware on the path; off it, b's and c's frames passed "4 parts, 0 joints" on their contacts."""
     on = set(members)
-    hardware = [n for n, k in g.kids.items() if n not in on and has(k.part, "slot-nut", "bracket")]
+    hardware = [n for n, k in g.kids.items() if n not in on and capable(k.part, "slot-clamp", "slot-bracket")]
     out, seen = [], set()
     for start in hardware:
         if start in seen:

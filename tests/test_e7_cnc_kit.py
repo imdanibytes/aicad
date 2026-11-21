@@ -22,13 +22,16 @@ def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
     from aicad.structure import springs
 
     trips = importlib.import_module("aicad.kits.mech.trips")
-    assert parts.Spindle is cnc.Spindle and parts.EndMill is cnc.EndMill and parts.C3D_201 is tool_data.C3D_201
-    assert parts.cutting_force is cnc.cutting_force and parts.controller_ok is cnc.controller_ok
+    # the kit's catalogue is the kit's alone (open core O5): aicad.parts no longer re-exports it
+    assert cnc.Spindle and cnc.EndMill and cnc.C3D_201 is tool_data.C3D_201
+    assert not [n for n in ("Spindle", "EndMill", "C3D_201", "cutting_force", "controller_ok", "Board", "Extrusion")
+                if hasattr(parts, n)]
     assert aicad.controller_ok is cnc.controller_ok
     for module, names in [(springs, ("nose", "cutter", "FLUTE_STIFF")), (trips, ("SEEK_SPEED", "PULL_OFF")),
                           (mech, ("tip_ok", "Dial"))]:
         assert not [n for n in names if hasattr(module, n)], module.__name__
-    for old in ("aicad.parts.tools", "aicad.electrics.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
+    for old in ("aicad.parts.tools", "aicad.parts.boards", "aicad.parts.motors", "aicad.parts.board_data",
+                "aicad.electrics.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(old)
 
@@ -144,13 +147,20 @@ def test_an_input_states_its_own_pull_up():
 @given(st.floats(1e-4, 0.05))
 def test_fuzz_a_signal_inputs_load_is_its_own_pull_up(amps):
     from aicad import A, Power
-    from aicad.electrics.circuits import PULL_UP, SIGNAL_AMPS, Circuits
+    from types import SimpleNamespace
+
+    from aicad.electrics.circuits import Circuits
+    from aicad.kits.cnc.pull_up import PULL_UP, SIGNAL_AMPS
 
     load = Circuits.__new__(Circuits)._load  # the load rule alone: no walk needed
-    port = type("P", (), {"name": "x_limit", "owner": None, "power": Power.signal("in", amps=amps * A)})()
+    port = type("P", (), {"name": "x_limit", "owner": None, "via": None, "power": Power.signal("in", amps=amps * A)})()
     own = load(port, port.power, None, ())
     assert own.amps.value == pytest.approx(amps) and "its own pull-up" in own.rule
     port.power = Power.signal("in")
+    # O5 T3: no controller, no figure: never a silent grbl default in the core
+    alone = load(port, port.power, None, ())
+    assert alone.amps is None and "not given" in alone.rule and "grbl" not in alone.rule
+    port.owner = type("Board", (), {"spec": SimpleNamespace(name="mks_dlc32")})()  # a grbl board: the kit's
     stock = load(port, port.power, None, ())
     assert stock.amps == SIGNAL_AMPS and stock.source is PULL_UP
 
@@ -207,14 +217,17 @@ def test_a_servo_axis_keeps_its_pen_lift_item():
 
 
 def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
-    """cable_lengths' signal circuit (W3 Decision 13): the stock input reads grbl's 5mA pull-up; an input that states
-    its own (`Power.signal("in", amps=)`) is named with its figure, never the stock words."""
+    """cable_lengths' signal circuit (W3 Decision 13): an input that states its own (`Power.signal("in", amps=)`) is
+    named with its figure; one on no controller a kit declares a pull-up for has none (O5 T3: never grbl's, silently);
+    the MKS DLC32's reads the cnc kit's grbl 5mA."""
     from types import SimpleNamespace
 
     from aicad import A, Assembly, Power
-    from aicad.electrics.circuits import SIGNAL_RULE
     from aicad.cables.kernel.cable_lengths import cable_current
-    from aicad.parts import Cable, LimitSwitch
+    from aicad.kits.cnc.pull_up import SIGNAL_RULE
+    from aicad.kits.cnc import MKS_DLC32, Board
+    from aicad.kits.devices import LimitSwitch
+    from aicad.parts import Cable
 
     class Input(Part):
         amps = None
@@ -237,6 +250,8 @@ def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
         a.record()
         return cable_current(SimpleNamespace(part=a), a.w)
 
-    assert wired(Input()) == (pytest.approx(0.005), SIGNAL_RULE)
+    amps, rule = wired(Input())
+    assert amps is None and "not given" in rule and "grbl" not in rule
+    assert wired(Board(spec=MKS_DLC32)) == (pytest.approx(0.005), SIGNAL_RULE)
     amps, rule = wired(Stated())
     assert amps == pytest.approx(0.002) and "its own pull-up" in rule and "x_limit" in rule and "grbl" not in rule

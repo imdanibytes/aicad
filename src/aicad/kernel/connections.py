@@ -31,7 +31,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
 from aicad.structure.kernel.sections_solved import _boundary, props
 from aicad.kernel.units import uname, unit_of
-from aicad.traits import has
+from aicad.traits import capable, has
 
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
 COAXIAL = 0.2  # mm: a screw's holes on one axis within this (screw_fits' own)
@@ -111,11 +111,11 @@ SLOT_HOLD = ("a T-nut in its slot", "Misumi rates a bracket with its screws and 
 
 def _in_slot(x: Built, y: Built) -> tuple | None:
     """(carry-over 11): where a T-nut sits in an extrusion's slot (the nut's box centre, world) when one of
-    `x`, `y` is an `aicad.parts.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
+    `x`, `y` is an `cnc.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
     0.2mm clear of the channel, so no contact finds it: its wings under the lip hold it, clamped by its screw."""
-    if has(x.part, "slotted") and has(y.part, "slot-nut"):
+    if capable(x.part, "t-slot") and capable(y.part, "slot-clamp"):
         x, y = y, x
-    if not (has(x.part, "slot-nut") and has(y.part, "slotted")):
+    if not (capable(x.part, "slot-clamp") and capable(y.part, "t-slot")):
         return None
     lo, hi = _box(x.shape).CornerMin(), _box(x.shape).CornerMax()
     centre = gp_Pnt((lo.X() + hi.X()) / 2, (lo.Y() + hi.Y()) / 2, (lo.Z() + hi.Z()) / 2)
@@ -516,13 +516,13 @@ class Slid:
 
 def _rides(a: Built, b: Built) -> bool:
     """A linear bearing and a rod, either way round: the bearing slides along it (A1 spec §5)."""
-    return ((has(a.part, "bushing") and has(b.part, "rod"))
-            or (has(b.part, "bushing") and has(a.part, "rod")))
+    return ((capable(a.part, "rod-runner") and capable(b.part, "guide-rod"))
+            or (capable(b.part, "rod-runner") and capable(a.part, "guide-rod")))
 
 
 def _slid(a: Built, b: Built, t: Touch) -> Slid:
     """A linear bearing's touch on its rod as the sliding joint it is: its length the bearing's, its d the rod's."""
-    bearing = a if has(a.part, "bushing") else b
+    bearing = a if capable(a.part, "rod-runner") else b
     spec = bearing.part.spec
     return Slid(t.a, t.b, t.point, t.axis, spec.length.value, spec.bore.value, uname(bearing), spec.name)
 

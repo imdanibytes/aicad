@@ -11,7 +11,7 @@ Intake:
 - Sizes (assumed): the house is `width` x `depth` studs outside (x, y) and `courses` bricks tall to the eaves.
   The defaults, 24 x 12 x 8, make a cottage of about 270 elements. `-o width=240mm -o depth=240mm -o courses=...`
   (a stud is 8mm, a course 9.6mm) scales it: aicad's parameters are lengths.
-- The elements' geometry is `aicad.parts.lego`'s: studs, tubes and pins at the commonly published sizes, 0.1mm of
+- The elements' geometry is `lib/lego.py`'s: studs, tubes and pins at the commonly published sizes, 0.1mm of
   play each side. They are bought (process "none", ABS), each in its LEGO colour (red walls, a dark bluish grey
   roof, a green baseplate: assumed), which the renders draw and the BOM lists.
 
@@ -32,7 +32,7 @@ contact.
 
     uv run aicad build parts/house.py --root examples/lego"""
 from aicad import Assembly, Length, check, mm
-from aicad.parts.lego import (
+from lib.lego import (
     Baseplate32,
     Brick1x1,
     Brick1x2,

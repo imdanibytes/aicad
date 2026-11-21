@@ -13,9 +13,9 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.parts import Carriage
-from aicad.parts.data import MGN12H
-from aicad.parts.screw_data import BF10, BK10, SFU1204
+from aicad.kits.mech import Carriage
+from aicad.kits.mech.catalogue.data import MGN12H
+from aicad.kits.mech.catalogue.screw_data import BF10, BK10, SFU1204
 from aicad.structure import springs as sp
 from aicad.structure.frame import BeamFrame, Spring, Tie
 from aicad.structure.frame_linear import Linear
@@ -99,7 +99,7 @@ def test_a_nuts_k_is_read_only_at_the_rating_that_shares_its_source():
 
     from aicad.cards._core import Source, sourced
     from aicad.core.units import Quantity
-    from aicad.parts.screw_data import SFU1605
+    from aicad.kits.mech.catalogue.screw_data import SFU1605
 
     stiff, _, words = sp.nut(SFU1605, 30.0)
     assert stiff / 1000 == pytest.approx(max(0.8 * 314 * (30 / (0.28 * 13530)) ** (1 / 3),
@@ -155,7 +155,7 @@ def test_preload_exceeded_per_hg_class(cls, share):
     """R2 fix B (T2 I4): Hiwin's HG classes (2024 Table 3.3): Z0 a slight preload, 0 to 0.02·C (a stated one: its
     2.8·P0 applies); ZA 0.05 to 0.07·C; ZB over 0.1·C. R2 fix B2 (fix-B-rereview m1): every range read at its top, as
     the spec reads Z1's 0 to 0.02·C (ZA 0.07·C, was its lower end 0.05), ZB at its floor, the one figure it gives."""
-    from aicad.parts.data import HGH15CA
+    from aicad.kits.mech.catalogue.data import HGH15CA
 
     c = HGH15CA.c.value
     assert not sp.preload_exceeded(HGH15CA, cls, 2.8 * share * c * (1 - 1e-6))
@@ -165,7 +165,7 @@ def test_preload_exceeded_per_hg_class(cls, share):
 
 
 def test_a_preloads_fix_names_a_heavier_class_only_where_there_is_one():
-    from aicad.parts.data import HGH15CA
+    from aicad.kits.mech.catalogue.data import HGH15CA
 
     assert "a heavier preload class (ZA, ZB)" in sp.preload_fix(HGH15CA, "Z0")
     assert "heavier preload class" not in sp.preload_fix(HGH15CA, "ZB")

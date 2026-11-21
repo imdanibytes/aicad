@@ -6,9 +6,9 @@ import pytest
 from aicad import Assembly, Box, Datum, Extrude, Part, Sketch, build, joint, mm, no_interference
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, is_valid, solids_of
-from aicad.parts import (BallBearing, BearingBlock, Carriage, Coupler, FlangeNut, LeadScrew, LinearBearing, Nema,
-                         PillowBlock, Rail, Rod, ShaftSupport)
-from aicad.parts import data
+from aicad.kits.mech import (BallBearing, BearingBlock, Carriage, Coupler, FlangeNut, LeadScrew, LinearBearing, Nema,
+                             PillowBlock, Rail, Rod, ShaftSupport)
+from aicad.kits.mech.catalogue import data
 
 
 def _box(part) -> tuple:

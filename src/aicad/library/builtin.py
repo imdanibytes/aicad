@@ -17,7 +17,7 @@ from importlib import import_module
 
 import aicad.kits as kits_package
 from aicad.catalog import import_name
-from aicad.catalog_search import all_items
+from aicad.catalog_search import all_items, module_of
 from aicad.core.part import Assembly, Part
 from aicad.core.units import value_text
 from aicad.kit import kits
@@ -33,8 +33,8 @@ def _own(value, name: str):
 
 
 def _row_entry(item) -> Entry:
-    if _own(item, "bought_in"):
-        imported, mod = item.import_name, "aicad.parts"
+    if _own(item, "bought_in"):  # a bought-in row: the core's (aicad.parts) or a kit's (`Kit.rows`, its module)
+        imported, mod = item.import_name, module_of(item)
     else:
         imported, mod = import_name(item), "aicad"
     words = tuple(str(a) for a in item.aliases or ())
@@ -52,6 +52,17 @@ def _rows() -> tuple:
 
 def rows(root=None) -> list[Entry]:
     return [e for e, _ in _rows()]
+
+
+@cache
+def _row_ids() -> frozenset:
+    return frozenset(e.id for e, _ in _rows())
+
+
+def is_row(e: Entry) -> bool:
+    """Whether `e` is one of the catalogue's rows (aicad's, `aicad.parts`' or a kit's `Kit.rows`): found by
+    `catalog_search.lookup`'s rules, not by the parts catalog's word match."""
+    return e.origin == "builtin" and e.ref == "row" and e.id in _row_ids()
 
 
 def kit_modules() -> list[str]:
@@ -92,14 +103,17 @@ def _parts() -> tuple:
             mod = import_module(module)
         except Exception:  # a kit that does not import is the kit's own tests' to report, not the catalog's
             continue
+        # a lazy export (one that loads the kernel) is not read, loaded or not, so the list is a fresh process's
+        lazy = {*(vars(mod).get("_LAZY") or ()), *(vars(mod).get("_NAMES") or ())}
         for attr in vars(mod).get("__all__") or ():
-            value = vars(mod).get(attr)  # a lazy export (one that loads the kernel) is not read
+            value = None if attr in lazy else vars(mod).get(attr)
             if isinstance(value, type) and issubclass(value, Part):
                 if value in (Part,) or value.__name__ in ("Assembly", "Tool") or id(value) in seen:
                     continue
                 seen.add(id(value))
                 out.append((class_entry(value, module, attr), value))
             elif (attr.isupper() and dataclasses.is_dataclass(value) and not isinstance(value, type)
+                  and not getattr(value, "bought_in", False)  # a bought-in row is the catalogue's, held or not
                   and type(value).__name__ != "Kit"
                   and isinstance(_own(value, "name"), str) and id(value) not in held
                   and id(value) not in seen and module.startswith("aicad.kits")):

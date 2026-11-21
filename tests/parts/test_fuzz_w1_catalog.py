@@ -14,6 +14,7 @@ from aicad.cards import Source
 from aicad.cards._core import Sourced
 from aicad.core.units import Quantity
 from aicad.parts import CableSpec, PartError, Terminal
+from aicad.kits.cnc import chain_data
 from aicad.profile import Profile
 
 numbers = st.one_of(st.floats(allow_nan=True, allow_infinity=True), st.integers(-5, 2000))
@@ -101,9 +102,9 @@ def test_a_chain_of_your_own_is_refused_or_has_walls(inner_h, inner_w, outer_h, 
     """A `ChainSpec` of your own in a `DragChain`: refused with a `PartError` (never a ZeroDivisionError, never a
     negative density or a clockwise section later), or its walls are over 0 and its density finite and over 0."""
     from aicad import mm
-    from aicad.parts import DragChain, frame_data as fd
+    from aicad.kits.cnc import DragChain, chain_data
 
-    spec = fd.ChainSpec("MINE", inner_h * mm, inner_w * mm, outer_h * mm, outer_w * mm, 38 * mm, 95 * mm, 110 * mm,
+    spec = chain_data.ChainSpec("MINE", inner_h * mm, inner_w * mm, outer_h * mm, outer_w * mm, 38 * mm, 95 * mm, 110 * mm,
                         pitch=20 * mm, separator=None if separator is None else separator * mm)
     try:
         chain = DragChain(spec=spec, stroke=300 * mm)

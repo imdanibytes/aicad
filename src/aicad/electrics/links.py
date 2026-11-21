@@ -15,7 +15,7 @@ terminal, each end's socket (a device's block or header), the conductors a socke
 5. **mate:** at a junction both cables are crimped with the port's terminal; the other cable's core is stated
    (its own rule fails it: one misfit is one failure).
 
-On a signal circuit (Decision 13) only the fits are held: "signal: 5mA (grbl's pull-up)". A fit never depends on the
+On a signal circuit (Decision 13) only the fits are held, at its input's pull-up (`aicad.electrics.pull_ups`). A fit never depends on the
 current, not even on whether one is known (`amps=None` still reads every fit), and a rating fails at any current over
 it (the fuzz property: the verdict is monotone in the current). A rated link's `provenance` follows its source's kind
 ("datasheet" from a maker or a standard, else "typical": a public table, an assumed gauge), for a conductor, a
@@ -25,7 +25,6 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
 from aicad.electrics.ampacity import ambient_factor, rated_amps
-from aicad.electrics.circuits import SIGNAL_RULE
 
 EPS = 1e-9
 
@@ -397,4 +396,4 @@ def verdict(found: list) -> tuple:
     return [lk.fits for lk in found if lk.failed], [lk.over for lk in found if lk.over is not None]
 
 
-__all__ = ["SIGNAL_RULE", "CableEnd", "ElectricLink", "cable_for", "links", "links_of", "socket_for", "terminal_for", "verdict"]
+__all__ = ["CableEnd", "ElectricLink", "cable_for", "links", "links_of", "socket_for", "terminal_for", "verdict"]

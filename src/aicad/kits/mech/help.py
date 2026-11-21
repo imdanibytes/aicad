@@ -1,8 +1,12 @@
 """`aicad help gears` (G1 spec §3, G2a spec §4): the gear kit's reference,
 the text the CLI prints and the MCP resource `aicad://reference/gears`
 serves. The G2a snippets are built, and their numbers checked against the
-kit, by `tests/mech/test_discovery.py`. Pure Python: never imports OCP or
-`aicad.kernel`."""
+kit, by `tests/mech/test_discovery.py`; `aicad help belts` and `aicad help screws` (R1 spec §5: a ball-screw
+drive's parts and checks). Pure Python: never imports OCP or `aicad.kernel`."""
+import textwrap
+
+from aicad.kits.mech.catalogue import screw_data
+from aicad.parts.data import _maker_holes
 
 _LINES = (
     "aicad gears: involute spur, helical and internal gears, planetary sets, worms and racks, slides and lead screws "
@@ -345,7 +349,7 @@ def gears_text() -> str:
 BELT_EXAMPLE = '''from aicad import Assembly, Box, Holes, Part, hole, joint, mm, s, xyz
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import Idler, Nema, Pulley
+from aicad.kits.mech import Idler, Nema, Pulley
 
 R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
 OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
@@ -397,7 +401,7 @@ class Axis(Assembly):
 '''
 
 _BELT_LINES = (
-    "aicad belts: GT2 belt drives (aicad.kits.mech.Belt, belt_ok, drives; aicad.parts pulleys and idlers)",
+    "aicad belts: GT2 belt drives (aicad.kits.mech.Belt, belt_ok, drives; its pulleys and idlers)",
     "",
     "A belt is declared, not drawn: name its wraps in order along the belt and how it ends; aicad solves its path at",
     "the pitch line once the assembly is placed, and builds its body, the band (a child part, process none, gt2_belt).",
@@ -504,3 +508,82 @@ def belts_text() -> str:
     """The text of `aicad help belts` and of `aicad://reference/belts` (G2b; no trailing newline): declaring a belt,
     open and closed, senses, clamps, tensioners, belt_ok's rules with their sources, motion, sizing, a worked axis."""
     return "\n".join(_BELT_LINES)
+
+
+# R1: `aicad help screws` (open core O5: the mech kit's page, was aicad.parts.help's)
+def _unit_holes() -> list[str]:
+    """The support units' holes, each unit's from its own spec (T12-I1: the page said M6 for all four), the
+    units with the same hole together: `BK10 and BF10 an M6 (hole.clearance(M6, ...))`, wrapped as the page is."""
+    made: dict = {}
+    for name in ("BK10", "BF10", "FK10", "FF10"):
+        spec = screw_data.END_SUPPORTS[name]
+        hole = _maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
+        made.setdefault((spec.screw.name, str(hole)), []).append(name)
+    said = [f"{' and '.join(names)} an {screw} ({hole})" for (screw, hole), names in made.items()]
+    text = ("Each takes its own screw, in the maker's counterbored hole: " + ", ".join(said[:-1]) + ", " + said[-1]
+            + ". Ports base, axis, shoulder, screws, Holes holes.")
+    return textwrap.wrap(text, 116, initial_indent="    ", subsequent_indent="    ", break_on_hyphens=False)
+
+
+_SCREWS = (
+    "aicad screws: ball and lead screw drives (aicad.kits.mech)",
+    "",
+    "The parts (each value sourced: aicad catalog sfu1204, aicad catalog bk10)",
+    "  BallScrew(\"SFU1204\", length=450*mm): a rolled SFU (SFU1204, SFU1605, SFU1610, SFU2005: TBI's table, Hiwin's pitch",
+    "    and root diameters, the lower published rating where makers differ), along +z from its floating end's tip. Its",
+    "    ends are machined for the support units it names (BK10/BF10 on a 1204; fixed=\"FK10\", floating=\"FF10\", or",
+    "    floating=None for a plain far end; journal=36*mm for a TBI or Hiwin clone's BK10). Ports bottom, float_shoulder,",
+    "    shoulder, motor_tip, centre.",
+    "  BallNut(\"SFU1204\"): DIN 69051 form B, six holes for its screw (Ø4.5: an M4 on a 1204); ports flange (its flange",
+    "    under the table, the body through it: joint(self.table.nut_seat, self.nut.flange)) and screws, Holes holes.",
+    "  EndSupport(\"BK10\"), (\"BF10\"), (\"FK10\"), (\"FF10\"): THK's units, a BK or FK fixed, a BF or FF supported. A block",
+    "    unit's bore runs along +y at centre_h (22mm), a flange unit's along +z.",
+    *_unit_holes(),
+    "    joint(self.bk.shoulder, self.screw.shoulder) and joint(self.screw.float_shoulder, self.bf.shoulder).",
+    "  Coupler(6.35*mm, 8*mm, kind=\"slit\"): Misumi's clamping slit (or \"oldham\", \"jaw\"), its rated torque and",
+    "    stiffness; the 25mm class (2N·m) unless od=20*mm (1N·m). A hobby helical coupler is rated 1N·m (typical): under",
+    "    a 23HS22-2804S's 1.26N·m holding torque.",
+    "  Nema(23, model=\"23HS22-2804S\"): a NEMA 23 by model (23HS22-2804S, 23HS30-2804S, PKP268D28AA, PKP268D28M-L with",
+    "    its brake, M-2222-3.0, M-2231-3.0). drives needs a model, or torque= and inertia= from your datasheet",
+    "    (Nema(23, torque=..., inertia=...): the lower of Novanta's curves, typical); a plain Nema(23) has no torque.",
+    "    Pull-out curves at 24, 45 and 75V: Novanta's for the two M- models (read by eye, about ±10%), their closest",
+    "    twin's for the others (typical). Its flange holes take M4 (Ø5.0 ±0.25 clears no M5). Nema(...,",
+    "    brake=1.5*N*m) a brake from your datasheet.",
+    "",
+    "The drive",
+    "  from aicad.kits import mech  (a kit: not in from aicad import ...)",
+    "  pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)",
+    "  yield mech.drives_ok(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)",
+    "  It gives four results: drives(motor), drives(motor): speed, : thrust and : holding. The torque is the pull-out",
+    "  at the highest curve at or under the supply (48V reads 45V's), past 1200rpm as 1/speed to 2400rpm. A ball screw",
+    "  needs its supports: the speed result fails without them, naming supports=. The screw, nut, supports and coupler",
+    "  may be a sub-assembly's exports (self.x.screw).",
+    "  supply=48: the driver's supply in volts, a plain number. A NEMA 23 needs it (a supply under its 24V curve reads",
+    "    none); a NEMA 17's curve is MOONS' 24V.",
+    "  force=: an external force on the slide, a force (all of it along the slide) or a Load (its component along it):",
+    "    the cut you design to (aicad help cutting). counter=: a counterbalance's lift along the slide (a gas strut,",
+    "    a spring); a level slide has no weight to counter, so counter= there is refused.",
+    "  speed: the screw's rpm against its critical speed (THK eq. 7, 0.8 in it, the supports' end fixity: BK fixed, BF",
+    "    supported; over the span between them) and the DN limit of a rolled screw (TBI: Dm·n ≤ 50,000): an SFU1204",
+    "    over a 450mm span fixed-supported 7,233rpm, its DN limit 4,082rpm. Over either fails.",
+    "  thrust: the peak thrust against buckling (THK eq. 5, the fixed support to the farthest nut position) and the",
+    "    root's yield: over fails; a stalled motor's thrust (2π·T·η1/l) against the fixed support's axial rating and",
+    "    its holding torque against the coupler's rating warns stall-thrust (2.26N·m into a BK10: 3.2kN, over its",
+    "    3.1kN: a driver current limit, a smaller motor, a larger screw and its unit: an SFU1605 on a BK12).",
+    "  holding: an axis off level must hold when unpowered. A brake of at least twice the back-driving torque holds",
+    "    it. So does the guides' friction, when its weight along the slide less counter= (either way) is within the",
+    "    friction drives reads for the guides. So does a self-locking lead screw. Else it warns backdrives.",
+    "    It falls: add a brake (Nema(..., brake=), or a braked model), or set counter= to its weight along the slide",
+    "    where the guides' friction leaves a band to set it in. With no friction along the guides, or a band finer",
+    "    than the weight's three figures, only a brake is named. A counterbalance over the weight by more than that",
+    "    friction rises. A ball screw back-drives: η2 0.90 on a 1204; 3.5kg on it, about 20mN·m.",
+    "  accuracy is reported, not checked: up to 0.05mm of play in a rolled 1204's nut and ±50µm per 300mm of lead",
+    "    error (C7): firmware removes the play, not the lead error.",
+    "  A lead screw (mech.LeadScrewPair(..., supports=, coupler=)) gives the same four; its supports are optional.",
+)
+
+
+
+def screws_text() -> str:
+    """`aicad help screws` (no trailing newline)."""
+    return "\n".join(_SCREWS)

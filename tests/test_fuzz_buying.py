@@ -15,7 +15,7 @@ from aicad.cards._core import sourced
 from aicad.core.units import mm
 from aicad.cables.catalogue import TERMINALS
 from aicad.cables.clip_catalogue import HT_MB_BASE, clip
-from aicad.parts.stock_data import CutStock
+from aicad.kits.mech.catalogue.stock_data import CutStock
 
 lengths = st.floats(1, 6000, allow_nan=False, allow_infinity=False)
 tols = st.floats(0, 5, allow_nan=False, allow_infinity=False)

@@ -102,7 +102,7 @@ def _ends(nets, path: str) -> list:
 
 def _board_pin(nets, key, role: str):
     """The node on `key`'s net that is a `Board`'s pin of `role` with a firmware name: `(node, Pin)`, else None."""
-    from aicad.parts.boards import Board
+    from aicad.kits.cnc.boards import Board
 
     net = nets.of(key)
     if net is None:
@@ -173,7 +173,7 @@ def fluidnc_pins(result, settings: ControllerSettings | None):
     bus where an `I2SO.n` pin is written, the probe and the spindle's PWM output where wired. None with no settings."""
     from aicad.kits.cnc.controller_tables import AxisPins, FluidPins, limit_modifiers
     from aicad.kernel.measure import nets_for
-    from aicad.parts.boards import Board
+    from aicad.kits.cnc.boards import Board
     from aicad.electrics.landing import sheet_words
     from aicad.electrics.nets import node_label
 
@@ -284,7 +284,7 @@ def fluidnc_pins(result, settings: ControllerSettings | None):
 def _step_timing(nets, settings):
     """`(direction setup μs, the drivers' names, its Source)`: the longest direction setup the axes' drivers' makers
     give (`elec_data.STEP_TIMING`), None where none gives one."""
-    from aicad.electrics.device_catalogue import STEP_TIMING
+    from aicad.kits.devices.device_catalogue import STEP_TIMING
 
     found, names, src = None, [], None
     for a in settings.axes:

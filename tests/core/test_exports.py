@@ -558,7 +558,7 @@ def test_an_exported_parts_port_named_as_a_port_field_is_its_own(name):
 
 
 def test_an_exported_nemas_face_is_its_face_port():
-    from aicad.parts import Nema
+    from aicad.kits.mech import Nema
 
     class Drive(Assembly):
         def build(self):

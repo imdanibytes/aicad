@@ -10,7 +10,7 @@ from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.measure import _motion_trsf
 from aicad.kits import mech
-from aicad.parts import Idler, Pulley
+from aicad.kits.mech import Idler, Pulley
 
 R = 20 * 2 / math.pi / 2
 PLANE = 10 * mm

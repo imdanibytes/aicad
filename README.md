@@ -136,7 +136,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [examples/knob/](examples/knob/): a revolved knob with grip ribs, pressed on a 6mm D-shaft. [iso](docs/images/m2c/knob-iso.png)
 - [examples/gearbox/](examples/gearbox/): a printed planetary gearbox, proved to mesh and turn. [iso](docs/images/g1/gearbox-iso.png)
 - [examples/slide/](examples/slide/): a worm, a pinion and a rack driving a carriage, locked by a printed M10 thumb screw.
-- [examples/stage/](examples/stage/): a motorised focus stage of `aicad.parts`: a NEMA 17, a lead screw, rods and LM8UU.
+- [examples/stage/](examples/stage/): a motorised focus stage of the mech kit's bought parts: a NEMA 17, a lead screw, rods and LM8UU.
 - [examples/plotter_axis/](examples/plotter_axis/): one belt-driven axis of a pen plotter, with a servo pen lift.
 - [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-axis sub-assembly placed twice.
 - [examples/router/](examples/router/): a machined desktop CNC router, 300 x 300 x 80mm of travel on three ball-screw axes.
@@ -155,7 +155,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [Layout](docs/guide/layout.md): `Stack` levels, `xyz()` points, what measures and checks take.
 - [Threads](docs/guide/threads.md): modelled screw threads and `threads_mate`, and wrench flats (`WrenchFlats`).
 - [Gears](docs/guide/gears.md): planetary, helical, worm and rack drives and trains, proved to mesh and turn.
-- [Bought-in parts and mechanisms](docs/guide/bought-parts.md): `aicad.parts`, a slide's stroke, every screw's reach.
+- [Bought-in parts and mechanisms](docs/guide/bought-parts.md): the mech kit's motion parts and `aicad.parts`' hardware, a slide's stroke, every screw's reach.
 - [Belts and drives](docs/guide/belts-and-drives.md): GT2 belts, sizing the motor, rod sag, a servo pen lift.
 - [Frame strength](docs/guide/frame-strength.md): `holds_ok()`, a printed frame's loads as a frame of beams; `fdm.split`.
 - [Ball screws and a router](docs/guide/router.md): ball-screw axes, spindles, the cut force, the working area, feet.

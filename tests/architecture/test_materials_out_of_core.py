@@ -25,9 +25,6 @@ ALLOWED = {
                                     "registry has no value kind for yet (spec §4.5: richer values after phase one)"),
     ("aicad.structure.data", "capacity"): (2, "a fastener's pull-out in a printed material, per (fastener kind, "
                                               "size, material): a joint's figure, not the material's"),
-    ("aicad.electrics.device_catalogue", None): (2, "an inductive sensor's reduction factor by target material "
-                                                    "(SwitchSpec factors=, two catalogue rows): the sensor's figure, "
-                                                    "not the target's"),
 }
 
 

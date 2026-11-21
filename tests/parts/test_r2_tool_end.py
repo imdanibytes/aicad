@@ -5,7 +5,9 @@ unit, and the shorter catalogue cutter the router's showcase takes."""
 import pytest
 
 from aicad import Assembly, N, build, joint, m, mm, um
-from aicad.parts import EndMill, Nema, PartError, Spindle
+from aicad.kits.cnc import EndMill, Spindle
+from aicad.kits.mech import Nema
+from aicad.parts import PartError
 from aicad.kits.cnc import tool_data as td
 from aicad.kits.cnc import tool_springs as sp
 

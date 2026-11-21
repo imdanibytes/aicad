@@ -5,7 +5,9 @@ import dataclasses
 import pytest
 
 from aicad import M3, M4, M5, M6, N, g, m, mm
-from aicad.parts import Carriage, PartError, Rail, data
+from aicad.kits.mech import Carriage, Rail
+from aicad.parts import PartError
+from aicad.kits.mech.catalogue import data
 
 
 @pytest.mark.parametrize("name, c, c0, mx, my, z0, mass", [

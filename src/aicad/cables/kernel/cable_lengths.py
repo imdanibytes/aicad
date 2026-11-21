@@ -12,6 +12,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.directions import direction_name
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
+from aicad.electrics import pull_ups
 from aicad.errors import AicadError
 from aicad.cables.kernel.shared import (  # noqa: F401
     _motions, _obstacles, _pipes, _span_text, _stop_motions, _store, _trimmed, _worst, seats, span_meets,
@@ -224,8 +225,8 @@ def cable_current(node: Built, cable) -> tuple:
     `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
     cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
     named below `node`; `(None, "")` when none is known, `(None, the walk's reason)` on a power circuit whose loads
-    have no figure. A signal circuit gives its input's pull-up: 5mA (Decision 13), or the amps= its input
-    states (E7). A circuit the walk refuses (two
+    have no figure. A signal circuit gives its input's pull-up (Decision 13): the amps= its input states (E7), else
+    its controller's (`aicad.electrics.pull_ups`), else `(None, why)`. A circuit the walk refuses (two
     sources, a loop) raises its refusal (`bad-cable`) here, never at record time."""
     root = cable
     while root.owner is not None:
@@ -236,13 +237,13 @@ def cable_current(node: Built, cable) -> tuple:
         raise CableError(f"{rel(node, cable)} is on a circuit aicad can't walk: {refused}", source=cable.source)
     circuit = walk.of(cable)
     if circuit is not None and circuit.kind == "signal":  # W3 Decision 13: the input's pull-up, fit-checked only
-        from aicad.electrics.circuits import SIGNAL_RULE
-
         found = walk.current(cable)
         if found.given:
             return found.amps.value, f"{rel(node, cable)}'s current="
-        # the stock pull-up's words, or the input's own (Power.signal("in", amps=), E7), naming its port
-        return found.amps.value, SIGNAL_RULE if SIGNAL_RULE in found.rule else found.rule
+        if found.amps is None:  # no pull-up stated or declared: fit-checked at no current
+            return None, found.rule
+        # the controller's pull-up's words, or the input's own (Power.signal("in", amps=), E7), naming its port
+        return found.amps.value, next((r for r in pull_ups.rules() if r in found.rule), found.rule)
     if circuit is not None and circuit.kind == "power":
         found = walk.current(cable)
         own = circuit.currents[id(cable)]
@@ -587,13 +588,28 @@ def _slack(node, decl, f: Facts):
     return PASS, "; ".join(x for x in (placed, taken, *unmeasured) if x), None, ()
 
 
+def _signal(cable) -> bool:
+    """Whether `cable` is on a signal circuit (W3 Decision 13), its walk not refused."""
+    root = cable
+    while root.owner is not None:
+        root = root.owner
+    walk = circuits_for(root)
+    found = None if walk.refused(cable) is not None else walk.of(cable)
+    return found is not None and found.kind == "signal"
+
+
+# W3 Decision 7: a chain-mate is counted in the grouping over a signal's current, the 5mA pull-up the decision read
+# (a smaller current heats nothing); a threshold of the ampacity rule, not a controller's figure
+GROUPING_AMPS = 0.005
+
+
 def _grouping(node, cable) -> tuple:
-    """`(grouped, riding, unknown)`: Kollmorgen's 0.8 where another cable that carries current (a known current over a
-    signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone. `unknown` names each
-    chain-mate whose current is not known (none found, or its circuit refused): not counted, and the record says so
-    (M3: never silently taken as unloaded)."""
+    """`(grouped, riding, unknown)`: Kollmorgen's 0.8 where another cable that carries current (a known current over
+    `GROUPING_AMPS`, a signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone.
+    `unknown` names each chain-mate whose current is not known (none found, or its circuit refused): not counted, and
+    the record says so (M3: never silently taken as unloaded). A signal cable with no pull-up given (O5 T3) is a
+    signal's, as its 5mA read before: never counted, never unknown."""
     from aicad.electrics.ampacity import GROUPED_TWO
-    from aicad.electrics.circuits import SIGNAL_AMPS
 
     riding, unknown = {}, {}
     for chain in cable.chains:
@@ -605,9 +621,11 @@ def _grouping(node, cable) -> tuple:
                 why = ""
             except AicadError:  # its own rule reports its refused circuit
                 amps, why = None, " (its circuit refused)"
+            if amps is None and not why and _signal(other):  # a pull-up not given: a signal's, never rated
+                continue
             if amps is None:
                 unknown[id(other)] = f"{rel(node, other)}{why}"
-            elif amps > SIGNAL_AMPS.value + 1e-12:
+            elif amps > GROUPING_AMPS + 1e-12:
                 riding[id(other)] = other
     return (GROUPED_TWO if riding else 1.0), len(riding), tuple(unknown.values())
 
@@ -641,8 +659,12 @@ def _current(node, decl, f: Facts):
         fails, _ = verdict(found)
         inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(), lk.provenance if lk.rating is not None else "derived",
                         lk.source or lk.basis) for lk in found if lk.kind != "conductor"]
-        head = (f"no current known ({origin or 'no motor at its ends or through a junction'}): its ratings not "
-                f"checked; give Cable(..., current=){at}")
+        if signal:  # no pull-up stated or declared: one sentence, both ways to give it
+            head = (f"{origin}: fit only, not rated; give it as Power.signal(\"in\", amps=) on the input's board or "
+                    f"as Cable(..., current=){at}")
+        else:
+            head = (f"no current known ({origin or 'no motor at its ends or through a junction'}): its ratings not "
+                    f"checked; give Cable(..., current=){at}")
         if fails:
             return FAIL, f"{head}; " + "; ".join(fails), "cable-fit", inputs
         rest = [lk.text() for lk in found if lk.kind != "conductor"]

@@ -490,13 +490,13 @@ def _male(unit, other, kind) -> bool:
     """Whether `unit` (a placed child) is the male one of its guide pair with `other`: the screw of a modelled
     `Thread` in a tapped hole of the other's on the same thread, coaxial (`states._thread_pair`: a part may carry
     threads of both kinds, as the valve's body does), a ball screw in its nut, a rail drawn into its carriage."""
-    from aicad.traits import has
+    from aicad.traits import capable
 
     if kind == "thread":
         pair = S._thread_pair(unit, other)
         return pair is not None and pair[1] is unit
-    trait = {"screw": "ball-screw", "rail": "rail"}.get(kind)
-    return trait is not None and has(unit.part, trait)
+    track = {"screw": "screw-track", "rail": "rail-track"}.get(kind)
+    return track is not None and capable(unit.part, track)
 
 
 GUIDE_NOTES = {  # what a bought guide's runner needs on the way on (its maker's handling notes)
@@ -504,7 +504,7 @@ GUIDE_NOTES = {  # what a bought guide's runner needs on the way on (its maker's
             "rail's and slide the carriage across, never off the dummy rail loose",
     "screw": "a ball nut ships on its screw or a sleeve: run it on from that, never loose (its balls fall out); bought "
              "with its screw, the two go on as one unit, the nut's flange screwed on once the screw is in place"}
-GUIDE_RUNNER = {"rail": "carriage", "screw": "ball-nut"}  # the trait of the part a `GUIDE_NOTES` note is for
+GUIDE_RUNNER = {"rail": "rail-runner", "screw": "screw-runner"}  # the capability of the part a `GUIDE_NOTES` note is for
 JOIN_VERBS = ("nailed", "tied", "glued", "welded")  # `aicad.kits.joined_pairs`' verbs, in the order a step says them
 
 
@@ -931,7 +931,7 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         on = {u for d in done for u in d[1]}
         said = list(notes.get(k, ()))
         for kind in dict.fromkeys(gd.kind for gd in ridden if gd.guide in on and gd.kind in GUIDE_NOTES
-                                  and S.has(ctx.g.kids[gd.mover].part, GUIDE_RUNNER[gd.kind])):
+                                  and S.capable(ctx.g.kids[gd.mover].part, GUIDE_RUNNER[gd.kind])):
             said.append(GUIDE_NOTES[kind])
         if o is not None and o.lift is not None:  # on: the second leg's way, then the first's back
             down = S._local_way(node, tuple(-c for c in o.lift[0]))

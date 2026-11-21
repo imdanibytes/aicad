@@ -11,7 +11,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, evaluate, mm
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import DragChain
+from aicad.kits.cnc import DragChain
 from aicad.cables.cable import Cable
 
 LIFT = 20 * mm  # the chain's tray's top

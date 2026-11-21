@@ -45,7 +45,7 @@ from aicad.refs.faceset import (
 )
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import sub as _sub
 from .feature_apply import (
@@ -791,7 +791,7 @@ def _any_turn(built: "Built", part: Part, j: Joint, names: tuple, anchor: "PortF
     text = (f"{names[0]} and {names[1]} join at any turn (one hole each: the part may spin about it); say which with "
             f"turn=, as joint(self.{names[0]}, self.{names[1]}, turn=0*deg{flip})")
     holes, child = j.anchor.ref, moved_child(part, j.anchor)
-    if (not has(j.moving.owner, "slot-nut") or child is None or not isinstance(holes, Holes)
+    if (not capable(j.moving.owner, "slot-clamp") or child is None or not isinstance(holes, Holes)
             or holes.spec is None or holes.spec.purpose != "clearance"):
         return text
     from aicad.hole.kernel.hole_checks import hole_axes, through_depth_of
@@ -842,7 +842,7 @@ def _nut_turn(built: "Built", part: Part, owner: "Built", nut: "Built", point, a
         if name in later:
             continue
         for node in nodes(c):
-            if has(node.part, "slotted"):
+            if capable(node.part, "t-slot"):
                 x, y, z = node.to_local(point)
                 s = node.part.spec
                 if abs(x) <= s.w.value / 2 and abs(y) <= s.h.value / 2 and 0 <= z <= node.part.length.value:
@@ -852,7 +852,7 @@ def _nut_turn(built: "Built", part: Part, owner: "Built", nut: "Built", point, a
             break
     if profile is not None:
         slot = along(profile, (0, 0, 1))
-    elif has(owner.part, "bracket"):
+    elif capable(owner.part, "slot-bracket"):
         slot = along(owner, (0, 1, 0))
     else:
         return 0, ("at the turn that lays its length along the slot (a guess: no profile is under the hole; if "

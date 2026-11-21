@@ -9,7 +9,9 @@ import pytest
 from aicad import M2_5, M3, M4, M6, Assembly, Box, Holes, Part, build, deg, hole, joint, mm, no_interference, reach
 from aicad import screw_fits, xyz
 from aicad.errors import AicadError
-from aicad.parts import BallNut, BallScrew, Coupler, EndSupport, PartError, data, screw_data as sd
+from aicad.kits.mech import BallNut, BallScrew, Coupler, EndSupport, screw_data as sd
+from aicad.parts import PartError
+from aicad.kits.mech.catalogue import data
 
 
 def test_the_screws_carry_hiwins_diameters_and_the_lower_rating():
@@ -136,9 +138,9 @@ def test_the_bk10s_holes_are_its_own_for_m6():
     (lambda: BallScrew("SFU1204", fixed="BK99"), "BK10, BK12, BK15, FK10, FK12, FK15"),
     (lambda: BallScrew("SFU1204", floating="BF99"), "BF10, BF12, BF15, FF10, FF12, FF15, or None"),
     # batch 7 (audit m9): a list where a name goes was a TypeError (unhashable)
-    (lambda: BallScrew("SFU1204", floating=["BF10"]), "BallScrew floating end ['BF10']: aicad.parts has floating"),
-    (lambda: BallScrew("SFU1204", fixed=["BK10"]), "BallScrew fixed end ['BK10']: aicad.parts has fixed ends"),
-    (lambda: sd.ball_screw("SFU1204", floating=8), "BallScrew floating end 8: aicad.parts has floating"),
+    (lambda: BallScrew("SFU1204", floating=["BF10"]), "BallScrew floating end ['BF10']: the mech kit has floating"),
+    (lambda: BallScrew("SFU1204", fixed=["BK10"]), "BallScrew fixed end ['BK10']: the mech kit has fixed ends"),
+    (lambda: sd.ball_screw("SFU1204", floating=8), "BallScrew floating end 8: the mech kit has floating"),
     (lambda: BallNut("SFU9999"), "SFU1204, SFU1605, SFU1610, SFU2005"),
     (lambda: Coupler(5 * mm, 8 * mm, kind="oldham"), "oldham: 6.35x10mm (od 25), 6.35x8mm (od 20)"),
 ])
@@ -281,9 +283,11 @@ def _call(line: str, head: str) -> str:
 def _names() -> dict:
     import aicad
     import aicad.parts as parts
+    from aicad.kits import mech
 
     return {**{n: getattr(aicad, n) for n in dir(aicad) if not n.startswith("_")},
-            **{n: getattr(parts, n) for n in dir(parts) if not n.startswith("_")}, "parts": parts}
+            **{n: getattr(parts, n) for n in dir(parts) if not n.startswith("_")}, "parts": parts,
+            **{n: getattr(mech, n) for n in mech.__all__}, "mech": mech}  # a motion row's lines: the mech kit's
 
 
 @pytest.mark.parametrize("kind, head", [
@@ -292,10 +296,10 @@ def _names() -> dict:
 def test_the_catalogs_own_examples_build(kind, head):
     """M3: the catalog's "your own:" lines for a ball screw and a support unit (a fixed block, and a floating flange)
     were placeholders, and a complete spec of your own crashed bare: each example builds."""
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
-    calls = [_call(line, head) for line in CUSTOM_BY_KIND[kind] if head in line]
-    assert calls, CUSTOM_BY_KIND[kind]
+    calls = [_call(line, head) for line in own_lines(kind) if head in line]
+    assert calls, own_lines(kind)
     for call in calls:
         assert build(eval(call, _names())).ok, call
     if kind == "end_support":

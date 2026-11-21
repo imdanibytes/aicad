@@ -1,7 +1,6 @@
 """One X axis of a pen plotter, printed in PETG and ASA (G2b's reference example): a NEMA 17 drives a GT2 belt over
 a 20T pulley and a 20T idler; the belt's two ends are clamped in the carriage, which runs on two 8mm rods and four
-LM8UU over 120mm; an SG90 on the carriage lifts the pen, and gravity lowers it. Every bought-in part is an
-aicad.parts part.
+LM8UU over 120mm; an SG90 on the carriage lifts the pen, and gravity lowers it. Every bought part is a catalogue part.
 `aicad build parts/axis.py -o travel=60mm` moves the carriage (-60 to 60mm); `-o lift=30deg` lifts the pen (the
 horn turned 30deg up, the sleeve and pen raised by what it lifts: 4.82mm).
 
@@ -58,7 +57,8 @@ from aicad import (M2, M3, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import LM8UU, Foot, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
+from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.parts import Foot, set_screw
 
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge

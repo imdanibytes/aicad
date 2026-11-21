@@ -16,7 +16,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 PROBES = '''
 from aicad import *
-from aicad.parts import C3D_102, C3D_201, Extrusion, TNut
+from aicad.kits.cnc import C3D_102, C3D_201, Extrusion, TNut
 
 from lib.stage import Bed
 from parts.router import ZStage
@@ -93,7 +93,7 @@ def test_the_cradle_follows_the_cutters_grip_in_the_collet(project):
     """R2 H2 (the R2 after-probe's stuck point 3): `cradle_x` read the cutter's spec alone, so EndMill(insert=) moved
     the tip and not the cradle. Gripped 15mm deep, not the ERM11's 18 (45.5 to 48.5mm out), the cradle goes 3mm up
     the plate and the tip ends where the #201's does."""
-    from aicad.parts import C3D_201
+    from aicad.kits.cnc import C3D_201
 
     tall = build_file("parts/probes.py:Z201", root=project, checks=False)
     short = build_file("parts/probes.py:Z201Short", root=project, checks=False)

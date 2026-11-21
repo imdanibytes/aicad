@@ -195,9 +195,9 @@ def _holds(parent, part) -> bool:
 
 
 def _toothed(part) -> bool:
-    from aicad.traits import has
+    from aicad.traits import capable
 
-    return has(part, "gear", "teeth")
+    return capable(part, "meshes")
 
 
 def _common_path(a: str, b: str) -> str:

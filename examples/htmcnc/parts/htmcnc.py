@@ -66,8 +66,8 @@ import dataclasses
 from aicad import *
 from aicad.core.part import PartPattern
 from aicad.kits import cnc, mech
-from aicad.parts import HGR15, BallNut, BallScrew, Bracket, Carriage, EndSupport, Extrusion, Rail, Spindle, TNut, frame_data
-from aicad.kits.cnc import tool_data
+from aicad.kits.mech import HGR15, BallNut, BallScrew, Carriage, EndSupport, Rail
+from aicad.kits.cnc import Bracket, Extrusion, Spindle, TNut, frame_data, tool_data
 
 from lib.htmcnc_parts import (HOLD_YS, Z_BOTTOM, Bench, FrontJaw, Jaw, Pin, XAdapter, XAdapterBF, XNutBracket, XPlate,
                               YAdapter, YAdapterBF, YCarriagePlate, YNutBracket, ZPlate)

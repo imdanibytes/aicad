@@ -15,10 +15,10 @@ import pytest
 from aicad import Assembly, Box, Datum, Part, build, evaluate, mm
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import DragChain
+from aicad.kits.cnc import DragChain
 from aicad.cables.catalogue import CABLES, CableSpec
 from aicad.parts.data import PartError
-from aicad.parts.frame_data import ChainSpec
+from aicad.kits.cnc.chain_data import ChainSpec
 from aicad.cables.cable import Cable
 
 U = (0.6639146003258036, 0.7470264646718456, 0.03418866119215739)

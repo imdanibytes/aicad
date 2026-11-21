@@ -230,9 +230,8 @@ def _net_inputs(net) -> list:
 
 
 def _is_board(port) -> bool:
-    from aicad.parts.boards import Board
-
-    return isinstance(getattr(port, "owner", None), Board)
+    """Whether `port` is a controller board's: its owner's spec a catalogue row of kind "board" (the cnc kit's)."""
+    return getattr(getattr(getattr(port, "owner", None), "spec", None), "kind", None) == "board"
 
 
 def _board_pins(nets) -> list:

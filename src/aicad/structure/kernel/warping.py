@@ -146,7 +146,7 @@ def polygon(face, normal):
 
 
 def _traced(loop) -> list:
-    """A traced loop's points in order (`aicad.parts.frame_data.Outline`'s segments): a line by its start, an arc
+    """A traced loop's points in order (`aicad.kits.cnc.frame_data.Outline`'s segments): a line by its start, an arc
     ("ccw" or "cw" from `a0` to `a1`, degrees) by pieces of sagitta ≤ `CHORD`, as `_ring` walks an OCCT wire."""
     pts = []
     for seg in loop:

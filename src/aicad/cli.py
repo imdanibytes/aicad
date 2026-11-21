@@ -1389,7 +1389,7 @@ def parser() -> argparse.ArgumentParser:
               [])
     cmd.add_argument("topic", nargs="?", metavar="TOPIC|NAME",
                      help="a topic (aicad help alone lists them: <<topic names>>), or an exported "
-                     "name, as a part file writes it: mech.Swing, BallBearingSpec, parts.NEMA17, hole.bore")
+                     "name, as a part file writes it: mech.Swing, BallBearingSpec, mech.NEMA17, hole.bore")
     cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
                      "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "
                      "best first (the lines near all the words first)")

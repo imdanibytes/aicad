@@ -14,8 +14,7 @@ pen lift of 3 to 5mm for a Ø8 to 12mm pen, tensionable belts, every screw reach
 50C), M3 heat-set inserts, a plywood base.
 
 Options: see parts/plotter.py (kinematics); belt vs lead screw (belt: the axes are horizontal and long); open
-belt clamped in the carriage vs a closed loop (open: Gates' reciprocating carriage drive).
-"""
+belt clamped in the carriage vs a closed loop (open: Gates' reciprocating carriage drive)."""
 import math
 from dataclasses import dataclass
 
@@ -24,7 +23,8 @@ from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, 
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
+from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.parts import set_screw
 
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge

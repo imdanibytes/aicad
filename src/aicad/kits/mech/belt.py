@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.flexible import Flexible
 
 SENSES = {"ccw": 1, "cw": -1}
 
@@ -77,7 +78,7 @@ class IdlerStack:
 
 
 def _bearings(item, source) -> tuple | None:
-    from aicad.parts.rotary import BallBearing
+    from aicad.kits.mech.catalogue.rotary import BallBearing
 
     items = list(item.instances) if isinstance(item, PartPattern) else (
         list(item) if isinstance(item, (list, tuple)) else [item])
@@ -89,7 +90,7 @@ def _bearings(item, source) -> tuple | None:
 def wrap_spec(item, source) -> tuple[tuple, WrapSpec]:
     """`(parts, spec)` of a wrap given as a `Pulley`, an `Idler` part, a `BallBearing` (or a list or pattern of them),
     or a `mech.IdlerStack`; else `bad-belt`."""
-    from aicad.parts.drives import Idler as IdlerPart, Pulley
+    from aicad.kits.mech.catalogue.drives import Idler as IdlerPart, Pulley
 
     if isinstance(item, Pulley):
         s = item.spec
@@ -146,11 +147,12 @@ class Belt(Part):
     process = "none"
     material = "gt2_belt"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.belts.band_step`)
+    flexible = Flexible("aicad.kernel.belts:BeltBody")  # a sweep re-solves its band at each pose (`aicad.flexible`)
 
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
                  tension=None):
         from aicad.kits.mech.slide import Slide
-        from aicad.parts.drive_data import gt2_belt
+        from aicad.kits.mech.catalogue.drive_data import gt2_belt
 
         source = caller_source()
         super().__init__()

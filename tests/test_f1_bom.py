@@ -9,7 +9,7 @@ import pytest
 from aicad import M5, Assembly, Box, Holes, Part, Pose, build, buy, hole, mm, screw_fits, xyz
 from aicad.fab.bom import Row, bom_csv, bom_json, bom_md, ids
 from aicad.kernel.fab_bom import bom_rows
-from aicad.parts import Rail
+from aicad.kits.mech import Rail
 
 
 class Cap(Part):
@@ -126,7 +126,7 @@ def test_a_fastener_section_is_never_empty():
 def test_what_a_part_comes_with_names_its_row():
     """A ball nut comes with its screw (`supplied_with`), a coupler brings its clamp screws: "comes with" rows, never
     items to buy apart."""
-    from aicad.parts import BallNut, BallScrew, Coupler
+    from aicad.kits.mech import BallNut, BallScrew, Coupler
 
     class Drive(Assembly):
         def build(self):

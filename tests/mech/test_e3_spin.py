@@ -10,7 +10,7 @@ import pytest
 from aicad import Assembly, Box, Cylinder, Datum, Extrude, Part, Pose, Sketch, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kits import mech
-from aicad.parts import Nema
+from aicad.kits.mech import Nema
 
 BLADES = 6
 

@@ -24,7 +24,7 @@ from aicad.cables.kernel.shared import _obstacles, _span_text, _stop_motions, _s
 from aicad.kernel.units import _below, rel
 from aicad.cables import clip_rules as clr
 from aicad.cables.path import PathLine, Way, span
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.wording import and_list as _and
 
 BASES = ("adhesive_base", "screw_base", "tie_slot")  # Decision 25: the rows a proposal falls back to, a base
@@ -570,7 +570,7 @@ def _case(node, ask, host_built, seat, width: float):
     material = material_of(host, profile, strict=False).value
     grams = sum(m.spec.g_per_m.value for m in ask.members if m.spec.g_per_m is not None) * (width + ask.spacing) / 1000
     return clr.ClipCase(process_of(host, profile).value, seat.wall,
-                    host.spec.slot.value if has(host, "slotted") else None, profile.hole_allowance.value,
+                    host.spec.slot.value if capable(host, "t-slot") else None, profile.hole_allowance.value,
                     abs(float(np.dot(seat.n, up))) / norm > clr.UPRIGHT.value, ask.D, edge=across, temp=temp,
                         load=grams, edge_along=along, off_face=lambda a, b: footprint_off(seat, a, b),
                     hangs=ask.vertical, material=material if material is not None else "unknown",

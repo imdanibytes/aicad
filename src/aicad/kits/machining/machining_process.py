@@ -104,7 +104,7 @@ CNC_LINTS = (
     # R2: the face a rail is screwed to (a tree lint, `aicad.kits.machining.kernel.cnc_lints.TREE_LINTS`)
     LintInfo(
         "rail-datum", "info", ("cnc",),
-        "a cnc part's face an aicad.parts Rail stands on: skim it flat to 0.05mm per 200mm (Hiwin MG, Z0/ZF; halved for "
+        "a cnc part's face a mech kit Rail stands on: skim it flat to 0.05mm per 200mm (Hiwin MG, Z0/ZF; halved for "
         "Z1 or two rails on one face)",
         "call the face a datum on the drawing and skim it after roughing",
     ),

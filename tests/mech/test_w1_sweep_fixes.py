@@ -14,7 +14,8 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm, no_interference
 from aicad.kits import mech
-from aicad.parts import Cable, DragChain
+from aicad.parts import Cable
+from aicad.kits.cnc import DragChain
 
 
 class Block(Part):

@@ -78,8 +78,10 @@ def test_the_tube_clears_four_studs_by_the_published_microns():
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-    from aicad.parts import lego
+    from tests.helpers import example_lib
 
+    with example_lib(LEGO):
+        from lib import lego
     tube = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), lego.TUBE_R, 5).Shape()
     stud = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(4, 4, 0), gp_Dir(0, 0, 1)), lego.STUD_R, 5).Shape()
     gap = BRepExtrema_DistShapeShape(tube, stud).Value()

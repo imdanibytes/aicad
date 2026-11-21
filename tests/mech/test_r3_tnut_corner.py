@@ -20,8 +20,8 @@ from hypothesis import strategies as st
 
 from aicad import M5, Assembly, Datum, N, build, deg, joint, mm, screw_fits
 from aicad.kits import cnc, mech
-from aicad.parts import Bracket, Extrusion, TNut
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import Bracket, Extrusion, TNut
+from aicad.kits.cnc import frame_data as fd
 
 
 class _Beam(Extrusion):

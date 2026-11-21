@@ -355,7 +355,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
     # every controller pin a core lands on is named in the file, and NO_PIN only on what nothing lands on
     found = nets_for(result.built.part)
     written = {v.split(":")[0] for _, v in pins.landed()}
-    from aicad.parts.boards import Board
+    from aicad.kits.cnc.boards import Board
     landed = {t.pin.firmware for ld in found.landings for c in ld.cores for s in (0, 1) for t in c.at(s)
               if isinstance(t.port.owner, Board) and t.pin.firmware and t.pin.role in ("out", "in")}
     assert landed <= written, landed - written

@@ -30,7 +30,7 @@ def coupon_tip(end: str = "centre") -> float:
 
 def stiffness_text() -> str:
     """The page."""
-    from aicad.parts.screw_data import SFU1204
+    from aicad.catalog_search import all_items
     from aicad.structure import frame
     from aicad.structure.data import STUBBY, preload
     from aicad.structure.joint_springs import (BRACKET_ROWS, K_SCREW, NUT_FACTOR, OUT_OF_PLANE, PINNED_LIMIT,
@@ -42,6 +42,8 @@ def stiffness_text() -> str:
                                          PRELOAD_P0, PUSH_PULL)
     from aicad.structure.stiffness import ACCURACY, FIXES
     from aicad.structure.stiffness_data import FIRST_MODE_FLAG, GUIDE_PLAY, MODE_OMITS
+
+    SFU1204 = next(i for i in all_items() if i.kind == "ball_screw" and i.name == "SFU1204")  # a kit's row
 
     rows = ", ".join(f"{s}-series {c / 1e6:g} kN·m/rad ({lo / 1e6:g} to {hi / 1e6:g}, {kind})"
                      for s, (c, lo, hi, kind) in BRACKET_ROWS.items())

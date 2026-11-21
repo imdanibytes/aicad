@@ -8,7 +8,7 @@ circle of its od swept along the path. Pure Python.
 `ends` are two frame ports: the cable leaves each along its n (a junction, a port one cable ends at and another
 starts at, joins the two: the run goes on through it along its n, lead to chain; pointed back, the cable turns back
 there). `via` lists, in order from `ends[0]`, the clips it is tied to (frame ports, n the way it runs through them: it
-passes along n or −n, whichever turns less as built) and the drag chains it rides (`aicad.parts.DragChain`: entered by
+passes along n or −n, whichever turns less as built) and the drag chains it rides (`aicad.kits.cnc.DragChain`: entered by
 the bracket nearer the stop before it)."""
 import math
 from dataclasses import dataclass
@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from aicad.core.part import Part, Port, export_target, port_origin
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.flexible import Flexible
 from aicad.traits import has
 from aicad.cables.rules import free_radius
 
@@ -118,10 +119,8 @@ def _no_bracket(port: Port, what: str, source) -> None:
     """Refuse a drag chain's own bracket port (`chain.moving`, `chain.fixed`, or a port forwarded from one) as an end
     or a clip: nothing attaches a bracket to the carriage in the model, so its port is moved by the
     chain's roll, half the travel (spec §3's 75mm); a cable rides the chain through `via` instead."""
-    from aicad.parts.frame import DragChain
-
     origin = port_origin(port)
-    if not isinstance(origin.owner, DragChain):
+    if not has(origin.owner, "cable-carrier"):
         return
     below_root = lambda path: path.split(".", 1)[-1]  # noqa: E731 (the path the user's assembly reads it by)
     chain = below_root(origin.owner.path)
@@ -165,7 +164,7 @@ class Cable(Part):
     "1")}`, keyed by core number or colour, each `(pin at end a, pin at end b)` by name, a tuple at one end a bridge,
     None that end not landed; `spare` the cores it leaves (every core named or spare). `neutral` (fab gaps 2026-11-07) a
     mains cord's neutral core, `(a, b)`: an `N` pin at port a beside end a to one at port b beside end b (a neutral
-    terminal, `aicad.parts.Splice`, to the supply's N); `returns=True` a return wire (a neutral, a contactor coil's A2)
+    terminal, `aicad.kits.devices.Splice`, to the supply's N); `returns=True` a return wire (a neutral, a contactor coil's A2)
     whose cores land on its ends' `N` pins, carrying its circuit's current back (`Circuits.current`) without joining
     its walk. A child part (`process = "none"`); its body is the
     kernel's, at every pose. Errors are `bad-cable`, at this line."""
@@ -174,6 +173,7 @@ class Cable(Part):
 
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
+    flexible = Flexible("aicad.cables.kernel.solve:CableBody")  # a sweep re-solves it at each pose (`aicad.flexible`)
 
     def cache_mates(self) -> tuple:
         """The other cables whose declarations its solved body and its rules read, wherever each is declared
@@ -188,8 +188,6 @@ class Cable(Part):
 
     def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None,
                  terminals=(None, None), over=(), pe=None, wiring=None, spare=None, neutral=None, returns=False):
-        from aicad.parts.frame import DragChain
-
         source = caller_source()
         super().__init__()
         spec = _spec(spec, source)
@@ -200,7 +198,7 @@ class Cable(Part):
         made, seen = [], set()
         for item in (via if isinstance(via, (list, tuple)) else (via,)):
             target = export_target(item)
-            if isinstance(target, DragChain):
+            if has(target, "cable-carrier"):  # a drag chain (`cnc.DragChain`): it rides it
                 if id(target) in seen:
                     raise CableError(f"{item} is in via twice: a cable rides a chain once, from one bracket to the "
                                      f"other: list it once in via=", source=source)
@@ -399,9 +397,8 @@ class Cable(Part):
 
     @property
     def chains(self) -> tuple:
-        from aicad.parts.frame import DragChain
-
-        return tuple(v for v in self._via if isinstance(v, DragChain))
+        """The drag chains it rides (`cnc.DragChain`: a cable carrier), in order."""
+        return tuple(v for v in self._via if has(v, "cable-carrier"))
 
     @property
     def clamps(self) -> tuple:

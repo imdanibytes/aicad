@@ -87,8 +87,9 @@ def test_every_hole_call_in_the_docs_is_a_spec_that_cuts():
     from aicad.hole.spec import HoleSpec
 
     names: dict = {}
-    # the names a part file imports (the catalog's load lazily), and aicad.parts' bought-in parts (D1: LM8UU, B608)
-    exec("from aicad import *\nfrom aicad.parts import *", names)
+    # the names a part file imports (the catalog's load lazily), aicad.parts' bought-in parts and the mech kit's (D1:
+    # LM8UU, B608, its since open core O5)
+    exec("from aicad import *\nfrom aicad.parts import *\nfrom aicad.kits.mech import *", names)
     calls = sorted({c for path in DOCS for c in _hole_calls(path.read_text(encoding="utf-8"))})
     assert len(calls) >= 15, calls
     for call in calls:

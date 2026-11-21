@@ -11,10 +11,11 @@ from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import bounds
 from aicad.kernel.mass import mass_and_centre
-from aicad.parts import drive_data as dd
+from aicad.kernel.loads import G_MM
+from aicad.parts import foot_data as dd
 from aicad.traits import has
 
-G = dd.G.value / 1000  # m/s², N per kg
+G = G_MM / 1000  # m/s², N per kg (standard gravity)
 
 
 def _kg(newtons: float) -> str:

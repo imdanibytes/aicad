@@ -10,11 +10,12 @@ from aicad import Assembly, Pose, build, mm
 from aicad.cards import Source
 from aicad.errors import AicadError
 from aicad.kernel.fab_cuts import cut_rows
-from aicad.parts import MGN12, BallScrew, Rail
+from aicad.kits.mech import MGN12, BallScrew, Rail
 from aicad.cables.catalogue import TERMINALS, CrimpContact
-from aicad.parts.data import RAILS, PartError
-from aicad.parts.screw_data import BALL_SCREWS
-from aicad.parts.stock_data import CutStock
+from aicad.kits.mech.catalogue.data import RAILS
+from aicad.parts.data import PartError
+from aicad.kits.mech.catalogue.screw_data import BALL_SCREWS
+from aicad.kits.mech.catalogue.stock_data import CutStock
 
 
 class Axis(Assembly):

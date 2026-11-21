@@ -9,7 +9,8 @@ from unittest import mock
 from aicad import Assembly, Load, N, Support, build, deg, holds_ok, mm
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity
-from aicad.parts import Extrusion, frame_data as fd
+from aicad.kits.cnc import Extrusion
+from aicad.kits.cnc import frame_data as fd
 from aicad.structure import data as sdata
 
 

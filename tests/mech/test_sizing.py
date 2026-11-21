@@ -8,7 +8,7 @@ from aicad import Assembly, Box, Datum, Holes, N, Part, build, check, cm, deg, g
 from aicad import s as s_
 from aicad.core.graph import ModelError
 from aicad.kits import mech
-from aicad.parts import Idler, Nema, Pulley, Rod, Servo
+from aicad.kits.mech import Idler, Nema, Pulley, Rod, Servo
 
 R = 20 * 2 / math.pi / 2
 PLANE = 10 * mm
@@ -91,7 +91,7 @@ def test_drives_warns_at_a_9_5_to_1_inertia_ratio():
 @pytest.mark.parametrize("attrs, words", [
     ({"accel": 60000 * mm / s ** 2}, "short; a longer motor, a smaller pulley or less acceleration"),
     ({"speed": 1300 * mm / s}, "past MOONS' pull-out curve (1800rpm, 24V)"),
-    ({"motor_length": 20 * mm}, "has no torque data in aicad.parts"),
+    ({"motor_length": 20 * mm}, "has no torque data in the mech kit"),
 ])
 def test_drives_fails(attrs, words):
     c, _ = _drives(**attrs)
@@ -210,7 +210,7 @@ def test_a_gantry_on_two_rods_reports_its_racking():
     """Spec §3: racking, info inside drives for a one-sided gantry: the yaw as radial load on the bushings against
     their rating, the span against 1m."""
     from aicad import Pose
-    from aicad.parts import LinearBearing
+    from aicad.kits.mech import LinearBearing
 
     class Railed(Axis):
         def build(self):
@@ -384,7 +384,7 @@ class RailedAxis(Axis):
 
     def build(self):
         from aicad import Pose
-        from aicad.parts import LinearBearing
+        from aicad.kits.mech import LinearBearing
 
         super().build()
         y0 = R * mm + 30 * mm
@@ -510,7 +510,7 @@ def test_drives_refuses_a_negative_or_non_finite_value(over, words):
 
 def test_the_pull_out_is_never_read_at_a_negative_or_nan_speed():
     """R1 batch 10 B3: `_pullout_at` gave the 0rpm fraction for a negative rpm and the last for NaN."""
-    from aicad.parts.drive_data import MOTOR_TORQUE, pullout_shape_at
+    from aicad.kits.mech.catalogue.drive_data import MOTOR_TORQUE, pullout_shape_at
 
     for bad in (-1.0, math.nan, math.inf):
         with pytest.raises(ModelError) as exc:

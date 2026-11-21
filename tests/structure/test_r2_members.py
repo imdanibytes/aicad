@@ -13,7 +13,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 from aicad.structure.kernel.sections_solved import region
-from aicad.parts.frame_data import EXTRUSIONS
+from aicad.kits.cnc.frame_data import EXTRUSIONS
 from aicad.structure import member_bands as mb
 
 Z = np.array([0.0, 0.0, 1.0])

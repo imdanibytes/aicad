@@ -18,6 +18,7 @@ Kernel."""
 from aicad.fab.gaps import FabGap
 from aicad.electrics.electrics_ok import power_of, powered_ports, subject_name
 from aicad.core.graph import walk as _walk
+from aicad.core.part_fields import optional
 
 MAINS_FIX = ("wire and protect the mains side to your local code (inlet, fuse, switch, earth bonding): aicad checks "
              "none of it")
@@ -93,13 +94,18 @@ def _adjusted(result) -> list:
     return _switch_trips(result, lambda part: part.adjusted)
 
 
+def _is_switch(part) -> bool:
+    """Whether `part` is a limit switch: the part its class's catalogue switch row makes (its `spec`, the devices
+    kit's `SwitchSpec`, whose `part` is `LimitSwitch(...)`: not its case), read by the row's kind, never by a class."""
+    spec = optional(type(part), "spec")
+    return getattr(spec, "kind", None) == "limit_switch" and spec.part.startswith(f"{type(part).__name__}(")
+
+
 def _switch_trips(result, which=lambda part: True) -> list:
     """`(switch node, its passing trips record)` for each `LimitSwitch` below `result.built` that `which` keeps, with
     one: the record is the check `trips(<the switch as short_name names it>)` of a part above it: its path below that
     part, or its bare name where no other kept switch below that part has it."""
-    from aicad.electrics.devices import LimitSwitch
-
-    switches = [n for n in _walk(result.built) if isinstance(n.part, LimitSwitch) and which(n.part)]
+    switches = [n for n in _walk(result.built) if _is_switch(n.part) and which(n.part)]
     out = []
     for node in switches:
         part = node.part

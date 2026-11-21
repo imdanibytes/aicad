@@ -4,7 +4,7 @@ a part others stand on is a support."""
 import pytest
 
 from aicad import Assembly, Box, Part, build, joint, mm, reach
-from aicad.parts import Carriage, Rail
+from aicad.kits.mech import Carriage, Rail
 
 
 class Bed(Part):
@@ -106,7 +106,7 @@ class Nutted(Assembly):
     screw's top."""
 
     def build(self):
-        from aicad.parts import BallNut, BallScrew
+        from aicad.kits.mech import BallNut, BallScrew
 
         self.screw = BallScrew("SFU1204", 300 * mm)
         self.nut = BallNut("SFU1204").at(0 * mm, 0 * mm, 150 * mm)
@@ -147,7 +147,7 @@ class Socketed(Assembly):
     """A Ø8 rod from x 20 to 80 in the socket's blind bore (its floor at x 20), a wall at x 90 past its free end."""
 
     def build(self):
-        from aicad.parts import Rod
+        from aicad.kits.mech import Rod
         self.socket = Socket()
         self.rod = Rod(8 * mm, length=60 * mm).at(20 * mm, 0 * mm, 0 * mm, axis="+x")
         self.wall = type("W", (Upright,), {"x": 95.0})()

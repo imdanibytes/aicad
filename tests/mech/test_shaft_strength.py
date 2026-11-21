@@ -12,7 +12,7 @@ from aicad.kits import mech
 from aicad.kits.mech.shaft_model import world_frame
 from aicad.kits.mech.shaft_strength import (SHAFT_STEELS, circumferential_betas, k1, k2, keyseat_betas, notch_safety,
                                             roughness)
-from aicad.parts import ball_bearing
+from aicad.kits.mech import ball_bearing
 from tests.mech.shaft_rig import MESH, G, P, rig
 
 SPUR_P, SPUR_G = mech.GearSpec(20, 2 * mm), mech.GearSpec(40, 2 * mm)

@@ -884,7 +884,7 @@ def test_a_span_over_a_t_slot_says_its_nearest_is_an_edge():
     """m5: a cable on T-slot clips up an HFS5-2020's slot: under its middle the extrusion's nearest point is a slot
     lip, an edge; the line says so (it said "no face under it within its clip's axis height", though the cable is
     within reach) and names the fix."""
-    from aicad.parts.frame import Extrusion
+    from aicad.kits.cnc.frame import Extrusion
 
     class Blk(Part):
         process = "cnc"

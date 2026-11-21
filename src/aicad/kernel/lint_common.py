@@ -25,7 +25,7 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import FaceKey
 from aicad.refs.tags import Tag
 from aicad.refs.tags import face_label
-from aicad.traits import has
+from aicad.traits import capable
 from dataclasses import replace
 import math
 from aicad.kernel.frames import _axes as _basis
@@ -53,13 +53,13 @@ _HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of d
 
 
 def _nut_flange_loads(built: Built) -> list[Diagnostic]:
-    """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `aicad.parts.FlangeNut`'s `flange` port
+    """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `mech.FlangeNut`'s `flange` port
     whose face, as placed, looks down: the part on the other end hangs from the nut's screws."""
     diags = []
     for node in _walk(built):
         for j in node.part.joints:
             for nut, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
-                if not (isinstance(nut, Port) and nut.name == "flange" and has(nut.owner, "flange-nut")):
+                if not (isinstance(nut, Port) and nut.name == "flange" and capable(nut.owner, "hanging-flange")):
                     continue
                 n = port_frame(built, nut).n
                 if n[2] > -_HANGS:

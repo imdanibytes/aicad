@@ -9,8 +9,8 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.parts.data import CARRIAGES
-from aicad.parts.screw_data import BK10, SFU1204, SFU1605
+from aicad.kits.mech.catalogue.data import CARRIAGES
+from aicad.kits.mech.catalogue.screw_data import BK10, SFU1204, SFU1605
 from aicad.structure import springs as sp
 
 COUPLER = SimpleNamespace(stiffness=SimpleNamespace(value=380.0))

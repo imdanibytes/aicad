@@ -10,7 +10,7 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, is_valid, solids_of
 from aicad.kits import mech
 from aicad.kits.mech import BeltError
-from aicad.parts import BallBearing, Idler, Pulley
+from aicad.kits.mech import BallBearing, Idler, Pulley
 
 R = 20 * 2 / math.pi / 2  # the 20T pulley's pitch radius
 PLANE = 10 * mm  # Pulley(20)'s belt mid-plane: hub 5.5 + flange 1 + half its 7mm face

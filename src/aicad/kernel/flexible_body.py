@@ -1,0 +1,98 @@
+"""The kernel side of the flexible-body hook (`aicad.flexible`): a `FlexibleBody` re-solves one kind of part at each
+sweep pose, and a sweep (`measure.sweep`, `sweep_bands`, `sweep_bounds`, `grid`, `base`) asks it, never its class.
+
+A held body (a belt, a cable, a member) is re-solved where its holders' moves put it, when its check lists it:
+
+- `solve(bands, name, moves, key)`: its solve at a step's or probe's `moves` (`key` names the pose), checked: one
+  that cannot be raises `sweep_bands._BandBroken` at the pose's label; `bands` is the sweep's `_Bands`, which memoises
+  each solve by (name, key);
+- `unit(bands, name, solved)`: that solve as a unit the sweep measures (`distance._Unit` or `_Pieces`);
+- `cleared(bands, name, part, moves, key)`: the indices of its pieces at a pose a sweep leaves out of its pair with
+  `part` (a cable's spans its clear reads against a stop's part, a member's items seated on it), else none;
+- `shared`: True when a solve at moves alike up to a common translation is that solve moved (its `holders` only
+  translate), so it is solved once (`_Bands._signature`); `holders(bands, part)` the parts whose moves place it.
+
+A rolled body (a drag chain) is re-solved where a motion's `Roll` puts it (`moves.rolls`: its slide's travel), and
+every one below a sweep's node is:
+
+- `place(bands, name, moves, key)`: `(q, rigid)`, its place at `moves` (a scalar of its own: a chain's moving end
+  from mid-stroke) and the rigid move another motion gives it; past its range raises `_BandBroken`;
+- `unit_at(bands, name, q)`: its body at the place `q`; `travel(built, travel, decl)` how far a roll's world
+  `travel` moves its place;
+- `measured(built)`: the unit a check measures for it, where that is not its drawn body (None: itself);
+- `rests(...)`: a pair proved clear once, over the whole sweep, and left out of the steps (`(its path, the other's)`);
+  `apart(...)`: a lower bound on a pair's distance over an interval of the stroke, for the bisection; `lift(...)`: a
+  transform the other unit of a pair is measured under (a part it rests on by design); `resting(...)`: a pair that
+  rests on purpose, as a pass names it (`Resting`); `hint(...)` and `rest_words(...)`: what a failure and a pass add;
+- `lines(...)` and `grid_words`: a pair's lines along the slide that rolls it, for a box of slides (`grid`).
+
+Every hook but the held body's `solve` and `unit` and the rolled body's `place` and `unit_at` has a default that
+says nothing."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Resting:
+    """A pair that rests on purpose (`FlexibleBody.resting`): read `lift` apart where it touches, `note` naming it in a pass,
+    and `read`, said after a closest reading of it."""
+
+    lift: float
+    note: str
+    read: str
+
+
+class FlexibleBody:
+    """A flexible body's re-solver (the module docstring): the defaults."""
+
+    shared = False
+    grid_words = ""
+
+    # --- held -------------------------------------------------------------------------------------------------------
+
+    def solve(self, bands, name: str, moves: dict, key):
+        raise NotImplementedError(f"{type(self).__name__} re-solves no held body")  # builtin-ok: a kit's bug
+
+    def unit(self, bands, name: str, solved):
+        raise NotImplementedError(f"{type(self).__name__} re-solves no held body")  # builtin-ok: a kit's bug
+
+    def holders(self, bands, part) -> tuple:
+        return ()
+
+    def cleared(self, bands, name: str, part, moves: dict, key) -> frozenset:
+        return frozenset()
+
+    # --- rolled -----------------------------------------------------------------------------------------------------
+
+    def place(self, bands, name: str, moves: dict, key) -> tuple:
+        raise NotImplementedError(f"{type(self).__name__} re-solves no rolled body")  # builtin-ok: a kit's bug
+
+    def unit_at(self, bands, name: str, q: float):
+        raise NotImplementedError(f"{type(self).__name__} re-solves no rolled body")  # builtin-ok: a kit's bug
+
+    def travel(self, built, travel, decl) -> float:
+        raise NotImplementedError(f"{type(self).__name__} re-solves no rolled body")  # builtin-ok: a kit's bug
+
+    def measured(self, built):
+        return None
+
+    def rests(self, node, decl, bands, x, y, steps: list, units: dict) -> tuple | None:
+        return None
+
+    def apart(self, node, decl, bands, x, y, units: dict):
+        return None
+
+    def lift(self, bands, mine, other):
+        return None
+
+    def resting(self, node, a: str, b: str) -> Resting | None:
+        return None
+
+    def hint(self, node, decl, bad) -> str:
+        return ""
+
+    def rest_words(self, node, a: str, b: str) -> str:
+        return ""
+
+    def lines(self, node, decl, grid, i: int, part, other, units: dict, v: tuple, store: dict,
+              gaps: list | None = None) -> list:
+        raise NotImplementedError(f"{type(self).__name__} has no lines along a slide")  # builtin-ok: a kit's bug

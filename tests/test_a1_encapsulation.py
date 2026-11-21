@@ -5,7 +5,7 @@ lifts loaded with parts, a parent's Swing about a grandchild's port); each route
 from aicad import Assembly, Box, Moved, N, Part, Shift, build, deg, mm, reach
 from aicad.access import any_of
 from aicad.kits import mech
-from aicad.parts import Servo
+from aicad.kits.mech import Servo
 from tests.mech.gears import Gear
 from tests.mech.test_a1_turns import Bed, Hinge, Lid, Unit
 from tests.mech.test_sizing import RailedAxis, Rail as SagRail

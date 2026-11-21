@@ -5,7 +5,7 @@ from hypothesis import strategies as st
 
 from aicad.cables.catalogue import TERMINALS, cable, CABLES
 from aicad.cables.cable import socket_default
-from aicad.parts.drive_data import MKS_DLC32
+from aicad.kits.cnc.board_data import MKS_DLC32
 from aicad.electrics.device_sockets import socket
 
 

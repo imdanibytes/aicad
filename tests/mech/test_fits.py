@@ -12,7 +12,7 @@ from aicad.core.iso286 import limits
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.kits import mech
 from aicad.kits.mech import fits as F
-from aicad.parts import BallBearing, ball_bearing
+from aicad.kits.mech import BallBearing, ball_bearing
 
 B = ball_bearing("6202")
 

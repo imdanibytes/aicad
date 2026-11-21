@@ -77,7 +77,7 @@ def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.
 
     import aicad.kits.mech.kernel.belt_measured as bc
     import aicad.structure.kernel.structure_measured as ks
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     def reading(bound, got):
         if got is None:
@@ -120,7 +120,7 @@ def test_a_fold_with_its_joints_pinned_alone_is_said(monkeypatch):
 def test_with_no_tensioner_a_frame_that_slackens_the_belt_past_its_running_range_warns(monkeypatch):
     # the slack that moves its tension by Gates' minimum running tension, T_min·L/EA (the spans rule's limit), not a
     # literal 2mm, under the tensioner's own code, naming the fix
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     most = dd.stroke_limit(dd.GT2_6, 600.0 * mm).value
     status, message, warns, *_ = _rule(monkeypatch, (2 * most, 0.0), (3 * most, 0.0), tensioner=False)

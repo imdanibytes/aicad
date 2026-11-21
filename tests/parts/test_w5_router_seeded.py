@@ -84,7 +84,7 @@ def test_a_reversed_feed_fails_reversed_on_the_supplys_rail(router):
 
 
 def test_ena_made_needed_fails_cores_on_each_three_core_step_cable(router, monkeypatch):
-    from aicad.electrics import devices as elec
+    from aicad.kits.devices import devices as elec
 
     plain = elec.driver_pins
 

@@ -22,23 +22,15 @@ KIT = "aicad.kits.cnc"
 
 # module: (count, why it stays)
 ALLOWED = {
-    # the catalogue: aicad.parts sells every bought part under one roof, the kit's among them (by kind and name)
-    "aicad.parts": (4, "the kit's parts kept under their old names (Spindle, EndMill, tool_data)"),
-    "aicad.parts.drive_data": (71, "the boards' data: the MKS DLC32 (its firmware, FluidNC, and its spindle output) and the EiBotBoard"),
-    "aicad.catalog_kinds": (5, "the catalogue's kinds, the kit's spindle, collet and end_mill among them"),
-    "aicad.replies": (15, "the catalogue's 'your own' templates, one per kind, the kit's kinds among them"),
-    "aicad.materials.pseudo": (7, "the effective densities of the catalogue's spindle bodies (a bought part's mass)"),
-    "aicad.access": (1, "reach out='s refusal example (out={self.spindle: \"+z\"})"),
-    "aicad.traits": (17, "the traits' catalogue of who carries each and who reads it (Spindle, tip_ok, the controller)"),
+    # the catalogue sells the kit's parts from the kit (open core O5: Kit(rows=...), Kit(kinds=...)): no allowance
     # the electrics: a spindle is a load like any other, a board's firmware names its pins
-    "aicad.electrics.devices": (6, "a speed controller's spindle output port (SpeedController feeds a spindle)"),
-    "aicad.electrics.device_catalogue": (7, "the spindle controllers' catalogue rows"),
-    "aicad.electrics.circuits": (4, "an input's stock pull-up, sourced to grbl's wiki (a stated amps= overrides it)"),
+    "aicad.kits.devices.devices": (6, "a speed controller's spindle output port (SpeedController feeds a spindle)"),
+    "aicad.kits.devices.device_catalogue": (7, "the spindle controllers' catalogue rows"),
     "aicad.electrics.electrics_ok": (4, "the NC-switch advice, sourced to grbl's wiring guide"),
     "aicad.electrics.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
                                                    "speed controller's spindle output"),
     "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
-    "aicad.electrics.elec_help": (17, "the electrics page's sources (grbl's wiring guide, pull-ups and pull-off) and trips_ok's homing=cnc.GRBL"),
+    "aicad.electrics.elec_help": (15, "the electrics page's sources (grbl's wiring guide and pull-off) and trips_ok's homing=cnc.GRBL"),
     "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
     "aicad.fab_help": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
@@ -53,7 +45,6 @@ ALLOWED = {
     "aicad.cli": (4, "--only/--skip's help: tip_ok its example of a declaring function"),
     "aicad.layout_help": (2, "the same --only example"),
     "aicad.kernel.connections": (1, "a bracket's stiffness is tip_ok's, its strength unrated"),
-    "aicad.parts.frame_data": (4, "a profile's torsion constant banded by the stiffness check (named tip_ok)"),
     "aicad.structure.help": (2, "the structure page's plates and ill-conditioned frames, named for tip_ok"),
     "aicad.structure.joints": (1, "a face-to-face joint's slip, read by the stiffness check (named tip_ok)"),
     "aicad.structure.kernel.structure_measured": (2, "holds' messages: a bracket's stiffness is the stiffness check's"),

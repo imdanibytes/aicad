@@ -9,7 +9,7 @@ import pytest
 
 from aicad import mm
 from aicad.cards._core import CardError, Source, Sourced, sourced
-from aicad.parts.screw_data import SFU1204, BallScrewSpec
+from aicad.kits.mech.catalogue.screw_data import SFU1204, BallScrewSpec
 
 
 def test_a_bare_play_on_a_replaced_spec_is_a_bad_card_naming_sourced():

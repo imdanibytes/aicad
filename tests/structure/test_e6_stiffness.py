@@ -102,7 +102,7 @@ def test_off_a_tool_it_reads_what_tip_ok_reads(monkeypatch):
 
 
 def test_its_refusals_name_it_and_its_arguments():
-    from aicad.parts import Carriage
+    from aicad.kits.mech import Carriage
 
     block = Carriage("MGN12H")
     from aicad import structure

@@ -25,8 +25,8 @@ from hypothesis import strategies as st
 from aicad import Assembly, N, build, deg, mm, s
 from aicad.core.units import Quantity
 from aicad.kits import mech
-from aicad.parts import Nema
-from aicad.parts import screw_data as sd
+from aicad.kits.mech import Nema
+from aicad.kits.mech import screw_data as sd
 from tests.mech.test_lead_screw import Stand
 from tests.mech.test_r1_drives import Axis as BallAxis
 from tests.mech.test_sizing import Axis as BeltAxis
@@ -742,7 +742,7 @@ def test_ball_screw_efficiencies_are_hiwins(lead, dm, mu):
        mu=st.floats(0.01, 0.3))
 @examples(300)
 def test_lead_screw_efficiency_is_the_power_screws(lead, d2, flank, mu):
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     eta, lam = dd.screw_efficiency(lead, d2, flank, mu)
     lr = math.atan(lead / (math.pi * d2))
@@ -799,7 +799,7 @@ def test_a_fixity_with_no_factor_is_an_aicad_error(fixity):
 @given(model=MODEL_NAMES, rpm=st.floats(0, 3000), supplies=st.lists(st.floats(1, 120), min_size=2, max_size=5))
 @examples(200)
 def test_pull_out_never_falls_with_supply_and_matches_novanta(model, rpm, supplies):
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     torque = dd.nema23_model(model).torque
     prev = -math.inf
@@ -821,7 +821,7 @@ def test_pull_out_never_falls_with_supply_and_matches_novanta(model, rpm, suppli
        rpms=st.lists(st.floats(0, 3000), min_size=2, max_size=6))
 @examples(200)
 def test_pull_out_never_rises_with_speed(model, supply, rpms):
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     torque = dd.nema23_model(model).torque
     got = [torque.at_supply(r, supply)[0] for r in sorted(rpms)]

@@ -30,7 +30,7 @@ def test_a_dataclass_by_its_bare_name_lists_its_fields_with_types_and_defaults(c
     code, out, _ = _help(capsys, "BallBearingSpec")
     assert code == 0
     lines = out.splitlines()
-    assert lines[0].startswith("BallBearingSpec  (from aicad.parts import BallBearingSpec")
+    assert lines[0].startswith("mech.BallBearingSpec  (from aicad.kits import mech)")  # the mech kit's (open core O5)
     assert "fields:" in lines
     assert "  name: str (required)" in lines
     assert "  bore: Quantity (required)" in lines
@@ -66,9 +66,9 @@ def test_a_long_signature_wraps_under_120_characters(capsys):
 
 def test_a_catalog_value_lists_its_values_and_nested_paths(capsys):
     """The SCARA found NEMA17.torque.holding by dir(): an instance's page shows its values, a nested one by path."""
-    code, out, _ = _help(capsys, "parts.NEMA17")
+    code, out, _ = _help(capsys, "mech.NEMA17")
     assert code == 0
-    assert "a NemaSpec (aicad help NemaSpec: what each field means)" in out
+    assert "a NemaSpec (aicad help mech.NemaSpec: what each field means)" in out
     assert "  flange = 42.3mm" in out.splitlines()
     assert any(line.startswith("  torque.holding = 0.48N·m (0.35 to 0.5N·m)") for line in out.splitlines()), out
 
@@ -120,7 +120,7 @@ def test_help_api_says_names_have_pages():
 
 def test_names_pages_never_load_the_kernel():
     code = ("import sys; from aicad.help_names import name_text; "
-            "[name_text(n) for n in ('mech.Swing', 'BallBearingSpec', 'Source', 'reach', 'parts.NEMA17', 'mech')]; "
+            "[name_text(n) for n in ('mech.Swing', 'BallBearingSpec', 'Source', 'reach', 'mech.NEMA17', 'mech')]; "
             "print('OCP' in sys.modules, any(m.startswith('aicad.kernel') for m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.split() == ["False", "False"]
@@ -146,3 +146,22 @@ def test_a_docstring_that_points_at_its_module_shows_the_module_docstring():
         main(["help", "mech.Linkage"])
     assert "the module docstring (aicad.kits.mech.linkage):" in out.getvalue()
     assert "Planar linkages" in out.getvalue()
+
+
+def test_every_name_the_help_offers_as_an_example_resolves():
+    """The index's, `help api`'s, the CLI's and help_names' own examples of `aicad help <name>` each print a page
+    (open core O5: `parts.NEMA17` moved to `mech.NEMA17` with the mech kit's catalogue)."""
+    import re
+    from pathlib import Path
+
+    from aicad.help_names import name_text
+    from aicad.help_pages import api_text, help_index_text
+
+    src = Path(__file__).resolve().parents[1] / "src" / "aicad"
+    texts = [api_text(), help_index_text(), (src / "cli.py").read_text(encoding="utf-8"),
+             (src / "help_names.py").read_text(encoding="utf-8")]
+    named = {n for t in texts for n in re.findall(r"aicad help ([A-Za-z_][\w]*\.[\w.]*\w)", t)}
+    named |= {"mech.NEMA17", "mech.NEMA17.torque"}
+    assert "mech.NEMA17" in named and not any(n.startswith("parts.") for n in named), named
+    for name in sorted(named):
+        assert name_text(name), name

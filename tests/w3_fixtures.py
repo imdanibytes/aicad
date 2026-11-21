@@ -4,7 +4,8 @@ draws 0.67 of its `motor` output's current), a junction (`Junction`), a motor on
 (`motor_on`), and a W1 run with no power anywhere (`w1_motor_to_tray`). Every value here is the fixture's own; the
 catalogue's parts are tested with their rows."""
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import Cable, Nema
+from aicad.parts import Cable
+from aicad.kits.mech import Nema
 from aicad.cables.catalogue import FERRULE_05, JST_XH, terminal
 from aicad.electrics.device_sockets import Socket
 
@@ -153,8 +154,9 @@ def w1_motor_to_tray() -> MotorToTray:
 # --- W3 Task 9: a small bay for the outputs' tests ---------------------------------------------------------------------
 
 from aicad import deg, s  # noqa: E402
-from aicad.parts import Board, PowerSupply, StepperDriver, cables_ok, electrics_ok  # noqa: E402
-from aicad.parts.drive_data import MKS_DLC32  # noqa: E402
+from aicad.kits.cnc import MKS_DLC32, Board  # noqa: E402
+from aicad.kits.devices import PowerSupply, StepperDriver  # noqa: E402
+from aicad.parts import cables_ok, electrics_ok  # noqa: E402
 from tests.w3_trips_bed import Checked  # noqa: E402
 
 

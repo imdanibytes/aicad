@@ -153,7 +153,7 @@ def api_text() -> str:
         groups.setdefault(_AREAS.get(module, "subpackages (aicad.<name>)"), []).append(name)
     lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import",
              "aicad help <name> prints one's signature, docstring and fields (aicad help mech.Swing, aicad help "
-             "BallBearingSpec, aicad help parts.NEMA17); aicad help --find WORD searches every page",
+             "BallBearingSpec, aicad help mech.NEMA17); aicad help --find WORD searches every page",
              "Your project's own modules: a part file imports another by its path from the project root (on the path, "
              "not parts/): from parts.pcb import Pcb", ""]
     notes = _area_notes()
@@ -416,8 +416,6 @@ _CORE_TOPICS = (
      "every feature and sketch: arguments, roles, aliases, sketch keys and default-pose frames"),
     ("frames", "aicad.reference:frames_text", "how u, v and n are chosen"),
     ("lints", "aicad.lints:lints_text", "every lint: what it measures and its fix"),
-    ("screws", "aicad.parts.help:screws_text",
-     "ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, drives' speed, thrust, holding"),
     ("machines", "aicad.parts.help:machines_text",
      "a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, feet_ok, extrusions"),
     ("cables", "aicad.parts.help:cables_text",
@@ -444,7 +442,7 @@ _CORE_TOPICS = (
      "the parts catalog: aicad's rows, its and its kits' part classes and your project's own, searched and used alike"),
     ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),
     ("materials", "aicad.help_pages:materials_text", "the materials, their densities and printed strengths"),
-    ("traits", "aicad.traits:traits_text",
+    ("traits", "aicad.traits_help:traits_text",
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own"),
     ("structure", "aicad.structure:structure_text",
      "holds_ok(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
@@ -512,7 +510,7 @@ def help_index_text() -> str:
         "", *(f"  {name:<{width}}  {summary}" for name, _, summary in TOPICS), "",
         *(f"A kit's help left out: {why}" for why in KIT_REFUSED.values()),
         "aicad help <name>: an exported name's signature, docstring and fields (aicad help mech.Swing, aicad help",
-        "  BallBearingSpec, aicad help parts.NEMA17).",
+        "  BallBearingSpec, aicad help mech.NEMA17).",
         "aicad help --find WORD [WORD ...]: one search over every topic, name, guide, skill and example, best first",
         "  (the MCP tool find).",
         "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",

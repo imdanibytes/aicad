@@ -12,7 +12,7 @@
 - **Extrusion torsion.** A catalogue section's It is the maker's where one is published; Misumi's labelled typical
   0.1·I is a band of 0.10–0.15·I (item's 20 x 20 0.097, item's and Bosch's 40 x 40s 0.13–0.15): its soft end does
   not bracket item's 20 x 20 (3% under it). R3 (spec §2): Misumi's six profiles carry the warping solve on their
-  traced outlines (`aicad.parts.frame_data.SOLVED`). A single-module profile's (2020, 3030) is banded by the fixture's
+  traced outlines (`aicad.kits.cnc.frame_data.SOLVED`). A single-module profile's (2020, 3030) is banded by the fixture's
   error, ±`IT_FIXTURE` (item's 20 x 20 and 40 x 40 solved −5.2% and −6.8% under their published It: the kernel's,
   tests/kernel/test_r3_sections.py); a multi-module profile's (2040, 2080, 4040, 3060) runs from the solve at its
   stiff end to the typical 0.10·I at its soft end: its closed joint cells, which set its J (0.43 to 0.88·I), no

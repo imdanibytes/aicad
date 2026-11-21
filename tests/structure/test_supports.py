@@ -7,7 +7,7 @@ import types
 import pytest
 
 from aicad import M3, Assembly, Box, Datum, Holes, Insert, N, Part, build, hole, mm, xyz
-from aicad.parts import Rod
+from aicad.kits.mech import Rod
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
 from aicad.structure.help import STRUCTURE_EXAMPLE

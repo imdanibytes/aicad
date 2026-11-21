@@ -6,7 +6,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, deg, mm
 from aicad.kits import mech
-from aicad.parts import BallBearing, Idler, Pulley
+from aicad.kits.mech import BallBearing, Idler, Pulley
 
 R = 20 * 2 / math.pi / 2
 PLANE = 10 * mm
@@ -387,7 +387,7 @@ def test_a_record_snaps_float_noise_to_zero(ok):
 def test_the_stroke_limit_is_one_sourced_value():
     """Fix round 1 I2: belt_ok's spans rule and turns' stroke guard share one limit, the length change that moves the
     tension by Gates' minimum running tension: T_min·L/EA."""
-    from aicad.parts import drive_data as dd
+    from aicad.kits.mech import drive_data as dd
 
     limit = dd.stroke_limit(dd.GT2_6, 634 * mm)
     assert limit.value == pytest.approx(9.34126 * 634 / 16903.2, rel=1e-4) and limit.source.kind == "typical"
@@ -422,7 +422,7 @@ import math
 
 from aicad import Assembly, Datum, Part, deg, mm
 from aicad.kits import mech
-from aicad.parts import Idler, Pulley
+from aicad.kits.mech import Idler, Pulley
 
 R = 20 * 2 / math.pi / 2
 

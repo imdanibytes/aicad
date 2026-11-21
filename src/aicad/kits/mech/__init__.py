@@ -253,7 +253,21 @@ whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kit import Kit, register
-from aicad.kits.mech import belt_checks
+# the kit's catalogue first (bought motion parts, open core O5): the kit's own modules build on it
+from aicad.kits.mech.catalogue import data as _data, drive_data, screw_data  # noqa: F401 (the data modules)
+from aicad.kits.mech.catalogue.data import *  # noqa: F403 (motors, couplers, lead screws, rods, bearings, rails)
+from aicad.kits.mech.catalogue.drive_data import *  # noqa: F403 (GT2 pulleys, idlers, belts, servos, the sizing data)
+from aicad.kits.mech.catalogue.screw_data import *  # noqa: F403 (ball screws, nuts, support units)
+from aicad.kits.mech.catalogue.dc_motor_data import BLF42_01, BLF42_02, BLF42_03, DC_MOTORS, DcMotorSpec
+from aicad.kits.mech.catalogue.ballscrews import BallNut, BallScrew, EndSupport
+from aicad.kits.mech.catalogue.dc_motors import DcMotor, dc_motor
+from aicad.kits.mech.catalogue.drives import Idler, Pulley
+from aicad.kits.mech.catalogue.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
+from aicad.kits.mech.catalogue.motors import Coupler, Nema
+from aicad.kits.mech.catalogue.rotary import BallBearing, PillowBlock
+from aicad.kits.mech.catalogue.screws import FlangeNut, LeadScrew
+from aicad.kits.mech.catalogue.servos import Servo, ServoHorn
+from aicad.kits.mech import belt_checks, mech_kinds, mech_materials, mech_traits
 from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes_ok, turns_ok
@@ -294,8 +308,21 @@ __all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
            "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
+# the catalogue's (open core O5: was aicad.parts')
+CATALOGUE = ["BallBearing", "BallNut", "BallScrew", "BearingBlock", "Carriage", "Coupler", "DcMotor", "EndSupport",
+             "FlangeNut", "Idler", "LeadScrew", "LinearBearing", "Nema", "PillowBlock", "Pulley", "Rail", "Rod",
+             "Servo", "ServoHorn", "ShaftSupport", "dc_motor", "BLF42_01", "BLF42_02", "BLF42_03", "DC_MOTORS",
+             "DcMotorSpec", *_data.__all__, "drive_data", "screw_data", *drive_data.__all__, *screw_data.__all__]
+__all__ += [n for n in CATALOGUE if n not in __all__]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/mech.kit`
 KIT = register(Kit(
-    name="mech", module=__name__,
-    summary="mechanisms: gears, belts, screws, springs, linkages, slides, fits and the statics of a pose"))
+    name="mech", module=__name__, requires=("devices",),
+    summary="mechanisms: gears, belts, screws, springs, linkages, slides, fits and the statics of a pose; the motion "
+            "parts they are bought as (motors, bearings, rails, pulleys, ball screws)",
+    traits=mech_traits.TRAITS,
+    # its catalogue (`aicad.catalog_kits`): its rows and the kinds they are of
+    rows=("aicad.kits.mech.catalogue.data:ITEMS", "aicad.kits.mech.catalogue.drive_data:ITEMS",
+          "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
+    kinds=mech_kinds.KINDS,
+    materials=mech_materials.MATERIALS))  # its parts' pseudo-materials (effective densities)

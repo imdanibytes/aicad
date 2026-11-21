@@ -17,12 +17,7 @@ from aicad.core.part import Assembly, Part
 from aicad.kits.sheet.features import Corner, Flange
 from aicad.core.sketch import Sketch
 from aicad.core.units import Angle, Length, Quantity, deg, mm
-from aicad.kits.cabinet.rows import (
-    DOOR_GASKET,
-    BrushRow,
-    GasketRow,
-    GlandRow,
-)
+from aicad.kits.cabinet.rows import DOOR_GASKET, BrushRow, GasketRow, GlandRow
 from aicad.kits.cabinet.spec import (
     AXIS,
     FRAME_FLANGE,
@@ -33,7 +28,12 @@ from aicad.kits.cabinet.spec import (
     cut_size,
     shell,
 )
-from aicad.parts import Cable, CableGland, EarthStud, GlandNut
+from aicad.kits.devices import (
+    CableGland,
+    EarthStud,
+    GlandNut,
+)
+from aicad.parts import Cable
 
 _SAMPLE = shell((400 * mm, 300 * mm, 350 * mm))
 _ENTRY = EntrySpec("entry", "bottom", (0.0, 0.0), GlandRow("gland", 16.2, (4.0, 10.0), DOOR_GASKET.source))

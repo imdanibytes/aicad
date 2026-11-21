@@ -17,7 +17,8 @@ from aicad.kernel.measure import _step_moves
 from aicad.kernel.units import rel
 from aicad.kits import mech
 from aicad.kits.mech.checks import _grid_step
-from aicad.parts import Cable, CableError, DragChain
+from aicad.parts import Cable, CableError
+from aicad.kits.cnc import DragChain
 
 
 class Block(Part):

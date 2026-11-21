@@ -31,13 +31,14 @@ OPTIONAL: dict[str, OptionalField] = {
     "centreline": OptionalField((), "a tube's centreline, the points it is bent through"),
     "ovals": OptionalField((), "a tube's ovalised sections"),
     "grain": OptionalField(False, "whether a board part's grain direction matters (a cut along it)"),
-    "ply": OptionalField(None, "a moulded part's plies (a tire's carcass)"),
     "fdm_split": OptionalField(None, "a printed part's split into pieces that fit the printer (`fdm.split`)"),
     "own_density": OptionalField(None, "a part's own density, overriding its material's"),
     "class_ii": OptionalField(False, "an electrical part is double insulated (class II: no earth needed)"),
     "momentary": OptionalField(False, "a switch is momentary (springs back)"),
     "cache_mates": OptionalField(None, "the mates a part's check cache keys on"),
     "solved_by_owner": OptionalField(False, "the kernel builds its body after its owner's members (a solved part)"),
+    "flexible": OptionalField(None, "how a sweep re-solves its body at each pose (`aicad.flexible.Flexible`): a "
+                              "belt, a cable, a sheath, a drag chain"),
 }
 
 

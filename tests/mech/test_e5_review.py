@@ -14,7 +14,7 @@ from aicad.kernel.mass import MassReader
 from aicad.kits import mech
 from aicad.kits.mech.kernel.virtual_work import Statics
 from aicad.mechanism.statics import G, Generalised, balance_fix
-from aicad.parts import DcMotor, Nema
+from aicad.kits.mech import DcMotor, Nema
 from aicad.profile import Profile
 from aicad.structure.holds import Load
 

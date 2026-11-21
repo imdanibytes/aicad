@@ -152,7 +152,7 @@ def test_help_structure_drops_the_typical_j():
 
 def test_help_parts_gives_the_solved_j_and_the_brackets_stiffness():
     from aicad import N, m
-    from aicad.parts import Bracket
+    from aicad.kits.cnc import Bracket
 
     text = _flat(topic_text("machines"))  # its "The frame"
     assert "(J labelled typical)" not in text

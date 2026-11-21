@@ -17,7 +17,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.core.units import rpm as RPM
 from aicad.errors import caller_source
-from aicad.parts.drive_data import Factor
+from aicad.core.sources import Factor
 
 SANDVIK = Source("Sandvik Coromant, milling formulas", "net power Pc = ae·ap·vf·kc/(60·10⁶) kW, vf = fz·n·z: so "
                  "F̄t = Pc/vc = kc·ap·ae·fz·z/(π·D); hm = 2·fz·ae/(D·φe), φe = arccos(1 - 2·ae/D)", "maker",

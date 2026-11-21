@@ -4,7 +4,7 @@ import pytest
 
 from aicad import BEARING_608, Cylinder, Holes, Part, build, hole, min_wall, mm
 from aicad.hole import HoleError
-from aicad.parts import LM8UU, LinearBearing, ball_bearing
+from aicad.kits.mech import LM8UU, LinearBearing, ball_bearing
 from aicad.profile import Profile
 
 FDM = Profile(process="fdm")
@@ -36,7 +36,7 @@ def test_a_bearing_of_your_own_takes_plain_shoulders_labelled_as_given():
     hole.bore(shoulder=True) with "'Quantity' object has no attribute 'source'". Plain lengths are labelled given (a
     typical Source titled with your source= text), as a CableSpec's are; a sourced one is kept."""
     from aicad.cards import Source, Sourced, sourced
-    from aicad.parts import BallBearingSpec
+    from aicad.kits.mech import BallBearingSpec
 
     spec = BallBearingSpec("6806", 30 * mm, 42 * mm, 7 * mm, shaft_shoulder=33 * mm, housing_shoulder=39 * mm,
                            source="NSK's 6806 page")
@@ -54,7 +54,8 @@ def test_a_bearing_of_your_own_takes_plain_shoulders_labelled_as_given():
 
 
 def test_a_bearings_shoulder_that_is_not_a_length_is_refused_naming_the_field():
-    from aicad.parts import BallBearingSpec, PartError
+    from aicad.kits.mech import BallBearingSpec
+    from aicad.parts import PartError
 
     with pytest.raises(PartError) as exc:
         BallBearingSpec("6806", 30 * mm, 42 * mm, 7 * mm, housing_shoulder=39)
@@ -113,8 +114,8 @@ def test_fit_takes_a_linear_bearing_s_od():
 
 def test_a_shielded_688_takes_its_shielded_lip():
     """NSK's Da max is 14.4 open and 14.2 shielded; B688ZZ (5mm wide) is told apart from the open 688 by its name."""
-    from aicad.parts import BallBearing
-    from aicad.parts.data import B688, B688ZZ, F688ZZ
+    from aicad.kits.mech import BallBearing
+    from aicad.kits.mech.catalogue.data import B688, B688ZZ, F688ZZ
 
     assert sizes(hole.bore(B688ZZ, fit="press", shoulder=True)) == [
         ("circle", 16.1, 5.0, "seat"), ("circle", 14.4, None, "wall")]  # 14.2 + 0.2
@@ -130,7 +131,7 @@ def test_the_lip_says_which_bearing_it_is_sized_for():
 
 
 def test_a_flanged_bearing_takes_its_round_twin_s_lip():
-    from aicad.parts.data import F608
+    from aicad.kits.mech.catalogue.data import F608
     assert sizes(hole.bore(F608, fit="press", shoulder=True))[1] == ("circle", 20.2, None, "wall")
 
 

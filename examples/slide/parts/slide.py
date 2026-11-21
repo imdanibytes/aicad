@@ -21,7 +21,7 @@ the rail and the wheel.
 Printing: the wheel and the pinion flat; the rack on its side; the worm on its end (its flanks overhang: allowed);
 the carriage on its face, its tapped hole vertical; the thumb screw knob down, its thread vertical.
 building-mechanisms: stroke (mech.turns_ok(self, train) over the whole 80mm stroke, the carriage carried past the rail
-and the wheel); bought-in (the stepper is left out: its 5mm D-shaft only, typical, not an aicad.parts Nema); n/a:
+and the wheel); bought-in (the stepper is left out: its 5mm D-shaft only, typical, not a mech.Nema); n/a:
 guide-rods (one fixed rail, no rods or linear bearings), lead-screw (a rack and pinion), motor-mount (the motor is
 left out), reach (the only screw is the M10 thumb screw, turned by its knob), nut-traps (the clamp's thread is tapped
 in the carriage), load-path (nothing hangs from a screw) and cables (the motor is left out)."""

@@ -1,6 +1,6 @@
-"""Part traits (part traits spec): the kernel reads what a part is from `Part.traits` (`aicad.traits.has`), never by
-asking which catalogue class it is, so a part of your own that declares a trait gets the catalogue part's
-treatment."""
+"""Part traits (part traits spec; open core spec §4.6): the kernel reads what a part is from `Part.traits`
+(`aicad.traits.has`, and a kit's role by the capabilities its trait declares, `capable`), never by asking which
+catalogue class it is, so a part of your own that declares a trait gets the catalogue part's treatment."""
 import ast
 import inspect
 from pathlib import Path
@@ -11,7 +11,11 @@ from hypothesis import strategies as st
 
 import aicad.parts as parts_pkg
 from aicad.core.part import Part
-from aicad.traits import TRAITS, has, traits_text
+from aicad.kit import load_builtin
+from aicad.traits import CAPABILITIES, CORE, TRAITS, capable, has, owner
+from aicad.traits_help import traits_text
+
+load_builtin()  # the kits' traits registered (the registry loads them on first read too)
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "aicad"
 
@@ -29,10 +33,12 @@ def _catalogue_classes() -> dict:
 
     import aicad.kits.fluid as fluid_pkg
     import aicad.kits.mech as mech_pkg
+    import aicad.kits.mech.catalogue as mech_catalogue
 
     out = {}
     modules = [f"aicad.parts.{m.name}" for m in pkgutil.iter_modules(parts_pkg.__path__)]
     modules += [f"aicad.kits.mech.{m.name}" for m in pkgutil.iter_modules(mech_pkg.__path__)]
+    modules += [f"aicad.kits.mech.catalogue.{m.name}" for m in pkgutil.iter_modules(mech_catalogue.__path__)]
     modules += [f"aicad.kits.fluid.{m.name}" for m in pkgutil.iter_modules(fluid_pkg.__path__)]
     modules += ["aicad.kits.weld"]  # the welded Tube (trait "tube")
     # the catalogue's classes that live in the cables and electrics domains and the CNC kit (once read as aicad.parts.*)
@@ -48,21 +54,24 @@ def _catalogue_classes() -> dict:
                 "aicad.cables.sheaths",
                 "aicad.electrics.ampacity",
                 "aicad.electrics.circuits",
-                "aicad.electrics.device_catalogue",
-                "aicad.electrics.devices",
+                "aicad.kits.devices.device_catalogue",
+                "aicad.kits.devices.devices",
                 "aicad.electrics.elec_help",
                 "aicad.electrics.electrics_ok",
                 "aicad.electrics.landing",
                 "aicad.electrics.links",
-                "aicad.electrics.mains",
-                "aicad.electrics.mains_catalogue",
+                "aicad.kits.devices.mains",
+                "aicad.kits.devices.mains_catalogue",
                 "aicad.electrics.nets",
                 "aicad.electrics.wiring_help",
                 "aicad.electrics.wiring_ok",
+                "aicad.kits.cnc.chains",
                 "aicad.kits.cnc.controller",
                 "aicad.kits.cnc.cutting",
                 "aicad.kits.cnc.tool_data",
-                "aicad.kits.cnc.tools"]
+                "aicad.kits.cnc.tools",
+                "aicad.kits.cnc.frame",
+                "aicad.kits.cnc.boards"]
     for name_ in modules:
         mod = importlib.import_module(name_)
         for name, cls in inspect.getmembers(mod, inspect.isclass):
@@ -85,21 +94,53 @@ def test_every_declared_trait_is_known():
         assert cls.traits <= set(TRAITS), (name, cls.traits - set(TRAITS))
 
 
-def test_every_trait_names_its_catalogue_classes():
+def test_the_help_names_each_traits_catalogue_classes():
+    """`aicad help traits` lists the catalogue's classes that declare each trait, read from the classes."""
+    from aicad.traits_help import declared_by
+
+    by = declared_by()
     for t in TRAITS.values():
-        named = {c.strip() for c in t.catalogue.split(",")}
+        named = {c.rpartition(".")[2] for c in by.get(t.name, ())}
         declaring = {n for n, cls in CATALOGUE.items() if t.name in cls.traits}
-        assert named == declaring, t.name
+        assert declaring <= named, (t.name, declaring - named)
 
 
-# E7: the pure modules whose trait reads the kernel calls (a cable's own exit, a DC motor's polarity)
-READERS = ("cables/cable.py", "electrics/wiring_ok.py")
+# E7: the pure modules whose trait reads the kernel calls (a cable's own exit, a DC motor's polarity); O5: the mech
+# kit's slings and pin plates, which read the weld kit's tube by its capability
+READERS = ("cables/cable.py", "electrics/wiring_ok.py", "kits/mech/stands.py")
 
 
 def test_every_trait_is_read_by_the_kernel():
+    """Each trait is read by its name or by a capability it declares; each capability is read."""
     text = "\n".join(p.read_text() for p in [*_kernel_files(), *(SRC / r for r in READERS)])
-    for name in TRAITS:
-        assert f'"{name}"' in text, name
+    for name, t in TRAITS.items():
+        assert f'"{name}"' in text or any(f'"{c}"' in text for c in t.capabilities), name
+    for c in CAPABILITIES:
+        assert f'"{c}"' in text, c
+
+
+def test_the_registry():
+    """The core's traits first, then each kit's; one owner each; the machine roles are the kits'."""
+    assert list(TRAITS)[:len(CORE)] == list(CORE)
+    assert {"seal", "spring", "foot", "section", "cable", "belt", "member"} <= set(CORE)
+    for name, kit in (("rail", "mech"), ("carriage", "mech"), ("ball-screw", "mech"), ("ball-nut", "mech"),
+                      ("screw-support", "mech"), ("drive", "mech"), ("rod", "mech"), ("bushing", "mech"),
+                      ("gear", "mech"), ("cutter", "cnc"), ("tool-holder", "cnc"), ("slotted", "cnc"),
+                      ("slot-nut", "cnc"), ("bracket", "cnc"), ("tube", "weld")):
+        assert name not in CORE and owner(name) == kit, name
+    assert all(t.capabilities <= set(CAPABILITIES) for t in TRAITS.values())
+    declaring = lambda c: {n for n, t in TRAITS.items() if c in t.capabilities}  # noqa: E731
+    assert declaring("rail-track") == {"rail"} and declaring("meshes") == {"gear", "teeth"}
+
+
+def test_capable():
+    class Mine(Part):
+        traits = frozenset({"carriage", "foot"})
+
+    assert capable(Mine, "rail-runner") and capable(Mine, "rail-track", "rail-runner")
+    assert not capable(Mine, "rail-track") and not capable(None, "rail-runner") and not capable(Mine(), "meshes")
+    with pytest.raises(KeyError):
+        capable(Mine, "carriage")  # a trait's name, not a capability
 
 
 def test_the_kernel_never_asks_for_a_trait_declaring_class():
@@ -128,7 +169,7 @@ def test_has():
 
 
 def test_traits_are_inherited():
-    from aicad.parts.linear import Carriage
+    from aicad.kits.mech.catalogue.linear import Carriage
 
     class MyCarriage(Carriage):
         pass

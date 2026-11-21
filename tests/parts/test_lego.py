@@ -1,32 +1,31 @@
-"""`aicad.parts.lego` (the Lego example): the elements' sizes and LEGO numbers, `Layout`'s cells as turned, its
+"""The Lego example's `lib/lego.py`: the elements' sizes and LEGO numbers, `Layout`'s cells as turned, its
 clashes and its clutch (`holds`, `unheld`), and the house's layout at its default size. Pure Python: no kernel."""
-import importlib.util
 from pathlib import Path
 
 import pytest
 
-from aicad.parts import lego
-from aicad.parts.lego import (
-    Baseplate32,
-    Brick1x4,
-    Brick2x2,
-    Brick2x4,
-    Layout,
-    LegoError,
-    PlacedElement,
-    Plate2x4,
-    Slope2x2,
-    Slope4x2,
-)
+from tests.helpers import example_lib
 
-HOUSE = Path(__file__).parents[2] / "examples" / "lego" / "parts" / "house.py"
+LEGO = Path(__file__).parents[2] / "examples" / "lego"
+with example_lib(LEGO):  # the example's own lib (lib/lego.py), and its house read with it
+    from lib import lego
+    from parts import house as HOUSE
+    from lib.lego import (
+        Baseplate32,
+        Brick1x4,
+        Brick2x2,
+        Brick2x4,
+        Layout,
+        LegoError,
+        PlacedElement,
+        Plate2x4,
+        Slope2x2,
+        Slope4x2,
+    )
 
 
 def _house():
-    spec = importlib.util.spec_from_file_location("lego_house", HOUSE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return HOUSE
 
 
 def test_the_elements_carry_legos_numbers_and_sizes():

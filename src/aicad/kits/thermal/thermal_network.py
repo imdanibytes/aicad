@@ -21,13 +21,16 @@ parts in still room air. Pure: it reads the backbone's nodes and links for its s
 - **The band.** Each node's least and most temperature over the assumed parameters: convection h and every
   emissivity at their low and high ends (every temperature is monotone in them), and each joint family's contact
   conductance (metal, polymer, unknown: one value per family, its joints together) at `STEPS` points from its low to
-  its high (not monotone: a better joint cools the hot side and warms the cold one, so the ends alone miss the most).
+  its high (not monotone: a better joint cools the hot side and warms the cold one, so the ends alone miss the most),
+  then each node's least and most refined between those points (`extremes`: a peak between two points is found).
+  G is assembled in key order, so one network gives the same temperatures to the bit however its links are listed.
   What it does not cover: one joint's conductance strays from the others' of its family (`BAND_COVERS`).
 
 Temperatures in °C, differences in K, areas in m², conductances in W/K, heat in W.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import itertools
+import math
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -125,6 +128,15 @@ def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float
 
     A group of nodes with no exposed surface and no contact out to one that has (an island: `_islands`) is held at
     the ambient when it gives no heat; one that gives heat is `missing-input`: nothing says where its heat goes."""
+    g, rhs, keys, _, _ = _system(nodes, links, heat, ambient, h, scale_e, scale_c, airs, h_end)
+    rise = np.linalg.solve(g, rhs)
+    return {k: float(ambient + rise[i]) for i, k in enumerate(keys)}
+
+
+def _system(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scale_e: str = "nominal",
+            scale_c="nominal", airs: tuple = (), h_end: int = 0) -> tuple:
+    """`(G, q, keys, n, held)` of `solve_network`'s G·ΔT = q: `keys` the nodes' in G's order (sorted, the airs' after
+    them at `n` on), `held` the indices of the islands held at the ambient (their rows the identity)."""
     keys = sorted(nodes)
     index = {k: i for i, k in enumerate(keys)}
     n = len(keys)
@@ -149,14 +161,17 @@ def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float
         for k in air.members:
             inside.setdefault(index[k], (n + j, 1.0))
         g_amb[n + j] = AIR_RHO_CP * air.flow if air.flow * AIR_RHO_CP > 1e-12 else 0.0  # a vanishing flow: sealed
-    for k, node in nodes.items():
-        i = index[k]
+    for i, k in enumerate(keys):  # in key order too: the links to an enclosure's air add on its diagonal
+        node = nodes[k]
         rad = 4.0 * node.emissivity[PICK[scale_e]] * SIGMA * t_amb ** 3
         a, share = inside.get(i, (None, 0.0))
         g_amb[i] = (h + rad) * node.exposed * (1.0 - share)
         if a is not None and node.exposed > 0:
             link(i, a, (airs[a - n].h[h_end] + rad) * node.exposed * share)
-    for (a, b), lk in links.items():
+    # in key order, not listing order: G's diagonal is a float sum over a node's links, and the solve of a stiff network
+    # (strong joints, a weak way to the ambient) amplifies its last-bit rounding to about 1e-12 of a temperature, so
+    # one network listed two ways would give two answers
+    for (a, b), lk in sorted(links.items(), key=lambda item: _link_order(index, item)):
         c = _per_area(lk, scale_c) * lk.area
         if c > 0:
             link(index[a], index[b], c)
@@ -164,6 +179,7 @@ def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float
     for k, i in index.items():
         rhs[i] = heat.get(k, 0.0)
     names = [k.path for k in keys] + [str(air.key) for air in airs]
+    held = []
     for group in _islands(m, pairs, g_amb):
         given = sum(rhs[i] for i in group)
         if given > 0:
@@ -176,10 +192,15 @@ def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float
         for i in group:  # no heat and no way out: held at the ambient
             g[i, :] = 0.0
             g[i, i] = 1.0
-    rise = np.linalg.solve(g, rhs)
-    out = {k: float(ambient + rise[index[k]]) for k in keys}
-    out.update({air.key: float(ambient + rise[n + j]) for j, air in enumerate(airs)})
-    return out
+            held.append(i)
+    return g, rhs, keys + [air.key for air in airs], n, held
+
+
+def _link_order(index: dict, item: tuple) -> tuple:
+    """A link's place in G's assembly: by its nodes' indices whichever way round it is listed, then by its figures."""
+    (a, b), lk = item
+    i, j = sorted((index[a], index[b]))
+    return i, j, lk.area, lk.family, lk.conductance
 
 
 STEPS = 5  # each family's contact conductance at this many points from its low to its high, evenly in its logarithm
@@ -207,6 +228,117 @@ def corners(links: dict) -> list:
     families = sorted(points)
     combos = [dict(zip(families, combo)) for combo in itertools.product(*(points[f] for f in families))]
     return [(i, e, c) for i in (1, 2) for e in ("low", "high") for c in combos]
+
+
+SWEEPS = 4  # `extremes`: rounds over the families, each a Newton search along one family's conductance
+NEWTON = 12  # the most Newton steps along one family in a round
+STARTS = 4  # the grid points each node's least and most climb from: its best few
+
+
+def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, airs: tuple = ()) -> tuple:
+    """`(solved, ends)`: the temperatures at each of the `corners` grid's points (`solved`, in its order, each key ->
+    °C), and each node's (and each enclosure's air's) `(least, most)` temperature over the band (`ends`): the grid's
+    refined between its points. The grid's G is the first point's at each h and emissivity end plus each family's
+    joints' change (Σ Δc·B): one assembly per end, not one per point.
+
+    A family's conductance is a grid of `STEPS` points, but a temperature is not monotone in it (a better joint cools
+    the hot side and warms the cold one), and its least or most can fall between two points: the grid alone missed by
+    up to about 0.2% of the band's width (a 0.5K miss on a 327K band, found by the P3 fuzz). So from each node's
+    `STARTS` least and most grid points it climbs, at that point's h and emissivity ends, along each family's
+    conductance in turn (Newton's method in its logarithm with exact first and second derivatives: dT/dc = −G⁻¹·B·T,
+    d²T/dc² = −2·G⁻¹·B·dT/dc, B the family's joints' Laplacian per W/(m²·K)), each step kept within the family's band
+    and taken only where it improves the node's extreme. Several starts, as two peaks can share a grid cell: a climb
+    finds the one nearest its start."""
+    keys = sorted(nodes) + [air.key for air in airs]
+    points = corners(links)
+    bands = {lk.family: (lk.conductance[1], lk.conductance[2]) for lk in links.values()}
+    varied = sorted(f for f, (lo, hi) in bands.items() if 0 < lo < hi)
+    index = {k: i for i, k in enumerate(sorted(nodes))}
+    m = len(keys)
+    lap = {f: np.zeros((m, m)) for f in varied}
+    for (a, b), lk in sorted(links.items(), key=lambda item: _link_order(index, item)):
+        if lk.family in lap and lk.area > 0:
+            i, j = index[a], index[b]
+            lap[lk.family][[i, j], [i, j]] += lk.area
+            lap[lk.family][[i, j], [j, i]] -= lk.area
+    base: dict = {}  # (h end, emissivity end) -> (G, its conductances, q): G elsewhere is G + Σ Δc·B
+    values: dict = {}
+    slopes: dict = {}
+
+    def system(i: int, e: str, c: dict) -> tuple:
+        if (i, e) not in base:
+            g, rhs, _, _, held = _system(nodes, links, heat, ambient, h[i], e, c, airs, i)
+            for f in varied:
+                lap[f][held, :] = 0.0  # an island held at the ambient: its rows stay the identity's
+            base[i, e] = (g, dict(c), rhs)
+        g, c0, rhs = base[i, e]
+        for f in varied:
+            if c[f] != c0[f]:
+                g = g + (c[f] - c0[f]) * lap[f]
+        return g, rhs
+
+    def rise(i: int, e: str, c: dict) -> np.ndarray:
+        key = (i, e, tuple(sorted(c.items())))
+        if key not in values:
+            g, rhs = system(i, e, c)
+            values[key] = np.linalg.solve(g, rhs)
+        return values[key]
+
+    def slope(i: int, e: str, c: dict, f: str) -> tuple:
+        """`(dΔT/du, d²ΔT/du²)` along family `f`, u = ln c."""
+        key = (i, e, tuple(sorted(c.items())), f)
+        if key not in slopes:
+            g, _ = system(i, e, c)
+            d = -np.linalg.solve(g, lap[f] @ rise(i, e, c))
+            dd = -2.0 * np.linalg.solve(g, lap[f] @ d)
+            slopes[key] = (c[f] * d, c[f] * d + c[f] ** 2 * dd)
+        return slopes[key]
+
+    def climb(r: int, sense: float, point: tuple) -> float:
+        """The most of `sense`·ΔT at node `r` from grid point `point`, by Newton along each family in turn."""
+        i, e, c = point
+        c = {f: float(v) for f, v in c.items()}
+        best = sense * float(rise(i, e, c)[r])
+        for _ in range(SWEEPS):
+            before = best
+            for f in varied:
+                lo, hi = math.log(bands[f][0]), math.log(bands[f][1])
+                for _ in range(NEWTON):
+                    d, dd = slope(i, e, c, f)
+                    g1, g2 = sense * d[r], sense * dd[r]
+                    u = math.log(c[f])
+                    step = -g1 / g2 if g2 < 0 else (hi - u if g1 > 0 else lo - u)
+                    step = min(hi, max(lo, u + step)) - u
+                    if g1 * step <= 1e-12 * max(1.0, abs(best)):  # at the band's end, or the gain in rounding
+                        break
+                    moved = False
+                    for _ in range(30):  # halve a step that does not improve
+                        trial = {**c, f: math.exp(u + step)}
+                        value = sense * float(rise(i, e, trial)[r])
+                        if value > best:
+                            c, best, moved = trial, value, True
+                            break
+                        step /= 2.0
+                    if not moved:
+                        break
+            if best <= before:
+                break
+        return best
+
+    grid = [rise(i, e, {f: float(v) for f, v in c.items()}) for i, e, c in points]
+    solved = [{k: float(ambient + t[r]) for r, k in enumerate(keys)} for t in grid]
+    out = {k: (min(t[k] for t in solved), max(t[k] for t in solved)) for k in keys}
+    if not varied:
+        return solved, out
+    for r, k in enumerate(keys):
+        for sense in (-1.0, 1.0):
+            # from the grid's best few points: two peaks can share a grid cell (the fuzz found one along the polymer
+            # joints from the best point, the higher one along the unknown joints from the second best)
+            starts = sorted(range(len(points)), key=lambda p: -sense * solved[p][k])[:STARTS]
+            best = max(climb(r, sense, points[p]) for p in starts)
+            lo_t, hi_t = out[k]
+            out[k] = (min(lo_t, ambient - best), hi_t) if sense < 0 else (lo_t, max(hi_t, ambient + best))
+    return solved, out
 
 
 def flows(nodes: dict, temps: dict, ambient: float, h: float, scale_e: str = "nominal", airs: tuple = ()) -> float:
@@ -300,13 +432,11 @@ class ThermalNetwork:
                                 f"{shown}{more}", source=self.source, code="missing-input")
         airs = self._airs(nodes)
         nominal = solve_network(nodes, links, q, self.ambient, self.h[0], airs=airs)
-        corners_solved = [solve_network(nodes, links, q, self.ambient, self.h[i], e, c, airs, i)
-                          for i, e, c in corners(links)]
+        corners_solved, ends = extremes(nodes, links, q, self.ambient, self.h, airs)
         values, origins, bands = {}, {}, {}
         for k, nd in nodes.items():
             t = nominal[k]
-            lo = min(min(c[k] for c in corners_solved), t)
-            hi = max(max(c[k] for c in corners_solved), t)
+            lo, hi = min(ends[k][0], t), max(ends[k][1], t)
             if nd.of is None:
                 keys = (k, CableKey(k.path)) if nd.cable else (k,)
                 for key in keys:
@@ -314,7 +444,9 @@ class ThermalNetwork:
         for part, segs in _segments(nodes).items():
             t = max(nominal[k] for k in segs)
             each = [max(c[k] for k in segs) for c in corners_solved]
-            lo, hi = min(min(each), t), max(max(each), t)
+            # its hottest segment's least is at least each segment's own least (`extremes`), and at most the grid's
+            lo = min(min(each), max(ends[k][0] for k in segs), t)
+            hi = max(max(ends[k][1] for k in segs), t)
             cable = nodes[segs[0]].cable
             for key in ((part, CableKey(part.path)) if cable else (part,)):
                 values[key], bands[key] = t, (lo, hi)
@@ -352,9 +484,8 @@ class ThermalNetwork:
                                  "assumed)"))
         for air in airs:
             t = nominal[air.key]
-            each = [c[air.key] for c in corners_solved]
-            assumed.append(Input(f"inside air {air.key.path}", f"{t:.1f}°C ({min(each + [t]):.1f} to "
-                                 f"{max(each + [t]):.1f})", "derived",
+            assumed.append(Input(f"inside air {air.key.path}", f"{t:.1f}°C ({min(ends[air.key][0], t):.1f} to "
+                                 f"{max(ends[air.key][1], t):.1f})", "derived",
                                  f"{air.flow * 3600:g}m³/h through it (ρ·c_p {AIR_RHO_CP:g} J/m³K), inside h "
                                  f"{air.h[0]:g} W/m²K ({air.h[1]:g} to {air.h[2]:g}), {len(air.walls)} wall(s) "
                                  f"half inside, {len(air.members)} part(s) in it"))
@@ -400,6 +531,24 @@ def _segments(nodes: dict) -> dict:
     return out
 
 
-__all__ = ["AIR_RHO_CP", "Air", "BAND_COVERS", "BIOT", "MAX_SEGMENTS", "SEGMENT_MM", "STEPS", "ThermalAir",
-           "ThermalLink", "ThermalNode", "SIGMA", "ThermalNetwork", "corners",
-           "family_points", "families", "flows", "node_heat", "solve_network"]
+__all__ = [
+    "AIR_RHO_CP",
+    "BAND_COVERS",
+    "BIOT",
+    "MAX_SEGMENTS",
+    "SEGMENT_MM",
+    "SIGMA",
+    "STEPS",
+    "Air",
+    "ThermalAir",
+    "ThermalLink",
+    "ThermalNetwork",
+    "ThermalNode",
+    "corners",
+    "extremes",
+    "families",
+    "family_points",
+    "flows",
+    "node_heat",
+    "solve_network",
+]

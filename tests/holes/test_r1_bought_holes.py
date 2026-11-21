@@ -12,8 +12,12 @@ from aicad.core.graph import ModelError
 from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume_props
-from aicad.parts import (BallNut, BearingBlock, Board, Bracket, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
-                         ShaftSupport, data, drive_data, frame_data, screw_data)
+from aicad.kits.mech import (BallNut, BearingBlock, EndSupport, FlangeNut, Nema, PillowBlock, Rail, ShaftSupport,
+                             screw_data)
+from aicad.kits.cnc import Board, Bracket, board_data
+from aicad.kits.cnc import frame_data
+from aicad.kits.mech.catalogue import data
+from aicad.parts import Foot, foot_data
 from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
@@ -161,7 +165,7 @@ def test_any_screw_thinner_than_a_stated_hole_passes_and_a_thicker_one_is_named(
 def test_the_maker_hole_helper_states_the_hole_for_the_specs_screw_or_stays_bare():
     """`_maker_holes(screw, d, cbore)`: the stated hole for a spec's screw (its Sourced numbers read plain), a bare
     diameter when the spec names no screw."""
-    s = drive_data.KEYSTONE_FEET["720"]
+    s = foot_data.KEYSTONE_FEET["720"]
     stated = _maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))
     assert stated.fit == "stated" and stated.item is M3 and stated.bore_d == _plain(s.hole_d)
     assert stated.seat == "counterbore" and stated.seat_length == _plain(s.cb_depth)
@@ -175,7 +179,7 @@ def test_the_hardware_helper_is_the_port_kwargs_for_a_screw():
 
 
 def _no_screw_foot():
-    return Foot(spec=dataclasses.replace(drive_data.KEYSTONE_FEET["720"], name="MY_FOOT", screw=None))
+    return Foot(spec=dataclasses.replace(foot_data.KEYSTONE_FEET["720"], name="MY_FOOT", screw=None))
 
 
 def test_a_foot_naming_no_screw_builds_bare_and_the_refusals_name_the_field():
@@ -212,13 +216,13 @@ def test_the_field_hint_suggests_the_screw_the_hole_takes(d, screw):
 def test_a_board_of_your_own_with_a_small_hole_builds_bare_and_names_the_field():
     """R1 review T1: BoardSpec(screw=) defaults to None like the other specs, so a 2.5mm-holed board builds (it did
     before R1) and screw_fits says which field to give."""
-    mine = dataclasses.replace(drive_data.ARDUINO_UNO, name="my_board", hole_d=2.5 * mm, screw=None)
+    mine = dataclasses.replace(board_data.ARDUINO_UNO, name="my_board", hole_d=2.5 * mm, screw=None)
     holes = Board(spec=mine).record().mounting_holes
     assert holes.spec is None and holes.r == pytest.approx(1.25)
     with pytest.raises(ModelError) as exc:
         screw_fits(M2_5, 8 * mm, through=holes, into=_tapped(M2_5))
     assert "BoardSpec(..., screw=M2)" in exc.value.message, exc.value.message
-    assert all(b.screw is M3 for b in drive_data.BOARDS.values())  # the four in the tables keep theirs
+    assert all(b.screw is M3 for b in board_data.BOARDS.values())  # the four in the tables keep theirs
 
 
 def test_a_recess_with_only_a_diameter_does_not_mention_a_counterbore():
@@ -352,9 +356,9 @@ def test_the_helical_couplers_rating_note_begins_assumed():
 def test_the_your_own_lines_for_a_board_and_a_foot_show_the_screw(capsys, query, kind, needle):
     """R1 batch 2: a custom board or foot builds bare without `screw=`; its example says where to give one."""
     from aicad.cli import main
-    from aicad.replies import CUSTOM_BY_KIND
+    from aicad.replies import own_lines
 
-    assert any(needle in line for line in CUSTOM_BY_KIND[kind]), CUSTOM_BY_KIND[kind]
+    assert any(needle in line for line in own_lines(kind)), own_lines(kind)
     assert main(["catalog", query]) == 0
     own = [line for line in capsys.readouterr().out.splitlines() if line.startswith(("your own: ", "  ("))]
     assert any(needle in line for line in own), own
@@ -365,10 +369,10 @@ def test_the_your_own_lines_for_a_board_and_a_foot_show_the_screw(capsys, query,
     (ShaftSupport, data.SK8, "holes", "screws"),
     (BearingBlock, data.SC8UU, "through_holes", "through"),
     (PillowBlock, data.KFL08, "holes", "screws"),
-    (Board, drive_data.ARDUINO_UNO, "mounting_holes", "mounting"),
+    (Board, board_data.ARDUINO_UNO, "mounting_holes", "mounting"),
     (Nema, data.NEMA23, "screw_holes", "screws"),
     (Rail, data.MGN12, "holes", "screws"),
-    (Foot, drive_data.KEYSTONE_FEET["720"], "hole", "screw"),
+    (Foot, foot_data.KEYSTONE_FEET["720"], "hole", "screw"),
     (BallNut, screw_data.NUT_1204, "holes", "screws"),
     (EndSupport, screw_data.BK10, "holes", "screws"),
     (EndSupport, screw_data.FK10, "holes", "screws"),

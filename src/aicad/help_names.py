@@ -3,7 +3,7 @@ a docstring or a dataclass's fields without Python's `inspect` (four probe runs 
 
 A name is looked up as written in a part file: `Swing` or `mech.Swing` (`from aicad.kits import mech`),
 `BallBearingSpec` or `parts.BallBearingSpec`, `aicad.kits.mech.Swing`, a member by its dotted path
-(`mech.Swing.to`, `parts.NEMA17.torque`), or a namespace itself (`mech`). A bare name is looked for in `aicad`'s
+(`mech.Swing.to`, `mech.NEMA17.torque`), or a namespace itself (`mech`). A bare name is looked for in `aicad`'s
 own names, then in each namespace of `namespaces()` (every kit's from its help file, `aicad.kit_help`); a name spelt so once in any case is that one (`swing`); a name
 two namespaces export for different things (`hex_key`) prints both pages. A name nothing exports raises
 `UnknownNameError`, naming the close names.
@@ -28,9 +28,10 @@ from aicad.errors import AicadError
 from aicad.kit_help import kits as kit_helps
 
 # The core's namespaces: (the prefix, the module, how a part file imports it), in the order a bare name is looked for
-# (the kits' after them, so `Spindle`, which `aicad.parts` re-exports, reads as the examples import it): a namespace with an import line is written by its prefix (`mech.Swing`, after
-# `from aicad.kits import mech`); one without, by the name alone (`from aicad.parts import LM8UU`); "" is aicad's own
-# names (`from aicad import reach`). Every kit's namespace comes from its help file (`aicad.kit_help`): `namespaces()`.
+# (the kits' after them, so a core part, `Foot`, is never read as a kit's): a namespace with an import line is
+# written by its prefix (`mech.Swing`, after `from aicad.kits import mech`); one without, by the name alone
+# (`from aicad.parts import Foot`); "" is aicad's own names (`from aicad import reach`). Every kit's namespace comes
+# from its help file (`aicad.kit_help`): `namespaces()`.
 NAMESPACES = (
     ("", "aicad", None),
     ("parts", "aicad.parts", None),

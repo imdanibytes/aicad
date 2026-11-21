@@ -21,7 +21,7 @@ from aicad import *
 from aicad import hole
 from aicad.cards import nema_motor
 from aicad.kits import mech
-from aicad.parts import MGN12, BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail, screw_data
+from aicad.kits.mech import MGN12, BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail, screw_data
 
 BK, BF, NUT = screw_data.BK10, screw_data.BF10, screw_data.NUT_1204
 

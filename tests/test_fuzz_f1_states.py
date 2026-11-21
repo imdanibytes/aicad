@@ -14,7 +14,7 @@ from hypothesis import strategies as st
 from aicad import Assembly, build, joint, mm
 from aicad.checks import Reach
 from aicad.kernel import states as S
-from aicad.parts import Carriage, Rail, carriage
+from aicad.kits.mech import Carriage, Rail, carriage
 from tests.test_f1_states import Bed, Upright
 
 RAIL = 200.0

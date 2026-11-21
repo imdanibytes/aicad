@@ -160,7 +160,7 @@ class Metal:
     g: Sourced | None = None
 
 
-EXTRUSION_PREFIX = "extrusion_"  # an aicad.parts.Extrusion's effective-density material: `extrusion_<profile>`
+EXTRUSION_PREFIX = "extrusion_"  # an cnc.Extrusion's effective-density material: `extrusion_<profile>`
 EXTRUSION_METAL = "aluminium_6063"  # the metal a spec of your own's extrusion is (a catalogue one's `extends` it)
 
 METAL_FAMILY = "metal"

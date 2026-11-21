@@ -279,8 +279,8 @@ def test_a_contacts_derived_pins_follow_its_parts_wiring():
     """A switch of your own (W5 Task 4: the catalogue's rows declare their pins) derives its contacts."""
     import dataclasses
 
-    from aicad.parts import LimitSwitch
-    from aicad.electrics.device_catalogue import switch
+    from aicad.kits.devices import LimitSwitch
+    from aicad.kits.devices.device_catalogue import switch
     nc = LimitSwitch(spec=dataclasses.replace(switch("D2HW_ROLLER"), name="MY_SWITCH"))
     nc.record()
     assert [p.role for p in pins_of(nc.ports["contacts"])] == ["com", "nc"]
@@ -294,8 +294,8 @@ def test_a_catalogue_part_with_no_pins_still_records_and_derives():
     catalogue's rows declare theirs, so these are rows of your own)."""
     import dataclasses
 
-    from aicad.parts import PowerSupply, StepperDriver
-    from aicad.electrics.device_catalogue import driver, supply
+    from aicad.kits.devices import PowerSupply, StepperDriver
+    from aicad.kits.devices.device_catalogue import driver, supply
     psu = PowerSupply(spec=dataclasses.replace(supply("LRS-350-48"), name="MY_PSU"))
     drv = StepperDriver(spec=dataclasses.replace(driver("DM556T"), name="MY_DRIVER"))
     psu.record()
@@ -394,7 +394,7 @@ def test_needed_pins_leave_out_what_a_cable_need_not_land():
 
 
 def test_a_contacts_needed_pins_follow_its_switchs_wiring():
-    from aicad.parts import LimitSwitch
+    from aicad.kits.devices import LimitSwitch
     three = (Pin("C", "com"), Pin("NO", "no"), Pin("NC", "nc"))
     assert _wired(Power.signal("out", form="contact"), three) == (["C", "NO"], ["NC"])  # no wiring: NO assumed
     assert _wired(Power.signal("out", form="contact"), (Pin("C", "com"), Pin("NC", "nc"))) == (["C", "NC"], [])

@@ -5,7 +5,8 @@ hole, and the screws a bought part brings."""
 import pytest
 
 from aicad import M5, Assembly, Box, Holes, Part, build, hole, mm, reach, screw_fits, xyz
-from aicad.parts import Clip, Coupler, Foot
+from aicad.parts import Clip, Foot
+from aicad.kits.mech import Coupler
 from aicad.hole.checks import derived_length
 from aicad.kernel.fab_screws import fasteners, screw_rows, supplied_rows
 
@@ -244,7 +245,8 @@ def test_a_clip_with_a_base_gets_a_stock_length_and_one_without_stays_to_suit():
 
 
 def test_a_couplers_clamp_screws_and_a_foots_stud_come_with_them():
-    from aicad.parts import Coupler, Foot
+    from aicad.kits.mech import Coupler
+    from aicad.parts import Foot
 
     class Two(Assembly):
         def build(self):

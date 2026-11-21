@@ -15,7 +15,7 @@ from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, V, W, g, inch, mm, require, rpm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
-from aicad.parts.drive_data import Factor
+from aicad.core.sources import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -509,7 +509,7 @@ class ToolSpec(_BoughtIn):
     @property
     def material(self) -> str:
         """Its effective material: its mass over its modelled body. The six catalogue heads' are registered
-        (`aicad.materials.pseudo`: `spindle_<name>`); a spec of your own is `spindle_custom_<name>`, whose density its
+        (`aicad.kits.cnc.cnc_materials`: `spindle_<name>`); a spec of your own is `spindle_custom_<name>`, whose density its
         `Spindle` carries (`Spindle.own_density`, from `effective_density()`: nothing global is written, and a
         catalogue head's name with other numbers is yours, not the catalogue's). A spec with no mass or no body reads
         the project's default material: `Spindle` refuses it when it builds."""

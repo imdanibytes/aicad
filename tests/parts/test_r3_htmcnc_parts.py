@@ -7,8 +7,9 @@ import pytest
 
 from aicad import M5, Assembly, build, deg, joint, mm, no_interference, screw_fits
 from aicad.kernel.evaluate import port_frame
-from aicad.parts import Bracket, EndMill, Extrusion, PartError, Spindle, TNut
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import Bracket, EndMill, Extrusion, Spindle, TNut
+from aicad.parts import PartError
+from aicad.kits.cnc import frame_data as fd
 from aicad.kits.cnc import tool_data as td
 
 

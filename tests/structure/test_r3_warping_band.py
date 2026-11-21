@@ -1,5 +1,5 @@
 """R3 Task 6 (spec §2, last three bullets): Misumi's six profiles carry their traced outlines and the warping solve's It
-as data (`aicad.parts.frame_data`), banded by what the fixtures support (`member_bands.torsion`): a single-module
+as data (`aicad.kits.cnc.frame_data`), banded by what the fixtures support (`member_bands.torsion`): a single-module
 profile ±7%, a multi-module one from its solve to the typical 0.10·I. An open thin-walled member joined at both ends
 by spread patterns takes Vlasov's factor at its stiff end (`member_bands.warping_band`), St Venant's at its soft
 end. Pure: the kernel's solve of the same outlines is tests/kernel/test_r3_sections.py."""
@@ -9,7 +9,7 @@ import pytest
 
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity
-from aicad.parts import frame_data as fd
+from aicad.kits.cnc import frame_data as fd
 from aicad.structure import member_bands as mb
 
 E, G = 69000.0, 26000.0  # 6061, the feasibility study's A4

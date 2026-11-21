@@ -186,12 +186,12 @@ def test_cable_pe_refusals():
 
 
 def test_part_refusals():
-    from aicad.parts import IecInlet
+    from aicad.kits.devices import IecInlet
     from aicad.parts.data import PartError
 
     with pytest.raises(PartError, match="over its own"):
         IecInlet(fuse="LF218_T10A", spec=__import__("dataclasses").replace(
-            __import__("aicad.electrics.mains_catalogue", fromlist=["inlet"]).inlet(), amps=6.0)).record()
+            __import__("aicad.kits.devices.mains_catalogue", fromlist=["inlet"]).inlet(), amps=6.0)).record()
     with pytest.raises(PartError, match="rating"):
         IecInlet(mains=400 * V).record()
 
@@ -206,7 +206,8 @@ def test_ac_amps_rows_refusals():
 GLAND_PROJECT = '''
 from aicad import *
 from aicad import hole
-from aicad.parts import GLAND_M16, Cable, CableGland, cables_ok
+from aicad.kits.devices import GLAND_M16, CableGland
+from aicad.parts import Cable, cables_ok
 
 
 class Plate(Part):

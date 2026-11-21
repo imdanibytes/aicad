@@ -8,7 +8,7 @@ from hypothesis import strategies as st
 from aicad import N, m, mm, um
 from aicad.errors import AicadError
 from aicad.kits import cnc, mech
-from aicad.parts import Carriage
+from aicad.kits.mech import Carriage
 
 BLOCK = Carriage("MGN12H")
 VALUE = st.one_of(st.none(), st.floats(-1.0, 1.0, allow_nan=False).map(lambda v: v * mm),

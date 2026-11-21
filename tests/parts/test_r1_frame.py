@@ -7,7 +7,9 @@ import pytest
 from aicad import M5, M6, M8, Assembly, N, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
 from aicad.catalog import clearance_table
 from aicad.kernel.faces import bounds, volume_props
-from aicad.parts import Bracket, Extrusion, PartError, TNut, frame_data as fd
+from aicad.kits.cnc import Bracket, Extrusion, TNut
+from aicad.kits.cnc import frame_data as fd
+from aicad.parts import PartError
 from aicad.materials import density, names
 
 
@@ -95,7 +97,7 @@ def test_the_catalog_line_says_how_to_import_and_place_an_extrusion(capsys):
 
     assert main(["catalog", "hfs5-2040"]) == 0
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("extrusion HFS5-2040"))
-    assert "(from aicad.parts import HFS5_2040)" in line and "grid=20mm" in line, line
+    assert "(from aicad.kits.cnc import HFS5_2040)" in line and "grid=20mm" in line, line
     assert 'place it: Extrusion("HFS5-2040", length=...)' in line and line.count("check your part") == 1, line
 
 

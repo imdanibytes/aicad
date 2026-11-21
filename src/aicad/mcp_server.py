@@ -68,8 +68,8 @@ stdout carries only the protocol.
 The resource `aicad://reference/features` is the text of `aicad help
 features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
-help lints` (`aicad.lints`, M2d), `aicad://reference/screws` and `/machines` those of `aicad help screws` and
-`machines` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
+help lints` (`aicad.lints`, M2d), `aicad://reference/machines` that of `aicad help machines`
+(`aicad.parts.help`, R1; `/screws` is the mech kit's), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.electrics.elec_help`, W3),
 `aicad://reference/wiring` that of `aicad help wiring` (`aicad.electrics.wiring_help`, W5),
@@ -145,7 +145,7 @@ from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text, topic_text
-from aicad.traits import traits_text
+from aicad.traits_help import traits_text
 from aicad.sim import sim_text
 from aicad.analysis.help import analyses_text
 from aicad.kit_help import topics as kit_topics
@@ -153,7 +153,7 @@ from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.electrics.elec_help import electrics_text
 from aicad.electrics.wiring_help import wiring_text
-from aicad.parts.help import cables_text, clips_text, machines_text, screws_text
+from aicad.parts.help import cables_text, clips_text, machines_text
 from aicad.fab_help import fab_text
 from aicad.drawing.help import drawing_text as drawing_help_text
 from aicad.render_help import render_text
@@ -195,7 +195,7 @@ For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, 
 aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
 For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
 mech.BallScrewPair and drives' speed, thrust and holding. For a machine's travel, reach, chains, feet and frame,
-aicad://reference/machines: turns(allow=), covers_ok, DragChain, feet_ok, Extrusion. For a machine tool's spindle,
+aicad://reference/machines: turns(allow=), covers_ok, cnc.DragChain, feet_ok, Extrusion. For a machine tool's spindle,
 cutter and cut (the CNC kit), aicad://reference/cutting: cutting_force (state the force you design to).
 For the cables (a motor's or a spindle's to its controller, through a drag chain), aicad://reference/cables: Cable,
 junctions before the chain, yield from cables_ok(self, by=[...]), aicad export --format cables. To hold them,
@@ -227,8 +227,8 @@ holds_ok(), Load, Support, the bounds, allowables and joints; type no force the 
 deflects under a load (a bracket's end, a jaw under its clamp), aicad://reference/stiffness: structure.stiffness_ok
 with a stated tolerance and force, its band, the terms that decide it and their fixes; a machine tool's tip under its
 cut is the CNC kit's tip_ok (aicad://reference/tip).
-Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
-sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
+Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are the mech kit's (aicad.kits.mech),
+the joining hardware aicad.parts', each with sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
 reference page, a line each: aicad://reference.
 To find a name or a rule, call `find` (one search over every reference page, exported name, skill, guide and
@@ -1063,7 +1063,6 @@ MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 TRAITS_URI = "aicad://reference/traits"  # aicad help traits (part traits)
 CATALOG_URI = "aicad://reference/catalog"  # aicad help catalog: the parts catalog (aicad.library)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
-SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
 def _kit_page(name: str):
     """A kit's help topic (`aicad.help_pages.TOPICS`) as a resource's function: read on first use."""
     def page() -> str:
@@ -1237,9 +1236,6 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(CATALOG_URI, name="catalog", mime_type="text/plain",
                     description="the parts catalog: aicad's rows, the part classes aicad and its kits export and your "
                                 "project's own, searched and used alike (aicad help catalog)")(_kit_page("catalog"))
-    server.resource(SCREWS_URI, name="screws", mime_type="text/plain",
-                    description="ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, "
-                                "drives' speed, thrust and holding (the text of aicad help screws)")(screws_text)
     server.resource(MACHINES_URI, name="machines", mime_type="text/plain",
                     description="a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, "
                                 "feet_ok, extrusions (the text of aicad help machines)")(machines_text)

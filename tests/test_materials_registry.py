@@ -121,8 +121,8 @@ def test_a_model_names_what_a_material_lacks_and_the_lines_that_add_it():
 @pytest.mark.parametrize(("name", "owner", "family"), [
     ("pla", "core", "plastic"), ("steel", "core", "metal"), ("carbide", "core", "metal"), ("fr4", "core", "laminate"),
     ("rubber", "core", "elastomer"), ("aluminium_6063", "core", "metal"),
-    ("stepper_motor", "core", "pseudo"), ("spindle_kress_800", "core", "pseudo"),
-    ("extrusion_hfs5_2020", "core", "pseudo"),
+    ("pcb_assembly", "core", "pseudo"),  # the kits' own pseudo materials are theirs (open core O5)
+    ("stepper_motor", "mech", "pseudo"), ("spindle_kress_800", "cnc", "pseudo"), ("extrusion_hfs5_2020", "cnc", "pseudo"),
     ("oak", "wood", "wood"), ("white_pine", "wood", "wood"),
     ("c24", "framing", "timber"), ("plywood", "framing", "board"), ("mdf", "framing", "board"),
     ("nbr", "mould", "elastomer"), ("tread_compound", "mould", "elastomer"),

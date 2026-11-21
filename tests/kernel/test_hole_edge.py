@@ -5,9 +5,9 @@ outline (the router's controller), and the Board's wells, narrowed so a maker's 
 import pytest
 
 from aicad import M3, M4, M5, Box, Holes, Part, build, hole, mm, thread
-from aicad.parts import Board
-from aicad.parts.boards import WELL, WELL_WALL, well_d
-from aicad.parts.drive_data import BOARDS, MKS_DLC32
+from aicad.kits.cnc import Board
+from aicad.kits.cnc.boards import WELL, WELL_WALL, well_d
+from aicad.kits.cnc.board_data import BOARDS, MKS_DLC32
 from aicad.profile import Profile
 
 PROFILES = {"cnc": Profile(process="cnc", material="aluminium_6061"), "fdm": Profile(process="fdm"),

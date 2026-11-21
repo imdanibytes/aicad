@@ -102,7 +102,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.traits import has as has_trait
+from aicad.traits import capable
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
 from aicad.kits.mech.spec import check_of
 from aicad.core.units import is_number as _number
@@ -217,7 +217,7 @@ def _in_plane(tube) -> bool:
 
 
 def _rail(link, tube, what: str, source):
-    if not has_trait(tube, "tube") or not _legs(tube):
+    if not capable(tube, "tube-member") or not _legs(tube):
         raise _bad(f"Sling {what} is a tube placed by weld.tube (self.seat.rail_l), got {value_text(tube)}", source)
     if tube is not link and getattr(tube, "owner", None) is not link:
         raise _bad(f"Sling {what} {short_name(tube)} is no tube of {short_name(link)}: a rail is one of its link's "
@@ -337,8 +337,8 @@ class LinkMember:
 
 
 def _tubes(link) -> list:
-    return [link] if has_trait(link, "tube") else [c for c in getattr(link, "children", {}).values()
-                                                   if has_trait(c, "tube")]
+    return [link] if capable(link, "tube-member") else [c for c in getattr(link, "children", {}).values()
+                                                   if capable(c, "tube-member")]
 
 
 def members_of(link) -> list:
@@ -1201,7 +1201,7 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
                 continue
             u, v = linkage.pin_point(pin)
             for link in (pin.a, pin.b):
-                tubes = [p for top in linkage.members(link) for p in _parts_under(top) if has_trait(p, "tube")]
+                tubes = [p for top in linkage.members(link) for p in _parts_under(top) if capable(p, "tube-member")]
                 try:
                     plates[(id(pin), id(link))] = pin_plates(reader, linkage.members(link), linkage.frame,
                                                              linkage.origin, linkage.world(u, v), linkage.n, pin.d,

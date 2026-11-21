@@ -1,32 +1,59 @@
-"""Searching every catalogue: the catalog's own items (`aicad.catalog`) and the bought-in parts', cables', clips' and
-electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`). It sits above them all, so `aicad.catalog` stays a
-leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
+"""Searching every catalogue: the catalog's own items (`aicad.catalog`), the bought-in parts', cables', clips' and
+electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`) and each kit's rows (`Kit.rows`). It sits above them
+all, so `aicad.catalog` stays a leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
 from aicad.catalog import FLAT_WORDS, ITEMS, import_name
 from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
 from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
-from aicad.electrics.device_catalogue import ITEMS as ELECTRICS
-from aicad.electrics.mains_catalogue import ITEMS as MAINS
+from aicad.electrics.device_sockets import ITEMS as SOCKETS
+from aicad.kit import function, generation, kits
 from aicad.parts.clinch_data import ITEMS as CLINCH
-from aicad.parts.data import ITEMS as BOUGHT_IN
-from aicad.parts.dc_motor_data import ITEMS as DC_MOTORS  # E5
-from aicad.parts.drive_data import ITEMS as DRIVES
+from aicad.parts.data import ITEMS as TOOLS
 from aicad.parts.fastener_data import ITEMS as FASTENERS
-from aicad.parts.frame_data import ITEMS as FRAMES
+from aicad.parts.foot_data import ITEMS as FEET
 from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circlips, seals, shims, plugs
 from aicad.parts.pin_data import ITEMS as PINS
 from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
-from aicad.parts.screw_data import ITEMS as SCREWS
-from aicad.kits.cnc.tool_data import ITEMS as TOOLS
+
+
+def kit_rows(rank: str | None = None) -> list[tuple[str, object]]:
+    """`(kit module, row)` for each row a registered kit sells (`Kit.rows`, open core O5), in the kits' load order;
+    with `rank`, only the kits' of that rank (`Kit.rank`: "parts" or "wiring")."""
+    return [(kit.module, item) for kit in kits() if rank in (None, kit.rank) for name in kit.rows
+            for item in function(name)]
 
 
 def all_items() -> list[object]:
-    """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
-    G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.kits.cnc.tool_data.ITEMS`, R1;
-    `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.electrics.device_catalogue.ITEMS`, W3; `aicad.electrics.mains_catalogue.ITEMS`, W4)."""
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
-            *PINS, *CLINCH, *PLASTIC_SCREWS, *GEARBOX, *DC_MOTORS]
+    """The catalog's items, then the rows of each kit of `Kit.rank` "parts" (the mech kit's motion parts, the cnc
+    kit's frame, head, boards and drag chains), then the core's tools that reach a screw, feet, cables, clips and
+    sockets, then the rows of each kit of rank "wiring" (the devices kit's switches, supplies, drivers and mains
+    side), then the rest of the core's (fasteners, pins, clinch nuts, plastics screws and gearbox hardware). The order
+    is a query's ranking (`lookup`): a machine's parts (a motor, a spindle, a board) before what wires or fixes them
+    (a driver, a governor, a cable), as when they were all aicad.parts'."""
+    return [*ITEMS, *(item for _, item in kit_rows("parts")), *TOOLS, *FEET, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES,
+            *SOCKETS, *(item for _, item in kit_rows("wiring")), *FASTENERS, *PINS, *CLINCH, *PLASTIC_SCREWS,
+            *GEARBOX]
+
+
+_MODULES: dict = {}  # "generation" -> the registry's when built; "of" -> id(row) -> (row, its kit's module)
+
+
+def module_of(item) -> str:
+    """The module a bought-in row is imported from: its kit's (`Kit.rows`), else `aicad.parts`. The rows' modules are
+    read once per registry generation (`aicad.kit.generation`)."""
+    kits()  # the built-in kits loaded first: loading them changes the generation
+    if _MODULES.get("generation") != generation():
+        _MODULES["of"] = {id(row): (row, module) for module, row in reversed(kit_rows())}  # the first kit's wins
+        _MODULES["generation"] = generation()
+    found = _MODULES["of"].get(id(item))
+    return found[1] if found is not None and found[0] is item else "aicad.parts"
+
+
+def rows(kind: str) -> dict:
+    """`{name: row}` of the catalog's rows of `kind` (`"power_supply"`, `"stepper_driver"`, `"limit_switch"`), in
+    the catalog's order: how the core reads a kit's rows (the devices kit's) without importing the kit."""
+    return {i.name: i for i in all_items() if i.kind == kind}
 
 
 def lookup(query: str) -> list[object]:

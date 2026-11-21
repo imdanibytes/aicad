@@ -1,5 +1,5 @@
 """The engineering checks measured (G2b spec §3): `drives`, `sag` and `lifts` on the evaluated model, each moved mass
-read (`kernel.mass`), each input recorded with its provenance (`Input`), each constant `aicad.parts.drive_data`'s
+read (`kernel.mass`), each input recorded with its provenance (`Input`), each constant `aicad.kits.mech.catalogue.drive_data`'s
 sourced one. Working units: N, mm, kg, s (torques in N·mm, printed in N·m)."""
 import math
 from dataclasses import dataclass
@@ -14,7 +14,7 @@ from aicad.kernel.faces import extent_along
 from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.sizing import torque_text
-from aicad.parts import drive_data as dd
+from aicad.kits.mech import drive_data as dd
 from aicad.traits import has
 from aicad.core.part_fields import optional
 from aicad.core.units import newtons_text as _n
@@ -143,7 +143,7 @@ def _drive(decl) -> _Drive:
                       "a smaller pulley (then check its teeth in mesh)", "a larger pulley",
                       "a longer motor, a smaller pulley or less acceleration")
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     screw = decl.link.screw
     if isinstance(decl.link, BallScrewPair):  # R1: Hiwin's efficiency at the balls' circle, TBI's rolled μ
@@ -445,11 +445,11 @@ def measure_drives(node: Built, decl, reader, axes: Built | None = None):
 
 
 def _no_torque(decl) -> str:
-    """A motor with no torque data in aicad.parts, and how to give it."""
+    """A motor with no torque data in the mech kit, and how to give it."""
     # (audit m11): the example its size's (a NEMA 23's 1.26N·m, as nema() names; a NEMA 17 at 40mm's)
     example = {23: "torque=1.26*N*m, inertia=300*g*cm**2", 17: "torque=0.45*N*m, inertia=57*g*cm**2"}.get(
         decl.motor.spec.size, "torque=<its holding torque>*N*m, inertia=<its rotor inertia>*g*cm**2")
-    return (f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no torque data in aicad.parts "
+    return (f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no torque data in the mech kit "
             f"(NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
             f"Nema(..., {example})")
 
@@ -595,7 +595,7 @@ def _short(node: Built, decl, axis: _Axis, torque, terms) -> str:
     pair, a = decl.link, decl.accel.value
 
     def fits(spec) -> str | None:  # the torque rule on `spec`: its lead, η, and its shaft's J (TBI's mass per metre)
-        from aicad.parts import screw_data as sd
+        from aicad.kits.mech import screw_data as sd
 
         r = spec.lead.value / (2 * math.pi)
         eta = sd.efficiencies(spec.lead.value, spec.pitch_d.value)[0]
@@ -619,7 +619,7 @@ def _finer_helps(decl, torque, terms) -> bool:
     torque falls with the lead); past it, the finer lead's higher speed reads less torque than the lead saves (on the
     1/speed tail always). `terms` as `_short`'s; η from the lead, as `_drive` reads it."""
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     force, _, rotor, screw_j, sf = terms
     pair, a = decl.link, decl.accel.value
@@ -733,7 +733,7 @@ def _span(node: Built, decl, axis: _Axis, u=None):
     I4): a ball screw with no fixed unit is held by nothing along it ("free"), whatever floats it; a lead screw's
     supported ends (pillow blocks with collars) stay supported-supported."""
     from aicad.kits.mech.slide import BallScrewPair, support_kind
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     pair = decl.link
     supports = pair.supports
@@ -768,7 +768,7 @@ def _others(node: Built, decl, axis: _Axis, *, coarser: bool, read=None, fits=No
     motor's pull-out is read to; in words, with its units; "" for none (or a lead screw). `fits`:
     the torque rule on a spec, its figures in words, None when short there."""
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     pair = decl.link
     if not isinstance(pair, BallScrewPair):
@@ -801,7 +801,7 @@ def _critical_fixes(pair, fixity: str, root: float, span: float, n: float) -> st
     (THK eq. 7 solved for L), a floating end on a fixed-free screw, a fixed unit at each end for a lead screw not
     already so (a ball screw has one fixed end: its journals), as words joined by commas."""
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     longest = math.floor(math.sqrt(sd.SPEED_FACTOR[fixity].value * root * 1e7 / n))
     fixes = [f"its free end within {longest}mm of its support" if fixity == "fixed-free" else
@@ -824,7 +824,7 @@ def _speed_rule(node: Built, decl, axis: _Axis):
     from aicad.checks import short_name
     from aicad.kernel.measure import _result
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     pair = decl.link
     lead = pair.lead.value
@@ -923,7 +923,7 @@ def _nut_reach(node: Built, decl, axis: _Axis, from_at: float, u=None) -> float:
 def _stronger_coupler(spec, held: float) -> str:
     """A catalogue coupler for the same two shafts rated over `held` (N·m), its call (one of its own kind first, the
     lowest rated); else a current limit alone."""
-    from aicad.parts.data import COUPLERS
+    from aicad.kits.mech.catalogue.data import COUPLERS
 
     found = sorted((c for c in COUPLERS if c.torque is not None and c.torque.value > held and
                     abs(c.d1.value - spec.d1.value) < 1e-9 and abs(c.d2.value - spec.d2.value) < 1e-9),
@@ -937,7 +937,7 @@ def _stall_fix(pair, held: float) -> str:
     motor, or (a ball screw) the first larger catalogue screw whose own fixed unit takes the thrust through its lead
     (a unit fits only the screw machined for it); a lead screw's fixed unit is not matched to a journal."""
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     fix = "a driver current limit (allow(\"stall-thrust\", reason=...)), a smaller motor"
     if not isinstance(pair, BallScrewPair):
@@ -959,7 +959,7 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
     permissible axial load, and its holding torque against the coupler's rating: over either warns `stall-thrust`."""
     from aicad.kernel.measure import _result
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     pair = decl.link
     lead = pair.lead.value
@@ -1044,7 +1044,7 @@ def _buckling_fixes(pair, fixity: str, root: float, peak: float, anchor: str, le
     whose yield and buckling over this `length` clear it). Past the root's yield (eq. 6) a shorter
     stroke or another fixity holds nothing: a larger screw alone."""
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     ball = isinstance(pair, BallScrewPair)
     larger = "a larger screw"
@@ -1133,7 +1133,7 @@ def _holding_rule(node: Built, decl, axis: _Axis):
     from aicad.checks import short_name
     from aicad.kernel.measure import _result
     from aicad.kits.mech.slide import BallScrewPair
-    from aicad.parts import screw_data as sd
+    from aicad.kits.mech import screw_data as sd
 
     pair = decl.link
     name = short_name(decl.slide.part)

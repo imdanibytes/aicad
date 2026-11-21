@@ -8,7 +8,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import mm
-from aicad.parts import EndMill, PartError
+from aicad.kits.cnc import EndMill
+from aicad.parts import PartError
 from aicad.kits.cnc import tool_data as td
 from aicad.kits.cnc import tool_springs as sp
 
@@ -95,7 +96,8 @@ def test_stated_part_params_survive_a_copy(preload, k, bore):
     """T2 I3 and T3 I1: a carriage's preload and a spindle's stiffness and bore kept by `_copy_of`."""
     from aicad import N, um
     from aicad.core.part import _copy_of
-    from aicad.parts import Carriage, Spindle
+    from aicad.kits.mech import Carriage
+    from aicad.kits.cnc import Spindle
 
     assert _copy_of(Carriage("MGN12H", preload=preload)).preload == preload
     s = _copy_of(Spindle("DC52_500W", nose=45 * mm, stiffness=k * N / um, bore=bore * mm))

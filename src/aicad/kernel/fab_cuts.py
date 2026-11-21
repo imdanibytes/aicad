@@ -8,7 +8,7 @@ row for each crimp contact the catalogue names.
 - extrusions: each end's taps from `Extrusion.ends`, and any other `Holes` feature as an access hole;
 - drag chains: their links; belts: their length to buy (`fab_bom.belt_length`); spacer sleeves: cut from the tube
   their spec names (`SleeveSpec.stock`); hardware sold by its size (`sold_by_size`: a bolt, a pin) is no row; any
-  other part with a `length`: its length. A rail's and a ball screw's order comes from its spec's `cut` (`parts.stock_data.CutStock`, spec §6: the
+  other part with a `length`: its length. A rail's and a ball screw's order comes from its spec's `cut` (`mech.stock_data.CutStock`, spec §6: the
   length, the maker's cut tolerance, a ball screw's machined ends, the piece it is cut from; past the maker's longest
   piece, `fab-stock-length`); any other part's stock length is in no spec yet: its row says "gap: see GAPS.md" and has
   a `FabGap` of its own.
@@ -22,7 +22,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.gaps import FabGap
 from aicad.fab.tables import CutRow
 from aicad.kernel.fab_bom import _designation, _leaves, _words, belt_length
-from aicad.traits import has
+from aicad.traits import capable, has
 from aicad.core.part_fields import optional
 
 ROUND = 3  # mm: end distances and lengths to a thousandth
@@ -93,13 +93,17 @@ def _rail(node, desig, count, gaps, diags):
 _SHAPE = {"BK": "J", "FK": "H"}  # THK's journal shapes of the fixed units (FixedEnd's docstring)
 
 
+def _fixed(end) -> bool:
+    """Whether a ball screw's machined end is a fixed unit's (BK, FK: its journal steps to a thread and a motor
+    journal), not a floating one's (BF, FF: a plain journal with a snap-ring groove)."""
+    return hasattr(end, "thread_l")
+
+
 def _journal(end, journal=None) -> str:
     """One end's machining as THK's drawing gives it."""
-    from aicad.parts.screw_data import FixedEnd
-
     if end is None:
         return "plain thread to the tip"
-    if isinstance(end, FixedEnd):
+    if _fixed(end):
         e = journal if journal is not None else end.e
         shape = _SHAPE.get(end.unit[:2], "")
         return (f"{end.unit}: {shape + ', ' if shape else ''}Ø{_g(end.bearing.value)} h7 x {_g(e.value)}, "
@@ -119,7 +123,7 @@ def _supports(parent, node, cache) -> list:
     g = cache[id(parent)]
     name = next((n for n, c in parent.children.items() if c is node), None)
     return [parent.children[n].part.spec.name for n in (g.neighbours(name) if name else ())
-            if has(parent.children[n].part, "screw-support")]
+            if capable(parent.children[n].part, "thrust-support")]
 
 
 def _screw(node, parent, cache):
@@ -139,10 +143,8 @@ def _screw(node, parent, cache):
 
 
 def _extrusion(node, gaps):
-    from aicad.parts.frame_data import TAP_DEPTH
-
     spec, taps = node.part.spec, len(node.part.spec.taps())
-    tap = f"{spec.tap.name} tap x {taps}, {_g(TAP_DEPTH.value)}mm deep"
+    tap = f"{spec.tap.name} tap x {taps}, {_g(spec.tap_depth.value)}mm deep"
     return tuple(tap if e == "tap" else "none" for e in node.part.ends)
 
 
@@ -165,14 +167,12 @@ def _access(node, desig, ids, count) -> list:
 def _machined(spec) -> str:
     """A ball screw's ends as its order names them: each end's support unit and THK's shape ("BF10 (THK shape K) at
     end a, BK10 (J) at end b"), a plain end "a plain thread"."""
-    from aicad.parts.screw_data import FixedEnd
-
     fixed, floating = spec.ends()
 
     def one(e):
         if e is None:
             return "a plain thread"
-        shape = _SHAPE.get(e.unit[:2], "") if isinstance(e, FixedEnd) else "K"
+        shape = _SHAPE.get(e.unit[:2], "") if _fixed(e) else "K"
         return f"{e.unit} (THK shape {shape})" if shape else e.unit
 
     return f"{one(floating)} at end a, {one(fixed)} at end b"
@@ -186,7 +186,7 @@ def _order(node, desig, length, diags):
     cut = getattr(spec, "cut", None)
     if cut is None:
         return None
-    ball = has(node.part, "ball-screw")
+    ball = capable(node.part, "screw-track")
     name = spec.name if ball else f"{spec.name} rail"
     if not cut.fits(length):
         src = getattr(cut.longest, "source", None)
@@ -306,11 +306,11 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             a = b = "" if part.closed else "clamped: its engagement in the length"
             if part.closed:
                 stock = "a closed loop of its pitch length"
-        elif has(part, "rail"):
+        elif capable(part, "rail-track"):
             a, b = _rail(node, desig, count, gaps, diags)
-        elif has(part, "ball-screw"):
+        elif capable(part, "screw-track"):
             a, b = _screw(node, parent, cache)
-        elif has(part, "slotted"):
+        elif capable(part, "t-slot"):
             a, b = _extrusion(node, gaps)
             access += _access(node, desig, ids, count)
         elif has(part, "cable-carrier"):
@@ -319,7 +319,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         elif optional(part, "hardware_kind") == "sleeve":
             a = b = "square, deburred"
             stock = part.spec.stock
-        if has(part, "rail") or has(part, "ball-screw"):
+        if capable(part, "rail-track") or capable(part, "screw-track"):
             stock = _order(node, desig, length, diags)
         elif stock is None and isinstance(optional(part, "stock_length"), Quantity):
             # fab gaps 2026-11-07: a part of its own kind states the bar it is cut from (a DIN rail's 2m)

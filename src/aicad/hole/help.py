@@ -43,7 +43,7 @@ _LINES = (
     "(hole.clinch_thread(item), the part's own) is found and sized by the fab pack as into a tap",
     "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
     "  hole.bore(shaft, fit=\"snug\", shoulder=None, flat=None)  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a "
-    "Bearing's OD (aicad.parts' ball_bearing(\"608\") too), a linear bearing's (LM8UU, or a LinearBearing part) or a "
+    "Bearing's OD (the mech kit's ball_bearing(\"608\") too), a linear bearing's (LM8UU, or a LinearBearing part) or a "
     "diameter (6*mm); fit press, snug or slide; a printed bearing seat is hole.bore(BEARING_608, fit=\"press\") "
     "(22.1mm), while fit() is the old helper for a machined seat or an explicit allowance (no_interference(allow=)); "
     "shoulder=True leaves the bearing's own retaining lip at the far end (a ball bearing's housing shoulder, NSK's Da "

@@ -7,6 +7,7 @@ A call whose `...` is a size the project gives is built with the size in FILL; a
 terminal's port, a clip on a part, a tool's reach, a belt's or a cable's path, an end mill in a collet) is listed in
 CONTEXT by kind, so a new kind is never skipped silently; a row whose maker's drawing was not read is listed in UNREAD.
 """
+import importlib
 import re
 
 import pytest
@@ -16,15 +17,21 @@ from hypothesis import strategies as st
 import aicad
 import aicad.parts
 from aicad import build, mm
-from aicad.catalog_search import all_items
+from aicad.catalog_search import all_items, module_of
 from aicad.parts.data import PartError
-from aicad.parts.drive_data import MKS_DLC32, BoardSpec
+from aicad.kits.cnc.board_data import MKS_DLC32, BoardSpec
 from aicad.profile import Profile
 
 FILL = {"length": "200*mm", "stroke": "200*mm", "nose": "20*mm", "pitch": "15*mm"}
 CONTEXT = {"Terminal", "Socket", "ClipSpec", "TieSpec", "HexKey", "Screwdriver", "BeltSpec", "CableSpec", "ColletSpec"}
 UNREAD = {"EE-SX670", "E2E-X4MD1"}  # no body or length: the maker's drawing was not read (LimitSwitch says so)
-NAMESPACE = {**vars(aicad), **vars(aicad.parts)}
+NAMESPACES = {}  # the module a row is imported from (aicad.parts or its kit's, open core O5) -> its call's names
+
+
+def _namespace(module: str) -> dict:
+    if module not in NAMESPACES:
+        NAMESPACES[module] = {**vars(aicad), **vars(importlib.import_module(module))}
+    return NAMESPACES[module]
 
 
 def _calls() -> dict[str, tuple[str, str]]:
@@ -33,7 +40,7 @@ def _calls() -> dict[str, tuple[str, str]]:
         if not getattr(item, "bought_in", False):
             continue
         call = re.sub(r"(\w+)=\.\.\.", lambda m: f"{m[1]}={FILL.get(m[1], '...')}", item.part)
-        out.setdefault(call, (type(item).__name__, item.name))
+        out.setdefault(call, (type(item).__name__, item.name, module_of(item)))
     return out
 
 
@@ -41,15 +48,19 @@ CALLS = _calls()
 BUILT = {c: v for c, v in CALLS.items() if v[0] not in CONTEXT and v[1] not in UNREAD}
 
 
+def _eval(call: str):
+    return eval(call, _namespace(CALLS[call][2]))
+
+
 def test_only_the_listed_kinds_are_left_to_context():
     """A call still holding `...`, `self.` or a bare call of no part is one of CONTEXT's kinds."""
-    unbuilt = {kind for call, (kind, _) in CALLS.items() if "..." in call or "self." in call}
+    unbuilt = {kind for call, (kind, _, _) in CALLS.items() if "..." in call or "self." in call}
     assert unbuilt == CONTEXT, unbuilt ^ CONTEXT
 
 
 @pytest.mark.parametrize("call", sorted(BUILT))
 def test_each_bought_part_builds_clean(call):
-    result = build(eval(call, NAMESPACE), Profile(process="none"))
+    result = build(_eval(call), Profile(process="none"))
     stray = [(d.level, d.code, d.message) for d in result.diagnostics
              if d.level in ("warning", "error") and not d.suppressed_reason]
     assert result.ok and stray == [], stray
@@ -57,8 +68,8 @@ def test_each_bought_part_builds_clean(call):
 
 @pytest.mark.parametrize("name", sorted(UNREAD))
 def test_an_unread_row_says_so(name):
-    [call] = [c for c, (_, n) in CALLS.items() if n == name]
-    result = build(eval(call, NAMESPACE), Profile(process="none"))
+    [call] = [c for c, (_, n, _) in CALLS.items() if n == name]
+    result = build(_eval(call), Profile(process="none"))
     assert not result.ok and any("the maker's drawing was not read" in d.message for d in result.diagnostics)
 
 

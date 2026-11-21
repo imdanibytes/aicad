@@ -29,7 +29,7 @@ from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
 from aicad.core.part import PartPattern, port_origin
-from aicad.electrics.devices import PowerSupply
+from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.kernel.measure import circuits_for, records_of
 from aicad.kits.electrics_facets.loss_data import rule_loss
@@ -38,6 +38,13 @@ from aicad.kits.electrics_facets.loss_data import rule_loss
 def _below_root(part) -> str:
     """`part`'s path below its model's root (`drv_x`), the spelling a `self.` reference takes."""
     return part.path.split(".", 1)[-1]
+
+
+def _signal(cable) -> bool:
+    """Whether `cable` is on a signal circuit (W3 Decision 13: a pull-up's few mA, never a heat source)."""
+    walk = circuits_for(_root_part(cable))
+    found = None if walk.refused(cable) is not None else walk.of(cable)
+    return found is not None and found.kind == "signal"
 
 
 def currents(sub) -> tuple:
@@ -52,6 +59,9 @@ def currents(sub) -> tuple:
         powers = [p.power for p in c.ends if p.power is not None]
         if amps is None and powers and all(pw.role == "earth" for pw in powers):
             values[CableKey(c.path)] = (0.0, "a protective earth: no current in use")
+            continue
+        if amps is None and _signal(c):  # no pull-up given (O5 T3): a signal's heat is nil, as its 5mA read before
+            values[CableKey(c.path)] = (0.0, f"{origin}: a signal: no heat in use")
             continue
         if amps is None:
             why = origin or "no load beyond it and no motor at its ends"

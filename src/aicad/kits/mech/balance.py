@@ -21,9 +21,9 @@ from aicad.kits.mech.slide import Slide
 from aicad.kits.mech.swing import Follower
 from aicad.kits.mech.train import Train
 from aicad.mechanism import Mech, MechanismError
-from aicad.parts.dc_motors import DcMotor
-from aicad.parts.motors import Nema
-from aicad.parts.servos import Servo
+from aicad.kits.mech.catalogue.dc_motors import DcMotor
+from aicad.kits.mech.catalogue.motors import Nema
+from aicad.kits.mech.catalogue.servos import Servo
 from aicad.run_context import checking_part as _CHECKING
 from aicad.structure.holds import Load
 

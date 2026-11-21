@@ -5,7 +5,7 @@ from aicad import Assembly, Cylinder, Datum, Extrude, Part, Sketch, deg, joint, 
 from aicad.core.pattern import Pose
 from aicad.kits import mech
 from aicad.kits.mech.train import placed_at
-from aicad.parts import BallBearing
+from aicad.kits.mech import BallBearing
 
 P = mech.GearSpec(19, 2 * mm, helix_angle=15 * deg, hand="left")
 G = mech.GearSpec(41, 2 * mm, helix_angle=15 * deg, hand="right")

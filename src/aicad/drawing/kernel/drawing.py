@@ -82,7 +82,7 @@ from aicad.drawing.kernel.drawing_views import (
     view_axes,
 )
 from aicad.process import processes
-from aicad.traits import has
+from aicad.traits import capable
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
 PLATE = 5  # a plate's thickness is under 1/PLATE of both its other sides
@@ -391,7 +391,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
         got, covered = named(hook)(result.built, node, parent, bom, profile)
         own_notes, templated = [*own_notes, *got], templated | set(covered)
     cuts = cut_items(result, node, frame, parent, templated)  # a tube's copes are its templates', never dimensioned
-    bore = node.part.bore if has(node.part, "tube") else None
+    bore = node.part.bore if capable(node.part, "stock-bore") else None
     if bore is not None:  # a welded tube's bore is its stock's (its note), never a pocket
         cuts = ([c for c in cuts[0] if c["feature"] != bore.path], [n for n in cuts[1] if bore.path not in n])
     bodies = solid_items(result, node, frame)

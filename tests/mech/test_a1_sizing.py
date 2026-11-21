@@ -5,7 +5,7 @@ import pytest
 
 from aicad import Assembly, N, build, deg, g, kg, mm
 from aicad.kits import mech
-from aicad.parts import Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.kits.mech import Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
 from tests.mech.test_belt_motion import Axis as BeltAxis
 from tests.mech.test_sizing import R, Axis, Gantry, Lift, RailedAxis, Rail
 from tests.mech.test_swing import Collar, PenLift

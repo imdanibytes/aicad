@@ -7,11 +7,11 @@ import math
 import pytest
 
 from aicad.catalog_search import lookup
-from aicad.catalog_kinds import KIND_QUERIES, NOT_YET, not_yet
+from aicad.catalog_kinds import KINDS as KIT_KINDS, NOT_YET, not_yet
 from aicad.cli import main
 from aicad.core.units import A, V
 from aicad.parts.data import PartError
-from aicad.electrics.device_catalogue import (
+from aicad.kits.devices.device_catalogue import (
     CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, controller, driver,
     supply, switch,
 )
@@ -110,7 +110,8 @@ def test_each_new_kind_is_found_by_its_names():
         assert kind in {i.kind for i in lookup(query)}, query
     kinds = [i.kind for i in lookup("driver")]
     assert kinds.index("stepper_driver") < kinds.index("screwdriver")
-    assert all(KIND_QUERIES[k] for k in ("limit_switch", "power_supply", "stepper_driver", "speed_controller"))
+    # the devices kit's kinds (open core O5 T3), each with its query
+    assert all(KIT_KINDS[k].query for k in ("limit_switch", "power_supply", "stepper_driver", "speed_controller"))
 
 
 def test_no_new_name_or_alias_breaks_a_screw_lookup():

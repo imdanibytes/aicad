@@ -28,7 +28,7 @@ PARTS = {
         """Module summary."""
         from aicad import Assembly, Length, Part, mm
         from aicad.catalog import Bolt, M3
-        from aicad.parts import Nema
+        from aicad.kits.mech import Nema
 
 
         class Base(Part):
@@ -98,14 +98,15 @@ def test_a_part_class_entry_names_its_params_and_the_line_that_uses_it():
     assert e.kind == "assembly" and e.origin == "builtin" and e.source == "aicad.kits.cabinet"
     assert [n for n, _ in e.params] == ["spec", "door_angle"]
     assert e.use.startswith("from aicad.kits import cabinet")
-    nema = library.find("Nema")
-    assert nema.use == "from aicad.parts import Nema"
+    nema = library.find("Nema")  # a kit part by its bare class name (open core O5: the mech kit's)
+    assert nema.name == "mech.Nema" and nema.use == "from aicad.kits import mech  # mech.Nema"
+    assert library.find("HexBolt").use == "from aicad.parts import HexBolt"
 
 
 def test_get_gives_the_class_of_a_part_and_the_row_of_a_row():
     from aicad.catalog import M3
     from aicad.kits import cabinet
-    from aicad.parts import Nema
+    from aicad.kits.mech import Nema
 
     assert library.get("Nema") is Nema
     assert library.get("bolt:M3") is M3
@@ -159,11 +160,11 @@ def test_a_local_part_is_got_as_its_class(tmp_path):
 
 
 def test_a_name_two_entries_share_is_refused_naming_their_ids(tmp_path):
-    root = _project(tmp_path, {"parts/n.py": "from aicad import Part\n\n\nclass Nema(Part):\n    pass\n"})
+    root = _project(tmp_path, {"parts/n.py": "from aicad import Part\n\n\nclass HexBolt(Part):\n    pass\n"})
     with pytest.raises(library.LibraryError) as err:
-        library.find("Nema", root)
-    assert "aicad.parts:Nema" in str(err.value) and "project:parts/n.py:Nema" in str(err.value)
-    assert library.find("project:parts/n.py:Nema", root).origin == "local"
+        library.find("HexBolt", root)
+    assert "aicad.parts:HexBolt" in str(err.value) and "project:parts/n.py:HexBolt" in str(err.value)
+    assert library.find("project:parts/n.py:HexBolt", root).origin == "local"
 
 
 def test_search_puts_a_whole_name_first_then_the_rows_lookup_finds():

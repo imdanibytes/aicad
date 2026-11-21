@@ -3,7 +3,7 @@ mount, read from the joint graph (`DragChain.mounts`). `turns` proves a mount cl
 from its bracket (the chain's runs and bend as they go past it), and leaves it out of the steps, as it does the
 chain's tray: a riser 0.01mm from the chain's end (its ports' gap) cost the sweep a chain rebuild at every bisection
 (the router's Decision 30: 223s cold). W1 fix batch 5 (cable-probe b: a riser placed by .at() under the moving
-bracket cost 10,305 chain rebuilds): a part touching a bracket's box as built (`kernel.chains.bracket_box`) and moving
+bracket cost 10,305 chain rebuilds): a part touching a bracket's box as built (`kits.cnc.kernel.chain_body.bracket_box`) and moving
 with it is a mount too. A part near the chain but not at a bracket, a mount that reaches under its run, or one another
 motion moves, is swept step by step as before. W1 fix batch 7 (the fix 5-6 re-review's I1): a cable or belt is never
 a mount, though it touch a bracket's box: the sweep re-solves it, so it has no rigid move to share with its bracket,
@@ -12,8 +12,8 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
 from aicad.kernel import measure
-from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, BallBearing, Cable, DragChain, Pulley
+from aicad.kits import cnc, mech
+from aicad.parts import FERRULE_05, JST_XH, Cable
 
 LIFT = -9.65 * mm  # the chain's lower run's pitch line on z = 0 (as test_r1_chains places it)
 
@@ -75,7 +75,7 @@ class Bench(Assembly):
 
     def build(self):
         self.beam = Beam()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.riser = self.riser_kind(ahead=self.ahead, **self.riser_args)
         if self.how == "at":
@@ -147,7 +147,7 @@ def test_a_mount_on_the_fixed_bracket(probes):
 def test_a_block_placed_on_the_bracket_is_its_mount_as_one_jointed_is(probes):
     """W1 fix batch 5 (cable-probe b: its riser, placed by .at() under the moving bracket and carried with the
     carriage, cost the root's turns 10,350 chain rebuilds): a part that touches a bracket's box as built
-    (`kernel.chains.bracket_box`) and moves with it is the chain's mount, as one jointed to the port is: proved
+    (`kits.cnc.kernel.chain_body.bracket_box`) and moves with it is the chain's mount, as one jointed to the port is: proved
     clear once and never read between the steps."""
     c, result = _turns(_bench(how="at"))
     assert result.built.children["chain"].part.mounts == ()  # no joint: its touch says it
@@ -189,7 +189,7 @@ class Hooded(Assembly):
 
     def build(self):
         self.beam = Beam()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.hood = Hood(x=self.hood_x, z=self.hood_z)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
@@ -212,7 +212,7 @@ def test_between_the_steps_a_part_riding_with_a_bracket_is_proved_without_rebuil
     run, down to half a millimetre of stroke, each reading the chain rebuilt where that place puts it (about 1,300).
     A part that moves with one of the chain's brackets over an interval is proved apart on all of it at once,
     against the chain's whole sweep over it as that bracket sees it (`_Bands.bracket_envelope`'s boxes)."""
-    from aicad.kernel import chains
+    from aicad.kits.cnc.kernel import chain_body as chains
 
     built = []
     real = chains.chain_at
@@ -293,7 +293,7 @@ class Tethered(Assembly):
 
     def build(self):
         self.beam = Beam()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
         self.post = TermPost(x=self.post_x)
         self.carriage = LegCarriage().at(0 * mm, 0 * mm, 0 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
@@ -309,7 +309,7 @@ def test_a_cable_touching_a_bracket_is_no_mount_and_is_swept():
     built, for the chain's mount, and read its motion (none: the sweep re-solves it, so it has no transform) as the
     still bracket's, so it proved it once as built and never swept it: turns passed while it ran 943mm3 into the
     chain. A cable or belt is never a mount: it is swept, and fails where it first meets the chain."""
-    from aicad.kernel.measure import _mount_end
+    from aicad.kits.cnc.kernel.chain_body import _mount_end
 
     c, result = _turns(Tethered)
     chain, cable = result.built.children["chain"], result.built.children["cable"]
@@ -333,9 +333,9 @@ class Looped(Assembly):
 
     def build(self):
         self.beam = Beam()
-        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
-        self.stack = BallBearing("625").at_each([(self.stack_x, 0 * mm, -4 * mm), (self.stack_x, 0 * mm, 1 * mm)])
-        self.pulley = Pulley(20).at(-80 * mm, -60 * mm, -9 * mm)
+        self.chain = cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.stack = mech.BallBearing("625").at_each([(self.stack_x, 0 * mm, z) for z in (-4 * mm, 1 * mm)])
+        self.pulley = mech.Pulley(20).at(-80 * mm, -60 * mm, -9 * mm)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.belt = mech.Belt([(self.stack, "ccw"), (self.pulley, "ccw")], closed=True)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
@@ -348,7 +348,7 @@ class Looped(Assembly):
 def test_a_belt_touching_a_bracket_is_no_mount_and_is_swept():
     """The same for a belt's band, which the sweep re-solves as the carriage moves the pulley: no mount, swept, and
     failing where its span first crosses the chain."""
-    from aicad.kernel.measure import _mount_end, _touched_end
+    from aicad.kits.cnc.kernel.chain_body import _mount_end, _touched_end
 
     c, result = _turns(Looped)
     chain, belt = result.built.children["chain"], result.built.children["belt"]
@@ -367,27 +367,28 @@ def left_out(rig, band: str) -> tuple:
     from aicad.kernel import measure
     from aicad.kernel.evaluate import evaluate
     from aicad.kernel.measure import rel
+    from aicad.kits.cnc.kernel import chain_body as chains
 
     node = evaluate(rig)
     decl = mech.turns_ok(rig, rig.slide)
     steps = [(label, measure._step_moves(node, decl, motions)) for label, motions in decl.steps]
     chain, unit = node.children["chain"], node.children[band]
-    touched = measure._touched_end(chain, unit)
+    touched = chains._touched_end(chain, unit)
 
     def found():
         bands = measure._Bands(node, decl)
-        out = [f(node, decl, bands, x, y, steps, {}) for f in (measure._rests, measure._mounted)
+        out = [f(node, decl, bands, x, y, steps, {}) for f in (chains._rests, chains._mounted)
                for x, y in ((chain, unit), (unit, chain))]
-        out += [measure._chain_bound(node, decl, bands, x, y, {}) for x, y in ((chain, unit), (unit, chain))]
+        out += [chains._chain_bound(node, decl, bands, x, y, {}) for x, y in ((chain, unit), (unit, chain))]
         return [f for f in out if f is not None]
 
     resolved, as_is = rel(node, unit.part) in measure._Bands(node, decl).belts, found()
-    real = measure._mount_end
-    measure.sweep._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
+    real = chains._mount_end
+    chains._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
     try:
         forced = found()
     finally:
-        measure.sweep._mount_end = real
+        chains._mount_end = real
     return touched, resolved, as_is, forced
 
 

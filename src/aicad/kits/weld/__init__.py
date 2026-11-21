@@ -1186,9 +1186,11 @@ from aicad.kits.weld.weld_frame import (  # the frame checks, which read this mo
 from aicad.kits.weld.weld_process import PROCESSES  # noqa: E402 (its processes, declared beside it)
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/weld.kit`
+from aicad.kits.weld import weld_traits  # noqa: E402
+
 KIT = register(Kit(
     name="weld", module=__name__, requires=("mech",),
     summary="welded tube frames: tubes cut from stock, coped and fillet-welded, and their frame checks",
-    processes=PROCESSES,
+    processes=PROCESSES, traits=weld_traits.TRAITS,
     # its checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
     warnings=("weld-acute", "weld-vent")))

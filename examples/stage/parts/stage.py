@@ -25,7 +25,7 @@ carriage); cables (none modelled: the stage stands alone, its motor's lead to a 
 from aicad import (M3, Assembly, Box, Holes, Length, Part, Pose, deg, hole, joint, mm, no_interference, reach,
                    screw_fits)
 from aicad.kits import mech
-from aicad.parts import Coupler, FlangeNut, LeadScrew, LinearBearing, Nema, Rod
+from aicad.kits.mech import Coupler, FlangeNut, LeadScrew, LinearBearing, Nema, Rod
 from parts.carriage import Carriage
 from parts.frame import FOOT, ROD_X, Frame
 from parts.plate import MotorPlate

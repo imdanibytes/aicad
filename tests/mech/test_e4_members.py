@@ -379,7 +379,7 @@ def test_a_loop_on_its_pin_is_no_finding():
 
 
 def _pen_rig():
-    from aicad.parts import Servo, ServoHorn
+    from aicad.kits.mech import Servo, ServoHorn
     from tests.mech.test_swing import PenLift
 
     class HookCollar(Part):
@@ -530,12 +530,12 @@ def test_a_members_bisection_bound_is_its_own_ends_speed():
     from aicad.mechanism.member import bound
 
     bands = _Bands.__new__(_Bands)
-    bands.belts, bands.chains = {"m": object(), "belt": object()}, {}
+    bands.belts, bands.rolled = {"m": object(), "belt": object()}, {}
     bands.members = {"m": bands.belts["m"]}
     still = MemberEnd((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
     t = math.radians(30)
     ends = [(still, MemberEnd((100.0 + 40 * k, 0.0, 0.0), (0.0, -math.sin(t * k), math.cos(t * k)))) for k in range(3)]
-    bands._ends = {("m", ("step", k)): e for k, e in enumerate(ends)}
+    bands.ends = {("m", ("step", k)): e for k, e in enumerate(ends)}
     bands._solved = {("m", ("step", k)): SPEC.state(*e, 4.0) for k, e in enumerate(ends)}
     decl = SimpleNamespace(stroke=10.0, steps=[None] * 3, ts=[0.0, 0.5, 1.0])
     most = max(bound(s) for s in bands._solved.values())

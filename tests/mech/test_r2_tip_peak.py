@@ -25,7 +25,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 PEAKS = '''
 from aicad import *
 from aicad.kits import cnc, mech
-from aicad.parts import C3D_201, EndMillSpec, cutting_force
+from aicad.kits.cnc import C3D_201, EndMillSpec, cutting_force
 from parts.router import ZStage
 
 WOOD = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm)  # one tooth: 81.9N, mean 26.1N
@@ -189,7 +189,8 @@ def test_with_every_flute_cutting_the_cutter_reads_at_the_load(peaks):
 
 def test_a_cut_is_given_once_and_is_a_cut():
     from aicad.kits import cnc, mech
-    from aicad.parts import C3D_201, EndMill, cutting_force
+    from aicad.kits.cnc import C3D_201, EndMill
+    from aicad.kits.cnc import cutting_force
 
     tool = EndMill(spec=C3D_201)
     cut = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm)
@@ -203,7 +204,8 @@ def test_a_cut_is_given_once_and_is_a_cut():
 def test_the_check_cache_keys_the_cut(tmp_path):
     """The factors are the declaration's own fields, which the check cache keys whole (`_canon(decl)`)."""
     from aicad.kits import cnc, mech
-    from aicad.parts import C3D_201, EndMill, cutting_force
+    from aicad.kits.cnc import C3D_201, EndMill
+    from aicad.kits.cnc import cutting_force
 
     tool = EndMill(spec=C3D_201)
     slot = dict(ap=2.5 * mm, ae=6.35 * mm)

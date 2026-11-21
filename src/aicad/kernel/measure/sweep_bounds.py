@@ -37,7 +37,7 @@ from aicad.core.part import port_origin
 from aicad.kernel.faces import faces_of
 from aicad.kernel.measure.base import _is_cable, _unit_of, _units
 from aicad.kernel.measure.distance import _Pieces, _unit
-from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _trayed
+from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _lift
 from aicad.kernel.member_body import end_of
 from aicad.kernel.units import frame_of, fresh, rel
 from aicad.mechanism.member import Hoop, bound
@@ -442,7 +442,7 @@ def refine_scale(node, decl, bands, x, y, steps: list, otherwise, before) -> flo
             if k not in built:  # its ends where built: each on its owner moved by that body's `before`
                 built[k] = tuple(end_of(node, p, {o: before(befores.get(o))}).point
                                  for p, o in zip(bands.members[k].ends, ends[k]))
-            got = member_scale(entries, decl.planar[3], axis, [bands._ends.get((k, ("step", j))) for j in
+            got = member_scale(entries, decl.planar[3], axis, [bands.ends.get((k, ("step", j))) for j in
                                                                 range(len(steps))],
                                [moves.get(other) for _, moves in steps], decl.ts,
                                [st for (name, _), st in bands._solved.items() if name == k], MEMBER_SAFETY, ends[k],
@@ -481,7 +481,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
         rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}
         r = belt.spec.od.value / 2
         tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
-        tx, ty = _trayed(bands, x, y, *_allowed(bands, x, y, tx, ty))
+        tx, ty = _lift(bands, x, y, *_allowed(bands, x, y, tx, ty))
         t = ty if other is y else tx
         unit = _unit(units, other)
         shape = unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t))

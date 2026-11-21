@@ -576,7 +576,7 @@ LIP_TYPICAL = ("a linear bearing's retaining lip midway between its rod and its 
 
 
 def _bearing_of(item):
-    """A bought-in part (`aicad.parts`' LinearBearing or BallBearing) as its spec; anything else as given."""
+    """A bought-in part (the mech kit's LinearBearing or BallBearing) as its spec; anything else as given."""
     from aicad.core.part import Part
 
     spec = getattr(item, "spec", None) if isinstance(item, Part) else None
@@ -585,12 +585,12 @@ def _bearing_of(item):
 
 def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
     """The lip's diameter for `shoulder` (True: the item's own; a length: given) and its source."""
-    from aicad.parts.data import BALL_BEARINGS, SHIELDED_BALL_BEARINGS, BallBearingSpec, LinearBearingSpec
+    from aicad.kits.mech.catalogue.data import BALL_BEARINGS, SHIELDED_BALL_BEARINGS, BallBearingSpec, LinearBearingSpec
 
     if shoulder is True:
         if isinstance(item, LinearBearingSpec):
             return (item.bore + item.od) / 2, LIP_TYPICAL
-        if not isinstance(item, BallBearingSpec):  # a catalog Bearing: its aicad.parts twin's shoulders
+        if not isinstance(item, BallBearingSpec):  # a catalog Bearing: its mech kit twin's shoulders
             item = next((b for b in (*BALL_BEARINGS.values(), *SHIELDED_BALL_BEARINGS.values())
                          if (b.bore, b.od, b.width) == (item.bore, item.od, item.width)), None)
             if item is None:
@@ -615,7 +615,7 @@ def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
 
 def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> HoleSpec:
     """A hole a shaft or bearing fits in (M6a spec §1, D1 §2): a `Shaft` (a D-shaft's flat too), a `Bearing` (its
-    OD; `aicad.parts`' ball bearings too), a linear bearing (`LM8UU`, or an `aicad.parts` `LinearBearing`) or a
+    OD; the mech kit's ball bearings too), a linear bearing (`LM8UU`, or the mech kit's `LinearBearing`) or a
     diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
     allowance (0.1, 0.25, 0.4mm), on the flat too: never smaller than the shaft, so `no_interference` passes.
     Machined, the shaft's nominal size, the fit an ISO 286 class (H7) in the metadata. `shoulder=True` (a bearing's
@@ -625,7 +625,7 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
     (`under seat`, the profile's min_wall). A D-shaft's flat faces +v of the drilled face, which a turned sketch
     flips; `flat="+y"` pins it: the part's own `"+x"` to `"-z"` (the part of that direction lying in the drilled
     face's plane, so a turned sketch leaves it) or the face's `"+u"`, `"-u"`, `"+v"`, `"-v"` (as a nut trap's `slot=`)."""
-    from aicad.parts.data import LinearBearingSpec
+    from aicad.kits.mech.catalogue.data import LinearBearingSpec
 
     source = caller_source()
     if not isinstance(fit, str) or fit not in BORE_FITS:
@@ -703,7 +703,7 @@ def belt_clamp(width: Quantity = 6 * mm, teeth=8, *, length: Quantity | None = N
     is a `mech.Belt` end: the belt leaves the slot's end that faces its next wrap, on its pitch line,
     `clamp_pitch_offset` from the slot's centre line away from the ridged wall (the belt centred in its play), on its
     mid-plane (`CLAMP_DEPTH` + half its width below the face)."""
-    from aicad.parts.drive_data import CLAMP_PRINTED, CLAMP_TEETH, POLYTECH, gt2_belt
+    from aicad.kits.mech.catalogue.drive_data import CLAMP_PRINTED, CLAMP_TEETH, POLYTECH, gt2_belt
 
     source = caller_source()
     belt = gt2_belt(require(width, "length", "hole.belt_clamp width", source))

@@ -17,7 +17,9 @@ RIG = '''from dataclasses import replace
 
 from aicad import Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+from aicad.kits.cnc import DragChain, chain_data
+from aicad.parts import FERRULE_05, JST_VH, Cable, cables_ok
+from aicad.kits.mech import Nema
 
 LEAD = Nema(17, lead="LEAD_17HS19").record().lead_frame.at  # the lead port in the motor's own frame
 
@@ -74,7 +76,7 @@ class Unchecked(Assembly):
     base_kind, carriage_kind = Base, Carriage
 
     def build(self):
-        spec = fd.drag_chain(self.chain_name)
+        spec = chain_data.drag_chain(self.chain_name)
         h = 2 * spec.r.value + spec.outer_h.value / 2
         self.base = self.base_kind()
         self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=1.5 * mm, tray=self.base,

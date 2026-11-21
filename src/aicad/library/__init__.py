@@ -134,7 +134,7 @@ def search(query: str, root=None, origin: str | None = None, limit: int | None =
     taken = {e.id for e in rows}
     ranked = []
     for i, e in enumerate(entries(root, origin=origin)):
-        if e.id in taken or e.ref == "row" and e.source in ("aicad", "aicad.parts"):
+        if e.id in taken or builtin.is_row(e):
             continue  # a catalogue row is lookup's to find (its rules), not the word match's
         s = score(e, words)
         if s:
@@ -159,7 +159,12 @@ def find(name: str, root=None) -> Entry:
     if len(hits) == 1:
         return hits[0]
     if not hits:
-        close = difflib.get_close_matches(name, [e.name for e in every], n=5, cutoff=0.6)
+        full = {}  # a name or a kit part's bare class name -> the names it stands for (`mech.Nema` for `Nema`)
+        for e in every:
+            for n in {e.name, e.name.rsplit(".", 1)[-1]}:
+                full.setdefault(n, []).append(e.name)
+        close = list(dict.fromkeys(f for n in difflib.get_close_matches(name, list(full), n=5, cutoff=0.6)
+                                   for f in full[n]))[:5]
         raise LibraryError(f"no catalog entry is named {name!r}" + (f"; close: {', '.join(close)}" if close else
                                                                      "; aicad catalog QUERY searches"))
     raise LibraryError(f"{len(hits)} catalog entries are named {name!r}; give one's id: "

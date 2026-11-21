@@ -6,7 +6,7 @@ one was refused (`into= takes a Holes ..., got <PartPattern ...>`, `got [<...Hol
 import pytest
 
 from aicad import (M5, N, Assembly, Box, Holes, Part, Pose, build, deg, hole, mm, screw_fits, xyz)
-from aicad.parts import Extrusion, TNut
+from aicad.kits.cnc import Extrusion, TNut
 
 HOLES = [(sx * 20, sy * 10) for sx in (-1, 1) for sy in (-1, 1)]  # over a 4040's two top slots (y ±10)
 

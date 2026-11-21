@@ -26,7 +26,15 @@ A kit's module ends with its declaration, registered on import:
   the fdm kit's printing data); each owned per name (a value per material, process and property), by its handler,
   `aicad.material_kits`.
 
-Traits join in a later step (the spec's O5), with a handler of its own in `SECTIONS`. Each handler has
+- the traits section: `traits`, the part traits it adds (`aicad.traits.Trait`, one kit per name, each with the
+  capabilities the core's checks read it by), merged into the trait registry, by its handler, `aicad.trait_kits`.
+
+- the catalogue section: `rows`, its catalogue rows (`"module:attr"` names of lists of rows, read on first use after
+  the core's), `rank`, where they rank in a search (`"parts"`, a machine's parts, before the core's; `"wiring"`, what
+  wires a machine, after the core's cables, clips and sockets), and `kinds`, the kinds of row it adds
+  (`aicad.catalog_kinds.Kind`: a query, how to declare your own), by its handler, `aicad.catalog_kits`.
+
+Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
 name the core has), `refs(kit, every)` (its names of other kits' things), `added`, `dropped`, `ordered(kits)`,
 `changed()` and `loaded()`; `error`, the error class it refuses with.
@@ -57,10 +65,12 @@ FOLDER = Path(__file__).parent / "builtin_kits"
 SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
 # each section's handler module
-SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits")
+SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits",
+            "aicad.trait_kits", "aicad.catalog_kits")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
-_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {}}
+_STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {},
+          "generation": 0}  # generation: bumped at each change of the registry (`generation()`)
 
 
 class KitError(AicadError):
@@ -106,6 +116,12 @@ class Kit:
     models: tuple = ()
     materials: tuple = ()
     material_values: tuple = ()
+    # the traits section (`aicad.trait_kits`)
+    traits: tuple = ()
+    # the catalogue section (`aicad.catalog_kits`)
+    rows: tuple = ()
+    rank: str = "parts"
+    kinds: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):
@@ -321,6 +337,7 @@ def unregister(*names: str) -> None:
         if kit is not None:
             for section in _sections():
                 section.dropped(kit)
+    _STATE["generation"] += 1
     for section in _sections():
         section.changed()
 
@@ -353,6 +370,7 @@ def _order() -> None:
         done.add(kit.name)
     KITS.clear()
     KITS.update((k.name, k) for k in ranked)
+    _STATE["generation"] += 1
     for section in _sections():
         section.ordered(ranked)
         section.changed()
@@ -422,6 +440,12 @@ def load_builtin() -> None:
 def loading() -> bool:
     """Whether the built-in kits are being loaded now (the registry not yet whole: a kit's module importing)."""
     return _STATE["loading"]
+
+
+def generation() -> int:
+    """The registry's generation: a number that changes whenever a kit is registered or taken out (a cache keyed by
+    it, `catalog_search.module_of`'s, is rebuilt then)."""
+    return _STATE["generation"]
 
 
 def kits() -> tuple:

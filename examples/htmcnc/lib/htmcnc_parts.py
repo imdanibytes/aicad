@@ -6,7 +6,7 @@ right along the gantry, +Y back along the Y beams, +Z up), where it stands in th
 Every value here is ASSUMPTIONS.md's, its corrections included; the module's constants say where each comes from."""
 from aicad import *
 from aicad import hole
-from aicad.parts import Rod, RodSpec, screw_data
+from aicad.kits.mech import Rod, RodSpec, screw_data
 
 NUT = screw_data.NUT_1605   # the SFU1605's DIN 69051 form-B nut: Ø48 flange, flats 40, six M5 on a Ø38 circle
 BK = screw_data.BK12        # its fixed support: four M6, 46 across x 13 along

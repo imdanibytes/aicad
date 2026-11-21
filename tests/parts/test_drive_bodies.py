@@ -7,8 +7,11 @@ from aicad import (M3, M3_HEATSET, Assembly, Box, Cylinder, Holes, N, Part, buil
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of, volume
-from aicad.parts import Board, Foot, Idler, Nema, Pulley, Servo, ServoHorn
-from aicad.parts import drive_data as dd
+from aicad.kits.cnc import Board
+from aicad.parts import Foot
+from aicad.kits.mech import Idler, Nema, Pulley, Servo, ServoHorn
+from aicad.kits.cnc import board_data as bd
+from aicad.kits.mech import drive_data as dd
 from aicad.materials import density
 
 
@@ -172,7 +175,7 @@ class Standoffs(Part):
 
     def build(self):
         self.tray = Box(90 * mm, 70 * mm, 4 * mm)
-        self.standoffs = Cylinder(4 * mm, 5 * mm).on(self.tray.top).at_each(dd.ARDUINO_UNO.pattern())
+        self.standoffs = Cylinder(4 * mm, 5 * mm).on(self.tray.top).at_each(bd.ARDUINO_UNO.pattern())
         self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.standoffs.top)
         self.port("board", self.inserts, hardware=M3_HEATSET)
 

@@ -11,7 +11,7 @@ from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import Idler, Pulley
+from aicad.kits.mech import Idler, Pulley
 from aicad.profile import Profile
 
 R = 20 * 2 / math.pi / 2

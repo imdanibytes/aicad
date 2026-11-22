@@ -60,11 +60,6 @@ def _deg(theta) -> float:
                    source=caller_source())
 
 
-def wrap(theta: float) -> float:
-    """`theta` (deg) taken into [-180, 180)."""
-    return (theta + 180.0) % 360.0 - 180.0
-
-
 class _Flank:
     """One flank from its ramp's top (x = 0, lift `hr`, velocity `vr`) to the nose (x = `beta` deg, lift `top`, no
     velocity): a sin² positive pulse over `f` of it (amplitude `a1`), then a sin² onset over `q` of the rest to a
@@ -190,12 +185,18 @@ class LiftCurve:
         hr, tr = self.ramp[0].value, self.ramp[1].value
         vr = hr / tr if tr > 0 else 0.0
         top, q = self.lift_max.value, self.onset
-        opening = _Flank(hr, vr, top, beta_o, self.positive, q)
         beta_c = self.closing * beta_o
         if self.closing == 1.0:
-            return opening, _Flank(hr, vr, top, beta_c, self.positive, q)
-        f = _closing_share(hr, vr, top, beta_c, q, opening.a2)
-        return None if f is None else (opening, _Flank(hr, vr, top, beta_c, f, q))
+            return _Flank(hr, vr, top, beta_o, self.positive, q), _Flank(hr, vr, top, beta_c, self.positive, q)
+        # the longer flank keeps `positive`; the shorter one's share is solved to meet it at the nose with one
+        # acceleration (a share moves the nose acceleration more one way than the other)
+        if self.closing > 1.0:
+            opening = _Flank(hr, vr, top, beta_o, self.positive, q)
+            f = _closing_share(hr, vr, top, beta_c, q, opening.a2)
+            return None if f is None else (opening, _Flank(hr, vr, top, beta_c, f, q))
+        closing = _Flank(hr, vr, top, beta_c, self.positive, q)
+        f = _closing_share(hr, vr, top, beta_o, q, closing.a2)
+        return None if f is None else (_Flank(hr, vr, top, beta_o, f, q), closing)
 
     def _width(self, beta_o: float) -> float | None:
         """The turn (deg) at lift `at` or more for an opening flank `beta_o` long (None: no closing flank meets it)."""
@@ -213,7 +214,9 @@ class LiftCurve:
         tr, d = self.ramp[1].value, self.duration.value
         k = 1 + self.closing
         hi = (EVENT_MAX - 2 * tr) / k  # the longest opening flank the event allows
-        if hi <= 0 or self._width(hi) is None or self._width(hi) < d:
+        if hi > 0 and self._width(hi) is None:
+            raise self._unmatched(source)
+        if hi <= 0 or self._width(hi) < d:
             longest = None if hi <= 0 else self._width(hi)
             raise CamError(f"a duration of {d:g}deg at {self.at} does not fit a cam turn: seat to seat the event "
                            f"would pass {EVENT_MAX:g}deg (the longest it may be at {self.at}: "
@@ -230,9 +233,7 @@ class LiftCurve:
         beta_o = (lo + hi) / 2
         flanks = self._flanks(beta_o)
         if flanks is None:
-            raise CamError(f"the closing flank ({self.closing:g} of the opening's length) cannot meet the opening one "
-                           f"at the nose with one acceleration: bring closing= nearer 1, or change positive=",
-                           source=source)
+            raise self._unmatched(source)
         o, c = flanks
         for name, fl in (("opening", o), ("closing", c)):
             if not (fl.a1 > 0 and fl.a2 > 0):
@@ -241,6 +242,11 @@ class LiftCurve:
                                f"(lower or longer), a longer duration or a lower lift", source=source)
         object.__setattr__(self, "_o", o)
         object.__setattr__(self, "_c", c)
+
+    def _unmatched(self, source) -> CamError:
+        return CamError(f"the closing flank ({self.closing:g} of the opening's length) cannot meet the opening one "
+                        f"at the nose with one acceleration: bring closing= nearer 1, or change positive=",
+                        source=source)
 
     # --- the curve ---------------------------------------------------------------------------------------------
 
@@ -279,7 +285,7 @@ class LiftCurve:
 
     def state(self, theta) -> tuple:
         """`(lift mm, velocity mm/deg, acceleration mm/deg², jerk mm/deg³)` at cam angle θ from the nose."""
-        x = wrap(_deg(theta))
+        x = (_deg(theta) - self.start) % 360.0 + self.start  # one turn from the event's start (it may pass 180)
         bo, bc, tr, hr = self.opening, self.closing_length, self.ramp_length, self.ramp_height
         if -bo <= x <= 0:
             return self._o.state(x + bo)

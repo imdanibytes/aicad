@@ -312,3 +312,16 @@ def test_a_cam_is_swept_alone_or_with_its_linkage():
 
     (check,) = build(Mixed()).checks
     assert not check.passed and check.code == "bad-cam" and "swept alone" in check.message, check.message
+
+
+def test_a_long_asymmetric_event_passes_180_without_a_step():
+    c = mech.LiftCurve(20 * mm, 8 * mm, 330 * deg, closing=2.5)
+    assert c.end > 180
+    assert math.isclose(c.lift(179.99), c.lift(180.01), abs_tol=1e-3) and c.lift(180.01) > 0.1
+
+
+def test_a_short_closing_flank_solves_and_an_unmatched_one_names_the_flanks():
+    c = mech.LiftCurve(15 * mm, 6 * mm, 130 * deg, closing=0.5)
+    assert math.isclose(c.closing_length / c.opening, 0.5)
+    with pytest.raises(mech.CamError, match="closing flank"):
+        mech.LiftCurve(15 * mm, 6 * mm, 130 * deg, closing=0.3)

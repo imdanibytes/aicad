@@ -16,10 +16,10 @@ from aicad.kits.mech import camshaft as C
 
 bases = st.floats(min_value=10.0, max_value=25.0)
 lifts = st.floats(min_value=3.0, max_value=12.0)
-durations = st.floats(min_value=90.0, max_value=220.0)
+durations = st.floats(min_value=90.0, max_value=330.0)
 ramps = st.one_of(st.none(), st.tuples(st.floats(min_value=0.1, max_value=0.4), st.floats(min_value=10.0,
                                                                                             max_value=35.0)))
-closings = st.floats(min_value=0.8, max_value=1.3)
+closings = st.floats(min_value=0.4, max_value=2.5)
 positives = st.floats(min_value=0.15, max_value=0.4)
 angles = st.floats(min_value=-720.0, max_value=720.0)
 
@@ -100,3 +100,22 @@ def test_the_hold_falls_with_the_speed_squared(speed, k, grams, ratio):
     assert fast[0] <= slow[0]
     assert math.isclose(slow[0] / fast[0], k * k, rel_tol=1e-9)
     assert math.isinf(drive.hold(0, 0 * rpm, grams * g)[0])  # at rest nothing decelerates it
+
+
+@given(st.floats(min_value=0.4, max_value=2.5), positives)
+def test_a_closing_flank_from_0_4_to_2_5_of_the_opening_solves(closing, positive):
+    """The shorter flank's share is solved against the longer's: an ordinary lobe takes any closing in this range
+    (not dropped by `curves`' filter, which only hides durations no cam turn holds)."""
+    c = mech.LiftCurve(15 * mm, 6 * mm, 130 * deg, closing=closing, positive=positive)
+    assert math.isclose(c.closing_length / c.opening, closing, rel_tol=1e-9)
+    assert math.isclose(c.duration_at(c.at), 130.0, abs_tol=1e-5)
+
+
+@given(curves, angles)
+def test_the_lift_is_one_turn_periodic_and_continuous_past_180(c, t):
+    """An event seat to seat may pass 180deg either side of the nose (a long, asymmetric lobe): the lift is the
+    same a turn on, and continuous across the half turn."""
+    assert math.isclose(c.lift(t), c.lift(t + 360.0), abs_tol=1e-9)
+    e = 1e-7
+    for x in (180.0, -180.0):
+        assert math.isclose(c.lift(x - e), c.lift(x + e), abs_tol=1e-4)

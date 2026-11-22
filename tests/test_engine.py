@@ -1,17 +1,22 @@
-"""The car engine example (`examples/engine`), build step 1: the bottom end. It builds with every check passing; its
-displacement, read from the bores and the four solved strokes, is the class's 1,587cc within 0.5%; the crowns stand
-at the deck at TDC; the mains, big ends, end float, fits, rods, gudgeon pins and cap bolts pass.
+"""The car engine example (`examples/engine`), build steps 1 and 2: the bottom end, the head and valvetrain. It builds
+with every check passing; its displacement, read from the bores and the four solved strokes, is the class's 1,587cc
+within 0.5%; the crowns stand at the deck at TDC; the mains, big ends, end float, fits, rods, gudgeon pins and cap bolts
+pass. The top end: the compression ratio is 10.5 within 0.2 (its chamber's closed form against the chamber's solid,
+measured); every valve clears its piston and its neighbour over the 720deg cycle; the cam drives' checks pass at the
+redline; the head bolts fit and clamp.
 
 The cycle's sweep (`mech.turns_ok` over the linkage's 720deg) takes well over an hour on a 4-CPU box (the walk bisects
 the crank's close-running pairs against the block casting; GitHub #29), so the build here skips it, and its own test
 runs only with AICAD_ENGINE_SWEEP=1."""
 import os
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
 from aicad import build_file
+from aicad.kernel.measure_expr import measure
 
 ENGINE = Path(__file__).parent.parent / "examples" / "engine"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -69,4 +74,37 @@ def test_the_bearings_and_strength_checks(result):
         assert any(name.startswith(f"big end {n}") for name in names)
     for name in ("crank end float", "rod buckling at peak pressure", "gudgeon pin bending at peak pressure",
                  "gudgeon pin shear at peak pressure", "main cap bolts' clamp against the peak main load"):
+        assert _named(result, name).passed
+
+
+def test_the_compression_ratio_is_within_a_fifth(result):
+    cr = _named(result, "compression ratio")
+    assert cr.passed, cr.message
+    ratio = float(cr.measured.split(":")[0])
+    assert abs(ratio - 10.5) <= 0.2
+
+
+def test_the_chamber_measured_is_the_closed_form_the_ratio_reads(result):
+    roof = float(re.search(r"the pent roof ([0-9.]+)cc", _named(result, "compression ratio").measured).group(1))
+    volume = measure(result, "volume(head.chambers[0])")["value"]["value"] / 1000.0
+    assert abs(volume - roof) <= 0.01, (volume, roof)
+
+
+def test_every_valve_clears_its_piston_and_its_neighbour(result):
+    for name in ("intake valve to piston", "exhaust valve to piston", "intake to exhaust valve in the overlap"):
+        found = _named(result, name)
+        assert found.passed, found.message
+        least = float(found.measured.split("mm")[0])
+        assert least > 0
+
+
+def test_the_cam_drives_checks_pass_at_the_redline(result):
+    cams = [c for c in result.checks if c.name.startswith(("intake cams", "exhaust cams"))]
+    assert len(cams) >= 12
+    assert all(c.passed for c in cams), [(c.name, c.message) for c in cams if not c.passed]
+    assert any("3250rpm" in c.message for c in cams)  # the cams at half the crank's 6500
+
+
+def test_the_head_bolts_fit_and_clamp(result):
+    for name in ("head bolts in the deck", "head bolts' clamp on a fire ring", "head bolt stress at preload"):
         assert _named(result, name).passed

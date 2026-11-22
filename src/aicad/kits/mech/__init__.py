@@ -239,6 +239,19 @@ each run through its motion and ranked by its least transmission angle, then cle
 elsewhere and holds its way; `mech.folds_ok(self, lk, at=, thickness=)` reads the folded bundle's thickness across the
 frame; `mech.transmission_ok(lk, "d", between=("c", "b"), least=30*deg)` the least transmission angle over the range.
 
+Cams (the engine, `aicad.kits.mech.cam_lift`, `camshaft`, `cam_drive`): `mech.LiftCurve(base, lift, duration,
+at=1*mm, ramp=(0.25*mm, 25*deg))` is a lift curve (sin² positive pulse, a long low negative region through the nose,
+constant-velocity ramps; lift, velocity, acceleration and jerk continuous but at the ramps' feet), `lift(θ)`,
+`velocity(θ)`, `acceleration(θ)` per cam degree; `mech.Lobe(curve, width=, z=, phase=, roller=None)` a lobe whose
+outline is the flat follower's envelope (or a roller's pitch curve offset), a concave flank refused; `mech.Camshaft(
+lobes, d=, length=, journals=)` and `mech.Cam(lobe, bore=)` the parts; `mech.CamDrive(shaft, [mech.CamFollower(part,
+lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=, by=linkage, ratio=0.5, timing=)` the motion
+(`place()`, `to(c)`, `turns_ok`, `render --animate`), timed to a linkage's drive and swept with it, and
+`cams.checks(speed=)` its followers' acceleration, no float, coil bind, Hertz contact and face width:
+
+    yield mech.turns_ok(self, [self.cycle, self.cams])
+    yield from self.cams.checks(speed=6500 * rpm)
+
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
 their hole tables and drawings call each half out with its fit, "bored with cap bolted on", and
@@ -271,6 +284,9 @@ from aicad.kits.mech.catalogue.servos import Servo, ServoHorn
 from aicad.kits.mech import belt_checks, mech_kinds, mech_materials, mech_traits
 from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
+from aicad.kits.mech.cam_drive import CamDrive, CamFollower
+from aicad.kits.mech.cam_lift import CamError, LiftCurve
+from aicad.kits.mech.camshaft import Cam, Camshaft, CamshaftSpec, Lobe
 from aicad.kits.mech.checks import meshes_ok, turns_ok
 from aicad.kits.mech.covers import covers_ok
 from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
@@ -302,7 +318,7 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
+__all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
            "PlainBearing", "PlainBearingError", "BearingShellSpec", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
@@ -343,6 +359,6 @@ KIT = register(Kit(
     # clamp off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps); a
     # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
     # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
-    # a plain bearing, shell, thrust washer or end float refused at its line
-    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "bad-plain-bearing", "gear-mesh-gap", "gear-interference",
+    # a plain bearing, shell, thrust washer or end float refused at its line; a lift curve, lobe, camshaft or cam drive
+    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
            "calibration-out-of-range")))

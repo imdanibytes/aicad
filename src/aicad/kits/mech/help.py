@@ -627,3 +627,48 @@ _PLAIN_BEARINGS = (
 def plain_bearings_text() -> str:
     """`aicad help journals` (no trailing newline)."""
     return "\n".join(_PLAIN_BEARINGS)
+
+
+_CAMS = (
+    "Cams (mech, aicad.kits.mech.cam_lift, camshaft, cam_drive): a lobe made from a lift curve, timed to a shaft's",
+    "turn, lifting followers.",
+    "",
+    "  curve = mech.LiftCurve(17*mm, 8*mm, 110*deg, at=1*mm, ramp=(0.25*mm, 25*deg), closing=1.0, positive=0.25)",
+    "    base circle radius, lift (ramps included), duration in CAM degrees at lift at= (0: seat to seat), a",
+    "    constant-velocity ramp each side (or None), the closing flank's length over the opening's, the flank's share",
+    "    under positive acceleration. Each flank a sin² positive pulse, then a sin² onset to a constant negative",
+    "    acceleration through the nose (built from acceleration, as Norton's SCCA family): lift, velocity,",
+    "    acceleration and jerk continuous but at the ramps' feet (a velocity step: the lash taken up).",
+    "    curve.lift(θ), velocity(θ), acceleration(θ), jerk(θ): mm, per cam degree, θ from the nose;",
+    "    duration_at(1*mm), event, opening, closing_length, peaks, min_radius, follower_acceleration(θ, speed).",
+    "  lobe = mech.Lobe(curve, width=14*mm, z=20*mm, phase=90*deg, roller=None)",
+    "    the outline: a flat follower's envelope (x = p cos ψ - p' sin ψ, y = p sin ψ + p' cos ψ, p = base + lift),",
+    "    a concave flank refused (bad-cam); roller=r: the pitch curve offset by r, an undercut refused.",
+    "  self.camshaft = mech.Camshaft([lobe, ...], d=20*mm, length=100*mm, journals=[(z, d, width)])",
+    "  self.cam = mech.Cam(lobe, bore=10*mm)              one disc lobe (a pump's cam)",
+    "    along its own +z; ports axis, front, back, face_<i> (a Cam: axis, face, bottom, top).",
+    "",
+    "  The motion, in build():",
+    "  self.cams = mech.CamDrive(self.camshaft, [mech.CamFollower(self.valves[i], i, along=\"-z\", lash=0.2*mm,",
+    "                            face=30*mm, spring=SPRING, installed=37*mm, rides=[self.head]) for i in ...],",
+    "                            axis=\"+x\", origin=(0, 0, 80), by=self.cycle, ratio=0.5, timing=-20*deg)",
+    "  self.cams.place()                                   the shaft turned, each follower at its lift",
+    "    a follower's own origin where it meets the base circle, its own +z toward the cam; lift(θ - phase) on the",
+    "    first follower's line, θ = ratio x drive + timing; by= a mech.Linkage: its drive's angle and range",
+    "    (range=, at= otherwise: the cam's own turn). cams.lift(i, a), travel(i, a), cam_turn(a), to(a*deg).",
+    "",
+    "  In checks():",
+    "  yield mech.turns_ok(self, [self.cycle, self.cams])   pistons and valves swept together (one coordinate)",
+    "  yield from self.cams.checks(speed=6500*rpm, margin=1.2, allowable=1200*MPa, bind=0.5*mm, edge=1*mm)",
+    "    follower acceleration  the peaks at the drive's speed (max_accel= a limit)",
+    "    no float               the spring at every lift >= margin x the train's mass x its deceleration",
+    "    coil bind              installed - (lift - lash) >= the spring's solid length + bind",
+    "    contact stress         Hertz line contact at the nose and on the flanks, at rest and at speed",
+    "    follower face          max |p'| within the flat face's radius less edge (a roller: its pressure angle)",
+    "  self.port(\"cams\", self.cams); aicad render --animate cycle,cams",
+)
+
+
+def cams_text() -> str:
+    """`aicad help cams` (no trailing newline)."""
+    return "\n".join(_CAMS)

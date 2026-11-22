@@ -25,3 +25,9 @@ name = "journals"
 page = "aicad.kits.mech.help:plain_bearings_text"
 summary = "plain (journal) bearings: mech.BearingShellSpec, BearingShell, PlainBearing (oil clearance, crush, specific load, film), ThrustWasher, EndFloat, OILS"
 resource = "plain (hydrodynamic) bearings: half shells and thrust washers as parts, mech.PlainBearing's oil clearance from ISO 286 limits, crush, specific load against the lining and the least film by Sommerfeld's number and the short bearing, mech.EndFloat (the text of aicad help journals)"
+
+[[topic]]
+name = "cams"
+page = "aicad.kits.mech.help:cams_text"
+summary = "cams: mech.LiftCurve, Lobe, Camshaft, Cam, CamDrive and CamFollower (lift, timing, valve-train checks)"
+resource = "cams: a lift curve (ramps, flank law, duration at a lift), lobes for flat and roller followers, camshafts, a cam drive timed to a linkage's crank moving followers, and the valve train's checks: acceleration, no float, coil bind, Hertz contact, face width (the text of aicad help cams)"

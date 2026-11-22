@@ -22,8 +22,8 @@ pins' bending and shear at peak cylinder pressure, and the main caps' bolts' cla
 """
 from model.belt_drive import belt_checks
 from model.block.assembly import Block
-from model.breathing import breathing_checks
 from model.bottom_end import bottom_end_checks
+from model.breathing import breathing_checks
 from model.coolant import coolant_checks
 from model.cooling.assembly import Cooling
 from model.crank.assembly import Crank
@@ -40,9 +40,9 @@ from model.dims import (
 )
 from model.exhaust.assembly import Exhaust
 from model.head.assembly import Head
+from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.ignition.assembly import Ignition
 from model.intake.assembly import Intake
-from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.lubrication.assembly import Lubrication
 from model.oiling import oil_checks
 from model.pistons.assembly import PistonSet

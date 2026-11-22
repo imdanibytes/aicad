@@ -177,7 +177,6 @@ class HeadCasting(Part):
         self.body = Extrude(mirrored(OUTLINE).on(self.front_at), LENGTH * mm)
         # the cam cover's lugs on the outside under the top face (drafted, wider at the top)
         for side, key, wall in ((1, "in", 2), (-1, "ex", 2 * len(OUTLINE) - 4)):
-            lugs = []
             for i, x in enumerate(COVER_LUG_X):
                 lug = Extrude(Sketch.circle(COVER_LUG_R * mm).on(named_frame(
                     self, f"cover_lug_at_{key}_{i + 1}", x, side * COVER_LUG_Y, TOP_Z, "-z")), COVER_LUG_H * mm,

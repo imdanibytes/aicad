@@ -2,7 +2,16 @@
 cover's filler boss, a spigot down the bore sealed by an O-ring in a piston gland. In the engine's axes."""
 from aicad import Cylinder, Part, Revolve, mm
 from model.frames import axial
-from model.top.dims import CAP_D, CAP_RING, CAP_T, COVER_TOP, FILLER, FILLER_BOSS_H, FILLER_GLAND, SPIGOT_L
+from model.top.dims import (
+    CAP_D,
+    CAP_RING,
+    CAP_T,
+    COVER_TOP,
+    FILLER,
+    FILLER_BOSS_H,
+    FILLER_GLAND,
+    SPIGOT_L,
+)
 
 TOP = COVER_TOP + FILLER_BOSS_H
 

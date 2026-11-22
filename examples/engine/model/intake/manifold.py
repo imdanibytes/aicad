@@ -7,7 +7,21 @@ and the fuel rail's two posts standing on the plenum. In the engine's axes.
 Machined: the flange's face and its bolts' spot faces, the pad's face, the injector bosses' bores and faces, the
 posts' tops; drilled and tapped: the flange's bolt holes, the pad's and the posts' taps. Cored: the plenum, the
 runners, the chambers and the tunnels (one core, printed through the pad's bore and the flange's windows)."""
-from aicad import M6, M8, Draft, Extrude, Fillet, Holes, Part, Sketch, Spine, Sweep, deg, hole, mm
+from aicad import (
+    M6,
+    M8,
+    Draft,
+    Extrude,
+    Fillet,
+    Holes,
+    Part,
+    Sketch,
+    Spine,
+    Sweep,
+    deg,
+    hole,
+    mm,
+)
 from model.dims import CYL_X
 from model.frames import auto, frame, pattern
 from model.head.dims import manifold_bolts
@@ -22,8 +36,8 @@ from model.intake.dims import (
     FLANGE_Z,
     INJECTOR_BORE,
     PAD_T,
-    PLENUM_FILLET,
     PLENUM,
+    PLENUM_FILLET,
     PLENUM_WALL,
     PLENUM_Y,
     POST_D,

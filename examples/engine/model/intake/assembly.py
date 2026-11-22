@@ -27,9 +27,20 @@ from model.intake.dims import (
 )
 from model.intake.fuel_rail import FuelRail
 from model.intake.gasket import IntakeGasket
-from model.intake.injector import LOWER_GLAND, LOWER_RING, UPPER_GLAND, UPPER_RING, Injector
+from model.intake.injector import (
+    LOWER_GLAND,
+    LOWER_RING,
+    UPPER_GLAND,
+    UPPER_RING,
+    Injector,
+)
 from model.intake.manifold import LUG_DROP, POST_DY, IntakeManifold
-from model.intake.throttle import THROTTLE_GLAND, ThrottleBody, ThrottlePlate, ThrottleShaft
+from model.intake.throttle import (
+    THROTTLE_GLAND,
+    ThrottleBody,
+    ThrottlePlate,
+    ThrottleShaft,
+)
 
 
 class Intake(Assembly):

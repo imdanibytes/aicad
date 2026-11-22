@@ -5,7 +5,7 @@ manifold's boss with its O-ring, the body and its connector, the upper spigot in
 The figures are the class's, from memory of Bosch's EV14 drawings (the "standard" length, about 49mm between the
 O-rings' ends, the 14mm bores; the makers' pages could not be fetched from this box: the issues list): a maker's
 drawing governs. Both O-rings are static piston glands (`fluid.Gland`), their grooves in the injector."""
-from aicad import Box, Datum, Extrude, Part, Revolve, Sketch, mm
+from aicad import Box, Datum, Part, Revolve, Sketch, mm
 from aicad.core.sources import Source
 from aicad.kits import fluid
 from model.intake.dims import CUP_BORE, CUP_MOUTH, INJECTOR_BORE, INJECTOR_L

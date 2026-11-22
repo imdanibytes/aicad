@@ -4,7 +4,14 @@ In the engine's axes."""
 from aicad import M6, Extrude, Holes, Part, Sketch, hole, mm
 from aicad.kits import sheet
 from model.dims import CYL_X
-from model.exhaust.dims import BOSS_Y, SHIELD_DROP, SHIELD_T, SHIELD_X, SHIELD_Y, SHIELD_Z
+from model.exhaust.dims import (
+    BOSS_Y,
+    SHIELD_DROP,
+    SHIELD_T,
+    SHIELD_X,
+    SHIELD_Y,
+    SHIELD_Z,
+)
 from model.frames import frame, pattern
 
 

@@ -7,7 +7,10 @@ redline; the head bolts fit and clamp. Step 3, the timing, oil and coolant: the 
 exactly half the crank (the 21T sprocket against the 42T pulleys, tied to each CamDrive's ratio) with at least six teeth
 in mesh on the crank; the oil circuit, strainer to every big end and cam journal, and the coolant circuit, pump inlet
 through the jackets and thermostat to the outlet, are each sealed and apart, their O-rings pass at their pressures; the
-gerotor pump's flow covers the bearings' side flow at idle and at the redline.
+gerotor pump's flow covers the bearings' side flow at idle and at the redline. Step 4, the intake, exhaust, ignition
+and cam cover: the plugs sit in the chambers clear of the crowns and valves, the injectors' sprays stay inside the
+ports, the intake and the exhaust each reach every valve sealed and apart, and every new joint is bolted and its
+gasket clamped.
 
 The cycle's sweeps (`mech.turns_ok` over the linkage's 720deg, alone and with each cam drive) run in the build again
 since the sweep speed-up (GitHub #29); the shared build here skips them (`skip=["turns"]`) and `test_the_cycle_sweeps_clear`
@@ -154,3 +157,51 @@ def test_the_oil_pumps_flow_covers_the_bearings_demand(result):
         flow = float(found.measured.split("L/min")[0])
         need = float(re.search(r"the bearings' ([0-9.]+)L/min", found.expected).group(1))
         assert flow >= 1.5 * need > 0
+
+
+def test_the_spark_plugs_sit_in_the_chambers_clear_of_the_crowns_and_valves(result):
+    """Build step 4, the ignition: each M14x1.25 19mm-reach plug's thread all engaged and its end flush with the
+    roof's ridge; its spark gap inside the chamber; its ground strap over the crown at TDC and its electrodes clear of
+    every valve's face over the 720deg cycle."""
+    for name in ("spark plugs' threads all engaged", "spark plugs' ends flush with the roof",
+                 "spark plugs' head threads' strip strength", "spark gaps in the chambers"):
+        found = _named(result, name)
+        assert found.passed, found.message
+    for name in ("spark plugs' straps over the crowns at TDC", "spark plugs' electrodes clear of the valves"):
+        found = _named(result, name)
+        assert found.passed, found.message
+        assert float(found.measured.split("mm")[0]) >= 3.0
+    coils = [c for c in result.checks if c.name.startswith("coil ")]
+    assert len(coils) == 4 and all(c.passed for c in coils), [(c.name, c.message) for c in coils]
+
+
+def test_the_injectors_aim_inside_the_ports(result):
+    """Each twin spray's line, from the injector's tip to the back of its intake valve's head, stays at least 2mm
+    inside the head's port; the two sprays part by a twin-spray injector's angle; the injectors' O-rings pass."""
+    aim = _named(result, "injectors' sprays clear of the intake ports' walls")
+    assert aim.passed, aim.message
+    assert float(aim.measured.split("mm")[0]) >= 2.0
+    assert _named(result, "injectors' twin sprays' angle").passed
+    rings = [c for c in result.checks if c.name.startswith("injectors' ") and "O-ring" in c.name]
+    assert len(rings) == 8 and all(c.passed for c in rings)
+
+
+def test_the_intake_and_exhaust_reach_every_valve_sealed_and_apart(result):
+    """passages_ok with every valve shut: the throttle's mouth reaches all eight intake valves' ports, the collector's
+    outlet all eight exhaust valves', each sealed from the air and apart from the other, the oil, the coolant and the
+    fuel."""
+    intake = _named(result, "intake: sealed, the throttle's mouth through the plenum and the runners to every intake "
+                            "valve, apart from the exhaust, the oil, the coolant and the fuel")
+    exhaust = _named(result, "exhaust: sealed, every exhaust valve through the manifold to the collector's outlet, "
+                             "apart from the oil, the coolant and the fuel")
+    for found in (intake, exhaust):
+        assert found.passed and "sealed" in found.message, found.message
+
+
+def test_the_manifolds_and_cover_are_bolted_and_their_gaskets_clamped(result):
+    for name in ("intake manifold's bolts in the head", "intake manifold gasket's clamp",
+                 "exhaust manifold gasket's clamp", "exhaust studs past their nuts", "cam cover's bolts in the head's lugs",
+                 "cam cover gasket's squeeze", "cam cover gasket's groove fill", "cam cover bolts' clamp on its gasket",
+                 "throttle body's bolts in the plenum's pad", "heat shield's bolts in the manifold's bosses"):
+        found = _named(result, name)
+        assert found.passed, found.message

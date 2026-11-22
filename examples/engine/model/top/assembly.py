@@ -9,7 +9,15 @@ from model.dims import CYL_X
 from model.head.dims import COVER_LUG_X, COVER_LUG_Y, TOP_Z
 from model.top.cam_cover import CamCover
 from model.top.cover_gasket import CoverGasket
-from model.top.dims import CAP_RING, COVER_BOLT, FILLER, FILLER_GLAND, LUG_T, PEAK_CRANKCASE, TOWER_GLAND
+from model.top.dims import (
+    CAP_RING,
+    COVER_BOLT,
+    FILLER,
+    FILLER_GLAND,
+    LUG_T,
+    PEAK_CRANKCASE,
+    TOWER_GLAND,
+)
 from model.top.filler_cap import FillerCap, spigot_foot
 
 

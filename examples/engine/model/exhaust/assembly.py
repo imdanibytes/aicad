@@ -4,12 +4,20 @@ the downpipe's flange, n out of the gas: -z) and `manifold` (its studs' screw_fi
 checks)."""
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.parts import HexBolt, HexNut
-from model.exhaust.dims import FLANGE_FRONT, NUT, SHIELD_BOLT, SHIELD_T, SHIELD_Z, STUD, BOSS_Y
+from model.dims import CYL_X
+from model.exhaust.dims import (
+    BOSS_Y,
+    FLANGE_FRONT,
+    NUT,
+    SHIELD_BOLT,
+    SHIELD_T,
+    SHIELD_Z,
+    STUD,
+)
 from model.exhaust.gasket import ExhaustGasket
 from model.exhaust.heat_shield import HeatShield
 from model.exhaust.manifold import ExhaustManifold
 from model.exhaust.stud import Stud
-from model.dims import CYL_X
 from model.head.dims import MANIFOLD_Y, manifold_bolts
 
 

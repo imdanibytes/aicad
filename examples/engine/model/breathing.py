@@ -17,21 +17,28 @@ aicad has no gasket seating check for a flat (non-round) gasket (`fluid.seated` 
 bead line load's closed form here (filed in the issues list)."""
 import math
 
-from aicad import M8, N, bar, check, m, mm, screw_fits, thread
+from aicad import M8, N, check, m, mm, screw_fits, thread
 from aicad.core.sources import Source
 from aicad.kits import fluid
 from model.dims import valve_line, valve_point, valves
 from model.exhaust.dims import (
     FLANGE_T as EX_FLANGE_T,
+)
+from model.exhaust.dims import (
     GASKET_T as EX_GASKET_T,
+)
+from model.exhaust.dims import (
     PEAK_PULSE,
     STUD,
     STUD_END,
     STUD_TORQUE,
+)
+from model.exhaust.dims import (
     WINDOW as EX_WINDOW,
 )
 from model.head.dims import MANIFOLD_Y, PORT_BEND, PORT_D, PORT_S, RUNNER_RISE
-from model.intake.dims import FLANGE_BOLT, FLANGE_TORQUE, WINDOW as IN_WINDOW, aim, tip
+from model.intake.dims import FLANGE_BOLT, FLANGE_TORQUE, aim, tip
+from model.intake.dims import WINDOW as IN_WINDOW
 from model.oiling import every, openings, shut
 
 MIN_SPRAY = 2.0         # mm: the least clearance from a spray's line to the port's wall, inside the head

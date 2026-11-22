@@ -87,7 +87,7 @@ def _electrode_points(cyl: int) -> list:
     foot's corners and its leg's outer edge."""
     x = CYL_X[cyl]
     base = PLUG_SEAT_Z + ROW.gasket
-    w, t = STRAP
+    w, _ = STRAP
     centre_z = base - ROW.reach - ROW.tip
     foot = base + strap_foot()
     pts = [(x + CENTRE_D / 2 * math.cos(a), CENTRE_D / 2 * math.sin(a), centre_z)
@@ -138,7 +138,7 @@ def cover(engine):
     yield screw_fits(M6, COVER_BOLT * mm, through=top.bolt_holes, into=[head.cover_taps_in, head.cover_taps_ex],
                      name="cam cover's bolts in the head's lugs")
     for i, coil in enumerate(ign.coils):
-        yield screw_fits(M6, COIL_BOLT * mm, through=coil.bolt_hole, into=top.coil_taps,
+        yield screw_fits(M6, COIL_BOLT * mm, through=coil.bolt_hole, into=getattr(top, f"coil_tap_{i + 1}"),
                          name=f"coil {i + 1}'s bolt in the cam cover (its {EAR_T:g}mm ear)")
     squeeze = 1 - GROOVE_DEPTH / CORD
     lo, hi = CORD_SQUEEZE

@@ -6,7 +6,21 @@ the engine's axes.
 
 Machined: the flange's face and its nuts' face, the outlet flange's face, the bosses' tops; drilled: the studs'
 holes, the shield's and the downpipe's taps. Cored: the chambers, the primaries and the collector (one core)."""
-from aicad import M6, M8, M10, Draft, Extrude, Holes, Part, Sketch, Spine, Sweep, deg, hole, mm
+from aicad import (
+    M6,
+    M8,
+    M10,
+    Draft,
+    Extrude,
+    Holes,
+    Part,
+    Sketch,
+    Spine,
+    Sweep,
+    deg,
+    hole,
+    mm,
+)
 from model.dims import CYL_X
 from model.exhaust.dims import (
     BLOCK_END,

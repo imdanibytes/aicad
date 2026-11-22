@@ -23,7 +23,17 @@ from model.block.assembly import LOWER, UPPER
 from model.bottom_end import HOUSING, JOURNAL
 from model.cooling.dims import SPIGOT
 from model.crank.dims import OIL_HOLE
-from model.dims import CYL_X, IDLE, MAIN_X, OIL, OIL_TEMP, PEAK_GAS_FORCE, REDLINE, valve_line, valves
+from model.dims import (
+    CYL_X,
+    IDLE,
+    MAIN_X,
+    OIL,
+    OIL_TEMP,
+    PEAK_GAS_FORCE,
+    REDLINE,
+    valve_line,
+    valves,
+)
 from model.head.dims import FEED_D, SADDLES
 from model.lubrication.dims import STRAINER_D
 from model.lubrication.gerotor import displacement

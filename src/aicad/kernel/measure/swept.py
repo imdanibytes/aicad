@@ -31,6 +31,7 @@ MARGIN = 1.25  # a path read as chords between poses is taken this many times ov
 SAME = 1e-7  # mm, and rad: two poses this close are one; an axis or a line this true is one
 FRONTIER = 60_000  # node pairs at one level past which `apart_over` gives up (not proved: the pair is bisected)
 EXACT = 400_000  # triangle pairs past which it gives up
+CROSSING = 5_000_000  # pairs of nodes and triangles `Kept._crossing` reads at most
 
 
 def _turn(rotation: np.ndarray) -> float:
@@ -220,13 +221,20 @@ class Kept:
         nx, ny = np.array([1], dtype=np.int64), np.array([1], dtype=np.int64)
         open_x, open_y = np.zeros_like(self.open_x), np.zeros_like(self.open_y)
         slots = np.arange(LEAF)
+        spent = 0
         while len(nx):
+            spent += len(nx)
+            if spent > CROSSING:  # two plates face to face: all of both open, and the boxes' answer stands
+                return self.open_x, self.open_y
             rx, ry = tx.radius[nx], ty.radius[ny]
             keep = (np.linalg.norm(cx[nx] - cy[ny], axis=1) - rx - ry <= self.need) & some_x[nx] & some_y[ny]
             nx, ny, rx, ry = nx[keep], ny[keep], rx[keep], ry[keep]
             ends_x, ends_y = nx >= tx.width, ny >= ty.width
             done = ends_x & ends_y
             if done.any():
+                spent += int(done.sum()) * LEAF * LEAF
+                if spent > CROSSING:
+                    return self.open_x, self.open_y
                 ix = ((nx[done] - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
                 iy = ((ny[done] - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
                 ix, iy = (a.ravel() for a in np.broadcast_arrays(ix, iy))
@@ -240,8 +248,6 @@ class Kept:
             split_x = ~ends_x & (ends_y | (rx >= ry))
             nx = np.concatenate([2 * nx[split_x], 2 * nx[split_x] + 1, nx[~split_x], nx[~split_x]])
             ny = np.concatenate([ny[split_x], ny[split_x], 2 * ny[~split_x], 2 * ny[~split_x] + 1])
-            if len(nx) > FRONTIER * 16:  # too many to read: the boxes' answer stands
-                return self.open_x, self.open_y
         return open_x, open_y
 
 

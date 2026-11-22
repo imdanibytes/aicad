@@ -119,7 +119,8 @@ def test_the_walk_finds_what_reading_every_pair_finds(turn, shift):
     assert (found[3] <= found[0] + 1e-12).all() and len(found[1]) == len(found[2]) >= 1
 
 
-def test_a_pin_in_its_bore_is_proved_apart_and_its_bound_is_under_the_true_gap():
+def test_a_pin_in_its_bore_is_proved_apart_and_its_bound_is_under_the_true_gap(monkeypatch):
+    monkeypatch.setattr(triangles, "WALK", 50_000_000)  # the whole bore, 1mm round the pin: read to the end
     pin, plate = Unit(_pin()), Unit(_holed())
     bound = triangles.apart(pin, plate, None, None, 0.0)
     assert bound == pytest.approx(triangles.ENOUGH, abs=1e-9)  # 1mm round: proved, by no more than `ENOUGH`
@@ -152,3 +153,14 @@ def test_a_unit_too_big_or_with_no_faces_has_no_mesh(monkeypatch):
     monkeypatch.setattr(triangles, "MOST", 10)
     assert triangles.mesh_of(Unit(_holed())) is None
     assert triangles.apart(Unit(_pin()), Unit(_holed()), None, None, 0.0) is None
+
+
+def test_a_pair_close_over_a_wide_area_is_left_to_the_exact_reading():
+    """The pin 1mm round in its bore, all the way round and along: the walk runs out (`WALK`), and says so."""
+    pin, plate = Unit(_pin()), Unit(_holed())
+    spent: list = []
+    assert triangles.apart(pin, plate, None, None, 0.0, spent=spent) is None and spent == [True]
+    away = gp_Trsf()
+    away.SetTranslation(gp_Vec(200, 0, 0))
+    spent.clear()
+    assert triangles.apart(pin, plate, away, None, 0.0, spent=spent) is not None and not spent

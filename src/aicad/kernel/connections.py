@@ -24,6 +24,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.kernel.common import moved_xyz
 from aicad.kernel.nondestructive import nd_common
 from aicad.errors import AicadError
 
@@ -415,11 +416,6 @@ def _planes(shape) -> list:
     return out
 
 
-def _point(p, trsf) -> tuple:
-    q = gp_Pnt(*p).Transformed(trsf)
-    return (q.X(), q.Y(), q.Z())
-
-
 def _direction(v, trsf) -> tuple:
     q = gp_Vec(*v).Transformed(trsf)
     return (q.X(), q.Y(), q.Z())
@@ -702,11 +698,11 @@ class Graph:
             back = at.Inverted()
             loc = TopLoc_Location(back)
             self._placed.values[place] = [
-                (_point(c.centre, back), _direction(c.normal, back), c.area,
+                (moved_xyz(c.centre, back), _direction(c.normal, back), c.area,
                  tuple(TopoDS.Face(f.Moved(loc)) for f in c.faces))
                 for c in contacts(x, y, (self._table(key[0]), self._table(key[1])))]
         loc = TopLoc_Location(at)
-        return [PlanarContact(uname(x), uname(y), _point(centre, at), _direction(normal, at), area,
+        return [PlanarContact(uname(x), uname(y), moved_xyz(centre, at), _direction(normal, at), area,
                         tuple(TopoDS.Face(f.Moved(loc)) for f in faces))
                 for centre, normal, area, faces in self._placed.values[place]]
 

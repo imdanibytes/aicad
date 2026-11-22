@@ -5,6 +5,7 @@ refinement between samples, the followers and the hints a failure gives."""
 
 import dataclasses
 import functools
+import heapq
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
+from aicad.kernel.common import moved_xyz
 from aicad.kernel.nondestructive import nd_common
 from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar, RigidSweep, Roll, Rotate, Shift,
                           Spin, short_name)
@@ -33,6 +35,8 @@ from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least
 from .sweep_bounds import band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
+from . import triangles
+from .swept import Kept, Relative, apart_over
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,108 @@ def _motion_trsf(node: Built, motion, unit: Built | None = None, memo: dict | No
     return place.Multiplied(local).Multiplied(place.Inverted())
 
 
+def _reading(memo: dict | None, ux: _Unit, uy: _Unit, tx, ty, axis, held: list | None = None) -> tuple:
+    """`ux.distance(uy, tx, ty, axis, held)`, read once per pose of the one seen from the other (`memo`, one
+    sweep's; None: read afresh): a rigid move of both changes no distance, and the closest points move with them. A
+    pair carried alike (a belt and the bearing beside it on one turning body) is read once for the whole sweep, a
+    crank's second turn not at all. Keyed by the two units themselves, so a band solved again is read again."""
+    if memo is None or fresh():
+        return ux.distance(uy, tx, ty, axis, held)
+    back, seen = _seen(tx, ty)
+    key = (id(ux), id(uy), seen)
+    hit = memo.get(key)
+    if hit is None:
+        mark: list = []
+        value, pairs = ux.distance(uy, tx, ty, axis, mark)
+        if back is not None:
+            pairs = [tuple(moved_xyz(c, back) for c in pair) for pair in pairs]
+        hit = memo[key] = (value, pairs, bool(mark), ux, uy)  # the units kept: an id is never used again
+    value, pairs, was_held = hit[:3]
+    if was_held and held is not None:
+        held.append(True)
+    if ty is not None:
+        pairs = [tuple(moved_xyz(c, ty) for c in pair) for pair in pairs]
+    return value, pairs
+
+
+def _far(memo: dict, ux: _Unit, uy: _Unit, tx, ty, band: bool, clear: float, whole: bool = False) -> float | None:
+    """A lower bound on a pair's distance at a step, when its meshes prove it past `SWEEP_MARGIN` (and `clear`):
+    their triangles' distance less the meshes' slack (`triangles.apart`: a little past the margin at most, or with `whole`
+    however far it is). The pair cannot touch there, and is measured only if it may be the sweep's closest
+    (`_settle`). Read once per pose of the one seen from the other, as `_reading` is. Asked of a pair OCCT is slow on
+    only: a band's (a belt 85mm from a bearing: 12s) or one of many faces (`triangles.worth`). None: measure it."""
+    if fresh() or isinstance(ux, _Pieces) or isinstance(uy, _Pieces) or not (band or triangles.worth(ux, uy)):
+        return None
+    key = ("far", whole, id(ux), id(uy), _seen(tx, ty)[1])
+    if key not in memo:
+        memo[key] = (triangles.apart(ux, uy, tx, ty, max(SWEEP_MARGIN, clear), whole), ux, uy)
+    return memo[key][0]
+
+
+def _apart(memo: dict | None, ux: _Unit, uy: _Unit, tx, ty, clear: float) -> float | None:
+    """`triangles.apart(ux, uy, tx, ty, clear)`, read once per pose of the one seen from the other (`memo`, as
+    `_reading`'s)."""
+    if memo is None:
+        return triangles.apart(ux, uy, tx, ty, clear)
+    key = ("apart", clear, id(ux), id(uy), _seen(tx, ty)[1])
+    if key not in memo:
+        memo[key] = (triangles.apart(ux, uy, tx, ty, clear), ux, uy)
+    return memo[key][0]
+
+
+@dataclasses.dataclass
+class _Later:
+    """A pair at a step its meshes prove apart (`_far`): its place among the step's samples, its lower `bound`,
+    `whole()`, the bound its meshes give read to the end (None: none), and `read()`, which measures it (its
+    `Sample`)."""
+
+    bound: float
+    a: str
+    b: str
+    whole: Callable
+    read: Callable
+
+
+def _settle(node: Built, per_step: list, clear: float, meshed: list | None) -> None:
+    """Each step's `_Later`s measured or dropped, in place: the sweep's closest reading is the least of its
+    samples, so one proved farther than the least read so far is never it and is left unmeasured (its pair in
+    `meshed`, when given), the nearest bounds read first. A sample at or under its tray's lift (`_resting`), or
+    within `clear` (a touch: one read again and found apart, OCCT-045, is passed over), is no closest reading the
+    check gives, so none stands in for one here."""
+    trays: dict = {}
+
+    def counts(s: Sample) -> bool:
+        if (s.a, s.b) not in trays:
+            trays[(s.a, s.b)] = _resting(node, s.a, s.b)
+        tray = trays[(s.a, s.b)]
+        return s.distance > clear and (tray is None or s.distance > tray.lift + 1e-6)
+
+    least = min((s.distance for step in per_step for s in step if isinstance(s, Sample) and counts(s)),
+                default=math.inf)
+    later = [(s.bound, k, i, False) for k, step in enumerate(per_step) for i, s in enumerate(step)
+             if isinstance(s, _Later)]
+    heapq.heapify(later)
+    while later and later[0][0] <= least:
+        _, k, i, whole = heapq.heappop(later)
+        if not whole and (bound := per_step[k][i].whole()) is not None:
+            heapq.heappush(later, (bound, k, i, True))  # its meshes' own distance first: most are far past `least`
+            continue
+        sample = per_step[k][i] = per_step[k][i].read()
+        least = min(least, sample.distance)
+    for step in per_step:
+        if meshed is not None:
+            meshed.extend((s.a, s.b) for s in step if isinstance(s, _Later))
+        step[:] = [s for s in step if isinstance(s, Sample)]
+
+
+def _seen(tx, ty) -> tuple:
+    """`(back, key)`: `ty` inverted (None: as placed) and the pose of x seen from y, rounded, as a memo's key."""
+    back = None if ty is None else ty.Inverted()
+    seen = tx if back is None else (back if tx is None else back.Multiplied(tx))
+    return back, None if seen is None else tuple(
+        round(seen.Value(i, j), 9) + 0.0 for i in (1, 2, 3) for j in (1, 2, 3, 4))
+
+
 SWEEP_MARGIN = 1.0  # mm: a pair whose moved boxes stay farther apart than this at every step is not measured
 REFINE = 0.1  # mm of stroke: a continuous sweep bisects down to this (D1 Decision 27)
 
@@ -133,7 +239,8 @@ def _turns(motion) -> bool:
 
 
 def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x: Built, y: Built, axis,
-           bands: _Bands | None = None, units: dict | None = None, scale: float | None = None):
+           bands: _Bands | None = None, units: dict | None = None, scale: float | None = None,
+           read: dict | None = None):
     """A continuous sweep's pair at any t in [0, 1] (D1): `t -> (distance, Sample or None)`, the sample when they
     touch (a touch the sweep's `slack` parts is none: the solids' own error). Both units are moved by their own
     world transforms at t (`_step_moves`), as a step's are, so a unit's motion is never compared in another's
@@ -165,31 +272,111 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
             if spine and (far := _spine_gap(vx, vy, tx, ty)) is not None and far > clear:
                 return far, None  # its pieces' centre lines past clear: apart, no pipe measured (`spine_gap`)
+            if (not fresh() and all((k not in bands or bands.whole(u)) and not isinstance(u, _Pieces)
+                                    for u, k in ((vx, kx), (vy, ky)))
+                    and triangles.worth(vx, vy) and (far := _apart(read, vx, vy, tx, ty, clear)) is not None):
+                return far, None  # a band carried whole (`_Bands.carried`) reads as a rigid unit does
         else:
             vx, vy, (tx, ty) = ux, uy, rigid(moves)
             if (far := at.boxed(tx, ty) if hasattr(at, "boxed") else None) is not None and far > clear:
                 return far, None  # its faces' boxes past clear, neither inside the other (`sweep_bounds.boxed_gap`)
+            if meshed and (far := _apart(read, vx, vy, tx, ty, clear)) is not None:
+                return far, None  # its triangles past clear and the meshes' slack: apart, OCCT never asked
         held: list = []
-        value, pairs = vx.distance(vy, tx, ty, axis, held)
+        value, pairs = _reading(read, vx, vy, tx, ty, axis, held)
         value = 0.0 if value <= _EPS else value
         if value > clear or _parted_by_slack(vx, vy, tx, ty, decl.slack.value, clear, axis, None):
             return value, None
         recheck = functools.partial(_second_reading, vx, vy, tx, ty, clear) if held else None
         return value, Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), recheck=recheck)
 
+    stiff = (not lifted and not fresh() and ux is not None and uy is not None
+             and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces))  # two rigid units, moved as the steps say
+    meshed = stiff and triangles.worth(ux, uy)
+    older = None  # a bound an older speed pass gives the pair, asked before its meshes'
     # B1 (sweep speed): a straight sweep's rigid pair, neither unit a band nor a follower, may be proved apart over
     # an interval by its faces' boxes swept between the interval's ends (`_swept_gap`), where `_refine` would bisect
     if (decl.straight and not lifted and not fresh() and ux is not None and uy is not None
             and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces)):
-        at.swept = lambda t0, t1, d0, d1: _swept_gap(ux, uy, *rigid(_between(node, decl, bands, t0)[1]),
-                                                     *rigid(_between(node, decl, bands, t1)[1]), d0, d1)
+        older = at.swept = lambda t0, t1, d0, d1: _swept_gap(ux, uy, *rigid(_between(node, decl, bands, t0)[1]),
+                                                             *rigid(_between(node, decl, bands, t1)[1]), d0, d1)
     elif (decl.planar is not None and decl.planar[4:] != (False,) and scale is not None and not lifted and not fresh()
           and ux is not None and uy is not None and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces)):
         # a layered linkage's rigid pair: its faces' boxes keep their place along the normal (`sweep_bounds.planar_gap`)
-        at.swept = planar_gap(ux, uy, lambda t: rigid(_between(node, decl, bands, t)[1]),
-                              _planar_frame(node, decl)[1], scale)
+        older = at.swept = planar_gap(ux, uy, lambda t: rigid(_between(node, decl, bands, t)[1]),
+                                      _planar_frame(node, decl)[1], scale)
         at.boxed = functools.partial(boxed_gap, ux, uy)
+    if stiff and decl.ts:
+        at.swept = _moved_apart(decl, ux, uy, lambda t: rigid(_between(node, decl, bands, t)[1]), older)
+    elif bands is not None and (kx in bands or ky in bands) and not lifted and not fresh() and decl.ts:
+        # a band carried whole by what holds it (`_Bands.carried`) is one unit at every pose: swept as a rigid one
+        vx, vy, _, _ = _pair_units(units, bands, x, y, _between(node, decl, bands, decl.ts[0])[1], ("t", decl.ts[0]))
+        if all((k not in bands or bands.whole(u)) and not isinstance(u, _Pieces) for u, k in ((vx, kx), (vy, ky))):
+            def pose(t: float) -> tuple:
+                wx, wy, tx, ty = _pair_units(units, bands, x, y, _between(node, decl, bands, t)[1], ("t", t))
+                if wx is not vx or wy is not vy:
+                    raise _Resolved
+                return tx, ty
+
+            at.swept = _moved_apart(decl, vx, vy, pose, None)
     return at
+
+
+class _Resolved(Exception):
+    """A band read as carried whole was solved again at a pose (`_probe`): its pair is no rigid pair after all."""
+
+
+def _moved_apart(decl: RigidSweep, ux: _Unit, uy: _Unit, pose, older):
+    """`swept(t0, t1, d0, d1)` for `_refine` of a rigid pair, by its own relative motion on its meshes
+    (`measure.swept`): `older`'s bound first (a straight sweep's, a layered linkage's), then the pair's envelopes
+    (apart for the whole sweep, a journal in its bearing) and its triangles' own paths over the interval. A pair that
+    moves as one keeps its distance. Infinite when proved; the walk's ends are apart, so no face crossing another in
+    between leaves neither inside the other (`_swept_gap`'s argument). Made on first use: a pair the walk's own
+    bound proves never asks."""
+    clear = decl.clear.value
+    made: list = []
+    proved: dict = {}  # an interval's answer by the relative poses at its ends and three between: a crank's second
+    # turn is its first
+
+    def seen(found, t: float) -> bytes:
+        rotation, shift = found.relative.at(t)
+        return np.round(np.concatenate([rotation.ravel(), shift]), 9).tobytes()
+
+    def envelope():
+        if not made:
+            mx, my = triangles.mesh_of(ux), triangles.mesh_of(uy)
+            try:
+                relative = Relative(pose, decl.ts)
+            except _Resolved:
+                made.append(None)
+                return None
+            if relative.kind == "fixed":
+                made.append(True)
+            elif mx is None or my is None:
+                made.append(None)
+            else:
+                made.append(Kept(mx, my, relative, clear + 2 * triangles.SLACK))
+        return made[0]
+
+    def swept(t0: float, t1: float, d0: float, d1: float):
+        least = None if older is None else older(t0, t1, d0, d1)
+        if least is not None and least > clear:
+            return least
+        found = envelope()
+        try:
+            if found is True:
+                return math.inf
+            if found is not None:
+                key = tuple(seen(found, t0 + (t1 - t0) * k / 4) for k in range(5))
+                if key not in proved:
+                    proved[key] = apart_over(found, t0, t1)
+                if proved[key]:
+                    return math.inf
+        except _Resolved:
+            made[0] = None
+        return least
+
+    return swept
 
 
 def _swept_gap(ux: _Unit, uy: _Unit, tx0, ty0, tx1, ty1, d0: float, d1: float) -> float | None:
@@ -629,7 +816,8 @@ def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: 
 
 def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False,
                   between: list | None = None, bands: "_Bands | None" = None,
-                  travels: dict | None = None, rested: list | None = None, across: list | None = None) -> list[Sample]:
+                  travels: dict | None = None, rested: list | None = None, across: list | None = None,
+                  meshed: list | None = None) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
@@ -686,6 +874,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     whole = set()  # pairs proved apart throughout by their boxes alone
     gaps = {}  # (id(x), id(y)) -> each step's distance between the pair's moved boxes (a pair with no bound)
     resting = set()  # a rolled body's pair proved clear at once (a chain and its tray, or a mount)
+    readings: dict = {}  # each pair's exact readings by the pose of the one seen from the other (`_reading`)
     for a, b in groups:
         for x, y in _pairs(a, b):
             on = _rests(node, decl, bands, x, y, steps, units)
@@ -749,21 +938,33 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                     values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = gap[k]  # a lower bound
                     continue  # its boxes this far apart: it cannot touch at this step
                 ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("step", k))
-                held: list = []
-                value, pairs = ux.distance(uy, tx, ty, axis, held)
-                value = 0.0 if value <= _EPS else value
-                slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
-                                                                       decl.clear.value, axis, along)
-                # only a touch the classifier made (OCCT-045's path) is read again: one the faces' distance found
-                # stands, as the divided faces measure it more finely than the whole solids would
-                recheck = (functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value)
-                           if held and value <= decl.clear.value and not slack else None)
-                values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = value
-                touching.setdefault((id(x), id(y)), [False] * len(steps))[k] = (
-                    value <= decl.clear.value and not slack)
-                per_step[k].append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit,
-                                          recheck))
+
+                def read(k=k, label=label, x=x, y=y, ux=ux, uy=uy, tx=tx, ty=ty, along=along, limit=limit) -> Sample:
+                    held: list = []
+                    value, pairs = _reading(readings, ux, uy, tx, ty, axis, held)
+                    value = 0.0 if value <= _EPS else value
+                    slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
+                                                                           decl.clear.value, axis, along)
+                    # only a touch the classifier made (OCCT-045's path) is read again: one the faces' distance
+                    # found stands, as the divided faces measure it more finely than the whole solids would
+                    recheck = (functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value)
+                               if held and value <= decl.clear.value and not slack else None)
+                    values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = value
+                    touching.setdefault((id(x), id(y)), [False] * len(steps))[k] = (
+                        value <= decl.clear.value and not slack)
+                    return Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit, recheck)
+
+                far = functools.partial(_far, readings, ux, uy, tx, ty, bands is not None and bool(
+                    {rel(node, x.part), rel(node, y.part)} & set(bands.belts)), decl.clear.value)
+                if gap is not None and (bound := far()) is not None:
+                    # its triangles this far apart: it cannot touch at this step. A lower bound, as its boxes' is;
+                    # OCCT is asked only if it may be the sweep's closest reading (`_settle`)
+                    values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = bound
+                    per_step[k].append(_Later(bound, x.part.path, y.part.path, functools.partial(far, True), read))
+                    continue
+                per_step[k].append(read())
     _bearing(decl, groups, steps, per_step, values, touching)
+    _settle(node, per_step, decl.clear.value, meshed)
     later: dict[int, list[Sample]] = {}  # step k -> the touches found between it and step k + 1
     if continuous:
         for i, (a, b) in enumerate(groups):
@@ -777,7 +978,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                     decl, rates, rel(node, x.part), rel(node, y.part), moving, bands), lambda m: _before(node, m))
                 probe = _probe(node, decl, None if rel(node, x.part) in bands else _unit(units, x),
                                None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units,
-                               scale if rates is not None and decl.planar is not None else None)
+                               scale if rates is not None and decl.planar is not None else None, readings)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
                                 _refines(node, x, y, turning), _both_move(node, x, y, moving, bands),
                                 _cable_motion(node, decl, bands, x, y, units), _rolled_bound(node, decl, bands, x, y,
@@ -1144,8 +1345,9 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     travels: dict = {}  # G2b: each follower's position at each step
     rested: list = []  # a rolled body's pairs proved clear at once (a drag chain and its tray)
     across: list = []  # the folding chair: a linkage's pairs side by side along its plane's normal
+    meshed: list = []  # a pair at a step, its boxes within the margin, its triangles past it: not measured
     samples = sweep_samples(node, decl, skipped, prune=True, between=between, bands=bands, travels=travels,
-                            rested=rested, across=across)
+                            rested=rested, across=across, meshed=meshed)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"
@@ -1221,7 +1423,8 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                            expected)
         return _result(node, decl, PASS, f"clear at {span}: {_all_pairs(len(skipped) + len(between), across)} more "
                        f"than {SWEEP_MARGIN:g}mm apart at every step (their moved boxes){tail}{rests}", None, expected)
-    total = len({(s.a, s.b) for s in samples} - set(between)) + len(skipped) + len(between) + len(across)
+    total = len(({(s.a, s.b) for s in samples} | set(meshed)) - set(between)) + len(skipped) + len(between) + len(
+        across)
     far = (f"; {len(skipped)} of {total} pairs skipped, their moved boxes more than {SWEEP_MARGIN:g}mm apart at "
            f"every step" if skipped else "") + (f"; {bisected}" if between else "")
     # review of: a chain on its tray swept step by step reads its lift, the lift the check gives it, which
@@ -1242,7 +1445,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         near_d = near.distance - trays[(near.a, near.b)].lift  # read lifted off what it rests on: this apart
     touching = sum(s.slack for s in samples)
     if touching:
-        message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples)} pair samples "
+        message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples) + len(meshed)} pair samples "
                    f"touch, each parted by a {decl.slack} shift (the solids' own error), first {near.a} and "
                    f"{near.b} at {near.label}")
     else:

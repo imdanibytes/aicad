@@ -408,6 +408,9 @@ class Nut(_Hardware):
             self.bore = Holes(hole.tapped(_thread_spec(s.thread))).through(top)
         else:
             self.bore = Holes(d * mm).through(top)
+        if style == "nyloc":  # the insert's bore, drawn at the thread's d (it grips the thread's flanks)
+            frame = _frame(self, "collar_frame", 0.0, "-z")
+            self.collar_bore = Extrude(Sketch.circle(d / 2 * mm).on(frame), h * mm, cut=True)
         self.face_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("face", self.face_frame, hardware=s)

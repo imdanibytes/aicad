@@ -94,7 +94,7 @@ def test_each_pivot_bolt_fits_its_grip(result):
     # washer, read between the legs along the bolt
     assert "its plain shank (58mm) runs past the last layer that turns on it (to 55.5mm)" in a
     d = grips["grip(bolt_d_l.bolt)"].message
-    assert "ISO 4014 M8 x 130" in d and "bolt_d_l.sleeve_1 25.62 to 82.02" in d
+    assert "ISO 4014 M8 x 125" in d and "bolt_d_l.sleeve_1 25.62 to 82.02" in d
 
 
 def test_the_bom_lists_the_pivot_hardware(result):
@@ -102,7 +102,7 @@ def test_the_bom_lists_the_pivot_hardware(result):
 
     rows, gaps = bom_rows(result, result.profile)
     bought = {r.designation: r for r in rows if r.kind == "bought"}
-    for length in (80, 60, 65, 130):
+    for length in (80, 60, 65, 125):
         row = bought[f"ISO 4014 M8 x {length}, property class 8.8"]
         assert row.qty == 2 and "westfieldfasteners" in row.source
     assert bought["ISO 7040 M8 nyloc nut, property class 8"].qty == 8

@@ -48,7 +48,7 @@ def test_an_unknown_size_names_the_sizes_there_are():
 
 
 def test_a_length_off_the_stock_list_is_refused_naming_the_list():
-    with pytest.raises(PartError, match=r"ISO 4014 M8 comes in 40, 45, .* 80mm, not 62mm"):
+    with pytest.raises(PartError, match=r"ISO 4014 M8 comes in 40, 45, .* 80mm \(longer to order: 85, 90, .*\), not 62mm"):
         Screw("ISO 4014 M8", length=62 * mm)
 
 

@@ -22,7 +22,8 @@ class StandardTable:
     """One standard's table: `standard` ("ISO 4762"), `title`, `columns` (the names of each row's values), `rows`
     {size: values} in the standard's own unit (`inch`: inches, else mm), `lengths` {size: (l min, l max)} the nominal
     lengths it lists (same unit), `source` the page its values were read from, `column_sources` a column read from
-    another page, `notes`."""
+    another page, `stocked` {size: (lengths, Source)} a supplier's stock past the standard's range (sold to order),
+    `notes`."""
 
     standard: str
     title: str
@@ -33,6 +34,7 @@ class StandardTable:
     column_sources: dict = field(default_factory=dict)
     inch: bool = False
     notes: str = ""
+    stocked: dict = field(default_factory=dict)
 
     @property
     def sizes(self) -> tuple:

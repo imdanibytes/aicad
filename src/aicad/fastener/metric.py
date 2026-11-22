@@ -267,6 +267,11 @@ ISO_4029 = StandardTable('ISO 4029', 'Hexagon socket set screws with cup point',
     lengths={'M1.6': (2, 8), 'M2': (2, 10), 'M2.5': (2.5, 12), 'M3': (3, 16), 'M4': (4, 20), 'M5': (5, 25), 'M6': (6, 30), 'M8': (8, 40), 'M10': (10, 50), 'M12': (12, 60), 'M16': (16, 60), 'M20': (20, 60), 'M24': (25, 60)},
     notes='dz = cup diameter max. t is t min for the shortest lengths (above the dotted stepped line); t min for other lengths: {"M1.6": 1.5, "M2": 1.7, "M2.5": 2, "M3": 2, "M4": 2.5, "M5": 3, "M6": 3.5, "M8": 5, "M10": 6, "M12": 8, "M16": 10, "M20": 12, "M24": 15}. Lengths are the smallest/largest l with a value in fasten.it\'s approximate-mass table (commercial lengths), not read from the standard\'s stepped lines. ')
 
+_WESTFIELD_M8 = Source("Westfield Fasteners, M8 hex head bolts, part threaded, 8.8 zinc plated (stock list)",
+                       "the lengths 30 to 210mm; thread 22mm min for l <= 125, 28mm for 125 < l <= 200", "public",
+                       url="https://westfieldfasteners.co.uk/BZP-8.8-ScrewBolt-HexHd-M8-THRpart.html",
+                       note="read 2026-10-28 (aicad's hardware rows); the lengths past ISO 4014's 80mm for M8")
+
 _ISO_4014_SRC = Source('ISO 4014:2011 preview', 'preferred sizes: b (three bands), dw A/B, e A/B, k limits (k nom taken as the mid of the limits), s', 'standard', url='https://cdn.standards.iteh.ai/samples/56447/63b5e00f45d043e6a27a45ae955b88f9/ISO-4014-2011.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); non-preferred sizes not in this preview; lengths table too scrambled to map; also ISO 4014:2022 preview: M14, M18, M22 grade A dw/e/k; M18-M27 b2 and M22/M27 b3 (standard, https://cdn.standards.iteh.ai/samples/72579/81f2b1e966b440d7a25f6734e508ea48/ISO-4014-2022.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); extraction partly garbled (it read M18 b3 as 69, the b formula and the 2011 pattern give 61, used 61); Westfield Fasteners ISO 4014 sheet: all sizes incl. non-preferred: s, k nom, grade B e and dw, b1 (maker, https://www.westfieldfasteners.co.uk/Standards/ScrewBolt-HexHd4014-M-THRpart.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); Westfield Fasteners ISO 4017 sheet: all sizes: s, k nom, e and dw for grades A and B (maker, https://westfieldfasteners.co.uk/Standards/ScrewBolt-Hex')
 ISO_4014 = StandardTable('ISO 4014', 'Hexagon head bolts (part threaded), product grades A and B', ('s', 'k', 'dw', 'e', 'b1', 'b2', 'b3'), {
@@ -299,6 +304,8 @@ ISO_4014 = StandardTable('ISO 4014', 'Hexagon head bolts (part threaded), produc
     'M60': (90, 38, 83.41, 99.21, None, None, 145),
     'M64': (95, 40, 88.16, 104.86, None, None, 153),
 }, _ISO_4014_SRC, inch=False,
+    stocked={'M8': ((85, 90, 95, 100, 110, 115, 120, 125, 130, 135, 140, 145, 150, 160, 170, 180, 190, 200),
+                    _WESTFIELD_M8)},
     lengths={'M1.6': (12, 16), 'M2': (16, 20), 'M2.5': (16, 25), 'M3': (20, 30), 'M4': (25, 40), 'M5': (25, 50), 'M6': (30, 60), 'M8': (40, 80), 'M10': (45, 100), 'M12': (50, 120), 'M14': (60, 140), 'M16': (65, 160), 'M18': (70, 180), 'M20': (80, 200), 'M22': (90, 220), 'M24': (90, 240), 'M27': (100, 260), 'M30': (110, 300), 'M33': (130, 320), 'M36': (140, 360), 'M39': (150, 380), 'M42': (160, 440), 'M45': (180, 440), 'M48': (180, 480), 'M52': (200, 480), 'M56': (220, 500), 'M60': (240, 500), 'M64': (260, 500)},
     notes='dw and e are grade A (M1.6-M24, incl. M14/M18/M22) else grade B (M27 up). k is nominal (= mid of the printed limits; Westfield prints the same k nom). b1 for l<=125, b2 for 125<l<=200, b3 for l>200; null where the standard prints a dash because no length of that size falls in the band (M33-M64 b1; M56-M64 b2). Spot check M8: s 13, k 5.3, b1 22 matches. Length ranges of the non-preferred sizes M14, M18, M22, M27, M33, M39, M45, M52, M60 are from memory (typical).')
 

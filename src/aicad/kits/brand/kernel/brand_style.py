@@ -45,6 +45,7 @@ from aicad.kernel.common import compound
 from aicad.kernel.connections import Graph
 from aicad.kernel.fab_screws import head_at
 from aicad.kernel.faces import area, centroid, faces_of, plane_normal
+from aicad.kernel.measure.distance import solution_pairs
 from aicad.kernel.measure.static import cold_gap
 from aicad.kernel.nondestructive import non_destructive
 from aicad.kernel.units import units, view
@@ -363,8 +364,12 @@ def _reveal_parts(node, r, faults) -> list:
             dist = BRepExtrema_DistShapeShape(compound(mine), compound([f for f, _ in theirs]))
             dist.Perform()
             g = dist.Value()
-            p = dist.PointOnShape1(1)
-            readings.append((side, g, (p.X(), p.Y(), p.Z())))
+            found = solution_pairs(dist)  # the same tied pair on every machine
+            if found:
+                readings.append((side, g, found[0][0]))
+            else:
+                p = dist.PointOnShape1(1)
+                readings.append((side, g, (p.X(), p.Y(), p.Z())))
     return readings
 
 

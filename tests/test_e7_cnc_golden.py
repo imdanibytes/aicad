@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.golden_compare import assert_entries, mismatch
+
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "golden" / "e7_cnc.json.gz"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
@@ -111,8 +113,7 @@ def test_cnc_results_unchanged(key, project, target, tmp_path):
         return
     want = _golden().get(key)
     assert want is not None, f"no golden for {key}: record it (AICAD_RECORD_GOLDEN=1)"
-    for part in ("checks", "diagnostics"):
-        for i, (a, b) in enumerate(zip(got[part], want[part])):
-            assert a == b, f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:4000]}\n want {json.dumps(b)[:4000]}"
-        assert len(got[part]) == len(want[part]), f"{key} {part}: {len(got[part])} entries, golden {len(want[part])}"
-    assert got.get("controller") == want.get("controller"), f"{key}: the controller's fab output differs"
+    for part in ("checks", "diagnostics"):  # float noise apart (`tests.golden_compare`)
+        assert_entries(key, part, got[part], want[part])
+    found = mismatch(got.get("controller"), want.get("controller"), "controller")
+    assert found is None, f"{key}: the controller's fab output differs: {found}"

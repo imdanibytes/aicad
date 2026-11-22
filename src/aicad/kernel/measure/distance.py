@@ -63,22 +63,55 @@ def _extrema(a, b) -> BRepExtrema_DistShapeShape:
     return dist
 
 
+_TIE_DIGITS = 6  # decimals (mm) a closest pair's points are rounded to when ordering tied pairs (`_pair_key`)
+
+
+def _pair_key(pair) -> tuple:
+    """The order tied closest pairs are put in (`_solutions`, `_midpoint`): their points' coordinates, point on a
+    first, each rounded to `_TIE_DIGITS` decimals (-0 as 0), so float noise never reorders two."""
+    return tuple(round(c, _TIE_DIGITS) + 0.0 for point in pair for c in point)
+
+
+def _canonical(pairs: list) -> list:
+    """`pairs` (closest pairs, all at one distance) in `_pair_key` order: OCCT reports tied solutions (a nut's
+    equal gaps around its hole, a chain's touch along a line) in an order that differs between machines (the same
+    build gave a check's location as either of two equally near points on two hosts), so a reader of the first pair
+    (a check's location) would differ with it."""
+    return sorted(pairs, key=_pair_key)
+
+
 @timed("check.distance")
 def _solutions(a, b) -> tuple[float, list[tuple[tuple, tuple]]]:
-    """`(distance, [(point on a, point on b), ...])` for every closest pair.
-    OCCT sometimes reports an on-edge solution's point as the origin; pairs
-    whose points are not `distance` apart are dropped as bogus."""
+    """`(distance, [(point on a, point on b), ...])` for every closest pair, in `_canonical` order (the first pair a
+    check's location: the same on every machine). OCCT sometimes reports an on-edge solution's point as the origin;
+    pairs whose points are not `distance` apart are dropped as bogus."""
     dist = BRepExtrema_DistShapeShape(a, b)
     if not dist.IsDone() or dist.NbSolution() < 1:
         raise _KernelFailure("distance computation did not finish")
+    pairs = solution_pairs(dist)
+    if not pairs:
+        raise _KernelFailure("distance computation gave no consistent closest points")
+    return dist.Value(), pairs
+
+
+def _xyz(p) -> tuple:
+    return (p.X(), p.Y(), p.Z())
+
+
+def solution_pairs(dist, inverse: gp_Trsf | None = None) -> list[tuple[tuple, tuple]]:
+    """A performed `BRepExtrema_DistShapeShape`'s closest pairs `[(point on its first shape, point on its second),
+    ...]` in `_canonical` order, those whose points are not its value apart dropped (OCCT's bogus on-edge origins);
+    `inverse` (when given) moves each point on the first shape back first (a shape measured turned). For any reader
+    of a solution's points (a check's location, a message's nearest point): `PointOnShape1(1)` alone is whichever
+    tied solution OCCT listed first, which differs between machines."""
     value, pairs = dist.Value(), []
     for i in range(1, dist.NbSolution() + 1):
         p, q = dist.PointOnShape1(i), dist.PointOnShape2(i)
         if abs(p.Distance(q) - value) <= _EPS:
+            if inverse is not None:
+                p = p.Transformed(inverse)
             pairs.append(((p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())))
-    if not pairs:
-        raise _KernelFailure("distance computation gave no consistent closest points")
-    return value, pairs
+    return _canonical(pairs)
 
 
 def _closest(a, b) -> tuple[float, tuple]:
@@ -99,7 +132,9 @@ def _pairs(a: Built, b: Built) -> list[tuple[Built, Built]]:
 
 
 def _midpoint(pairs) -> tuple:
-    p, q = pairs[0]
+    """The middle of the first closest pair in `_canonical` order (pairs moved or swapped since `_solutions` put them
+    in it, a cable's memo replayed turned, are ordered again)."""
+    p, q = min(pairs, key=_pair_key)
     return tuple((i + j) / 2 for i, j in zip(p, q))
 
 

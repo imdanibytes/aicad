@@ -25,6 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.golden_compare import assert_entries, mismatch
+
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "e4_members.json.gz"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
@@ -102,11 +104,9 @@ def _compare(key: str, got: dict) -> None:
     assert want is not None, f"no golden for {key}: record it (AICAD_RECORD_GOLDEN=1)"
     for part in got:
         g, w = got[part], want[part]
-        if isinstance(g, list) and isinstance(w, list):
-            for i, (a, b) in enumerate(zip(g, w)):
-                assert a == b, f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:3000]}\n want {json.dumps(b)[:3000]}"
-            assert len(g) == len(w), f"{key} {part}: {len(g)} entries, golden {len(w)}"
-        assert g == w, f"{key} {part} differs"
+        if isinstance(g, list) and isinstance(w, list):  # float noise apart (`tests.golden_compare`)
+            assert_entries(key, part, g, w, limit=3000)
+        assert (found := mismatch(g, w, part)) is None, f"{key} {part} differs: {found}"
     assert set(got) == set(want), key
 
 

@@ -23,7 +23,7 @@ import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.structure.kernel.stiffness_measured import (
-    LoopRefused, _um, along_words, band_of, free_at, loop_readings, solve_pose,
+    LoopRefused, _um, along_words, band_of, free_at, loop_readings, settled, solve_pose,
 )
 from aicad.structure.kernel.stiffness_loops import end_of, solved
 from aicad.structure.stiffness import GENERIC
@@ -103,10 +103,10 @@ def _search(terms: list, at, allowed: float, k: int, poses: int) -> tuple:
     def worst(group):
         return max(at(group, p) for p in range(poses))
 
-    alone = sorted(terms, key=lambda t: at((t,), k))
+    alone = sorted(terms, key=lambda t: settled(at((t,), k)))  # mirror terms' ties in their own order (`settled`)
     tried: list = []
     for size in (1, 2, 3):
-        tried = sorted(combinations(terms if size == 1 else alone[:POOL], size), key=lambda g: at(g, k))
+        tried = sorted(combinations(terms if size == 1 else alone[:POOL], size), key=lambda g: settled(at(g, k)))
         for group in tried:
             if at(group, k) > allowed:  # sorted: the rest move more at this pose too
                 break
@@ -445,7 +445,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         load_line = next((i.value for i in loop.inputs if i.name == "load"), None)
         if load_line:  # the loop at the load or the cut's mean, the cutter at its peak
             lines.append(f"  load: {load_line}")
-        ranked = sorted(parts_mid.items(), key=lambda kv: -kv[1])
+        ranked = sorted(parts_mid.items(), key=lambda kv: -settled(kv[1]))  # ties in their own order
         total = sum(v for _, v in ranked) or 1.0
         for i, (key, v) in enumerate(ranked):
             term = loop.terms.get(key)
@@ -590,7 +590,7 @@ def _joints(sol, springs: list, c: int, label: str, warns: list, lines: list, po
             if need > 1e-6:
                 closures.append((need, s.term))
     if closures:
-        closures.sort(reverse=True)
+        closures.sort(key=lambda nt: (settled(nt[0]), nt[1]), reverse=True)  # mirror joints' ties by name
         lines.append(f"  stays closed: {'; '.join(f'{t} with ≥ {n:.3g}N a screw' for n, t in closures[:3])}"
                      f"{'; ...' if len(closures) > 3 else ''}: screw_fits(..., torque=)")
 

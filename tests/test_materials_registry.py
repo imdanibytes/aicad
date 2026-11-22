@@ -65,7 +65,9 @@ def _probe(name: str, kind: str) -> Part:
 
 def test_every_material_and_its_density_is_unchanged():
     recorded, profile = _recorded(), Profile()
-    assert material_names(profile) == recorded["names"]
+    added = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt"}  # declared after the recording (the engine's mech rows)
+    assert [n for n in material_names(profile) if n not in added] == recorded["names"]
+    assert added <= set(material_names(profile)) and not added & set(recorded["names"])
     for name, want in recorded["density"].items():
         got = material_density(name, profile)
         assert (None if got is None else [got.value, got.dim]) == want, name

@@ -57,7 +57,7 @@ class Block(Assembly):
         self.switch = OilPressureSwitch().at(SWITCH_X * mm, SWITCH_FACE * mm, GALLERY_Z * mm, axis="-y")
         self.dowels = [DowelPin(DOWEL, length=DOWEL_LEN * mm).at(x * mm, y * mm, (DECK_Z - DOWEL_HOLE) * mm)
                        for x, y in DOWELS]
-        for part in (*self.cap_bolts, self.switch, self.gallery_plug_front, self.gallery_plug_rear):
+        for part in (*self.cap_bolts, self.switch):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole "
                        "(the tap drill's bore): the cap bolts' engagement is screw_fits'")
         self.port("deck", self.casting.deck)

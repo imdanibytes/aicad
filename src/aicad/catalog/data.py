@@ -1,17 +1,8 @@
 """Standard hardware values.
 
-Bolts: ISO 4762 socket-head cap screw head dimensions (head diameter, head
-height), ISO 4032 hex nut dimensions (width across flats, nut height); M2 (L1)
-too, cited in its `source`.
-Clearance-hole diameters follow ISO 273's fine/medium/coarse series (mapped
-here to close/normal/loose). Three exceptions are inch screws. `UNC6_32`
-(named "6-32"), the US wall plate screw, is an oval countersunk head (ASME
-B18.6.3): its head_d and head_h are the countersunk head's, its nut a hex
-machine screw nut, and its clearances ISO 273's for M3.5, the nearest metric
-size. `UNC1_4_20` ("1/4-20") and `UNC3_8_16` ("3/8-16"), the camera tripod
-screws (ISO 1222), are ASME B18.3 socket head cap screws with ASME B18.2.2
-hex nuts, and their clearances ASME B18.2.8's close/normal/loose (the inch
-series ISO 273's fine/medium/coarse mirror; no metric row is near enough).
+Bolts: made by `aicad.fastener` from the standards' tables (aicad help fasteners): ISO 4762 socket heads with their
+ISO 4032 nuts and ISO 273 holes, ISO 10642 flat heads, ASME B18.3 inch socket heads, and `UNC6_32` (named "6-32"),
+the US wall plate screw, ASME B18.6.3's oval countersunk head with ISO 273's M3.5 holes (no metric row is nearer).
 Inserts: typical ruthex-style heat-set inserts, values as given by the brief.
 Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size.
 Battery contacts: Keystone's, from its catalog M65's drawings
@@ -22,106 +13,40 @@ Wood screws: ASME B18.6.1's #6 to #12, countersunk (flat) and
 pan heads, as AFT Fasteners' and Engineers Edge's tables give them, their
 shank and pilot holes from the makers' drill charts; the derivation is in
 docs/superpowers/research/cards/wood_screws.md.
-Pitches: ISO 261's coarse series (Optimas' tap-drill table), and the inch screws' threads per inch. Flat heads (M6a):
-ISO 10642's theoretical sharp dk and k max (Engineers Edge). Counterbores (M6a): DIN 974-1 as DIN 373 tooling cuts
-them (RUKO), M2 and M2.5 Machinery's Handbook's (AmesWeb). Inserts' minimum walls: Ruthex's (3DJake's listing).
+Inserts' minimum walls: Ruthex's (3DJake's listing).
 Shafts and panel parts (M6a): their makers' drawings, cited in `source`."""
+from dataclasses import replace
+
+from aicad import fastener
 from aicad.core.units import deg, inch, mm
 
 from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew
 
-# ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
-# coarse pitches: ISO 261's, as Optimas' tap-drill table lists them
-# (https://optimas.com/technical-resources/tapping-sizes/); the inch screws' threads per inch (32, 20, 16)
-# M2 (L1 spec §8). From the M6a research notes (docs/superpowers/research/research_notes/Hole features in
-# CAD/standards_and_printing.md): the head height k 2.0mm (Machinery's Handbook's row, AmesWeb), the ISO 273
-# clearances 2.2/2.4/2.6mm (Optimas) and the coarse pitch 0.4mm (ISO 261, from Optimas' 1.6mm tap drill, d - P).
-# From the ISO 4762 and ISO 4032 tables directly (the notes did not fetch them): the head 3.8mm across (dk max) and
-# the nut 4.0mm across flats, 1.6mm high.
-_M2 = ("ISO 4762 M2 socket head: dk 3.8mm (ISO 4762's table), k 2.0mm (Machinery's Handbook, AmesWeb: "
-       "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx); ISO 4032 nut 4.0mm across "
-       "flats, 1.6mm high; ISO 273 clearances 2.2/2.4/2.6mm and pitch 0.4mm "
-       "(Optimas: https://optimas.com/technical-resources/tapping-sizes/)")
-M2 = Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2.0 * mm, nut_af=4.0 * mm, nut_h=1.6 * mm, pitch=0.4 * mm,
-          source=_M2)
-M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm, pitch=0.45 * mm)
-M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm, pitch=0.5 * mm)
-M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm, pitch=0.7 * mm)
-M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm, pitch=0.8 * mm)
-# M6 (the VESA MIS-F screw): ISO 4762 head 10mm across, 6mm high; ISO 4032 nut 10mm across flats, 5.2mm.
-M6 = Bolt(name="M6", d=6 * mm, head_d=10.0 * mm, head_h=6.0 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm, pitch=1.0 * mm)
-# M8 (R1, a 30-series extrusion's end tap, an M8 rubber mount): ISO 4762 head 13mm across, 8mm high; ISO 4032 nut
-# 13mm across flats, 6.8mm; ISO 261 coarse pitch 1.25mm; ISO 273 clearances 8.4/9/10mm; DIN 974-1's 15mm counterbore
-M8 = Bolt(name="M8", d=8 * mm, head_d=13.0 * mm, head_h=8.0 * mm, nut_af=13.0 * mm, nut_h=6.8 * mm, pitch=1.25 * mm)
-# M10 and M12 (the vise example's bench bolts): ISO 4762 heads 16 x 10mm and 18 x 12mm; ISO 4032 nuts 16mm across flats,
-# 8.4mm high and 18mm, 10.8mm; ISO 261 coarse pitches 1.5 and 1.75mm; ISO 273 clearances 10.5/11/12 and 13/13.5/14.5mm;
-# DIN 974-1's 18 and 20mm counterbores (the standards' tables, as the M8 row's sources give them)
-M10 = Bolt(name="M10", d=10 * mm, head_d=16.0 * mm, head_h=10.0 * mm, nut_af=16.0 * mm, nut_h=8.4 * mm, pitch=1.5 * mm)
-M12 = Bolt(name="M12", d=12 * mm, head_d=18.0 * mm, head_h=12.0 * mm, nut_af=18.0 * mm, nut_h=10.8 * mm,
-           pitch=1.75 * mm)
-# #6-32 UNC (the US wall plate screw, `aicad.cards.nema_wd6`): an oval countersunk head, not a cap
-# screw. d 0.138in; head_d the head's largest, 0.279in (edge sharp), and head_h its countersunk side, 0.083in (the
-# raised oval adds to 0.128in in all): ASME B18.6.3's #6 oval head, per Torqbolt's table
-# (https://torqbolt.com/asme-b18-6-3-slotted-oval-countersunk-head-machine-screws-dimensions-standards-specifications);
-# its hex machine screw nut 5/16in across flats, 7/64in thick (ASME B18.6.3, 0.102 to 0.114in).
-UNC6_32 = Bolt(name="6-32", d=0.138 * inch, head_d=0.279 * inch, head_h=0.083 * inch, nut_af=0.3125 * inch,
-               nut_h=7 / 64 * inch, pitch=inch / 32)
-# 1/4-20 and 3/8-16 UNC (the camera tripod screws of ISO 1222, `aicad.cards.iso_1222`): socket head cap
-# screws, head 0.375 x 0.250in and 0.562 x 0.375in (ASME B18.3, the largest, per Fuller Fasteners' table,
-# https://fullerfasteners.com/tech/ansi-asme-b18-3-specifications-hex-socket-head-cap-screws/); their hex nuts 7/16 x
-# 7/32in and 9/16 x 21/64in (ASME B18.2.2, per Torqbolt's table,
-# https://torqbolt.com/asme-b18-2-2-hex-nuts-dimensions-standards-specifications).
-UNC1_4_20 = Bolt(name="1/4-20", d=0.25 * inch, head_d=0.375 * inch, head_h=0.25 * inch, nut_af=0.4375 * inch,
-                 nut_h=7 / 32 * inch, pitch=inch / 20)
-UNC3_8_16 = Bolt(name="3/8-16", d=0.375 * inch, head_d=0.5625 * inch, head_h=0.375 * inch, nut_af=0.5625 * inch,
-                 nut_h=21 / 64 * inch, pitch=inch / 16)
-
-# ISO 10642 hexagon socket countersunk (flat) heads, 90deg: the theoretical sharp head diameter dk (2.24·d) and the
-# head height k max (0.62·d), per Engineers Edge's BS EN ISO 10642 table; their nuts are ISO 4032's, as the cap
-# screws'. ISO 10642 has no M2.5; ISO 7046's cross-recessed heads are not verified (M6a spec §2).
-_ISO_10642 = ("ISO 10642 socket countersunk head, theoretical sharp dk and k max (Engineers Edge): "
-              "https://engineersedge.com/hardware/bs_en_iso_10642_14583.htm")
-M3_FLAT = Bolt(name="M3_FLAT", d=3 * mm, head_d=6.72 * mm, head_h=1.86 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm,
-               head="flat", head_angle=90 * deg, pitch=0.5 * mm, source=_ISO_10642)
-M4_FLAT = Bolt(name="M4_FLAT", d=4 * mm, head_d=8.96 * mm, head_h=2.48 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm,
-               head="flat", head_angle=90 * deg, pitch=0.7 * mm, source=_ISO_10642)
-M5_FLAT = Bolt(name="M5_FLAT", d=5 * mm, head_d=11.2 * mm, head_h=3.1 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm,
-               head="flat", head_angle=90 * deg, pitch=0.8 * mm, source=_ISO_10642)
-M6_FLAT = Bolt(name="M6_FLAT", d=6 * mm, head_d=13.44 * mm, head_h=3.72 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm,
-               head="flat", head_angle=90 * deg, pitch=1.0 * mm, source=_ISO_10642)
-
-# Counterbores for ISO 4762 socket heads, by bolt name: (diameter, source). The depth is the head height k plus the
-# hole's recess (`hole.clearance`). No sourced inch table: an inch counterbore is refused.
-_DIN_974 = ("DIN 974-1 counterbore diameters, as DIN 373 counterbores cut them (RUKO): "
-            "https://ruko.de/de/produkte/senker/flachsenker-din373-hss-zylinderschaft-guetegrad-fein-dgl")
-_MH = ("Machinery's Handbook counterbore diameters (AmesWeb): "
-       "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx")
-COUNTERBORE = {"M2": (4.4 * mm, _MH), "M2_5": (5.4 * mm, _MH), "M3": (6.0 * mm, _DIN_974),
-               "M4": (8.0 * mm, _DIN_974), "M5": (10.0 * mm, _DIN_974), "M6": (11.0 * mm, _DIN_974),
-               "M8": (15.0 * mm, _DIN_974), "M10": (18.0 * mm, _DIN_974), "M12": (20.0 * mm, _DIN_974)}
-
-# ISO 273 clearance-hole diameters, fine/medium/coarse series, mapped to
-# close/normal/loose. mm, keyed by bolt name.
-CLEARANCE = {
-    "M2": {"close": 2.2 * mm, "normal": 2.4 * mm, "loose": 2.6 * mm},
-    "M2_5": {"close": 2.7 * mm, "normal": 2.9 * mm, "loose": 3.1 * mm},
-    "M3": {"close": 3.2 * mm, "normal": 3.4 * mm, "loose": 3.6 * mm},
-    "M4": {"close": 4.3 * mm, "normal": 4.5 * mm, "loose": 4.8 * mm},
-    "M5": {"close": 5.3 * mm, "normal": 5.5 * mm, "loose": 5.8 * mm},
-    "M6": {"close": 6.4 * mm, "normal": 6.6 * mm, "loose": 7.0 * mm},
-    "M8": {"close": 8.4 * mm, "normal": 9.0 * mm, "loose": 10.0 * mm},
-    "M10": {"close": 10.5 * mm, "normal": 11.0 * mm, "loose": 12.0 * mm},
-    "M12": {"close": 13.0 * mm, "normal": 13.5 * mm, "loose": 14.5 * mm},
-    # #6-32 (3.505mm) has no ISO 273 row of its own: ISO-style, the nearest metric size's, M3.5 (fine 3.7, medium
-    # 3.9, coarse 4.2mm; ISO 273's table, as Engineering Hardware gives it,
-    # https://engineeringhardware.com/fastener/clearance-hole-sizes/). ASME B18.2.8's inch fits are looser.
-    "6-32": {"close": 3.7 * mm, "normal": 3.9 * mm, "loose": 4.2 * mm},
-    # 1/4in (6.35mm) and 3/8in (9.525mm) lie between ISO 273's rows (M6's 6.4mm fine hole would leave a 1/4in screw
-    # 0.05mm): ASME B18.2.8's inch close/normal/loose instead, the smallest of each (AMESweb's table,
-    # https://amesweb.info/screws/Clearance-Hole-Chart.aspx): 1/4in 0.266, 0.281, 0.297in; 3/8in 0.391, 0.406, 0.422in.
-    "1/4-20": {"close": 0.266 * inch, "normal": 0.281 * inch, "loose": 0.297 * inch},
-    "3/8-16": {"close": 0.391 * inch, "normal": 0.406 * inch, "loose": 0.422 * inch},
-}
+# The catalog's screws, made by `aicad.fastener` from the standards' tables (aicad help fasteners): the ISO 4762
+# socket head cap screws (each with its ISO 4032 nut, ISO 261 coarse pitch and ISO 273 holes), ISO 10642's flat heads,
+# and the inch screws. The names are the ones models write; any other size or head is `fastener.screw(...)`.
+M2 = fastener.screw("ISO 4762 M2")
+M2_5 = fastener.screw("ISO 4762 M2.5")
+M3 = fastener.screw("ISO 4762 M3")
+M4 = fastener.screw("ISO 4762 M4")
+M5 = fastener.screw("ISO 4762 M5")
+M6 = fastener.screw("ISO 4762 M6")  # the VESA MIS-F screw
+M8 = fastener.screw("ISO 4762 M8")  # R1: a 30-series extrusion's end tap, an M8 rubber mount
+M10 = fastener.screw("ISO 4762 M10")  # the vise example's bench bolts
+M12 = fastener.screw("ISO 4762 M12")
+M3_FLAT = fastener.screw("ISO 10642 M3")
+M4_FLAT = fastener.screw("ISO 10642 M4")
+M5_FLAT = fastener.screw("ISO 10642 M5")
+M6_FLAT = fastener.screw("ISO 10642 M6")
+# #6-32 UNC, the US wall plate screw (`aicad.cards.nema_wd6`): ASME B18.6.3's oval countersunk head with its hex
+# machine screw nut. #6 (3.505mm) has no ISO 273 row of its own and ASME B18.2.8's inch fits are looser than a wall
+# plate's: its holes are the nearest metric size's, ISO 273's M3.5 (fine 3.7, medium 3.9, coarse 4.2mm).
+UNC6_32 = replace(fastener.screw("ASME B18.6.3 oval #6-32"), name="6-32",
+                  clearances={k: v * mm for k, v in fastener.threads.clearances("M3.5").items()})
+# 1/4-20 and 3/8-16 UNC (the camera tripod screws of ISO 1222, `aicad.cards.iso_1222`): ASME B18.3 socket head cap
+# screws with ASME B18.2.2 hex nuts, their holes ASME B18.2.8's
+UNC1_4_20 = fastener.screw("ASME B18.3 SHCS 1/4-20")
+UNC3_8_16 = fastener.screw("ASME B18.3 SHCS 3/8-16")
 
 # Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief. M2.5:
 # typical, a short M2.5 insert's 3.5mm hole, 4mm deep (makers list about 3.5 to 3.6mm; check the datasheet).

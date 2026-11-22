@@ -22,7 +22,7 @@ from aicad.traits import has
 from aicad.kernel.common import short_path as _short
 
 RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
-STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
+STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw of your own's standard by its head
 NUT = "ISO 4032"
 WASHERS = "washers"
 
@@ -176,8 +176,11 @@ WOOD = "ASME B18.6.1"  # a wood screw's standard (hardware spec §3)
 
 
 def standard_of(screw, head) -> str:
-    """A screw's standard: by its catalogue head (`STANDARDS`), a wood screw's ASME B18.6.1."""
-    return WOOD if getattr(screw, "kind", None) == "wood_screw" else STANDARDS.get(head, head)
+    """A screw's standard: a wood screw's ASME B18.6.1; its own (`aicad.fastener`'s); else by its head
+    (`STANDARDS`)."""
+    if getattr(screw, "kind", None) == "wood_screw":
+        return WOOD
+    return getattr(screw, "standard", None) or STANDARDS.get(head, head)
 
 
 def _inch(mm: float) -> str:

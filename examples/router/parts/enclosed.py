@@ -130,7 +130,7 @@ from aicad.parts import (
     Cable,
     ClinchNut,
     Foot,
-    HexNut,
+    Nut,
 )
 
 GRAPHITE, CHALK, ORANGE, SMOKE, BLACK = "graphite #2E3135", "chalk #E8E6E1", "signal orange #F05A1A", "smoke #6B7682", \
@@ -436,7 +436,7 @@ class EnclosedRouter(Assembly):
         self.floor_studs, self.floor_nuts = [], []
         for i, (x, y) in enumerate((sx * FIX_X, y) for sx in (-1, 1) for y in FIX_Y):
             stud = FloorStud().at(x * mm, y * mm, PH * mm, axis="-z")
-            nut = HexNut("ISO 7040 M6").at(x * mm, y * mm, (PH - T) * mm, axis="-z")
+            nut = Nut("ISO 7040 M6").at(x * mm, y * mm, (PH - T) * mm, axis="-z")
             setattr(self, f"floor_stud_{i}", stud)
             setattr(self, f"floor_nut_{i}", nut)
             self.floor_studs.append(stud)

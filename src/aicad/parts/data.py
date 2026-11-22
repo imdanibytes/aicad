@@ -278,24 +278,6 @@ class HexKey(_BoughtIn):
 KEYS = {s: HexKey(*_s((s, e, l1, l2), DIN_911)) for s, e, l1, l2 in (
     (1.5, 1.68, 45, 14), (2, 2.25, 50, 16), (2.5, 2.82, 56, 18), (3, 3.39, 63, 20), (4, 4.53, 70, 25),
     (5, 5.67, 80, 28), (6, 6.81, 90, 32), (8, 9.09, 100, 36))}
-# thread d -> key s: DIN 912 (Böllhoff's data sheet, https://eshop-cz.boellhoff.com/out/media/pdf/DIN_912_Stahl_8.8___en.pdf;
-# M2 1.5mm and M2.5 2mm from ISO 4762's table, not in the sheet read)
-KEY_FOR = {2: 1.5, 2.5: 2, 3: 2.5, 4: 3, 5: 4, 6: 5, 8: 6}
-# thread d -> key s of a socket countersunk (flat) head: ISO 10642's s, one size under the cap screw's from M4 (the
-# vise's finding: an M6 flat head takes a 4mm key, not the cap screw's 5mm)
-ISO_10642_KEYS = Source("ISO 10642 socket countersunk head screws", "s, the socket's across-flats, by thread",
-                        "standard", url="https://engineersedge.com/hardware/bs_en_iso_10642_14583.htm",
-                        note="M3 2mm, M4 2.5mm, M5 3mm, M6 4mm, M8 5mm: from the standard's table")
-FLAT_KEY_FOR = {3: 2, 4: 2.5, 5: 3, 6: 4, 8: 5}
-# thread d -> key s of a hex socket set screw (a grub screw): ISO 4026 (DIN 913), the key across flats; M2 and M2.5
-# take 0.9 and 1.3mm keys, which DIN 911 (KEYS) does not list, so they are left out (SMALL_SET_KEYS: named in the
-# refusal)
-ISO_4026 = Source("ISO 4026 (DIN 913) hex socket set screws", "s, the socket's across-flats, by thread", "standard",
-                  note="M2 0.9mm, M2.5 1.3mm, M3 1.5mm, M4 2mm, M5 2.5mm, M6 3mm, M8 4mm: from the standard's table")
-SET_KEY_FOR = {3: 1.5, 4: 2, 5: 2.5, 6: 3, 8: 4}
-SMALL_SET_KEYS = {2: 0.9, 2.5: 1.3}
-
-
 @dataclass(frozen=True, repr=False)
 class SetScrew(Bolt):
     """A hex socket set screw (a grub screw, ISO 4026) of a catalog `Bolt`'s thread: `set_screw(M3)`. It is a
@@ -311,12 +293,31 @@ class SetScrew(Bolt):
 
 
 def set_screw(bolt: Bolt) -> SetScrew:
-    """The set screw of `bolt`'s thread (`set_screw(M3)`: an M3 grub screw, a 1.5mm key)."""
+    """The set screw of `bolt`'s thread (`set_screw(M3)`: an M3 grub screw, a 1.5mm key): ISO 4026's, as
+    `aicad.fastener` makes it, named and threaded as `bolt`."""
+    from aicad import fastener
+
     if not isinstance(bolt, Bolt):
         _refuse("a set screw of", bolt, "set screws of a catalog Bolt (set_screw(M3))", "a Bolt(...) of your own")
     if isinstance(bolt, SetScrew):
         return bolt
-    return SetScrew(**({f.name: getattr(bolt, f.name) for f in fields(bolt) if f.init} | {"source": str(ISO_4026)}))
+    grub = fastener.screw(f"ISO 4026 {_size(bolt)}")
+    return SetScrew(**({f.name: getattr(bolt, f.name) for f in fields(bolt) if f.init}
+                       | {"source": grub.source, "form": grub.form}))
+
+
+def _size(screw: Bolt) -> str:
+    """Its size in the fastener tables: its own (`M8`, `1/4`), else the metric size of its d."""
+    return screw.form.size if screw.form is not None else f"M{round(screw.d.value, 6):g}"
+
+
+def _key_of(standard: str, size: str) -> float | None:
+    from aicad import fastener
+
+    try:
+        return fastener.screw(f"{standard} {size}").form.key
+    except fastener.FastenerError:
+        return None
 
 
 def hex_key(s: float) -> HexKey:
@@ -329,28 +330,30 @@ def hex_key(s: float) -> HexKey:
 
 
 def key_for(screw: Bolt) -> HexKey:
-    """The key a socket screw of `screw`'s thread takes: a cap screw DIN 912's, a flat (countersunk) head ISO 10642's
-    (`FLAT_KEY_FOR`, one smaller from M4: an M6's 4mm); a `SetScrew` (a grub screw) takes ISO 4026's, smaller: an
-    M3's 1.5mm."""
+    """The key a socket screw of `screw`'s thread takes, its standard's socket across flats (`aicad.fastener`): a
+    cap screw ISO 4762's, a flat (countersunk) head ISO 10642's (one smaller from M4: an M6's 4mm), a button head
+    ISO 7380's; a `SetScrew` (a grub screw) ISO 4026's, smaller: an M3's 1.5mm."""
     if not isinstance(screw, Bolt):
         _refuse("a hex key for", screw, "keys for a catalog Bolt, M2 to M8 (key_for(M3))",
                 "reach(..., tool=hex_key(<its key>))")
-    d = round(screw.d.value, 6)
+    size = _size(screw)
     if isinstance(screw, SetScrew):
-        if d not in SET_KEY_FOR:
-            small = (f"ISO 4026 gives it a {SMALL_SET_KEYS[d]:g}mm key, which DIN 911 does not list: check it with "
-                     f"DIN 911's smallest, 1.5mm, a conservative stand-in, reach(..., tool=hex_key(1.5))"
-                     if d in SMALL_SET_KEYS else
+        s = _key_of("ISO 4026", size)
+        if s is None or round(s, 6) not in KEYS:
+            small = (f"ISO 4026 gives it a {s:g}mm key, which DIN 911 does not list: check it with DIN 911's smallest, "
+                     f"1.5mm, a conservative stand-in, reach(..., tool=hex_key(1.5))" if s is not None and s < 1.5 else
                      f"give the key it takes, one of DIN 911's {', '.join(f'{k:g}' for k in KEYS)}mm: reach(..., "
                      f"tool=hex_key(4))")
             raise PartError(f"a hex key for the {screw}: aicad.parts has set-screw keys for M3 to M8 (ISO 4026); "
                             f"{small}", source=caller_source())
-        return KEYS[SET_KEY_FOR[d]]
-    if getattr(screw, "head", None) == "flat" and d in FLAT_KEY_FOR:
-        return KEYS[FLAT_KEY_FOR[d]]
-    if d not in KEY_FOR:
+        return KEYS[round(s, 6)]
+    form = screw.form
+    s = form.key if form is not None and form.key is not None else None
+    if s is None and screw.metric:
+        s = _key_of("ISO 10642" if screw.head == "flat" else "ISO 4762", size)
+    if s is None or round(s, 6) not in KEYS:
         _refuse("a hex key for", screw.name, "keys for M2 to M8", "reach(..., tool=hex_key(<its key>))")
-    return KEYS[KEY_FOR[d]]
+    return KEYS[round(s, 6)]
 
 
 @dataclass(frozen=True, repr=False)
@@ -401,7 +404,7 @@ ITEMS = [*KEYS.values(), PH1, PH2]
 
 __all__ = [
     "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "PH1", "PH2", "HexKey", "PartError", "Screwdriver",
-    "hex_key", "key_for", "SET_KEY_FOR", "SetScrew", "set_screw", "screwdriver",
+    "hex_key", "key_for", "SetScrew", "set_screw", "screwdriver",
 ]
 
 

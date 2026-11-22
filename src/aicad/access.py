@@ -22,7 +22,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import itertools
 from dataclasses import dataclass
 
-from aicad.catalog import UNC6_32, Bolt, WoodScrew
+from aicad.catalog import Bolt, WoodScrew
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, require, value_text
 from aicad.errors import caller_source
@@ -143,7 +143,7 @@ def tool_for(screw) -> KeyTool | DriverTool:
     """The tool a screw takes: a `Bolt` (a socket head, ISO 10642's hex-socket flat head, or a `SetScrew`, a
     coupler's grub screw, with ISO 4026's smaller key: `key_for`) a hex key; a Phillips head (a wood screw, the
     oval-headed `UNC6_32`) a screwdriver."""
-    if isinstance(screw, Bolt) and screw is not UNC6_32:
+    if isinstance(screw, Bolt) and screw.drive not in ("cross", "slot"):
         return KeyTool()
     return DriverTool()
 

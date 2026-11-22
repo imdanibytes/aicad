@@ -1,5 +1,5 @@
 """Bought-in parts (D1 spec §1; open core spec §4.7): the joining hardware every process uses (`from aicad.parts import
-HexBolt, Washer, DowelPin, ClinchNut, Circlip`: fasteners, nuts, washers, pins, inserts, retaining rings and seals),
+Screw, Nut, Washer, DowelPin, ClinchNut, Circlip`: fasteners, nuts, washers, pins, inserts, retaining rings and seals),
 feet, and (until milestone B) the cables, clips and electrics' checks. The kits sell their own: motion parts are the
 mech kit's (`from aicad.kits.mech import Nema, LM8UU`), a machine's frame, head, boards and drag chains the cnc kit's
 (`from aicad.kits.cnc import Extrusion, Spindle, Board, DragChain`), switches, supplies, drivers and mains parts the
@@ -34,8 +34,9 @@ from aicad.cables.ok import CableRule, ChainRule, ClipRule, SheathRule, cables_o
 from aicad.electrics.electrics_ok import ElectricsRule, electrics_ok, estop_ok
 from aicad.electrics.wiring_ok import WiringRule, wiring_ok
 from aicad.parts.pins import DowelPin
-from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
-                                   SolidRivet, Washer, grip_ok, grips_ok)
+from aicad.parts.fastener_parts import Nut, Screw, Washer
+from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, Pivot, ShoulderBolt, Sleeve, SolidRivet, grip_ok,
+                                   grips_ok)
 from aicad.parts.pem import ClinchNut, Standoff
 from aicad.parts.gearbox import Breather, Circlip, LipSeal, ScrewPlug, SealingRing, Shim, circlip_groove
 
@@ -44,13 +45,13 @@ __all__ = [
     "Cable", "CableError", "WiringError", "CableRule", "ChainRule", "ClipRule", "SheathRule", "Sheath", "cables_ok", "cable_data", *cable_data.__all__,
     "socket_data", *socket_data.__all__,
     "ElectricsRule", "electrics_ok", "estop_ok", "WiringRule", "wiring_ok",
-    "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "HexBolt", "HexNut", "Pivot",
+    "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "Nut", "Pivot", "Screw",
     "ShoulderBolt", "Sleeve", "SolidRivet", "Washer", "grip_ok", "grips_ok",
     "pin_data", *pin_data.__all__, "DowelPin",
     "clinch_data", *clinch_data.__all__, "ClinchNut", "Standoff", "plastic_screw_data", *plastic_screw_data.__all__,
     "gearbox_data", *gearbox_data.__all__, "Breather", "Circlip", "LipSeal", "ScrewPlug", "SealingRing", "Shim",
     "circlip_groove",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
-    "FINGERS", "HAND_D", "HAND_L", "HexKey", "ITEMS", "KEYS", "PH1", "PH2", "PartError", "SET_KEY_FOR", "Screwdriver",
+    "FINGERS", "HAND_D", "HAND_L", "HexKey", "ITEMS", "KEYS", "PH1", "PH2", "PartError", "Screwdriver",
     "SetScrew", "hex_key", "key_for", "screwdriver", "set_screw",
 ]

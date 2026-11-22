@@ -1,8 +1,8 @@
 """The grip rules (hardware spec §2): a fastener's length held against the stack it passes, read from the build
 (`kernel.grip`) or laid out by `Pivot`. Every length is in mm along the fastener's axis from its head's bearing face.
 
-- A hex bolt (ISO 4014/4017) through a nut: its thread past the nut by at least two pitches (ISO's usual one to
-  three); a part-threaded one's thread starting before the nut's face (or the nut is not on thread), and, in a pivot,
+- A screw or bolt (ISO 4014/4017, or any `aicad.fastener` makes) through a nut: its thread past the nut by at least
+  two pitches (ISO's usual one to three); a part-threaded one's thread starting before the nut's face (or the nut is not on thread), and, in a pivot,
   its plain shank through every layer that turns on it (so a fully threaded ISO 4017 bolt is never a pivot's).
 - A shoulder bolt (ISO 7379) or a Chicago screw used as a pivot: its shoulder (post) longer than the stack it passes by
   at least the pivot's play (the nut, or the screw, seats on the shoulder's end and leaves the layers free); a shoulder
@@ -51,8 +51,16 @@ def _mm(x: float) -> str:
 def kind_of(spec) -> str:
     """The rule a spec follows: "hex", "shoulder", "chicago", "rivet" or "blind"."""
     name = type(spec).__name__
-    return {"HexBoltSpec": "hex", "ShoulderBoltSpec": "shoulder", "ChicagoScrewSpec": "chicago", "RivetSpec": "rivet",
+    return {"Bolt": "hex", "ShoulderBoltSpec": "shoulder", "ChicagoScrewSpec": "chicago", "RivetSpec": "rivet",
             "BlindRivetSpec": "blind"}[name]
+
+
+def body_d(spec) -> float:
+    """The diameter a fastener of `spec` passes its layers at (mm): a screw's thread, a shoulder, a post, a rivet's
+    shank."""
+    kind = kind_of(spec)
+    return {"hex": lambda: spec.d.value, "shoulder": lambda: spec.shoulder.value,
+            "chicago": lambda: spec.barrel.value}.get(kind, lambda: spec.d.value)()
 
 
 def grip_of(spec, stack: GripStack) -> float:
@@ -64,7 +72,7 @@ def _hex(spec, length: float, s: GripStack, pivot: bool) -> list[tuple[bool, str
     p = spec.pitch.value
     out = []
     if s.nut is None:
-        return [(False, "no nut on its axis within its length: a hex bolt here is held by a nut (HexNut), placed "
+        return [(False, "no nut on its axis within its length: a bolt here is held by a nut (Nut), placed "
                         "with Pivot or on its axis")]
     past = length - (s.nut + s.nut_h)
     out.append((past >= 2 * p - TOL, f"its thread runs {_mm(past)} past the nut (at least {_mm(2 * p)}, two "
@@ -171,6 +179,10 @@ def fits(spec, stack: GripStack, pivot: bool = False) -> float | None:
 
 def designation(spec, length: float) -> str:
     """`ISO 4014 M8 x 80`, `ISO 7379 10 M8 x 40`, `DIN 660 5 x 12`."""
+    if kind_of(spec) == "hex":
+        from aicad.fastener.screws import designation as screw_designation
+
+        return screw_designation(spec, length)
     return f"{spec.name} x {length:g}"
 
 

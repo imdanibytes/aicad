@@ -7,7 +7,7 @@ import math
 
 from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft, WoodScrew, clearance_table,
                            counterbore, import_name)
-from aicad.catalog.data import CLEARANCE, ITEMS
+from aicad.catalog.data import ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.hole.spec import BORE_FITS, CheckSpec, HoleError, HoleSpec, Segment, mm_text
@@ -92,10 +92,9 @@ def _py(q: Quantity) -> str:
 def screw_for_hole(d: Quantity) -> Bolt | None:
     """The metric screw a hole of diameter `d` is for (R1): the one whose ISO 273 clearances (close to loose) bracket
     it, else the largest thinner than it; None when `d` is under the smallest."""
-    metric = [b for b in ITEMS if isinstance(b, Bolt) and b.head == "socket" and b.name in CLEARANCE
-              and b.name.startswith("M")]
+    metric = [b for b in ITEMS if isinstance(b, Bolt) and b.head == "socket" and b.metric and b.clearances]
     for bolt in sorted(metric, key=lambda b: b.d.value):
-        table = CLEARANCE[bolt.name]
+        table = bolt.clearances
         if table["close"].value - 1e-9 <= d.value <= table["loose"].value + 1e-9:
             return bolt
     thinner = [b for b in metric if b.d.value < d.value]
@@ -235,17 +234,15 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
     if given and seat is None:
         raise HoleError("hole.clearance recess needs a seat: pass seat='counterbore' (a socket head) or "
                         "seat='countersink' (a flat head), or drop recess", source=source)
-    if bolt.clearances is not None:
+    if bolt.name == "6-32":
+        bore_source, note = M3_5_ROW, f"{_SERIES[name]} clearance"
+    elif bolt.form is not None:
+        bore_source, note = (ISO_273, f"ISO 273 {_SERIES[name]}") if bolt.metric else \
+            (INCH, f"{_SERIES[name]} clearance")
+    elif bolt.clearances is not None:
         bore_source, note = f"{who}'s own clearances", f"{who}'s {name} clearance"
-    else:
-        # the table's own catalog key says which standard it is (a bolt of any name may borrow a same-d table)
-        key = next((k for k, v in CLEARANCE.items() if v is table), "")
-        if key == "6-32":
-            bore_source, note = M3_5_ROW, f"{_SERIES[name]} clearance"
-        elif key.startswith("M"):
-            bore_source, note = ISO_273, f"ISO 273 {_SERIES[name]}"
-        else:
-            bore_source, note = INCH, f"{_SERIES[name]} clearance"
+    else:  # a bolt of your own borrows ISO 273's row of its d
+        bore_source, note = ISO_273, f"ISO 273 {_SERIES[name]}"
     bore = Segment("circle", table[name], None, label="bore", note=note)
     sources, checks = [bore_source], ()
     if seat is None:
@@ -530,7 +527,7 @@ def nut_trap(screw: Bolt, depth: Quantity | None = None, slot: str | None = None
     source = caller_source()
     bolt = _bolt(screw, "hole.nut_trap", source)
     who = _name(bolt)
-    metric = bolt.name.upper().startswith("M")
+    metric = bolt.metric
     nut = f"{who}'s ISO 4032 nut" if metric else f"{who}'s nut"
     if depth is None:
         depth = bolt.nut_h + NUT_DEPTH

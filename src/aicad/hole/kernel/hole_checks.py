@@ -21,9 +21,9 @@ from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
 from aicad.core.xyz import PartPoint
 from aicad.errors import ADDRESSING
-from aicad.hole.checks import (LENGTH_TOL, STOCK_MM, bearing_depth, fitting_length, length_tolerance, min_engagement,
+from aicad.hole.checks import (LENGTH_TOL, bearing_depth, fitting_length, length_tolerance, min_engagement,
                                nearest_lengths,
-                               nut_geometry, size_name)
+                               nut_geometry, size_name, stock_lengths)
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.hole.kernel.holes import HoleOutline, hole_outline
@@ -1154,7 +1154,7 @@ def _ends_inside(screw, size: str, spec, outs: list, pitch: float, depth: float,
         return f"{size}x{best:g} reaches {best - deepest:.1f}mm past the nut and ends inside"
     if all(o.cos < 0 for o in outs) and getattr(spec, "slot", None) is None and size.startswith("M"):
         flush = min(o.grip + o.room for o in outs)  # the length whose tip ends at the face
-        fits = [float(n) for n in STOCK_MM if n <= flush + FIT_TOL]
+        fits = [float(n) for n in stock_lengths(screw) if n <= flush + FIT_TOL]
         if fits:
             length = fits[-1]
             new = math.ceil((depth + deepest - length + pitch) * 10 - 1e-6) / 10  # one pitch past, to 0.1mm
@@ -1234,7 +1234,7 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
             reach = f"{least:.1f}mm" if high - low <= 1e-6 else f"{least:.1f}mm to {most:.1f}mm"
         return f"; {size}x{best:g} engages {reach} in {hole_text}"
     fits = f"a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
-    short, long = nearest_lengths(low, high, lo, hi) if size.startswith("M") else (None, None)
+    short, long = nearest_lengths(low, high, lo, hi, stock_lengths(screw)) if size.startswith("M") else (None, None)
     if short is None and long is None:
         return f"; {fits}"
     said = []
@@ -1251,7 +1251,7 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
             said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole} — deepen {hole_name} {over:g}mm or "
                         "raise the post")
     else:
-        said.append(f"the stock lengths stop at {size}x{STOCK_MM[-1]:g}: {fits}")
+        said.append(f"the stock lengths stop at {size}x{stock_lengths(screw)[-1]:g}: {fits}")
     return "; no stock length fits: " + "; ".join(said)
 
 

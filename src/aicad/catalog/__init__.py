@@ -12,7 +12,8 @@ from aicad.profile import Profile, active_profile
 
 
 FITS = ("close", "normal", "loose")  # ISO 273's fine, medium and coarse series
-BOLT_HEADS = ("socket", "flat")
+BOLT_HEADS = ("socket", "flat", "button", "hex", "pan", "cheese", "oval", "none")  # `aicad.fastener.HEADS`
+ANGLED = ("flat", "oval")  # the countersunk heads, which take a head_angle
 FLAT_WORDS = ("flat", "countersunk", "csk", "10642")  # the words that find a flat head (M6a)
 
 
@@ -24,29 +25,35 @@ class CatalogError(AicadError):
 
 @dataclass(frozen=True)
 class Bolt:
-    """A machine screw: ISO 4762 socket-head cap screw dimensions, plus the
-    ISO 4032 hex nut it takes. One the catalog lacks is your own:
-    `Bolt(name="M8", d=8*mm, head_d=13*mm, head_h=8*mm, nut_af=13*mm,
-    nut_h=6.8*mm, clearances={"close": 8.4*mm, "normal": 9*mm, "loose":
-    10*mm})`; `clearances` (its ISO 273 holes per fit) is optional when a
-    catalog bolt has the same `d`, whose holes `clearance()` then uses.
-    `head` is `"socket"` (ISO 4762, every bolt before M6a) or `"flat"` (a countersunk head, ISO 10642's for the
-    catalog's `M3_FLAT` to `M6_FLAT`), `head_angle` a flat head's cone (included), `pitch` its coarse thread pitch (a
-    tapped hole's drill is d - P), `source` the head's table. A flat head of your own: `Bolt(name="M3_FLAT_MINE",
-    d=3*mm, head_d=6.72*mm, head_h=1.86*mm, nut_af=5.5*mm, nut_h=2.4*mm, head="flat", head_angle=90*deg,
-    pitch=0.5*mm)`."""
+    """A screw or bolt: its thread (`d`, `pitch`), its head, the nut it takes, its clearance holes. Every standard
+    one is made by `aicad.fastener` from the standards' tables (`fastener.screw("ISO 4762 M8")`, which `M8` is);
+    `standard`, `drive` (`hex` socket, `hexalobular`, `cross`, `slot`, or None), `lengths` (its stock lengths, mm)
+    and `form` (an `aicad.fastener.ScrewForm`: what its geometry needs) are the generator's. `head` is `"socket"`
+    (ISO 4762), `"flat"` (countersunk: ISO 10642, ISO 7046-1), `"button"`, `"hex"`, `"pan"`, `"cheese"`, `"oval"`
+    or `"none"` (a set screw); `head_angle` a countersunk head's cone (included); `head_d` the head's diameter (a hex
+    head's across its corners), `head_h` its height; `nut_af`, `nut_h` its plain hex nut's (ISO 4032, ASME B18.2.2).
+
+    One no standard here makes is your own: `Bolt(name="M8_MINE", d=8*mm, head_d=13*mm, head_h=8*mm, nut_af=13*mm,
+    nut_h=6.8*mm, clearances={"close": 8.4*mm, "normal": 9*mm, "loose": 10*mm}, pitch=1.25*mm)`; `clearances`
+    (its holes per fit) is optional when a standard screw of the same `d` has them, whose holes `clearance()` then
+    uses. A flat head of your own: `Bolt(name="M3_FLAT_MINE", d=3*mm, head_d=6.72*mm, head_h=1.86*mm,
+    nut_af=5.5*mm, nut_h=2.4*mm, head="flat", head_angle=90*deg, pitch=0.5*mm)`."""
 
     name: str
     d: Quantity
     head_d: Quantity
     head_h: Quantity
-    nut_af: Quantity
-    nut_h: Quantity
+    nut_af: Quantity | None
+    nut_h: Quantity | None
     clearances: dict | None = field(default=None, compare=False, hash=False, repr=False)
     head: str = "socket"
     head_angle: Quantity | None = None
     pitch: Quantity | None = None
     source: str | None = field(default=None, compare=False)
+    standard: str | None = field(default=None, compare=False)
+    drive: str | None = field(default=None, compare=False)
+    lengths: tuple = field(default=(), compare=False, repr=False)
+    form: object = field(default=None, compare=False, hash=False, repr=False)
     kind: str = field(default="bolt", init=False, repr=False)
     # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
     aliases: ClassVar[tuple[str, ...]] = ("bolt", "screw", "cap screw", "nut", "hex nut")
@@ -55,9 +62,9 @@ class Bolt:
         if self.head not in BOLT_HEADS:
             raise CatalogError(f"Bolt {self.name} head must be one of {', '.join(BOLT_HEADS)}, got "
                                f"{value_text(self.head)}", code="bad-feature-args")
-        if (self.head_angle is None) == (self.head == "flat"):
-            raise CatalogError(f"Bolt {self.name}: a flat head gives head_angle (its cone, 90*deg for ISO 10642), "
-                               "a socket head none", code="bad-feature-args")
+        if (self.head_angle is None) == (self.head in ANGLED):
+            raise CatalogError(f"Bolt {self.name}: a countersunk (flat or oval) head gives head_angle (its cone, "
+                               f"90*deg for ISO 10642), any other head none", code="bad-feature-args")
         if self.head_angle is not None:
             angle = require(self.head_angle, "angle", f"Bolt {self.name} head_angle")
             if not 0 < angle.value < 180:
@@ -75,6 +82,25 @@ class Bolt:
                                code="bad-feature-args")
         for f, d in self.clearances.items():
             require(d, "length", f"Bolt {self.name} clearances[{value_text(f)}]")
+
+    @property
+    def metric(self) -> bool:
+        """Whether it is a metric screw: the generator's says; your own by its name (`M8_MINE`)."""
+        form = self.form
+        return form.unit == "metric" if form is not None else self.name.upper().startswith("M")
+
+    @property
+    def thread_length(self) -> Quantity | None:
+        """Its thread's length on its longest stock length's band as the standard gives it (`b`), or None when it is
+        threaded to its head (`b(length)` reads it for a length)."""
+        form = self.form
+        if form is None or form.b is None:
+            return None
+        return form.b[0][1] * mm
+
+    def b(self, length: float) -> float | None:
+        """Its thread's length (mm) on a screw `length` mm long; None when it is threaded to its head there."""
+        return None if self.form is None else self.form.thread_length(length)
 
     @property
     def words(self) -> tuple[str, ...]:
@@ -443,12 +469,13 @@ class PanelPart:
         return f"PanelPart({self.name})"
 
 
+from aicad.fastener import metric as _fastener_metric  # noqa: E402
+from aicad.fastener import threads as _fastener_threads  # noqa: E402
+
 # `data` defines the actual catalog values; it imports the classes above back
 # from this (still-initializing) module, so it must come after them.
 from aicad.catalog.data import (  # noqa: E402
     BEARING_608,
-    CLEARANCE,
-    COUNTERBORE,
     D_SHAFT_6,
     ITEMS,
     JACK_712A,
@@ -522,27 +549,25 @@ def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -
 
 
 def clearance_table(bolt: Bolt) -> dict | None:
-    """`bolt`'s clearance holes per fit (before the printing allowance):
-    its own `clearances`, the catalog's for its name, or the catalog's for
-    a bolt of the same `d`; None when there are none."""
+    """`bolt`'s clearance holes per fit (before the printing allowance): its own `clearances`, else the thread
+    standard's for a metric size of the same `d` (ISO 273, `aicad.fastener`); None when there are none."""
     if bolt.clearances is not None:
         return bolt.clearances
-    if bolt.name in CLEARANCE:
-        return CLEARANCE[bolt.name]
-    same = next((b for b in ITEMS if isinstance(b, Bolt) and b.d == bolt.d and b.name in CLEARANCE), None)
-    return CLEARANCE[same.name] if same is not None else None
+    holes = _fastener_threads.clearances(_fastener_threads.metric_size(round(bolt.d.value, 3)))
+    return None if holes is None else {k: v * mm for k, v in holes.items()}
 
 
 def counterbore(bolt: Bolt) -> tuple[Quantity, str] | None:
-    """The counterbore diameter for a socket head and its source (DIN 974-1, M2.5 Machinery's Handbook): by the
-    bolt's name, else a catalog socket bolt's of the same `d`; None for a flat head or a size with no table."""
+    """The counterbore diameter for a socket head and its source (DIN 974-1, `aicad.fastener`), by the bolt's size
+    (a metric size of its `d` for a bolt of your own); None for another head, an inch size or a size with no row."""
     if bolt.head != "socket":
         return None
-    if bolt.name in COUNTERBORE:
-        return COUNTERBORE[bolt.name]
-    same = next((b for b in ITEMS if isinstance(b, Bolt) and b.head == "socket" and b.d == bolt.d
-                 and b.name in COUNTERBORE), None)
-    return COUNTERBORE[same.name] if same is not None else None
+    size = bolt.form.size if bolt.form is not None else _fastener_threads.metric_size(round(bolt.d.value, 3))
+    d1 = _fastener_threads.counterbore(size)
+    if d1 is None:
+        return None
+    src = _fastener_metric.DIN_974_1.source
+    return d1 * mm, f"DIN 974-1 counterbore diameters: {src}" + (f" ({src.url})" if src.url else "")
 
 
 def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity, Quantity]:

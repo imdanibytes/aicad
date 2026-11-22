@@ -36,7 +36,8 @@ def length_tolerance(length: float) -> float:
     return IT15[-1][1] / 2
 
 
-# The stock lengths a screw_fits failure suggests: ISO 4762's and ISO 10642's preferred lengths, mm (typical stock).
+# The stock lengths of a metric screw of your own (a `Bolt` with no `lengths`): ISO 4762's preferred lengths to 50mm,
+# mm (typical stock); a standard screw's are its standard's range (`aicad.fastener`, `Bolt.lengths`).
 STOCK_MM = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50)
 # hardware spec §3: a wood screw's stock lengths, inch (1/2 to 3in), in mm; typical: the stockists' usual steps
 # (Bolt Depot's and the makers' length charts list these), from memory
@@ -59,14 +60,23 @@ def stock_lengths(screw) -> tuple:
         return tuple(own)
     if getattr(screw, "kind", None) == "wood_screw":
         return WOOD_STOCK_MM
-    return STOCK_MM if screw.name.upper().startswith("M") else ()
+    metric = getattr(screw, "metric", None)
+    if metric is None:
+        metric = screw.name.upper().startswith("M")
+    return STOCK_MM if metric else ()
 
 
 def size_name(bolt) -> str:
-    """`M3` for a metric screw, whatever its head (`M3_FLAT`); a wood screw's gauge (`#8`); an inch screw's name
-    (`6-32`)."""
+    """`M3` for a metric screw, whatever its head or standard (`M3_FLAT`, `ISO 7380-1 M3`; `M8x1` a fine pitch); a
+    wood screw's gauge (`#8`); an inch screw's size and thread (`6-32`, `1/4-20`)."""
     if getattr(bolt, "kind", None) == "wood_screw":
         return f"#{bolt.gauge}"
+    form = getattr(bolt, "form", None)
+    if form is not None:
+        from aicad.fastener.screws import size_name as fastener_size
+        from aicad.fastener.threads import coarse_pitch
+
+        return fastener_size(form.size, bolt.pitch.value, coarse_pitch(form.size))
     return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name
 
 
@@ -99,12 +109,13 @@ def min_engagement(spec) -> tuple[Quantity, str]:
     return spec.item.d * 1, "Nord-Lock: 1·d in steel"
 
 
-def nearest_lengths(low: float, high: float, lo: float, hi: float | None) -> tuple[float | None, float | None]:
+def nearest_lengths(low: float, high: float, lo: float, hi: float | None,
+                    lengths: tuple = STOCK_MM) -> tuple[float | None, float | None]:
     """When no stock length of a metric screw fits (the pairs' grips span `low` to `high`; `lo` to `hi` engaged):
     the longest stock length too short for the worst pair and the shortest too long for the shallowest (None when
     the stock list has none on that side, or `hi` is None)."""
-    short = [float(n) for n in STOCK_MM if n - high < lo - 1e-9]
-    long = [float(n) for n in STOCK_MM if hi is not None and n - low > hi + 1e-9]
+    short = [float(n) for n in lengths if n - high < lo - 1e-9]
+    long = [float(n) for n in lengths if hi is not None and n - low > hi + 1e-9]
     return (short[-1] if short else None), (long[0] if long else None)
 
 

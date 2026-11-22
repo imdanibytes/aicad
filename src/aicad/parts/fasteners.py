@@ -1,6 +1,7 @@
-"""Pivot and joint hardware as parts (hardware spec §2): `HexBolt`, `HexNut`, `Washer`, `ShoulderBolt`, `ChicagoScrew`,
-`SolidRivet`, `BlindRivet`, `Sleeve`, and `Pivot`, which places a fastener's whole stack along an axis: head, washers,
-the layers it passes (yours, not drawn by it), spacer sleeves, washers, nut. Each part's axis is its own z, its head's
+"""Pivot and joint hardware as parts (hardware spec §2): `ShoulderBolt`, `ChicagoScrew`, `SolidRivet`, `BlindRivet`,
+`Sleeve`, and `Pivot`, which places a fastener's whole stack along an axis: head, washers, the layers it passes (yours,
+not drawn by it), spacer sleeves, washers, nut. Its screws, nuts and washers are `aicad.parts.fastener_parts`'
+`Screw`, `Nut` and `Washer`, of any standard `aicad.fastener` makes. Each part's axis is its own z, its head's
 bearing face (or a nut's, a washer's) at z = 0. Its grip is checked by `grip_ok(part)` / `grips_ok(self)`
 (`aicad.parts.grip_rules`, read from the build by `kernel.grip`). Pure Python."""
 from dataclasses import dataclass, field
@@ -15,93 +16,17 @@ from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 from aicad.parts import grip_rules as gr
 from aicad.parts.data import PartError, _plain, check_size
-from aicad.parts.fastener_data import (WASHERS, SLEEVES, BlindRivetSpec, ChicagoScrewSpec, HexBoltSpec, NutSpec,
-                                       RivetSpec, ShoulderBoltSpec, SleeveSpec, WasherSpec, any_spec, blind_rivet,
-                                       chicago_screw, hex_bolt, nut, rivet, shoulder_bolt, sleeve, washer)
+from aicad import fastener
+from aicad.catalog import Bolt
+from aicad.fastener import FastenerError
+from aicad.fastener.nuts import NutSpec, WasherSpec
+from aicad.parts.fastener_data import (SLEEVES, BlindRivetSpec, ChicagoScrewSpec, RivetSpec, ShoulderBoltSpec,
+                                       SleeveSpec, any_spec, blind_rivet, chicago_screw, rivet, shoulder_bolt, sleeve)
+from aicad.parts.fastener_parts import Nut, Screw, Washer, _Fastener, _Hardware
 
 MAX_NUT_WASHERS = 4  # Pivot(nut_washers="auto")'s most washers packed under a nut
 SEAT = 0.05  # mm: between the items of a stack Pivot lays out (touching faces are left 0.05mm apart, so no check
 # reads two solids that share a face as overlapping; a grip read from the build counts them)
-
-
-def _hex_prism(s: Quantity, z0: Quantity, h: Quantity) -> Extrude:
-    frame = Datum.frame(at=(0 * mm, 0 * mm, z0), normal="+z")
-    return frame, Extrude(Sketch.polygon(6, across_flats=s).on(frame), h)
-
-
-class _Hardware(Part):
-    """What every piece of pivot hardware shares: bought (`process = "none"`), steel, one BOM row by its designation
-    and size (`sold_by_size`: a bolt's `length` is part of its designation, not a stock length to cut)."""
-
-    process = "none"
-    material = "steel"
-    sold_by_size = True
-    hardware_kind = ""  # "fastener", "nut", "washer", "sleeve": what kernel.grip reads it as
-
-    def __init__(self, name=None, length=None, *, lookup=None, **params):
-        if name is not None:
-            params["spec"] = lookup(name)
-        if length is not None:
-            params["length"] = length
-        super().__init__(**params)
-
-
-class _Fastener(_Hardware):
-    """A fastener whose grip is checked: `pivot` (set by `Pivot`) says the layers it passes turn on it, `play` the
-    free play its stack asks for (mm)."""
-
-    hardware_kind = "fastener"
-    pivot = False
-    play = 0.1
-
-    def _stock(self):
-        source = caller_source()
-        lengths = self.spec.lengths
-        check_size(self.length, f"{type(self).__name__}(\"{self.spec.name}\") length", source)
-        if not any(abs(self.length.value - v) < 1e-6 for v in lengths):
-            raise PartError(f"{type(self).__name__}(\"{self.spec.name}\") length {self.length} is not a stock length: "
-                            f"{self.spec.name} comes in {', '.join(f'{v:g}' for v in lengths)}mm (grip_ok(...) names the "
-                            f"one a stack takes)", source=source)
-
-    @property
-    def designation(self) -> str:
-        return gr.designation(self.spec, self.length.value) + self.finish
-
-    finish = ""
-
-    def body_d(self) -> float:
-        """The diameter it passes the layers at (mm): its shank's, a shoulder's, a post's."""
-        return _body_d(self.spec)
-
-    def ports_on_axis(self):
-        self.head_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
-        self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        self.port("head", self.head_frame, hardware=self.spec)
-        self.port("axis", self.axis_frame)
-
-
-class HexBolt(_Fastener):
-    """A hex head bolt (`HexBolt("ISO 4014 M8", length=80*mm)`; ISO 4017 is threaded to its head), its head's
-    bearing face at z = 0, the head below it, the shank along +z to `length` (a stock length of its spec). Ports
-    `head` (n −z, its hardware the spec) and `axis` (n +z). Its grip: `grip_ok(self.bolt)`."""
-
-    spec: HexBoltSpec = hex_bolt("ISO 4017 M8")
-    length: Length = 40 * mm
-
-    def __init__(self, name=None, length=None, **params):
-        super().__init__(name, length, lookup=hex_bolt, **params)
-        self._stock()
-
-    finish = ", property class 8.8"
-
-    def build(self):
-        s = self.spec
-        self.head_frame0, self.hexhead = _hex_prism(_plain(s.s), -_plain(s.k), _plain(s.k))
-        self.shank = Cylinder(s.thread.d / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
-        self.ports_on_axis()
-        b = s.b(self.length.value)  # where its thread starts (a frame: its thread is not modelled)
-        self.thread_start = Datum.frame(at=(0 * mm, 0 * mm, self.length - (b if b is not None else
-                                                                           self.length.value) * mm), normal="+z")
 
 
 class ShoulderBolt(_Fastener):
@@ -184,53 +109,6 @@ class BlindRivet(_Fastener):
         self.ports_on_axis()
 
 
-class HexNut(_Hardware):
-    """A hex nut (`HexNut("ISO 7040 M8")`, a nyloc; `"ISO 4032 M8"` a regular one): its bearing face at z = 0, its
-    height along +z, its thread's bore through. Ports `face` (n −z, its hardware the spec) and `axis` (n +z)."""
-
-    hardware_kind = "nut"
-    spec: NutSpec = nut("ISO 7040 M8")
-
-    def __init__(self, name=None, **params):
-        super().__init__(name, lookup=nut, **params)
-
-    @property
-    def designation(self) -> str:
-        s = self.spec
-        return f"{s.name} {'nyloc nut' if s.locking else 'hex nut'}, property class {s.grade}"
-
-    def build(self):
-        s = self.spec
-        self.frame0, self.hexbody = _hex_prism(_plain(s.s), 0 * mm, _plain(s.height))
-        self.bore = Holes(s.thread.d).through(self.hexbody.end)
-        self.face_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
-        self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        self.port("face", self.face_frame, hardware=s)
-        self.port("axis", self.axis_frame)
-
-
-class Washer(_Hardware):
-    """A plain washer (`Washer("ISO 7089 8")`; ISO 7093 large), from z = 0 to its thickness, its bore through. Ports
-    `bottom` (n −z, its hardware the spec) and `top` (n +z)."""
-
-    hardware_kind = "washer"
-    spec: WasherSpec = washer("ISO 7089 8")
-
-    def __init__(self, name=None, **params):
-        super().__init__(name, lookup=washer, **params)
-
-    @property
-    def designation(self) -> str:
-        return f"{self.spec.name} washer, {self.spec.hardness}"
-
-    def build(self):
-        s = self.spec
-        self.ring = Cylinder(_plain(s.d2) / 2, _plain(s.h))
-        self.bore = Holes(_plain(s.d1)).through(self.ring.top)
-        self.port("bottom", self.ring.bottom, hardware=s)
-        self.port("top", self.ring.top)
-
-
 class Sleeve(_Hardware):
     """A spacer sleeve (`Sleeve("TUBE 12x1.5", length=53.4*mm)`): a steel tube cut to `length`, from z = 0, its bore
     through. Ports `bottom` (n −z, its hardware the spec) and `top` (n +z)."""
@@ -260,27 +138,25 @@ class Sleeve(_Hardware):
         self.port("top", self.tube.top)
 
 
-FASTENERS = {HexBoltSpec: HexBolt, ShoulderBoltSpec: ShoulderBolt, ChicagoScrewSpec: ChicagoScrew,
+FASTENERS = {Bolt: Screw, ShoulderBoltSpec: ShoulderBolt, ChicagoScrewSpec: ChicagoScrew,
              RivetSpec: SolidRivet, BlindRivetSpec: BlindRivet}
 
 
 # --- Pivot ----------------------------------------------------------------------------------------------------------
 
-def _body_d(spec) -> float:
-    """The diameter a fastener of `spec` passes its layers at (mm): a bolt's thread, a shoulder, a post, a rivet's
-    shank."""
-    kind = gr.kind_of(spec)
-    return {"hex": lambda: spec.thread.d.value, "shoulder": lambda: spec.shoulder.value,
-            "chicago": lambda: spec.barrel.value}.get(kind, lambda: spec.d.value)()
-
-
-def _washer_over(d: float, standard: str) -> WasherSpec:
-    """The washer of `standard` whose bore is the smallest that clears a `d` body."""
-    found = sorted((w for w in WASHERS.values() if w.standard == standard and w.d1.value > d + 1e-9),
-                   key=lambda w: w.d1.value)
-    if not found:
-        raise PartError(f"no {standard} washer in aicad.parts clears a Ø{d:g}mm body: give washer=WasherSpec(...)")
-    return found[0]
+def _washer_over(d: float, standard) -> WasherSpec:
+    """The washer of `standard` (a name, "ISO 7089") whose bore is the smallest that clears a `d` body."""
+    try:
+        fam = fastener.family(standard)
+    except FastenerError as err:
+        raise PartError(f"Pivot washer: {err.message}") from None
+    if fam.kind != "washer":
+        raise PartError(f"Pivot washer is a washer standard (\"ISO 7089\", \"ISO 7093-1\"), got {standard!r}")
+    for size in sorted(fam.sizes, key=fastener.threads_sort):
+        w = fastener.washer_of(fam, size)
+        if w.d1.value > d + 1e-9:
+            return w
+    raise PartError(f"no {fam.standard} washer clears a Ø{d:g}mm body: give washer=fastener.washer(...)")
 
 
 def _sleeve_over(d: float) -> SleeveSpec:
@@ -322,7 +198,7 @@ class Pivot(Assembly):
     after the last layer and the nut ("auto", the default: the fewest, 1 to 4, with which a stock length passes the
     grip rules; a part-threaded pivot bolt needs its thread to start between the last turning layer and the nut, a
     window as wide as the washers under the nut). Every item sits 0.05mm off the next (SEAT). `fastener` names a hex bolt (ISO
-    4014/4017), a shoulder bolt (ISO 7379: its nut seats on the shoulder's end, so the stack is free by the shoulder's
+    4014/4017, or any screw `aicad.fastener` makes), a shoulder bolt (ISO 7379: its nut seats on the shoulder's end, so the stack is free by the shoulder's
     excess), a Chicago screw (its screw's head on the post's end) or a rivet (no nut, no washers unless given).
 
     `length` (a stock length) or None: the shortest that passes the grip rules (`aicad.parts.grip_rules`), refused
@@ -356,7 +232,7 @@ class Pivot(Assembly):
                              f"stack has {gaps}), got {value_text(tuple(sleeves))}", code="bad-feature-args",
                              source=source)
         kind = gr.kind_of(spec)
-        body = _body_d(spec)
+        body = gr.body_d(spec)
         std = "ISO 7089" if washer == "auto" and kind in ("hex", "shoulder") else None if washer == "auto" else washer
         self.washer_spec = None if std is None else (std if isinstance(std, WasherSpec) else _washer_over(body, std))
         self.nut_spec = None
@@ -447,7 +323,7 @@ class Pivot(Assembly):
         nuts = 0
         for item in self.items:
             if item.kind == "nut":
-                self.nut = HexNut(spec=item.spec).at(0 * mm, 0 * mm, item.z0 * mm)
+                self.nut = Nut(spec=item.spec).at(0 * mm, 0 * mm, item.z0 * mm)
                 continue
             if item.kind == "sleeve":
                 g = self._gap_of(item.z0)
@@ -477,8 +353,13 @@ def nut_of(standard, spec) -> NutSpec:
     if not isinstance(standard, str):
         raise ModelError(f"Pivot nut is a standard (\"ISO 7040\", \"ISO 4032\") or a NutSpec, got "
                          f"{value_text(standard)}", code="bad-feature-args", source=caller_source())
-    name = standard if standard.strip().upper().split()[-1].startswith("M") else f"{standard} {spec.thread.name}"
-    return nut(name)
+    thread = spec if isinstance(spec, Bolt) else spec.thread
+    try:
+        fam = fastener.family(standard)
+    except FastenerError:
+        return fastener.nut(standard)
+    size = thread.form.size if thread.form is not None else f"M{thread.d.value:g}"
+    return fastener.nut_of(fam, size, thread.pitch.value)
 
 
 def sleeve_named(name) -> SleeveSpec:
@@ -489,7 +370,7 @@ def sleeve_named(name) -> SleeveSpec:
 
 @dataclass(frozen=True, eq=False)
 class Grip(Declaration):
-    """`grip_ok(fastener)`'s declaration: the fastener part (a `HexBolt`, `ShoulderBolt`, `ChicagoScrew`, `SolidRivet`
+    """`grip_ok(fastener)`'s declaration: the fastener part (a `Screw`, `ShoulderBolt`, `ChicagoScrew`, `SolidRivet`
     or `BlindRivet` anywhere below the checking assembly) whose grip is read from the build."""
 
     measured_by = Measured("aicad.kernel.grip:run_grip")
@@ -508,7 +389,7 @@ def grip_ok(fastener: Part, *, name: str | None = None) -> Grip:
     grip_ok(self.pivot_a.bolt)`; `grips_ok(self)` yields one for every fastener below."""
     source = caller_source()
     if not isinstance(fastener, _Fastener):
-        raise ModelError(f"grip takes a fastener part (HexBolt, ShoulderBolt, ChicagoScrew, SolidRivet, BlindRivet, "
+        raise ModelError(f"grip takes a fastener part (Screw, ShoulderBolt, ChicagoScrew, SolidRivet, BlindRivet, "
                          f"or a Pivot's .bolt), got {value_text(fastener)}", code="bad-check-args", source=source)
     return Grip(fastener=fastener, name=name, source=source)
 

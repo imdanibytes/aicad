@@ -347,11 +347,12 @@ class LinkageKind(_Kind):
         return _leaves(self.motion.members(self.motion.ground))
 
     def touching(self) -> tuple:
-        """A pin's bolts and the link they turn in, and a catch's parts: never swept. (Its `rides` pairs are swept,
-        but where they bear: `bearing`.)"""
+        """A pin's bolts and the link they turn in, a catch's parts and a slide's guides: never swept. (Its `rides`
+        pairs are swept, but where they bear: `bearing`.)"""
         lk = self.motion
         out = [(bolt, u) for pin in lk.pins for bolt in _leaves(pin.bolts) for u in _leaves(lk.members(pin.b))]
         out += [p for c in lk.catches for x, y in c.parts for p in _pairs(x, y)]
+        out += [p for s in lk.slides for x, y in s.guides for p in _pairs(x, y)]
         return tuple(out)
 
     def bearing(self) -> tuple:

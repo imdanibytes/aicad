@@ -205,9 +205,10 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
                              bearings=[self.bearing_a, self.bearing_b]).checks()
 
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
-parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s into
-closed loops with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed
-from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
+parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
+`slides=[mech.LinkSlide(name, a, pa, b, pb, along=)]`: a piston in its bore, a slider-crank) into closed loops
+with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed from 0 so it keeps
+to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
 (`lk.place()`), and is one more motion: `mech.turns_ok(self, lk)` sweeps every pair of links over the range,
 `self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. A linkage grounded on a link of
 another (a lamp's upper arm on its elbow block) is placed on it as built (place the outer first) and rides it, and
@@ -274,7 +275,7 @@ from aicad.kits.mech.checks import meshes_ok, turns_ok
 from aicad.kits.mech.covers import covers_ok
 from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
 from aicad.kits.mech.help import belts_text, gears_text
-from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, LinkPin
+from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, LinkPin, LinkSlide
 from aicad.kits.mech.holding import Folds, folds_ok, catches_ok, transmission_ok
 from aicad.kits.mech.stands import Push, Sling, Stop, stands_ok
 from aicad.kits.mech.synthesis import Along, Avoid, FourBar, Synthesis, synthesise
@@ -305,7 +306,7 @@ __all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "
            "PlainBearing", "PlainBearingError", "BearingShellSpec", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
-           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
+           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",
            "SpurGear", "Spin", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",

@@ -1,0 +1,13 @@
+# A single-boiler home espresso machine: a stainless sheet-metal case, a brass boiler, an E61-style group, a vibration
+# pump and a removable tank, on UK mains (230V, 13A plug).
+[project]
+process = "none"
+material = "stainless_316"
+
+[sheet]
+radius = "1.2mm"          # the brake's punch: an inside radius of the sheet's thickness
+sheet_size = ["1250mm", "2500mm"]
+brake_length = "1250mm"
+
+[materials.silicone]
+density = "1.15g/cm3"

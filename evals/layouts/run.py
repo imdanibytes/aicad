@@ -39,7 +39,8 @@ def prepare(run: Path, obj: str, layout: str, task: str, rep: int) -> Path:
     if s.exists():
         raise SystemExit(f"{sid} exists")
     project = s / "project"
-    start = HERE / "objects" / obj / "start" / layout
+    seeded = HERE / "objects" / obj / f"start_{task}" / layout  # a task with its own start (a seeded fault)
+    start = seeded if seeded.is_dir() else HERE / "objects" / obj / "start" / layout
     if task == "build":
         project.mkdir(parents=True)
         (project / ".gitignore").write_text("out/\n.aicad/\n")

@@ -53,6 +53,11 @@ ASME_B1_20_7 = ("ASME B1.20.7 NH (the US garden hose thread, GHT): parallel, the
                 "https://forums.autodesk.com/t5/fusion-design-validate-document/garden-hose-threads/m-p/10734181; the "
                 "1.0625in OD also JME's chart, https://www.jmesales.com/content/docs/thread.pdf); the fire-hose NH sizes "
                 "are not in aicad (no source read)")
+ASME_B1_1 = ("ASME B1.1 Unified inch screw threads, UNF (fine) series: the 60deg Unified form (ISO 68-1's basic "
+             "profile), the major diameter the nominal size, classes 2A (outside, with an allowance on the pitch "
+             "diameter) and 2B (inside, none); the UNF rows' threads per inch, class 2A allowances and the 75% thread "
+             "tap drills, from memory of the standard's table and the tap charts (Machinery's Handbook): no table was "
+             "read (machiningdoctor's and Wikipedia's charts did not load as text)")
 ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standard's table for M3 to M20 (aicad's "
             "catalog holds the same rows for M3 to M6)")
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
@@ -89,6 +94,11 @@ NPT = {"1/16": (27, 0.3125, 0.27118, 0.160, 0.2611, 0.246, "D"),
        "2": (11.5, 2.375, 2.26902, 0.436, 0.7565, 2 + 7 / 32, "2 7/32")}
 # ASME B1.20.7: size -> (threads per inch, basic major in, class 2A's allowance in, 2B's least minor in)
 NH = {"3/4": (11.5, 1.0725, 0.010, 0.9595)}
+# ASME B1.1 UNF: size -> (threads per inch, class 2A's allowance in, tap drill in (a 75% thread), the drill's name)
+UNF = {"1/4": (28, 0.0008, 0.213, "#3"), "5/16": (24, 0.0009, 0.272, "I"), "3/8": (24, 0.0010, 0.332, "Q"),
+       "7/16": (20, 0.0011, 25 / 64, "25/64"), "1/2": (20, 0.0011, 29 / 64, "29/64"),
+       "9/16": (18, 0.0012, 33 / 64, "33/64"), "5/8": (18, 0.0012, 37 / 64, "37/64"),
+       "3/4": (16, 0.0014, 11 / 16, "11/16"), "7/8": (14, 0.0015, 13 / 16, "13/16"), "1": (12, 0.0018, 59 / 64, "59/64")}
 TAPER = 1 / 16  # ISO 7-1 and ASME B1.20.1: the taper on diameter
 INCH = 25.4  # mm
 NPT_DEPTH = 0.8  # h/P, ASME B1.20.1's thread height
@@ -105,8 +115,9 @@ _SIZE = r"(\d+(?:\s+\d+)?(?:/\d+)?)"
 _ISO7 = re.compile(r"(Rc|Rp|R)\s*" + _SIZE)
 _NPT = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NPT)?")
 _NH = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NH)?")
+_UNF = re.compile(_SIZE + r"(?:\s*-\s*(\d+))?(?:\s*UNF)?")
 WHITWORTH = ("pipe", "iso7")  # the families of the 55deg Whitworth form
-SIXTY = ("metric", "nh")  # the families of ISO 68-1's basic profile (NH's American National form is the same)
+SIXTY = ("metric", "nh", "unified")  # the families of ISO 68-1's basic profile (NH's American National form is the same)
 SEALING = ("iso7", "npt")  # the sealing pipe threads: never printed
 CALLS = {"iso7": "pipe"}  # a family's constructor, where it is not the family's own name
 _TRAPEZOIDAL = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)")
@@ -433,8 +444,8 @@ class ThreadSpec:
             tolerance = "A" if external else None  # ISO 228-1: class A (or B) outside, one class inside
         elif self.family in SEALING:
             tolerance = None  # ISO 7-1 and ASME B1.20.1: no class, gauged at the gauge plane (+/- 1 turn)
-        elif self.family == "nh":
-            tolerance = "2A" if external else "2B"  # ASME B1.20.7's one class pair
+        elif self.family in ("nh", "unified"):
+            tolerance = "2A" if external else "2B"  # ASME B1.20.7's one class pair; ASME B1.1's usual one
         else:
             tolerance = "7e" if external else "7H"
         warning = (f"{self.label} prints, but M6 and up print reliably ({FDM_FLOOR})"
@@ -585,6 +596,36 @@ def _nh(name, hand: str, source) -> ThreadSpec:
                       hand, f"{ASME_B1_20_7}; {ISO_68_1}", drill=round(minor * INCH, 6) * mm, size=size)
     spec.check_foot(source)
     return spec
+
+
+def _unified(name, hand: str, source) -> ThreadSpec:
+    m = _UNF.fullmatch(name.strip()) if isinstance(name, str) else None
+    size = None if m is None else " ".join(m.group(1).split())
+    if size not in UNF:
+        sizes = ", ".join(f"{k}-{v[0]}" for k, v in UNF.items())
+        raise ThreadError(f'a Unified fine thread is named like "3/4-16 UNF" or "3/4" (ASME B1.1 UNF: {sizes}; UNC and '
+                          f"the other series are not in aicad), got {value_text(name)}", source=source)
+    tpi, _, drill, _ = UNF[size]
+    if m.group(2) is not None and int(m.group(2)) != tpi:
+        raise ThreadError(f"{size} UNF has {tpi} threads per inch (ASME B1.1), not {m.group(2)}: "
+                          f'"{size}-{tpi} UNF"', source=source)
+    whole, _, frac = size.partition(" ") if " " in size else ("", "", size)
+    num, _, den = frac.partition("/")
+    d = (float(whole) if whole else 0.0) + (float(num) / float(den) if den else float(num))
+    spec = ThreadSpec(f"{size}-{tpi} UNF", "unified", round(d * INCH, 6) * mm, round(INCH / tpi, 6) * mm, hand,
+                      f"{ASME_B1_1}; {ISO_68_1}", drill=round(drill * INCH, 6) * mm, size=size)
+    spec.check_foot(source)
+    return spec
+
+
+def unified(name: str, hand: str = "right") -> ThreadSpec:
+    """A Unified inch fine thread (ASME B1.1 UNF): `"3/4-16 UNF"` or `"3/4"`, 1/4 to 1: the 60deg Unified form (ISO
+    68-1's basic profile), its major diameter the nominal size, classes 2A and 2B (2A's allowance on the pitch
+    diameter), its 75% tap drill (3/4-16 UNF 11/16in, 17.46mm). A spin-on oil filter's thread, a hydraulic fitting's
+    (SAE J1926's straight thread). Modelled like a metric thread."""
+    source = caller_source()
+    _hand(hand, source)
+    return _unified(name, hand, source)
 
 
 def npt(name: str, hand: str = "right") -> ThreadSpec:

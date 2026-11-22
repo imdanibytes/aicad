@@ -337,7 +337,7 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
     minor diameter); a taper (Rc, NPT: the drill for tapping without a taper reamer) is cosmetic on every machined
     process (`modelled=True` refused, `bad-thread`), and refused on FDM with the sealing threads; an R (external) is
     refused: its sockets are Rc and Rp."""
-    from aicad.thread.spec import ThreadSpec
+    from aicad.thread.spec import UNF, ThreadSpec
 
     source = caller_source()
     if modelled is not None and not isinstance(modelled, bool):
@@ -358,7 +358,9 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
                 "iso7": (f"ISO 7-1 {screw.designation}'s tap drill" + (", for tapping without a taper reamer"
                                                                          if screw.tapered else "")),
                 "npt": f"{screw.designation}'s tap drill, for tapping without a taper reamer (ASME B1.20.1)",
-                "nh": f"{screw.designation}'s least minor diameter, class 2B (ASME B1.20.7)"}.get(
+                "nh": f"{screw.designation}'s least minor diameter, class 2B (ASME B1.20.7)",
+                "unified": (f"{screw.designation}'s tap drill, {UNF[screw.size][3]}in (a 75% thread)"
+                            if screw.family == "unified" else "")}.get(
             screw.family, f"d {screw.major_d} - pitch {mm_text(screw.pitch.value)}")
     else:
         item = _bolt(screw, "hole.tapped", source)

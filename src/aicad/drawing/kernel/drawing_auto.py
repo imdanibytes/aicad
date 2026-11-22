@@ -880,7 +880,7 @@ def thread_designation(spec, tolerance: str | None) -> str:
     with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`, `G3/4A` (ISO 228-1); a printed thread (no class) its bare designation.
     A sealing pipe thread has no class: `R3/4`, `R3/4 LH` (ISO 7-1), `3/4-14 NPT`, `3/4-14 NPT-LH` (ASME B1.20.1);
     the hose thread its class after a hyphen, `3/4-11.5 NH-2A` (ASME B1.20.7: `-LH` last)."""
-    if spec.family in ("iso7", "npt", "nh"):
+    if spec.family in ("iso7", "npt", "nh", "unified"):
         left = ("" if spec.hand != "left" else " LH" if spec.family == "iso7" else "-LH")
         return spec.designation + (f"-{tolerance}" if tolerance else "") + left
     text = calls.thread_text(spec.designation) + ("LH" if spec.hand == "left" else "")

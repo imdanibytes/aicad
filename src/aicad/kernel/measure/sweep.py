@@ -152,20 +152,24 @@ def _far(memo: dict, ux: _Unit, uy: _Unit, tx, ty, band: bool, clear: float, who
     only: a band's (a belt 85mm from a bearing: 12s) or one of many faces (`triangles.worth`). None: measure it."""
     if fresh() or isinstance(ux, _Pieces) or isinstance(uy, _Pieces) or not (band or triangles.worth(ux, uy)):
         return None
-    key = ("far", whole, id(ux), id(uy), _seen(tx, ty)[1])
-    if key not in memo:
-        memo[key] = (triangles.apart(ux, uy, tx, ty, max(SWEEP_MARGIN, clear), whole), ux, uy)
-    return memo[key][0]
+    return _apart(memo, ux, uy, tx, ty, max(SWEEP_MARGIN, clear), whole)
 
 
-def _apart(memo: dict | None, ux: _Unit, uy: _Unit, tx, ty, clear: float) -> float | None:
-    """`triangles.apart(ux, uy, tx, ty, clear)`, read once per pose of the one seen from the other (`memo`, as
-    `_reading`'s)."""
+def _apart(memo: dict | None, ux: _Unit, uy: _Unit, tx, ty, clear: float, whole: bool = False) -> float | None:
+    """`triangles.apart(ux, uy, tx, ty, clear, whole)`, read once per pose of the one seen from the other (`memo`,
+    as `_reading`'s). A pair whose meshes ran out of their walk once (two plates a millimetre apart over their whole
+    faces) is not asked again in this sweep: OCCT reads it."""
     if memo is None:
-        return triangles.apart(ux, uy, tx, ty, clear)
-    key = ("apart", clear, id(ux), id(uy), _seen(tx, ty)[1])
+        return triangles.apart(ux, uy, tx, ty, clear, whole)
+    dull = ("dull", id(ux), id(uy))
+    if dull in memo:
+        return None
+    key = ("apart", clear, whole, id(ux), id(uy), _seen(tx, ty)[1])
     if key not in memo:
-        memo[key] = (triangles.apart(ux, uy, tx, ty, clear), ux, uy)
+        spent: list = []
+        memo[key] = (triangles.apart(ux, uy, tx, ty, clear, whole, spent), ux, uy)
+        if spent:
+            memo[dull] = (ux, uy)
     return memo[key][0]
 
 

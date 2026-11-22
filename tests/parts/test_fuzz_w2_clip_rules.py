@@ -40,7 +40,7 @@ def test_every_material_has_a_surface_class(name):
 
 
 def test_each_rows_screw_clears_its_hole():
-    from aicad.fastener.threads import clearances
+    from aicad.fastener.thread_sizes import clearances
 
     for spec in CLIPS.values():
         name = clr.screw_for(spec)

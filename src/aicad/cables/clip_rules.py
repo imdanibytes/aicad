@@ -154,7 +154,7 @@ def screw_for(spec) -> str | None:
         return spec.screw
     if spec.fixing is None:
         return None
-    from aicad.fastener.threads import clearances
+    from aicad.fastener.thread_sizes import clearances
 
     fits = [n for n in SCREW_SIZES if clearances(n.replace("_", "."))["close"] <= spec.fixing.value + 1e-9]
     return fits[-1] if fits else None

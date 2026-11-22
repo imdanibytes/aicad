@@ -7,10 +7,11 @@ from typing import ClassVar
 from aicad.catalog import Bolt
 from aicad.cards._core import sourced
 from aicad.core.units import Quantity, mm
-from aicad.fastener import threads as th
+from aicad.fastener import thread_sizes as th
 from aicad.fastener.families import FAMILIES, Family
 from aicad.fastener.table import FastenerError
 from aicad.parts.data import _BoughtIn
+from aicad.fastener.screw_specs import screw_of, size_name
 
 NUT_WORDS = {"hex": "hex nut", "thin": "thin nut", "nyloc": "nyloc nut", "flange": "flange nut", "cap": "cap nut",
              "square": "square nut", "square_thin": "thin square nut"}
@@ -143,7 +144,6 @@ def nut_of(fam: Family, size: str, pitch: float | None = None) -> NutSpec:
                         and f.table.has(size) and f.table.row(size).get("dw") is not None), None)
         dw = (sourced(hex_fam.table.row(size)["dw"] * mm, hex_fam.table.source_of("dw")) if hex_fam is not None
               else sourced(0.9 * s.value * mm, s.source))
-    from aicad.fastener.screws import size_name
 
     name = f"{fam.standard} {size_name(size, bolt.pitch.value, th.coarse_pitch(size))}"
     return NutSpec(name, fam.standard, bolt, s, height, m, dw, fam.style, v("dc"),
@@ -174,7 +174,6 @@ def washer_of(fam: Family, size: str) -> WasherSpec:
 def thread_bolt(size: str, pitch: float | None = None) -> Bolt:
     """The screw a nut or washer of `size` is for (its `thread`): the socket head cap screw of that size, else the hex
     head screw (ISO 4017 runs to M64, ASME B18.2.1 to 1-1/2in), else any screw of that size."""
-    from aicad.fastener.screws import screw_of
 
     unit = "metric" if th.is_metric(size) else "inch"
     first = ("ISO 4762", "ISO 4017") if unit == "metric" else ("ASME B18.3 SHCS", "ASME B18.2.1")

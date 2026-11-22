@@ -12,6 +12,8 @@ from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.process import processes
 from aicad.profile import Profile, active_profile, thread_clearance_for
+from aicad.fastener import thread_sizes as fastener_threads
+from aicad import fastener
 
 ISO_68_1 = ("ISO 68-1 basic profile: H = 0.866P, d2 = d - 0.6495P, D1 = d - 1.0825P, crest P/8 (Wikipedia, ISO metric "
             "screw thread: https://en.wikipedia.org/wiki/ISO_metric_screw_thread)")
@@ -461,8 +463,6 @@ def metric(name: str, hand: str = "right") -> ThreadSpec:
                           f"{_name_hint(name, _METRIC)}", source=source)
     d = float(m.group(1))
     if m.group(2) is None:
-        from aicad.fastener import threads as fastener_threads
-
         size = f"M{d:g}"
         try:
             pitch = fastener_threads.coarse_pitch(size)
@@ -658,7 +658,6 @@ def thread_of(bolt) -> ThreadSpec:
 def nut_hex(t: ThreadSpec) -> NutHex:
     """ISO 4032's hex nut for `t` (M1.6 to M64; an inch thread's ASME B18.2.2 or machine screw nut): its outline
     across flats and its height, for a printed nut."""
-    from aicad import fastener
 
     source = caller_source()
     size = (f"M{t.major_d.value:g}" if t.family == "metric" else t.size if t.family == "unified" else None)
@@ -676,7 +675,6 @@ def nut_hex(t: ThreadSpec) -> NutHex:
 def unified(name: str, hand: str = "right") -> ThreadSpec:
     """A unified inch thread (ASME B1.1): `"1/4-20"` (UNC), `"1/4-28"` (UNF), `"#10-32"`, `"1-1/2-6 UNC"`: ISO 68-1's
     60deg basic profile at 25.4/tpi, modelled and printed like a metric thread; class 2A on the drawing."""
-    from aicad.fastener import threads as fastener_threads
 
     source = caller_source()
     _hand(hand, source)

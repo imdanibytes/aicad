@@ -387,7 +387,7 @@ NAMED = Convention("named", "The screws are named in the bill of materials (gaug
 # --- the spec ------------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class Screw(Spec):
+class WoodScrewSpec(Spec):
     """A wood screw `name` (`#8`, or yours), gauge `gauge` (`d_given`: its diameter, when made from one), `length`
     long, its `head` countersunk (`head_angle`, its countersink's cone `angle_min` to `angle_max`; `head_d` across; a
     metric head's countersink up to `csk_max`) or pan:
@@ -525,12 +525,12 @@ def _gauge(size) -> tuple[int, Sourced | None]:
     return (size, None) if isinstance(size, int) and size in GAUGES else (None, None)
 
 
-def _own(item: WoodScrew, length: Quantity) -> Screw:
+def _own(item: WoodScrew, length: Quantity) -> WoodScrewSpec:
     """The spec of a `WoodScrew` of the author's own: its values as given, sourced to its `source`."""
     own = Source(item.source, item.name, "typical", url=item.url,
                  note=f"{item.name} is a WoodScrew of the author's own: its values as given, not the catalog's")
     flat = item.head == "countersunk"
-    return Screw(f"{item.name} x {mm_text(length.value)}", name=item.name, gauge=item.gauge, head=item.head,
+    return WoodScrewSpec(f"{item.name} x {mm_text(length.value)}", name=item.name, gauge=item.gauge, head=item.head,
                  length=Quantity(length.value, "length"), iso=ST.get(item.gauge), item=item,
                  d=sourced(item.d, own), d_given=None, root_d=sourced(item.root_d, own),
                  head_d=sourced(item.head_d, own), head_h=sourced(item.head_h, own),
@@ -543,7 +543,7 @@ def _own(item: WoodScrew, length: Quantity) -> Screw:
                  embed_min=sourced(EMBED_DIAMETERS * item.d, HANDBOOK_LATERAL), withdrawal_coef=WITHDRAWAL)
 
 
-def screw(size: int | Quantity | WoodScrew = 8, length: Quantity = 1.25 * inch, head: str = "countersunk") -> Screw:
+def screw(size: int | Quantity | WoodScrew = 8, length: Quantity = 1.25 * inch, head: str = "countersunk") -> WoodScrewSpec:
     """A wood screw: `size` the gauge (6, 8, 10 or 12) or its diameter (`4 * mm`: within #6's 3.33 to 3.61mm, #8's
     3.99 to 4.27, #10's 4.65 to 4.93 or #12's 5.31 to 5.59mm, ISO 1478's ST3.5 to ST5.5 among them), or a `WoodScrew`
     of your own (its head its own); `length` its length (a flat head's overall, a pan head's under the head); `head`
@@ -568,7 +568,7 @@ def screw(size: int | Quantity | WoodScrew = 8, length: Quantity = 1.25 * inch, 
     flat, metric = head == "countersunk", given is not None
     name = f"#{gauge}" if given is None else f"{mm_text(given.value)} (#{gauge})"
     d = sourced(item.d, HANDBOOK_SHANK)
-    return Screw(f"{name} x {mm_text(length.value)} {head}", name=f"#{gauge}", gauge=gauge, head=head,
+    return WoodScrewSpec(f"{name} x {mm_text(length.value)} {head}", name=f"#{gauge}", gauge=gauge, head=head,
                  length=Quantity(length.value, "length"), iso=ST[gauge], item=item, d=d, d_given=given,
                  root_d=sourced(item.root_d, ROOT),
                  head_d=METRIC_HEAD[gauge] if flat and metric else sourced(item.head_d, AFT),

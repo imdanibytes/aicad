@@ -14,6 +14,7 @@
 Each rule names the stock length that fits: the shortest that meets every minimum (a blind rivet's, the one whose range
 holds the grip). A length past that one is long when that shorter one also fits. Pure Python."""
 from dataclasses import dataclass, field
+from aicad.fastener.screw_specs import designation as screw_designation
 
 TOL = 1e-6  # mm: a rule's comparisons (a stack read from the build is good to about 1e-7mm)
 
@@ -180,8 +181,6 @@ def fits(spec, stack: GripStack, pivot: bool = False) -> float | None:
 def designation(spec, length: float) -> str:
     """`ISO 4014 M8 x 80`, `ISO 7379 10 M8 x 40`, `DIN 660 5 x 12`."""
     if kind_of(spec) == "hex":
-        from aicad.fastener.screws import designation as screw_designation
-
         return screw_designation(spec, length)
     return f"{spec.name} x {length:g}"
 

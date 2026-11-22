@@ -70,6 +70,7 @@ from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists
 from aicad.replies import annotate_tree
 from aicad.timing import span
 from aicad.run_context import action_cache as ACTION_CACHE, on_test_file
+from aicad.fastener import designation as screw_designation
 
 # --- the parameter schema ---------------------------------------------------------------------------
 
@@ -713,8 +714,6 @@ def catalog_item(item, profile) -> dict:
     if imported is not None and imported != item.name:  # the bolt "6-32" is UNC6_32 in Python
         out["import"] = imported
     if isinstance(item, Bolt):
-        from aicad.fastener import designation as screw_designation
-
         out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")
                     if getattr(item, k) is not None})
         if item.head != "socket":  # M6a: a flat head says so; a socket head's line is as before

@@ -534,7 +534,7 @@ def fasteners(rows, clips, supplied) -> list[Fastener]:
     joints: dict = {}
     for r in [*rows, *clips]:
         size = size_name(r.screw)
-        standard = getattr(r.screw, "standard", None) or standard_of(r.screw, r.head)
+        standard = standard_of(r.screw, r.head)
         suit = r.length is None and r.source == "clip"  # a clip's "length to suit" is not a graph screw's gap
         key = ("screw", standard, size, r.length, r.head, suit)
         if key not in merged:

@@ -6,12 +6,13 @@ import math
 
 from aicad.catalog import Bolt
 from aicad.core.datums import Datum
-from aicad.core.features import Cylinder, Extrude, Holes, Revolve
+from aicad.core.features import Box, Cylinder, Extrude, Holes, Revolve
 from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, deg, mm, value_text
 from aicad.errors import caller_source
+from aicad import hole, thread
 from aicad.fastener import FastenerError, check_length, designation as screw_designation, nut as nut_spec
 from aicad.fastener import parse as parse_designation
 from aicad.fastener import washer as washer_spec
@@ -35,10 +36,10 @@ def _frame(part: Part, name: str, z: float, normal: str) -> Datum:
 
 
 def _axis(part: Part) -> Datum:
-    """The part's own z axis, the datum its turned bodies revolve on (`part.turn_axis`)."""
-    if getattr(part, "turn_axis", None) is None:
-        part.turn_axis = Datum.axial("+z")
-    return part.turn_axis
+    """The part's own z axis, the datum its turned bodies revolve on (`part.shank_axis`)."""
+    if part.shank_axis is None:
+        part.shank_axis = Datum.axial("+z")
+    return part.shank_axis
 
 
 def _hex_prism(part: Part, name: str, s: float, z0: float, h: float) -> Extrude:
@@ -100,8 +101,6 @@ def _drive_cut(part: Part, spec: Bolt, top: float) -> list:
 
 def _thread_spec(spec: Bolt):
     """The `ThreadSpec` a screw's modelled thread is: ISO metric, or unified (UNC/UNF) for an inch screw."""
-    from aicad import thread
-
     form = spec.form
     if form is not None and form.unit == "inch":
         tpi = round(25.4 / spec.pitch.value)
@@ -118,6 +117,7 @@ class _Hardware(Part):
     material = "steel"
     sold_by_size = True
     hardware_kind = ""  # "fastener", "nut", "washer", "sleeve": what kernel.grip reads it as
+    shank_axis = None  # its own z axis as a datum, made by the first turned body (`_axis`)
 
     def __init__(self, name=None, length=None, *, lookup=None, **params):
         if name is not None:
@@ -238,7 +238,7 @@ class Screw(_Fastener):
         thread_len = None
         if self.modelled:
             b = s.b(L)
-            run_out = 2.5 * p if head != "none" else 0.0
+            run_out = 2.5 * p if head != "none" else tip  # a set screw threaded from its chamfer
             thread_len = min(L - z0 - run_out, b if b is not None else L) if b is not None else L - z0 - run_out
             thread_len = max(thread_len, min(2 * p, L - z0))
         plain_end = L if thread_len is None else L - thread_len
@@ -259,7 +259,7 @@ class Screw(_Fastener):
                 pts.append((rr, -k + (k - edge) * (1 - math.cos(t * math.pi / 2))))
             pts.append((dk / 2, -edge))
             pts.append((dk / 2, 0.0))
-            collar = getattr(form, "collar", None)
+            collar = form.collar if form is not None else None
             if collar:
                 ch = max(0.15 * k, 0.4)
                 pts[-1] = (dk / 2, -ch)
@@ -297,9 +297,7 @@ class Screw(_Fastener):
                                            (-(form.oval or 0.0) if head == "oval" and form is not None else 0.0))):
             setattr(self, f"drive_{i}" if i else "drive", cut)
         if thread_len is not None:
-            from aicad.thread import Thread
-
-            self.threads = Thread(_thread_spec(s), thread_len * mm, bevel=True).at(0 * mm, 0 * mm, plain_end * mm)
+            self.threads = thread.Thread(_thread_spec(s), thread_len * mm, bevel=True).at(0 * mm, 0 * mm, plain_end * mm)
         self.ports_on_axis()
         b = s.b(L)
         start = L - (b if b is not None and b < L - z0 else L - z0)
@@ -371,8 +369,6 @@ class Nut(_Hardware):
         dw = min(s.dw.value, 0.98 * af)
         style = s.style
         if style in ("square", "square_thin"):
-            from aicad.core.features import Box
-
             self.nutbody = Box(af * mm, af * mm, h * mm).at(0 * mm, 0 * mm, h / 2 * mm)
             top = self.nutbody.top
         else:
@@ -409,8 +405,6 @@ class Nut(_Hardware):
             frame = _frame(self, "bore_frame", 0.0, "-z")
             self.bore = Extrude(Sketch.circle(d / 2 * mm).on(frame), depth * mm, cut=True)
         elif self.modelled:
-            from aicad import hole
-
             self.bore = Holes(hole.tapped(_thread_spec(s.thread))).through(top)
         else:
             self.bore = Holes(d * mm).through(top)

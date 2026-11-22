@@ -2,7 +2,7 @@
 the pages it was read from (read 2026-11-22 through plain web fetches; a value no page gave sits on a `typical`
 source that says so). Generated once from the reading's notes, then kept by hand. Pure Python."""
 from aicad.core.sources import Source
-from aicad.fastener.table import INCH, Table
+from aicad.fastener.table import INCH, StandardTable
 
 # the nominal lengths inch screws are sold in (in): 1/8in steps to 1in, 1/4in to 4in, 1/2in to 6in, then whole
 # inches to 12 (typical: the stockists' usual steps, Bolt Depot's length charts; ASME B18.3 lists none per size)
@@ -12,7 +12,7 @@ LENGTHS_MM = tuple(round(v * INCH, 4) for v in LENGTHS)
 
 _UNIFIED_SRC = Source('Unified Thread Standard (Wikipedia)', 'all rows, all columns', 'public', url='https://en.wikipedia.org/wiki/Unified_Thread_Standard',
     note='read 2026-11-22')
-UNIFIED = Table('ASME B1.1', 'Unified inch screw threads (UNC/UNF)', ('d', 'unc', 'unf'), {
+UNIFIED = StandardTable('ASME B1.1', 'Unified inch screw threads (UNC/UNF)', ('d', 'unc', 'unf'), {
     '#0': (0.06, None, 80.0),
     '#1': (0.073, 64.0, 72.0),
     '#2': (0.086, 56.0, 64.0),
@@ -42,7 +42,7 @@ UNIFIED = Table('ASME B1.1', 'Unified inch screw threads (UNC/UNF)', ('d', 'unc'
 
 _CLEARANCE_SRC = Source('from memory (no page read: the web-fetch budget ran out before a clearance-hole page loaded)', 'all rows', 'typical', url='',
     note='2026-11-22. #0-#12: the common machinist close-fit / free-fit drill chart (#52/#50, #48/#46, #43/#41, #37/#35, #32/#30, #30/#29, #27/#25, #18/#16, #9/#7, #2/#1), put in close/normal; loose null. 1/4-7/16: close d+1/64, normal d+1/32, loose d+1/16; 1/2 up: close d+1/32, normal d+1/16, loose d+1/8 (rounded to 3 places). Believed to match ASME B18.2.8 for 1/4-1 normal/close; loose over 7/8 and all of 1-1/8 up are least certain.')
-CLEARANCE = Table('ASME B18.2.8', 'Clearance holes for inch bolts and screws', ('close', 'normal', 'loose'), {
+CLEARANCE = StandardTable('ASME B18.2.8', 'Clearance holes for inch bolts and screws', ('close', 'normal', 'loose'), {
     '#0': (0.0635, 0.07, None),
     '#1': (0.076, 0.081, None),
     '#2': (0.089, 0.096, None),
@@ -68,11 +68,11 @@ CLEARANCE = Table('ASME B18.2.8', 'Clearance holes for inch bolts and screws', (
     '1-3/8': (1.406, 1.438, 1.5),
     '1-1/2': (1.531, 1.562, 1.625),
 }, _CLEARANCE_SRC, inch=True,
-    notes="1/4 and 3/8 read from AMESweb's clearance hole chart (https://amesweb.info/screws/Clearance-Hole-Chart.aspx, read 2026-10-25 for aicad's camera screws: close d + 1/64, normal d + 1/32, loose d + 3/64 to 7/16in); the rest FROM MEMORY, source kind 'typical'; verify against ASME B18.2.8 Table 1 (or Machinery's Handbook) before treating as standard. Small-size loose fit left null.")
+    notes="1/4 and 3/8 read from AMESweb's clearance hole chart (https://amesweb.info/screws/Clearance-Hole-Chart.aspx, read 2026-10-25 for aicad's camera screws: close d + 1/64, normal d + 1/32, loose d + 3/64 to 7/16in); the rest FROM MEMORY, source kind 'typical'; verify against ASME B18.2.8 StandardTable 1 (or Machinery's Handbook) before treating as standard. Small-size loose fit left null.")
 
 _SHCS_SRC = Source('AFT Fasteners: socket cap screws dimensions (ASME B18.3-2003)', 'all rows, A max, H max, J, T min', 'maker', url='https://www.aftfasteners.com/socket-cap-screws-dimensions-and-mechanical-properties/',
     note='read 2026-11-22; also Blue Devil alloy & stainless socket cap screws catalog page (ASME B18.3-1998): all rows, cross-check (maker, https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Socketscapalloy.pdf) read 2026-11-22; identical to AFT on every value')
-SHCS = Table('ASME B18.3 SHCS', 'Hexagon socket head cap screws, inch', ('A', 'H', 'J', 'T'), {
+SHCS = StandardTable('ASME B18.3 SHCS', 'Hexagon socket head cap screws, inch', ('A', 'H', 'J', 'T'), {
     '#0': (0.096, 0.06, 0.05, 0.025),
     '#1': (0.118, 0.073, 0.0625, 0.031),
     '#2': (0.14, 0.086, 0.0781, 0.038),
@@ -98,7 +98,7 @@ SHCS = Table('ASME B18.3 SHCS', 'Hexagon socket head cap screws, inch', ('A', 'H
 
 _BHCS_SRC = Source('AFT Fasteners: socket cap screws dimensions, button head table', 'all rows, A max, H max, J nom, T min', 'maker', url='https://www.aftfasteners.com/socket-cap-screws-dimensions-and-mechanical-properties/',
     note='read 2026-11-22; single source, not cross-checked')
-BHCS = Table('ASME B18.3 BHCS', 'Hexagon socket button head cap screws, inch', ('A', 'H', 'J', 'T'), {
+BHCS = StandardTable('ASME B18.3 BHCS', 'Hexagon socket button head cap screws, inch', ('A', 'H', 'J', 'T'), {
     '#4': (0.213, 0.059, 0.0625, 0.035),
     '#6': (0.262, 0.073, 0.0781, 0.044),
     '#8': (0.312, 0.087, 0.0938, 0.052),
@@ -111,9 +111,9 @@ BHCS = Table('ASME B18.3 BHCS', 'Hexagon socket button head cap screws, inch', (
 }, _BHCS_SRC, inch=True,
     notes='No #5, #12 or 7/16 in the standard series (none on the page).')
 
-_FHCS_SRC = Source('fasten.it: ASME B18.3 Table 2A, hexagon and spline flat countersunk head cap screws, inch', 'all rows: A = dk max theoretical sharp, H = k max, J = S nom, T = t min', 'public', url='https://www.fasten.it/en/norms/norm/asme_b18.3_table_2a',
+_FHCS_SRC = Source('fasten.it: ASME B18.3 StandardTable 2A, hexagon and spline flat countersunk head cap screws, inch', 'all rows: A = dk max theoretical sharp, H = k max, J = S nom, T = t min', 'public', url='https://www.fasten.it/en/norms/norm/asme_b18.3_table_2a',
     note="read 2026-11-22; page prints #5 k as '0.90' (typo, read 0.090); page notes the norm edition is cancelled; also AFT Fasteners: socket cap screws dimensions, flat head table: #4 to 3/4 cross-check (A sharp max, H ref, J, T) (maker, https://www.aftfasteners.com/socket-cap-screws-dimensions-and-mechanical-properties/) read 2026-11-22; agrees with fasten.it on every #4-3/4 value")
-FHCS = Table('ASME B18.3 FHCS', 'Hexagon socket flat countersunk (82 deg) head cap screws, inch', ('A', 'H', 'J', 'T'), {
+FHCS = StandardTable('ASME B18.3 FHCS', 'Hexagon socket flat countersunk (82 deg) head cap screws, inch', ('A', 'H', 'J', 'T'), {
     '#0': (0.138, 0.044, 0.035, 0.025),
     '#1': (0.168, 0.054, 0.05, 0.031),
     '#2': (0.197, 0.064, 0.05, 0.038),
@@ -141,7 +141,7 @@ FHCS = Table('ASME B18.3 FHCS', 'Hexagon socket flat countersunk (82 deg) head c
 
 _SSS_SRC = Source('torqbolt: ASME B18.3 hexagon and spline socket set screws', 'all rows: J hex socket, T = T_H min, C cup point max', 'public', url='https://torqbolt.com/asme-b18-3-hexagon-and-spline-socket-set-screws-dimensions-standards-specifications',
     note='read 2026-11-22; also gives T_S (short screws) min: #0 .026, #1 .035, #2 .040, #3 .040, #4 .045, #5/#6 .055, #8/#10 .080, 1/4 up = T_H, 1 none; also AFT Fasteners: socket set screws dimensions: 1/4 to 1 cross-check of J, T, C (maker, https://www.aftfasteners.com/socket-set-screws-dimensions-mechanical-properties/) read 2026-11-22; agrees; Brighton-Best: hexagon socket set screw cup point (ASME B18.3): #0 to 1 J cross-check (maker, https://www.brightonbest.com/download/pds/Hexagon_Socket_Set_Screw_Cup_Point_2019.pdf) read 2026-11-22; J agrees; its T and C columns were not legible to the fetch')
-SSS = Table('ASME B18.3 SSS', 'Hexagon socket set screws, inch', ('J', 'T', 'C'), {
+SSS = StandardTable('ASME B18.3 SSS', 'Hexagon socket set screws, inch', ('J', 'T', 'C'), {
     '#0': (0.028, 0.05, 0.033),
     '#1': (0.035, 0.06, 0.04),
     '#2': (0.035, 0.06, 0.047),
@@ -165,7 +165,7 @@ SSS = Table('ASME B18.3 SSS', 'Hexagon socket set screws, inch', ('J', 'T', 'C')
 
 _HEX_CAP_SRC = Source('Blue Devil hex cap screw grade 5/8 catalog page (ASME B18.2.1-1996)', 'all rows but 1-3/8: F basic/max, H basic/max, thread lengths', 'maker', url='https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/CapScrewgr5-8.pdf',
     note="read 2026-11-22; the fetch rendered 1-1/2 H basic as '1-5/16', clearly a misread of 15/16 (max 0.974); also Engineering ToolBox: US hex bolts, inches: F for 5/16 to 1-1/2 cross-check, and 1-3/8 F 2-1/16 (public, https://engineeringtoolbox.com/hex-bolts-inches-d_2051.html) read 2026-11-22; agrees")
-HEX_CAP = Table('ASME B18.2.1', 'Hex cap screws (finished hex bolts), inch', ('F', 'H'), {
+HEX_CAP = StandardTable('ASME B18.2.1', 'Hex cap screws (finished hex bolts), inch', ('F', 'H'), {
     '1/4': (0.438, 0.163),
     '5/16': (0.5, 0.211),
     '3/8': (0.562, 0.243),
@@ -185,7 +185,7 @@ HEX_CAP = Table('ASME B18.2.1', 'Hex cap screws (finished hex bolts), inch', ('F
 
 _HEX_NUT_SRC = Source('Blue Devil finished hex nuts catalog page (ANSI/ASME B18.2.2)', 'all rows: F basic/max, H basic/max', 'maker', url='https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf',
     note='read 2026-11-22')
-HEX_NUT = Table('ASME B18.2.2 hex nut', 'Hex nuts (finished), inch', ('F', 'H'), {
+HEX_NUT = StandardTable('ASME B18.2.2 hex nut', 'Hex nuts (finished), inch', ('F', 'H'), {
     '1/4': (7/16, 7/32),
     '5/16': (1/2, 17/64),
     '3/8': (9/16, 21/64),
@@ -205,7 +205,7 @@ HEX_NUT = Table('ASME B18.2.2 hex nut', 'Hex nuts (finished), inch', ('F', 'H'),
 
 _JAM_NUT_SRC = Source('Blue Devil hex jam nuts catalog page (ANSI/ASME B18.2.2-1987)', 'all rows: F basic/max, H basic/max', 'maker', url='https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsjam.pdf?2514',
     note='read 2026-11-22')
-JAM_NUT = Table('ASME B18.2.2 jam nut', 'Hex jam nuts, inch', ('F', 'H'), {
+JAM_NUT = StandardTable('ASME B18.2.2 jam nut', 'Hex jam nuts, inch', ('F', 'H'), {
     '1/4': (7/16, 5/32),
     '5/16': (1/2, 3/16),
     '3/8': (9/16, 7/32),
@@ -225,7 +225,7 @@ JAM_NUT = Table('ASME B18.2.2 jam nut', 'Hex jam nuts, inch', ('F', 'H'), {
 
 _MS_NUT_SRC = Source('torqbolt: ANSI B18.6.3 square and hexagon machine screw nuts', 'all rows: F basic/max, H max', 'public', url='https://torqbolt.com/asme-b18-6-3-square-and-hexagon-machine-screw-nuts-dimensions-standards-specifications',
     note='read 2026-11-22; one table covers square and hex nuts (same F and H)')
-MS_NUT = Table('ASME B18.6.3 nut', 'Hex machine screw nuts', ('F', 'H'), {
+MS_NUT = StandardTable('ASME B18.6.3 nut', 'Hex machine screw nuts', ('F', 'H'), {
     '#0': (5/32, 3/64),
     '#1': (5/32, 3/64),
     '#2': (3/16, 1/16),
@@ -244,7 +244,7 @@ MS_NUT = Table('ASME B18.6.3 nut', 'Hex machine screw nuts', ('F', 'H'), {
 
 _NYLOC_SRC = Source('Fastenal nylon insert lock nut NE spec sheet (ASME B18.16.6)', '1/4 to 1-1/2: F max, H max', 'maker', url='https://www.jmesales.com/content/docs/Fastenal/NYLK.NE.N2.Z.05.pdf',
     note='read 2026-11-22; also CQ NE locknuts spec: 1/4 to 1-1/2 cross-check (maker, https://www.fastenersplus.com/cdn/shop/files/CQ-NE-Locknuts-Spec.pdf) read 2026-11-22; agrees (no 1-3/8 row); fasten.it: ASME B18.16.6: 1/4 to 1 cross-check of F max (B max) and H min (D min) (public, https://www.fasten.it/norms/norm/asme_b18.16.6) read 2026-11-22; agrees; Albany County Fasteners: US nylon inserted hex lock nut size chart: #4 to #10 (single values, read as max) (maker, https://www.albanycountyfasteners.com/media/12/71/f4/1754864043/us-nylon-inserted-hex-lock-nut-size-chart.pdf) read 2026-11-22; not stated as max or which standard; its #12 row duplicated the 1/4 row (0.439/0.328) so #12 is left out')
-NYLOC = Table('ASME B18.16.6', 'Nylon insert lock nuts, inch', ('F', 'H'), {
+NYLOC = StandardTable('ASME B18.16.6', 'Nylon insert lock nuts, inch', ('F', 'H'), {
     '#4': (0.251, 0.153),
     '#6': (0.313, 0.188),
     '#8': (0.345, 0.239),
@@ -268,7 +268,7 @@ NYLOC = Table('ASME B18.16.6', 'Nylon insert lock nuts, inch', ('F', 'H'), {
 
 _PAN_SRC = Source('AFT Fasteners pan head machine screw dimensions brochure (PDF)', 'all rows: A max, H1 max (recessed head height), Phillips driver size', 'maker', url='https://www.aftfasteners.com/content/Brochures/Pan%20Head%20Machine%20Screw%20Dimensions%20_%20AFT%20Fasteners.pdf',
     note='read 2026-11-22; the slotted & Phillips table gives H (slotted, e.g. #6 0.082) and H1 (recessed, #6 0.097); H here is H1; also Spaenaur Catalog 14 p.R10 inch head dimension chart (ASME B18.6.3-2013): pan A max cross-check (maker, https://cdn.shopify.com/s/files/1/0791/0201/7855/files/Screws-Head-Dimensions-Chart-Inch-R9-to-R10_db3c39ab-cee8-4aa3-8f06-d5af0463ea6e.pdf) read 2026-11-22; A agrees; its pan H is the slotted height')
-PAN = Table('ASME B18.6.3 pan', 'Type I cross recessed (Phillips) pan head machine screws', ('A', 'H', 'recess'), {
+PAN = StandardTable('ASME B18.6.3 pan', 'Type I cross recessed (Phillips) pan head machine screws', ('A', 'H', 'recess'), {
     '#2': (0.167, 0.062, 1.0),
     '#3': (0.193, 0.071, 1.0),
     '#4': (0.219, 0.08, 1.0),
@@ -285,7 +285,7 @@ PAN = Table('ASME B18.6.3 pan', 'Type I cross recessed (Phillips) pan head machi
 
 _FLAT_SRC = Source('AFT Fasteners: 82 degree flat head machine screws', 'all rows: A max, H max, Phillips driver', 'maker', url='https://www.aftfasteners.com/82-degree-flat-head-machine-screws-dimensions-specifications/',
     note='read 2026-11-22; also Spaenaur Catalog 14 p.R10 inch head dimension chart (ASME B18.6.3-2013): A and H cross-check (maker, https://cdn.shopify.com/s/files/1/0791/0201/7855/files/Screws-Head-Dimensions-Chart-Inch-R9-to-R10_db3c39ab-cee8-4aa3-8f06-d5af0463ea6e.pdf) read 2026-11-22; agrees except #8 A printed 0.287 (typo for 0.312)')
-FLAT = Table('ASME B18.6.3 flat', '82 deg flat countersunk head machine screws (Phillips)', ('A', 'H', 'recess'), {
+FLAT = StandardTable('ASME B18.6.3 flat', '82 deg flat countersunk head machine screws (Phillips)', ('A', 'H', 'recess'), {
     '#2': (0.162, 0.051, 1.0),
     '#3': (0.187, 0.059, 1.0),
     '#4': (0.212, 0.067, 1.0),
@@ -302,7 +302,7 @@ FLAT = Table('ASME B18.6.3 flat', '82 deg flat countersunk head machine screws (
 
 _OVAL_SRC = Source('Spaenaur Catalog 14 p.R10 inch head dimension chart (ASME B18.6.3-2013)', 'A max and overall head height max', 'maker', url='https://cdn.shopify.com/s/files/1/0791/0201/7855/files/Screws-Head-Dimensions-Chart-Inch-R9-to-R10_db3c39ab-cee8-4aa3-8f06-d5af0463ea6e.pdf',
     note='read 2026-11-22; also AFT Fasteners: oval head machine screws: H (side height max), total height, Phillips driver (maker, https://www.aftfasteners.com/oval-head-machine-screws-dimensions-and-specifications/) read 2026-11-22; totals agree with Spaenaur; its A column prints 0.262-series (see flat note); the O column could not be isolated by the fetch')
-OVAL = Table('ASME B18.6.3 oval', '82 deg oval countersunk head machine screws (Phillips or slotted)', ('A', 'H', 'O', 'recess'), {
+OVAL = StandardTable('ASME B18.6.3 oval', '82 deg oval countersunk head machine screws (Phillips or slotted)', ('A', 'H', 'O', 'recess'), {
     '#2': (0.172, 0.051, 0.029, 1.0),
     '#3': (0.199, 0.059, 0.033, 1.0),
     '#4': (0.225, 0.067, 0.037, 1.0),
@@ -319,7 +319,7 @@ OVAL = Table('ASME B18.6.3 oval', '82 deg oval countersunk head machine screws (
 
 _WASHER_N_SRC = Source('Engineers Edge: flat plain ANSI Type A washer size table', 'all rows: ID, OD, thickness basic', 'public', url='https://engineersedge.com/plain_washers.htm',
     note='read 2026-11-22; rows below 1/4 carry no N/W series in the table (one series); three unlabelled rows above No. 6 (0.078/0.188/0.020, 0.094/0.250/0.020, 0.125/0.312/0.032): only the last is used, as #4, matching the SAE #4 washer (1/8 x 5/16)')
-WASHER_N = Table('ASME B18.22.1 N', 'Type A plain washers, narrow series (ASME B18.21.1 / B18.22.1)', ('ID', 'OD', 't'), {
+WASHER_N = StandardTable('ASME B18.22.1 N', 'Type A plain washers, narrow series (ASME B18.21.1 / B18.22.1)', ('ID', 'OD', 't'), {
     '#4': (0.125, 0.312, 0.032),
     '#6': (0.156, 0.375, 0.049),
     '#8': (0.188, 0.438, 0.049),
@@ -344,7 +344,7 @@ WASHER_N = Table('ASME B18.22.1 N', 'Type A plain washers, narrow series (ASME B
 
 _WASHER_W_SRC = Source('Engineers Edge: flat plain ANSI Type A washer size table', 'all rows: ID, OD, thickness basic', 'public', url='https://engineersedge.com/plain_washers.htm',
     note='read 2026-11-22; rows below 1/4 carry no N/W series in the table (one series); three unlabelled rows above No. 6 (0.078/0.188/0.020, 0.094/0.250/0.020, 0.125/0.312/0.032): only the last is used, as #4, matching the SAE #4 washer (1/8 x 5/16)')
-WASHER_W = Table('ASME B18.22.1 W', 'Type A plain washers, wide series (ASME B18.21.1 / B18.22.1)', ('ID', 'OD', 't'), {
+WASHER_W = StandardTable('ASME B18.22.1 W', 'Type A plain washers, wide series (ASME B18.21.1 / B18.22.1)', ('ID', 'OD', 't'), {
     '#4': (0.125, 0.312, 0.032),
     '#6': (0.156, 0.375, 0.049),
     '#8': (0.188, 0.438, 0.049),

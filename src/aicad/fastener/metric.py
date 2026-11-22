@@ -2,7 +2,7 @@
 the pages it was read from (read 2026-11-22 through plain web fetches; a value no page gave sits on a `typical`
 source that says so). Generated once from the reading's notes, then kept by hand. Pure Python."""
 from aicad.core.sources import Source
-from aicad.fastener.table import Table
+from aicad.fastener.table import StandardTable
 
 # ISO 4762's preferred nominal lengths (its l nom column), and past 300 ISO 4014's (to 500 by 20)
 LENGTHS = (2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120, 130,
@@ -10,7 +10,7 @@ LENGTHS = (2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 6
 
 _ISO_261_SRC = Source('Wikipedia: ISO metric screw thread (preferred sizes table)', 'coarse pitch all sizes M1-M64; first fine pitch(es) as a cross-check', 'public', url='https://en.wikipedia.org/wiki/ISO_metric_screw_thread',
     note='read 2026-11-22; its fine column lists only the ISO 262 selected fine pitches; also Tameson: Metric thread chart (ISO 724 / DIN 13-2..11 fine table): fine pitches M1-M14 (M14x1.25 included) (maker, https://tameson.com/pages/metric-thread-chart) read 2026-11-22; Engineering ToolBox: ISO 724 metric threads: fine pitches M14-M64, coarse cross-check (public, https://engineeringtoolbox.com/metric-threads-d_777.html) read 2026-11-22; AMES: Metric thread pitch chart (ISO 262 selection): cross-check of coarse pitches (public, https://amesweb.info/Screws/Tables/Metric-Thread-Pitch-Chart.aspx) read 2026-11-22')
-ISO_261 = Table('ISO 261', 'ISO general purpose metric screw threads - General plan', ('coarse', 'fine'), {
+ISO_261 = StandardTable('ISO 261', 'ISO general purpose metric screw threads - General plan', ('coarse', 'fine'), {
     'M1': (0.25, [0.2]),
     'M1.2': (0.25, [0.2]),
     'M1.4': (0.3, [0.2]),
@@ -50,7 +50,7 @@ ISO_261 = Table('ISO 261', 'ISO general purpose metric screw threads - General p
 
 _ISO_273_SRC = Source('Engineering Hardware: Clearance hole sizes (ISO 273)', 'all rows except M1.8 (fine H12 / medium H13 / coarse H14)', 'public', url='https://engineeringhardware.com/fastener/clearance-hole-sizes/',
     note='read 2026-11-22; also MechCodex: Metric clearance hole sizes (ISO 273): cross-check M1.6-M42, all agree (public, https://mechcodex.com/reference/metric-clearance-hole-sizes) read 2026-11-22; AMES: Metric clearance hole chart (ASME B18.2.8): cross-check first-choice sizes M1.6-M64, all agree (public, https://amesweb.info/Screws/Metric-Clearance-Hole-Chart.aspx) read 2026-11-22; Fractory: Metric clearance hole sizes: M1.8 row (2.0/2.1/2.2) (maker, https://fractory.com/?p=21620) read 2026-11-22; no standard cited and several other rows wrong (M3 medium 3.35, M12 medium 14), so used only for M1.8, which matches ISO 273 as I recall it; IS 1821:1987 (identical with ISO 273:1979), law.resource.org: cross-check M42-M64 (OCR legible only there) (standard, https://law.resource.org/pub/in/bis/S01/is.1821.1987.pdf) read 2026-11-22; OCR garbled for smaller sizes')
-ISO_273 = Table('ISO 273', 'Fasteners - Clearance holes for bolts and screws', ('fine', 'medium', 'coarse'), {
+ISO_273 = StandardTable('ISO 273', 'Fasteners - Clearance holes for bolts and screws', ('fine', 'medium', 'coarse'), {
     'M1': (1.1, 1.2, 1.3),
     'M1.2': (1.3, 1.4, 1.5),
     'M1.4': (1.5, 1.6, 1.8),
@@ -89,10 +89,10 @@ ISO_273 = Table('ISO 273', 'Fasteners - Clearance holes for bolts and screws', (
     notes='Fine = H12, medium = H13, coarse = H14 tolerance on the hole. ISO 273 also lists M4.5 (4.8/5/5.3) not included here.')
 
 _DIN_974_1_SRC = Source('Noramark: Counterbore dimensions for socket head cap screws', 'd1 and flush depth for M3,M4,M5,M6,M8,M10,M12,M16,M20,M24', 'maker', url='https://www.noramark.com/resources/charts/counterbore-dimensions/',
-    note="read 2026-11-22; states the sizes 'follow DIN 974-1 for ISO 4762 screws without washers' and that flush depth = k max; also Farnell HSS capscrew counterbore datasheet: cutter diameters M3-M12 agree (6, 8, 10, 11, 15, 18, 20; M3 cutter is 6 not 6.5) (maker, https://www.farnell.com/datasheets/31243.pdf) read 2026-11-22; From memory (DIN 974-1 row 1): d1 for M1.6 (3.5), M2 (4.4), M2.5 (5.5), M14 (24), M27 (46), M30 (50), M33 (54), M36 (58) (typical, ) DIN 974-1 itself is paywalled; the DIN previews give only its contents page; no free page found for these rows")
-DIN_974_1 = Table('DIN 974-1', 'Diameters of counterbores - Part 1: hexagon socket head cap screws and cheese/pan head screws (row for ISO 4762 / DIN 912 without washer)', ('d1', 't'), {
+    note="read 2026-11-22; states the sizes 'follow DIN 974-1 for ISO 4762 screws without washers' and that flush depth = k max; also Farnell HSS capscrew counterbore datasheet: cutter diameters M3-M12 agree (6, 8, 10, 11, 15, 18, 20; M3 cutter is 6 not 6.5) (maker, https://www.farnell.com/datasheets/31243.pdf) read 2026-11-22; Machinery's Handbook (AmesWeb), as aicad has read it since M6a: d1 for M2 (4.4) and M2.5 (5.4); from memory (DIN 974-1 row 1): d1 for M1.6 (3.5), M14 (24), M27 (46), M30 (50), M33 (54), M36 (58) (typical, ) DIN 974-1 itself is paywalled; the DIN previews give only its contents page; no free page found for these rows")
+DIN_974_1 = StandardTable('DIN 974-1', 'Diameters of counterbores - Part 1: hexagon socket head cap screws and cheese/pan head screws (row for ISO 4762 / DIN 912 without washer)', ('d1', 't'), {
     'M1.6': (3.5, 1.6),
-    'M2': (4.4, 2),
+    'M2': (4.4, 2),  # Machinery's Handbook (AmesWeb), as aicad has read it since M6a
     'M2.5': (5.4, 2.5),  # Machinery's Handbook (AmesWeb), as aicad has read it since M6a
     'M3': (6.0, 3),  # DIN 373's M3 counterbore (RUKO; Farnell's cutter the same), not Noramark's 6.5
     'M4': (8.0, 4),
@@ -114,7 +114,7 @@ DIN_974_1 = Table('DIN 974-1', 'Diameters of counterbores - Part 1: hexagon sock
 
 _ISO_4762_SRC = Source('ISO 4762:2004 preview (iTeh)', 'b, dk max (plain head), k max, s, t min for M1.6-M12', 'standard', url='https://cdn.standards.iteh.ai/samples/34460/06335046afaf46fb8e84d91a3eda001d/ISO-4762-2004.pdf',
     note='read 2026-11-22; also fasten.it: DIN EN ISO 4762: all columns M1.6-M64; length ranges M14 and M42-M64 from its mass tables (maker, https://fasten.it/norms/norm/din_en_iso_4762) read 2026-11-22; mass-table columns read by position; it shows M14 from 20 mm (I recall 25 in the standard). Page has M2.5 k min > k max typo (not used); Engineers Edge: ISO socket head screw ISO 4762: dk, k cross-check and length ranges M1.6-M36 (except M14) (public, https://engineersedge.com/iso_socket_head_screw.htm) read 2026-11-22; Kenatec: hex socket screw tables: cross-check dk,k,s,t M1.6-M36, all agree (public, https://kenatec.com/en/calculators/socket-head-screws) read 2026-11-22')
-ISO_4762 = Table('ISO 4762', 'Hexagon socket head cap screws', ('dk', 'k', 's', 't', 'b'), {
+ISO_4762 = StandardTable('ISO 4762', 'Hexagon socket head cap screws', ('dk', 'k', 's', 't', 'b'), {
     'M1.6': (3.0, 1.6, 1.5, 0.7, 15),
     'M2': (3.8, 2.0, 1.5, 1.0, 16),
     'M2.5': (4.5, 2.5, 2.0, 1.1, 17),
@@ -141,7 +141,7 @@ ISO_4762 = Table('ISO 4762', 'Hexagon socket head cap screws', ('dk', 'k', 's', 
 
 _ISO_10642_SRC = Source('fasten.it: DIN EN ISO 10642 (02/2020 edition table)', 'all columns M2-M20, current 2020 edition; also 2013/2004 edition values', 'maker', url='https://fasten.it/norms/norm/din_en_iso_10642',
     note='read 2026-11-22; also Westfield Fasteners: socket countersunk ISO 10642: cross-check all columns M2-M20; agrees with 2020 values (maker, https://www.westfieldfasteners.co.uk/Standards/ScrewBolt_SHCsk_M.html) read 2026-11-22; Engineers Edge: BS EN ISO 10642: 2004-edition values (cross-check) (public, https://engineersedge.com/hardware/bs_en_iso_10642_14583.htm) read 2026-11-22; From memory (ISO 10642 length ranges): lengths for all sizes (typical, ) no fetched page gave per-size length ranges')
-ISO_10642 = Table('ISO 10642', 'Hexagon socket countersunk head screws (ISO 10642:2020)', ('dk', 'k', 's', 't', 'b'), {
+ISO_10642 = StandardTable('ISO 10642', 'Hexagon socket countersunk head screws (ISO 10642:2020)', ('dk', 'k', 's', 't', 'b'), {
     'M2': (4.7, 1.35, 1.3, 0.75, None),
     'M2.5': (5.88, 1.69, 1.5, 1.0, None),
     'M3': (6.72, 1.86, 2, 1.1, 18),
@@ -159,8 +159,8 @@ ISO_10642 = Table('ISO 10642', 'Hexagon socket countersunk head screws (ISO 1064
     notes='Source kind for lengths: typical (from memory). dk is the theoretical sharp-edge max; actual dk max is smaller (M8 16.43). k is the reference max. Edition differences 2004/2013 -> 2020: t min M4 1.5->1.4, M5 1.9->1.75, M8 3->2.9, M10 3.6->3.5; b M14 40->42, M16 44->48, M20 52->60; M2 and M2.5 added (no b). 90 deg head. Lengths above the stepped line are threaded to head within 3P (ISO 10642:1997 preview footnote).')
 
 _ISO_7380_1_SRC = Source('ISO 7380-1:2022 preview (iTeh)', 'dk max, k max, s, t min M3-M16', 'standard', url='https://cdn.standards.iteh.ai/samples/78699/a175805085534f98983d6c8aa583a5b0/ISO-7380-1-2022.pdf',
-    note='read 2026-11-22; foreword says smallest/greatest standard lengths were amended vs 2011 (Table 2 not in preview); also fasten.it: DIN EN ISO 7380-1 (11/2011): cross-check all columns; agrees (maker, https://fasten.it/norms/norm/din_en_iso_7380-1) read 2026-11-22; its mass table spans wider lengths (M3 5-30 ... M16 20-120), probably commercial not standard; Engineers Edge: ISO socket button head ISO 7380: length ranges (public, https://engineersedge.com/iso_socket_button_head.htm) read 2026-11-22; edition not stated (page mislabels as 7380-2 but dk is the plain-head 7380-1 value)')
-ISO_7380_1 = Table('ISO 7380-1', 'Button head screws - Part 1: hexagon socket button head screws', ('dk', 'k', 's', 't'), {
+    note='read 2026-11-22; foreword says smallest/greatest standard lengths were amended vs 2011 (StandardTable 2 not in preview); also fasten.it: DIN EN ISO 7380-1 (11/2011): cross-check all columns; agrees (maker, https://fasten.it/norms/norm/din_en_iso_7380-1) read 2026-11-22; its mass table spans wider lengths (M3 5-30 ... M16 20-120), probably commercial not standard; Engineers Edge: ISO socket button head ISO 7380: length ranges (public, https://engineersedge.com/iso_socket_button_head.htm) read 2026-11-22; edition not stated (page mislabels as 7380-2 but dk is the plain-head 7380-1 value)')
+ISO_7380_1 = StandardTable('ISO 7380-1', 'Button head screws - Part 1: hexagon socket button head screws', ('dk', 'k', 's', 't'), {
     'M3': (5.7, 1.65, 2, 1.04),
     'M4': (7.6, 2.2, 2.5, 1.3),
     'M5': (9.5, 2.75, 3, 1.56),
@@ -175,7 +175,7 @@ ISO_7380_1 = Table('ISO 7380-1', 'Button head screws - Part 1: hexagon socket bu
 
 _ISO_7380_2_SRC = Source('fasten.it: DIN EN ISO 7380-2 (11/2011)', 'all columns M3-M16', 'maker', url='https://fasten.it/norms/norm/din_en_iso_7380-2',
     note='read 2026-11-22; M10 t given as 3.1 (7380-1 has 3.12)')
-ISO_7380_2 = Table('ISO 7380-2', 'Button head screws - Part 2: hexagon socket button head screws with collar', ('dk', 'dc', 'k', 's', 't'), {
+ISO_7380_2 = StandardTable('ISO 7380-2', 'Button head screws - Part 2: hexagon socket button head screws with collar', ('dk', 'dc', 'k', 's', 't'), {
     'M3': (5.2, 6.9, 1.65, 2, 1.04),
     'M4': (7.2, 9.4, 2.2, 2.5, 1.3),
     'M5': (8.8, 11.8, 2.75, 3, 1.56),
@@ -189,7 +189,7 @@ ISO_7380_2 = Table('ISO 7380-2', 'Button head screws - Part 2: hexagon socket bu
 
 _ISO_4026_SRC = Source('Westfield Fasteners: Hexagon socket set screws with flat point (ISO 4026)', 's, both t min values, point dimensions, M1.6-M24', 'maker', url='https://westfieldfasteners.co.uk/Standards/ScrewBolt-GrubFlat-M.pdf',
     note='read 2026-11-22; also fasten.it: DIN EN ISO 4026: cross-check s, t, point dims; length ranges from its mass table (maker, https://fasten.it/norms/norm/din_en_iso_4026) read 2026-11-22; ISO 4026:1993 preview (iTeh): s and both t min rows (cross-check) (standard, https://cdn.standards.iteh.ai/samples/9714/6f55d27205c147f48f9a0369c47679ce/ISO-4026-1993.pdf) read 2026-11-22; OCR, lengths not legible')
-ISO_4026 = Table('ISO 4026', 'Hexagon socket set screws with flat point', ('s', 't', 'dp', 'dz', 'z'), {
+ISO_4026 = StandardTable('ISO 4026', 'Hexagon socket set screws with flat point', ('s', 't', 'dp', 'dz', 'z'), {
     'M1.6': (0.7, 0.7, 0.8, None, None),
     'M2': (0.9, 0.8, 1, None, None),
     'M2.5': (1.3, 1.2, 1.5, None, None),
@@ -209,7 +209,7 @@ ISO_4026 = Table('ISO 4026', 'Hexagon socket set screws with flat point', ('s', 
 
 _ISO_4027_SRC = Source('Westfield Fasteners: Hexagon socket set screws with cone point (ISO 4027)', 's, both t min values, point dimensions, M1.6-M24', 'maker', url='https://westfieldfasteners.co.uk/Standards/ScrewBolt-GrubCone-M.pdf',
     note='read 2026-11-22; also fasten.it: DIN EN ISO 4027: cross-check s, t, point dims; length ranges from its mass table (maker, https://fasten.it/norms/norm/din_en_iso_4027) read 2026-11-22')
-ISO_4027 = Table('ISO 4027', 'Hexagon socket set screws with cone point', ('s', 't', 'dp', 'dz', 'z'), {
+ISO_4027 = StandardTable('ISO 4027', 'Hexagon socket set screws with cone point', ('s', 't', 'dp', 'dz', 'z'), {
     'M1.6': (0.7, 0.7, None, None, None),
     'M2': (0.9, 0.8, None, None, None),
     'M2.5': (1.3, 1.2, None, None, None),
@@ -229,7 +229,7 @@ ISO_4027 = Table('ISO 4027', 'Hexagon socket set screws with cone point', ('s', 
 
 _ISO_4028_SRC = Source('Westfield Fasteners: Hexagon socket set screws with dog point (ISO 4028)', 's, both t min values, point dimensions, M1.6-M24', 'maker', url='https://westfieldfasteners.co.uk/Standards/ScrewBolt-GrubDog-M.pdf',
     note='read 2026-11-22; also fasten.it: DIN EN ISO 4028: cross-check s, t, point dims; length ranges from its mass table (maker, https://fasten.it/norms/norm/din_en_iso_4028) read 2026-11-22')
-ISO_4028 = Table('ISO 4028', 'Hexagon socket set screws with dog point', ('s', 't', 'dp', 'dz', 'z'), {
+ISO_4028 = StandardTable('ISO 4028', 'Hexagon socket set screws with dog point', ('s', 't', 'dp', 'dz', 'z'), {
     'M1.6': (0.7, 0.7, 0.8, None, 0.8),
     'M2': (0.9, 0.8, 1, None, 1),
     'M2.5': (1.3, 1.2, 1.5, None, 1.25),
@@ -249,7 +249,7 @@ ISO_4028 = Table('ISO 4028', 'Hexagon socket set screws with dog point', ('s', '
 
 _ISO_4029_SRC = Source('Westfield Fasteners: Hexagon socket set screws with cup point (ISO 4029)', 's, both t min values, point dimensions, M1.6-M24', 'maker', url='https://westfieldfasteners.co.uk/Standards/ScrewBolt-GrubCup-M.pdf',
     note='read 2026-11-22; also fasten.it: DIN EN ISO 4029: cross-check s, t, point dims; length ranges from its mass table (maker, https://fasten.it/norms/norm/din_en_iso_4029) read 2026-11-22')
-ISO_4029 = Table('ISO 4029', 'Hexagon socket set screws with cup point', ('s', 't', 'dp', 'dz', 'z'), {
+ISO_4029 = StandardTable('ISO 4029', 'Hexagon socket set screws with cup point', ('s', 't', 'dp', 'dz', 'z'), {
     'M1.6': (0.7, 0.7, None, 0.8, None),
     'M2': (0.9, 0.8, None, 1, None),
     'M2.5': (1.3, 1.2, None, 1.2, None),
@@ -269,7 +269,7 @@ ISO_4029 = Table('ISO 4029', 'Hexagon socket set screws with cup point', ('s', '
 
 _ISO_4014_SRC = Source('ISO 4014:2011 preview', 'preferred sizes: b (three bands), dw A/B, e A/B, k limits (k nom taken as the mid of the limits), s', 'standard', url='https://cdn.standards.iteh.ai/samples/56447/63b5e00f45d043e6a27a45ae955b88f9/ISO-4014-2011.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); non-preferred sizes not in this preview; lengths table too scrambled to map; also ISO 4014:2022 preview: M14, M18, M22 grade A dw/e/k; M18-M27 b2 and M22/M27 b3 (standard, https://cdn.standards.iteh.ai/samples/72579/81f2b1e966b440d7a25f6734e508ea48/ISO-4014-2022.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); extraction partly garbled (it read M18 b3 as 69, the b formula and the 2011 pattern give 61, used 61); Westfield Fasteners ISO 4014 sheet: all sizes incl. non-preferred: s, k nom, grade B e and dw, b1 (maker, https://www.westfieldfasteners.co.uk/Standards/ScrewBolt-HexHd4014-M-THRpart.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); Westfield Fasteners ISO 4017 sheet: all sizes: s, k nom, e and dw for grades A and B (maker, https://westfieldfasteners.co.uk/Standards/ScrewBolt-Hex')
-ISO_4014 = Table('ISO 4014', 'Hexagon head bolts (part threaded), product grades A and B', ('s', 'k', 'dw', 'e', 'b1', 'b2', 'b3'), {
+ISO_4014 = StandardTable('ISO 4014', 'Hexagon head bolts (part threaded), product grades A and B', ('s', 'k', 'dw', 'e', 'b1', 'b2', 'b3'), {
     'M1.6': (3.2, 1.1, 2.27, 3.41, 9, 15, 28),
     'M2': (4, 1.4, 3.07, 4.32, 10, 16, 29),
     'M2.5': (5, 1.7, 4.07, 5.45, 11, 17, 30),
@@ -304,7 +304,7 @@ ISO_4014 = Table('ISO 4014', 'Hexagon head bolts (part threaded), product grades
 
 _ISO_4017_SRC = Source('Westfield Fasteners ISO 4017 sheet', 'all sizes: s, k nom, e and dw for grades A and B', 'maker', url='https://westfieldfasteners.co.uk/Standards/ScrewBolt-HexHd4017-M-THRfull.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); also Engineers Edge ISO hex head screw tables: length ranges of the preferred sizes for ISO 4014 and ISO 4017; cross-check of s, k max, b (public, https://engineersedge.com/iso_hex_head_screw.htm) read 2026-11-22 via WebFetch (text extraction of the page/PDF); ISO 4014:2011 preview: preferred sizes: b (three bands), dw A/B, e A/B, k limits (k nom taken as the mid of the limits), s (standard, https://cdn.standards.iteh.ai/samples/56447/63b5e00f45d043e6a27a45ae955b88f9/ISO-4014-2011.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); non-preferred sizes not in this preview; lengths table too scrambled to map; memory: length ranges of non-preferred sizes (typical, ) not read from a page')
-ISO_4017 = Table('ISO 4017', 'Hexagon head screws (fully threaded), product grades A and B', ('s', 'k', 'dw', 'e'), {
+ISO_4017 = StandardTable('ISO 4017', 'Hexagon head screws (fully threaded), product grades A and B', ('s', 'k', 'dw', 'e'), {
     'M1.6': (3.2, 1.1, 2.27, 3.41),
     'M2': (4, 1.4, 3.07, 4.32),
     'M2.5': (5, 1.7, 4.07, 5.45),
@@ -339,7 +339,7 @@ ISO_4017 = Table('ISO 4017', 'Hexagon head screws (fully threaded), product grad
 
 _ISO_4032_SRC = Source('ISO 4032:2023 preview', 'M5-M39 all columns (Tables 1-2)', 'standard', url='https://cdn.standards.iteh.ai/samples/75016/5b1f83bd2dc44fc199973e9957a75086/ISO-4032-2023.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); the 2023 scope is M5-M39, sizes below M5 and above M39 moved to informative Annex A (not in preview). Foreword: dw for D<=M5 changed to smin-IT15, so M5 dw is 7.20 (6.88 in 2012).; also ISO 4032:1999 preview: M1.6-M4 and M42-M64 all columns (standard, https://cdn.standards.iteh.ai/samples/26382/0f8d850e82f741f5b13e5ed78b236426/ISO-4032-1999.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); 1999 gives dw to one decimal; fasten.it DIN EN ISO 4032: cross-check of s, m, e for M6, M10, M16, M24, M64 (public, https://fasten.it/norms/norm/din_en_iso_4032) read 2026-11-22 via WebFetch (text extraction of the page/PDF); agrees except its M6 m max read 5 (both ISO previews say 5.2)')
-ISO_4032 = Table('ISO 4032', 'Hexagon regular nuts (style 1)', ('s', 'm', 'dw', 'e'), {
+ISO_4032 = StandardTable('ISO 4032', 'Hexagon regular nuts (style 1)', ('s', 'm', 'dw', 'e'), {
     'M1.6': (3.2, 1.3, 2.4, 3.41),
     'M2': (4, 1.6, 3.1, 4.32),
     'M2.5': (5, 2.0, 4.1, 5.45),
@@ -373,7 +373,7 @@ ISO_4032 = Table('ISO 4032', 'Hexagon regular nuts (style 1)', ('s', 'm', 'dw', 
 
 _ISO_4035_SRC = Source('ISO 4035:2012 preview', 'all sizes (Tables 1 and 2): s, m max (also e min, dw min)', 'standard', url='https://cdn.standards.iteh.ai/samples/61671/80e6085c74a64e5bb25f5198a1356852/ISO-4035-2012.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF)')
-ISO_4035 = Table('ISO 4035', 'Hexagon thin nuts (chamfered)', ('s', 'm'), {
+ISO_4035 = StandardTable('ISO 4035', 'Hexagon thin nuts (chamfered)', ('s', 'm'), {
     'M1.6': (3.2, 1.0),
     'M2': (4, 1.2),
     'M2.5': (5, 1.6),
@@ -407,7 +407,7 @@ ISO_4035 = Table('ISO 4035', 'Hexagon thin nuts (chamfered)', ('s', 'm'), {
 
 _ISO_7040_SRC = Source('ISO 7040:2012 preview', 'all sizes M3-M36: s, h max, m min, dw min (also h min, mw min, e min)', 'standard', url='https://cdn.standards.iteh.ai/samples/61363/a60b58fa5c3b449e81910d0a4b47c7e4/ISO-7040-2012.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); M14 in brackets (avoid). No M18/M22/M27/M33 in the standard.')
-ISO_7040 = Table('ISO 7040', 'Prevailing torque hexagon regular nuts with non-metallic insert', ('s', 'h', 'm', 'dw'), {
+ISO_7040 = StandardTable('ISO 7040', 'Prevailing torque hexagon regular nuts with non-metallic insert', ('s', 'h', 'm', 'dw'), {
     'M3': (5.5, 4.5, 2.15, 4.57),
     'M4': (7, 6.0, 2.9, 5.88),
     'M5': (8, 6.8, 4.4, 6.88),
@@ -424,9 +424,9 @@ ISO_7040 = Table('ISO 7040', 'Prevailing torque hexagon regular nuts with non-me
 }, _ISO_7040_SRC, inch=False,
     notes='h = h max (overall), m = m min (thread height), dw = dw min. Spot check M8 h 9.5 matches. ISO 7040:2025 has been published; not checked.')
 
-_ISO_4161_SRC = Source('ISO 4161:2012 preview', 'Table 1 all sizes: s max, m max, dc max (also dw min, e min, c min)', 'standard', url='https://cdn.standards.iteh.ai/samples/61523/6933d05d5928493fa0aaa091527bed78/ISO-4161-2012.pdf',
+_ISO_4161_SRC = Source('ISO 4161:2012 preview', 'StandardTable 1 all sizes: s max, m max, dc max (also dw min, e min, c min)', 'standard', url='https://cdn.standards.iteh.ai/samples/61523/6933d05d5928493fa0aaa091527bed78/ISO-4161-2012.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); M14 in brackets (avoid)')
-ISO_4161 = Table('ISO 4161', 'Hexagon nuts with flange, style 2, coarse thread', ('s', 'm', 'dc'), {
+ISO_4161 = StandardTable('ISO 4161', 'Hexagon nuts with flange, style 2, coarse thread', ('s', 'm', 'dc'), {
     'M5': (8, 5.0, 11.8),
     'M6': (10, 6.0, 14.2),
     'M8': (13, 8.0, 17.9),
@@ -440,7 +440,7 @@ ISO_4161 = Table('ISO 4161', 'Hexagon nuts with flange, style 2, coarse thread',
 
 _DIN_1587_SRC = Source('Westfield Fasteners domed nut sheet (DIN 1587)', 'M4-M24 all columns (also dk, dw, e, da)', 'maker', url='https://westfieldfasteners.co.uk/Standards/Nut-Dome-M.pdf',
     note="read 2026-11-22 via WebFetch (text extraction of the page/PDF); its two m rows are labelled min/max the wrong way round (min 3.20 > max 2.90 for M4); took the larger as m max; also Aspen Fasteners DIN 1587 spec: cross-check of s, h max, m max (M10 printed '88', a typo for 8), dk, dw, e, and the two t rows (maker, https://www.aspenfasteners.com/content/pdf/Metric_DIN_1587_spec.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF)")
-DIN_1587 = Table('DIN 1587', 'Hexagon domed cap nuts, high type', ('s', 'h', 'm', 't'), {
+DIN_1587 = StandardTable('DIN 1587', 'Hexagon domed cap nuts, high type', ('s', 'h', 'm', 't'), {
     'M4': (7, 8, 3.2, 5.26),
     'M5': (8, 10, 4.0, 7.21),
     'M6': (10, 12, 5.0, 7.71),
@@ -458,7 +458,7 @@ DIN_1587 = Table('DIN 1587', 'Hexagon domed cap nuts, high type', ('s', 'h', 'm'
 
 _DIN_562_SRC = Source('globalfastener.com DIN 562-1987', 'M1.6-M10 s max/min, m max/min, incl. M10 SW16 and SW17', 'public', url='https://www.globalfastener.com/standards/detail.php?sid=MjQw',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); also CDE Fasteners DIN 562 spec: M1.6-M8 s, m (cross-check) (maker, https://cdefasteners.com/sites/default/files/product-specs/metdin562.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF)')
-DIN_562 = Table('DIN 562', 'Square thin nuts, product grade B', ('s', 'm'), {
+DIN_562 = StandardTable('DIN 562', 'Square thin nuts, product grade B', ('s', 'm'), {
     'M1.6': (3.2, 1.0),
     'M2': (4, 1.2),
     'M2.5': (5, 1.6),
@@ -473,7 +473,7 @@ DIN_562 = Table('DIN 562', 'Square thin nuts, product grade B', ('s', 'm'), {
 
 _DIN_557_SRC = Source('globalfastener.com DIN 557-1985', 'M5-M20 s max/min, m max/min, incl. M10 SW16/SW17 and M12 SW18/SW19', 'public', url='https://www.globalfastener.com/standards/detail.php?sid=MjM5',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); aspenfasteners DIN 557 PDF had no readable table')
-DIN_557 = Table('DIN 557', 'Square nuts, product grade C', ('s', 'm'), {
+DIN_557 = StandardTable('DIN 557', 'Square nuts, product grade C', ('s', 'm'), {
     'M5': (8, 4.6),
     'M6': (10, 5.6),
     'M8': (13, 7.25),
@@ -486,7 +486,7 @@ DIN_557 = Table('DIN 557', 'Square nuts, product grade C', ('s', 'm'), {
 
 _ISO_7089_SRC = Source('Westfield Fasteners ISO 7089 sheet', 'all sizes M1.6-M64 d1 nom, d2 nom, h nom', 'maker', url='https://westfieldfasteners.co.uk/Standards/Washer-ISO7089-M.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); M39 d1 42 is out of step with its neighbours but is what the standard has (d1 jumps 37, 42, 45)')
-ISO_7089 = Table('ISO 7089', 'Plain washers, normal series, product grade A', ('d1', 'd2', 'h'), {
+ISO_7089 = StandardTable('ISO 7089', 'Plain washers, normal series, product grade A', ('d1', 'd2', 'h'), {
     'M1.6': (1.7, 4, 0.3),
     'M2': (2.2, 5, 0.3),
     'M2.5': (2.7, 6, 0.5),
@@ -520,7 +520,7 @@ ISO_7089 = Table('ISO 7089', 'Plain washers, normal series, product grade A', ('
 
 _ISO_7090_SRC = Source('Westfield Fasteners ISO 7090 sheet', 'M5-M64 d1, d2, h', 'maker', url='https://westfieldfasteners.co.uk/Standards/Washer-ISO7090-M.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); two typos on the sheet: M10 d2 printed 21.00 (its own min is 19.48, so nom 20) and M36 d2 printed 64.80 for both nom and min (should be 66, min 64.8); both corrected to the ISO 7089 values; also Westfield Fasteners ISO 7090 HTML: same table, same two typos (maker, https://westfieldfasteners.co.uk/Standards/Washer-ISO7090-M.html) read 2026-11-22 via WebFetch (text extraction of the page/PDF)')
-ISO_7090 = Table('ISO 7090', 'Plain washers, chamfered version, normal series, product grade A', ('d1', 'd2', 'h'), {
+ISO_7090 = StandardTable('ISO 7090', 'Plain washers, chamfered version, normal series, product grade A', ('d1', 'd2', 'h'), {
     'M5': (5.3, 10, 1),
     'M6': (6.4, 12, 1.6),
     'M8': (8.4, 16, 1.6),
@@ -549,7 +549,7 @@ ISO_7090 = Table('ISO 7090', 'Plain washers, chamfered version, normal series, p
 
 _ISO_7092_SRC = Source('ISO 7092:2000 preview', 'Tables 1 and 2, all sizes M1.6-M36', 'standard', url='https://cdn.standards.iteh.ai/samples/13674/95f610684c2649df8c45073e2ed6d085/ISO-7092-2000.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF)')
-ISO_7092 = Table('ISO 7092', 'Plain washers, small series, product grade A', ('d1', 'd2', 'h'), {
+ISO_7092 = StandardTable('ISO 7092', 'Plain washers, small series, product grade A', ('d1', 'd2', 'h'), {
     'M1.6': (1.7, 3.5, 0.3),
     'M2': (2.2, 4.5, 0.3),
     'M2.5': (2.7, 5.0, 0.5),
@@ -575,7 +575,7 @@ ISO_7092 = Table('ISO 7092', 'Plain washers, small series, product grade A', ('d
 
 _ISO_7093_1_SRC = Source('ISO 7093-1:2000 preview', 'Tables 1 and 2, all sizes M3-M36', 'standard', url='https://cdn.standards.iteh.ai/samples/13677/a0dc4c7265a048bcb627747f4d7cadf2/ISO-7093-1-2000.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF)')
-ISO_7093_1 = Table('ISO 7093-1', 'Plain washers, large series, product grade A', ('d1', 'd2', 'h'), {
+ISO_7093_1 = StandardTable('ISO 7093-1', 'Plain washers, large series, product grade A', ('d1', 'd2', 'h'), {
     'M3': (3.2, 9, 0.8),
     'M4': (4.3, 12, 1),
     'M5': (5.3, 15, 1),
@@ -598,7 +598,7 @@ ISO_7093_1 = Table('ISO 7093-1', 'Plain washers, large series, product grade A',
 
 _DIN_127B_SRC = Source('Westfield Fasteners DIN 127 B sheet', 'M2-M100 d1 min/max, d2 max, b, s, h min/max', 'maker', url='https://www.westfieldfasteners.co.uk/Standards/Washer-SprgRec-M.pdf',
     note="read 2026-11-22 via WebFetch (text extraction of the page/PDF); its M39 h min prints '2' (typo; h max 14.2 used here is fine); also Boellhoff DIN 127 B A4 data sheet: M2.5-M36 cross-check, all values agree (maker, https://eshop-cz.boellhoff.com/out/media/pdf/DIN_127_B_Edelstahl_A4___en.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); notes DIN 127 has been withdrawn without replacement")
-DIN_127B = Table('DIN 127B', 'Spring lock washers, type B (square ends)', ('d1', 'd2', 's', 'h'), {
+DIN_127B = StandardTable('DIN 127B', 'Spring lock washers, type B (square ends)', ('d1', 'd2', 's', 'h'), {
     'M2': (2.1, 4.4, 0.5, 1.2),
     'M2.5': (2.6, 5.1, 0.6, 1.4),
     'M3': (3.1, 6.2, 0.8, 1.9),
@@ -630,7 +630,7 @@ DIN_127B = Table('DIN 127B', 'Spring lock washers, type B (square ends)', ('d1',
 
 _ISO_7045_SRC = Source('ISO 7045:2011 preview', 'dk max, k max all sizes', 'standard', url='https://cdn.standards.iteh.ai/samples/57372/fafe91d8504049fc8953281401736c79/ISO-7045-2011.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); recess row and length steps not mappable from the extraction; also Engineers Edge ISO 7045: dk, k (agree with 2011) and length ranges (public, https://ns1.engineersedge.com/iso_phillips_Pan_head_screw.htm) read 2026-11-22 via WebFetch (text extraction of the page/PDF); fasten.it DIN EN ISO 7045: recess numbers per size; length ranges (agree) (public, https://fasten.it/norms/norm/din_en_iso_7045) read 2026-11-22 via WebFetch (text extraction of the page/PDF); its dk/k are the older (1994) values: M3 dk 6, M5 dk 10, M5 k 3.8, M2.5 k 2 - not used')
-ISO_7045 = Table('ISO 7045', 'Pan head screws with type H or Z cross recess, product grade A', ('dk', 'k', 'recess'), {
+ISO_7045 = StandardTable('ISO 7045', 'Pan head screws with type H or Z cross recess, product grade A', ('dk', 'k', 'recess'), {
     'M1.6': (3.2, 1.3, 0),
     'M2': (4.0, 1.6, 0),
     'M2.5': (5.0, 2.1, 1),
@@ -646,7 +646,7 @@ ISO_7045 = Table('ISO 7045', 'Pan head screws with type H or Z cross recess, pro
 
 _ISO_7046_1_SRC = Source('ISO 7046-1:2011 preview', 'dk theoretical max, dk actual, k max all sizes', 'standard', url='https://cdn.standards.iteh.ai/samples/57373/eec1f81ca47845038a18aa4c66b91e22/ISO-7046-1-2011.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); its inferred length ranges (from mass columns) put M5-M10 one step shorter at the low end (5, 6, 8, 10) - flagged by the reader as unreliable; also fasten.it DIN EN ISO 7046-1: recess numbers, dk actual max, k (agree), length ranges used (public, https://fasten.it/Norms/Norm/DIN_EN_ISO_7046_1) read 2026-11-22 via WebFetch (text extraction of the page/PDF); it read M3.5 k as 1.35 (the standard has 2.35); M3.5 not tabulated here')
-ISO_7046_1 = Table('ISO 7046-1', 'Countersunk flat head screws (common head style) with type H or Z cross recess, product grade A', ('dk', 'k', 'recess'), {
+ISO_7046_1 = StandardTable('ISO 7046-1', 'Countersunk flat head screws (common head style) with type H or Z cross recess, product grade A', ('dk', 'k', 'recess'), {
     'M1.6': (3.6, 1.0, 0),
     'M2': (4.4, 1.2, 0),
     'M2.5': (5.5, 1.5, 1),
@@ -662,7 +662,7 @@ ISO_7046_1 = Table('ISO 7046-1', 'Countersunk flat head screws (common head styl
 
 _ISO_14580_SRC = Source('ISO 14580:2011 preview', 'dk max, k max, socket number all sizes', 'standard', url='https://cdn.standards.iteh.ai/samples/56456/88025f720d57423b9e2c1ceb78304eec/ISO-14580-2011.pdf',
     note='read 2026-11-22 via WebFetch (text extraction of the page/PDF); overall l 3-80, per-size steps not mappable; also Westfield Fasteners ISO 14580 sheet: dk, k, T (agree) (maker, https://westfieldfasteners.co.uk/Standards/ScrewBolt-TXCapLow14580-M.pdf) read 2026-11-22 via WebFetch (text extraction of the page/PDF); fasten.it DIN EN ISO 14580: length ranges; dk, k, T agree (public, https://www.fasten.it/en/norms/norm/din_en_iso_14580) read 2026-11-22 via WebFetch (text extraction of the page/PDF); lengths read from its weight table (commercial lengths)')
-ISO_14580 = Table('ISO 14580', 'Hexalobular socket cheese head screws', ('dk', 'k', 'T'), {
+ISO_14580 = StandardTable('ISO 14580', 'Hexalobular socket cheese head screws', ('dk', 'k', 'T'), {
     'M2': (3.8, 1.55, 6),
     'M2.5': (4.5, 1.85, 8),
     'M3': (5.5, 2.4, 10),
@@ -677,7 +677,7 @@ ISO_14580 = Table('ISO 14580', 'Hexalobular socket cheese head screws', ('dk', '
 
 _ISO_1207_SRC = Source('ISO 1207:2011 preview', 'dk max, k max, n nom, t min all sizes; overall l 2-80', 'standard', url='https://cdn.standards.iteh.ai/samples/54039/15c540b697434b5d85128ca34672939c/ISO-1207-2011.pdf',
     note="read 2026-11-22 via WebFetch (text extraction of the page/PDF); per-size length steps not mappable; also memory: per-size length ranges (typical, ) from memory, not read from a page (the fetch budget ran out before fasten.it's ISO 1207 page could be read); consistent with the preview's overall 2-80 and with ISO 14580's ranges")
-ISO_1207 = Table('ISO 1207', 'Slotted cheese head screws, product grade A', ('dk', 'k', 'n', 't'), {
+ISO_1207 = StandardTable('ISO 1207', 'Slotted cheese head screws, product grade A', ('dk', 'k', 'n', 't'), {
     'M1.6': (3.0, 1.1, 0.4, 0.45),
     'M2': (3.8, 1.4, 0.5, 0.6),
     'M2.5': (4.5, 1.8, 0.6, 0.7),

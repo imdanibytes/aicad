@@ -84,3 +84,15 @@ def stock_lengths(table, size: str) -> tuple:
     lo, hi = rng
     series = _inch.LENGTHS_MM if table.inch else _metric.LENGTHS
     return tuple(float(v) for v in series if lo - 1e-6 <= v <= hi + 1e-6)
+
+
+def longer_lengths(table, size: str, upto: float = 500.0) -> tuple:
+    """The nominal lengths (mm) past `size`'s range on `table`'s preferred series (to `upto`): a standard's table gives
+    its commercial range, and suppliers sell the series' longer lengths of most sizes beyond it (an M8x130 hex bolt, an
+    M3x50 cap screw), so a part may name one; rule C still picks from the range (`stock_lengths`)."""
+    rng = table.length_range(size)
+    if rng is None:
+        return ()
+    series = _inch.LENGTHS_MM if table.inch else _metric.LENGTHS
+    return tuple(float(v) for v in series if rng[1] + 1e-6 < v <= upto + 1e-6)
+

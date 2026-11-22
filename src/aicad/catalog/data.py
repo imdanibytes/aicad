@@ -42,7 +42,7 @@ M6_FLAT = fastener.screw("ISO 10642 M6")
 # machine screw nut. #6 (3.505mm) has no ISO 273 row of its own and ASME B18.2.8's inch fits are looser than a wall
 # plate's: its holes are the nearest metric size's, ISO 273's M3.5 (fine 3.7, medium 3.9, coarse 4.2mm).
 UNC6_32 = replace(fastener.screw("ASME B18.6.3 oval #6-32"), name="6-32",
-                  clearances={k: v * mm for k, v in fastener.threads.clearances("M3.5").items()})
+                  clearances={k: v * mm for k, v in fastener.thread_sizes.clearances("M3.5").items()})
 # 1/4-20 and 3/8-16 UNC (the camera tripod screws of ISO 1222, `aicad.cards.iso_1222`): ASME B18.3 socket head cap
 # screws with ASME B18.2.2 hex nuts, their holes ASME B18.2.8's
 UNC1_4_20 = fastener.screw("ASME B18.3 SHCS 1/4-20")

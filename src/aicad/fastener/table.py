@@ -1,4 +1,4 @@
-"""A standard's dimension table (`Table`): its rows by size, its length range by size, the source each column was read
+"""A standard's dimension table (`StandardTable`): its rows by size, its length range by size, the source each column was read
 from. The generator (`aicad.fastener`) reads every fastener's numbers from these. Pure Python: imports nothing of aicad
 but `aicad.core`."""
 from dataclasses import dataclass, field
@@ -18,7 +18,7 @@ class FastenerError(AicadError):
 
 
 @dataclass(frozen=True)
-class Table:
+class StandardTable:
     """One standard's table: `standard` ("ISO 4762"), `title`, `columns` (the names of each row's values), `rows`
     {size: values} in the standard's own unit (`inch`: inches, else mm), `lengths` {size: (l min, l max)} the nominal
     lengths it lists (same unit), `source` the page its values were read from, `column_sources` a column read from

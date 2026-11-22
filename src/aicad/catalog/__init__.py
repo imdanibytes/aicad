@@ -470,7 +470,7 @@ class PanelPart:
 
 
 from aicad.fastener import metric as _fastener_metric  # noqa: E402
-from aicad.fastener import threads as _fastener_threads  # noqa: E402
+from aicad.fastener import thread_sizes as _fastener_threads  # noqa: E402
 
 # `data` defines the actual catalog values; it imports the classes above back
 # from this (still-initializing) module, so it must come after them.

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from aicad.core.units import Quantity, deg, mm
 from aicad.fastener import inch as _inch
 from aicad.fastener import metric as _metric
-from aicad.fastener import threads as th
+from aicad.fastener import thread_sizes as th
 from aicad.fastener.families import Family, of_kind
 from aicad.fastener.table import INCH, FastenerError
 
@@ -61,11 +61,14 @@ def size_name(size: str, pitch: float, coarse: float, *, legacy: bool = False) -
     return f"{size}-{round(tpi):g}"  # a gauge keeps its mark: "#1-64" is not 1in
 
 
-def _source_text(fam: Family, nut_fam: Family | None) -> str:
+def _source_text(fam: Family, nut_fam: Family | None, holes: bool) -> str:
     srcs = [fam.table.source, *fam.table.column_sources.values()]
     texts = [f"{fam.standard} {fam.title}: {s}" + (f" ({s.url})" if s.url else "") for s in dict.fromkeys(srcs)]
     pitch_src = _metric.ISO_261.source if fam.unit == "metric" else _inch.UNIFIED.source
     texts.append(f"pitch: {pitch_src}" + (f" ({pitch_src.url})" if pitch_src.url else ""))
+    if holes:
+        hole_table = _metric.ISO_273 if fam.unit == "metric" else _inch.CLEARANCE
+        texts.append(f"clearance holes: {hole_table.standard} {hole_table.title}, {hole_table.source}")
     if nut_fam is not None:
         texts.append(f"nut: {nut_fam.standard}, {nut_fam.table.source}")
     return "; ".join(texts)
@@ -160,7 +163,7 @@ def screw_of(fam: Family, size: str, pitch: float | None = None):
     return Bolt(name=name, d=d * mm, head_d=head_d * mm, head_h=head_h * mm,
                 nut_af=None if nut_af is None else nut_af * mm, nut_h=None if nut_h is None else nut_h * mm,
                 clearances=None if holes is None else {k: v * mm for k, v in holes.items()},
-                head=head, head_angle=angle, pitch=pitch * mm, source=_source_text(fam, nut_fam),
+                head=head, head_angle=angle, pitch=pitch * mm, source=_source_text(fam, nut_fam, holes is not None),
                 standard=fam.standard, drive=fam.drive, lengths=th.stock_lengths(fam.table, size),
                 form=ScrewForm(**form))
 

@@ -19,6 +19,7 @@ from aicad.catalog import Bolt
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.hole import clearance
+from aicad import fastener
 
 
 class PartError(AicadError):
@@ -295,7 +296,6 @@ class SetScrew(Bolt):
 def set_screw(bolt: Bolt) -> SetScrew:
     """The set screw of `bolt`'s thread (`set_screw(M3)`: an M3 grub screw, a 1.5mm key): ISO 4026's, as
     `aicad.fastener` makes it, named and threaded as `bolt`."""
-    from aicad import fastener
 
     if not isinstance(bolt, Bolt):
         _refuse("a set screw of", bolt, "set screws of a catalog Bolt (set_screw(M3))", "a Bolt(...) of your own")
@@ -312,8 +312,6 @@ def _size(screw: Bolt) -> str:
 
 
 def _key_of(standard: str, size: str) -> float | None:
-    from aicad import fastener
-
     try:
         return fastener.screw(f"{standard} {size}").form.key
     except fastener.FastenerError:

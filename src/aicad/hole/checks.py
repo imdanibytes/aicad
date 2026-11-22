@@ -1,6 +1,9 @@
 """The checks a spec-made `Holes` brings (M6a spec §4), and the screw stack's numbers (`screw_fits`).
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.catalog import Bolt
 from aicad.core.units import Quantity, mm
+from aicad.fastener.screw_specs import ScrewForm, size_name as fastener_size
+from aicad.fastener.thread_sizes import coarse_pitch
 
 
 def auto_checks(part) -> list:
@@ -60,9 +63,7 @@ def stock_lengths(screw) -> tuple:
         return tuple(own)
     if getattr(screw, "kind", None) == "wood_screw":
         return WOOD_STOCK_MM
-    metric = getattr(screw, "metric", None)
-    if metric is None:
-        metric = screw.name.upper().startswith("M")
+    metric = screw.metric if isinstance(screw, Bolt) else screw.name.upper().startswith("M")
     return STOCK_MM if metric else ()
 
 
@@ -71,13 +72,9 @@ def size_name(bolt) -> str:
     wood screw's gauge (`#8`); an inch screw's size and thread (`6-32`, `1/4-20`)."""
     if getattr(bolt, "kind", None) == "wood_screw":
         return f"#{bolt.gauge}"
-    from aicad.fastener.screws import ScrewForm
 
-    form = getattr(bolt, "form", None)
+    form = bolt.form if isinstance(bolt, Bolt) else None
     if isinstance(form, ScrewForm):
-        from aicad.fastener.screws import size_name as fastener_size
-        from aicad.fastener.threads import coarse_pitch
-
         name = fastener_size(form.size, bolt.pitch.value, coarse_pitch(form.size))
         return bolt.name if bolt.name == name.lstrip("#") else name  # the catalog's 6-32 as it is named
     return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name

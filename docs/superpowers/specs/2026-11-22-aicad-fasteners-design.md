@@ -103,4 +103,31 @@ generator, first. The parts catalog lists one entry per family (its standard, si
 
 ## Outcome
 
-(to be written at close)
+Landed 2026-11-22 (branch `claude/project-thread-31lktm`, merged straight to master).
+
+- `aicad.fastener`: 40 families from their standards' tables (`metric.py`, `inch.py`), each value's page cited:
+  metric screws (ISO 4762, 10642, 7380-1/-2, 4014, 4017, 4026-4029, 7045, 7046-1, 14580, 1207), nuts (ISO 4032, 4035,
+  7040, 4161, DIN 1587, 557, 562), washers (ISO 7089, 7090, 7092, 7093-1, DIN 127 B); inch screws (ASME B18.3
+  SHCS/FHCS/BHCS/SSS, B18.2.1, B18.6.3 pan/flat/oval), nuts (B18.2.2, jam, B18.6.3, B18.16.6) and washers (B18.22.1
+  N/W); threads ISO 261 and ASME B1.1, clearances ISO 273 and ASME B18.2.8, counterbores DIN 974-1, stock lengths
+  each standard's range on its preferred series. `screw`, `nut`, `washer`, `parse`, `families`, `sizes`;
+  `aicad help fasteners` written from the families.
+- The catalog's screws (M2-M12, M3_FLAT-M6_FLAT, UNC6_32, UNC1_4_20, UNC3_8_16) are the generator's; the fixed
+  `CLEARANCE`, `COUNTERBORE`, `COARSE`, `NUTS`, the hex bolt, nut and washer rows, `HexBolt`, `HexNut`, the key
+  tables (`KEY_FOR`, `FLAT_KEY_FOR`, `SET_KEY_FOR`) are gone. `Screw`, `Nut`, `Washer` (`aicad.parts`) build every
+  head, drive and style, `thread=True` a true helix; `Pivot` takes any of them. `aicad catalog` answers a
+  designation no row holds ("m14 flange nut") with the fastener made for it. `thread.unified` for UNC/UNF.
+- Behaviour that changed on purpose: a standard screw's stock lengths, which rule C picks from and a joint's reach
+  is judged by, are its standard's range (M3 ISO 4762 5-30mm, ISO 10642 M3 8-30mm; ISO 4014 M8 40-80mm, where
+  Westfield's stock list ran to 200); a part may still name a longer length on the standard's series, sold to order
+  past the range (`thread_sizes.longer_lengths`: the chair's M8x130 pivot bolt, was M8x125, off the series); a
+  length off both is refused naming them. Every made screw carries ISO 273's clearances, so a joint's head bearing
+  is over the 3.4mm hole of an M3, not 1.1d (the E1 worked example x0.0249 to x0.0258); `UNC6_32` is the oval
+  countersunk head it is sold as (it was read as a socket head); ISO 4032 M5's dw is the 2023 edition's 7.2mm.
+- Tests: `tests/parts/test_fastener_generator.py`, fuzz `tests/parts/test_fuzz_fastener.py` (found two bugs on its
+  first fuzz run: a #12 nut had no screw to thread it, a gauge's name `1-64` read back as 1in). OCCT 760-769: none
+  used.
+
+Carry-overs: inch stock lengths (no table read gives them; an inch screw takes any length); ISO 7380-2's lengths;
+the cross recess and hexalobular socket sizes (`CROSS_M`, `LOBES`) and B18.2.8's larger clearances are typical, from
+memory; DIN 7984, ISO 7379 and the other special rows stay fixed.

@@ -12,12 +12,13 @@ standards' tables (every value cites the page it was read from).
 
 The parts are `aicad.parts.Screw`, `Nut` and `Washer`; `aicad help fasteners` is the reference. Pure Python: never
 imports OCP or `aicad.kernel`. `NutSpec` and `WasherSpec` load on first use (they build on `aicad.parts.data`)."""
-from aicad.fastener import threads
+from aicad.fastener import thread_sizes
 from aicad.fastener.designation import Read, read
 from aicad.fastener.families import (DRIVES, FAMILIES, HEADS, KINDS, NUT_STYLES, POINTS, WASHER_STYLES, Family,
                                      family, of_kind)
-from aicad.fastener.screws import ScrewForm, designation, inch_text, screw_of
-from aicad.fastener.table import INCH, FastenerError, Table
+from aicad.fastener.screw_specs import ScrewForm, designation, inch_text, screw_of
+from aicad.fastener.table import INCH, FastenerError, StandardTable
+from aicad.core.units import mm
 
 _DEFAULT_STYLE = {"screw": "socket", "nut": "hex", "washer": "plain"}
 
@@ -25,7 +26,7 @@ _DEFAULT_STYLE = {"screw": "socket", "nut": "hex", "washer": "plain"}
 def _choose(kind: str, r: Read, style: str | None, drive: str | None = None, point: str | None = None) -> Family:
     """The family `r` names: its standard; else the family of `kind` (in its size's unit) whose words it names most,
     matching `style`, `drive` and `point` where given; else its kind's default. The first such that lists its size."""
-    unit = "metric" if threads.is_metric(r.size) else "inch"
+    unit = "metric" if thread_sizes.is_metric(r.size) else "inch"
     if r.family is not None:
         fam = r.family
         if fam.kind != kind:
@@ -66,7 +67,7 @@ def _choose(kind: str, r: Read, style: str | None, drive: str | None = None, poi
 
 
 def threads_sort(size: str) -> float:
-    return threads.d_of(size)
+    return thread_sizes.d_of(size)
 
 
 def screw(designation_text: str, *, head: str | None = None, drive: str | None = None, point: str | None = None):
@@ -95,7 +96,6 @@ def washer(designation_text: str, *, style: str | None = None):
 def parse(designation_text: str, kind: str | None = None):
     """`(spec, length)`: a designation's spec and its length in mm (None when it gives none). `kind` is read from it
     ("nyloc" a nut, "washer" a washer, a screw otherwise) unless given."""
-    from aicad.core.units import mm
 
     r = read(designation_text, kind)
     k = r.kind or "screw"
@@ -107,13 +107,23 @@ def parse(designation_text: str, kind: str | None = None):
 
 
 def check_length(bolt, length: float) -> None:
-    """Refuse a length (mm) that is not one of `bolt`'s stock lengths, naming them."""
+    """Refuse a length (mm) that is neither one of `bolt`'s stock lengths nor a longer one on its standard's series
+    (`thread_sizes.longer_lengths`), naming them."""
     lengths = bolt.lengths
-    if lengths and not any(abs(length - v) < 1e-6 for v in lengths):
-        unit = bolt.form.unit if bolt.form is not None else "metric"
-        shown = ", ".join(inch_text(v / INCH) for v in lengths) + "in" if unit == "inch" else \
-            ", ".join(f"{v:g}" for v in lengths) + "mm"
-        raise FastenerError(f"{designation(bolt)} comes in {shown}, not {length:g}mm")
+    if not lengths or any(abs(length - v) < 1e-6 for v in lengths):
+        return
+    longer = thread_sizes.longer_lengths(family(bolt.form.family).table, bolt.form.size) \
+        if bolt.form is not None else ()
+    if any(abs(length - v) < 1e-6 for v in longer):
+        return
+    unit = bolt.form.unit if bolt.form is not None else "metric"
+
+    def shown(values):
+        return ", ".join(inch_text(v / INCH) for v in values) + "in" if unit == "inch" else \
+            ", ".join(f"{v:g}" for v in values) + "mm"
+
+    more = f" (longer to order: {shown(longer[:4])}{' ...' if len(longer) > 4 else ''})" if longer else ""
+    raise FastenerError(f"{designation(bolt)} comes in {shown(lengths)}{more}, not {length:g}mm")
 
 
 def families(kind: str | None = None) -> list[Family]:
@@ -137,10 +147,10 @@ def _nuts():
 def __getattr__(name):
     if name in ("NutSpec", "WasherSpec", "nut_of", "washer_of", "thread_bolt"):
         return getattr(_nuts(), name)
-    raise AttributeError(f"module 'aicad.fastener' has no attribute {name!r}")
+    raise AttributeError(f"module 'aicad.fastener' has no attribute {name!r}")  # builtin-ok: a module __getattr__
 
 
 __all__ = ["DRIVES", "FAMILIES", "FastenerError", "Family", "HEADS", "INCH", "KINDS", "NUT_STYLES", "NutSpec", "POINTS",
-           "Read", "ScrewForm", "Table", "WASHER_STYLES", "WasherSpec", "check_length", "designation", "families",
+           "Read", "ScrewForm", "StandardTable", "WASHER_STYLES", "WasherSpec", "check_length", "designation", "families",
            "family", "nut", "nut_of", "parse", "read", "screw", "screw_of", "sizes", "thread_bolt", "washer",
            "washer_of"]

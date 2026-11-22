@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from aicad.fastener import inch as _inch
 from aicad.fastener import metric as _metric
-from aicad.fastener.table import FastenerError, Table
+from aicad.fastener.table import FastenerError, StandardTable
 
 KINDS = ("screw", "nut", "washer")
 HEADS = ("socket", "flat", "button", "hex", "pan", "cheese", "oval", "none")  # a screw's; "none" a set screw's
@@ -27,7 +27,7 @@ class Family:
     standard: str
     kind: str
     title: str
-    table: Table
+    table: StandardTable
     style: str
     unit: str = "metric"
     drive: str | None = None

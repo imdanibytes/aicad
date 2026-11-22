@@ -4,7 +4,7 @@
   (a set screw's none), its socket key inside its head, its clearance holes past its d and in order; a nut's across
   flats past its d; a washer's bore past its bolt's d and inside its outside.
 - A screw's designation reads back to the same screw (`parse(designation(...))`), its length too when it has one; a
-  length off its stock list is refused naming the list.
+  length neither on its stock list nor longer on its standard's series is refused naming the list.
 - Every listed pitch makes a screw of that pitch; any other is refused naming the listed ones.
 - An inch table's values are its inches in mm; a count (a recess, a pitch's tpi) is never scaled."""
 from hypothesis import assume, given
@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 
 from aicad import fastener
 from aicad.fastener import INCH, FastenerError
-from aicad.fastener import threads as th
+from aicad.fastener import thread_sizes as th
 from aicad.fastener.table import COUNTS
 
 SCREWS = [(f.standard, s) for f in fastener.families("screw") for s in f.sizes]
@@ -60,7 +60,8 @@ def test_a_screw_designation_reads_back(case, data):
 @given(st.sampled_from(SCREWS), st.floats(1, 600))
 def test_a_length_off_the_list_is_refused_naming_it(case, length):
     b = _screw(*case)
-    assume(b.lengths and not any(abs(length - v) < 1e-6 for v in b.lengths))
+    longer = th.longer_lengths(fastener.family(b.standard).table, b.form.size)
+    assume(b.lengths and not any(abs(length - v) < 1e-6 for v in (*b.lengths, *longer)))
     try:
         fastener.check_length(b, length)
     except FastenerError as err:

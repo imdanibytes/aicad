@@ -33,7 +33,7 @@ def test_longer_or_thinner_is_never_stiffer(d, length, a, more, force):
 
 @given(st.floats(5, 30), st.floats(30, 200), st.floats(20, 120), st.floats(1, 200))
 def test_rigid_bearings_give_the_overhung_beams_closed_form(d, length, a, force):
-    rigid = type("Rigid", (), {"balls": 10 ** 12, "ball_d": 10.0})()
+    rigid = type("Rigid", (), {"balls": 10 ** 18, "ball_d": 10.0})()  # 10^12 left 1e-6 at d 14, L 30
     i = math.pi * d ** 4 / 64
     want = force * a * a * (a + length) / (3 * STEEL_E * i)
     assert shaft_nose_deflection(rigid, rigid, d, length, a, force) == pytest.approx(want, rel=1e-6)

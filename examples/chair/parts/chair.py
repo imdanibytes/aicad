@@ -495,7 +495,7 @@ PIVOTS = {
     "a": ([(YF - LEG[0] / 2, YF + LEG[0] / 2), (YR - LEG[0] / 2, YR + LEG[0] / 2)], (), 2, 80),
     "b": ([(YS - PLATE / 2, YS + PLATE / 2), (YF - PLATE / 2, YF + PLATE / 2)], (1,), 3, 60),  # head out
     "c": ([(YR - PLATE / 2, YR + PLATE / 2), (YK - RAIL[0] / 2, YK + RAIL[0] / 2)], (1,), 3, 65),
-    "d": ([(YS - SIDE[0] / 2, YS + SIDE[0] / 2), (YK - RAIL[0] / 2, YK + RAIL[0] / 2)], (1,), 1, 125),
+    "d": ([(YS - SIDE[0] / 2, YS + SIDE[0] / 2), (YK - RAIL[0] / 2, YK + RAIL[0] / 2)], (1,), 1, 130),
 }
 # the pins put in from outside, the head out and the nut in: `b`'s thread past its nut would reach into the rear legs'
 # layer, which sweeps past it as the chair folds

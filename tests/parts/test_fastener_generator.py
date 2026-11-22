@@ -39,8 +39,9 @@ def test_a_size_pitch_or_length_its_standard_lacks_is_refused_naming_what_there_
         fastener.screw("ISO 7380-1 M20")
     with pytest.raises(FastenerError, match=r"M8's pitches \(ISO 261\) are 1.25mm, 1mm"):
         fastener.screw_of(fastener.family("ISO 4762"), "M8", 0.9)  # "M8x0.9" reads 0.9 as a length
-    with pytest.raises(FastenerError, match=r"ISO 4762 M8 comes in 12, 16, .*80mm, not 90mm"):
-        fastener.parse("ISO 4762 M8x90")
+    with pytest.raises(FastenerError, match=r"ISO 4762 M8 comes in 12, 16, .*80mm \(longer to order: 90, .*\), not 85mm"):
+        fastener.parse("ISO 4762 M8x85")
+    assert fastener.parse("ISO 4014 M8x130")[1] == 130 * mm  # past its range, on the series: sold to order
 
 
 @pytest.mark.parametrize("text, standard, size, length", [
@@ -55,7 +56,7 @@ def test_a_designation_reads_as_its_standard_size_and_length(text, standard, siz
 
 @pytest.mark.parametrize("text, name", [
     ("M8 nyloc", "ISO 7040 M8"), ("ISO 4032 M30", "ISO 4032 M30"), ("1/4-20 jam nut", "ASME B18.2.2 jam 1/4-20"),
-    ("M10 cap nut", "DIN 1587 M10"), ("M8 nut", "ISO 4032 M8"), ("#6-32 nut", "ASME B18.6.3 nut 6-32")])
+    ("M10 cap nut", "DIN 1587 M10"), ("M8 nut", "ISO 4032 M8"), ("#6-32 nut", "ASME B18.6.3 nut #6-32")])
 def test_a_nut_by_its_words(text, name):
     assert fastener.nut(text).name == name
 

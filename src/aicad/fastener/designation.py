@@ -4,9 +4,10 @@ pitch, length and hand. `"ISO 4762 M8x30"`, `"DIN 912 M8x1.25x30"`, `"M8 x 30 bu
 import re
 from dataclasses import dataclass
 
-from aicad.fastener import threads as th
+from aicad.fastener import thread_sizes as th
 from aicad.fastener.families import FAMILIES, Family, norm
 from aicad.fastener.table import INCH, FastenerError, fraction
+from aicad.fastener import metric
 
 _X = r"\s*[xX×*]\s*"
 _NUM = r"\d+(?:\.\d+)?"
@@ -93,8 +94,6 @@ def read(text: str, kind: str | None = None) -> Read:
 
 
 def _listed(size: str) -> bool:
-    from aicad.fastener import metric
-
     return metric.ISO_261.has(size)
 
 

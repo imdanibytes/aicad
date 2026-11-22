@@ -57,7 +57,7 @@ from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import faces_of, solids_of, vertices_of, volume
 from aicad.kernel.measure.base import _result, _unit_of, _units
-from aicad.kernel.measure.distance import _Unit, _unit
+from aicad.kernel.measure.distance import _Unit, _midpoint, _unit
 from aicad.kernel.nondestructive import nd_cut
 
 DEFLECTION = 0.01  # mm: the meshes' chord sag
@@ -438,7 +438,7 @@ def _swept(ux: _Unit, uy: _Unit, axis: SpinAxis, period: float, reach: float, cl
     def sample(theta: float) -> float:
         d, pairs = ux.distance(uy, mine=axis.turn(theta))
         if d <= clear or d < best[1]:
-            best[:] = [theta, d, tuple((i + j) / 2 for i, j in zip(*pairs[0])) if pairs else None, d <= clear]
+            best[:] = [theta, d, _midpoint(pairs) if pairs else None, d <= clear]
         return d
 
     def proved(t0: float, d0: float, t1: float, d1: float) -> bool:

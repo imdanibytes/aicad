@@ -23,6 +23,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from aicad import flex_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.frames import Frame
+from aicad.kernel.measure.distance import _xyz, solution_pairs
 from aicad.kernel.sketch import sketch_face
 from aicad.kits import flex
 from aicad.process import mechanical_of, print_direction_of
@@ -357,8 +358,9 @@ def _gaps(run: _Run, state) -> list:
                         continue
                     g = dist.Value()
                     if best is None or g < best[0]:
-                        p = dist.PointOnShape1(1)
-                        best = (g, (p.X(), p.Y(), run.design.depth / 2))
+                        found = solution_pairs(dist)  # the same tied pair on every machine
+                        p = found[0][0] if found else _xyz(dist.PointOnShape1(1))
+                        best = (g, (p[0], p[1], run.design.depth / 2))
             if best is not None:
                 out.append((best[0], a, b, best[1]))
     return sorted(out, key=lambda r: r[0])

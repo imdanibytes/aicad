@@ -15,8 +15,9 @@ built in a copy of its project with every check (and its `OVERRIDES`):
 
 And one golden of the help: the index and every `aicad help <topic>` page, `project` among them.
 
-Numbers are rounded (`_num`) so a last-bit difference of the kernel is not a change; bounding boxes are OCCT's optimal
-box (no triangulation), so a mesh made earlier by a check never moves them.
+Numbers are rounded (`_num`) so a last-bit difference of the kernel is not a change, and compared within float noise
+(`tests.golden_compare`: another machine's BLAS and OCCT move a solve's late digits and a printed figure's last one);
+bounding boxes are OCCT's optimal box (no triangulation), so a mesh made earlier by a check never moves them.
 
 Re-record (only on purpose):
 
@@ -32,6 +33,8 @@ from pathlib import Path
 
 import pytest
 from threadpoolctl import threadpool_limits
+
+from tests.golden_compare import assert_entries, mismatch, same
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
@@ -201,16 +204,15 @@ def _record(target: str, tmp_path: Path) -> dict:
 
 
 def _compare(target: str, got: dict, want: dict) -> None:
-    for part in ("checks", "diagnostics"):
-        for i, (a, b) in enumerate(zip(got[part], want[part])):
-            assert a == b, f"{target} {part}[{i}] differs:\n got  {json.dumps(a)[:4000]}\n want {json.dumps(b)[:4000]}"
-        assert len(got[part]) == len(want[part]), f"{target} {part}: {len(got[part])} entries, golden {len(want[part])}"
+    for part in ("checks", "diagnostics"):  # float noise apart (`tests.golden_compare`)
+        assert_entries(target, part, got[part], want[part])
     for part in ("tree", "parts"):
         a, b = got.get(part, {}), want.get(part, {})
         assert a.keys() == b.keys(), f"{target} {part}: paths differ: new {sorted(a.keys() - b.keys())[:20]}, " \
                                      f"gone {sorted(b.keys() - a.keys())[:20]}"
         for path in a:
-            assert a[path] == b[path], f"{target} {part}[{path}] differs:\n got  {a[path]}\n want {b[path]}"
+            found = mismatch(a[path], b[path])
+            assert found is None, f"{target} {part}[{path}] differs ({found}):\n got  {a[path]}\n want {b[path]}"
     a, b = got.get("fab"), want.get("fab")
     assert (a is None) == (b is None), f"{target}: fab pack recorded {b is not None}, made {a is not None}"
     if a is not None:
@@ -218,10 +220,10 @@ def _compare(target: str, got: dict, want: dict) -> None:
         assert a["texts"].keys() == b["texts"].keys(), f"{target}: the pack's text files differ: " \
             f"new {sorted(a['texts'].keys() - b['texts'].keys())}, gone {sorted(b['texts'].keys() - a['texts'].keys())}"
         for rel, text in a["texts"].items():
-            if text == b["texts"][rel]:
+            if same(text, b["texts"][rel]):
                 continue
             mine, theirs = text.splitlines(), b["texts"][rel].splitlines()
-            at = next((i for i, (x, y) in enumerate(zip(mine, theirs)) if x != y), None)
+            at = next((i for i, (x, y) in enumerate(zip(mine, theirs)) if not same(x, y)), None)
             where = (f"line {at + 1}:\n got  {mine[at]}\n want {theirs[at]}" if at is not None
                      else f"its end: {len(mine)} lines, golden {len(theirs)}")
             pytest.fail(f"{target}: fab/{rel} differs at {where}")

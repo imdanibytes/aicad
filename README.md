@@ -1,4 +1,9 @@
-# aicad
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo/aicad-dark.svg">
+    <img alt="aicad" src="docs/images/logo/aicad-light.svg" width="340">
+  </picture>
+</h1>
 
 AI-native parametric CAD in Python, on OpenCascade. Each part says how it is made (3D printed, sintered, CNC machined, or nothing in particular) and what of, so one assembly can mix printed, milled and wooden parts.
 

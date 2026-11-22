@@ -9,10 +9,10 @@ or a new analysis with no edit to aicad. `aicad help kits` prints a short form o
 
 A kit is a Python package (or one module) that ends with one declaration, registered on import:
 
-```python
+```python fragment
 from aicad.kit import Kit, register
 
-KIT = register(Kit(name="resin", module=__name__, summary="resin printing: ...", processes=PROCESSES, ...))
+KIT = register(Kit(name="resin", module=__name__, summary="resin printing: ...", processes=PROCESSES))  # and the other sections
 ```
 
 - `name`: the kit's name, as `aicad help` shows it ("resin kit"). One kit has a name.
@@ -81,7 +81,7 @@ core calls:
 A frozen dataclass of `aicad.settings.Settings`. `section` names it, `help` is its line in `aicad help project`, and
 each field is a `setting(default, shown, help, unit=, check=, read=, values=)`:
 
-```python
+```python fragment
 @dataclass(frozen=True)
 class SlaSettings(Settings):
     section: ClassVar[str] = "sla"
@@ -111,8 +111,8 @@ section as `profile.settings("sla")`. The core's own sections (`[project]`, `[fi
 A process's `lints_module` holds `CODES` (the kit's own codes) and `lint(code)`, which returns the lint for a code.
 Each lint is called on each part of the process as:
 
-```python
-def my_lint(shape, part, names, sources, profile) -> list[Diagnostic]:
+```python fragment
+def my_lint(shape, part, names, sources, profile) -> list[Diagnostic]: ...
 ```
 
 - `shape`: the part's body, an OCP `TopoDS_Shape`, in the part's own axes, lengths in mm.
@@ -170,7 +170,7 @@ build_volume = ["145mm", "145mm", "185mm"]
 
 `resin_kit/__init__.py`:
 
-```python
+```python fragment
 """Resin printing (SLA/MSLA): process = "sla", its [sla] section, its lints and a standard resin."""
 from aicad.kit import Kit, register
 
@@ -186,7 +186,7 @@ KIT = register(Kit(
 
 `resin_kit/settings.py`:
 
-```python
+```python fragment
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -213,7 +213,7 @@ SETTINGS = (SlaSettings,)
 
 `resin_kit/materials.py`:
 
-```python
+```python fragment
 from aicad.core.sources import Source
 from aicad.materials import DENSITY_UNIT, Material, Value
 
@@ -225,7 +225,7 @@ MATERIALS = (Material("resin_standard", "plastic", values={"density": Value(1.18
 
 `resin_kit/process.py`:
 
-```python
+```python fragment
 """The sla process: light (no OCP, no aicad.kernel); its lints and pack are modules named by string."""
 from aicad.lints import LintInfo
 from aicad.process import Process
@@ -254,7 +254,7 @@ PROCESSES = (SLA,)
 `resin_kit/lints.py`. A closed hollow is a solid with more than one shell, because a drain hole joins the inner
 shell to the outer one:
 
-```python
+```python fragment
 """The resin lints: CODES and lint(code), each lint (shape, part, names, sources, profile) -> diagnostics."""
 from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
@@ -323,7 +323,7 @@ def lint(code: str):
 
 `resin_kit/pack.py`:
 
-```python
+```python fragment
 """The fab pack's resin.md (Process.pack)."""
 INDEX = "resin.md"
 README = (("resin.md", "each resin part's file and the wash and post-cure it needs"),)

@@ -40,6 +40,7 @@ from aicad.core.units import Bound, deg, mm
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.hole.kernel.hole_checks import HoleOutcome, _below, _move, _off_axis, _shown, _world, hole_axes
 from aicad.kernel.measure import _compound, _local_text, face_at
+from aicad.kernel.measure.distance import solution_pairs
 from aicad.thread.kernel.threads import form_for
 from aicad.kernel.units import resolve
 from aicad.process import process_of, processes
@@ -137,11 +138,10 @@ def _distance(screw, nut, axis, angle: float):
     dist.Perform()
     if not dist.IsDone():
         return None, None, None
-    if dist.NbSolution() < 1:
+    found = solution_pairs(dist, trsf.Inverted()) if dist.NbSolution() >= 1 else []
+    if not found:  # the same tied pair on every machine, whatever order OCCT's threads listed them in
         return dist.Value(), None, None
-    p = dist.PointOnShape1(1).Transformed(trsf.Inverted())
-    q = dist.PointOnShape2(1)
-    return dist.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())
+    return dist.Value(), *found[0]
 
 
 def _turn(angle: float) -> float:

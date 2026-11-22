@@ -29,7 +29,7 @@ from aicad.profile import Profile, active_profile
 from aicad.run_context import facet_inputs
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
-from aicad.kernel.measure.distance import _part_distance
+from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
 from aicad.kernel.measure.static import _fits, _gap, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
 from aicad.kernel.measure.grid import _rigid_sweep, _swept
 
@@ -823,9 +823,10 @@ def run_apart(node: Built, decl, call: MeasureCall) -> CheckResult:
             break
         d = BRepExtrema_DistShapeShape(x.shape, y.shape)
         d.Perform()
-        if d.IsDone() and (best is None or d.Value() < best[0]):
-            p, q = d.PointOnShape1(1), d.PointOnShape2(1)
-            best = (d.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z()))
+        if d.IsDone() and d.NbSolution() and (best is None or d.Value() < best[0]):
+            found = solution_pairs(d)  # the same tied pair on every machine
+            p, q = found[0] if found else (_xyz(d.PointOnShape1(1)), _xyz(d.PointOnShape2(1)))
+            best = (d.Value(), p, q)
     if best is None:
         return _result(node, decl, FAIL, f"{decl.label}: no bodies to measure", code="not-measurable")
     value, p, q = best

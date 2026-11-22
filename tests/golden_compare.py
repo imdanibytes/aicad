@@ -1,0 +1,126 @@
+"""The golden tests' comparison (the identity oracles `test_open_core_golden`, `test_e7_cnc_golden`,
+`mech/test_e4_members_golden`, `mech/test_e6_tip_golden`, `analysis/test_p1_facets_golden`): strict, but for float
+noise.
+
+A golden recorded on one machine was read on another (theaiserver, 48 cores, against the 4-CPU cloud box that
+recorded it) with the same code: its frame solves' and plate superelements' last digits moved with the platform's
+BLAS/LAPACK and OCCT (a belt's stretch 0.3427791791 against 0.3427792419; a tip band's printed 3-figure bounds a last
+digit apart). So, and only so:
+
+- a float compares within `REL` relative or `ABS` absolute (an int with an int exactly; a bool only with a bool);
+- a string compares with its numbers taken out: the text between them identical, the same count of numbers, and each
+  pair equal as printed, else within one unit of the last digit printed (the coarser of the two; a 3-figure figure
+  on a rounding boundary flips it), else within `ABS_PRINTED` (a near-zero figure's noise is absolute), else within
+  `REL`/`ABS` (a full-precision float in text). A whole number of one
+  or two digits (a count) and a number in a name or a reference (`router.py:1105`, `M3`, `rods[0]`) have no
+  last-digit allowance: they must be the same (a whole number of three or more digits may flip its last digit, as
+  a 3-figure `420` printed from 419.6 can: a count that large changing by one is the one change this lets by);
+- dicts by the same keys, lists by the same length, item by item; anything else by `==`.
+"""
+import math
+import re
+
+REL = 1e-5  # the frame solves move up to 1.8e-6 relative with the BLAS thread count (P1's note)
+ABS = 1e-7  # mm (or the unit): a near-zero residual's noise (P1's 4e-9)
+# a printed figure's: a near-zero value left by cancellation carries the noise of the large ones it came from (1e-7 of
+# a 20N closure: weak_router's 0.000414N y.bed–base closure read 0.000412N on theaiserver)
+ABS_PRINTED = 1e-5
+NUMBER = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+REFERENCE = re.compile(r"[\[:#_]")  # a number right after one of these is part of a reference or a name: exact
+
+
+def _close(a: float, b: float) -> bool:
+    if math.isnan(a) or math.isnan(b):
+        return math.isnan(a) and math.isnan(b)
+    return math.isclose(a, b, rel_tol=REL, abs_tol=ABS)
+
+
+def _unit(text: str) -> float | None:
+    """One unit of the last digit `text` (a number as printed) shows, or None for a whole number of under three
+    digits (a count: exact)."""
+    mantissa, _, exponent = text.lower().lstrip("-").partition("e")
+    shift = int(exponent) if exponent else 0
+    whole, dot, decimals = mantissa.partition(".")
+    if not dot and not exponent and len(whole.lstrip("0")) < 3:
+        return None
+    return 10.0 ** (shift - len(decimals))
+
+
+def _named(before: str, number: str) -> bool:
+    """Whether `number`, after the text `before`, is part of a name or a reference: right after `[`, `:`, `#` or `_`
+    (`rods[0]`, a source's `router.py:1105`), or a whole number right after a letter (`M3`, `Ø8`); a figure such as
+    `x1.02` is not."""
+    last = before[-1:]
+    return bool(last) and (REFERENCE.match(last) is not None or (last.isalpha() and number.lstrip("-").isdigit()))
+
+
+def _same_number(a: str, b: str, named: bool) -> bool:
+    """Whether `a` and `b` (numbers as printed) are the same up to noise; `named`: part of a name or a reference (a
+    source's line `router.py:1105`, `M3`, `rods[0]`), which has no last-digit allowance."""
+    if a == b or named:
+        return a == b
+    x, y = float(a), float(b)
+    units = [u for u in (_unit(a), _unit(b)) if u is not None]
+    if len(units) == 2 and abs(x - y) <= max(units) * (1 + 1e-9):
+        return True
+    return _close(x, y) or (len(units) == 2 and abs(x - y) <= ABS_PRINTED)
+
+
+def _text_mismatch(a: str, b: str) -> str | None:
+    if a == b:
+        return None
+    words_a, words_b = NUMBER.split(a), NUMBER.split(b)
+    nums_a, nums_b = NUMBER.findall(a), NUMBER.findall(b)
+    if words_a != words_b or len(nums_a) != len(nums_b):
+        at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        return f"text differs at {at}: {a[max(0, at - 60):at + 60]!r} against {b[max(0, at - 60):at + 60]!r}"
+    for m, x, y in zip(NUMBER.finditer(a), nums_a, nums_b):
+        if not _same_number(x, y, _named(a[:m.start()], x)):
+            return f"number {x} against {y} in {a[:200]!r}"
+    return None
+
+
+def mismatch(got, want, where: str = "") -> str | None:
+    """Where and how `got` differs from `want` beyond float noise (the module docstring), or None when it doesn't."""
+    if isinstance(got, bool) or isinstance(want, bool):
+        return None if got is want or (type(got) is type(want) and got == want) else f"{where}: {got!r} against {want!r}"
+    if isinstance(got, float) or isinstance(want, float):
+        if isinstance(got, (int, float)) and isinstance(want, (int, float)) and _close(float(got), float(want)):
+            return None
+        return f"{where}: {got!r} against {want!r}"
+    if isinstance(got, str) and isinstance(want, str):
+        found = _text_mismatch(got, want)
+        return None if found is None else f"{where}: {found}"
+    if isinstance(got, dict) and isinstance(want, dict):
+        if got.keys() != want.keys():
+            return f"{where}: keys {sorted(got.keys() ^ want.keys())} on one side only"
+        for k in got:
+            found = mismatch(got[k], want[k], f"{where}.{k}")
+            if found is not None:
+                return found
+        return None
+    if isinstance(got, (list, tuple)) and isinstance(want, (list, tuple)):
+        if len(got) != len(want):
+            return f"{where}: {len(got)} items against {len(want)}"
+        for i, (x, y) in enumerate(zip(got, want)):
+            found = mismatch(x, y, f"{where}[{i}]")
+            if found is not None:
+                return found
+        return None
+    return None if got == want and type(got) is type(want) else f"{where}: {got!r} against {want!r}"
+
+
+def same(got, want) -> bool:
+    return mismatch(got, want) is None
+
+
+def assert_entries(key: str, part: str, got: list, want: list, limit: int = 4000) -> None:
+    """Each of `got[part]`'s entries (check results, diagnostics) the same as the golden's, item by item, then the
+    same count: the first that differs is shown whole (cut at `limit`) with how it differs."""
+    import json
+
+    for i, (a, b) in enumerate(zip(got, want)):
+        found = mismatch(a, b)
+        assert found is None, (f"{key} {part}[{i}] differs ({found[:600]}):\n got  {json.dumps(a)[:limit]}\n"
+                               f" want {json.dumps(b)[:limit]}")
+    assert len(got) == len(want), f"{key} {part}: {len(got)} entries, golden {len(want)}"

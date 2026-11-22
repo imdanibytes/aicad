@@ -13,7 +13,6 @@ centre line 105deg after top dead centre and the exhaust's 108deg before it, so 
 intake stroke's top dead centre."""
 from aicad import deg, mm
 from aicad.kits import mech
-
 from model.dims import CYL_X, FIRE_ANGLE, cam_s, valve_x
 from model.head.dims import SADDLES
 

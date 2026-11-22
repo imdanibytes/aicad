@@ -1,7 +1,6 @@
 """Dimensions the block's parts share (mm), in the engine's axes (the block is placed at the engine's origin)."""
-import math
 
-from model.dims import BLOCK_FRONT, BLOCK_REAR, BORE, BULKHEAD_W, CYL_X, DECK_Z, MAIN_BORE, MAIN_X, SUMP_Z
+from model.dims import BLOCK_FRONT, BLOCK_REAR, BORE, BULKHEAD_W, DECK_Z, MAIN_X, SUMP_Z
 
 # the outside, a section across x: (y, z) on the +y side, mirrored; every cast wall drafted 1.2deg or more away from
 # its parting lines (the crank's axis, z 0, for the skirt; the shoulder, z 85, for the barrel)

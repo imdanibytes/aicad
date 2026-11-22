@@ -1,7 +1,6 @@
 """The dipstick and its tube: an 8mm steel tube down the intake side past the block's skirt, bent in through the
 sump's wall under the oil's level, and the dipstick (a 4mm rod with a handle) in it. In the engine's axes."""
 from aicad import Cylinder, Part, Sketch, Spine, Sweep, mm
-
 from model.lubrication.dims import DIPSTICK_X
 from model.lubrication.sump import DIP_Z, WALL_Y
 

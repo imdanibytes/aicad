@@ -3,7 +3,6 @@ the linkage's coupler (`parts/engine.py`), placed turned onto the engine's x (it
 from aicad import M8, Assembly, deg, mm, screw_fits
 from aicad.kits import mech
 from aicad.parts import HexBolt
-
 from model.dims import PIN_D, PIN_SHELL_W, PIN_WALL
 from model.rods.con_rod import ConRod
 from model.rods.dims import BOLT_LEN, BOLT_X, SHOULDER_TOP

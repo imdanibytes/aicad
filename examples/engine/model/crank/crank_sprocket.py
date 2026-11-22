@@ -1,13 +1,12 @@
 """The crank's cam belt sprocket: 21 teeth, HTD 8M, 28mm face (the 25mm belt + 3mm, unflanged), sintered steel, keyed
 on the nose (`mech.htd8m_pulley`: its pitch circle 53.48mm, its tips 1.372mm under it). Built along its own z from its
 back face (z 0, on the seal journal's shoulder) to its front, the keyway toward +y (the key's side of the nose)."""
-from aicad import Cylinder, Datum, Extrude, Holes, hole, mm
+from aicad import Cylinder, Extrude, Holes, hole, mm
 from aicad.kits import mech
 from aicad.kits.mech.catalogue.drive_data import PulleySpec
-
-from model.frames import auto
 from model.crank.dims import NOSE_D, SPROCKET_TEETH, SPROCKET_W
 from model.crank.hub import keyway_sketch
+from model.frames import auto
 from model.timing.dims import BELT_W
 
 SPROCKET = mech.htd8m_pulley(SPROCKET_TEETH, belt=BELT_W * mm, bore=NOSE_D * mm, name="crank sprocket")

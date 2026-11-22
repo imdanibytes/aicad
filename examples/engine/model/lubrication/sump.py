@@ -4,12 +4,25 @@ skirt (under its bulkheads) and to the oil pump housing's foot and ledge at the 
 nut (M14x1.5) and its plug; in the intake side's wall the dipstick tube's hole. In the engine's axes."""
 from aicad import M6, Datum, Extrude, Holes, Part, Sketch, hole, mm, thread
 from aicad.kits import sheet
-
-from model.frames import auto, pattern
 from model.dims import SUMP_Z
+from model.frames import auto, pattern
 from model.lubrication.dims import (
-    DIPSTICK_X, DRAIN_X, DRAIN_Y, FRONT_BOLT_X, GASKET_T, RIM_FRONT, RIM_REAR, RIM_SIDE, SUMP_BOLT_Y, SUMP_BOLTS_X, SUMP_FLOOR, SUMP_FRONT, SUMP_FRONT_BOLTS,
-    SUMP_HALF, SUMP_REAR, SUMP_T,
+    DIPSTICK_X,
+    DRAIN_X,
+    DRAIN_Y,
+    FRONT_BOLT_X,
+    GASKET_T,
+    RIM_FRONT,
+    RIM_REAR,
+    RIM_SIDE,
+    SUMP_BOLT_Y,
+    SUMP_BOLTS_X,
+    SUMP_FLOOR,
+    SUMP_FRONT,
+    SUMP_FRONT_BOLTS,
+    SUMP_HALF,
+    SUMP_REAR,
+    SUMP_T,
 )
 
 WALL_FRONT, WALL_REAR = SUMP_FRONT + RIM_FRONT, SUMP_REAR - RIM_REAR   # the walls' outer faces

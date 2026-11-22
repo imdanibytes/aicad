@@ -1,7 +1,6 @@
 """The oil control ring: a three-piece ring drawn as one rectangular section at the bore's diameter (its rails and
 expander are not modelled). Built about its own y, from y 0 up its height."""
 from aicad import Length, Part, Revolve, Sketch, mm
-
 from model.dims import BORE
 
 

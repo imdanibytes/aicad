@@ -3,13 +3,21 @@
 the mouth on the head), the thermostat's chamber, and the outlet spigot to the radiator along +x. The thermostat
 (a wax element, 88C, drawn open): its flange seated on the chamber's step, its bridge and pellet in the chamber. In
 the engine's axes."""
-from aicad import M6, Datum, Extrude, Fillet, Holes, Part, Revolve, Sketch, deg, hole, mm
+from aicad import M6, Extrude, Fillet, Holes, Part, Revolve, Sketch, deg, hole, mm
 from aicad.kits import fluid
-
-from model.frames import auto, axial, pattern
 from model.cooling.dims import (
-    SPIGOT, STAT_BACK, STAT_BODY, STAT_BOLTS, STAT_CHAMBER, STAT_NECK, STAT_OUT, STAT_OUTLINE, STAT_Y, STAT_Z,
+    SPIGOT,
+    STAT_BACK,
+    STAT_BODY,
+    STAT_BOLTS,
+    STAT_CHAMBER,
+    STAT_NECK,
+    STAT_OUT,
+    STAT_OUTLINE,
+    STAT_Y,
+    STAT_Z,
 )
+from model.frames import auto, axial, pattern
 from model.head.dims import WATER_D
 
 STAT_GLAND = fluid.Gland(fluid.oring(15.5 * mm, 2 * mm), "face", 19 * mm)

@@ -1,7 +1,6 @@
 """The gudgeon pin: a case-hardened 16MnCr5 tube, fully floating (in the piston's bosses and the rod's small end),
 held by a circlip at each end. Built along its own z, centred."""
 from aicad import Cylinder, Holes, Part, mm
-
 from model.dims import GPIN_D, GPIN_ID, GPIN_L
 
 

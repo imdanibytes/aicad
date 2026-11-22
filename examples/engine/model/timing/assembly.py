@@ -5,13 +5,26 @@ axes; the wheels along +x (`axis="+x"`: their own x, y the engine's y, z) from t
 from aicad import Assembly, mm
 from aicad.kits import mech
 from aicad.parts import HexBolt
-
 from model.dims import BLOCK_FRONT
 from model.lubrication.dims import HOUSING_FRONT
 from model.timing.cover import LOWER_POSTS, UPPER_POSTS, LowerCover, UpperCover
 from model.timing.dims import (
-    ARM_BACK, COVER_BACK, COVER_T, EXHAUST, FACE, FACE_BACK, IDLER, INTAKE, ROLLER_BACK, ROLLER_FACE, STUD,
-    TENSIONER, TENSIONER_SPRING_X, spring_post, spring_seat, stud_at,
+    ARM_BACK,
+    COVER_BACK,
+    COVER_T,
+    EXHAUST,
+    FACE,
+    FACE_BACK,
+    IDLER,
+    INTAKE,
+    ROLLER_BACK,
+    ROLLER_FACE,
+    STUD,
+    TENSIONER,
+    TENSIONER_SPRING_X,
+    spring_post,
+    spring_seat,
+    stud_at,
 )
 from model.timing.wheels import CamPulley, CoverPost, Hub, Roller, Spacer
 

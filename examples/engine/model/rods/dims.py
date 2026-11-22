@@ -1,6 +1,6 @@
 """Dimensions the connecting rod's parts share (mm). The rod's own axes (the sub-assembly's): origin on the big end's
 axis at the rod's middle, y along the rod to the small end, z along the crank pin (the engine's x), x across."""
-from model.dims import GPIN_D, PIN_BORE, ROD_LEN, ROD_W
+from model.dims import GPIN_D, ROD_W
 
 EYE_R = 30.0            # the big end's eye outside (round the 45mm bore)
 SHOULDER_X = 35.0       # the bolt shoulders' outside, each side of the axis

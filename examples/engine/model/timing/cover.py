@@ -1,8 +1,7 @@
 """The timing covers: two flat 1.5mm steel plates in front of the belt (the upper over the cam pulleys, the lower over
 the crank's sprocket, the rollers and the pump's pulley), each held off the head's, the block's and the oil pump
 housing's front faces on spacer posts by M6 bolts. Built in the engine's axes."""
-from aicad import Datum, Extrude, Holes, Part, Sketch, hole, mm, M6
-
+from aicad import M6, Datum, Extrude, Holes, Part, Sketch, hole, mm
 from model.frames import auto, pattern
 from model.timing.dims import COVER_BACK, COVER_SPLIT, COVER_T, CRANK_HOLE
 

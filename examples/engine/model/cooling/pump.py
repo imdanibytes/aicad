@@ -5,16 +5,47 @@ spigot (forward from an ear off the cavity's side, past the belt) and leaves thr
 the block's jacket (an O-ring face gland on the block). In the engine's axes."""
 import math
 
-from aicad import M6, Cylinder, Datum, Extrude, Fillet, Holes, Part, Revolve, Sketch, deg, hole, mm
+from aicad import (
+    M6,
+    Cylinder,
+    Extrude,
+    Fillet,
+    Holes,
+    Part,
+    Revolve,
+    Sketch,
+    deg,
+    hole,
+    mm,
+)
 from aicad.kits import fluid, mech
 from aicad.kits.mech.catalogue.drive_data import PulleySpec
-
-from model.frames import auto, axial, pattern
 from model.cooling.dims import (
-    BOSS_D, BOSS_FRONT, CAVITY_D, CAVITY_FRONT, EAR, POCKET, FLANGE_R, HOUSING_BACK, IMPELLER, IMPELLER_FRONT, INLET,
-    INLET_FRONT, OUTLET, OUTLET_D, PUMP_BOLTS, PUMP_TEETH, PUMP_Y, PUMP_Z, SHAFT_D, SHAFT_FRONT, SPIGOT, WALL_FRONT,
+    BOSS_D,
+    BOSS_FRONT,
+    CAVITY_D,
+    CAVITY_FRONT,
+    EAR,
+    FLANGE_R,
+    HOUSING_BACK,
+    IMPELLER,
+    IMPELLER_FRONT,
+    INLET,
+    INLET_FRONT,
+    OUTLET,
+    OUTLET_D,
+    POCKET,
+    PUMP_BOLTS,
+    PUMP_TEETH,
+    PUMP_Y,
+    PUMP_Z,
+    SHAFT_D,
+    SHAFT_FRONT,
+    SPIGOT,
+    WALL_FRONT,
 )
 from model.dims import BLOCK_FRONT
+from model.frames import auto, axial, pattern
 from model.timing.dims import BELT_W
 
 OUTLET_GLAND = fluid.Gland(fluid.oring(20 * mm, 2.5 * mm), "face", 24.5 * mm)
@@ -66,7 +97,8 @@ class WaterPumpHousing(Part):
         self.shaft_hole = Holes((SHAFT_D + 1) * mm).through(auto(self, BOSS_FRONT, PUMP_Y, PUMP_Z, "-x"))
         self.bearing_bore = Holes(35 * mm, depth=11 * mm).through(auto(self, BOSS_FRONT, PUMP_Y, PUMP_Z, "-x"))
         self.seal_bore = Holes(26 * mm, depth=7 * mm).through(auto(self, CAVITY_FRONT, PUMP_Y, PUMP_Z, "+x"))
-        self.fit(self.bearing_bore, "J7")
+        self.fit(self.bearing_bore, "H7")   # the outer ring's stationary load
+        self.fit(self.seal_bore, "H8")      # DIN 3760
         bolt_holes_at_f, bolt_holes_at_o = pattern(self, "bolt_holes_at", (WALL_FRONT, 0, 0), "-x",
             [(WALL_FRONT, y, z) for y, z in PUMP_BOLTS])
         self.bolt_holes = Holes(hole.clearance(M6), at=bolt_holes_at_o).through(bolt_holes_at_f)
@@ -122,6 +154,7 @@ class Impeller(Part):
                 vat, offset=((PUMP_Y + r * math.cos(a)) * mm, (PUMP_Z + r * math.sin(a)) * mm),
                 turn=math.degrees(a) * deg), h * mm))
         self.bore = Holes(SHAFT_D * mm).through(auto(self, IMPELLER_FRONT, PUMP_Y, PUMP_Z, "-x"))
+        self.fit(self.bore, "G7")   # slid on the shaft's h6 (and held by the shaft's end)
 
     @property
     def designation(self) -> str:
@@ -133,8 +166,14 @@ class PumpShaft(Part):
     material = "steel"
 
     def build(self):
-        self.shaft = Cylinder(SHAFT_D / 2 * mm, (IMPELLER_FRONT + IMPELLER[1] - SHAFT_FRONT) * mm)
+        # stepped by its fits alone (one diameter): k5 under the pulley and the bearing's inner ring (a rotating
+        # load), h6 under the seal's lip (DIN 3760 asks h11) and the impeller
+        land = WALL_FRONT - SHAFT_FRONT
+        self.shaft = Cylinder(SHAFT_D / 2 * mm, land * mm)
         self.fit(self.shaft, "k5")
+        self.seal_land = Cylinder(SHAFT_D / 2 * mm, (IMPELLER_FRONT + IMPELLER[1] - WALL_FRONT) * mm).at(
+            0 * mm, 0 * mm, land * mm)
+        self.fit(self.seal_land, "h6")
 
     @property
     def designation(self) -> str:
@@ -145,6 +184,10 @@ class PumpPulley(mech.Pulley):
     process = "none"
     material = "steel"
     spec: PulleySpec = PUMP_PULLEY
+
+    def build(self):
+        super().build()
+        self.fit(self.bore_hole, "F7")   # slid on the shaft's k5
 
     @property
     def designation(self) -> str:

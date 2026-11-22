@@ -9,18 +9,74 @@ gallery from the front, its feeds from each main bore, the transfer holes, the c
 the switch's port, the dowel holes and the head bolts' taps (each in a boss cast up through the jacket)."""
 import math
 
-from aicad import M6, M8, M10, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch, hole, mm, thread
-
-from model.block.dims import (
-    BARREL_R, BAY, BAYS, BORE_BOTTOM, CAP_BOLT_Y, CAP_SEAT_Y, CAP_TAP_DEPTH, CAP_TAP_THREAD, CORE_PLUG_D, CORE_PLUG_X, CORE_PLUG_Z,
-    DOWEL_HOLE, DOWELS, END_BULKHEADS, FEED_D, GALLERY_BOSS, GALLERY_BOSS_FACE, GALLERY_BOSS_TOP, GALLERY_D, GALLERY_PLUG, GALLERY_Y, GALLERY_Z, JACKET_BOTTOM,
-    JACKET_INLET, JACKET_R, JACKET_TOP, OUTLINE, RISER_D, RISER_PLUG, RISER_Z, RISERS, SWITCH_FACE, SWITCH_THREAD, SWITCH_X, TRANSFER, TRANSFER_Y, cap_width, cap_x,
+from aicad import (
+    M6,
+    M8,
+    M10,
+    Datum,
+    Extrude,
+    Fillet,
+    Holes,
+    Part,
+    Sketch,
+    hole,
+    mm,
+    thread,
 )
-from model.frames import frame, frames, pattern
-from model.dims import (
-    BLOCK_FRONT, BLOCK_REAR, BORE, BORE_PITCH, CYL_X, DECK_Z, HEAD_BOLTS, MAIN_BORE, MAIN_X, SUMP_Z,
+from model.block.dims import (
+    BARREL_R,
+    BAY,
+    BAYS,
+    BORE_BOTTOM,
+    CAP_BOLT_Y,
+    CAP_SEAT_Y,
+    CAP_TAP_DEPTH,
+    CAP_TAP_THREAD,
+    CORE_PLUG_D,
+    CORE_PLUG_X,
+    CORE_PLUG_Z,
+    DECK_T,
+    DOWEL_HOLE,
+    DOWELS,
+    FEED_D,
+    GALLERY_BOSS,
+    GALLERY_BOSS_FACE,
+    GALLERY_BOSS_TOP,
+    GALLERY_D,
+    GALLERY_PLUG,
+    GALLERY_Y,
+    GALLERY_Z,
+    JACKET_BOTTOM,
+    JACKET_INLET,
+    JACKET_R,
+    JACKET_TOP,
+    OUTLINE,
+    RISER_D,
+    RISER_PLUG,
+    RISER_Z,
+    RISERS,
+    SWITCH_FACE,
+    SWITCH_THREAD,
+    SWITCH_X,
+    TRANSFER,
+    TRANSFER_Y,
+    cap_width,
+    cap_x,
 )
 from model.cooling.dims import PUMP_BOLTS
+from model.dims import (
+    BLOCK_FRONT,
+    BLOCK_REAR,
+    BORE,
+    BORE_PITCH,
+    CYL_X,
+    DECK_Z,
+    HEAD_BOLTS,
+    MAIN_BORE,
+    MAIN_X,
+    SUMP_Z,
+)
+from model.frames import frame, pattern
 from model.head.dims import HEAD_TAP_DEPTH, HEAD_TAP_THREAD
 from model.lubrication.dims import HOUSING_BOLTS, SUMP_BOLT_Y, SUMP_BOLTS_X
 from model.timing.cover import LOWER_POSTS
@@ -129,9 +185,9 @@ class BlockCasting(Part):
         # the head bolts' taps, down from the deck into their bosses
         self.head_taps = Holes(hole.tapped(M10, thread_length=HEAD_TAP_THREAD * mm), depth=HEAD_TAP_DEPTH * mm,
                                at=[(x * mm, y * mm) for x, y in HEAD_BOLTS]).through(self.deck_at)
-        # the coolant transfer holes through the deck, either side of each bore
-        self.transfer = Holes(TRANSFER * mm, at=[(x * mm, s * TRANSFER_Y * mm) for x in CYL_X for s in (1, -1)]
-                              ).through(self.deck_at)
+        # the coolant transfer holes through the deck, either side of each bore: down into the jacket only
+        self.transfer = Holes(TRANSFER * mm, depth=(DECK_T + 2.0) * mm,
+                              at=[(x * mm, s * TRANSFER_Y * mm) for x in CYL_X for s in (1, -1)]).through(self.deck_at)
         # the core plug bores, square to x (not to the drafted wall)
         y = surface_y(CORE_PLUG_Z)
         for i, x in enumerate(CORE_PLUG_X):

@@ -3,7 +3,6 @@ along its own +z. Bought. It is drawn still: aicad's cam drive moves the followe
 it is read by the drive's checks (no float, coil bind), not drawn (GitHub #52)."""
 from aicad import Length, mm
 from aicad.kits import mech
-
 from model.valvetrain.dims import SPRING, SPRING_INSTALLED
 
 

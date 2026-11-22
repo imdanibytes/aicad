@@ -1,11 +1,31 @@
 """The oil pickup: a steel flange on the pump housing's foot (an O-ring face gland round its port), the tube bent down
 and back along the sump's floor, and the strainer's cup over the floor's well (its mesh not drawn: its mouth is the
 oil's opening). Bought with its strainer, as a brazed assembly. In the engine's axes."""
-from aicad import M6, Cylinder, Datum, Extrude, Holes, Part, Revolve, Sketch, Spine, Sweep, hole, mm
-
-from model.frames import auto, axial, pattern
+from aicad import (
+    M6,
+    Cylinder,
+    Datum,
+    Extrude,
+    Holes,
+    Part,
+    Revolve,
+    Sketch,
+    Spine,
+    Sweep,
+    hole,
+    mm,
+)
 from model.dims import SUMP_Z
-from model.lubrication.dims import PICKUP_D, PICKUP_WALL, PICKUP_Y, PORT_D, PORT_X, STRAINER, STRAINER_D
+from model.frames import auto, axial, pattern
+from model.lubrication.dims import (
+    PICKUP_D,
+    PICKUP_WALL,
+    PICKUP_Y,
+    PORT_D,
+    PORT_X,
+    STRAINER,
+    STRAINER_D,
+)
 from model.lubrication.pump import PICKUP_BOLTS, PICKUP_GLAND
 
 FLANGE_T = 5.0
@@ -38,8 +58,9 @@ class Pickup(Part):
         self.bore = Sweep(Sketch.circle((PICKUP_D / 2 - PICKUP_WALL) * mm), spine, cut=True)
         self.port_hole = Holes(PORT_D * mm).through(auto(self, PORT_X, PICKUP_Y, SUMP_Z, '+z'))
         self.gland = Revolve(PICKUP_GLAND.section(0 * mm).on(axial(self, '+z', PORT_X, PICKUP_Y, SUMP_Z)), cut=True)
-        bolt_holes_at_f, bolt_holes_at_o = pattern(self, "bolt_holes_at", (0, 0, SUMP_Z), '+z',
-            [(PORT_X, PICKUP_Y + dy, SUMP_Z) for dy in PICKUP_BOLTS])
+        # drilled from the flange's underside, where the bolts' heads seat
+        bolt_holes_at_f, bolt_holes_at_o = pattern(self, "bolt_holes_at", (0, 0, top), '-z',
+            [(PORT_X, PICKUP_Y + dy, top) for dy in PICKUP_BOLTS])
         self.bolt_holes = Holes(hole.clearance(M6), at=bolt_holes_at_o).through(bolt_holes_at_f)
         self.port("mouth", auto(self, sx, sy, sz, '-z'))
 

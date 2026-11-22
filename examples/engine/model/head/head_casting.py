@@ -15,26 +15,96 @@ above the roof's two planes put back, each plane through the ridge (ROOF_H over 
 edge in the face, square to its side's valves."""
 import math
 
-from aicad import M6, M10, Datum, Extrude, Fillet, Holes, Part, Sketch, Spine, Sweep, deg, hole, mm, thread, xyz
-
+from aicad import (
+    M6,
+    M10,
+    Datum,
+    Extrude,
+    Fillet,
+    Holes,
+    Part,
+    Sketch,
+    Spine,
+    Sweep,
+    deg,
+    hole,
+    mm,
+    thread,
+    xyz,
+)
 from model.block.block_casting import mirrored
 from model.block.dims import DOWEL, DOWELS
-from model.frames import frame as named_frame, frames, pattern
-from model.head.dims import OIL_PLUG, oil_side_y
 from model.cooling.dims import STAT_BOLTS
-from model.timing.cover import UPPER_POSTS
 from model.dims import (
-    CAM_Z, CHAMBER_R, CYL_X, EXHAUST_HEAD_D, HEAD_BOLTS, HEAD_Z, INTAKE_HEAD_D, ROOF_H, cam_y, valve_line, valve_point,
+    CAM_Z,
+    CHAMBER_R,
+    CYL_X,
+    EXHAUST_HEAD_D,
+    HEAD_BOLTS,
+    HEAD_Z,
+    INTAKE_HEAD_D,
+    ROOF_H,
+    cam_y,
+    valve_line,
+    valve_point,
     valves,
 )
+from model.frames import frame as named_frame
+from model.frames import pattern
 from model.head.dims import (
-    CAP_BOLT_DY, CAP_TAP_DEPTH, CAP_TAP_THREAD, FILLET, FLOOR_Z, VALLEY_CORNER, HEAD_BOLT_POCKET, HEAD_BOLT_SEAT, HEAD_FRONT,
-    HEAD_REAR, OIL_D, OIL_DY, OIL_END, OIL_RISER, OIL_Z, OUTLINE, PLUG_REACH, PLUG_THREAD, PLUG_TOWER_R, PLUG_WELL,
-    PORT_BEND, PORT_D, PORT_S, RUNNER_RISE, SADDLE_HALF, SADDLES, TOP_Z, TRANSFER, TRANSFER_Y, VALLEY_DRAFT, VALLEY_X,
-    VALLEY_Y, WATER_D, WATER_END, WATER_Y, WATER_Z, FEED_D,
+    CAP_BOLT_DY,
+    CAP_TAP_DEPTH,
+    CAP_TAP_THREAD,
+    FEED_D,
+    FILLET,
+    FLOOR_Z,
+    HEAD_BOLT_POCKET,
+    HEAD_BOLT_SEAT,
+    HEAD_FRONT,
+    HEAD_REAR,
+    OIL_D,
+    OIL_DY,
+    OIL_END,
+    OIL_PLUG,
+    OIL_RISER,
+    OIL_Z,
+    OUTLINE,
+    PLUG_REACH,
+    PLUG_THREAD,
+    PLUG_TOWER_R,
+    PLUG_WELL,
+    PORT_BEND,
+    PORT_D,
+    PORT_S,
+    RUNNER_RISE,
+    SADDLE_HALF,
+    SADDLES,
+    TOP_Z,
+    TRANSFER,
+    TRANSFER_Y,
+    VALLEY_CORNER,
+    VALLEY_DRAFT,
+    VALLEY_X,
+    VALLEY_Y,
+    WATER_D,
+    WATER_END,
+    WATER_Y,
+    WATER_Z,
+    oil_side_y,
 )
+from model.timing.cover import UPPER_POSTS
 from model.valvetrain.dims import (
-    JOURNAL_D, JOURNAL_FIT, BUCKET_D, BUCKET_FIT, BUCKET_H, GUIDE_D, GUIDE_FIT, SEAT_FIT, SEAT_INSERT_H, face_s, spring_seat_s,
+    BUCKET_D,
+    BUCKET_FIT,
+    BUCKET_H,
+    GUIDE_D,
+    GUIDE_FIT,
+    JOURNAL_D,
+    JOURNAL_FIT,
+    SEAT_FIT,
+    SEAT_INSERT_H,
+    face_s,
+    spring_seat_s,
 )
 
 LENGTH = HEAD_REAR - HEAD_FRONT
@@ -193,8 +263,9 @@ class HeadCasting(Part):
             at = Datum.frame(at=(x0 * mm, side * WATER_Y * mm, WATER_Z * mm), normal=n)
             setattr(self, f"water_at_{key}", at)
             setattr(self, f"water_{key}", Holes(WATER_D * mm, depth=(abs(x0) + WATER_END) * mm).through(at))
-        self.transfer = Holes(TRANSFER * mm, at=[xyz(x=x * mm, y=s * TRANSFER_Y * mm) for x in CYL_X for s in (1, -1)]
-                              ).through(self.face_at)
+        # (blind: up to 2mm over the galleries' axes, not on through to the valley's floor)
+        self.transfer = Holes(TRANSFER * mm, depth=(WATER_Z - HEAD_Z + 2.0) * mm,
+                              at=[xyz(x=x * mm, y=s * TRANSFER_Y * mm) for x in CYL_X for s in (1, -1)]).through(self.face_at)
         # the intake gallery's front mouth tapped for its plug; the thermostat housing's bolts in the rear face over
         # the exhaust gallery's mouth; the upper timing cover's posts in the front face
         self.water_plug_tap = Holes(hole.tapped(thread.metric("M14x1.5")), depth=14 * mm).through(self.water_at_in)

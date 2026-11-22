@@ -1,8 +1,13 @@
 """A valve spring retainer: a steel cap, its flange the spring's top seat, its bore a 10deg cone that wedges the
 collets onto the stem. Bought. Its own axes: its top at z 0, down its own -z."""
 from aicad import Datum, Part, Revolve, Sketch, mm
-
-from model.valvetrain.dims import COLLET_BOTTOM_D, COLLET_TOP_D, RETAINER_D, RETAINER_FLANGE, RETAINER_H
+from model.valvetrain.dims import (
+    COLLET_BOTTOM_D,
+    COLLET_TOP_D,
+    RETAINER_D,
+    RETAINER_FLANGE,
+    RETAINER_H,
+)
 
 BOSS_D = 17.0  # the boss under the flange, inside the spring's coils
 

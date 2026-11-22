@@ -7,11 +7,29 @@ from aicad import N, check, gap, m, mm, rpm, thread
 from aicad.core.sources import Source
 from aicad.kits import mech
 from aicad.structure.data import strut_load
-
 from model.block.assembly import LOWER, UPPER
 from model.dims import (
-    BORE, BULKHEAD_W, HOUSING_DEV, JOURNAL_DEV, COMP_H, CRANK_R, CROWN_DROP, CYL_X, DECK_Z, GPIN_D, GPIN_ID, MAIN_X, OIL, OIL_TEMP,
-    PEAK_GAS_FORCE, PEAK_PRESSURE, REDLINE, ROD_LEN, ROD_W, STROKE, THRUST_JOURNAL_L,
+    BORE,
+    BULKHEAD_W,
+    COMP_H,
+    CRANK_R,
+    CROWN_DROP,
+    CYL_X,
+    DECK_Z,
+    GPIN_D,
+    GPIN_ID,
+    HOUSING_DEV,
+    JOURNAL_DEV,
+    MAIN_X,
+    OIL,
+    OIL_TEMP,
+    PEAK_GAS_FORCE,
+    PEAK_PRESSURE,
+    REDLINE,
+    ROD_LEN,
+    ROD_W,
+    STROKE,
+    THRUST_JOURNAL_L,
 )
 from model.pistons.dims import BOSS_IN, PISTON_D, SKIRT_WALL
 from model.rods.assembly import SHELL as BIG_END
@@ -39,7 +57,7 @@ def bottom_end_checks(engine):
     # --- geometry: the displacement from the bores and each piston's solved travel; the deck height stack ---------
     strokes = []
     for i in range(len(CYL_X)):
-        travel = [lk.travel(f"bore {i + 1}", a) for a in range(0, 721)]
+        travel = [lk.travel(f"bore {i + 1}", a) for a in range(721)]
         strokes.append(max(travel) - min(travel))
     swept = sum(math.pi / 4 * BORE ** 2 * s for s in strokes) / 1000.0
     yield check("displacement", abs(swept - LISTED_CC) / LISTED_CC <= 0.005, measured=f"{swept:.1f}cc",

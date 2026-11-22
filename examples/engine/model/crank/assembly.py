@@ -2,17 +2,21 @@
 body, the linkage's crank (`parts/engine.py`): built in its own axes (z along the crank's axis, the engine's x), turned
 onto the engine's x where it is placed. Its main bearing shells and thrust washers stay with the block (they don't
 turn with it)."""
-import math
 
 from aicad import M10, Assembly, joint, mm, screw_fits
 from aicad.kits import mech
 from aicad.parts import HexBolt
-
 from model.crank.crank_pulley import CrankPulley
 from model.crank.crank_sprocket import CrankSprocket
 from model.crank.crankshaft import Crankshaft
 from model.crank.dims import (
-    FLANGE_END, FLYWHEEL_T, KEY_L, NOSE_D, NOSE_SEAL_END, PULLEY_HUB, SPROCKET_W,
+    FLANGE_END,
+    FLYWHEEL_T,
+    KEY_L,
+    NOSE_D,
+    NOSE_SEAL_END,
+    PULLEY_HUB,
+    SPROCKET_W,
 )
 from model.crank.flywheel import Flywheel, bolt_circle
 from model.lubrication.pump import InnerRotor

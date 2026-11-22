@@ -3,7 +3,11 @@ with every check passing; its displacement, read from the bores and the four sol
 within 0.5%; the crowns stand at the deck at TDC; the mains, big ends, end float, fits, rods, gudgeon pins and cap bolts
 pass. The top end: the compression ratio is 10.5 within 0.2 (its chamber's closed form against the chamber's solid,
 measured); every valve clears its piston and its neighbour over the 720deg cycle; the cam drives' checks pass at the
-redline; the head bolts fit and clamp.
+redline; the head bolts fit and clamp. Step 3, the timing, oil and coolant: the HTD 8M cam belt turns both cams at
+exactly half the crank (the 21T sprocket against the 42T pulleys, tied to each CamDrive's ratio) with at least six teeth
+in mesh on the crank; the oil circuit, strainer to every big end and cam journal, and the coolant circuit, pump inlet
+through the jackets and thermostat to the outlet, are each sealed and apart, their O-rings pass at their pressures; the
+gerotor pump's flow covers the bearings' side flow at idle and at the redline.
 
 The cycle's sweep (`mech.turns_ok` over the linkage's 720deg) takes well over an hour on a 4-CPU box (the walk bisects
 the crank's close-running pairs against the block casting; GitHub #29), so the build here skips it, and its own test
@@ -131,8 +135,8 @@ def test_the_oil_and_coolant_circuits_are_sealed_and_apart(result):
     """passages_ok over the whole engine: the oil from the strainer to the four big ends and ten cam journals in one
     sealed chamber, the coolant from the pump's inlet to the thermostat's outlet in another; the glands pass."""
     for name in ("oil circuit: sealed, the strainer to every big end and cam journal, apart from the coolant",
-                 "coolant circuit: sealed, the pump's inlet through the jackets and the thermostat to its outlet, "
-                 "apart from the oil"):
+                 ("coolant circuit: sealed, the pump's inlet through the jackets and the thermostat to its outlet, "
+                  "apart from the oil")):
         found = _named(result, name)
         assert found.passed and "sealed" in found.message, found.message
     glands = [c for c in result.checks if "O-ring" in c.name]

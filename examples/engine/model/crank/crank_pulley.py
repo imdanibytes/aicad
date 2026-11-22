@@ -3,7 +3,6 @@ come with the accessory drive), held by the centre bolt. Built along its own z f
 and the hub's front faces) to the hub's back face on the sprocket; the rim 22mm deep at the front, 16mm clear of the
 sprocket for the timing covers."""
 from aicad import Cylinder, Extrude, Holes, Part, Sketch, hole, mm
-
 from model.crank.dims import NOSE_D, PULLEY_D, PULLEY_HUB, PULLEY_RIM
 from model.crank.hub import keyway_sketch
 

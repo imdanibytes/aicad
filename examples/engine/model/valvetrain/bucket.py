@@ -2,8 +2,13 @@
 modelled with the crown, one piece), its skirt sliding in the head's bore (f7 in H7). Bought. Its own axes: the
 crown's face (where the cam meets it) at z 0, the cup down its own -z."""
 from aicad import Datum, Part, Revolve, Sketch, mm
-
-from model.valvetrain.dims import BUCKET_CROWN, BUCKET_D, BUCKET_FIT, BUCKET_H, BUCKET_WALL
+from model.valvetrain.dims import (
+    BUCKET_CROWN,
+    BUCKET_D,
+    BUCKET_FIT,
+    BUCKET_H,
+    BUCKET_WALL,
+)
 
 
 class Bucket(Part):

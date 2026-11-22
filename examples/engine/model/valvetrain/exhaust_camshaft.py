@@ -2,7 +2,6 @@
 at 1.3mm), each pair phased by its cylinder's firing angle (1-3-4-2)."""
 from aicad import mm
 from aicad.kits import mech
-
 from model.valvetrain.camshaft import EngineCamshaft
 from model.valvetrain.dims import CAM_CORE_D, CAM_LENGTH, EXHAUST_CURVE, journals, lobes
 

@@ -5,21 +5,43 @@ strainer's mouth, n down out of the oil), what the engine's oil check (`model/oi
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.kits import fluid
 from aicad.parts import HexBolt, ScrewPlug, SealingRing, screw_plug, sealing_ring
-
 from model.dims import BLOCK_FRONT, SUMP_Z
 from model.lubrication.dims import (
-    DRAIN_PLUG, DRAIN_X, DRAIN_Y, FILTER_Y, FILTER_Z, GALLERY_MOUTH, HOUSING_BOLTS, HOUSING_FRONT, OUTLET, PICKUP_Y,
-    PORT_X, RETURN_X, SIDE_PLUG, SIDE_Y, SUMP_FLOOR, SUMP_T, TOP_PLUG, TOP_Z,
+    DRAIN_PLUG,
+    DRAIN_X,
+    DRAIN_Y,
+    FILTER_Y,
+    FILTER_Z,
+    GALLERY_MOUTH,
+    HOUSING_BOLTS,
+    HOUSING_FRONT,
+    OUTLET,
+    PICKUP_Y,
+    PORT_X,
+    RETURN_X,
+    SIDE_PLUG,
+    SIDE_Y,
+    SUMP_FLOOR,
+    SUMP_T,
+    TOP_PLUG,
+    TOP_Z,
 )
 from model.lubrication.dipstick import Dipstick, DipstickTube
 from model.lubrication.filter import FilterNipple, OilFilter
 from model.lubrication.pickup import FLANGE_T, Pickup
-from model.lubrication.pump import GALLERY_GLAND, PICKUP_BOLTS, PICKUP_GLAND, OilPumpHousing, OuterRotor, PumpPlate
+from model.lubrication.pump import (
+    GALLERY_GLAND,
+    PICKUP_BOLTS,
+    PICKUP_GLAND,
+    OilPumpHousing,
+    OuterRotor,
+    PumpPlate,
+)
 from model.lubrication.sump import TOP, DrainNut, Sump, SumpGasket, bolt_points
 
 HOUSING_BOLT = 50.0     # ISO 4017 M8 x 50: the housing's 31 and the plate's 5, 14 into the block
 SUMP_BOLT = 16.0        # ISO 4017 M6 x 16: the flange and the gasket, 13.5 into the block or the housing
-PICKUP_BOLT = 16.0      # ISO 4017 M6 x 16: the flange's 5, 11 into the housing's foot
+PICKUP_BOLT = 20.0      # ISO 4017 M6 x 20: the flange's 5, 15 into the housing's foot (2.5d in aluminium)
 
 
 def plug(name: str, at: tuple, axis: str, out: tuple) -> tuple:

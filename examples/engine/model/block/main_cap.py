@@ -2,7 +2,6 @@
 its bolt seats and, line bored with the block, its half of the main bore). Held by two M10 bolts into the bulkhead.
 In the engine's axes about its own middle: the joint face at z 0, the cap below it."""
 from aicad import M10, Box, Datum, Extrude, Holes, Length, Part, Sketch, hole, mm
-
 from model.block.dims import CAP_BOLT_Y, CAP_H, CAP_SEAT_Y
 from model.dims import MAIN_BORE
 

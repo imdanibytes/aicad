@@ -1,7 +1,7 @@
 """Dimensions the crank's parts share (mm). The crank's own axes: z along the crank's axis (the engine's x: the same
 numbers), its first throw toward +y (the engine's +z at crank 0: cylinder 1 at top dead centre); the crank sub-assembly
 is placed turned onto the engine's x (`axis="+x"`), so its own x is the engine's y."""
-from model.dims import BLOCK_FRONT, BLOCK_REAR, MAIN_X
+from model.dims import BLOCK_FRONT, BLOCK_REAR
 
 NOSE_SEAL_D = 38.0      # the front seal's journal, through the block's front wall
 NOSE_D = 32.0           # the nose: the sprocket and the pulley on one key

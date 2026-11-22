@@ -14,10 +14,24 @@ import math
 from aicad import M10, N, check, m, mm, rpm, screw_fits, thread
 from aicad.core.sources import Source
 from aicad.kits import mech
-
 from model.dims import (
-    BORE, CHAMBER_R, COMP_H, COMPRESSION_RATIO, CROWN_DROP, CYL_X, DECK_Z, EXHAUST_HEAD_D, GASKET_BORE, GASKET_T,
-    INTAKE_HEAD_D, PEAK_PRESSURE, REDLINE, ROOF_H, VALVE_ANGLE, valve_line, valve_x, valves,
+    BORE,
+    CHAMBER_R,
+    COMP_H,
+    COMPRESSION_RATIO,
+    CYL_X,
+    DECK_Z,
+    EXHAUST_HEAD_D,
+    GASKET_BORE,
+    GASKET_T,
+    INTAKE_HEAD_D,
+    PEAK_PRESSURE,
+    REDLINE,
+    ROOF_H,
+    VALVE_ANGLE,
+    valve_line,
+    valve_x,
+    valves,
 )
 from model.head.dims import HEAD_BOLT
 from model.valvetrain.valve import SEAT_GAP
@@ -98,7 +112,7 @@ def top_end_checks(engine):
 def compression_ratio(lk):
     """(swept + clearance) / clearance, the swept volume from cylinder 1's solved stroke, the clearance the pent roof
     over the gasket's bore, the gasket's compressed bore and the crown's drop under the deck at TDC."""
-    travel = [lk.travel("bore 1", a) for a in range(0, 360)]
+    travel = [lk.travel("bore 1", a) for a in range(360)]
     stroke = max(travel) - min(travel)
     swept = math.pi / 4 * BORE ** 2 * stroke / 1000.0
     roof = ROOF_H * CHAMBER_R ** 2 * (math.pi - 4.0 / 3.0) / 1000.0

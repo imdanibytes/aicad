@@ -1,13 +1,22 @@
 """The timing drive's wheels: the camshafts' 42-tooth pulleys and the two smooth rollers (the tensioner's, the back
 idler's) and their hubs, each built along its own z from its front face (z 0) back toward the block; placed with
 `axis="+x"` (their own x, y the engine's y, z)."""
-from aicad import M6, M10, Box, Cylinder, Datum, Holes, Length, Part, hole, mm
+from aicad import M6, M10, Box, Cylinder, Holes, Length, Part, hole, mm
 from aicad.kits import mech
 from aicad.kits.mech.catalogue.drive_data import IdlerSpec, PulleySpec
-
 from model.frames import auto, pattern
 from model.timing.dims import (
-    ARM, ARM_BACK, BELT_W, CAM_TEETH, ECC_DIR, ECCENTRIC, FACE, LUG, ROLLER_D, ROLLER_FACE, SPACER_D,
+    ARM,
+    ARM_BACK,
+    BELT_W,
+    CAM_TEETH,
+    ECC_DIR,
+    ECCENTRIC,
+    FACE,
+    LUG,
+    ROLLER_D,
+    ROLLER_FACE,
+    SPACER_D,
 )
 
 CAM_PULLEY = mech.htd8m_pulley(CAM_TEETH, belt=BELT_W * mm, bore=11 * mm, name="cam pulley")
@@ -66,7 +75,7 @@ class Hub(Part):
         self.boss = Cylinder(35 / 2 * mm, ROLLER_FACE * mm)
         if self.arm:
             # the arm: a plate behind the roller from the boss to the lug, and the lug the spring pushes up
-            (ay, az), length = ARM
+            _, length = ARM
             self.arm_plate = Box((length + 17.5) * mm, 14 * mm, ARM_BACK * mm).at(
                 (sy - length / 2 + 8.75) * mm, sz * mm, ROLLER_FACE * mm)
             self.lug = Box(LUG[0] * mm, LUG[1] * mm, LUG[2] * mm).at((sy - length) * mm, sz * mm, ROLLER_FACE * mm)

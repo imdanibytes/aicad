@@ -9,7 +9,6 @@ last):
   thermostat housing's on the head."""
 from aicad import bar
 from aicad.kits import fluid
-
 from model.cooling.dims import PRESSURE
 from model.cooling.pump import OUTLET_GLAND
 from model.cooling.thermostat import STAT_GLAND

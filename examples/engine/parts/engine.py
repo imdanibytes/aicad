@@ -20,17 +20,23 @@ main and big-end bearings (`mech.PlainBearing`: oil clearance, crush, specific l
 redline) and the crank's end float (`mech.EndFloat`), the fits (`mech.fits_ok`), the rods' buckling and the gudgeon
 pins' bending and shear at peak cylinder pressure, and the main caps' bolts' clamp against the peak main load.
 """
-from aicad import Angle, Assembly, deg, mm
-from aicad.parts import HexBolt
-from aicad.kits import mech
-
 from model.belt_drive import belt_checks
 from model.block.assembly import Block
 from model.bottom_end import bottom_end_checks
 from model.coolant import coolant_checks
 from model.cooling.assembly import Cooling
 from model.crank.assembly import Crank
-from model.dims import CAM_Z, CRANK_R, CYL_X, HEAD_BOLTS, ROD_LEN, THROW, cam_y, valve_line, valves
+from model.dims import (
+    CAM_Z,
+    CRANK_R,
+    CYL_X,
+    HEAD_BOLTS,
+    ROD_LEN,
+    THROW,
+    cam_y,
+    valve_line,
+    valves,
+)
 from model.head.assembly import Head
 from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.lubrication.assembly import Lubrication
@@ -43,10 +49,20 @@ from model.timing.wheels import Eccentric, Roller
 from model.top_end import top_end_checks
 from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet, ValveSprings
 from model.valvetrain.dims import (
-    BUCKET_D, CAM_FRONT, EXHAUST_TIMING, INTAKE_TIMING, SPRING, SPRING_INSTALLED, lash,
+    BUCKET_D,
+    CAM_FRONT,
+    EXHAUST_TIMING,
+    INTAKE_TIMING,
+    SPRING,
+    SPRING_INSTALLED,
+    lash,
 )
 from model.valvetrain.exhaust_camshaft import ExhaustCamshaft
 from model.valvetrain.intake_camshaft import IntakeCamshaft
+
+from aicad import Angle, Assembly, deg, mm
+from aicad.kits import mech
+from aicad.parts import HexBolt
 
 
 class Engine(Assembly):

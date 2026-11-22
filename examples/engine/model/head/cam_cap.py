@@ -2,7 +2,6 @@
 seats and, line bored with the head, its half of the journal's bore: H7). Two M6 bolts into the saddle under it. Its
 own axes: the joint face at z 0 on the cam's axis, the cap above it, the bore along x."""
 from aicad import M6, Box, Datum, Extrude, Holes, Length, Part, Sketch, hole, mm
-
 from model.head.dims import CAP_BOLT_DY, CAP_H, SADDLE_HALF
 from model.valvetrain.dims import JOURNAL_D, JOURNAL_FIT
 

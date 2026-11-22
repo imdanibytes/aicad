@@ -4,7 +4,6 @@ export and render): it is placed in each chamber so the chamber's volume is meas
 (`aicad measure parts/engine.py "volume(engine.head.chambers[0])"`), which the compression ratio's check reads
 against (tests/test_engine.py). Its own axes: the bore's axis, the head's face at z 0."""
 from aicad import Tool
-
 from model.head.head_casting import pent_roof
 
 

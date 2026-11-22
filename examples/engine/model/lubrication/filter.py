@@ -3,10 +3,17 @@ housing's boss, its bore the filtered oil's way back. The filter: Ø76 x 100 (a 
 threaded on the nipple, its gasket on the boss's face round the groove, its inlet holes over the groove; drawn as
 its can (the element inside not drawn: the can is hollow, the oil's way through it from the inlet holes to the
 centre). Both built along their own z from the boss's face (z 0) out (the engine's -x), placed `axis="-x"`."""
-from aicad import Cylinder, Datum, Extrude, Holes, Part, Sketch, Thread, hole, mm, thread
-
+from aicad import Cylinder, Extrude, Holes, Part, Sketch, hole, mm, thread
 from model.frames import auto, pattern
-from model.lubrication.dims import FILTER_D, FILTER_L, FILTER_THREAD, GROOVE, NIPPLE_BORE, NIPPLE_IN, NIPPLE_L
+from model.lubrication.dims import (
+    FILTER_D,
+    FILTER_L,
+    FILTER_THREAD,
+    GROOVE,
+    NIPPLE_BORE,
+    NIPPLE_IN,
+    NIPPLE_L,
+)
 
 UNF34 = thread.unified(FILTER_THREAD)
 BASE_T = 4.0            # the can's base plate (its threaded hub)
@@ -37,7 +44,7 @@ class OilFilter(Part):
         self.can = Cylinder(FILTER_D / 2 * mm, (FILTER_L - gt) * mm).at(0 * mm, 0 * mm, gt * mm)
         self.inside = Holes((FILTER_D - 2) * mm, depth=(FILTER_L - gt - 1 - BASE_T) * mm).through(
             auto(self, 0, 0, gt + BASE_T, '-z'))
-        self.hub = Holes(hole.tapped(UNF34), depth=BASE_T * mm)  # the base's thread, at its tap drill.through(auto(self, 0, 0, gt, '-z'))
+        self.hub = Holes(hole.tapped(UNF34), depth=BASE_T * mm).through(auto(self, 0, 0, gt, "-z"))  # the base's thread, at its tap drill
         r = (GROOVE[0] + GROOVE[1]) / 2
         inlets_at_f, inlets_at_o = pattern(self, "inlets_at", (0, 0, gt), '-z',
             [((r * mm * c) / mm, (r * mm * s) / mm, gt) for c, s in ((1, 0), (0, 1), (-1, 0), (0, -1))])

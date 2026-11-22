@@ -2,8 +2,12 @@
 retainer wedges onto it. Bought. Its own axes: the stem's along z, its top at z 0, the half on +x (the pair's other
 turned 180deg)."""
 from aicad import Datum, Part, Revolve, Sketch, deg, mm
-
-from model.valvetrain.dims import COLLET_BOTTOM_D, COLLET_GROOVE_D, COLLET_L, COLLET_TOP_D
+from model.valvetrain.dims import (
+    COLLET_BOTTOM_D,
+    COLLET_GROOVE_D,
+    COLLET_L,
+    COLLET_TOP_D,
+)
 
 
 class Collet(Part):

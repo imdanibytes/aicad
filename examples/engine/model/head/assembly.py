@@ -5,14 +5,31 @@ sub-assemblies, and their threads in the block's taps are allowed there, bolt by
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.kits import mech
 from aicad.parts import HexBolt, ScrewPlug, SealingRing, screw_plug, sealing_ring
-
 from model.dims import (
-    CAM_Z, CYL_X, EXHAUST_HEAD_D, HEAD_Z, INTAKE_HEAD_D, cam_y, valve_line, valve_point, valves,
+    CAM_Z,
+    CYL_X,
+    EXHAUST_HEAD_D,
+    HEAD_Z,
+    INTAKE_HEAD_D,
+    cam_y,
+    valve_line,
+    valve_point,
+    valves,
 )
 from model.head.cam_cap import CamCap
 from model.head.chamber_space import ChamberSpace
 from model.head.dims import (
-    CAP_BOLT, CAP_BOLT_DY, CAP_H, HEAD_FRONT, HEAD_REAR, OIL_DY, OIL_PLUG, OIL_RISER, OIL_Z, SADDLES, oil_side_y,
+    CAP_BOLT,
+    CAP_BOLT_DY,
+    CAP_H,
+    HEAD_FRONT,
+    HEAD_REAR,
+    OIL_DY,
+    OIL_PLUG,
+    OIL_RISER,
+    OIL_Z,
+    SADDLES,
+    oil_side_y,
 )
 from model.head.head_casting import HeadCasting
 from model.head.head_gasket import HeadGasket

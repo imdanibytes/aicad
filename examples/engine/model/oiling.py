@@ -18,9 +18,9 @@ from aicad import N, bar, check, mm, rpm
 from aicad.core.iso286 import deviations_um
 from aicad.core.sources import Source
 from aicad.kits import fluid, mech
-
 from model.block.assembly import LOWER, UPPER
 from model.bottom_end import HOUSING, JOURNAL
+from model.cooling.dims import SPIGOT
 from model.crank.dims import OIL_HOLE
 from model.dims import CYL_X, IDLE, MAIN_X, OIL, OIL_TEMP, PEAK_GAS_FORCE, REDLINE
 from model.head.dims import FEED_D, SADDLES
@@ -29,8 +29,6 @@ from model.lubrication.gerotor import displacement
 from model.lubrication.pump import GALLERY_GLAND, PICKUP_GLAND
 from model.rods.assembly import SHELL as BIG_END
 from model.valvetrain.dims import JOURNAL_D, JOURNAL_FIT
-
-from model.cooling.dims import SPIGOT
 
 RELIEF = 4.5            # bar: the pump's relief valve (gauge) - the redline's feed pressure and the gallery gland's
 IDLE_FEED = 1.0         # bar: the least feed pressure at hot idle (gauge): the warning switch's 0.3 to 0.5 with margin

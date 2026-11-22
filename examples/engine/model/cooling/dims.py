@@ -6,7 +6,7 @@ jacket round the four barrels -> the deck's eight transfer holes -> the head gas
 galleries (the intake side's plugged at its front mouth) -> the exhaust gallery's rear mouth -> the thermostat
 (drawn open) -> its housing's outlet spigot -> the radiator's hose."""
 from model.dims import BLOCK_FRONT, BLOCK_REAR
-from model.timing.dims import BELT_X, FACE, FACE_BACK, PUMP
+from model.timing.dims import FACE, FACE_BACK, PUMP
 
 PUMP_Y, PUMP_Z = PUMP
 PLATE_T = 4.0           # the pump's back plate (steel), on the block's front face

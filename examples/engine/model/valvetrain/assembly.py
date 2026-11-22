@@ -7,7 +7,6 @@ engine's, `parts/engine.py`); what stands still round them is `ValveSprings`.
   the bucket's face where the base circle meets it, its own +z up the valve's axis toward the cam.
 - `ValveSprings`: the sixteen springs and stem seals, each on its valve's axis in the head (the engine's axes)."""
 from aicad import Assembly, deg, mm
-
 from model.dims import valve_line, valve_point, valves
 from model.valvetrain.bucket import Bucket
 from model.valvetrain.collet import Collet

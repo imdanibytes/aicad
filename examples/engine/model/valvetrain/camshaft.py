@@ -5,7 +5,6 @@ engine's +x by its `mech.CamDrive`. The intake and exhaust shafts differ only in
 `ExhaustCamshaft`)."""
 from aicad import M10, Datum, Holes, hole, mm
 from aicad.kits import mech
-
 from model.head.dims import SADDLES
 from model.valvetrain.dims import JOURNAL_FIT
 

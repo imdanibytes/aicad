@@ -4,9 +4,14 @@ the stem down its own -z, the head's face (the combustion face, in the roof's pl
 
 The two classes (`IntakeValve`, `ExhaustValve`) differ in head, length, steel and stem class."""
 from aicad import Datum, Part, Revolve, Sketch, mm
-
 from model.dims import STEM_D
-from model.valvetrain.dims import COLLET_GROOVE_D, COLLET_L, RETAINER_TOP, SEAT_FACE, SEAT_MARGIN
+from model.valvetrain.dims import (
+    COLLET_GROOVE_D,
+    COLLET_L,
+    RETAINER_TOP,
+    SEAT_FACE,
+    SEAT_MARGIN,
+)
 
 SEAT_GAP = 0.02  # mm: the head's margin and seat face drawn this far inside the insert's (radially)
 STEM = 5    # the profile's segments: the stem's ground length, the combustion face

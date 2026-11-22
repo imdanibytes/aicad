@@ -2,7 +2,6 @@
 ring's nitrided face are not modelled: a later capability, bought piston rings). Built about its own y, from y 0 up
 its height."""
 from aicad import Length, Part, Revolve, Sketch, mm
-
 from model.dims import BORE
 
 

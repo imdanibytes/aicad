@@ -3,8 +3,14 @@ held by six M10 bolts. Built along its own z from its face on the crank's flange
 import math
 
 from aicad import M10, Cylinder, Holes, Part, hole, mm
-
-from model.crank.dims import FLYWHEEL_BOLT_PCD, FLYWHEEL_BOLTS, FLYWHEEL_D, FLYWHEEL_T, SPIGOT_D, SPIGOT_H
+from model.crank.dims import (
+    FLYWHEEL_BOLT_PCD,
+    FLYWHEEL_BOLTS,
+    FLYWHEEL_D,
+    FLYWHEEL_T,
+    SPIGOT_D,
+    SPIGOT_H,
+)
 
 
 def bolt_circle():

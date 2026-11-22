@@ -4,18 +4,48 @@ oil pressure switch, and the head's dowels. The slider-crank linkage's ground (`
 axes."""
 from aicad import M10, Assembly, deg, mm, screw_fits
 from aicad.kits import mech
-from aicad.parts import DowelPin, HexBolt, ScrewPlug, SealingRing, screw_plug, sealing_ring
-
+from aicad.parts import (
+    DowelPin,
+    HexBolt,
+    ScrewPlug,
+    SealingRing,
+    screw_plug,
+    sealing_ring,
+)
 from model.block.block_casting import BlockCasting, surface_y
 from model.block.core_plug import CorePlug
 from model.block.dims import (
-    CAP_BOLT, CAP_BOLT_Y, CAP_H, CORE_PLUG_X, CORE_PLUG_Z, DOWEL, DOWEL_HOLE, DOWEL_LEN, DOWELS, GALLERY_PLUG,
-    GALLERY_Y, GALLERY_Z, RISER_PLUG, RISER_Z, RISERS, SWITCH_FACE, SWITCH_X, cap_width, cap_x,
+    CAP_BOLT,
+    CAP_BOLT_Y,
+    CAP_H,
+    CORE_PLUG_X,
+    CORE_PLUG_Z,
+    DOWEL,
+    DOWEL_HOLE,
+    DOWEL_LEN,
+    DOWELS,
+    GALLERY_PLUG,
+    GALLERY_Y,
+    GALLERY_Z,
+    RISER_PLUG,
+    RISER_Z,
+    RISERS,
+    SWITCH_FACE,
+    SWITCH_X,
+    cap_width,
+    cap_x,
 )
 from model.block.main_cap import MainCap
 from model.block.oil_pressure_switch import OilPressureSwitch
 from model.dims import (
-    BLOCK_FRONT, BLOCK_REAR, BULKHEAD_W, DECK_Z, MAIN_D, MAIN_SHELL_W, MAIN_WALL, MAIN_X, THRUST_MAIN,
+    BLOCK_REAR,
+    BULKHEAD_W,
+    DECK_Z,
+    MAIN_D,
+    MAIN_SHELL_W,
+    MAIN_WALL,
+    MAIN_X,
+    THRUST_MAIN,
 )
 
 # the main shells: trimetal, the upper (in the block) grooved with an oil hole, the lower (in the cap) plain; walls

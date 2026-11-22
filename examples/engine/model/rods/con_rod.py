@@ -2,10 +2,18 @@
 bolted on by two M8 bolts through its shoulders. The small end runs on the floating gudgeon pin (F7 over the pin's
 h5); the big end carries two shells on the crank pin. Its own axes: the big end's axis on z, the rod along +y."""
 from aicad import M8, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm
-
 from model.dims import PIN_BORE, ROD_LEN, ROD_W
 from model.rods.dims import (
-    BEAM_ROOT, BEAM_TIP, BOLT_X, EYE_R, FLANGE, SHOULDER_TOP, SHOULDER_X, SMALL_END_BORE, SMALL_END_R, WEB,
+    BEAM_ROOT,
+    BEAM_TIP,
+    BOLT_X,
+    EYE_R,
+    FLANGE,
+    SHOULDER_TOP,
+    SHOULDER_X,
+    SMALL_END_BORE,
+    SMALL_END_R,
+    WEB,
 )
 
 

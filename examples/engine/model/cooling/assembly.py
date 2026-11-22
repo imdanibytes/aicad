@@ -2,16 +2,32 @@
 of the cam belt), the outlet's O-ring, the thermostat and its housing on the head's rear face, and the plug in the
 head's intake water gallery's front mouth. In the engine's axes. Its ports: `inlet` (the pump's spigot's mouth) and
 `outlet` (the thermostat housing's), what the engine's coolant check (`model/coolant.py`) opens the circuit at."""
-from aicad import M6, Assembly, mm, screw_fits
+from aicad import Assembly, mm
 from aicad.kits import fluid, mech
 from aicad.parts import HexBolt, LipSeal
-
 from model.cooling.dims import (
-    BOSS_FRONT, CAVITY_FRONT, OUTLET, PUMP_BOLTS, PUMP_Y, PUMP_Z, SHAFT_FRONT, STAT_BACK, STAT_BODY,
-    STAT_BOLTS, STAT_Y, STAT_Z, WALL_FRONT,
+    BOSS_FRONT,
+    CAVITY_FRONT,
+    OUTLET,
+    PUMP_BOLTS,
+    PUMP_Y,
+    PUMP_Z,
+    SHAFT_FRONT,
+    STAT_BACK,
+    STAT_BODY,
+    STAT_BOLTS,
+    STAT_Y,
+    STAT_Z,
+    WALL_FRONT,
 )
 from model.cooling.pump import (
-    OUTLET_GLAND, SEAL, Impeller, PumpPulley, PumpShaft, WaterPumpHousing, WaterPumpPlate,
+    OUTLET_GLAND,
+    SEAL,
+    Impeller,
+    PumpPulley,
+    PumpShaft,
+    WaterPumpHousing,
+    WaterPumpPlate,
 )
 from model.cooling.thermostat import STAT_GLAND, Thermostat, ThermostatHousing
 from model.dims import BLOCK_FRONT

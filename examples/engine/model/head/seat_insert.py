@@ -3,7 +3,6 @@ after pressing. Its bore is its valve's head over the margin, then the seat face
 (`head_d` and `throat`). Its own axes: its bottom (in the roof's plane) at z 0, up its own +z along the valve's
 axis."""
 from aicad import Datum, Length, Part, Revolve, Sketch, mm
-
 from model.valvetrain.dims import SEAT_FACE, SEAT_FIT, SEAT_INSERT_H, SEAT_MARGIN
 
 

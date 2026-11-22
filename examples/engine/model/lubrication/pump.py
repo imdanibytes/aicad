@@ -6,20 +6,63 @@ the plugs' and the bolts' holes drilled (model/lubrication/dims.py has the oil's
 cavity's back wall, a 5mm steel plate between the housing and the block, carrying the gallery's O-ring (a face gland).
 `InnerRotor` (on the crank's flats: a child of the crank) and `OuterRotor` (sintered steel, in the cavity's bore):
 the gerotor (`model/lubrication/gerotor.py`). All in the engine's axes but the inner rotor, in the crank's."""
-from aicad import M8, Datum, Draft, Extrude, Fillet, Holes, Part, Revolve, Sketch, deg, hole, mm, thread
+from aicad import (
+    M8,
+    Datum,
+    Draft,
+    Extrude,
+    Fillet,
+    Holes,
+    Part,
+    Revolve,
+    Sketch,
+    deg,
+    hole,
+    mm,
+    thread,
+)
 from aicad.kits import fluid
-
-from model.frames import auto, axial, frame, pattern
 from model.crank.dims import NOSE_SEAL_D, PUMP_FLATS
 from model.dims import BLOCK_FRONT, SUMP_Z
+from model.frames import auto, axial, frame, pattern
 from model.lubrication.dims import (
-    CAVITY_BACK, CAVITY_FRONT, ECC, FILTER_THREAD, FILTER_Y, FILTER_Z, GALLERY_MOUTH, GEN_R, GROOVE, HOUSING_BACK,
-    FRONT_BOLT_X, HOUSING_BOLTS, HOUSING_FRONT, INLET, KIDNEY_D, KIDNEY_FRONT, LEDGE, NIPPLE_IN, OUTER_D, OUTLET, OUTLINE, PICKUP_Y,
-    PORT_D, PORT_X, RETURN_D, RETURN_X, ROLLER_R, ROTOR_W, SIDE_PLUG, SIDE_Y, SUMP_BOLT_Y,
-    SUMP_FRONT_BOLTS, TOP_PLUG, TOP_Z,
+    CAVITY_BACK,
+    CAVITY_FRONT,
+    ECC,
+    FILTER_THREAD,
+    FILTER_Y,
+    FILTER_Z,
+    FRONT_BOLT_X,
+    GALLERY_MOUTH,
+    GEN_R,
+    GROOVE,
+    HOUSING_BACK,
+    HOUSING_BOLTS,
+    HOUSING_FRONT,
+    INLET,
+    KIDNEY_D,
+    KIDNEY_FRONT,
+    LEDGE,
+    NIPPLE_IN,
+    OUTER_D,
+    OUTLET,
+    OUTLINE,
+    PICKUP_Y,
+    PORT_D,
+    PORT_X,
+    RETURN_D,
+    RETURN_X,
+    ROLLER_R,
+    ROTOR_W,
+    SIDE_PLUG,
+    SIDE_Y,
+    SUMP_BOLT_Y,
+    SUMP_FRONT_BOLTS,
+    TOP_PLUG,
+    TOP_Z,
 )
-from model.timing.cover import LOWER_POSTS
 from model.lubrication.gerotor import OUTER_LOBES, inner_profile, lobe_centres
+from model.timing.cover import LOWER_POSTS
 
 GALLERY_GLAND = fluid.Gland(fluid.oring(20 * mm, 2.5 * mm), "face", 24.5 * mm)  # round the gallery's mouth
 PICKUP_GLAND = fluid.Gland(fluid.oring(15.5 * mm, 2 * mm), "face", 19 * mm)   # the pickup's flange
@@ -92,7 +135,7 @@ class OilPumpHousing(Part):
         m6 = thread.metric("M6")
         pickup_taps_at_f, pickup_taps_at_o = pattern(self, "pickup_taps_at", (0, 0, SUMP_Z), "-z",
             [(PORT_X, PICKUP_Y + dy, SUMP_Z) for dy in PICKUP_BOLTS])
-        self.pickup_taps = Holes(hole.tapped(m6), depth=12 * mm, at=pickup_taps_at_o).through(pickup_taps_at_f)
+        self.pickup_taps = Holes(hole.tapped(m6, thread_length=15 * mm), depth=18 * mm, at=pickup_taps_at_o).through(pickup_taps_at_f)
         sump_taps_at_f, sump_taps_at_o = pattern(self, "sump_taps_at", (0, 0, SUMP_Z), "-z",
             [(-206.0, s * SUMP_BOLT_Y, SUMP_Z) for s in (1, -1)] + [(FRONT_BOLT_X, y, SUMP_Z) for y in SUMP_FRONT_BOLTS])
         self.sump_taps = Holes(hole.tapped(m6), depth=12 * mm, at=sump_taps_at_o).through(sump_taps_at_f)

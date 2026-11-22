@@ -1,7 +1,6 @@
 """The rod's cap: the big end's lower half, forged with the rod and cut from it, tapped M8 for the rod bolts. In the
 rod's own axes: below the split face (y 0)."""
 from aicad import M8, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm
-
 from model.dims import PIN_BORE, ROD_W
 from model.rods.dims import BOLT_X, CAP_BOSS, EYE_R, SHOULDER_X, TAP_DEPTH, TAP_THREAD
 

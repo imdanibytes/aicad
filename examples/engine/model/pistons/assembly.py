@@ -1,10 +1,9 @@
 """A piston and its pin: the piston, its two compression rings and oil ring in their grooves, the floating gudgeon
 pin and its two circlips. One class placed four times; each is the linkage's slider (`parts/engine.py`), placed
 turned onto the engine's x (its own z along the gudgeon pin)."""
-from aicad import Assembly, deg, joint, mm
+from aicad import Assembly, joint, mm
 from aicad.kits import mech
 from aicad.parts import Circlip
-
 from model.pistons.compression_ring import CompressionRing
 from model.pistons.dims import CLIP, RING_SIDE, groove_tops
 from model.pistons.gudgeon_pin import GudgeonPin

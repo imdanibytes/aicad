@@ -4,9 +4,16 @@ its compressed thickness, the block's deck's outline, with its openings: the fou
 coolant's transfer holes, the ten head bolts, the two dowels and the two oil risers. In the engine's axes, on the
 deck."""
 from aicad import Box, Holes, Part, mm, xyz
-
 from model.block.dims import DOWELS
-from model.dims import BLOCK_FRONT, BLOCK_REAR, CYL_X, DECK_Z, GASKET_BORE, GASKET_T, HEAD_BOLTS
+from model.dims import (
+    BLOCK_FRONT,
+    BLOCK_REAR,
+    CYL_X,
+    DECK_Z,
+    GASKET_BORE,
+    GASKET_T,
+    HEAD_BOLTS,
+)
 from model.head.dims import OIL_D, OIL_RISER, TRANSFER, TRANSFER_Y
 
 DECK_HALF = 57.5   # the block's deck's half width (model/block/dims.py OUTLINE)

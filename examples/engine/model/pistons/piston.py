@@ -3,11 +3,21 @@ pin bosses bored for the floating gudgeon pin with a circlip groove in each. Tur
 the bosses and the pin's bore along its own z."""
 from aicad import Cylinder, Datum, Holes, Part, Revolve, Sketch, mm
 from aicad.parts import circlip_groove
-
 from model.dims import COMP_H
 from model.pistons.dims import (
-    BELT_INSIDE, BOSS_IN, BOSS_R, CLIP, CROWN_T, PIN_BORE, PIN_END, PIN_FLOAT, PISTON_D, RING_DEPTH, SKIRT_BELOW,
-    SKIRT_WALL, groove_tops,
+    BELT_INSIDE,
+    BOSS_IN,
+    BOSS_R,
+    CLIP,
+    CROWN_T,
+    PIN_BORE,
+    PIN_END,
+    PIN_FLOAT,
+    PISTON_D,
+    RING_DEPTH,
+    SKIRT_BELOW,
+    SKIRT_WALL,
+    groove_tops,
 )
 
 

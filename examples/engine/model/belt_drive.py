@@ -19,7 +19,6 @@ from aicad import check, mass
 from aicad.core.sources import Source
 from aicad.kits import mech
 from aicad.kits.mech.belt_path import Circle2, solve, teeth_in_mesh
-
 from model.dims import IDLE, REDLINE
 from model.timing.dims import CRANK, EXHAUST, IDLER, INTAKE, PUMP, ROLLER_D, TENSIONER
 

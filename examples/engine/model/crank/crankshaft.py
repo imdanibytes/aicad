@@ -7,15 +7,40 @@ import math
 
 from aicad import M10, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm, thread
 from aicad.kits import mech
-
 from model.crank.dims import (
-    CENTRE_BOLT, CHEEK_PIN_R, CW_HALF, CW_R, FLANGE_D, FLANGE_END, FLANGE_START, FLYWHEEL_BOLT_PCD, FLYWHEEL_BOLTS,
-    KEY_L, NOSE_D, REAR_JOURNAL_END, NOSE_END, NOSE_SEAL_D, NOSE_SEAL_END, OIL_HOLE, PUMP_FLATS, SPIGOT_D, SPIGOT_H,
+    CENTRE_BOLT,
+    CHEEK_PIN_R,
+    CW_HALF,
+    CW_R,
+    FLANGE_D,
+    FLANGE_END,
+    FLANGE_START,
+    FLYWHEEL_BOLT_PCD,
+    FLYWHEEL_BOLTS,
+    KEY_L,
+    NOSE_D,
+    NOSE_END,
+    NOSE_SEAL_D,
+    NOSE_SEAL_END,
+    OIL_HOLE,
+    PUMP_FLATS,
+    REAR_JOURNAL_END,
+    SPIGOT_D,
+    SPIGOT_H,
+)
+from model.dims import (
+    CRANK_R,
+    CYL_X,
+    MAIN_D,
+    MAIN_JOURNAL_L,
+    MAIN_X,
+    PIN_D,
+    PIN_L,
+    THROW,
+    THRUST_JOURNAL_L,
+    THRUST_MAIN,
 )
 from model.lubrication.dims import CAVITY_BACK, CAVITY_FRONT
-from model.dims import (
-    CRANK_R, CYL_X, MAIN_D, MAIN_JOURNAL_L, MAIN_X, PIN_D, PIN_L, THROW, THRUST_JOURNAL_L, THRUST_MAIN,
-)
 
 
 def journal_length(i: int) -> float:
@@ -103,6 +128,8 @@ class Crankshaft(Part):
             self.port(f"pin_oil_{i + 1}", getattr(self, f"oil_at_{i + 1}"))
         for i, (at, depth) in enumerate(drills):
             setattr(self, f"oil_{i + 1}", Holes(OIL_HOLE * mm, depth=depth * mm).through(at))
+            self.allow("cnc-hole-depth", on=getattr(self, f"oil_{i + 1}"), reason="a crank's oil drilling is "
+                       "gun-drilled, pin to main in one pass: about 11 x its diameter")
         # each feeding main cross drilled through its middle (the pin's drilling ends in it), so the drilling takes oil
         # from the upper shell's groove whichever way its pin points
         for i in (0, 1, 3, 4):

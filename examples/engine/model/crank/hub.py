@@ -1,7 +1,6 @@
 """The hub keyway shared by the sprocket and the pulley on the crank's nose (DIN 6885-1, 10 x 8 on a Ø32)."""
 from aicad import Sketch, mm
 from aicad.kits import mech
-
 from model.crank.dims import NOSE_D
 
 

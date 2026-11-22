@@ -77,21 +77,26 @@ its end's distance), fixed with its case in the unit tests.
 
 ## Outcome
 
-Measured on the 4-CPU cloud box, other work running beside it:
+Measured on the 4-CPU cloud box:
 
 | sweep | before | after |
 | --- | --- | --- |
-| the robot arm's J1 swing, 300deg, belts on the turning body | 184s, then a false belt-routing failure | 21s, a real result |
-| the car engine's cycle, 720deg, 3,876 pairs (bottom end) | not finished in 28 minutes; 2.5 hours estimated | 9m45s, passing |
-| the router's `turns` golden | | word for word the same |
+| the robot arm's J1 swing, 300deg, belts on the turning body | 184s, then a false belt-routing failure | 20s, a real result |
+| the car engine's cycle, 720deg, 3,876 pairs (bottom end) | not finished in 28 minutes; 2.5 hours estimated | 5m57s, passing |
+| the router's cold build, every check | 236s | 259s, its goldens word for word the same |
 
-In the engine's run the tiers proved every pair between the steps with 1,045 interval proofs (19s) and 486 mesh
-bounds; OCCT was asked 75 times (41s), where the block casting against one rod alone had taken 626 probes and 20
-minutes. What is left of its ten minutes: the six distinct poses of the crankshaft against the casting and the main
-caps at the steps, about 14s each on the mesh tier (two large meshes running 1 to 2mm apart over all five mains),
-and the swept volumes of 54 free pairs (85s).
+The first merge (2ab71c2) made the router's cold build 1,466s: two plates a millimetre apart over their whole faces
+cost the mesh tier seconds of spheres that prove nothing, where OCCT reads their few analytic faces in a
+millisecond. The meshes' walk now has a budget (`triangles.WALK`; `swept.CROSSING` for an envelope's second pass): a
+pair that outruns it is read by OCCT, and is not asked again in that sweep. That made the engine quicker too (its
+crankshaft against the casting was 14s a pose on the meshes). The router's 23s are its meshes built and walks that
+come to nothing within budget.
 
-Carry-overs: that close-running step reading (a tighter tree than spheres, or the envelope asked at the steps too);
+In the engine's run the tiers prove every pair between the steps; OCCT is asked 364 times (125s). What is left of
+its six minutes: those readings, the envelopes of 141 pairs (102s) and the swept volumes of 54 free pairs (81s).
+
+Carry-overs: a tighter tree than spheres (boxes in the pair's own frame) would let the meshes read close-running
+plates and drop the budget; whether a mesh is worth building is still decided by a face count (`WORTH`);
 multi-joint sweeps (#30) still sample the joints not being swept; a drag chain and a cable that bends are still
 re-solved at every pose on the old path; a roller chain drive is not modelled (a feature, Daniel 2026-11-22); the
 mesh tier is single-threaded numpy; `Spin` and `Slide` sweeps go through the same tiers but were not re-measured

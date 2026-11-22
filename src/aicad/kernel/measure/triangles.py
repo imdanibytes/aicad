@@ -176,7 +176,7 @@ def _seed(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray) -> floa
 
 
 def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band: float = 0.0,
-            stop: float | None = None, enough: float = np.inf):
+            stop: float | None = None, enough: float = np.inf, budget: int | None = None):
     """`(distance, ix, iy, d)` of two trees' triangles, `tx`'s moved by `rotation` and `shift` into `ty`'s frame: the
     least distance between a triangle of each, and every pair of triangles (`ix`, `iy`: indices into each tree's
     `tris`; `d`: each pair's distance) within `band` of it. With `stop`, the walk ends as soon as a pair of points
@@ -184,7 +184,9 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
     are farther apart than `stop`. With `enough`, no two nodes whose spheres are farther apart than it are walked: the
     distance given is then the least of `enough` and the triangles', a lower bound still (a caller that asks only
     whether the trees are apart, and by a little, walks none of two parts far from each other). None when the walk
-    outgrows `FRONTIER`."""
+    outgrows `FRONTIER`, or reads more pairs of nodes and of triangles than `budget` (a caller with a quicker way to
+    its answer when the trees run close over a wide area)."""
+    spent = 0
     nx, ny = np.array([1], dtype=np.int64), np.array([1], dtype=np.int64)
     best = _seed(tx, ty, rotation, shift)
     if stop is not None and best <= stop:
@@ -192,6 +194,9 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
     capped = False
     leaf_x, leaf_y = [], []
     while len(nx):
+        spent += len(nx)
+        if budget is not None and spent > budget:
+            return None
         cx = tx.centre[nx] @ rotation.T + shift
         apart = np.linalg.norm(cx - ty.centre[ny], axis=1)
         rx, ry = tx.radius[nx], ty.radius[ny]
@@ -219,6 +224,8 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
     if not leaf_x:
         return (min(best, enough), None, None, None) if capped else None
     lx, ly = np.concatenate(leaf_x), np.concatenate(leaf_y)
+    if budget is not None and spent + len(lx) * LEAF * LEAF > budget:
+        return None
     # the leaves found before `best` fell are read again against it, nearest first, in blocks
     cx = tx.centre[lx] @ rotation.T + shift
     lower = np.linalg.norm(cx - ty.centre[ly], axis=1) - tx.radius[lx] - ty.radius[ly]
@@ -344,6 +351,11 @@ def _relative(tx, ty) -> tuple:
 ENOUGH = 0.5  # mm: `apart` proves a pair this far past `clear` at most, and walks no two nodes farther apart
 
 
+WALK = 300_000  # pairs of nodes and triangles `apart` reads at most: past it the meshes do not say, and OCCT does
+# (two plates a millimetre apart over their whole faces: seconds of spheres that prove nothing, against OCCT's few
+# analytic faces in a millisecond; a belt's band against a bearing 85mm off is a few thousand pairs)
+
+
 WORTH = 48  # faces, of the two units together, from which the mesh tier is read before OCCT's extrema
 
 
@@ -353,17 +365,20 @@ def worth(ux, uy) -> bool:
     return len(ux.faces) + len(uy.faces) >= WORTH
 
 
-def apart(ux, uy, tx, ty, clear: float, whole: bool = False) -> float | None:
+def apart(ux, uy, tx, ty, clear: float, whole: bool = False, spent: list | None = None) -> float | None:
     """A lower bound on two units' distance, each moved (`tx`, `ty`: `gp_Trsf`s, None: as placed), when it is past
     `clear`: their triangles' distance (or `ENOUGH` past what proves them apart, when they are farther; with `whole`,
     their distance however far) less each mesh's `SLACK`, and neither with a point inside the other
     (`_Unit.holds`: one wholly inside the other has faces apart). None when the meshes cannot say: one has none, or
-    the bound is not past `clear` (the pair is then read exactly)."""
+    the bound is not past `clear` (the pair is then read exactly), or the walk ran out of `WALK` (`spent`, when
+    given, then gains a True: the pair runs close over a wide area, and will at its next pose too)."""
     mx, my = mesh_of(ux), mesh_of(uy)
     if mx is None or my is None:
         return None
     stop = clear + 2 * SLACK
-    found = closest(mx, my, *_relative(tx, ty), stop=stop, enough=np.inf if whole else stop + ENOUGH)
+    found = closest(mx, my, *_relative(tx, ty), stop=stop, enough=np.inf if whole else stop + ENOUGH, budget=WALK)
+    if found is None and spent is not None:
+        spent.append(True)
     if found is None or found[0] <= stop:
         return None
     bound = found[0] - 2 * SLACK

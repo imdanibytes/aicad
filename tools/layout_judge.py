@@ -7,6 +7,7 @@ Records the project's layout-blind golden (tools/layout_golden.py) and compares 
 
 - every check passes and the build is ok;
 - `moved`: each named part's world box is the start's shifted by `by` (mm, x y z), within 0.01mm;
+- `moved_each`: {part: [dx, dy, dz]}, each part's own shift;
 - `fixed`: each named part's box and mass are the start's;
 - `boxed`: each named part's box is the start's (its openings may change);
 - `only`: no part outside these path prefixes differs from the start (box or mass).
@@ -42,8 +43,11 @@ def judge(obj: str, task: str, project: Path) -> dict:
     why += [f"check fails: {c.get('name')}" for c in got.get("checks", []) if c.get("status") not in ("pass", "skip")]
     a, b = got.get("parts", {}), start["parts"]
     for p in rule.get("moved", []):
-        if p not in a or not _close(a[p].get("bbox"), b[p].get("bbox"), rule["by"]):
+        if p not in a or not _close(a[p].get("bbox"), b[p].get("bbox"), rule.get("by")):
             why.append(f"{p} not moved by {rule['by']}: {a.get(p, {}).get('bbox')} from {b[p].get('bbox')}")
+    for p, by in rule.get("moved_each", {}).items():
+        if p not in a or not _close(a[p].get("bbox"), b[p].get("bbox"), by):
+            why.append(f"{p} not moved by {by}: {a.get(p, {}).get('bbox')} from {b[p].get('bbox')}")
     for p in rule.get("fixed", []):
         if p not in a or not _close(a[p].get("bbox"), b[p].get("bbox")) or \
                 abs((a[p].get("mass_g") or 0) - (b[p].get("mass_g") or 0)) > 0.01:

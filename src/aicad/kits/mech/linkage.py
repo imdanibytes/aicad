@@ -38,7 +38,9 @@ outer carrying the inner. Nothing else is needed: the inner's parts ride the out
 
 **Pins.** `LinkPin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: link `a`'s point `pa` turns on link `b`'s
 point `pb`. `bolt` the pin's own part, or a list (a direct child each: a shoulder bolt a side), moving with `a`; `turns` never sweeps it
-against `b` (their motion is a turn about the bolt's own axis), only against the other links. `d` the pin's
+against `b` (their motion is a turn about the bolt's own axis), only against the other links. A part of `a`'s own, at
+any depth, may be a bolt too: the bearing it turns in (a rod's big-end shells on the crank pin, a gudgeon pin in the
+rod's small end), which already moves with `a` and is only kept out of the sweep against `b`. `d` the pin's
 diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the pin's axis) is checked by `pinned`.
 
 **Slides.** `LinkSlide(name, a, pa, b, pb, *, along, guides=())`, in `Linkage(slides=[...])`: link `a`'s point `pa`
@@ -109,6 +111,16 @@ def _deg(value, what: str, source) -> float:
 def _rot(phi: float, p: tuple) -> tuple:
     c, s = math.cos(phi), math.sin(phi)
     return (c * p[0] - s * p[1], s * p[0] + c * p[1])
+
+
+def _within(part, link) -> bool:
+    """Whether `part` is `link` or one of its parts at any depth (a part pattern's instance among them)."""
+    node = part
+    while node is not None:
+        if node is link or any(node is p for p in _link_parts(link)):
+            return True
+        node = _holder(node)
+    return False
 
 
 def _link_parts(link) -> tuple:
@@ -317,9 +329,10 @@ class Linkage(Exported):
                 raise _bad(f"Linkage carried maps a link to the parts that move with it; {value_text(link)} is no "
                            f"link of it", source)
             carrying.append((link, expand(parts, "Linkage carried", source)))
-        for pin in pins:
-            if pin.bolts:
-                carrying.append((pin.a, pin.bolts))
+        for pin in pins:  # a bolt inside link a already moves with it (a rod's big-end shells): never carried twice
+            bolts = tuple(bolt for bolt in pin.bolts if not _within(bolt, pin.a))
+            if bolts:
+                carrying.append((pin.a, bolts))
         self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
         self.catches = tuple(catches)

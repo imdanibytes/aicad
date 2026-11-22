@@ -80,6 +80,7 @@ partial build still exits 3; it chose its checks by hand.)
   build's heavy line names exactly what the pack will still run.
 - `aicad test` follows `build`; `aicad test --verify` follows `verify`.
 - `--only NAME` still runs a heavy check alone (as `--only build_order` does today).
+- **Ad hoc, like a Gradle task.** `--only` and `--skip` take check names or prefixes, light or heavy (`aicad verify --only coolant,oil`, `--only turns`). New: `--on PATH,...` keeps the checks declared on those parts and below (`aicad verify --on engine.lubrication`), the way Gradle runs `:sub:task`. They combine (`--on engine.valvetrain --only turns`). A run that leaves checks out is partial, as `--only` is today. Step 2 adds named groups of checks a project defines (`aicad run sealing`).
 
 ## 5. What changes for an agent
 

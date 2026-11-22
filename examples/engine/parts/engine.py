@@ -1,0 +1,66 @@
+"""A 1.6 litre inline-4 petrol engine (78.5 x 82mm, 1,587cc), the class of a 2000s family hatchback's, designed here:
+aicad's engine, built once to full depth (engine spec, docs/superpowers/specs/2026-11-22-aicad-engine-design.md).
+
+This file is the main assembly only: it places the sub-assemblies (each in `model/<name>/`) and joins the moving ones
+into one linkage. Build step 1 of 5, the bottom end: the block (`model/block`), the crank (`model/crank`), and four
+pistons (`model/pistons`) on four connecting rods (`model/rods`). The head, valvetrain, timing, lubrication, cooling,
+intake, exhaust, ignition and top cover come next, each a sub-assembly placed here.
+
+The motion: the block is the ground; the crank turns on it about x; each rod's big end turns on its crank pin and its
+small end on its piston's gudgeon pin; each piston slides in its bore (`mech.LinkSlide`). All four cylinders are one
+`mech.Linkage` of ten links (block, crank, four rods, four pistons; nine pins and four slides: 3 x 9 = 2 x 13 + 1),
+so the one crank angle (`crank`, the linkage's drive, 0 to 720deg: the four strokes) moves every piston, timed by the
+crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. aicad's `Linkage` takes its links as
+direct children of one assembly, so a piston and its rod are two sub-assemblies (`PistonSet`, `RodSet`), not one.
+
+What it checks (`model/bottom_end.py`): the displacement from the bores and the solved stroke, the deck height stack
+and the crowns at the deck at TDC, the cycle swept over 720deg (`mech.turns_ok`: the rods clear the skirt, the
+bulkheads and each other, the counterweights the pistons, each piston kept in its bore by its slide's guides), the
+main and big-end bearings (`mech.PlainBearing`: oil clearance, crush, specific load at peak firing, the film at the
+redline) and the crank's end float (`mech.EndFloat`), the fits (`mech.fits_ok`), the rods' buckling and the gudgeon
+pins' bending and shear at peak cylinder pressure, and the main caps' bolts' clamp against the peak main load.
+"""
+from aicad import Angle, Assembly, deg, mm
+from aicad.kits import mech
+
+from model.block.assembly import Block
+from model.bottom_end import bottom_end_checks
+from model.crank.assembly import Crank
+from model.dims import CRANK_R, CYL_X, ROD_LEN, THROW
+from model.pistons.assembly import PistonSet
+from model.rods.assembly import RodSet
+
+
+class Engine(Assembly):
+    crank_angle: Angle = 0 * deg  # the crank's turn from cylinder 1 at TDC (0 to 720deg: the four strokes)
+
+    def build(self):
+        self.block = Block()
+        self.crank = Crank()
+        self.rods = [RodSet() for _ in CYL_X]
+        self.pistons = [PistonSet() for _ in CYL_X]
+        pins = [mech.LinkPin("main", self.block, (0, 0), self.crank, (0, 0))]
+        slides, guess = [], {}
+        for i, (rod, piston) in enumerate(zip(self.rods, self.pistons)):
+            up = 1.0 if THROW[i] == 0 else -1.0
+            n = i + 1
+            # the crank's own frame: its throw 1 along its own +y (the engine's +z at crank 0)
+            pins.append(mech.LinkPin(f"big end {n}", rod, (0, 0), self.crank, (0, up * CRANK_R)))
+            pins.append(mech.LinkPin(f"gudgeon {n}", piston, (0, 0), rod, (0, ROD_LEN)))
+            slides.append(mech.LinkSlide(f"bore {n}", piston, (0, 0), self.block, (0, 0), along=(0, 1),
+                                         guides=[(piston, self.block.casting)]))
+            guess[rod] = (0, up * CRANK_R, 0 * deg)
+            guess[piston] = (0, up * CRANK_R + ROD_LEN, 0 * deg)
+        self.cycle = mech.Linkage(self.block, pins, slides=slides, drive="main", range=(0 * deg, 720 * deg),
+                                  at=self.crank_angle, normal="+x", guess=guess, name="cycle")
+        # each link at its pose for crank_angle, along x at its own cylinder (the linkage's plane is x = 0)
+        for link, x in [(self.crank, 0.0)] + [(r, x) for r, x in zip(self.rods, CYL_X)] + \
+                [(p, x) for p, x in zip(self.pistons, CYL_X)]:
+            u, v, turn = self.cycle.pose(link)
+            link.at(x * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
+
+    def checks(self):
+        yield from bottom_end_checks(self)
+
+
+__main_part__ = Engine

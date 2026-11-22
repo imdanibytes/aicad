@@ -1,0 +1,18 @@
+# A 1.6 litre inline-4 petrol engine (78.5 x 82mm, 1,587cc), built to full depth: the bottom end first (the block,
+# the crank, the pistons and rods); the head, valvetrain, timing, oil and coolant, intake, exhaust and ignition follow.
+[project]
+process = "none"
+material = "steel"
+
+# grey iron for the block and caps: EN-GJL-250 (the built-in grey_iron). The rest are declared here.
+[materials.steel_42crmo4]
+density = "7.85g/cm3"      # the forged crankshaft and connecting rods (EN 10083-3 42CrMo4, quenched and tempered)
+
+[materials.steel_16mncr5]
+density = "7.85g/cm3"      # the case-hardened gudgeon pins (EN 10084 16MnCr5)
+
+[materials.aluminium_4032]
+density = "2.68g/cm3"      # the pistons: a hypereutectic-near Al-Si12CuMgNi forging alloy (AA 4032)
+
+[materials.cast_iron_piston_ring]
+density = "7.3g/cm3"       # the rings: grey cast iron, the top ring nitrided steel in practice (unread)

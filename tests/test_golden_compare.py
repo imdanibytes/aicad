@@ -16,9 +16,11 @@ TIP = ("tip_ok straddles: along x at x.plate -150mm: 0.071–0.4 N/µm (75.7µm�
     TIP.replace("420µm", "419µm"),  # a 3-digit whole figure
     TIP.replace("38.9Hz", "39.0Hz"),
     TIP.replace("0.3427792418766354", "0.3427791791387919"),  # a full-precision float's late digits (theaiserver)
+    TIP + "; y.bed–base with ≥ 0.000412N a screw",  # a near-zero figure's absolute noise (theaiserver: 0.000414N)
 ])
 def test_float_noise_in_text_passes(got):
-    assert same(got, TIP), mismatch(got, TIP)
+    want = TIP + "; y.bed–base with ≥ 0.000414N a screw" if got.endswith("a screw") else TIP
+    assert same(got, want), mismatch(got, want)
 
 
 @pytest.mark.parametrize("got", [
@@ -70,3 +72,10 @@ def test_structure_compares_strictly():
 def test_numbers_in_names_and_references_are_exact(got, want):
     assert not same(got, want)
     assert same("read x1.02 across", "read x1.03 across")  # a figure after a letter keeps its allowance
+
+
+def test_a_near_zero_figure_has_an_absolute_allowance():
+    assert same("with ≥ 0.000412N a screw", "with ≥ 0.000414N a screw")  # theaiserver's weak_router
+    assert not same("with ≥ 0.000435N a screw", "with ≥ 0.000414N a screw")  # 2.1e-5 apart
+    assert not same("with ≥ 0.0414N a screw", "with ≥ 0.0416N a screw")  # a last-digit pair 2 apart, not near zero
+    assert not same("12 screws", "13 screws")

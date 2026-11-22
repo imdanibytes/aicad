@@ -66,6 +66,23 @@ def _along(node, decl, loop, sol, c: int, k: int) -> float:
     return float(d @ _dir(node, decl, c))
 
 
+TERM_NOISE = 1e-9  # a term's share of the work under this is the solve's rounding: it ranks as 0 (tolerance)
+
+
+def _ranked(parts: dict) -> list:
+    """`parts` (each term's part of the tip's motion) largest first, by `settled` value, a part under `TERM_NOISE` of
+    their whole as 0 (a term that carries nothing reads its solve's noise, 1e-14µm of 260µm, whose order differs
+    between machines); ties in the loop's own order."""
+    floor = TERM_NOISE * sum(abs(v) for v in parts.values())
+    return sorted(parts.items(), key=lambda kv: -settled(kv[1] if abs(kv[1]) > floor else 0.0))
+
+
+def _closing_order(closures: list) -> list:
+    """`(preload, joint)` pairs, the largest preload first by `settled` value; mirror joints' ties by name (the later
+    first, as an exact tie always read)."""
+    return sorted(closures, key=lambda nt: (settled(nt[0]), nt[1]), reverse=True)
+
+
 POOL = 6  # the terms that move the soft end most alone: pairs and threes are sought among them (aicad's choice)
 
 
@@ -445,7 +462,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         load_line = next((i.value for i in loop.inputs if i.name == "load"), None)
         if load_line:  # the loop at the load or the cut's mean, the cutter at its peak
             lines.append(f"  load: {load_line}")
-        ranked = sorted(parts_mid.items(), key=lambda kv: -settled(kv[1]))  # ties in their own order
+        ranked = _ranked(parts_mid)
         total = sum(v for _, v in ranked) or 1.0
         for i, (key, v) in enumerate(ranked):
             term = loop.terms.get(key)
@@ -590,7 +607,7 @@ def _joints(sol, springs: list, c: int, label: str, warns: list, lines: list, po
             if need > 1e-6:
                 closures.append((need, s.term))
     if closures:
-        closures.sort(key=lambda nt: (settled(nt[0]), nt[1]), reverse=True)  # mirror joints' ties by name
+        closures = _closing_order(closures)
         lines.append(f"  stays closed: {'; '.join(f'{t} with ≥ {n:.3g}N a screw' for n, t in closures[:3])}"
                      f"{'; ...' if len(closures) > 3 else ''}: screw_fits(..., torque=)")
 

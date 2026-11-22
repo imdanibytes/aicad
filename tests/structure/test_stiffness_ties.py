@@ -42,6 +42,15 @@ def test_mirror_joints_close_in_name_order(a, b):
                                    "the joint x.z.bed–x.plate", "the joint y.spoil–y.plate"]
 
 
+@given(st.floats(min_value=-5e-6, max_value=5e-6), st.floats(min_value=-5e-6, max_value=5e-6))
+def test_near_zero_mirror_joints_tie_past_the_largest_preloads_noise(a, b):
+    # HTMCNC's tip_ok z: 13N and 4.13N, then ynut_bracket_l and _r both at 0.00852N, each carrying noise of the 13N
+    got = _closing_order([(13.0, "the joint jaw_hi–zplate"), (4.13, "the joint jaw_lo–zplate"),
+                          (0.00852 + a, "the joint ynut_bracket_l–yplate_l"),
+                          (0.00852 + b, "the joint ynut_bracket_r–yplate_r")])
+    assert [t for _, t in got][2] == "the joint ynut_bracket_r–yplate_r"
+
+
 @given(st.lists(st.floats(min_value=-2e-13, max_value=2e-13), min_size=4, max_size=4), NOISE, NOISE)
 def test_terms_that_carry_nothing_rank_in_the_loops_order(noise, a, b):
     parts = {"x.z.spindle's nose": 0.168 * (1 + a), "x.z.cutter": 0.0325, "left": 0.0107 * (1 + b),

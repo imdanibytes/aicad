@@ -78,9 +78,18 @@ def _ranked(parts: dict) -> list:
 
 
 def _closing_order(closures: list) -> list:
-    """`(preload, joint)` pairs, the largest preload first by `settled` value; mirror joints' ties by name (the later
-    first, as an exact tie always read)."""
-    return sorted(closures, key=lambda nt: (settled(nt[0]), nt[1]), reverse=True)
+    """`(preload, joint)` pairs, the largest preload first; preloads within 1e-6 of the largest of each other are
+    tied (a near-zero preload carries the solve's noise of the largest, 1e-7 of it, so its own digits differ between
+    machines), and tied joints (mirror ones) go by name, the later first, as an exact tie always read."""
+    ranked = sorted(closures, key=lambda nt: -nt[0])
+    tol = 1e-6 * max((abs(n) for n, _ in closures), default=0.0)
+    out, group = [], []
+    for nt in ranked:
+        if group and group[-1][0] - nt[0] > tol:
+            out += sorted(group, key=lambda g: g[1], reverse=True)
+            group = []
+        group.append(nt)
+    return out + sorted(group, key=lambda g: g[1], reverse=True)
 
 
 POOL = 6  # the terms that move the soft end most alone: pairs and threes are sought among them (aicad's choice)

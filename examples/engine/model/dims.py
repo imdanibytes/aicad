@@ -52,6 +52,7 @@ GPIN_L = 62.0           # its length
 
 # --- the running conditions -------------------------------------------------------------------------------------
 REDLINE = 6500.0        # rpm (given)
+IDLE = 800.0            # rpm: hot idle (the oil pump's and the cam belt's low-speed case)
 PEAK_PRESSURE = 7.0     # MPa: peak cylinder pressure at full load (the brief's figure)
 PISTON_AREA = math.pi / 4 * BORE ** 2        # mm2, 4840
 PEAK_GAS_FORCE = PEAK_PRESSURE * PISTON_AREA  # N, 33,878: the rod's load at peak firing

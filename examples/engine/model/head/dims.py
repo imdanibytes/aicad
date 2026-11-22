@@ -54,9 +54,16 @@ TRANSFER_Y = 48.0       # the block's transfer holes' (model/block/dims.py)
 # the oil: a riser straight up from the face, a cross drilling in from the side (plugged there) through the gallery
 # to the riser's top, the gallery along under the cam's journals (drilled from its end, plugged), a feed up from it to
 # each journal
-OIL_RISER = ((180.0, 50.0), (-180.0, -50.0))   # (x, y) at the face: the intake's at the rear, the exhaust's at the front
+OIL_RISER = ((180.0, 48.0), (-180.0, -48.0))   # (x, y) at the face: the intake's at the rear, the exhaust's at the front
 OIL_D = 8.0
+OIL_PLUG = "DIN 908 M10x1"  # the galleries' end mouths' and the cross drillings' side mouths' plugs
 OIL_DY = 18.0           # each gallery outward of its cam's axis (clear of the buckets' bores)
 OIL_END = 175.0         # each gallery runs from its end face past the far journal to here
 OIL_Z = 288.0           # and its height, under the valley's floor
 FEED_D = 5.0
+
+
+def oil_side_y() -> float:
+    """The head's side face (y, the +y side's) at the oil galleries' height, where the cross drillings come out."""
+    (y0, z0), (y1, z1) = OUTLINE[2], OUTLINE[3]
+    return y0 + (y1 - y0) * (OIL_Z - z0) / (z1 - z0)

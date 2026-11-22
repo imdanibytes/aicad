@@ -24,14 +24,22 @@ from aicad import Angle, Assembly, deg, mm
 from aicad.parts import HexBolt
 from aicad.kits import mech
 
+from model.belt_drive import belt_checks
 from model.block.assembly import Block
 from model.bottom_end import bottom_end_checks
+from model.coolant import coolant_checks
+from model.cooling.assembly import Cooling
 from model.crank.assembly import Crank
 from model.dims import CAM_Z, CRANK_R, CYL_X, HEAD_BOLTS, ROD_LEN, THROW, cam_y, valve_line, valves
 from model.head.assembly import Head
 from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
+from model.lubrication.assembly import Lubrication
+from model.oiling import oil_checks
 from model.pistons.assembly import PistonSet
 from model.rods.assembly import RodSet
+from model.timing.assembly import Timing
+from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TRAVEL
+from model.timing.wheels import Eccentric, Roller
 from model.top_end import top_end_checks
 from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet, ValveSprings
 from model.valvetrain.dims import (
@@ -91,6 +99,26 @@ class Engine(Assembly):
         self.exhaust_valves = [ExhaustValveSet() for _ in valves()]
         self.intake_cams = self._drive(1, self.intake_cam, self.intake_valves, INTAKE_TIMING, "intake cams")
         self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.exhaust_valves, EXHAUST_TIMING, "exhaust cams")
+        # the timing drive, the lubrication and the cooling; the cam belt round the crank's sprocket, the tensioner's
+        # roller, the cam pulleys, the water pump's pulley and the back idler (anticlockwise seen from the rear)
+        self.timing = Timing()
+        self.lubrication = Lubrication()
+        self.cooling = Cooling()
+        roller = (ROLLER_BACK - ROLLER_FACE) * mm
+        self.tensioner = Roller().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm, axis="+x")
+        self.tensioner_hub = Eccentric().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm,
+                                                                    axis="+x")
+        self.tensioner_slide = mech.Slide(self.tensioner, "+y", (-TRAVEL * mm, TRAVEL * mm), at=0 * mm,
+                                          carried=[self.tensioner_hub])
+        t = self.timing
+        self.belt = mech.Belt([(self.crank.sprocket, "ccw"), (self.tensioner, "ccw"), (t.intake_pulley, "ccw"),
+                               (t.exhaust_pulley, "ccw"), (self.cooling.pump_pulley, "ccw"), (t.idler, "cw")],
+                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_slide, lockable=False,
+                              profile="HTD 8M")
+        self.allow("belt-idler", reason="the back idler is an automotive cam belt's Ø60 roller (as on "
+                   "the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
+        self.allow("belt-tensioner", reason="an engine's cam belt never reverses: the spring loaded "
+                   "eccentric is the automotive tensioner, on the slack side after the crank")
 
     def _drive(self, side, shaft, trains, timing, name):
         """A camshaft's drive, timed to the crank (the cycle's drive) at half its turn; each train rides its lobe
@@ -112,6 +140,9 @@ class Engine(Assembly):
     def checks(self):
         yield from bottom_end_checks(self)
         yield from top_end_checks(self)
+        yield from belt_checks(self)
+        yield from oil_checks(self)
+        yield from coolant_checks(self)
 
 
 __main_part__ = Engine

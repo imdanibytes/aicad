@@ -4,14 +4,16 @@ ten head bolts that hold it to the block are the engine's own children (`parts/e
 sub-assemblies, and their threads in the block's taps are allowed there, bolt by bolt."""
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.kits import mech
-from aicad.parts import HexBolt
+from aicad.parts import HexBolt, ScrewPlug, SealingRing, screw_plug, sealing_ring
 
 from model.dims import (
     CAM_Z, CYL_X, EXHAUST_HEAD_D, HEAD_Z, INTAKE_HEAD_D, cam_y, valve_line, valve_point, valves,
 )
 from model.head.cam_cap import CamCap
 from model.head.chamber_space import ChamberSpace
-from model.head.dims import CAP_BOLT, CAP_BOLT_DY, CAP_H, SADDLES
+from model.head.dims import (
+    CAP_BOLT, CAP_BOLT_DY, CAP_H, HEAD_FRONT, HEAD_REAR, OIL_DY, OIL_PLUG, OIL_RISER, OIL_Z, SADDLES, oil_side_y,
+)
 from model.head.head_casting import HeadCasting
 from model.head.head_gasket import HeadGasket
 from model.head.seat_insert import SeatInsert
@@ -42,6 +44,26 @@ class Head(Assembly):
             setattr(self, f"{key}_guides", [
                 ValveGuide().at(*(c * mm for c in valve_point(i, k, side, bottom)), axis=axis) for i, k in valves()])
         self.chambers = [ChamberSpace().at(x * mm, 0 * mm, HEAD_Z * mm) for x in CYL_X]
+        # the oil galleries' plugs: each gallery's end mouth (the intake's at the rear, the exhaust's at the front)
+        # and each cross drilling's side mouth
+        spec = screw_plug(OIL_PLUG)
+        ring = sealing_ring(spec.ring)
+        s = ring.s.value
+        mouths = []
+        for side, (rx, _) in ((1, OIL_RISER[0]), (-1, OIL_RISER[1])):
+            gy = cam_y(side) + side * OIL_DY
+            x0, out = (HEAD_REAR, 1.0) if rx > 0 else (HEAD_FRONT, -1.0)
+            mouths.append(((x0 + out * s, gy, OIL_Z), "-x" if out > 0 else "+x"))
+            mouths.append(((rx, side * (oil_side_y() + s), OIL_Z), "-y" if side > 0 else "+y"))
+        self.oil_rings = [SealingRing(ring.name).at(*(c * mm for c in p), axis=a) for p, a in mouths]
+        self.oil_plugs = [ScrewPlug(spec.name).at(*(c * mm for c in p), axis=a) for p, a in mouths]
+        for plug in self.oil_plugs:
+            self.allow("parts-overlap", on=plug, reason="a plug's thread drawn at its major diameter in its tapped "
+                       "hole (the tap drill's bore)")
+        for key in ("in", "ex"):
+            for i in range(len(SADDLES)):
+                name = f"cam_feed_{key}_{i + 1}"
+                self.port(name, getattr(self.casting, name))
         self.port("face", self.casting.face)
         self.port("casting", self.casting)  # the engine's checks reach its bolt holes (the head bolts' screw_fits)
 

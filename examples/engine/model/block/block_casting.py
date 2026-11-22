@@ -9,17 +9,22 @@ gallery from the front, its feeds from each main bore, the transfer holes, the c
 the switch's port, the dowel holes and the head bolts' taps (each in a boss cast up through the jacket)."""
 import math
 
-from aicad import M10, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch, hole, mm, thread
+from aicad import M6, M8, M10, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch, hole, mm, thread
 
 from model.block.dims import (
     BARREL_R, BAY, BAYS, BORE_BOTTOM, CAP_BOLT_Y, CAP_SEAT_Y, CAP_TAP_DEPTH, CAP_TAP_THREAD, CORE_PLUG_D, CORE_PLUG_X, CORE_PLUG_Z,
     DOWEL_HOLE, DOWELS, END_BULKHEADS, FEED_D, GALLERY_BOSS, GALLERY_BOSS_FACE, GALLERY_BOSS_TOP, GALLERY_D, GALLERY_PLUG, GALLERY_Y, GALLERY_Z, JACKET_BOTTOM,
-    JACKET_R, JACKET_TOP, OUTLINE, SWITCH_FACE, SWITCH_THREAD, SWITCH_X, TRANSFER, TRANSFER_Y, cap_width, cap_x,
+    JACKET_INLET, JACKET_R, JACKET_TOP, OUTLINE, RISER_D, RISER_PLUG, RISER_Z, RISERS, SWITCH_FACE, SWITCH_THREAD, SWITCH_X, TRANSFER, TRANSFER_Y, cap_width, cap_x,
 )
+from model.frames import frame, frames, pattern
 from model.dims import (
     BLOCK_FRONT, BLOCK_REAR, BORE, BORE_PITCH, CYL_X, DECK_Z, HEAD_BOLTS, MAIN_BORE, MAIN_X, SUMP_Z,
 )
+from model.cooling.dims import PUMP_BOLTS
 from model.head.dims import HEAD_TAP_DEPTH, HEAD_TAP_THREAD
+from model.lubrication.dims import HOUSING_BOLTS, SUMP_BOLT_Y, SUMP_BOLTS_X
+from model.timing.cover import LOWER_POSTS
+from model.timing.dims import IDLER, STUD_TAP, TENSIONER, spring_post, stud_at
 
 HEAD_BOSS_R = 8.0  # the head bolts' bosses through the jacket
 
@@ -132,7 +137,9 @@ class BlockCasting(Part):
         for i, x in enumerate(CORE_PLUG_X):
             at = Datum.frame(at=(x * mm, -y * mm, CORE_PLUG_Z * mm), normal="-y")
             setattr(self, f"plug_at_{i + 1}", at)
-            setattr(self, f"plug_{i + 1}", Holes(hole.bore(CORE_PLUG_D * mm, fit="press")).through(at))
+            # into the jacket only: through the wall, 1mm past its inside (not on through the barrels' webs)
+            setattr(self, f"plug_{i + 1}", Holes(hole.bore(CORE_PLUG_D * mm, fit="press"),
+                                                 depth=(y - JACKET_R + 1.0) * mm).through(at))
         # the cap bolts' taps, up into each bulkhead from its register's roof
         for i in range(len(MAIN_X)):
             at = Datum.frame(at=(cap_x(i) * mm, 0 * mm, 0 * mm), normal="-z")
@@ -143,17 +150,58 @@ class BlockCasting(Part):
         # the gallery: drilled from the front through to the rear, tapped for a plug at each end
         self.gallery_at = Datum.frame(at=(BLOCK_FRONT * mm, GALLERY_Y * mm, GALLERY_Z * mm), normal="-x")
         self.gallery = Holes(GALLERY_D * mm, until="all").through(self.gallery_at)
-        plug = thread.metric(GALLERY_PLUG.split()[-1])
-        self.gallery_front_tap = Holes(hole.tapped(plug), depth=14 * mm).through(self.gallery_at)
+        plug = thread.metric(GALLERY_PLUG.split()[-1])  # the front's mouth opens on the oil pump's plate (its gland)
         self.gallery_rear_at = Datum.frame(at=(BLOCK_REAR * mm, GALLERY_Y * mm, GALLERY_Z * mm), normal="+x")
         self.gallery_rear_tap = Holes(hole.tapped(plug), depth=14 * mm).through(self.gallery_rear_at)
-        # the feeds: from each main bore toward the gallery's axis (radial where they leave the bore)
-        r = math.hypot(GALLERY_Y, GALLERY_Z)
-        ny, nz = -GALLERY_Y / r, -GALLERY_Z / r  # out of the material at the bore: toward the main's axis
+        self.allow("hole-edge", on=self.gallery_rear_tap, reason="the plug's tap is the gallery's own mouth: its bore "
+                   "is the drilling's, met by the rear riser's cross drilling")
+        # the feeds: from each main bore's crown (the upper shell's oil hole) straight to the gallery's axis
+        dy, dz = -GALLERY_Y, MAIN_BORE / 2 - GALLERY_Z
+        r = math.hypot(dy, dz)
         for i, x in enumerate(MAIN_X):
-            at = Datum.frame(at=(x * mm, -ny * MAIN_BORE / 2 * mm, -nz * MAIN_BORE / 2 * mm), normal=(0, ny, nz))
+            at = Datum.frame(at=(x * mm, 0 * mm, MAIN_BORE / 2 * mm), normal=(0, dy / r, dz / r))
             setattr(self, f"feed_at_{i + 1}", at)
             setattr(self, f"feed_{i + 1}", Holes(FEED_D * mm).through(at))
+        self.allow("cut-second-wall", reason="each riser's cross drilling runs from its plugged mouth through the "
+                   "gallery on to the riser by design: it is meant to meet both")
+        # the head's oil: at each end a cross drilling from the boss's face through the gallery to the riser, plugged
+        # at its mouth; the riser up from it through the deck
+        for i, (x, y) in enumerate(RISERS):
+            at = Datum.frame(at=(x * mm, SWITCH_FACE * mm, RISER_Z * mm), normal="-y")
+            setattr(self, f"riser_cross_at_{i + 1}", at)
+            setattr(self, f"riser_cross_{i + 1}", Holes(RISER_D * mm, depth=(y - SWITCH_FACE + RISER_D / 2) * mm
+                                                        ).through(at))
+            setattr(self, f"riser_tap_{i + 1}", Holes(hole.tapped(thread.metric(RISER_PLUG.split()[-1])),
+                                                      depth=12 * mm).through(at))
+            setattr(self, f"riser_{i + 1}", Holes(RISER_D * mm, depth=(DECK_Z - RISER_Z) * mm).through(
+                frame(self, f"riser_at_{i + 1}", x, y, DECK_Z, "+z")))
+            for name in ("riser_cross", "riser", "riser_tap"):
+                self.allow("hole-edge", on=getattr(self, f"{name}_{i + 1}"), reason="the head's oil drillings meet "
+                           "the gallery and each other by design")
+        # the water pump's outlet into the jacket, from the front face
+        jy, jz, jd, jdepth = JACKET_INLET
+        self.jacket_inlet = Holes(jd * mm, depth=jdepth * mm).through(
+            frame(self, "jacket_inlet_at", BLOCK_FRONT, jy, jz, "-x"))
+        self.allow("hole-edge", on=self.jacket_inlet, reason="the pump's outlet opens into the jacket by design")
+        # the front face's taps: the oil pump's and the water pump's bolts, the timing rollers' bolts, the tensioner
+        # spring's post, a timing cover's post
+        front = [(y, z) for y, z in HOUSING_BOLTS]
+        oil_pump_taps_at_f, oil_pump_taps_at_o = pattern(self, "oil_pump_taps_at", (BLOCK_FRONT, 0, 0), "-x",
+            [(BLOCK_FRONT, y, z) for y, z in front])
+        self.oil_pump_taps = Holes(hole.tapped(M8, thread_length=16 * mm), depth=20 * mm, at=oil_pump_taps_at_o).through(oil_pump_taps_at_f)
+        water_pump_taps_at_f, water_pump_taps_at_o = pattern(self, "water_pump_taps_at", (BLOCK_FRONT, 0, 0), "-x",
+            [(BLOCK_FRONT, y, z) for y, z in PUMP_BOLTS + LOWER_POSTS[:1]])
+        self.water_pump_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=water_pump_taps_at_o).through(water_pump_taps_at_f)
+        roller_taps_at_f, roller_taps_at_o = pattern(self, "roller_taps_at", (BLOCK_FRONT, 0, 0), "-x",
+            [(BLOCK_FRONT, y, z) for y, z in (stud_at(TENSIONER), IDLER)])
+        self.roller_taps = Holes(hole.tapped(M10, thread_length=20 * mm), depth=STUD_TAP * mm, at=roller_taps_at_o).through(roller_taps_at_f)
+        py, pz = spring_post()
+        self.spring_post_tap = Holes(hole.tapped(M8, thread_length=20 * mm), depth=24 * mm).through(
+            frame(self, "spring_post_at", BLOCK_FRONT, py, pz, "-x"))
+        # the sump's bolts, up into the skirt under the bulkheads
+        sump_taps_at_f, sump_taps_at_o = pattern(self, "sump_taps_at", (0, 0, SUMP_Z), "-z",
+            [(x, s * SUMP_BOLT_Y, SUMP_Z) for x in SUMP_BOLTS_X[1:] for s in (1, -1)])
+        self.sump_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=sump_taps_at_o).through(sump_taps_at_f)
         # the oil pressure switch's port, into the gallery
         self.switch_at = Datum.frame(at=(SWITCH_X * mm, SWITCH_FACE * mm, GALLERY_Z * mm), normal="-y")
         self.switch_port = Holes(hole.tapped(thread.metric(SWITCH_THREAD), thread_length=8 * mm), depth=14 * mm).through(
@@ -176,6 +224,7 @@ class BlockCasting(Part):
         for i in range(len(CORE_PLUG_X)):
             self.allow("hole-edge", on=getattr(self, f"plug_{i + 1}"), reason="a core print's bore opens into the "
                        "water jacket by design")
-        self.allow("hole-edge", on=self.gallery, reason="the gallery is met by its feeds and the switch's port by design")
+        self.allow("hole-edge", on=self.gallery, reason="the gallery is met by its feeds, the switch's port and the risers' "
+                   "cross drillings by design")
         self.cored(*(getattr(self, f"{name}_{i + 1}") for name in ("bay", "bay_round", "bay_round_back") for i in range(len(BAYS))),
                    core="crankcase core")

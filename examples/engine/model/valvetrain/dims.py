@@ -42,8 +42,8 @@ def phase(cyl: int) -> float:
 
 
 # --- the camshafts -------------------------------------------------------------------------------------------------
-CAM_FRONT = -200.0      # the shafts' front ends (x): through the head's front wall, for the cam pulleys
-CAM_LENGTH = 382.0      # to x 182, the rear journal's end, 1mm short of its bore's blind end
+CAM_FRONT = -226.0      # the shafts' front ends (x): through the head's front wall, the cam pulleys bolted on
+CAM_LENGTH = 408.0      # to x 182, the rear journal's end, 1mm short of its bore's blind end
 CAM_CORE_D = 23.0
 JOURNAL_D = 26.0        # the journals (f7) in the head's and caps' bores (H7, line bored): plain aluminium bearings
 JOURNAL_FIT = ("f7", "H7")  # 0.020 to 0.062mm of oil clearance at 26 (the makers' 0.035 to 0.07: e7 would be

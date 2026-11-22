@@ -62,7 +62,14 @@ GALLERY_BOSS = ((SWITCH_FACE, 45.0), (-58.0, 85.0), (-57.0, 115.0), (SWITCH_FACE
 GALLERY_BOSS_TOP = 2    # the boss's side sloping up into the barrel
 GALLERY_BOSS_FACE = 3   # its outside
 GALLERY_PLUG = "DIN 908 M14x1.5"
-FEED_D = 7.0            # the feeds from the gallery to each main bore
+FEED_D = 7.0            # the feeds from the gallery to each main bore's crown (the upper shell's oil hole)
+# the head's oil: from the gallery a cross drilling at each end of the block (in from the boss's face, plugged there,
+# through the gallery) to a riser up through the deck under the gasket's hole and the head's riser
+RISERS = ((-180.0, -48.0), (180.0, 48.0))  # (x, y): model/head/dims.py OIL_RISER
+RISER_Z = 80.0          # the cross drillings' height (through the gallery's 70.5 to 81.5)
+RISER_D = 8.0
+RISER_PLUG = "DIN 908 M10x1"
+JACKET_INLET = (-34.0, 150.0, 14.0, 24.0)  # the water pump's outlet into the jacket: (y, z), diameter, depth
 SWITCH_X = 150.0        # the oil pressure switch, into the gallery boss
 SWITCH_THREAD = "M12x1.5"
 

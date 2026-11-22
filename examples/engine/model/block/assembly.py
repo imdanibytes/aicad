@@ -10,7 +10,7 @@ from model.block.block_casting import BlockCasting, surface_y
 from model.block.core_plug import CorePlug
 from model.block.dims import (
     CAP_BOLT, CAP_BOLT_Y, CAP_H, CORE_PLUG_X, CORE_PLUG_Z, DOWEL, DOWEL_HOLE, DOWEL_LEN, DOWELS, GALLERY_PLUG,
-    GALLERY_Y, GALLERY_Z, SWITCH_FACE, SWITCH_X, cap_width, cap_x,
+    GALLERY_Y, GALLERY_Z, RISER_PLUG, RISER_Z, RISERS, SWITCH_FACE, SWITCH_X, cap_width, cap_x,
 )
 from model.block.main_cap import MainCap
 from model.block.oil_pressure_switch import OilPressureSwitch
@@ -46,18 +46,22 @@ class Block(Assembly):
         plug = screw_plug(GALLERY_PLUG)
         ring = sealing_ring(plug.ring)
         s = ring.s.value
-        self.gallery_ring_front = SealingRing(ring.name).at((BLOCK_FRONT - s) * mm, GALLERY_Y * mm, GALLERY_Z * mm,
-                                                             axis="+x")
-        self.gallery_plug_front = ScrewPlug(plug.name).at((BLOCK_FRONT - s) * mm, GALLERY_Y * mm, GALLERY_Z * mm,
-                                                           axis="+x")
+        # (the gallery's front mouth is the oil pump housing's: it feeds the gallery there, model/lubrication)
         self.gallery_ring_rear = SealingRing(ring.name).at((BLOCK_REAR + s) * mm, GALLERY_Y * mm, GALLERY_Z * mm,
                                                             axis="-x")
         self.gallery_plug_rear = ScrewPlug(plug.name).at((BLOCK_REAR + s) * mm, GALLERY_Y * mm, GALLERY_Z * mm,
                                                           axis="-x")
+        rplug = screw_plug(RISER_PLUG)
+        rring = sealing_ring(rplug.ring)
+        rs = rring.s.value
+        self.riser_rings = [SealingRing(rring.name).at(x * mm, (SWITCH_FACE - rs) * mm, RISER_Z * mm, axis="+y")
+                            for x, _ in RISERS]
+        self.riser_plugs = [ScrewPlug(rplug.name).at(x * mm, (SWITCH_FACE - rs) * mm, RISER_Z * mm, axis="+y")
+                            for x, _ in RISERS]
         self.switch = OilPressureSwitch().at(SWITCH_X * mm, SWITCH_FACE * mm, GALLERY_Z * mm, axis="-y")
         self.dowels = [DowelPin(DOWEL, length=DOWEL_LEN * mm).at(x * mm, y * mm, (DECK_Z - DOWEL_HOLE) * mm)
                        for x, y in DOWELS]
-        for part in (*self.cap_bolts, self.switch):
+        for part in (*self.cap_bolts, self.switch, *self.riser_plugs):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole "
                        "(the tap drill's bore): the cap bolts' engagement is screw_fits'")
         self.port("deck", self.casting.deck)

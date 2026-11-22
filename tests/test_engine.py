@@ -108,3 +108,43 @@ def test_the_cam_drives_checks_pass_at_the_redline(result):
 def test_the_head_bolts_fit_and_clamp(result):
     for name in ("head bolts in the deck", "head bolts' clamp on a fire ring", "head bolt stress at preload"):
         assert _named(result, name).passed
+
+
+def test_the_cam_belt_turns_the_cams_at_half_the_crank_with_its_teeth_in_mesh(result):
+    """The timing drive (build step 3): the crank's 21T sprocket over each 42T cam pulley is the CamDrive's ratio=0.5
+    exactly; the crank's wrap meshes at least 6 teeth; the loop is a stock HTD 8M length; the cams' torque at idle and
+    at the redline stays within the belt's working tension with the slack span taut."""
+    for cams in ("intake cams", "exhaust cams"):
+        found = _named(result, f"cam belt ratio: crank to {cams}")
+        assert found.passed and "1:2" in found.measured, found.message
+    mesh = _named(result, "cam belt: teeth in mesh on the crank")
+    assert mesh.passed and int(mesh.measured.split()[0]) >= 6, mesh.message
+    length = _named(result, "belt_ok(belt): length")
+    assert length.passed and "stock loop" in length.message, length.message
+    for at in ("idle", "redline"):
+        for rule in ("effective tension", "slack span taut"):
+            found = _named(result, f"cam belt: {rule} at {at}")
+            assert found.passed, found.message
+
+
+def test_the_oil_and_coolant_circuits_are_sealed_and_apart(result):
+    """passages_ok over the whole engine: the oil from the strainer to the four big ends and ten cam journals in one
+    sealed chamber, the coolant from the pump's inlet to the thermostat's outlet in another; the glands pass."""
+    for name in ("oil circuit: sealed, the strainer to every big end and cam journal, apart from the coolant",
+                 "coolant circuit: sealed, the pump's inlet through the jackets and the thermostat to its outlet, "
+                 "apart from the oil"):
+        found = _named(result, name)
+        assert found.passed and "sealed" in found.message, found.message
+    glands = [c for c in result.checks if "O-ring" in c.name]
+    assert len(glands) >= 4 * 4 and all(c.passed for c in glands), [(c.name, c.message) for c in glands if not c.passed]
+
+
+def test_the_oil_pumps_flow_covers_the_bearings_demand(result):
+    """The gerotor's delivery (13.9cc a crank turn) at hot idle and at the redline, against the plain bearings' side
+    flow (Shigley) with a 1.5 margin."""
+    for at in ("idle", "redline"):
+        found = _named(result, f"oil pump flow at {at}")
+        assert found.passed, found.message
+        flow = float(found.measured.split("L/min")[0])
+        need = float(re.search(r"the bearings' ([0-9.]+)L/min", found.expected).group(1))
+        assert flow >= 1.5 * need > 0

@@ -1,6 +1,7 @@
 """The crank pulley: a cast-iron hub keyed on the nose and a rim for the auxiliary belt (a 6PK ribbed belt's grooves
-come with the accessory drive), held by the centre bolt. Built along its own z from its hub's back face (z 0, against
-the sprocket) to the rim's front."""
+come with the accessory drive), held by the centre bolt. Built along its own z from its front (z 0: the nose's end, the rim's
+and the hub's front faces) to the hub's back face on the sprocket; the rim 22mm deep at the front, 16mm clear of the
+sprocket for the timing covers."""
 from aicad import Cylinder, Extrude, Holes, Part, Sketch, hole, mm
 
 from model.crank.dims import NOSE_D, PULLEY_D, PULLEY_HUB, PULLEY_RIM
@@ -16,9 +17,9 @@ class CrankPulley(Part):
 
     def build(self):
         # the rim and its web (a disc at the front, the rim's tube behind it), then the hub through
-        base = PULLEY_HUB - PULLEY_RIM
-        self.rim = Cylinder(PULLEY_D / 2 * mm, PULLEY_RIM * mm).at(0 * mm, 0 * mm, base * mm)
-        self.rim_inside = Extrude(Sketch.circle((PULLEY_D / 2 - 6) * mm).at(0 * mm, 0 * mm, (PULLEY_HUB - WEB_T) * mm),
+        # the rim at the hub's front end (z 0): the timing covers pass between it and the sprocket
+        self.rim = Cylinder(PULLEY_D / 2 * mm, PULLEY_RIM * mm)
+        self.rim_inside = Extrude(Sketch.circle((PULLEY_D / 2 - 6) * mm).at(0 * mm, 0 * mm, WEB_T * mm),
                                   (PULLEY_RIM - WEB_T) * mm, cut=True)
         self.hub = Cylinder(HUB_D / 2 * mm, PULLEY_HUB * mm)
         self.bore = Holes(hole.bore(NOSE_D * mm, fit="snug")).through(self.hub.start)

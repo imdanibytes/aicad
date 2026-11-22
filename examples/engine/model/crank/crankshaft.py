@@ -10,8 +10,9 @@ from aicad.kits import mech
 
 from model.crank.dims import (
     CENTRE_BOLT, CHEEK_PIN_R, CW_HALF, CW_R, FLANGE_D, FLANGE_END, FLANGE_START, FLYWHEEL_BOLT_PCD, FLYWHEEL_BOLTS,
-    KEY_L, NOSE_D, REAR_JOURNAL_END, NOSE_END, NOSE_SEAL_D, NOSE_SEAL_END, OIL_HOLE, SPIGOT_D, SPIGOT_H,
+    KEY_L, NOSE_D, REAR_JOURNAL_END, NOSE_END, NOSE_SEAL_D, NOSE_SEAL_END, OIL_HOLE, PUMP_FLATS, SPIGOT_D, SPIGOT_H,
 )
+from model.lubrication.dims import CAVITY_BACK, CAVITY_FRONT
 from model.dims import (
     CRANK_R, CYL_X, MAIN_D, MAIN_JOURNAL_L, MAIN_X, PIN_D, PIN_L, THROW, THRUST_JOURNAL_L, THRUST_MAIN,
 )
@@ -62,6 +63,12 @@ class Crankshaft(Part):
         self.seal_journal = Cylinder(NOSE_SEAL_D / 2 * mm, (m1 - NOSE_SEAL_END) * mm).at(0 * mm, 0 * mm, NOSE_SEAL_END * mm)
         self.nose = Cylinder(NOSE_D / 2 * mm, (NOSE_SEAL_END - NOSE_END) * mm).at(0 * mm, 0 * mm, NOSE_END * mm)
         self.fit(self.nose, "k6")  # the sprocket's and the pulley's hubs (H7) on the key: a transition
+        # the oil pump's drive: two flats milled on the seal journal under the gerotor's inner rotor
+        self.flats_at = Datum.frame(at=(0 * mm, 0 * mm, CAVITY_FRONT * mm), normal="-z")
+        for side, name in ((1, "flat_a"), (-1, "flat_b")):
+            setattr(self, name, Extrude(Sketch.rect(10 * mm, NOSE_SEAL_D * mm).on(
+                self.flats_at, offset=(side * (PUMP_FLATS / 2 + 5) * mm, 0 * mm)),
+                (CAVITY_BACK - CAVITY_FRONT) * mm, cut=True))
         self.key = mech.keyseat(self, "key", d=NOSE_D * mm, z0=(NOSE_END + 2) * mm, z1=(NOSE_END + 2 + KEY_L) * mm)
         self.nose_end = Datum.frame(at=(0 * mm, 0 * mm, NOSE_END * mm), normal="-z")
         self.centre_tap = Holes(hole.tapped(thread.metric(CENTRE_BOLT), thread_length=36 * mm), depth=43 * mm
@@ -78,21 +85,32 @@ class Crankshaft(Part):
             at=[(r * math.cos(2 * math.pi * k / FLYWHEEL_BOLTS + math.pi / 6) * mm,
                  r * math.sin(2 * math.pi * k / FLYWHEEL_BOLTS + math.pi / 6) * mm) for k in range(FLYWHEEL_BOLTS)]
         ).through(self.flange_face)
-        # the oil drillings: from each pin's surface on its inner side (toward the axis) across its cheek to the
-        # surface of the main ahead of it, at that main's middle
+        # the oil drillings: from each pin's surface at its middle, 45deg off the line of centres on its outer side (out of
+        # the firing load's way), through the pin and across its cheek to the axis of the main ahead of it, at that
+        # main's middle (blind, ending in the main's cross drilling): in metal all the way
         drills = []
         for i, x in enumerate(CYL_X):
             sign = 1.0 if THROW[i] == 0 else -1.0
             main = MAIN_X[i] if i < 2 else MAIN_X[i + 1]  # cylinders 1 and 2 fed from the main in front, 3 and 4 behind
-            a = (0.0, sign * (CRANK_R - PIN_D / 2), x)
-            b = (0.0, sign * MAIN_D / 2 * 0.98, main)
+            # the mouth at 45 degrees between the pin's side and its outer crown, so it stays under the big-end shell
+            a = (PIN_D / 2 * math.cos(math.pi / 4), sign * (CRANK_R + PIN_D / 2 * math.sin(math.pi / 4)), x)
+            b = (0.0, 0.0, main)  # to the main's axis at its middle, where its cross drilling passes
             d = tuple(q - p for p, q in zip(a, b))
             n = math.sqrt(sum(c * c for c in d))
             out = tuple(-c / n for c in d)
             setattr(self, f"oil_at_{i + 1}", Datum.frame(at=tuple(c * mm for c in a), normal=out))
-            drills.append(getattr(self, f"oil_at_{i + 1}"))
-        for i, at in enumerate(drills):
-            setattr(self, f"oil_{i + 1}", Holes(OIL_HOLE * mm).through(at))
+            drills.append((getattr(self, f"oil_at_{i + 1}"), n))
+            self.port(f"pin_oil_{i + 1}", getattr(self, f"oil_at_{i + 1}"))
+        for i, (at, depth) in enumerate(drills):
+            setattr(self, f"oil_{i + 1}", Holes(OIL_HOLE * mm, depth=depth * mm).through(at))
+        # each feeding main cross drilled through its middle (the pin's drilling ends in it), so the drilling takes oil
+        # from the upper shell's groove whichever way its pin points
+        for i in (0, 1, 3, 4):
+            at = Datum.frame(at=(0 * mm, -MAIN_D / 2 * mm, MAIN_X[i] * mm), normal="-y")
+            setattr(self, f"cross_at_{i + 1}", at)
+            setattr(self, f"cross_{i + 1}", Holes(OIL_HOLE * mm, until="all").through(at))
+            self.allow("hole-edge", on=getattr(self, f"cross_{i + 1}"), reason="a main's cross drilling meets its "
+                       "pin's drilling and opens on the journal both sides by design")
         # the journals and pins are ground 0/-0.007 (IT4: mech.PlainBearing reads it from model/dims.py's JOURNAL_DEV;
         # aicad's ISO 286 table starts at IT5, so no class is declared on them)
         self.allow("cnc-tap-depth", on=self.flywheel_taps, reason="tapped through the 14mm flange into air (the rear "

@@ -19,6 +19,10 @@ from aicad import M6, M10, Datum, Extrude, Fillet, Holes, Part, Sketch, Spine, S
 
 from model.block.block_casting import mirrored
 from model.block.dims import DOWEL, DOWELS
+from model.frames import frame as named_frame, frames, pattern
+from model.head.dims import OIL_PLUG, oil_side_y
+from model.cooling.dims import STAT_BOLTS
+from model.timing.cover import UPPER_POSTS
 from model.dims import (
     CAM_Z, CHAMBER_R, CYL_X, EXHAUST_HEAD_D, HEAD_BOLTS, HEAD_Z, INTAKE_HEAD_D, ROOF_H, cam_y, valve_line, valve_point,
     valves,
@@ -191,6 +195,15 @@ class HeadCasting(Part):
             setattr(self, f"water_{key}", Holes(WATER_D * mm, depth=(abs(x0) + WATER_END) * mm).through(at))
         self.transfer = Holes(TRANSFER * mm, at=[xyz(x=x * mm, y=s * TRANSFER_Y * mm) for x in CYL_X for s in (1, -1)]
                               ).through(self.face_at)
+        # the intake gallery's front mouth tapped for its plug; the thermostat housing's bolts in the rear face over
+        # the exhaust gallery's mouth; the upper timing cover's posts in the front face
+        self.water_plug_tap = Holes(hole.tapped(thread.metric("M14x1.5")), depth=14 * mm).through(self.water_at_in)
+        stat_taps_at_f, stat_taps_at_o = pattern(self, "stat_taps_at", (HEAD_REAR, 0, 0), "+x",
+            [(HEAD_REAR, y, z) for y, z in STAT_BOLTS])
+        self.stat_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=stat_taps_at_o).through(stat_taps_at_f)
+        cover_taps_at_f, cover_taps_at_o = pattern(self, "cover_taps_at", (HEAD_FRONT, 0, 0), "-x",
+            [(HEAD_FRONT, y, z) for y, z in UPPER_POSTS])
+        self.cover_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=cover_taps_at_o).through(cover_taps_at_f)
         # the oil: each side's riser from the face to its gallery, the gallery along under the journals (drilled from
         # its end, plugged), a feed from it up into each journal's bore
         self.allow("cut-second-wall", reason="each oil cross drilling runs from the side's plugged mouth through "
@@ -208,6 +221,19 @@ class HeadCasting(Part):
             at = Datum.frame(at=(rx * mm, edge * mm, OIL_Z * mm), normal="+y" if side > 0 else "-y")
             setattr(self, f"oil_cross_at_{key}", at)
             setattr(self, f"oil_cross_{key}", Holes(OIL_D * mm, depth=abs(edge - ry) * mm).through(at))
+            # the gallery's end mouth and the cross drilling's side mouth, each tapped for its plug
+            plug = thread.metric(OIL_PLUG.split()[-1])
+            setattr(self, f"oil_gallery_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(
+                getattr(self, f"oil_gallery_at_{key}")))
+            setattr(self, f"oil_cross_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(
+                named_frame(self, f"oil_cross_tap_at_{key}", rx, side * oil_side_y(), OIL_Z, "+y" if side > 0 else "-y")))
+            # a spot face round the cross drilling's mouth for the plug's sealing ring (the side face leans)
+            spot = OUTLINE[2][0] + 0.1
+            setattr(self, f"oil_spot_{key}", Holes(18 * mm, depth=(spot - oil_side_y()) * mm).through(
+                named_frame(self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")))
+            for what in ("oil_gallery_tap", "oil_cross_tap", "oil_spot"):
+                self.allow("hole-edge", on=getattr(self, f"{what}_{key}"), reason="a plug's tapped mouth (and its "
+                           "spot face) is the drilling's own end by design")
 
             fy, fz = gy - cam_y(side), OIL_Z - CAM_Z
             reach = math.hypot(fy, fz)
@@ -216,6 +242,7 @@ class HeadCasting(Part):
                 at = Datum.frame(at=(x * mm, (cam_y(side) + JOURNAL_D / 2 * ny) * mm, (CAM_Z + JOURNAL_D / 2 * nz) * mm),
                                  normal=(0.0, -ny, -nz))
                 setattr(self, f"oil_feed_at_{key}_{i + 1}", at)
+                self.port(f"cam_feed_{key}_{i + 1}", at)
                 setattr(self, f"oil_feed_{key}_{i + 1}", Holes(FEED_D * mm, depth=(reach - JOURNAL_D / 2) * mm)
                         .through(at))
         # what is machined after casting, and what the cores form

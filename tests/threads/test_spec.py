@@ -42,8 +42,8 @@ def test_tr10x2_is_iso_2904():
 
 
 @pytest.mark.parametrize("make, words", [
-    (lambda: thread.metric("M7"), "M7 has no coarse pitch in aicad's ISO 262 table (M3, M4, M5, M6, M8, M10, M12, "
-                                  "M16, M20): give it, thread.metric(\"M7x1\")"),
+    (lambda: thread.metric("M7.5"), "M7.5 has no coarse pitch in ISO 261 (M1, M1.2, "),
+    (lambda: thread.metric("M7.5"), 'give it, thread.metric("M7.5x1")'),
     (lambda: thread.metric("X10"), 'a metric thread is named like "M10" or "M10x1.25"'),
     (lambda: thread.metric("M10x0"), "pitch must be more than 0mm"),
     (lambda: thread.trapezoidal("Tr10"), 'a trapezoidal thread is named like "Tr10x2"'),
@@ -167,7 +167,8 @@ def test_small_sizes_give_a_valid_hint_and_agree_with_the_catalog():
     from aicad import M2, M2_5
     assert thread.metric("M2").designation == thread.thread_of(M2).designation == "M2x0.4"
     assert thread.metric("M2.5").designation == thread.thread_of(M2_5).designation == "M2.5x0.45"
-    message = _refused(lambda: thread.metric("M1.6"), "M1.6 has no coarse pitch", 'thread.metric("M1.6x')
+    assert thread.metric("M1.6").designation == "M1.6x0.35"  # ISO 261's whole table, M1 to M64
+    message = _refused(lambda: thread.metric("M1.7"), "M1.7 has no coarse pitch", 'thread.metric("M1.7x')
     hint = message.split('thread.metric("')[1].split('")')[0]
     assert thread.metric(hint).pitch.value > 0  # the suggestion is itself accepted
 

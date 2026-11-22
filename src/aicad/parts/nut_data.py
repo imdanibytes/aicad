@@ -1,6 +1,6 @@
 """Nuts and washers of any size a standard lists (`nut_of`, `washer_of`): `NutSpec` and `WasherSpec`, bought-in
-rows whose every value cites the page its table was read from. Imported on first use by `aicad.fastener` (it builds on
-`aicad.parts.data`, which builds on the catalog). Pure Python."""
+rows whose every value cites the page its table was read from, made from `aicad.fastener`'s tables (which imports this
+module on first use: `fastener.nut(...)`, `fastener.washer(...)`). Pure Python."""
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -112,7 +112,7 @@ class WasherSpec(_BoughtIn):
 def _sz(size: str) -> str:
     """A washer's size in its name: a metric washer by its bolt's d (`ISO 7089 8`, as the standard designates it),
     an inch one by its size (`1/4`)."""
-    return f"{th.d_of(size):g}" if th.is_metric(size) else size.lstrip("#")
+    return f"{th.d_of(size):g}" if th.is_metric(size) else size
 
 
 def nut_of(fam: Family, size: str, pitch: float | None = None) -> NutSpec:
@@ -173,11 +173,13 @@ def washer_of(fam: Family, size: str) -> WasherSpec:
 
 def thread_bolt(size: str, pitch: float | None = None) -> Bolt:
     """The screw a nut or washer of `size` is for (its `thread`): the socket head cap screw of that size, else the hex
-    head screw (ISO 4017 runs to M64, ASME B18.2.1 to 1-1/2in)."""
+    head screw (ISO 4017 runs to M64, ASME B18.2.1 to 1-1/2in), else any screw of that size."""
     from aicad.fastener.screws import screw_of
 
     unit = "metric" if th.is_metric(size) else "inch"
-    for std in (("ISO 4762", "ISO 4017") if unit == "metric" else ("ASME B18.3 SHCS", "ASME B18.2.1")):
+    first = ("ISO 4762", "ISO 4017") if unit == "metric" else ("ASME B18.3 SHCS", "ASME B18.2.1")
+    rest = [f.standard for f in FAMILIES.values() if f.kind == "screw" and f.unit == unit and f.standard not in first]
+    for std in (*first, *rest):  # a #12 nut's: the pan head machine screw's, as no cap screw table lists #12
         if FAMILIES[std].table.has(size):
             return screw_of(FAMILIES[std], size, pitch)
     raise FastenerError(f"no screw of {size} in aicad's tables: a nut or washer of your own is NutSpec(...) or "

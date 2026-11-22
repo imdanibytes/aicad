@@ -256,9 +256,9 @@ def _fastening(screw, thick: float, fastener: str, insert) -> tuple | None:
 
     STOCK = stock_lengths(screw)
     wall, ply, recess = active_profile().settings("fdm").min_wall.value, thick / 2, DEFAULT_RECESS.value
-    seat = hole.clearance(screw, seat="countersink" if screw.head == "flat" else "counterbore").segments[0]
+    seat = hole.clearance(screw, seat="countersink" if screw.head in ("flat", "oval") else "counterbore").segments[0]
     # where the length starts below the face: a flat head's overall length from its top, a socket head's under it
-    start = recess if screw.head == "flat" else seat.length.value
+    start = recess if screw.head in ("flat", "oval") else seat.length.value
     sink = ply - seat.length.value - wall  # how much deeper the head may sit, a min_wall left under its seat
     if fastener == "insert":
         least, most = ply + insert.depth.value - 1, ply + insert.depth.value + 1
@@ -670,7 +670,7 @@ def _piece(part: Part, name: str, lower: bool, seams: tuple, corners: list, o: f
             else:
                 face = Datum.frame(at=(0 * mm, 0 * mm, s.z1 * mm), normal="+z")
                 setattr(self, f"seam_over_{k}", face)
-                seat = "countersink" if s.screw.head == "flat" else "counterbore"
+                seat = "countersink" if s.screw.head in ("flat", "oval") else "counterbore"
                 sunk = None if s.recess is None else s.recess * mm
                 screws = Holes(hole.clearance(s.screw, seat=seat, recess=sunk), at=points).through(face)
                 setattr(self, f"seam_screws_{k}", screws)

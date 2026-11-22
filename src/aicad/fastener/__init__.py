@@ -79,8 +79,7 @@ def screw(designation_text: str, *, head: str | None = None, drive: str | None =
 def nut(designation_text: str, *, style: str | None = None):
     """A nut (`NutSpec`) by its designation: `nut("ISO 7040 M8")`, `nut("M8", style="flange")`, `nut("M8 nyloc")`,
     `nut("1/4-20")` (ASME B18.2.2; a machine screw nut below 1/4in)."""
-    from aicad.fastener.nuts import nut_of
-
+    nut_of = _nuts().nut_of
     r = read(designation_text, "nut")
     return nut_of(_choose("nut", r, style), r.size, r.pitch)
 
@@ -88,8 +87,7 @@ def nut(designation_text: str, *, style: str | None = None):
 def washer(designation_text: str, *, style: str | None = None):
     """A washer (`WasherSpec`) for a bolt by its designation: `washer("ISO 7089 8")` (by the bolt's d, as the
     standard designates it), `washer("M8")`, `washer("M8", style="large")`, `washer("1/4 W")`."""
-    from aicad.fastener.nuts import washer_of
-
+    washer_of = _nuts().washer_of
     r = read(designation_text, "washer")
     return washer_of(_choose("washer", r, style), r.size)
 
@@ -128,11 +126,17 @@ def sizes(standard: str) -> tuple:
     return family(standard).sizes
 
 
+def _nuts():
+    """`aicad.parts.nut_data`, where nuts and washers are made (bought-in rows, on `aicad.parts.data`): imported on
+    first use, as `aicad.parts` builds on this package."""
+    from aicad.parts import nut_data
+
+    return nut_data
+
+
 def __getattr__(name):
     if name in ("NutSpec", "WasherSpec", "nut_of", "washer_of", "thread_bolt"):
-        from aicad.fastener import nuts
-
-        return getattr(nuts, name)
+        return getattr(_nuts(), name)
     raise AttributeError(f"module 'aicad.fastener' has no attribute {name!r}")
 
 

@@ -56,11 +56,20 @@ def rows(kind: str) -> dict:
     return {i.name: i for i in all_items() if i.kind == kind}
 
 
+# words naming hardware no screw, nut or washer table makes (its own rows answer, or none do)
+NOT_MADE = {"wood", "heatset", "heat", "insert", "inserts", "standoff", "clinch", "pem", "rivet", "rivets", "shoulder",
+            "chicago", "tnut", "ejot", "pt", "lead", "ball", "plug", "panel", "pin", "dowel", "sleeve", "spacer"}
+
+
 def _made(query: str):
     """The fastener `aicad.fastener` makes for a designation (`"m8 nyloc"`, `"ISO 4017 M10"`, `"1/4-20 jam nut"`),
     or None when the query reads as none."""
     from aicad import fastener
 
+    if not re.search(r"(?i)(?<![a-z0-9_])m\d|#\d|\d/\d|(?<![a-z0-9_])\d+-\d", query):
+        return None  # no size a designation writes (M8, #10, 1/4, 6-32): a row's name ("D_SHAFT_6")
+    if set(re.split(r"[^a-z]+", query.lower())) & NOT_MADE:
+        return None  # a kind the tables do not make ("#2 wood screw", "m3 heatset")
     try:
         spec, _ = fastener.parse(query)
     except fastener.FastenerError:
@@ -158,8 +167,9 @@ def lookup(query: str) -> list[object]:
     # item whose own phrase is the whole query: "inductive sensor" lists the inductive rows before the kind's levers;
     # the order is otherwise the catalogue's
     made = _made(query)
-    other_head = made is not None and getattr(made, "kind", None) == "bolt" and all(
-        getattr(r, "head", None) != made.head for r in results if getattr(r, "kind", None) == "bolt")
+    bolts = [r for r in results if getattr(r, "kind", None) == "bolt"]
+    other_head = made is not None and getattr(made, "kind", None) == "bolt" and bool(bolts) and all(
+        r.head != made.head for r in bolts)
     if made is not None and all(getattr(r, "name", None) != made.name for r in results) and (
             not results or other_head or _names_standard(query)):
         results.insert(0, made)  # the fasteners spec: any standard nut, bolt or washer, made for the query

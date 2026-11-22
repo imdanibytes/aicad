@@ -40,12 +40,12 @@ def test_every_material_has_a_surface_class(name):
 
 
 def test_each_rows_screw_clears_its_hole():
-    from aicad.catalog.data import CLEARANCE
+    from aicad.fastener.threads import clearances
 
     for spec in CLIPS.values():
         name = clr.screw_for(spec)
         if name is not None and spec.screw is None:
-            assert CLEARANCE[name]["close"].value <= spec.fixing.value + 1e-9, spec.name
+            assert clearances(name.replace("_", "."))["close"] <= spec.fixing.value + 1e-9, spec.name
 
 
 @given(st.sampled_from(sorted(CLIPS)), st.sampled_from([None, "adhesive", "screw", "both"]),

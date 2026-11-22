@@ -15,7 +15,7 @@ from aicad.errors import caller_source
 from aicad.fastener import FastenerError, check_length, designation as screw_designation, nut as nut_spec
 from aicad.fastener import parse as parse_designation
 from aicad.fastener import washer as washer_spec
-from aicad.fastener.nuts import NutSpec, WasherSpec
+from aicad.parts.nut_data import NutSpec, WasherSpec
 from aicad.parts import grip_rules as gr
 from aicad.parts.data import PartError, _plain, check_size
 

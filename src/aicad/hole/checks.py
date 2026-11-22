@@ -71,12 +71,15 @@ def size_name(bolt) -> str:
     wood screw's gauge (`#8`); an inch screw's size and thread (`6-32`, `1/4-20`)."""
     if getattr(bolt, "kind", None) == "wood_screw":
         return f"#{bolt.gauge}"
+    from aicad.fastener.screws import ScrewForm
+
     form = getattr(bolt, "form", None)
-    if form is not None:
+    if isinstance(form, ScrewForm):
         from aicad.fastener.screws import size_name as fastener_size
         from aicad.fastener.threads import coarse_pitch
 
-        return fastener_size(form.size, bolt.pitch.value, coarse_pitch(form.size))
+        name = fastener_size(form.size, bolt.pitch.value, coarse_pitch(form.size))
+        return bolt.name if bolt.name == name.lstrip("#") else name  # the catalog's 6-32 as it is named
     return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name
 
 
@@ -88,7 +91,7 @@ def bearing_depth(spec, screw=None) -> float:
     one passing (default the spec's own): with no seat, its own head decides; `screw_fits` refuses a seat for
     another head."""
     bolt = spec.item if screw is None or spec.seat is not None else screw
-    if bolt.head in ("flat", "countersunk"):  # a wood screw's countersunk head (hardware spec §3) as a flat head
+    if bolt.head in ("flat", "oval", "countersunk"):  # a wood screw's countersunk head (hardware spec §3) as a flat head
         return spec.recess.value if spec.seat == "countersink" else -bolt.head_h.value
     return spec.seat_length.value if spec.seat == "counterbore" else 0.0
 

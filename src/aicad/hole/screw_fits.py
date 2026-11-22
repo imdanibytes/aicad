@@ -318,7 +318,7 @@ def _thread_mismatch(screw, item) -> str:
             f"hole.tapped({mine}){metric}")
 
 
-_SEAT_FOR = {"flat": "countersink", "socket": "counterbore"}
+_SEAT_FOR = {"flat": "countersink", "oval": "countersink", "socket": "counterbore"}
 _SEATED = {"countersink": "countersunk", "counterbore": "counterbored"}
 
 
@@ -329,6 +329,7 @@ def _head_mismatch(screw, bolt, holes) -> str:
     from aicad.catalog import import_name
 
     mine, theirs = import_name(screw) or screw.name, import_name(bolt) or bolt.name
-    return (f"screw_fits: {mine} is a {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
+    article = "an" if screw.head[:1] in "aeiou" else "a"
+    return (f"screw_fits: {mine} is {article} {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
             f"{theirs}: use {theirs}, or hole.clearance({mine}, seat='{_SEAT_FOR[screw.head]}')")
 

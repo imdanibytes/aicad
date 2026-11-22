@@ -151,7 +151,7 @@ def _bearing(spec, screw, reversed_: bool) -> float:
 
     if not reversed_:
         return bearing_depth(spec, screw)
-    return -screw.head_h.value if getattr(screw, "head", None) in ("flat", "countersunk") else 0.0
+    return -screw.head_h.value if getattr(screw, "head", None) in ("flat", "oval", "countersunk") else 0.0
 
 
 def hole_keys(root, s) -> tuple:

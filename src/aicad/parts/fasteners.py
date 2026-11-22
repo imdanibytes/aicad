@@ -19,7 +19,7 @@ from aicad.parts.data import PartError, _plain, check_size
 from aicad import fastener
 from aicad.catalog import Bolt
 from aicad.fastener import FastenerError
-from aicad.fastener.nuts import NutSpec, WasherSpec
+from aicad.parts.nut_data import NutSpec, WasherSpec
 from aicad.parts.fastener_data import (SLEEVES, BlindRivetSpec, ChicagoScrewSpec, RivetSpec, ShoulderBoltSpec,
                                        SleeveSpec, any_spec, blind_rivet, chicago_screw, rivet, shoulder_bolt, sleeve)
 from aicad.parts.fastener_parts import Nut, Screw, Washer, _Fastener, _Hardware

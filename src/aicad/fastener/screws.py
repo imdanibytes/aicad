@@ -53,12 +53,12 @@ class ScrewForm:
 
 
 def size_name(size: str, pitch: float, coarse: float, *, legacy: bool = False) -> str:
-    """`M8`, `M8x1` (a fine pitch), `1/4-20`; `legacy` spells a metric size's point as aicad's names do (`M2_5`)."""
+    """`M8`, `M8x1` (a fine pitch), `1/4-20`, `#10-32`; `legacy` spells a metric size's point as aicad's names do (`M2_5`)."""
     if th.is_metric(size):
         base = size.replace(".", "_") if legacy else size
         return base if abs(pitch - coarse) < 1e-9 else f"{base}x{pitch:g}"
     tpi = INCH / pitch
-    return f"{size.lstrip('#')}-{round(tpi):g}"
+    return f"{size}-{round(tpi):g}"  # a gauge keeps its mark: "#1-64" is not 1in
 
 
 def _source_text(fam: Family, nut_fam: Family | None) -> str:

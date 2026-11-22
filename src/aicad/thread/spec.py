@@ -15,7 +15,7 @@ from aicad.profile import Profile, active_profile, thread_clearance_for
 
 ISO_68_1 = ("ISO 68-1 basic profile: H = 0.866P, d2 = d - 0.6495P, D1 = d - 1.0825P, crest P/8 (Wikipedia, ISO metric "
             "screw thread: https://en.wikipedia.org/wiki/ISO_metric_screw_thread)")
-ISO_262 = "ISO 261 coarse and fine pitches (aicad.fastener's table: aicad help fasteners)"
+ISO_262 = "ISO 261/262 coarse and fine pitches (aicad.fastener's table: aicad help fasteners)"
 ASME_B1_1 = ("ASME B1.1 unified inch threads (UNC, UNF): ISO 68-1's 60deg basic profile at the inch pitch, classes "
              "2A and 2B (aicad.fastener's table of sizes and threads per inch: aicad help fasteners)")
 ISO_2904 = ("ISO 2904 trapezoidal (Tr): 30deg, depth P/2, d2 = d - P/2 (Wikipedia, Trapezoidal thread forms: "

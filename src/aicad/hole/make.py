@@ -51,6 +51,10 @@ def _bolt(screw, what: str, source: str | None) -> Bolt:
     return screw
 
 
+def _a(word: str) -> str:
+    return f"an {word}" if word[:1] in "aeiou" else f"a {word}"
+
+
 def _twin(bolt: Bolt, head: str) -> str:
     """The catalog bolt of `bolt`'s thread with `head`, by import name, or how to make one."""
     found = next((b for b in ITEMS if isinstance(b, Bolt) and b.head == head and b.d == bolt.d), None)
@@ -241,16 +245,19 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
             (INCH, f"{_SERIES[name]} clearance")
     elif bolt.clearances is not None:
         bore_source, note = f"{who}'s own clearances", f"{who}'s {name} clearance"
-    else:  # a bolt of your own borrows ISO 273's row of its d
-        bore_source, note = ISO_273, f"ISO 273 {_SERIES[name]}"
+    else:  # a bolt of your own borrows ISO 273's row of its d, or a catalog bolt's of its d (the 6-32's M3.5 row)
+        twin = next((b for b in ITEMS if isinstance(b, Bolt) and b.d == bolt.d and b.clearances is table), None)
+        bore_source, note = (M3_5_ROW, f"ISO 273's M3.5 row, {_SERIES[name]} clearance") if twin is not None and \
+            twin.name == "6-32" else (INCH, f"{_SERIES[name]} clearance") if twin is not None and not twin.metric \
+            else (ISO_273, f"ISO 273 {_SERIES[name]}")
     bore = Segment("circle", table[name], None, label="bore", note=note)
     sources, checks = [bore_source], ()
     if seat is None:
         segments = (bore,)
     elif seat == "counterbore":
         if bolt.head != "socket":
-            raise HoleError(f"{who} is a flat head: seat='countersink', or {_twin(bolt, 'socket')} for a counterbore",
-                            source=source)
+            raise HoleError(f"{who} is {_a(bolt.head)} head: seat='countersink', or {_twin(bolt, 'socket')} for a "
+                            f"counterbore", source=source)
         found = counterbore(bolt)
         if found is None:
             raise CatalogError(f"hole.clearance: no counterbore data for {who} (DIN 974-1 gives M3 to M6, "
@@ -263,14 +270,14 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
         sources.append(cb_source)
         checks = (CheckSpec("under seat", why="the profile's min_wall"),)
     elif seat == "countersink":
-        if bolt.head != "flat":
-            raise HoleError(f"{who} is a socket head: seat='counterbore', or {_twin(bolt, 'flat')} for a countersink",
-                            source=source)
+        if bolt.head not in ("flat", "oval"):
+            raise HoleError(f"{who} is {_a(bolt.head)} head: seat='counterbore', or {_twin(bolt, 'flat')} for a "
+                            f"countersink", source=source)
         half = bolt.head_angle.value / 2
         t = math.tan(math.radians(half))
         mouth = bolt.head_d.value + 2 * recess.value * t
         length = (mouth - table[name].value) / (2 * t)
-        standard = "ISO 10642, " if bolt.source and "10642" in bolt.source else ""
+        standard = f"{bolt.standard}, " if bolt.standard else ""
         segments = (Segment("cone", mouth * mm, length * mm, role="seat", d_end=table[name], angle=bolt.head_angle,
                             label=f"countersink mouth ({who}, {standard}{bolt.head_angle.value:g}deg)",
                             note=f"head {bolt.head_d} + recess 2 x {recess} x tan({half:g}deg)"), bore)

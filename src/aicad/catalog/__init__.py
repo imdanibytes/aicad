@@ -550,11 +550,15 @@ def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -
 
 def clearance_table(bolt: Bolt) -> dict | None:
     """`bolt`'s clearance holes per fit (before the printing allowance): its own `clearances`, else the thread
-    standard's for a metric size of the same `d` (ISO 273, `aicad.fastener`); None when there are none."""
+    standard's for a metric size of the same `d` (ISO 273, `aicad.fastener`), else a catalog bolt's of the same `d`
+    (an inch `6-32`'s); None when there are none."""
     if bolt.clearances is not None:
         return bolt.clearances
     holes = _fastener_threads.clearances(_fastener_threads.metric_size(round(bolt.d.value, 3)))
-    return None if holes is None else {k: v * mm for k, v in holes.items()}
+    if holes is not None:
+        return {k: v * mm for k, v in holes.items()}
+    same = next((b for b in ITEMS if isinstance(b, Bolt) and b.d == bolt.d and b.clearances), None)
+    return None if same is None else same.clearances
 
 
 def counterbore(bolt: Bolt) -> tuple[Quantity, str] | None:

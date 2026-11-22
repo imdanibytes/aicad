@@ -200,7 +200,7 @@ def head_top(spec, screw) -> float:
     from aicad.hole.checks import bearing_depth
 
     bear = bearing_depth(spec, screw)
-    return -bear if screw.head == "flat" else screw.head_h.value - bear
+    return -bear if screw.head in ("flat", "oval") else screw.head_h.value - bear
 
 
 @dataclass(frozen=True)

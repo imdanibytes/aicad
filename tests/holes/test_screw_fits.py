@@ -221,7 +221,8 @@ def test_a_pilot_needs_two_diameters_and_a_through_pilot_never_bottoms_out():
 
 def test_a_tapped_hole_needs_one_diameter():
     c = screwed(M3_FLAT, 5 * mm, hole.tapped(M3), COUNTERSUNK, process="none")
-    assert c.message == ("M3x5 engages only 2.2mm < 3mm (Nord-Lock: 1·d in steel); M3x6 engages 3.2mm in the tapped "
+    # ISO 10642's M3 comes 8 to 30mm long (its own range): 8mm is the shortest that engages one d
+    assert c.message == ("M3x5 engages only 2.2mm < 3mm (Nord-Lock: 1·d in steel); M3x8 engages 5.2mm in the tapped "
                          "hole")
     assert screwed(M3_FLAT, 6 * mm, hole.tapped(M3), COUNTERSUNK, process="none").passed
 
@@ -229,7 +230,7 @@ def test_a_tapped_hole_needs_one_diameter():
 def test_an_inch_screw_names_the_length_range_not_a_metric_stock_length():
     c = screwed(UNC6_32, 0.375 * inch, hole.pilot(UNC6_32, kind="forming"), hole.clearance(UNC6_32))
     assert c.name == "screw_fits(6-32x9.525)" and not c.passed
-    assert c.message.endswith("; a length from 10.0mm fits")
+    assert c.message.endswith("; a length from 12.1mm fits")  # an oval head's length is overall: its 2.1mm head too
 
 
 def test_a_lid_turned_over_by_a_joint_pairs_its_mirrored_holes():

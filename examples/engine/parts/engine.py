@@ -39,14 +39,19 @@ class Engine(Assembly):
         self.crank = Crank()
         self.rods = [RodSet() for _ in CYL_X]
         self.pistons = [PistonSet() for _ in CYL_X]
-        pins = [mech.LinkPin("main", self.block, (0, 0), self.crank, (0, 0))]
+        # each pin's bearing (its `bolt=`, what link b turns in, never swept against b): the main shells and thrust
+        # washers on the crank's journals, each rod's shells on its crank pin, each gudgeon pin in its rod's small end
+        b = self.block
+        pins = [mech.LinkPin("main", b, (0, 0), self.crank, (0, 0),
+                             bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear])]
         slides, guess = [], {}
         for i, (rod, piston) in enumerate(zip(self.rods, self.pistons)):
             up = 1.0 if THROW[i] == 0 else -1.0
             n = i + 1
             # the crank's own frame: its throw 1 along its own +y (the engine's +z at crank 0)
-            pins.append(mech.LinkPin(f"big end {n}", rod, (0, 0), self.crank, (0, up * CRANK_R)))
-            pins.append(mech.LinkPin(f"gudgeon {n}", piston, (0, 0), rod, (0, ROD_LEN)))
+            pins.append(mech.LinkPin(f"big end {n}", rod, (0, 0), self.crank, (0, up * CRANK_R),
+                                     bolt=[rod.upper_shell, rod.lower_shell]))
+            pins.append(mech.LinkPin(f"gudgeon {n}", piston, (0, 0), rod, (0, ROD_LEN), bolt=piston.gudgeon_pin))
             slides.append(mech.LinkSlide(f"bore {n}", piston, (0, 0), self.block, (0, 0), along=(0, 1),
                                          guides=[(piston, self.block.casting)]))
             guess[rod] = (0, up * CRANK_R, 0 * deg)

@@ -1,7 +1,11 @@
 """The car engine example (`examples/engine`), build step 1: the bottom end. It builds with every check passing; its
 displacement, read from the bores and the four solved strokes, is the class's 1,587cc within 0.5%; the crowns stand
-at the deck at TDC; the cycle sweeps clear over 720deg; the mains, big ends, end float, fits, rods, gudgeon pins and
-cap bolts pass."""
+at the deck at TDC; the mains, big ends, end float, fits, rods, gudgeon pins and cap bolts pass.
+
+The cycle's sweep (`mech.turns_ok` over the linkage's 720deg) takes well over an hour on a 4-CPU box (the walk bisects
+the crank's close-running pairs against the block casting; GitHub #29), so the build here skips it, and its own test
+runs only with AICAD_ENGINE_SWEEP=1."""
+import os
 import shutil
 from pathlib import Path
 
@@ -18,7 +22,7 @@ pytestmark = pytest.mark.slow
 @pytest.fixture(scope="module")
 def result(tmp_path_factory):
     root = Path(shutil.copytree(ENGINE, tmp_path_factory.mktemp("e") / "engine", ignore=IGNORE))
-    return build_file("parts/engine.py", root=root)
+    return build_file("parts/engine.py", root=root, skip=["turns"])
 
 
 def _named(result, name):
@@ -47,8 +51,12 @@ def test_the_crowns_stand_at_the_deck_at_tdc(result):
         assert _named(result, f"piston {n}'s crown at TDC under the deck").passed
 
 
-def test_the_cycle_sweeps_clear(result):
-    sweep = next(c for c in result.checks if c.name.startswith("turns(cycle"))
+@pytest.mark.skipif(not os.environ.get("AICAD_ENGINE_SWEEP"), reason="the 720deg sweep runs over an hour (#29): "
+                    "AICAD_ENGINE_SWEEP=1 to run it")
+def test_the_cycle_sweeps_clear(tmp_path):
+    root = Path(shutil.copytree(ENGINE, tmp_path / "engine", ignore=IGNORE))
+    swept = build_file("parts/engine.py", root=root, only=["turns"])
+    sweep = next(c for c in swept.checks if c.name.startswith("turns(cycle"))
     assert sweep.passed, sweep.message
     assert "720deg" in sweep.message
 

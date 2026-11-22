@@ -1,7 +1,7 @@
 """The top end's checks, read from the engine's model (`parts/engine.py` yields them after the bottom end's): the
 compression ratio, each valve's clearance to its piston and to its neighbour across the chamber over the whole
 four-stroke cycle, the cam drives at the redline, the head bolts' clamp against the firing pressure, and the cam
-drives swept against the cycle (gated with the bottom end's sweep: `--skip turns`).
+drives swept against the cycle (with the bottom end's sweep; `--skip turns` leaves all three out).
 
 The valves' motion is the model's: each piston's crown from the cycle's solved travel (`lk.travel`), each valve's
 lift from its cam drive (`cams.travel`, the lobe's lift less the lash), at every crank angle sampled. The shapes they
@@ -103,8 +103,8 @@ def top_end_checks(engine):
     for cams in drives.values():
         yield from cams.checks(speed)
     yield from head_bolts(engine)
-    # the cam drives swept with the cycle, every pair of their parts kept apart (gated: `--skip turns`, as the bottom
-    # end's sweep; aicad sweeps one cam drive with its linkage at a time)
+    # the cam drives swept with the cycle, every pair of their parts kept apart (aicad sweeps one cam drive with its
+    # linkage at a time: #53)
     for cams in drives.values():
         yield mech.turns_ok(engine, [lk, cams], name=f"turns: the cycle with the {cams.name}")
 

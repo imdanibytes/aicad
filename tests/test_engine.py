@@ -9,10 +9,9 @@ in mesh on the crank; the oil circuit, strainer to every big end and cam journal
 through the jackets and thermostat to the outlet, are each sealed and apart, their O-rings pass at their pressures; the
 gerotor pump's flow covers the bearings' side flow at idle and at the redline.
 
-The cycle's sweep (`mech.turns_ok` over the linkage's 720deg) takes well over an hour on a 4-CPU box (the walk bisects
-the crank's close-running pairs against the block casting; GitHub #29), so the build here skips it, and its own test
-runs only with AICAD_ENGINE_SWEEP=1."""
-import os
+The cycle's sweeps (`mech.turns_ok` over the linkage's 720deg, alone and with each cam drive) run in the build again
+since the sweep speed-up (GitHub #29); the shared build here skips them (`skip=["turns"]`) and `test_the_cycle_sweeps_clear`
+runs them on their own (`only=["turns"]`), slow like the rest."""
 import re
 import shutil
 from pathlib import Path
@@ -60,14 +59,17 @@ def test_the_crowns_stand_at_the_deck_at_tdc(result):
         assert _named(result, f"piston {n}'s crown at TDC under the deck").passed
 
 
-@pytest.mark.skipif(not os.environ.get("AICAD_ENGINE_SWEEP"), reason="the 720deg sweep runs over an hour (#29): "
-                    "AICAD_ENGINE_SWEEP=1 to run it")
 def test_the_cycle_sweeps_clear(tmp_path):
+    """The four strokes swept over 720deg, every pair of links kept apart, and the cycle with each cam drive: every
+    pair of the valvetrain's moving parts clear of the head, the pistons and each other."""
     root = Path(shutil.copytree(ENGINE, tmp_path / "engine", ignore=IGNORE))
     swept = build_file("parts/engine.py", root=root, only=["turns"])
     sweep = next(c for c in swept.checks if c.name.startswith("turns(cycle"))
     assert sweep.passed, sweep.message
     assert "720deg" in sweep.message
+    for cams in ("intake cams", "exhaust cams"):
+        found = _named(swept, f"turns: the cycle with the {cams}")
+        assert found.passed, found.message
 
 
 def test_the_bearings_and_strength_checks(result):

@@ -2,7 +2,7 @@
 from hypothesis import given, strategies as st
 
 from aicad import M3, M4, M5, M6
-from aicad.hole.checks import STOCK_MM, derived_length
+from aicad.hole.checks import derived_length, stock_lengths
 
 grips = st.floats(0.0, 60.0, allow_nan=False)
 targets = st.floats(1.0, 20.0, allow_nan=False)  # each test lifts a target under least to least, as rule C does
@@ -18,7 +18,7 @@ def test_a_length_is_stock_within_its_cap_and_engages_at_least_least(screw, grip
     if n is None:
         assert short
         return
-    assert n in STOCK_MM
+    assert n in stock_lengths(screw)  # its standard's own (the fasteners spec)
     assert n - grip >= least - 1e-9
     assert cap is None or n - grip <= cap + 1e-9
     assert short == (n - grip < target - 1e-9)
@@ -29,7 +29,7 @@ def test_not_short_is_the_shortest_that_reaches_the_target(screw, grip, target, 
     target = max(target, screw.d.value)
     n, short = derived_length(screw, grip, target, screw.d.value, cap)
     if n is not None and not short:
-        assert not [L for L in STOCK_MM if L < n and L - grip >= target - 1e-9 and (cap is None or L - grip <= cap)]
+        assert not [L for L in stock_lengths(screw) if L < n and L - grip >= target - 1e-9 and (cap is None or L - grip <= cap)]
 
 
 @given(screws, grips, targets, caps)
@@ -37,7 +37,7 @@ def test_short_is_the_longest_within_the_cap(screw, grip, target, cap):
     least = screw.d.value
     n, short = derived_length(screw, grip, target, least, cap)
     if n is not None and short:
-        assert not [L for L in STOCK_MM if L > n and L - grip >= least and (cap is None or L - grip <= cap + 1e-9)]
+        assert not [L for L in stock_lengths(screw) if L > n and L - grip >= least and (cap is None or L - grip <= cap + 1e-9)]
 
 
 @given(screws, grips, targets, st.floats(0.5, 40.0))

@@ -231,9 +231,10 @@ def test_a_pilot_holds_its_direct_screw():
 
 
 def test_head_bearing_and_shank_bearing_govern_where_they_are_least():
-    # a socket head's 15.2mm² on PETG at 65.94MPa / 2.5: 401N, under the pilot's 464N
+    # a socket head's 14.7mm² (5.5mm over its 3.4mm ISO 273 hole) on PETG at 65.94MPa / 2.5: 387N, under the pilot's
+    # 464N
     head = _fits(PilotBase, 12, load=900 * N, kind="short")
-    assert not head.passed and "head bearing is x1.12" in head.message and "washer" in head.message
+    assert not head.passed and "head bearing is x1.16" in head.message and "washer" in head.message
     # 200N across each screw: past friction, on 3mm of lid: 65.94 x 3 x 3 / 2.5 = 237N
     shank = _fits(PilotBase, 12, shear=500 * N, kind="short")
     assert not shank.passed and "shank bearing" in shank.message and "thicker plies" in shank.message
@@ -260,9 +261,9 @@ def test_a_nut_traps_rating_names_the_wall_over_its_nut():
 
 
 def test_a_heads_bearing_counts_the_infill_beyond_the_walls_and_creeps_when_sustained():
-    # an M3 flat head (6.72mm) over its 3.3mm hole: solid within 3 walls (1.2mm) of the hole; the ring
-    # beyond, to r 3.36mm, on 40% infill (x0.605, Krawulski); sustained, a week's creep x0.8 (Amza)
-    r = 3.3 / 2  # M3_FLAT carries no clearance table: the hole taken as 1.1 x d
+    # an M3 flat head (6.72mm) over its 3.4mm hole (ISO 273 medium): solid within 3 walls (1.2mm) of the hole; the
+    # ring beyond, to r 3.36mm, on 40% infill (x0.605, Krawulski); sustained, a week's creep x0.8 (Amza)
+    r = 3.4 / 2  # M3_FLAT's own clearances (the fasteners spec: every made screw carries ISO 273's)
     solid = math.pi * ((r + 1.2) ** 2 - r ** 2)
     ring = math.pi * (3.36 ** 2 - (r + 1.2) ** 2)
     k = d.infill_strength(0.4).value

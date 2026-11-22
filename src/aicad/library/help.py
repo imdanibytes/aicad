@@ -6,7 +6,7 @@ The parts catalog (aicad.library): one catalog over every source of parts, searc
 Sources, each with an origin:
   rows     builtin  aicad's catalogue rows: bolts, inserts, bearings, motors, rails, cables, clips, mains parts, ...
                     (aicad catalog QUERY finds them by its long-standing rules: m3 is the socket head)
-  parts    builtin  every part class aicad, aicad.parts and each kit export (Nema, HexBolt, cabinet.Cabinet,
+  parts    builtin  every part class aicad, aicad.parts and each kit export (Nema, Screw, cabinet.Cabinet,
                     fluid.ORing, mech.CoilSpring, ...), with its params and their defaults; and the rows a kit
                     exports (cabinet.GLAND_M16). A kit is listed by its __all__ alone: nothing to register.
   project  local    your project's own part classes: every Part, Assembly or Tool subclass under the root, read

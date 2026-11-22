@@ -12,12 +12,14 @@ from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.process import processes
 from aicad.profile import Profile, active_profile, thread_clearance_for
+from aicad.fastener import thread_sizes as fastener_threads
+from aicad import fastener
 
 ISO_68_1 = ("ISO 68-1 basic profile: H = 0.866P, d2 = d - 0.6495P, D1 = d - 1.0825P, crest P/8 (Wikipedia, ISO metric "
             "screw thread: https://en.wikipedia.org/wiki/ISO_metric_screw_thread)")
-ISO_262 = ("ISO 261/262 coarse pitches (Wikipedia, ISO metric screw thread; Optimas: "
-           "https://optimas.com/technical-resources/tapping-sizes/); M2 and M2.5 as aicad's catalog has them "
-           "(Machinery's Handbook, AmesWeb)")
+ISO_262 = "ISO 261/262 coarse and fine pitches (aicad.fastener's table: aicad help fasteners)"
+ASME_B1_1 = ("ASME B1.1 unified inch threads (UNC, UNF): ISO 68-1's 60deg basic profile at the inch pitch, classes "
+             "2A and 2B (aicad.fastener's table of sizes and threads per inch: aicad help fasteners)")
 ISO_2904 = ("ISO 2904 trapezoidal (Tr): 30deg, depth P/2, d2 = d - P/2 (Wikipedia, Trapezoidal thread forms: "
             "https://en.wikipedia.org/wiki/Trapezoidal_thread_forms; bd_warehouse's TrapezoidalThread)")
 ISO_228_1 = ("ISO 228-1 pipe threads (G, parallel, the BSPP of hose taps and fittings): the Whitworth form, 55deg, "
@@ -53,17 +55,12 @@ ASME_B1_20_7 = ("ASME B1.20.7 NH (the US garden hose thread, GHT): parallel, the
                 "https://forums.autodesk.com/t5/fusion-design-validate-document/garden-hose-threads/m-p/10734181; the "
                 "1.0625in OD also JME's chart, https://www.jmesales.com/content/docs/thread.pdf); the fire-hose NH sizes "
                 "are not in aicad (no source read)")
-ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standard's table for M3 to M20 (aicad's "
-            "catalog holds the same rows for M3 to M6)")
+ISO_4032 = "ISO 4032 hex nuts: s (across flats) and m max (height) (aicad.fastener's table: aicad help fasteners)"
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
              "parts-threaded-fasteners/); M6 and up print reliably (JLC3DP: https://jlc3dp.com/help/article/"
              "3D-Printing-Design-Guideline)")
 CLEARANCE = ("[fits] thread: a printed thread's clearance per side, 0.2mm by default, the external thread moved in by "
              "it and the internal one out (the G2a research's measured zero-overlap window; BOSL2's practice)")
-SMALL = {2: 0.4, 2.5: 0.45}  # below M3: the sizes aicad's catalog has (M2, M2.5), mm
-COARSE = {3: 0.5, 4: 0.7, 5: 0.8, 6: 1.0, 8: 1.25, 10: 1.5, 12: 1.75, 16: 2.0, 20: 2.5}  # ISO 262, mm
-NUTS = {3: (5.5, 2.4), 4: (7.0, 3.2), 5: (8.0, 4.7), 6: (10.0, 5.2), 8: (13.0, 6.8), 10: (16.0, 8.4),
-        12: (18.0, 10.8), 16: (24.0, 14.8), 20: (30.0, 18.0)}  # ISO 4032: (s, m max), mm
 # ISO 228-1: size -> (threads per inch, major diameter mm, tap drill mm)
 PIPE = {"1/16": (28, 7.723, 6.8), "1/8": (28, 9.728, 8.8), "1/4": (19, 13.157, 11.8), "3/8": (19, 16.662, 15.25),
         "1/2": (14, 20.955, 19.0), "5/8": (14, 22.911, 21.0), "3/4": (14, 26.441, 24.5), "7/8": (14, 30.201, 28.25),
@@ -106,9 +103,10 @@ _ISO7 = re.compile(r"(Rc|Rp|R)\s*" + _SIZE)
 _NPT = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NPT)?")
 _NH = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NH)?")
 WHITWORTH = ("pipe", "iso7")  # the families of the 55deg Whitworth form
-SIXTY = ("metric", "nh")  # the families of ISO 68-1's basic profile (NH's American National form is the same)
+SIXTY = ("metric", "nh", "unified")  # the families of ISO 68-1's basic profile (NH's and UN's American form the same)
 SEALING = ("iso7", "npt")  # the sealing pipe threads: never printed
 CALLS = {"iso7": "pipe"}  # a family's constructor, where it is not the family's own name
+_UNIFIED = re.compile(r"#?(\d+-\d+/\d+|\d+/\d+|\d+)\s*-\s*(\d+)(?:\s*(UNC|UNF|UNEF|UN))?", re.IGNORECASE)
 _TRAPEZOIDAL = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)")
 
 
@@ -433,8 +431,8 @@ class ThreadSpec:
             tolerance = "A" if external else None  # ISO 228-1: class A (or B) outside, one class inside
         elif self.family in SEALING:
             tolerance = None  # ISO 7-1 and ASME B1.20.1: no class, gauged at the gauge plane (+/- 1 turn)
-        elif self.family == "nh":
-            tolerance = "2A" if external else "2B"  # ASME B1.20.7's one class pair
+        elif self.family in ("nh", "unified"):
+            tolerance = "2A" if external else "2B"  # ASME B1.20.7's and B1.1's usual class pair
         else:
             tolerance = "7e" if external else "7H"
         warning = (f"{self.label} prints, but M6 and up print reliably ({FDM_FLOOR})"
@@ -465,12 +463,14 @@ def metric(name: str, hand: str = "right") -> ThreadSpec:
                           f"{_name_hint(name, _METRIC)}", source=source)
     d = float(m.group(1))
     if m.group(2) is None:
-        pitch = COARSE.get(d, SMALL.get(d))
-        if pitch is None:
-            sizes = ", ".join(f"M{k}" for k in COARSE)
+        size = f"M{d:g}"
+        try:
+            pitch = fastener_threads.coarse_pitch(size)
+        except AicadError:
+            sizes = ", ".join(fastener_threads.metric_sizes())
             fine = 1 if d >= 3 else max(0.05, math.floor(d / 4 / 0.05 + 1e-9) * 0.05)
-            raise ThreadError(f"M{d:g} has no coarse pitch in aicad's ISO 262 table ({sizes}): give it, "
-                              f'thread.metric("M{d:g}x{fine:g}")', source=source)
+            raise ThreadError(f"M{d:g} has no coarse pitch in ISO 261 ({sizes}): give it, "
+                              f'thread.metric("M{d:g}x{fine:g}")', source=source) from None
     else:
         pitch = float(m.group(2))
     if not pitch > 0:
@@ -656,15 +656,47 @@ def thread_of(bolt) -> ThreadSpec:
 
 
 def nut_hex(t: ThreadSpec) -> NutHex:
-    """ISO 4032's hex nut for `t` (M3 to M20): its outline across flats and its height, for a printed nut."""
+    """ISO 4032's hex nut for `t` (M1.6 to M64; an inch thread's ASME B18.2.2 or machine screw nut): its outline
+    across flats and its height, for a printed nut."""
+
     source = caller_source()
-    d = t.major_d.value
-    if t.family != "metric" or d not in NUTS:
-        sizes = ", ".join(f"M{k}" for k in NUTS)
-        raise ThreadError(f"ISO 4032 lists metric nuts ({sizes}); for {t.label} give the nut's size yourself",
-                          source=source)
-    s, m = NUTS[int(d)]
-    return NutHex(s * mm, m * mm, ISO_4032)
+    size = (f"M{t.major_d.value:g}" if t.family == "metric" else t.size if t.family == "unified" else None)
+    try:
+        if size is None:
+            raise fastener.FastenerError(f"{t.label} is no screw thread")
+        spec = fastener.nut(size if t.family == "metric" else f"{size}-{round(INCH / t.pitch.value):g}")
+    except fastener.FastenerError as err:
+        sizes = ", ".join(fastener.sizes("ISO 4032"))
+        raise ThreadError(f"ISO 4032 lists metric nuts ({sizes}); for {t.label} give the nut's size yourself "
+                          f"({err.message})", source=source) from None
+    return NutHex(spec.s.value * mm, spec.m.value * mm, f"{spec.standard} hex nuts: s and m ({spec.source})")
+
+
+def unified(name: str, hand: str = "right") -> ThreadSpec:
+    """A unified inch thread (ASME B1.1): `"1/4-20"` (UNC), `"1/4-28"` (UNF), `"#10-32"`, `"1-1/2-6 UNC"`: ISO 68-1's
+    60deg basic profile at 25.4/tpi, modelled and printed like a metric thread; class 2A on the drawing."""
+
+    source = caller_source()
+    _hand(hand, source)
+    m = _UNIFIED.fullmatch(name.strip()) if isinstance(name, str) else None
+    if m is None:
+        raise ThreadError(f'a unified thread is named like "1/4-20", "#10-32" or "1-1/2-6 UNC", got '
+                          f"{value_text(name)}", source=source)
+    raw, tpi = m.group(1), int(m.group(2))
+    size = f"#{raw}" if "/" not in raw and raw != "1" and int(raw) <= 12 else raw
+    try:
+        coarse, fines = fastener_threads.pitches(size)
+    except AicadError as err:
+        raise ThreadError(f"{name}: {err.message}", source=source) from None
+    series = "UNC" if tpi == coarse else "UNF" if tpi in fines else None
+    if series is None:
+        listed = ", ".join(f"{x:g}" for x in (coarse, *fines) if x)
+        raise ThreadError(f"{name}: ASME B1.1 gives {size} {listed} threads per inch", source=source)
+    d = fastener_threads.d_of(size)
+    spec = ThreadSpec(f"{raw}-{tpi} {series}", "unified", round(d, 6) * mm, round(INCH / tpi, 6) * mm, hand,
+                      f"{ISO_68_1}; {ASME_B1_1}", size=size)
+    spec.check_foot(source)
+    return spec
 
 
 def note_profile_reads(profile: Profile | None = None) -> None:

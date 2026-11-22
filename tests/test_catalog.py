@@ -400,8 +400,8 @@ def test_clearance_takes_a_custom_bolt_of_a_catalog_size():
 
 
 def test_clearance_of_an_unknown_size_says_how_to_give_it():
-    odd = Bolt(name="M7", d=7 * mm, head_d=11 * mm, head_h=7 * mm, nut_af=11 * mm, nut_h=5.5 * mm)
-    with pytest.raises(CatalogError, match=r"no ISO 273 data for M7.*clearances=\{"):
+    odd = Bolt(name="M7_5", d=7.5 * mm, head_d=11 * mm, head_h=7 * mm, nut_af=11 * mm, nut_h=5.5 * mm)
+    with pytest.raises(CatalogError, match=r"no ISO 273 data for M7_5.*clearances=\{"):
         clearance(odd)
 
 

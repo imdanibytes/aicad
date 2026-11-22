@@ -22,7 +22,7 @@ from aicad.traits import has
 from aicad.kernel.common import short_path as _short
 
 RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
-STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
+STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw of your own's standard by its head
 NUT = "ISO 4032"
 WASHERS = "washers"
 
@@ -151,7 +151,7 @@ def _bearing(spec, screw, reversed_: bool) -> float:
 
     if not reversed_:
         return bearing_depth(spec, screw)
-    return -screw.head_h.value if getattr(screw, "head", None) in ("flat", "countersunk") else 0.0
+    return -screw.head_h.value if getattr(screw, "head", None) in ("flat", "oval", "countersunk") else 0.0
 
 
 def hole_keys(root, s) -> tuple:
@@ -176,8 +176,11 @@ WOOD = "ASME B18.6.1"  # a wood screw's standard (hardware spec §3)
 
 
 def standard_of(screw, head) -> str:
-    """A screw's standard: by its catalogue head (`STANDARDS`), a wood screw's ASME B18.6.1."""
-    return WOOD if getattr(screw, "kind", None) == "wood_screw" else STANDARDS.get(head, head)
+    """A screw's standard: a wood screw's ASME B18.6.1; its own (`aicad.fastener`'s); else by its head
+    (`STANDARDS`)."""
+    if getattr(screw, "kind", None) == "wood_screw":
+        return WOOD
+    return getattr(screw, "standard", None) or STANDARDS.get(head, head)
 
 
 def _inch(mm: float) -> str:
@@ -531,7 +534,7 @@ def fasteners(rows, clips, supplied) -> list[Fastener]:
     joints: dict = {}
     for r in [*rows, *clips]:
         size = size_name(r.screw)
-        standard = getattr(r.screw, "standard", None) or standard_of(r.screw, r.head)
+        standard = standard_of(r.screw, r.head)
         suit = r.length is None and r.source == "clip"  # a clip's "length to suit" is not a graph screw's gap
         key = ("screw", standard, size, r.length, r.head, suit)
         if key not in merged:

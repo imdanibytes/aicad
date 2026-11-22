@@ -6,7 +6,7 @@ import dataclasses
 import pytest
 
 from aicad import M2, M2_5, M3, M4, M5, M6, Assembly, Box, Datum, Holes, Part, build, hole, mm, reach, screw_fits, xyz
-from aicad.catalog import UNC6_32
+from aicad.catalog import UNC6_32, Bolt
 from aicad.hole.screw_fits import screw_field_hint
 from aicad.core.graph import ModelError
 from aicad.hole import HoleError
@@ -276,13 +276,18 @@ def test_a_head_that_barely_overlaps_the_hole_is_refused(part, holes, screw, wor
 def test_a_head_wider_than_a_stated_counterbore_is_refused_naming_the_screws_that_seat():
     """Batch 10 (fuzz B5): a 6-32's 7.09mm head does not enter a Keystone 728 foot's 6.7mm counterbore; it passed and
     was read as engaging 7.3mm from the counterbore's floor (its head rests on the face: 0.9mm). Refused, naming the
-    foot's own screw and the screws whose heads seat."""
+    foot's own screw and the screws whose heads seat. The fasteners spec: the 6-32 is the oval head it is sold as,
+    refused a counterbore as a head of another kind; a socket head of M3 7.1mm across is the head too wide."""
     foot = Foot("728").record()
     with pytest.raises(ModelError) as exc:
         screw_fits(UNC6_32, 12 * mm, through=foot.hole, into=_tapped(UNC6_32))
+    assert "UNC6_32 is an oval head but foot.hole is counterbored for M3" in exc.value.message
+    wide = Bolt(name="M3_WIDE", d=3 * mm, head_d=7.1 * mm, head_h=3 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm, pitch=0.5 * mm)
+    with pytest.raises(ModelError) as exc:
+        screw_fits(wide, 12 * mm, through=foot.hole, into=_tapped(wide))
     message = exc.value.message
     assert exc.value.code == "bad-check-args", message
-    assert ("6-32's head (7.0866mm) does not enter foot.hole's 6.7mm counterbore (the maker's, for M3): it would rest "
+    assert ("M3_WIDE's head (7.1mm) does not enter foot.hole's 6.7mm counterbore (the maker's, for M3): it would rest "
             "on the face, not the counterbore's floor: use M3, or a screw whose head is narrower than 6.7mm") in message
     assert "(M3)" in message, message
     assert screw_fits(M3, 12 * mm, through=foot.hole, into=_tapped(M3)) is not None  # its own screw still seats

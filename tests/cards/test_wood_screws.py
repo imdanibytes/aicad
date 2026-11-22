@@ -582,14 +582,14 @@ def test_a_wood_screw_of_your_own_is_checked(args, message):
 
 
 def test_the_rule_and_convention_text_is_the_specs_values():
-    text = {r.id: r.text for r in wood_screws.Screw.rules}
+    text = {r.id: r.text for r in wood_screws.WoodScrewSpec.rules}
     assert f"plus the project's clearance allowance and {SPEC.clear_margin}" in text["clearance"]
     metric = wood_screws.screw(4 * mm, 50 * mm)
     assert (f"a cone in the head's own band, {SPEC.angle_min.value:g} to {SPEC.angle_max} for a US flat head (a screw "
             f"by its gauge, ASME B18.6.3's head), {metric.angle_min.value:g} to {metric.angle_max} for a metric one (a "
             "screw by its diameter, ISO 15065's countersink)") in text["countersink"]
     assert f"at least {wood_screws.EMBED_DIAMETERS} shank diameters" in text["embedment"]
-    conventions = {c.id: c.text for c in wood_screws.Screw.conventions}
+    conventions = {c.id: c.text for c in wood_screws.WoodScrewSpec.conventions}
     assert f"{SPEC.withdrawal_coef.value:g}G^2 D L newtons" in conventions["named"]
 
 

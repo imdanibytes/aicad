@@ -32,7 +32,7 @@ KIND_QUERIES = {
     "cable": "chainflex", "terminal": "jst xh",
     "clip": "tie mount", "tie": "cable tie",  # W2
     "socket": "terminal block",  # W3
-    "hex_bolt": "m8 hex bolt", "hex_nut": "m8 nyloc", "washer": "m8 washer", "shoulder_bolt": "shoulder bolt",
+    "hex_nut": "m8 nyloc", "washer": "m8 washer", "shoulder_bolt": "shoulder bolt",
     "chicago_screw": "chicago screw", "rivet": "rivet", "blind_rivet": "blind rivet",
     "spacer_sleeve": "spacer sleeve",  # hardware spec §2
     "dowel_pin": "dowel pin",  # hardware spec §3
@@ -56,7 +56,7 @@ NOT_YET = (
      "e-clips and shaft collars (DIN 471/472 circlips are aicad.parts': Circlip)",
      _OWN.format(cls="Collar", body="Extrude(Sketch.circle(od / 2), width), its bore Holes(d, ...) (washers, "
                                     "sleeves, nylocs, shoulder bolts and PEM standoffs are aicad.parts': Washer, "
-                                    "Sleeve, HexNut, ShoulderBolt, Standoff)")),
+                                    "Sleeve, Nut, ShoulderBolt, Standoff)")),
     (("tube", "tubes", "tubing", "pipe", "hollow rod", "hollow shaft"), "tubes",
      _OWN.format(cls="Tube", body="Extrude(Sketch.circle(od / 2), length) with its bore Extrude(Sketch.circle(id / 2)"
                                   ".on(...), cut=True)")),

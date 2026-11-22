@@ -1,13 +1,16 @@
-"""Pivot hardware and the grip (hardware spec §2): the sourced catalogue (hex bolts, nuts, washers, shoulder bolts,
-Chicago screws, rivets, sleeves), `Pivot` laying a stack out along an axis, `grip`/`grips` reading it from the build,
+"""Pivot hardware and the grip (hardware spec §2): the sourced catalogue (hex bolts, nuts and washers from
+`aicad.fastener`; shoulder bolts, Chicago screws, rivets, sleeves), `Pivot` laying a stack out along an axis, `grip`/`grips` reading it from the build,
 the grip rules' messages, and the fab pack's BOM listing the placed hardware once."""
 import pytest
 
 from aicad import M8, Assembly, Box, Holes, Part, build, grip_ok, grips_ok, hole, mm, no_interference
 from aicad.catalog_search import lookup
 from aicad.kernel.fab_bom import bom_rows
-from aicad.parts import (HEX_BOLTS, NUTS, SHOULDER_BOLTS, WASHERS, BlindRivet, ChicagoScrew, HexBolt, HexNut, Pivot,
-                         ShoulderBolt, Sleeve, SolidRivet, Washer, hex_bolt, nut, shoulder_bolt, washer)
+from aicad import fastener
+from aicad.fastener import FastenerError
+from aicad.fastener import nut, screw as hex_bolt, washer
+from aicad.parts import (SHOULDER_BOLTS, BlindRivet, ChicagoScrew, Nut, Pivot, Screw, ShoulderBolt, Sleeve, SolidRivet,
+                         Washer, shoulder_bolt)
 from aicad.parts import grip_rules as gr
 from aicad.parts.data import PartError
 from aicad.profile import Profile
@@ -18,15 +21,15 @@ from aicad.profile import Profile
 def test_the_tables_hold_m3_to_m10_with_their_sources():
     for size in ("M3", "M4", "M5", "M6", "M8", "M10"):
         for std in ("ISO 4014", "ISO 4017"):
-            assert f"{std} {size}" in HEX_BOLTS
+            assert hex_bolt(f"{std} {size}").name == f"{std} {size}"
         for std in ("ISO 4032", "ISO 7040"):
-            assert f"{std} {size}" in NUTS
-        for std in ("ISO 7089", "ISO 7093"):
-            assert f"{std} {size[1:]}" in WASHERS
+            assert nut(f"{std} {size}").name == f"{std} {size}"
+        for std in ("ISO 7089", "ISO 7093-1"):
+            assert washer(f"{std} {size[1:]}").name == f"{std} {size[1:]}"
     b = hex_bolt("ISO 4014 M8")
-    assert (b.s, b.k, b.thread_length, b.pitch) == (13 * mm, 5.3 * mm, 22 * mm, 1.25 * mm)
-    assert b.lengths[:9] == (40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0) and b.lengths[-1] == 200.0
-    assert (b.b(125), b.b(130), hex_bolt("ISO 4014 M6").lengths[-1]) == (22, 28, 60.0)
+    assert (b.form.af, b.head_h, b.thread_length, b.pitch) == (13, 5.3 * mm, 22 * mm, 1.25 * mm)
+    assert b.lengths == (40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 80.0)  # ISO 4014's own range on its series
+    assert (b.b(125), b.b(130), b.b(210), hex_bolt("ISO 4014 M6").lengths[-1]) == (22, 28, 41, 60.0)
     assert hex_bolt("iso 4017 m8").thread_length is None
     n = nut("ISO 7040 M8")
     assert (n.height, n.s, n.m) == (9.5 * mm, 13 * mm, 6.44 * mm) and n.locking
@@ -34,31 +37,32 @@ def test_the_tables_hold_m3_to_m10_with_their_sources():
     assert (washer("ISO 7089 8").d2, washer("ISO 7089 M8").h, washer("ISO 7093 8").d2) == (16 * mm, 1.6 * mm, 24 * mm)
     s = shoulder_bolt("ISO 7379 10 M8")
     assert (s.shoulder, s.dk, s.k) == (10 * mm, 16 * mm, 7 * mm) and 40.0 in s.lengths
-    for spec in (*HEX_BOLTS.values(), *NUTS.values(), *WASHERS.values(), *SHOULDER_BOLTS.values()):
+    for spec in (nut("ISO 4032 M8"), nut("ISO 7040 M8"), washer("ISO 7089 8"), *SHOULDER_BOLTS.values()):
         assert spec.source_text and "your own" not in spec.source_text, spec.name
+    assert "iso-4014" in b.source.lower()
 
 
 def test_an_unknown_size_names_the_sizes_there_are():
-    with pytest.raises(PartError, match=r"HexBolt 'ISO 4014 M7': aicad.parts has ISO 4014 M3, .*ISO 4014 M8"):
+    with pytest.raises(FastenerError, match=r"ISO 4014 \(hexagon head bolt, part threaded\) lists M1.6, .*M8"):
         hex_bolt("ISO 4014 M7")
 
 
 def test_a_length_off_the_stock_list_is_refused_naming_the_list():
-    with pytest.raises(PartError, match=r"length 62mm is not a stock length: ISO 4014 M8 comes in 40, 45, .* 200mm"):
-        HexBolt("ISO 4014 M8", length=62 * mm)
+    with pytest.raises(PartError, match=r"ISO 4014 M8 comes in 40, 45, .* 80mm \(longer to order: 85, 90, .*\), not 62mm"):
+        Screw("ISO 4014 M8", length=62 * mm)
 
 
 def test_lookup_finds_hardware_by_a_word_naming_it_and_m8_stays_the_cap_screw():
     assert {i.name for i in lookup("m8 nyloc")} == {"ISO 7040 M8"}
-    assert {i.name for i in lookup("m8 hex bolt")} >= {"ISO 4014 M8", "ISO 4017 M8"}
+    assert "ISO 4014 M8" in {i.name for i in lookup("m8 hex bolt")}
     assert "ISO 7089 8" in {i.name for i in lookup("m8 washer")}
     assert {i.kind for i in lookup("shoulder bolt")} == {"shoulder_bolt"}
-    assert M8 in lookup("m8") and not {i.kind for i in lookup("m8")} & {"hex_bolt", "hex_nut", "washer"}
+    assert M8 in lookup("m8") and not {i.kind for i in lookup("m8")} & {"hex_nut", "washer"}
     assert all(i.kind == "bolt" for i in lookup("bolt"))
 
 
 @pytest.mark.parametrize("part", [
-    HexBolt("ISO 4014 M8", length=80 * mm), HexBolt("ISO 4017 M3", length=10 * mm), HexNut("ISO 7040 M8"),
+    Screw("ISO 4014 M8", length=80 * mm), Screw("ISO 4017 M3", length=10 * mm), Nut("ISO 7040 M8"),
     Washer("ISO 7093 10"), ShoulderBolt("ISO 7379 10 M8", length=40 * mm), ChicagoScrew("CHICAGO M5", length=12 * mm),
     SolidRivet("DIN 660 5", length=12 * mm), BlindRivet("ISO 15977 4.8", length=10 * mm),
     Sleeve("TUBE 12x1.5", length=53.4 * mm)])
@@ -216,7 +220,7 @@ def test_the_bom_lists_the_placed_hardware_once_with_standard_size_length_and_so
     assert bought["ISO 4014 M8 x 40, property class 8.8"].qty == 1
     assert bought["ISO 7040 M8 nyloc nut, property class 8"].qty == 1
     assert bought["ISO 7089 8 washer, 200 HV"].qty == 4
-    assert "westfieldfasteners" in bought["ISO 4014 M8 x 40, property class 8.8"].source
+    assert "ISO-4014-2011" in bought["ISO 4014 M8 x 40, property class 8.8"].source
     fasteners = [row.designation for row in rows if row.kind == "fastener"]
     assert not any("M8" in f or "washers" in f for f in fasteners), fasteners  # not also an inferred bolt
     assert not any(row.kind == "stock" for row in rows)
@@ -264,7 +268,7 @@ def test_the_13_and_16_shoulders_take_a_washer_a_nut_and_a_sleeve(name, washer_n
 def test_the_m12_to_m16_rows_are_the_standards():
     assert (washer("ISO 7089 12").d1, washer("ISO 7089 12").d2, washer("ISO 7089 12").h) == (13 * mm, 24 * mm, 2.5 * mm)
     assert (washer("ISO 7089 14").d2, washer("ISO 7089 16").d1, washer("ISO 7089 16").h) == (28 * mm, 17 * mm, 3 * mm)
-    assert (washer("ISO 7093 12").d2, washer("ISO 7093 14").d2, washer("ISO 7093 16").d2) == (37 * mm, 44 * mm, 50 * mm)
+    assert (washer("ISO 7093-1 12").d2, washer("ISO 7093 14").d2, washer("ISO 7093 16").d2) == (37 * mm, 44 * mm, 50 * mm)
     n = nut("ISO 7040 M12")
     assert (n.s, n.height, n.m, n.dw) == (18 * mm, 14.9 * mm, 10.37 * mm, 16.63 * mm)
     assert nut("ISO 4032 M12").height == 10.8 * mm

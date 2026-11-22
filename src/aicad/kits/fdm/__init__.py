@@ -250,23 +250,24 @@ def _fastening(screw, thick: float, fastener: str, insert) -> tuple | None:
     it needs). An insert: the screw engaging its length less 1mm without bottoming in its hole; the head sunk least,
     then the shortest screw (else the nearest length, which screw_fits then names)."""
     from aicad import hole
-    from aicad.hole.checks import STOCK_MM
+    from aicad.hole.checks import stock_lengths
     from aicad.hole.make import DEFAULT_RECESS, NUT_DEPTH
     from aicad.profile import active_profile
 
+    STOCK = stock_lengths(screw)
     wall, ply, recess = active_profile().settings("fdm").min_wall.value, thick / 2, DEFAULT_RECESS.value
-    seat = hole.clearance(screw, seat="countersink" if screw.head == "flat" else "counterbore").segments[0]
+    seat = hole.clearance(screw, seat="countersink" if screw.head in ("flat", "oval") else "counterbore").segments[0]
     # where the length starts below the face: a flat head's overall length from its top, a socket head's under it
-    start = recess if screw.head == "flat" else seat.length.value
+    start = recess if screw.head in ("flat", "oval") else seat.length.value
     sink = ply - seat.length.value - wall  # how much deeper the head may sit, a min_wall left under its seat
     if fastener == "insert":
         least, most = ply + insert.depth.value - 1, ply + insert.depth.value + 1
-        fits = [(max(0.0, least - L - start), L) for L in STOCK_MM]
+        fits = [(max(0.0, least - L - start), L) for L in STOCK]
         fits = [(e, L) for e, L in fits if e <= sink + 1e-9 and L + start + e <= most + 1e-9]
         if fits:
             extra, length = min(fits)
             return float(length), None, round(recess + extra, 6) if extra > 1e-9 else None
-        return float(min(STOCK_MM, key=lambda L: max(least - L - start, L + start - most))), None, None
+        return float(min(STOCK, key=lambda L: max(least - L - start, L + start - most))), None, None
     nut, pitch = screw.nut_h.value, screw.pitch.value
     pocket = nut + NUT_DEPTH.value  # hole.nut_trap's own pocket, the nut pulled to its end
     best = None
@@ -275,7 +276,7 @@ def _fastening(screw, thick: float, fastener: str, insert) -> tuple | None:
     # face must sit 0.5mm above the tip, 2.3mm up: `short` 1.8mm more than the pocket's 2.9 less the nut's 2.4. The
     # head sinks `extra` and the pocket deepens by the rest, sharing it so the walls left match: extra 1.42mm (the
     # head 1.62mm down), the pocket 3.28mm, `over` (ply less the pocket) and `under` (ply less the seat) 1.72mm each.
-    for length in STOCK_MM:
+    for length in STOCK:
         tip = length + start  # how far below the face the tip is, the head where hole.clearance puts it
         if tip > thick + 1e-9:
             continue
@@ -669,7 +670,7 @@ def _piece(part: Part, name: str, lower: bool, seams: tuple, corners: list, o: f
             else:
                 face = Datum.frame(at=(0 * mm, 0 * mm, s.z1 * mm), normal="+z")
                 setattr(self, f"seam_over_{k}", face)
-                seat = "countersink" if s.screw.head == "flat" else "counterbore"
+                seat = "countersink" if s.screw.head in ("flat", "oval") else "counterbore"
                 sunk = None if s.recess is None else s.recess * mm
                 screws = Holes(hole.clearance(s.screw, seat=seat, recess=sunk), at=points).through(face)
                 setattr(self, f"seam_screws_{k}", screws)

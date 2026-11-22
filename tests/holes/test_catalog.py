@@ -22,7 +22,10 @@ def test_every_existing_bolt_is_a_socket_head_with_its_coarse_pitch():
     pitches = {M2_5: 0.45 * mm, M3: 0.5 * mm, M4: 0.7 * mm, M5: 0.8 * mm, M6: 1.0 * mm,
                UNC6_32: inch / 32, UNC1_4_20: inch / 20, UNC3_8_16: inch / 16}
     for bolt, pitch in pitches.items():
-        assert bolt.head == "socket" and bolt.head_angle is None, bolt
+        if bolt is UNC6_32:  # the wall plate screw: ASME B18.6.3's oval countersunk head, as it is sold
+            assert bolt.head == "oval" and bolt.head_angle == 82 * deg, bolt
+        else:
+            assert bolt.head == "socket" and bolt.head_angle is None, bolt
         assert bolt.pitch.value == pytest.approx(pitch.value), bolt
 
 
@@ -33,7 +36,7 @@ def test_every_existing_bolt_is_a_socket_head_with_its_coarse_pitch():
 def test_the_iso_10642_flat_heads(bolt, d, dk, k, pitch):
     assert (bolt.d, bolt.head_d, bolt.head_h, bolt.pitch) == (d * mm, dk * mm, k * mm, pitch * mm)
     assert bolt.head == "flat" and bolt.head_angle == 90 * deg
-    assert "engineersedge.com/hardware/bs_en_iso_10642_14583.htm" in bolt.source
+    assert bolt.standard == "ISO 10642" and "fasten.it" in bolt.source
 
 
 def test_a_flat_head_takes_its_sizes_clearances():
@@ -41,9 +44,9 @@ def test_a_flat_head_takes_its_sizes_clearances():
 
 
 @pytest.mark.parametrize("args, message", [
-    (dict(head="pan"), "head must be one of socket, flat"),
-    (dict(head="flat"), "a flat head gives head_angle"),
-    (dict(head_angle=90 * deg), "a flat head gives head_angle"),
+    (dict(head="dome"), "head must be one of socket, flat"),
+    (dict(head="flat"), "a countersunk (flat or oval) head gives head_angle"),
+    (dict(head_angle=90 * deg), "a countersunk (flat or oval) head gives head_angle"),
     (dict(head="flat", head_angle=200 * deg), "between 0 and 180deg"),
     (dict(pitch=0 * mm), "pitch must be positive"),
 ])
@@ -58,7 +61,7 @@ def test_counterbores_are_din_974_and_machinerys_handbook():
     for bolt, d in ((M2_5, 5.4), (M3, 6.0), (M4, 8.0), (M5, 10.0), (M6, 11.0)):
         diameter, source = counterbore(bolt)
         assert diameter == d * mm, bolt
-        assert ("amesweb.info" in source) if bolt is M2_5 else ("ruko.de" in source)
+        assert "DIN 974-1" in source and "noramark" in source
     low = Bolt(name="M3_LOW", d=3 * mm, head_d=5.5 * mm, head_h=1.65 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm)
     assert counterbore(low)[0] == 6.0 * mm  # a socket head of a catalog size
     assert counterbore(M3_FLAT) is None and counterbore(UNC1_4_20) is None and counterbore(UNC6_32) is None

@@ -466,6 +466,10 @@ _CORE_TOPICS = (
      "modelled threads: specs, [fits] thread, Thread, hole.tapped, threads_mate",
      ("the modelled threads' reference: the text of aicad help threads (aicad.thread: specs, [fits] thread, Thread, "
       "hole.tapped, threads_mate)")),
+    ("fasteners", "aicad.fastener.help:fasteners_text",
+     "any standard screw, bolt, nut or washer: aicad.fastener's standards, designations, Screw, Nut and Washer",
+     ("the fastener generator: every standard screw, bolt, nut and washer aicad makes from its table, the "
+      "designations it reads and the parts (the text of aicad help fasteners)")),
     ("addressing", "aicad.help_pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused",
      "how faces, patterns, points and frames are named and when each is refused (the text of aicad help addressing)"),

@@ -97,6 +97,8 @@ lengths other than between the forces, the bolts' bending across the layers, a t
 import math
 
 from aicad.cards._core import Source
+from aicad.catalog import Bolt
+from aicad.fastener import designation as screw_designation
 from aicad.checks import short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part
@@ -1263,11 +1265,15 @@ def _bolt_grade(pin) -> tuple:
     8.8's 800MPa when the pin holds no graded bolt."""
     for b in pin.bolts:
         spec = getattr(b, "fastener", None) or getattr(b, "spec", None)
-        grade = getattr(spec, "grade", None)
+        if isinstance(spec, Bolt):  # a made screw's property class is its form's (aicad.fastener)
+            grade = spec.form.grade if spec.form is not None else None
+            name = screw_designation(spec)
+        else:
+            grade, name = getattr(spec, "grade", None), (spec.name if spec is not None else "")
         if isinstance(grade, str) and "." in grade:
             whole = grade.partition(".")[0]
             if whole.isdigit():
-                return float(whole) * 100.0, f" (its {spec.name} {grade} bolt's f_ub {whole}00MPa)"
+                return float(whole) * 100.0, f" (its {name} {grade} bolt's f_ub {whole}00MPa)"
     return F_UB, " (an 8.8's f_ub 800MPa: no graded bolt on the pin)"
 
 

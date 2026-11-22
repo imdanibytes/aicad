@@ -11,10 +11,13 @@ from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from aicad import M8, Assembly, Box, Holes, Part, build, grips_ok, hole, mm
-from aicad.parts import BLIND_RIVETS, CHICAGO_SCREWS, HEX_BOLTS, RIVETS, SHOULDER_BOLTS, Pivot
+from aicad import fastener
+from aicad.parts import BLIND_RIVETS, CHICAGO_SCREWS, RIVETS, SHOULDER_BOLTS, Pivot
 from aicad.parts import grip_rules as gr
 from aicad.profile import Profile
 
+HEX_BOLTS = {f"{std} {size}": fastener.screw(f"{std} {size}") for std in ("ISO 4014", "ISO 4017")
+             for size in ("M3", "M4", "M5", "M6", "M8", "M10", "M16")}
 HEX = sorted(HEX_BOLTS)
 SHOULDER = sorted(SHOULDER_BOLTS)
 
@@ -37,7 +40,7 @@ def test_a_hex_bolt_passes_exactly_at_the_length_that_fits(case):
         v = gr.judge(spec, length, stack, pivot)
         assert v.ok == (fit is not None and abs(length - fit) < 1e-9), v.message
         if not v.ok:
-            assert (f"{spec.name} x {fit:g} fits" in v.message) if fit is not None else "no stock length" in v.message
+            assert (f"{gr.designation(spec, fit)} fits" in v.message) if fit is not None else "no stock length" in v.message
         if fit is not None and length < fit:
             assert not gr.meets(spec, length, stack, pivot)
 

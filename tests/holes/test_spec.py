@@ -179,8 +179,8 @@ def test_a_misused_spec_is_bad_hole_at_its_line(make, words):
     (lambda: hole.clearance(M3, "snug"), "unknown fit 'snug' (fits: close|fine|H12, normal|medium|free|H13, "
                                          "loose|coarse|H14)"),
     (lambda: hole.clearance(UNC1_4_20, seat="counterbore"), "no counterbore data for UNC1_4_20"),
-    (lambda: hole.clearance(Bolt(name="M7", d=7 * mm, head_d=11 * mm, head_h=7 * mm, nut_af=11 * mm, nut_h=5.5 * mm)),
-     "no ISO 273 data for M7"),
+    (lambda: hole.clearance(Bolt(name="M7_5", d=7.5 * mm, head_d=11 * mm, head_h=7 * mm, nut_af=11 * mm, nut_h=5.5 * mm)),
+     "no ISO 273 data for M7_5"),
     (lambda: hole.tapped(Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2 * mm, nut_af=4 * mm, nut_h=1.6 * mm,
                               clearances={"normal": 2.4 * mm})), "M2 has no pitch: give it, Bolt(..., pitch="),
     (lambda: hole.insert(M3), "expected an insert like M3_HEATSET"),
@@ -206,7 +206,7 @@ def test_explain_gives_each_number_its_derivation_and_source():
     assert ("countersink mouth (M3_FLAT, ISO 10642, 90deg): head 6.72mm + recess 2 x 0.2mm x tan(45deg) = 7.12mm, "
             "+ FDM hole allowance ([fits] hole) 0.2mm = 7.32mm") in text
     assert "bore: ISO 273 normal (medium, H13) = 3.4mm, + FDM hole allowance ([fits] hole) 0.2mm = 3.6mm" in text
-    assert "engineersedge.com/hardware/bs_en_iso_10642_14583.htm" in text and "optimas.com" in text
+    assert "fasten.it" in text and "optimas.com" in text
     assert "check under seat: the profile's min_wall" in text
     drilled = hole.clearance(M3).explain(process="none", profile=NONE)
     assert "bore: ISO 273 normal (medium, H13) = 3.4mm (none: nominal, no allowance)" in drilled

@@ -369,14 +369,25 @@ def loop_readings(node, decl, profile, declared=()):
     return loop, calibrated, readings
 
 
+def settled(x: float) -> float:
+    """`x` to `SETTLED` significant digits: a ranking key that float noise never reorders (a solve's last digits move
+    with the platform's BLAS: 1e-7 relative between two hosts on the same build), so mirror-image poses, terms and
+    joints that tie (a gantry's two sides) rank the same on every machine, their ties then put in a stated order."""
+    return float(f"{x:.{SETTLED}g}") if math.isfinite(x) else x
+
+
+SETTLED = 6
+
+
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:
-    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose; None when any pose is
+    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose (of poses tied to
+    `settled` digits, the first: a gantry's mirror poses read the same on every machine); None when any pose is
     a mechanism there (`free_at` names it): a mechanism pose is never dropped from the band (a loop
     free at some poses was judged on the others, and its soft end could pass)."""
     got = [(r.delta, r.pose) for r in readings if r.direction == direction and r.end == end]
     if not got or free_at(readings, direction, end) is not None:
         return None
-    return max(got)
+    return max(got, key=lambda dp: (settled(dp[0]), -dp[1]))
 
 
 def free_at(readings: list, direction: int, end: str) -> Reading | None:

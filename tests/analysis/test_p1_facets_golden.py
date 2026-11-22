@@ -9,7 +9,8 @@ beside one). Each check result and diagnostic as its JSON reply gives it, source
 
 Numbers compare within 1e-5 relative (1e-7 absolute): the frame solves' last digits move with the BLAS thread count
 (pytest -n sets one thread a worker: the plotter's frames move up to 1.8e-6 relative, a near-zero residual 4e-9
-absolute), not with the code. Every string, each message's printed figures included, compares exactly.
+absolute) and the platform, not with the code; a message's text compares exactly, its printed figures within a unit
+of their last digit (`tests.golden_compare`, shared by every golden).
 
 Re-record (only on purpose):
 
@@ -17,12 +18,13 @@ Re-record (only on purpose):
 """
 import gzip
 import json
-import math
 import os
 import shutil
 from pathlib import Path
 
 import pytest
+
+from tests.golden_compare import assert_entries
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "p1_facets.json.gz"
@@ -62,17 +64,6 @@ def _rel(obj, root: Path):
     return obj
 
 
-def _same(a, b) -> bool:
-    if isinstance(a, float) or isinstance(b, float):
-        return (isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool)
-                and math.isclose(a, b, rel_tol=1e-5, abs_tol=1e-7))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
-    return a == b
-
-
 @pytest.mark.parametrize("key,project,target,only", TARGETS, ids=[t[0] for t in TARGETS])
 def test_temperature_readers_unchanged(key, project, target, only, tmp_path):
     from aicad import build_file
@@ -86,7 +77,5 @@ def test_temperature_readers_unchanged(key, project, target, only, tmp_path):
         return
     want = _golden().get(key)
     assert want is not None, f"no golden for {key}: record it (AICAD_RECORD_GOLDEN=1)"
-    for part in ("checks", "diagnostics"):
-        for i, (a, b) in enumerate(zip(got[part], want[part])):
-            assert _same(a, b), f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:4000]}\n want {json.dumps(b)[:4000]}"
-        assert len(got[part]) == len(want[part]), f"{key} {part}: {len(got[part])} entries, golden {len(want[part])}"
+    for part in ("checks", "diagnostics"):  # float noise apart (`tests.golden_compare`)
+        assert_entries(key, part, got[part], want[part])

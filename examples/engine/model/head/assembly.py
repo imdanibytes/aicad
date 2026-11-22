@@ -81,6 +81,9 @@ class Head(Assembly):
             for i in range(len(SADDLES)):
                 name = f"cam_feed_{key}_{i + 1}"
                 self.port(name, getattr(self.casting, name))
+        for name in ("intake", "exhaust"):
+            for j in range(len(valves())):
+                self.port(f"{name}_valve_{j + 1}", getattr(self.casting, f"{name}_valve_{j + 1}"))
         self.port("face", self.casting.face)
         self.port("casting", self.casting)  # the engine's checks reach its bolt holes (the head bolts' screw_fits)
 

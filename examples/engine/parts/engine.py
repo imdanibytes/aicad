@@ -22,6 +22,7 @@ pins' bending and shear at peak cylinder pressure, and the main caps' bolts' cla
 """
 from model.belt_drive import belt_checks
 from model.block.assembly import Block
+from model.breathing import breathing_checks
 from model.bottom_end import bottom_end_checks
 from model.coolant import coolant_checks
 from model.cooling.assembly import Cooling
@@ -37,15 +38,20 @@ from model.dims import (
     valve_line,
     valves,
 )
+from model.exhaust.assembly import Exhaust
 from model.head.assembly import Head
+from model.ignition.assembly import Ignition
+from model.intake.assembly import Intake
 from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.lubrication.assembly import Lubrication
 from model.oiling import oil_checks
 from model.pistons.assembly import PistonSet
 from model.rods.assembly import RodSet
+from model.sparks import spark_checks
 from model.timing.assembly import Timing
 from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TRAVEL
 from model.timing.wheels import Eccentric, Roller
+from model.top.assembly import Top
 from model.top_end import top_end_checks
 from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet, ValveSprings
 from model.valvetrain.dims import (
@@ -131,6 +137,11 @@ class Engine(Assembly):
                                (t.exhaust_pulley, "ccw"), (self.cooling.pump_pulley, "ccw"), (t.idler, "cw")],
                               closed=True, width=BELT_W * mm, tensioner=self.tensioner_slide, lockable=False,
                               profile="HTD 8M")
+        # the intake, the exhaust, the cam cover and the ignition on the head
+        self.intake = Intake()
+        self.exhaust = Exhaust()
+        self.top = Top()
+        self.ignition = Ignition()
         self.allow("belt-idler", reason="the back idler is an automotive cam belt's Ø60 roller (as on "
                    "the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
         self.allow("belt-tensioner", reason="an engine's cam belt never reverses: the spring loaded "
@@ -159,6 +170,8 @@ class Engine(Assembly):
         yield from belt_checks(self)
         yield from oil_checks(self)
         yield from coolant_checks(self)
+        yield from breathing_checks(self)
+        yield from spark_checks(self)
 
 
 __main_part__ = Engine

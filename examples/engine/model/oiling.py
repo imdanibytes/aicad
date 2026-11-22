@@ -4,7 +4,8 @@ after the cam belt's):
 - sealed and connected (`fluid.passages_ok`, the engine's every placed body): one chamber from the strainer's mouth
   through the pickup, the gerotor, the filter and the main gallery to the crank's four pin drillings and the head's
   ten cam journal feeds (model/lubrication/dims.py has the path), sealed from the air; and apart from the coolant's
-  (the coolant's openings opened with it, so both circuits share one reading of the chambers: `model/coolant.py`);
+  (every circuit's openings, the coolant's, the intake's, the exhaust's and the fuel's, opened with it, every valve
+  shut, so the four checks share one reading of the chambers: `model/coolant.py`, `model/breathing.py`);
 - the O-ring glands at the oil's pressures (`fluid.Gland.checks`): the gallery's face gland at the relief pressure,
   the pickup's at the suction's;
 - the pump's flow against the bearings' demand at hot idle and at the redline: the gerotor's displacement per crank
@@ -22,7 +23,7 @@ from model.block.assembly import LOWER, UPPER
 from model.bottom_end import HOUSING, JOURNAL
 from model.cooling.dims import SPIGOT
 from model.crank.dims import OIL_HOLE
-from model.dims import CYL_X, IDLE, MAIN_X, OIL, OIL_TEMP, PEAK_GAS_FORCE, REDLINE
+from model.dims import CYL_X, IDLE, MAIN_X, OIL, OIL_TEMP, PEAK_GAS_FORCE, REDLINE, valve_line, valves
 from model.head.dims import FEED_D, SADDLES
 from model.lubrication.dims import STRAINER_D
 from model.lubrication.gerotor import displacement
@@ -30,6 +31,11 @@ from model.lubrication.pump import GALLERY_GLAND, PICKUP_GLAND
 from model.rods.assembly import SHELL as BIG_END
 from model.valvetrain.dims import JOURNAL_D, JOURNAL_FIT
 
+SEAT_PUSH = 0.05        # mm: a shut valve pushed this far up onto its seat for the passages (its SEAT_GAP is 0.02)
+INLET_SEAL = 56.0       # mm: the discs that close the openings: the air filter's hose on the throttle body's mouth,
+OUTLET_SEAL = 55.0      # the downpipe's flange gasket on the collector's outlet,
+FUEL_SEAL = 14.0        # the fuel line's quick connector on the rail's inlet,
+PROBE_D = 4.0           # and the small discs of the probes in the valves' ports (`model/head/head_casting.py`)
 RELIEF = 4.5            # bar: the pump's relief valve (gauge) - the redline's feed pressure and the gallery gland's
 IDLE_FEED = 1.0         # bar: the least feed pressure at hot idle (gauge): the warning switch's 0.3 to 0.5 with margin
 SUCTION = 1.0           # bar: the pickup gland's pressure difference, at most (the suction is under 1 bar)
@@ -47,9 +53,11 @@ ENGINE_FEED = Source("an engine's oil pressure", "about 1 bar at hot idle, a rel
 
 
 def openings(engine) -> tuple:
-    """Every opening of both circuits, shared by the oil's and the coolant's `passages_ok` (one chambers reading):
-    the strainer's mouth, the crank's four pin drillings, the head's ten cam journal feeds; the pump's inlet spigot
-    and the thermostat housing's outlet."""
+    """Every opening of the engine's circuits, shared by every `passages_ok` (the oil's, the coolant's, the intake's
+    and the exhaust's: one chambers reading): the strainer's mouth, the crank's four pin drillings, the head's ten cam
+    journal feeds; the pump's inlet spigot and the thermostat housing's outlet; the throttle body's mouth and a probe
+    in each intake valve's port; the collector's outlet and a probe in each exhaust valve's port; the fuel rail's
+    inlet. `(oil, coolant, air, gas, fuel)`."""
     oil = [fluid.opening(engine.lubrication.pickup_mouth, STRAINER_D * mm, "strainer")]
     oil += [fluid.opening(getattr(engine.crank, f"pin_oil_{i + 1}"), (OIL_HOLE + 1) * mm, f"big end {i + 1}")
             for i in range(len(CYL_X))]
@@ -57,13 +65,40 @@ def openings(engine) -> tuple:
             for key in ("in", "ex") for i in range(len(SADDLES))]
     coolant = [fluid.opening(engine.cooling.inlet, (SPIGOT[1] + 4) * mm, "coolant inlet"),
                fluid.opening(engine.cooling.outlet, (SPIGOT[1] + 4) * mm, "coolant outlet")]
-    return tuple(oil), tuple(coolant)
+    air = [fluid.opening(engine.intake.air_inlet, INLET_SEAL * mm, "air inlet")]
+    air += [fluid.opening(getattr(engine.head, f"intake_valve_{j + 1}"), PROBE_D * mm, f"intake valve {j + 1}")
+            for j in range(len(valves()))]
+    gas = [fluid.opening(engine.exhaust.outlet, OUTLET_SEAL * mm, "exhaust outlet")]
+    gas += [fluid.opening(getattr(engine.head, f"exhaust_valve_{j + 1}"), PROBE_D * mm, f"exhaust valve {j + 1}")
+            for j in range(len(valves()))]
+    fuel = [fluid.opening(engine.intake.fuel_inlet, FUEL_SEAL * mm, "fuel inlet")]
+    return tuple(oil), tuple(coolant), tuple(air), tuple(gas), tuple(fuel)
+
+
+def every(engine) -> tuple:
+    """All the openings, in one order (each passages check opens them all, so they share one reading)."""
+    return tuple(o for group in openings(engine) for o in group)
+
+
+def shut(engine) -> dict:
+    """The `moved=` every passages check shares: each valve set (valve, bucket, retainer, collets) shifted up its axis
+    by its lift at the pose and SEAT_PUSH more, onto its seat (the valves are drawn SEAT_GAP clear of their inserts:
+    the shut valve's face on its seat is a seal the chambers must see). So the circuits are read with every valve
+    shut, whatever the crank's angle."""
+    out = {}
+    for side, sets, cams in ((1, engine.intake_valves, engine.intake_cams),
+                             (-1, engine.exhaust_valves, engine.exhaust_cams)):
+        _, (uy, uz) = valve_line(side)
+        for j, train in enumerate(sets):
+            s = cams.travel(j) + SEAT_PUSH
+            out[train] = (0 * mm, s * uy * mm, s * uz * mm)
+    return out
 
 
 def oil_checks(engine):
-    oil, coolant = openings(engine)
-    yield fluid.passages_ok(*oil, *coolant, joined=[tuple(o.name for o in oil)],
-                            apart=[("strainer", "coolant inlet")], name="oil circuit: sealed, the strainer to every "
+    oil, *_ = openings(engine)
+    yield fluid.passages_ok(*every(engine), joined=[tuple(o.name for o in oil)],
+                            apart=[("strainer", "coolant inlet")], moved=shut(engine), name="oil circuit: sealed, the strainer to every "
                             "big end and cam journal, apart from the coolant")
     yield from GALLERY_GLAND.checks(RELIEF * bar, name="oil gallery's O-ring at the relief pressure")
     yield from PICKUP_GLAND.checks(SUCTION * bar, name="pickup's O-ring at the suction")

@@ -12,13 +12,14 @@ from aicad.kits import fluid
 from model.cooling.dims import PRESSURE
 from model.cooling.pump import OUTLET_GLAND
 from model.cooling.thermostat import STAT_GLAND
-from model.oiling import openings
+from model.oiling import every, openings, shut
 
 
 def coolant_checks(engine):
-    oil, coolant = openings(engine)
-    yield fluid.passages_ok(*oil, *coolant, joined=[tuple(o.name for o in coolant)],
-                            apart=[("coolant inlet", "strainer")], name="coolant circuit: sealed, the pump's inlet "
+    _, coolant, *_ = openings(engine)
+    yield fluid.passages_ok(*every(engine), joined=[tuple(o.name for o in coolant)],
+                            apart=[("coolant inlet", "strainer")], moved=shut(engine),
+                            name="coolant circuit: sealed, the pump's inlet "
                             "through the jackets and the thermostat to its outlet, apart from the oil")
     yield from OUTLET_GLAND.checks(PRESSURE * bar, name="water pump outlet's O-ring at the cap's pressure")
     yield from STAT_GLAND.checks(PRESSURE * bar, name="thermostat housing's O-ring at the cap's pressure")

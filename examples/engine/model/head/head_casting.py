@@ -17,6 +17,7 @@ import math
 
 from aicad import (
     M6,
+    M8,
     M10,
     Datum,
     Extrude,
@@ -55,6 +56,12 @@ from model.head.dims import (
     CAP_BOLT_DY,
     CAP_TAP_DEPTH,
     CAP_TAP_THREAD,
+    COVER_LUG_H,
+    COVER_LUG_R,
+    COVER_LUG_X,
+    COVER_LUG_Y,
+    COVER_TAP_DEPTH,
+    COVER_TAP_THREAD,
     FEED_D,
     FILLET,
     FLOOR_Z,
@@ -62,6 +69,9 @@ from model.head.dims import (
     HEAD_BOLT_SEAT,
     HEAD_FRONT,
     HEAD_REAR,
+    MANIFOLD_TAP_DEPTH,
+    MANIFOLD_TAP_THREAD,
+    MANIFOLD_Y,
     OIL_D,
     OIL_DY,
     OIL_END,
@@ -69,7 +79,8 @@ from model.head.dims import (
     OIL_RISER,
     OIL_Z,
     OUTLINE,
-    PLUG_REACH,
+    PLUG_BOSS,
+    PLUG_SEAT_Z,
     PLUG_THREAD,
     PLUG_TOWER_R,
     PLUG_WELL,
@@ -90,6 +101,7 @@ from model.head.dims import (
     WATER_END,
     WATER_Y,
     WATER_Z,
+    manifold_bolts,
     oil_side_y,
 )
 from model.timing.cover import UPPER_POSTS
@@ -110,7 +122,6 @@ from model.valvetrain.dims import (
 LENGTH = HEAD_REAR - HEAD_FRONT
 SPRING_POCKET = 27.0    # the spring pocket's bore (the spring's 24.9 outside)
 FULL_LIFT = 8.5         # the most a valve opens: the buckets' bores run 1.5mm past their skirts there
-PLUG_SEAT_Z = HEAD_Z + ROOF_H + PLUG_REACH
 
 
 def insert_d(side: int) -> float:
@@ -152,6 +163,10 @@ def pent_roof(part, name: str, x: float, z0: float, cut: bool) -> None:
                                                     (2 * CHAMBER_R + 2) * mm, cut=not cut))
 
 
+PROBE_S = 12.0          # the ports' probes: up the valve's axis from its seat (over the insert's 6), and off the stem
+PROBE_DX = 6.5          # along x, inside the exhaust's Ø23 port
+
+
 class HeadCasting(Part):
     process = "cast"
     material = "aluminium_a356"
@@ -160,6 +175,20 @@ class HeadCasting(Part):
         # the outside: one section along x, front face to rear
         self.front_at = Datum.frame(at=(HEAD_FRONT * mm, 0 * mm, 0 * mm), normal="+x")
         self.body = Extrude(mirrored(OUTLINE).on(self.front_at), LENGTH * mm)
+        # the cam cover's lugs on the outside under the top face (drafted, wider at the top)
+        for side, key, wall in ((1, "in", 2), (-1, "ex", 2 * len(OUTLINE) - 4)):
+            lugs = []
+            for i, x in enumerate(COVER_LUG_X):
+                lug = Extrude(Sketch.circle(COVER_LUG_R * mm).on(named_frame(
+                    self, f"cover_lug_at_{key}_{i + 1}", x, side * COVER_LUG_Y, TOP_Z, "-z")), COVER_LUG_H * mm,
+                    taper=VALLEY_DRAFT * deg)
+                setattr(self, f"cover_lug_{key}_{i + 1}", lug)
+                setattr(self, f"cover_lug_root_{key}_{i + 1}", Fillet(FILLET * mm, edges_between=(lug.side,
+                                                                                               self.body.side[wall])))
+        self.allow("cast-inside-corner", reason="the cam cover's lugs' feet under the side walls, blended by the "
+                   "pattern maker: aicad's Fillet fails on them once the lugs' roots are filleted, and the reverse "
+                   "(issue I4); a finding names the body's wall as well as the lug, so an allow on the lugs does not "
+                   "cover it (issue I5)")
         # the valley over the floor, drafted; the cam saddles and the spark plugs' towers stand in it
         self.top_at = Datum.frame(at=(0 * mm, 0 * mm, TOP_Z * mm), normal="+z")
         self.valley = Extrude(rounded_rect(2 * VALLEY_X, 2 * VALLEY_Y, VALLEY_CORNER).on(self.top_at),
@@ -211,6 +240,12 @@ class HeadCasting(Part):
                                     bend=PORT_BEND * mm)
                 setattr(self, f"port_{tag}", Sweep(Sketch.circle(PORT_D[name] / 2 * mm), spine, cut=True))
                 ports.append(getattr(self, f"port_{tag}"))
+                # a probe in the port over the seat, off the stem toward the cylinder's middle: the passages'
+                # checks find each valve's port from here (`model/breathing.py`)
+                px, py, pz = valve_point(cyl, k, side, PROBE_S)
+                probe = Datum.frame(at=((px - (2 * k - 1) * PROBE_DX) * mm, py * mm, pz * mm), normal=(0.0, -uy, -uz))
+                setattr(self, f"probe_at_{tag}", probe)
+                self.port(f"{name}_valve_{j + 1}", probe)
                 s_seat = spring_seat_s(side)
                 bore_floor = face_s(side) - BUCKET_H - FULL_LIFT - 1.5
                 guide = frame(s_seat, 1, "guide")
@@ -229,8 +264,8 @@ class HeadCasting(Part):
         self.plug_wells = Holes(PLUG_WELL * mm, depth=(TOP_Z - PLUG_SEAT_Z) * mm,
                                 at=[(x * mm, 0 * mm) for x in CYL_X]).through(self.plug_well_at)
         self.plug_seat_at = Datum.frame(at=(0 * mm, 0 * mm, PLUG_SEAT_Z * mm), normal="+z")
-        self.plug_threads = Holes(hole.tapped(thread.metric(PLUG_THREAD), thread_length=PLUG_REACH * mm),
-                                  depth=(PLUG_REACH + 3) * mm, at=[(x * mm, 0 * mm) for x in CYL_X]
+        self.plug_threads = Holes(hole.tapped(thread.metric(PLUG_THREAD), thread_length=PLUG_BOSS * mm),
+                                  depth=(PLUG_BOSS + 3) * mm, at=[(x * mm, 0 * mm) for x in CYL_X]
                                   ).through(self.plug_seat_at)
         # the camshafts' bores, line bored through each saddle (the front one's through the front wall); the caps' taps
         for side, key in ((1, "in"), (-1, "ex")):
@@ -248,6 +283,17 @@ class HeadCasting(Part):
                                                                depth=CAP_TAP_DEPTH * mm,
                                                                at=[(0 * mm, CAP_BOLT_DY * mm),
                                                                    (0 * mm, -CAP_BOLT_DY * mm)]).through(cap))
+        # the manifolds' studs' and bolts' taps in the side faces; the cam cover's in its lugs
+        for side, key in ((1, "in"), (-1, "ex")):
+            n = "+y" if side > 0 else "-y"
+            f, o = pattern(self, f"manifold_taps_at_{key}", (0, side * MANIFOLD_Y, 0), n,
+                           [(x, side * MANIFOLD_Y, z) for x, z in manifold_bolts(side)])
+            setattr(self, f"manifold_taps_{key}", Holes(hole.tapped(M8, thread_length=MANIFOLD_TAP_THREAD * mm),
+                                                        depth=MANIFOLD_TAP_DEPTH * mm, at=o).through(f))
+            f, o = pattern(self, f"cover_taps_at_{key}", (0, 0, TOP_Z), "+z",
+                           [(x, side * COVER_LUG_Y, TOP_Z) for x in COVER_LUG_X])
+            setattr(self, f"cover_taps_{key}", Holes(hole.tapped(M6, thread_length=COVER_TAP_THREAD * mm),
+                                                     depth=COVER_TAP_DEPTH * mm, at=o).through(f))
         # the head bolts: a pocket from the floor for each head, the clearance hole on down through the face
         self.bolt_pockets = Holes(HEAD_BOLT_POCKET * mm, depth=(FLOOR_Z - HEAD_BOLT_SEAT) * mm,
                                   at=[(x * mm, y * mm) for x, y in HEAD_BOLTS]).through(self.floor_at)

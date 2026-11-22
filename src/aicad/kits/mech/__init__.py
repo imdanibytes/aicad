@@ -289,6 +289,8 @@ from aicad.kits.mech.sizing import drives_ok, lifts_ok, sag_ok
 from aicad.kits.mech.balance import BalanceOk, DrivesAny, FanLaw, balance_ok
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
+from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, Oil, PlainBearing, PlainBearingError,
+                                           BearingShellSpec, ThrustSpec, ThrustWasher)
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
@@ -299,7 +301,8 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
+           "PlainBearing", "PlainBearingError", "BearingShellSpec", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
@@ -325,7 +328,8 @@ KIT = register(Kit(
     rows=("aicad.kits.mech.catalogue.data:ITEMS", "aicad.kits.mech.catalogue.drive_data:ITEMS",
           "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
     kinds=mech_kinds.KINDS,
-    materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities)
+    materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities), its bearing linings
+    properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure
     # its checks' warnings (`aicad.process_kits`): Gates' rules for quiet belt running (G2b), a clamp's span off its
     # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,
     # a servo holding a preload, a rod's sag over its judged limit; a screw drive's axis that falls when unpowered, a
@@ -338,5 +342,6 @@ KIT = register(Kit(
     # clamp off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps); a
     # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
     # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
-    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "gear-mesh-gap", "gear-interference",
+    # a plain bearing, shell, thrust washer or end float refused at its line
+    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "bad-plain-bearing", "gear-mesh-gap", "gear-interference",
            "calibration-out-of-range")))

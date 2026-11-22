@@ -587,3 +587,43 @@ _SCREWS = (
 def screws_text() -> str:
     """`aicad help screws` (no trailing newline)."""
     return "\n".join(_SCREWS)
+
+
+_PLAIN_BEARINGS = (
+    "Plain bearings (mech, aicad.kits.mech.plain_bearing): a journal in a pair of half shells in a housing bore.",
+    "",
+    "  shell = mech.BearingShellSpec(50*mm, 25*mm, 2*mm, wall_tol=(-0.013*mm, -0.015*mm), crush=0.05*mm, lining=\"alsn20\",",
+    "                         groove=4*mm, oil_hole=5*mm, tang=True)",
+    "    d the journal's nominal (the shell's bore as modelled), its width and wall; the wall made under nominal",
+    "    (wall_tol, upper and lower) leaves the oil clearance; crush is ISO 6524's crush height; lining a material",
+    "    with a bearing_pressure (alsn20 35MPa, cupb24sn4 60MPa, snsb8cu4 15MPa); shell.plain() the lower shell.",
+    "  self.upper = mech.BearingShell(shell)                    half a ring on +y round z, from z = 0 to width",
+    "  self.lower = mech.BearingShell(shell.plain()).at(0*mm, 0*mm, 0*mm, turn=180*deg)",
+    "    ports bore, back, bottom, top, split_a (+x), split_b (-x); bought, one BOM row each.",
+    "",
+    "  In checks():",
+    "  yield from mech.PlainBearing((self.upper, self.lower), journal=(self.crank, self.crank.main_1),",
+    "                               housing=(self.block, self.block.main_1), load=18*kN, speed=4000*rpm,",
+    "                               oil=\"SAE 10W-30\", oil_temp=100, min_film=1.5*um).checks()",
+    "    journal and housing: (part, feature) whose class the part declares (self.fit(self.main_1, \"g5\")), an",
+    "    ISO 286 class (\"g5\", \"H6\") or deviations (upper, lower), at the shells' d and d + 2 wall.",
+    "    oil clearance  the lined bore on the journal at their limits (fits.pair), against clearance=(0.0005, 0.001) of d.",
+    "    crush          the shell's crush less pi/2 x the bore's deviation, against crush=(0.0004, 0.0015) of the bore.",
+    "    specific load  F / (d b) against the lining's bearing_pressure (allowable= overrides).",
+    "    oil film       Sommerfeld's S = (R/c)^2 mu N / P and the short bearing's (Ocvirk) eccentricity at the least",
+    "                   and the most clearance: h_min = c (1 - e), against min_film (Trumpler's 0.00508 + 0.00004 d",
+    "                   mm unless given). Good to L/D about 1; one steady load at one speed (give the peak).",
+    "    oil= a mech.Oil or a name in mech.OILS (SAE 30, SAE 40, SAE 5W-30, SAE 10W-30, SAE 15W-40, ISO VG 32, 46,",
+    "    68: ASTM D341's Walther line through nu40 and nu100) with oil_temp= C; or viscosity= Pa s.",
+    "",
+    "  End float: mech.ThrustSpec(inner, outer, thickness, thickness_tol=(0*mm, -0.05*mm)), mech.ThrustWasher(spec)",
+    "    (half a flat ring on +y, ports bottom and face);",
+    "  yield from mech.EndFloat((30*mm, (0.05*mm, 0*mm)), [(24.95*mm, (0*mm, -0.05*mm)), WASHER, WASHER],",
+    "                           band=(0.05*mm, 0.25*mm)).checks()",
+    "    the space between the shaft's thrust faces over the stack between them (the web, the washers), worst case.",
+)
+
+
+def plain_bearings_text() -> str:
+    """`aicad help journals` (no trailing newline)."""
+    return "\n".join(_PLAIN_BEARINGS)

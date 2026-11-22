@@ -2,8 +2,32 @@
 parts' envelopes (a stepper, a rolling bearing, a GT2 belt, a hobby servo), so each solid body weighs what the part
 does. Family `pseudo` (`aicad.materials.pseudo`).
 
+Its plain bearing linings (the engine, 2026-11-22: `aicad.kits.mech.plain_bearing`), real materials with their
+densities and the kit's own property `bearing_pressure`, the peak specific load F / (d b) a lining stands (sourced).
+
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.core.sources import Source
+from aicad.materials import DENSITY_UNIT, Material, Property, Value
+from aicad.materials.core import METAL
 from aicad.materials.pseudo import fitted, pseudo
+
+PROPERTIES = (
+    Property("bearing_pressure", "MPa", "a plain bearing lining's allowable specific load F / (d b), its peak in "
+             "service (mech.PlainBearing's specific load check)", "mech", sourced=True),
+)
+
+LININGS = Source("Plain bearing linings' fatigue strength (ISO 4381 tin and lead casting alloys, ISO 4383 multilayer "
+                 "materials for thin-walled bearings)", "the peak specific load a lining stands in service: SnSb8Cu4 "
+                 "(babbitt) about 15MPa, AlSn20Cu about 35MPa, CuPb24Sn4 with a lead-tin overlay (a trimetal) about "
+                 "60MPa", "typical", note="from memory of the makers' tables (MAHLE, King, Glacier); the standards "
+                 "give the compositions, not the loads; the shell maker's figure governs")
+
+
+def _lining(name: str, density: float, pressure: float) -> Material:
+    """A plain bearing lining: its density (g/cm³, typical) and its `bearing_pressure` (MPa, `LININGS`)."""
+    return Material(name, METAL, values={"density": Value(density, DENSITY_UNIT),
+                                         "bearing_pressure": Value(pressure, "MPa", LININGS)})
+
 
 MATERIALS = (
     # a stepper's 280g over mech.Nema(17)'s 40mm body (73.9cm³; Leison/Hanpose 17HS4401: its 34 and 48mm
@@ -19,4 +43,10 @@ MATERIALS = (
     # (its metal gears; G2b: the Servo part reads the one named for its spec)
     pseudo("servo", 1.15),
     pseudo("servo_mg90s", 1.60),
+    # plain bearing linings (typical densities: the alloys' handbook values): AlSn20Cu (ISO 4383) a bimetal's, 3.1;
+    # CuPb24Sn4 (ISO 4383) under a lead-tin overlay, a trimetal's, 9.2; SnSb8Cu4 babbitt (ISO 4381), 7.4
+    _lining("alsn20", 3.1, 35.0),
+    _lining("cupb24sn4", 9.2, 60.0),
+    _lining("snsb8cu4", 7.4, 15.0),
 )
+LINING_NAMES = frozenset(m.name for m in MATERIALS if "bearing_pressure" in m.values)

@@ -21,14 +21,24 @@ redline) and the crank's end float (`mech.EndFloat`), the fits (`mech.fits_ok`),
 pins' bending and shear at peak cylinder pressure, and the main caps' bolts' clamp against the peak main load.
 """
 from aicad import Angle, Assembly, deg, mm
+from aicad.parts import HexBolt
 from aicad.kits import mech
 
 from model.block.assembly import Block
 from model.bottom_end import bottom_end_checks
 from model.crank.assembly import Crank
-from model.dims import CRANK_R, CYL_X, ROD_LEN, THROW
+from model.dims import CAM_Z, CRANK_R, CYL_X, HEAD_BOLTS, ROD_LEN, THROW, cam_y, valve_line, valves
+from model.head.assembly import Head
+from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.pistons.assembly import PistonSet
 from model.rods.assembly import RodSet
+from model.top_end import top_end_checks
+from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet, ValveSprings
+from model.valvetrain.dims import (
+    BUCKET_D, CAM_FRONT, EXHAUST_TIMING, INTAKE_TIMING, SPRING, SPRING_INSTALLED, lash,
+)
+from model.valvetrain.exhaust_camshaft import ExhaustCamshaft
+from model.valvetrain.intake_camshaft import IntakeCamshaft
 
 
 class Engine(Assembly):
@@ -63,9 +73,45 @@ class Engine(Assembly):
                 [(p, x) for p, x in zip(self.pistons, CYL_X)]:
             u, v, turn = self.cycle.pose(link)
             link.at(x * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
+        # the top end: the head on the block's deck, the two camshafts turned by the crank at half its speed, each
+        # lifting its eight follower trains (bucket, valve, retainer, collets) against their springs
+        self.head = Head()
+        self.head_bolts = [HexBolt("ISO 4014 M10", length=HEAD_BOLT * mm).at(x * mm, y * mm, HEAD_BOLT_SEAT * mm,
+                                                                             axis="-z") for x, y in HEAD_BOLTS]
+        for bolt in self.head_bolts:
+            self.allow("parts-overlap", on=bolt, reason="a head bolt drawn at its major diameter in the deck's tapped "
+                       "hole (the tap drill's bore): its engagement is screw_fits'")
+        self.springs = ValveSprings()
+        self.allow("parts-overlap", on=self.springs, reason="each spring is drawn at its installed length, not "
+                   "compressed with its lifted train (a cam drive's spring isn't tied to its follower's travel: known "
+                   "issue #52); its coil bind and preload are the cam drive's checks")
+        self.intake_cam = IntakeCamshaft()
+        self.exhaust_cam = ExhaustCamshaft()
+        self.intake_valves = [IntakeValveSet() for _ in valves()]
+        self.exhaust_valves = [ExhaustValveSet() for _ in valves()]
+        self.intake_cams = self._drive(1, self.intake_cam, self.intake_valves, INTAKE_TIMING, "intake cams")
+        self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.exhaust_valves, EXHAUST_TIMING, "exhaust cams")
+
+    def _drive(self, side, shaft, trains, timing, name):
+        """A camshaft's drive, timed to the crank (the cycle's drive) at half its turn; each train rides its lobe
+        along its valve's axis, in its guide, seat, spring and seal (never swept against them)."""
+        key = "intake" if side > 0 else "exhaust"
+        head, springs = self.head, self.springs
+        _, (uy, uz) = valve_line(side)
+        followers = [mech.CamFollower(
+            train, j, along=(0.0, -uy, -uz), lash=lash(side) * mm, face=BUCKET_D * mm, spring=SPRING,
+            installed=SPRING_INSTALLED * mm,
+            rides=[head.casting, getattr(head, f"{key}_guides")[j], getattr(head, f"{key}_seats")[j],
+                   getattr(springs, f"{key}_springs")[j], getattr(springs, f"{key}_seals")[j]])
+            for j, train in enumerate(trains)]
+        drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z), by=self.cycle,
+                              ratio=0.5, timing=timing * deg, rides=[head.casting, *head.cam_caps], name=name)
+        drive.place()
+        return drive
 
     def checks(self):
         yield from bottom_end_checks(self)
+        yield from top_end_checks(self)
 
 
 __main_part__ = Engine

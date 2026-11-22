@@ -61,6 +61,7 @@ class Block(Assembly):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole "
                        "(the tap drill's bore): the cap bolts' engagement is screw_fits'")
         self.port("deck", self.casting.deck)
+        self.port("casting", self.casting)  # the engine's checks reach its head bolts' tapped holes
 
     def checks(self):
         for i, cap in enumerate(self.caps):

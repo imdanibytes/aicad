@@ -59,6 +59,72 @@ OIL = "SAE 5W-30"
 OIL_TEMP = 100.0        # C: the film's, in the bearings at full load
 COMPRESSION_RATIO = 10.5
 
+# --- the head and its valves (the pent-roof chamber, the valves' axes and the camshafts' lines) ------------------
+GASKET_T = 0.7          # the head gasket, compressed (a three-layer steel gasket: 0.25 + 0.2 + 0.25)
+GASKET_BORE = 80.0      # its fire rings' bore (over the 78.5 bore)
+HEAD_Z = DECK_Z + GASKET_T    # 199: the head's face
+VALVE_ANGLE = 17.6      # each valve's axis from the bore's (deg), leaning out to its side; the roof's slope: a pent
+# roof whose planes are square to the valves, so each valve's face lies in its plane (an included angle of 35.2deg),
+# the slope chosen for the compression ratio (model/top_end.py)
+CHAMBER_R = GASKET_BORE / 2   # the chamber's outline in the head's face: the gasket's bore, 0.75mm over the bore's
+ROOF_H = CHAMBER_R * math.tan(math.radians(VALVE_ANGLE))   # 12.69: the roof's ridge over the face, along x
+VALVE_DX = 17.25        # each cylinder's two valves of a side, either side of its middle along x
+INTAKE_Y = 17.5         # the intake valves' faces' centres (y, on the roof; the intake side is +y)
+EXHAUST_Y = 19.0        # the exhaust valves' (on -y)
+INTAKE_HEAD_D = 30.0    # the valves' heads
+EXHAUST_HEAD_D = 26.0
+STEM_D = 5.5            # both valves' stems
+CAM_Z = 322.0           # the camshafts' axes (both), the cam caps' joint face
+FIRE_ANGLE = {1: 0.0, 3: 180.0, 4: 360.0, 2: 540.0}  # the crank angle of each cylinder's firing TDC (1-3-4-2):
+# cylinder 1 fires at crank 0, the engine's build pose; its intake stroke starts at crank 360
+
+
+def roof_z(y: float) -> float:
+    """The pent roof's height at y (a plane each side of the ridge, the face at the chamber's edge)."""
+    return HEAD_Z + ROOF_H * (1 - abs(y) / CHAMBER_R)
+
+
+def valve_line(side: int) -> tuple:
+    """`((y0, z0), (uy, uz))`: a side's valves' face centre (y and z; x is each valve's) and the unit vector up its
+    axis, toward its cam: side +1 the intake (+y), -1 the exhaust."""
+    y0 = side * (INTAKE_Y if side > 0 else EXHAUST_Y)
+    a = math.radians(VALVE_ANGLE)
+    return (y0, roof_z(y0)), (side * math.sin(a), math.cos(a))
+
+
+def cam_y(side: int) -> float:
+    """Where a side's camshaft's axis stands across (y): on its valves' axes at CAM_Z."""
+    (y0, z0), (uy, uz) = valve_line(side)
+    return y0 + (CAM_Z - z0) * uy / uz
+
+
+def cam_s(side: int) -> float:
+    """The camshaft's axis from the valve's face, along the valve's axis (mm)."""
+    (_, z0), (_, uz) = valve_line(side)
+    return (CAM_Z - z0) / uz
+
+
+def valve_x(cyl: int, k: int) -> float:
+    """Valve k (0 front, 1 rear) of cylinder `cyl` (0 to 3) along x."""
+    return CYL_X[cyl] + (2 * k - 1) * VALVE_DX
+
+
+def valve_point(cyl: int, k: int, side: int, s: float) -> tuple:
+    """The point s along valve k of cylinder `cyl` on `side` (engine axes, mm)."""
+    (y0, z0), (uy, uz) = valve_line(side)
+    return valve_x(cyl, k), y0 + s * uy, z0 + s * uz
+
+
+def valves() -> list:
+    """`[(cyl, k)]`: a side's eight valves (each side alike) in their lobes' order, front to rear."""
+    return [(i, k) for i in range(len(CYL_X)) for k in (0, 1)]
+
+
+# the head's bolts: ten, at the five mains either side of the middle (between the camshafts, under the cam caps'
+# saddles' inner edges), into tapped holes in the block's deck (each in a boss through the water jacket)
+HEAD_BOLT_Y = 22.0
+HEAD_BOLTS = tuple((x, s * HEAD_BOLT_Y) for x in MAIN_X for s in (1, -1))
+
 # --- the block's outline (what the crank, rods and later the head, sump and timing reach by) --------------------
 BLOCK_FRONT = -188.0    # the block's front face (x): the timing cover's
 BLOCK_REAR = 188.0      # its rear face: the bellhousing's

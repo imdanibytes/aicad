@@ -16,3 +16,22 @@ density = "2.68g/cm3"      # the pistons: a hypereutectic-near Al-Si12CuMgNi for
 
 [materials.cast_iron_piston_ring]
 density = "7.3g/cm3"       # the rings: grey cast iron, the top ring nitrided steel in practice (unread)
+
+# the head and the valvetrain
+[materials.aluminium_a356]
+density = "2.68g/cm3"      # the head and the cam caps: EN AC-42100 (AlSi7Mg0.3, A356), sand cast, T6
+
+[materials.steel_c45]
+density = "7.85g/cm3"      # the camshafts: EN 10083-2 C45, forged, the lobes induction hardened
+
+[materials.steel_x45crsi9_3]
+density = "7.7g/cm3"       # the intake valves: EN 10090 X45CrSi9-3, martensitic valve steel
+
+[materials.steel_x53crmnnin21_9]
+density = "7.8g/cm3"       # the exhaust valves: EN 10090 X53CrMnNiN21-9 ("21-4N"), austenitic valve steel
+
+[materials.sintered_iron]
+density = "7.0g/cm3"       # the valve guides and seat inserts: sintered steel, Cu infiltrated (the makers' grades)
+
+[materials.fkm]
+density = "1.9g/cm3"       # the valve stem seals' lips: fluoroelastomer

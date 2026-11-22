@@ -6,7 +6,7 @@ Cast with the deck up (the pattern drawn along +z): the skirt drafted from the c
 the shoulder up; the crankcase bays and the jacket are cores. Machined: the deck, the sump face, the front and rear
 faces, the bores (bored and honed), the main bore line (line bored with the caps on), the cap registers; drilled: the
 gallery from the front, its feeds from each main bore, the transfer holes, the core plug bores, the cap bolts' taps,
-the switch's port and the dowel holes."""
+the switch's port, the dowel holes and the head bolts' taps (each in a boss cast up through the jacket)."""
 import math
 
 from aicad import M10, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch, hole, mm, thread
@@ -17,8 +17,11 @@ from model.block.dims import (
     JACKET_R, JACKET_TOP, OUTLINE, SWITCH_FACE, SWITCH_THREAD, SWITCH_X, TRANSFER, TRANSFER_Y, cap_width, cap_x,
 )
 from model.dims import (
-    BLOCK_FRONT, BLOCK_REAR, BORE, BORE_PITCH, CYL_X, DECK_Z, MAIN_BORE, MAIN_X, SUMP_Z,
+    BLOCK_FRONT, BLOCK_REAR, BORE, BORE_PITCH, CYL_X, DECK_Z, HEAD_BOLTS, MAIN_BORE, MAIN_X, SUMP_Z,
 )
+from model.head.dims import HEAD_TAP_DEPTH, HEAD_TAP_THREAD
+
+HEAD_BOSS_R = 8.0  # the head bolts' bosses through the jacket
 
 LENGTH = BLOCK_REAR - BLOCK_FRONT
 FILLET = 4.0  # the castings' inside corners (the [cast] line is 3mm)
@@ -93,6 +96,14 @@ class BlockCasting(Part):
         self.barrels = Extrude(siamese().on(self.barrels_at), (JACKET_TOP - JACKET_BOTTOM) * mm)
         self.jacket_floor = Fillet(JACKET_FILLET * mm, edges_of=self.jacket.end)  # round the barrels and the wall
         self.jacket_roof = Fillet(JACKET_FILLET * mm, edges_of=self.jacket.start)
+        # the head bolts' bosses, up through the jacket under the deck (the jacket core's holes)
+        for i, (x, y) in enumerate(HEAD_BOLTS):
+            setattr(self, f"bolt_boss_{i + 1}", Extrude(Sketch.circle(HEAD_BOSS_R * mm).on(
+                self.barrels_at, offset=(x * mm, y * mm)), (JACKET_TOP - JACKET_BOTTOM) * mm))
+        # a scoped allow can't name a corner between two features (every flag must be inside `on`), and rounding
+        # the bosses where they meet the barrels' fillets fails on sliver edges: the casting's own allow
+        self.allow("cast-inside-corner", reason="the head bolts' bosses stand in the water jacket's core against "
+                   "its barrels and floor; the core box rounds them (a fillet there fails on sliver edges)")
         # the cap registers: each bulkhead open under the crank's axis between its bolt bosses
         for i in range(len(MAIN_X)):
             w = cap_width(i)
@@ -110,6 +121,9 @@ class BlockCasting(Part):
             setattr(self, f"bore_at_{i + 1}", at)
             setattr(self, f"bore_{i + 1}", Extrude(Sketch.circle(BORE / 2 * mm).on(at), (DECK_Z - BORE_BOTTOM) * mm,
                                                    cut=True))
+        # the head bolts' taps, down from the deck into their bosses
+        self.head_taps = Holes(hole.tapped(M10, thread_length=HEAD_TAP_THREAD * mm), depth=HEAD_TAP_DEPTH * mm,
+                               at=[(x * mm, y * mm) for x, y in HEAD_BOLTS]).through(self.deck_at)
         # the coolant transfer holes through the deck, either side of each bore
         self.transfer = Holes(TRANSFER * mm, at=[(x * mm, s * TRANSFER_Y * mm) for x in CYL_X for s in (1, -1)]
                               ).through(self.deck_at)
@@ -154,7 +168,9 @@ class BlockCasting(Part):
                       *(getattr(self, f"bore_{i + 1}") for i in range(len(CYL_X))),
                       *(getattr(self, f"register_{i + 1}") for i in range(len(MAIN_X))),
                       self.gallery_boss.start, self.gallery_boss.end)
-        self.cored(self.jacket, self.barrels, self.jacket_floor, self.jacket_roof, core="water jacket core")
+        self.cored(self.jacket, self.barrels, *(getattr(self, f"bolt_boss{r}_{i + 1}") for r in ("",)
+                                                for i in range(len(HEAD_BOLTS))),
+                   self.jacket_floor, self.jacket_roof, core="water jacket core")
         self.port("deck", deck)
         self.allow("hole-edge", on=self.transfer, reason="the transfer holes open into the water jacket by design")
         for i in range(len(CORE_PLUG_X)):

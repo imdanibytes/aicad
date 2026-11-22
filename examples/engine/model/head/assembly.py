@@ -1,0 +1,54 @@
+"""The head: its casting, the gasket under it, the ten cam caps and their twenty bolts, the sixteen valve guides and seat inserts pressed into it, and the four chambers' spaces (`ChamberSpace`,
+a measuring solid, never made). In the engine's axes: the gasket on the block's deck, the head on the gasket. The
+ten head bolts that hold it to the block are the engine's own children (`parts/engine.py`): they join two of its
+sub-assemblies, and their threads in the block's taps are allowed there, bolt by bolt."""
+from aicad import M6, Assembly, mm, screw_fits
+from aicad.kits import mech
+from aicad.parts import HexBolt
+
+from model.dims import (
+    CAM_Z, CYL_X, EXHAUST_HEAD_D, HEAD_Z, INTAKE_HEAD_D, cam_y, valve_line, valve_point, valves,
+)
+from model.head.cam_cap import CamCap
+from model.head.chamber_space import ChamberSpace
+from model.head.dims import CAP_BOLT, CAP_BOLT_DY, CAP_H, SADDLES
+from model.head.head_casting import HeadCasting
+from model.head.head_gasket import HeadGasket
+from model.head.seat_insert import SeatInsert
+from model.head.valve_guide import ValveGuide
+from model.valvetrain.dims import GUIDE_L, GUIDE_PROUD, THROAT, spring_seat_s
+
+
+class Head(Assembly):
+    def build(self):
+        self.casting = HeadCasting()
+        self.gasket = HeadGasket()
+        self.cam_caps = [CamCap(width=w * mm).at(x * mm, cam_y(side) * mm, CAM_Z * mm) for side in (1, -1)
+                         for x, w in SADDLES]
+        self.cap_bolts = [HexBolt("ISO 4017 M6", length=CAP_BOLT * mm).at(x * mm, (cam_y(side) + dy) * mm,
+                                                                           (CAM_Z + CAP_H) * mm, axis="-z")
+                          for side in (1, -1) for x, _ in SADDLES for dy in (CAP_BOLT_DY, -CAP_BOLT_DY)]
+        for bolt in self.cap_bolts:
+            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in the saddle's tapped "
+                       "hole (the tap drill's bore): its engagement is screw_fits'")
+        for side, key in ((1, "intake"), (-1, "exhaust")):
+            _, (uy, uz) = valve_line(side)
+            axis = (0.0, uy, uz)
+            head_d = INTAKE_HEAD_D if side > 0 else EXHAUST_HEAD_D
+            setattr(self, f"{key}_seats", [
+                SeatInsert(head_d=head_d * mm, throat=THROAT[key] * mm).at(
+                    *(c * mm for c in valve_point(i, k, side, 0.0)), axis=axis) for i, k in valves()])
+            bottom = spring_seat_s(side) + GUIDE_PROUD - GUIDE_L
+            setattr(self, f"{key}_guides", [
+                ValveGuide().at(*(c * mm for c in valve_point(i, k, side, bottom)), axis=axis) for i, k in valves()])
+        self.chambers = [ChamberSpace().at(x * mm, 0 * mm, HEAD_Z * mm) for x in CYL_X]
+        self.port("face", self.casting.face)
+        self.port("casting", self.casting)  # the engine's checks reach its bolt holes (the head bolts' screw_fits)
+
+    def checks(self):
+        n = len(SADDLES)
+        for i, cap in enumerate(self.cam_caps):
+            side = "in" if i < n else "ex"
+            yield screw_fits(M6, CAP_BOLT * mm, through=cap.bolts,
+                             into=getattr(self.casting, f"cap_taps_{side}_{i % n + 1}"))
+        yield mech.fits_ok(self)  # the guides and seat inserts pressed in (s6 in H7)

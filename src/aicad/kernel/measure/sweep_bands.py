@@ -169,11 +169,34 @@ class _Bands:
         kind, at = key
         return self.decl.steps[at][0] if kind == "step" else self.decl.between(at)[0]
 
+    def carried(self, name: str, moves: dict) -> gp_Trsf | None:
+        """The one transform `moves` gives every holder of the held body `name`, when it turns them all alike (a
+        belt and both its pulleys on an arm that swings): the body is then where it is built, moved with them, so it
+        is not solved again there (sweep speed, issue #29: its band was solved turned at every step and probe, and
+        refused by a plane a rounding off). None for any other moves; holders shifted alike are `_signature`'s."""
+        belt = self.belts.get(name)
+        body = None if belt is None else flexible.body(belt)
+        if body is None or not body.shared or getattr(moves, "rolls", None):
+            return None
+        found = [moves.get(rel(self.node, part)) for part in body.holders(self, belt)]
+        first = found[0] if found else None
+        if first is None or all(abs(first.Value(i, j) - (1.0 if i == j else 0.0)) <= 1e-12
+                                for i in (1, 2, 3) for j in (1, 2, 3)):
+            return None
+        for other in found[1:]:
+            if other is None or any(abs(first.Value(i, j) - other.Value(i, j)) > 1e-9
+                                    for i in (1, 2, 3) for j in (1, 2, 3, 4)):
+                return None
+        return first
+
     def solved(self, name: str, moves: dict, key):
         """The held body `name` solved at `moves` (`key` names the step or probe), checked, by its re-solver
         (`FlexibleBody.solve`: a belt's band, `kernel.belts.BeltBody`; a cable's spans under its plan,
-        `cables.kernel.solve.CableBody`; a member's state between its ends, `kernel.member_body.MemberBody`)."""
+        `cables.kernel.solve.CableBody`; a member's state between its ends, `kernel.member_body.MemberBody`). One
+        its holders all turn alike (`carried`) is its solve as built."""
         if (name, key) not in self._solved:
+            if self.carried(name, moves) is not None:
+                moves = {}
             self._solved[(name, key)] = flexible.body(self.belts[name]).solve(self, name, moves, key)
         return self._solved[(name, key)]
 
@@ -302,6 +325,15 @@ class _Bands:
         belt = self.belts[name]
         body = flexible.body(belt)
         solved = self.solved(name, moves, key)
+        turned = self.carried(name, moves)
+        if turned is not None:  # its band as built, moved with its holders
+            entry = self._shapes.get((name, self._signature(belt, {})[0]))
+            if entry is not None:
+                if entry[2] is None:
+                    entry[2] = body.unit(self, name, entry[1])
+                entry[2].kept = True  # one unit for every pose: worth a mesh (`sweep._probe`)
+                self._memo[(name, key)] = (entry[2], turned)
+                return self._memo[(name, key)]
         if not body.shared:
             self._memo[(name, key)] = (body.unit(self, name, solved), None)
             return self._memo[(name, key)]

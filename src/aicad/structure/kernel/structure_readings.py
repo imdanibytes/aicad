@@ -213,6 +213,7 @@ def _forces_at(fe: np.ndarray, t: float) -> tuple:
 
 
 NOISE = 1e-9  # a moment under this share of a station's other actions (N·mm) is a solve's rounding (tolerance)
+STRESS_NOISE = 1e-6  # MPa: a bending stress under this across a section is a solve's rounding (tolerance)
 
 
 def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
@@ -240,8 +241,11 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * thin / sec.j
     grad = M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff
     # the depth along the bending gradient where it bends; where its moment is rounding next to what else it carries
-    # (a station at a moment's zero, or none), its depth for any bending: a noise gradient's direction set L/d (B9)
-    bends = float(np.linalg.norm(moment)) > NOISE * (abs(T) + (abs(N) + math.hypot(Vy, Vz)) * sec.depth)
+    # (a station at a moment's zero, or none), or where the bending stress itself is under `STRESS_NOISE` (a member
+    # that carries nothing: its gradient's direction is the solve's rounding, which differs between machines, and with
+    # it which stations a zone takes), its depth for any bending: a noise gradient's direction set L/d (B9)
+    bends = (float(np.linalg.norm(moment)) > NOISE * (abs(T) + (abs(N) + math.hypot(Vy, Vz)) * sec.depth)
+             and float(np.linalg.norm(grad)) * sec.deepest > STRESS_NOISE)
     depth = sec.extent(grad / np.linalg.norm(grad)) if bends and np.linalg.norm(grad) > 1e-12 else sec.deepest
     return math.sqrt(best * best + 3 * tau * tau), depth, took
 

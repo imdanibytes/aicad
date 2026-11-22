@@ -10,7 +10,8 @@ digit apart). So, and only so:
 - a float compares within `REL` relative or `ABS` absolute (an int with an int exactly; a bool only with a bool);
 - a string compares with its numbers taken out: the text between them identical, the same count of numbers, and each
   pair equal as printed, else within one unit of the last digit printed (the coarser of the two; a 3-figure figure
-  on a rounding boundary flips it), else within `REL`/`ABS` (a full-precision float in text). A whole number of one
+  on a rounding boundary flips it), else within `ABS_PRINTED` (a near-zero figure's noise is absolute), else within
+  `REL`/`ABS` (a full-precision float in text). A whole number of one
   or two digits (a count) and a number in a name or a reference (`router.py:1105`, `M3`, `rods[0]`) have no
   last-digit allowance: they must be the same (a whole number of three or more digits may flip its last digit, as
   a 3-figure `420` printed from 419.6 can: a count that large changing by one is the one change this lets by);
@@ -21,6 +22,9 @@ import re
 
 REL = 1e-5  # the frame solves move up to 1.8e-6 relative with the BLAS thread count (P1's note)
 ABS = 1e-7  # mm (or the unit): a near-zero residual's noise (P1's 4e-9)
+# a printed figure's: a near-zero value left by cancellation carries the noise of the large ones it came from (1e-7 of
+# a 20N closure: weak_router's 0.000414N y.bed–base closure read 0.000412N on theaiserver)
+ABS_PRINTED = 1e-5
 NUMBER = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 REFERENCE = re.compile(r"[\[:#_]")  # a number right after one of these is part of a reference or a name: exact
 
@@ -59,7 +63,7 @@ def _same_number(a: str, b: str, named: bool) -> bool:
     units = [u for u in (_unit(a), _unit(b)) if u is not None]
     if len(units) == 2 and abs(x - y) <= max(units) * (1 + 1e-9):
         return True
-    return _close(x, y)
+    return _close(x, y) or (len(units) == 2 and abs(x - y) <= ABS_PRINTED)
 
 
 def _text_mismatch(a: str, b: str) -> str | None:

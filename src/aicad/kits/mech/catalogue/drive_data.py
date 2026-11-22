@@ -202,9 +202,21 @@ class PulleySpec(_BoughtIn):
     grub_z: Quantity
     grub: Bolt = M3
     source: str = field(default="", compare=False)
+    profile: str = "GT2"  # the tooth profile it meshes with (`PITCH`): "GT2" or "HTD 8M"
+
+    @property
+    def flanged(self) -> bool:
+        """Flanged both sides (an automotive sprocket runs unflanged: `flange_d` None)."""
+        return self.flange_d is not None
+
+    @property
+    def pitch(self) -> Quantity:
+        return PITCH[self.profile] * mm
 
     @property
     def length(self) -> Quantity:
+        if not self.flanged:
+            return self.hub_l + self.face
         return self.hub_l + 2 * self.flange_t + self.face
 
     @property
@@ -272,13 +284,24 @@ class IdlerSpec(_BoughtIn):
     flange_t: Quantity
     bores: tuple = field(default=(), compare=False)
     source: str = field(default="", compare=False)
+    profile: str = "GT2"  # the belt profile it carries (`PITCH`)
 
     @property
     def toothed(self) -> bool:
         return self.teeth is not None
 
     @property
+    def flanged(self) -> bool:
+        return self.flange_d is not None
+
+    @property
+    def pitch(self) -> Quantity:
+        return PITCH[self.profile] * mm
+
+    @property
     def length(self) -> Quantity:
+        if not self.flanged:
+            return self.face
         return self.face + 2 * self.flange_t
 
     @property
@@ -359,6 +382,14 @@ class BeltSpec(_BoughtIn):
     breaking: Quantity
     rated: tuple = field(default=(), compare=False)  # ((grooves, Sourced force), ...), Gates Table 6
     source: str = field(default="", compare=False)
+    # the profile's own rules (the GT2's are Gates LP&P's, the module's constants; HTD 8M's `htd8m_belt`)
+    profile: str = "GT2"
+    min_grooves: int = 12
+    min_grooves_source: Source | None = field(default=None, compare=False)
+    back_idler_od: Quantity | None = None   # a flat idler on its back (None: Gates Table 9's GT2 figure)
+    tooth_idler_od: Quantity | None = None  # a flat idler on its teeth
+    lengths: tuple = field(default=(), compare=False)  # closed lengths sold (mm; () the GT2 lists)
+    lengths_source: Source | None = field(default=None, compare=False)
 
     @property
     def pitch_height(self) -> Quantity:
@@ -373,7 +404,19 @@ class BeltSpec(_BoughtIn):
 
     @property
     def part(self) -> str:
+        if self.profile != "GT2":
+            return f"mech.Belt([...], closed=True, width={self.width.value:g}*mm, profile={self.profile!r})"
         return f"mech.Belt([...], width={self.width.value:g}*mm)"
+
+    @property
+    def idler_ods(self) -> tuple:
+        """`(back, teeth)`: the least flat idler on its back and on its teeth (Sourced)."""
+        return (self.back_idler_od or BACK_IDLER_OD, self.tooth_idler_od or TOOTH_IDLER_OD)
+
+    @property
+    def stock(self) -> tuple:
+        """The closed lengths sold (mm), its own or the GT2's (`stock_lengths`)."""
+        return tuple(self.lengths) or stock_lengths(self.width)
 
 
 def _belt(width, ea_lb, mass, mass_src, alt, t_min_lb, t_lb, rated_lb, breaking_lb) -> BeltSpec:
@@ -398,6 +441,120 @@ def gt2_belt(width: Quantity = 6 * mm) -> BeltSpec:
     if found is None:
         _refuse("GT2 belt", width, "6 and 9mm belts", "mech.Belt(..., width=6*mm)")
     return found
+
+
+# --- HTD 8M: the 8mm curvilinear profile (industrial drives and automotive cam belts) -----------------------------------
+
+PITCH = {"GT2": 2.0, "HTD 8M": 8.0}  # mm: each profile's pitch
+HTD_PROFILE = Source("the HTD 8M profile", "pitch 8mm; pitch diameter = teeth x 8mm / pi; outside diameter = the pitch "
+                     "diameter less twice the PLD, 0.686mm", "standard",
+                     url="https://th.c.misumi-ec.com/book/THA_EconomySeries_e-catalog2025/files/basic-html/page708.html",
+                     note="the PLD Misumi's H8M table's")
+MISUMI_H8M = Source("Misumi Economy Series timing belts, H8M (HTD 8M)", "catalogue 2025 pp. 708-709: pitch 8, H 6, h "
+                    "3.38, PLD 0.686mm; widths 20, 25, 30, 40, 50, 85mm; closed lengths 288 to 5120mm by 8mm teeth",
+                    "maker", url="https://th.c.misumi-ec.com/book/THA_EconomySeries_e-catalog2025/files/basic-html/"
+                                 "page708.html",
+                    note="read 2026-11-22; H read as the belt's thickness and h as its tooth's height (the page's "
+                         "figure is not in its text)")
+SDP_HTD = Source("SDP/SI belt tensile properties", "8M PowerGrip HTD per inch of width: recommended working tension "
+                 "178lb (792N), minimum ultimate strength 5400lb (24000N, 'not appropriate for use in belt drive "
+                 "design'), average tensile modulus 70,000 lb/in/in", "maker",
+                 url="https://fab.cba.mit.edu/classes/865.21/topics/mechanical_design/reference/BeltTensileProperties.pdf")
+ELATECH_H8M = Source("Elatech HTD 8M timing belts (Tyma)", "mass 0.14kg/m at 20mm, 0.21kg/m at 30mm; z_min 18; idlers "
+                     "d_min 50mm on the teeth, 120mm on the back", "typical",
+                     url="https://www.tyma.eu/pdf/elatech-htd-8m-timing-belts.pdf",
+                     note="a polyurethane belt's figures, read for a rubber (HNBR) automotive cam belt")
+HTD_TENSION = Source("an automotive cam belt's installed span tension", "about 400N general, 200N least, on a 20 to "
+                     "30mm 8mm-pitch belt", "typical",
+                     note="assumed: the makers set it with a gauge or by an automatic tensioner's mark; no source read "
+                          "gives a figure in newtons")
+H8M_LENGTHS = (
+    288, 320, 336, 344, 352, 368, 376, 384, 400, 408, 416, 424, 440, 448, 456, 472, 480, 488, 496, 512, 520, 536, 544,
+    552, 560, 568, 576, 584, 592, 600, 608, 624, 632, 640, 656, 664, 672, 680, 688, 696, 712, 720, 728, 736, 744, 760,
+    768, 776, 784, 792, 800, 808, 816, 824, 832, 840, 848, 856, 864, 872, 880, 888, 896, 912, 920, 928, 936, 944, 952,
+    960, 968, 976, 984, 992, 1000, 1008, 1016, 1024, 1032, 1040, 1048, 1056, 1064, 1072, 1080, 1088, 1096, 1104, 1112,
+    1120, 1128, 1136, 1144, 1152, 1160, 1168, 1176, 1184, 1192, 1200, 1208, 1216, 1224, 1232, 1240, 1248, 1256, 1264,
+    1272, 1280, 1288, 1296, 1304, 1312, 1320, 1328, 1336, 1344, 1360, 1368, 1384, 1392, 1400, 1408, 1416, 1424, 1432,
+    1440, 1448, 1456, 1464, 1480, 1512, 1520, 1528, 1536, 1552, 1560, 1576, 1584, 1600, 1608, 1624, 1640, 1648, 1656,
+    1680, 1696, 1704, 1720, 1728, 1760, 1768, 1776, 1784, 1792, 1800, 1824, 1840, 1848, 1856, 1872, 1880, 1888, 1896,
+    1904, 1912, 1920, 1936, 1944, 1952, 1960, 2000, 2008, 2016, 2032, 2048, 2056, 2080, 2096, 2104, 2120, 2160, 2176,
+    2184, 2200, 2208, 2224, 2240, 2248, 2256, 2272, 2304, 2320, 2352, 2392, 2400)  # MISUMI_H8M, to 2400mm
+H8M_WIDTHS = (20, 25, 30, 40, 50, 85)  # mm, MISUMI_H8M
+H8M_PLD = 0.686  # mm: the pitch line over the belt's land (and a sprocket's tips under its pitch circle)
+_PER_INCH = 1 / 25.4
+
+
+def htd8m_belt(width: Quantity = 25 * mm) -> BeltSpec:
+    """The HTD 8M belt `width` wide (20, 25, 30, 40, 50 or 85mm: Misumi's H8M): its section (6mm thick, 3.38mm teeth,
+    the pitch line 0.686mm over the land), SDP/SI's per-inch figures scaled to its width (stiffness, working tension,
+    breaking), Elatech's mass (0.007kg/m a mm of width) and least sprocket and idlers, and the closed lengths sold."""
+    w = round(require(width, "length", "htd8m_belt width", caller_source()).value, 6)
+    if w not in H8M_WIDTHS:
+        _refuse("HTD 8M belt", width, f"{', '.join(map(str, H8M_WIDTHS))}mm belts (Misumi H8M)",
+                "mech.Belt(..., width=25*mm, profile=\"HTD 8M\")")
+    k = w * _PER_INCH
+    working = sourced(792 * k * N, SDP_HTD)
+    return BeltSpec(f"HTD8M_{w:g}", sourced(w * mm, MISUMI_H8M), sourced(8 * mm, HTD_PROFILE),
+                    *_s((6.0, 3.38, H8M_PLD), MISUMI_H8M), sourced(70000 * _LB * k * N, SDP_HTD),
+                    sourced(7.0 * w * g / m, ELATECH_H8M), sourced(7.0 * w * g / m, ELATECH_H8M),
+                    sourced(200 * w / 25 * N, HTD_TENSION), sourced(400 * w / 25 * N, HTD_TENSION), working,
+                    sourced(24000 * k * N, SDP_HTD), rated=((18, working),), profile="HTD 8M", min_grooves=18,
+                    min_grooves_source=ELATECH_H8M, back_idler_od=sourced(120 * mm, ELATECH_H8M),
+                    tooth_idler_od=sourced(50 * mm, ELATECH_H8M), lengths=H8M_LENGTHS, lengths_source=MISUMI_H8M)
+
+
+HTD8M_25 = htd8m_belt(25 * mm)
+HTD8M_20 = htd8m_belt(20 * mm)
+
+
+def belt_spec(profile: str = "GT2", width: Quantity = 6 * mm) -> BeltSpec:
+    """The belt of `profile` ("GT2" or "HTD 8M") `width` wide."""
+    if profile == "GT2":
+        return gt2_belt(width)
+    if profile == "HTD 8M":
+        return htd8m_belt(width)
+    _refuse("belt profile", profile, "\"GT2\" and \"HTD 8M\" belts", "mech.Belt(..., profile=\"GT2\")")
+
+
+def htd8m_pulley(teeth: int, *, belt: Quantity = 25 * mm, bore: Quantity = 20 * mm, face: Quantity | None = None,
+                 flange_d: Quantity | None = None, hub_d: Quantity | None = None, hub_l: Quantity = 0 * mm,
+                 name: str | None = None) -> PulleySpec:
+    """An HTD 8M sprocket of `teeth` (18 or more, Elatech's z_min) for a `belt` wide belt: its pitch diameter
+    teeth x 8 / pi and its tips the PLD twice under it (`HTD_PROFILE`), its `face` the belt + 3mm unflanged (+1mm
+    with `flange_d`, Gates Table 23's allowances), a `bore`, a hub `hub_d` x `hub_l` (0: none). A sprocket's maker
+    draws the rest: a part of your own subclasses `mech.Pulley` with this spec (`Pulley(spec=...)`)."""
+    source = caller_source()
+    if not (isinstance(teeth, int) and not isinstance(teeth, bool) and teeth >= 18):
+        _refuse("HTD 8M sprocket", teeth, "18 teeth or more (Elatech's z_min)", "Pulley(spec=PulleySpec(...))")
+    b = require(belt, "length", "htd8m_pulley belt", source)
+    htd8m_belt(b)
+    pd = teeth * 8 / math.pi
+    extra = FACE_FLANGED if flange_d is not None else FACE_UNFLANGED
+    face = sourced(b.value * mm + extra.value * mm, extra.source) if face is None else \
+        require(face, "length", "htd8m_pulley face", source)
+    fd = None if flange_d is None else require(flange_d, "length", "htd8m_pulley flange_d", source)
+    bore = require(bore, "length", "htd8m_pulley bore", source)
+    hub_d = (2 * bore) if hub_d is None else require(hub_d, "length", "htd8m_pulley hub_d", source)
+    return PulleySpec(name or f"HTD8M_{teeth}T_{b.value:g}", teeth, sourced(b.value * mm, MISUMI_H8M), bore,
+                      sourced(pd * mm, HTD_PROFILE), sourced((pd - 2 * H8M_PLD) * mm, HTD_PROFILE), face, fd,
+                      2 * mm if fd is not None else 0 * mm, hub_d, require(hub_l, "length", "htd8m_pulley hub_l",
+                                                                            source), 0 * mm, profile="HTD 8M")
+
+
+def htd8m_idler(od: Quantity, *, belt: Quantity = 25 * mm, bore: Quantity = 10 * mm, face: Quantity | None = None,
+                name: str | None = None) -> IdlerSpec:
+    """A smooth roller of diameter `od` on its own bearing for an HTD 8M belt `belt` wide (unflanged: its face the
+    belt + 3mm, Gates Table 23's allowance): a tensioner's or an idler's. `belt_ok`'s idlers rule holds it to
+    Elatech's least diameters (50mm on the teeth, 120mm on the back)."""
+    source = caller_source()
+    b = require(belt, "length", "htd8m_idler belt", source)
+    htd8m_belt(b)
+    od = require(od, "length", "htd8m_idler od", source)
+    face = sourced(b.value * mm + FACE_UNFLANGED.value * mm, FACE_UNFLANGED.source) if face is None else \
+        require(face, "length", "htd8m_idler face", source)
+    bore = require(bore, "length", "htd8m_idler bore", source)
+    return IdlerSpec(name or f"HTD8M_IDLER_{od.value:g}_{b.value:g}", None, sourced(b.value * mm, MISUMI_H8M), bore,
+                     od, face, None, 0 * mm, bores=(bore.value,), profile="HTD 8M")
 
 
 # --- the Gates rules and the belt's stock -----------------------------------------------------------------------------
@@ -858,10 +1015,11 @@ PEN_MAX = sourced(45 * g, EMSL)
 G = sourced(9806.65 * mm / s ** 2, STANDARD_G)
 
 PULLEY_ITEMS = (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9)
-ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, SG90, MG90S, *HORNS.values()]
+ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, HTD8M_20, HTD8M_25, SG90, MG90S, *HORNS.values()]
 
 __all__ = [
-    "BACK_IDLER_OD", "BeltSpec", "CLAMP_DEFAULT", "CLAMP_TEETH",
+    "BACK_IDLER_OD", "BeltSpec", "HTD8M_20", "HTD8M_25", "H8M_LENGTHS", "H8M_WIDTHS", "PITCH", "belt_spec",
+    "htd8m_belt", "htd8m_idler", "htd8m_pulley", "CLAMP_DEFAULT", "CLAMP_TEETH",
     "CLAMP_TEETH_MIN", "E_STEEL", "ETA", "FACE_FLANGED", "FACE_UNFLANGED", "FLANGE_H_MIN",
     "G", "GATES_2MR", "GT2_6", "GT2_9", "HOBBY_LOOPS", "HORNS", "HornSpec", "IDLERS",
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",

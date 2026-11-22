@@ -82,6 +82,14 @@ def _wrap(solved, belt) -> tuple:
 def _smallest(solved, belt) -> tuple:
     toothed = [(w.spec.teeth, w.spec.label) for w in belt.wraps if w.spec.teeth]
     n, label = min(toothed)
+    spec = belt.spec
+    if spec.profile != "GT2":  # the profile's own floor (`BeltSpec.min_grooves`)
+        src = spec.min_grooves_source.title if spec.min_grooves_source else spec.profile
+        if n < spec.min_grooves:
+            return FAIL, (f"{label} has {n} teeth, under the {spec.profile} profile's {spec.min_grooves}-groove "
+                          f"minimum ({src}): a larger sprocket"), None, n
+        return PASS, (f"the smallest toothed wrap, {label}, has {n} teeth: at least {spec.min_grooves} ({src})"), \
+            None, n
     if n < dd.MIN_GROOVES:
         return FAIL, (f"{label} has {n} teeth, under Gates' 12-groove minimum (Table 9): a 16T or 20T pulley or "
                       f"idler"), None, n
@@ -95,9 +103,21 @@ def _idlers(solved, belt) -> tuple:
     smooth = [(i, w) for i, w in enumerate(belt.wraps) if not w.spec.teeth]
     if not smooth:
         return PASS, "no smooth idler", None, None
+    back, inside = belt.spec.idler_ods
+    if belt.spec.profile != "GT2":
+        for i, w in smooth:
+            od, side = w.spec.od, solved.side(i)
+            least = inside if side == "teeth" else back
+            if od < least.value - 1e-9:
+                return PASS, (f"{w.spec.label} runs on the belt's {side}, under {least.value:g}mm for a smooth "
+                              f"{belt.spec.profile} idler there ({least.source.title}: noise and belt wear): a "
+                              f"larger roller, or allow('belt-idler', reason=...)"), "belt-idler", od * mm
+        names = ", ".join(f"{w.spec.label} on its {solved.side(i)}" for i, w in smooth)
+        return PASS, (f"{names}: each at least the {belt.spec.profile} profile's smooth idler size ({back.value:g}mm "
+                      f"on the back, {inside.value:g}mm on the teeth: {back.source.title})"), None, None
     for i, w in smooth:
         od, side = w.spec.od, solved.side(i)
-        least = dd.TOOTH_IDLER_OD if side == "teeth" else dd.BACK_IDLER_OD
+        least = inside if side == "teeth" else back
         if od < least.value - 1e-9:
             if side == "teeth":
                 return PASS, (f"{w.spec.label} runs on the belt's teeth, under Gates' {least} for a smooth idler there "
@@ -143,7 +163,7 @@ def _clamps(solved, belt) -> tuple:
     if belt.closed:
         return PASS, "a closed loop has no clamps", None, None
     for i, end in enumerate(solved.ends):
-        teeth = int(end.engagement / 2 + 1e-9)
+        teeth = int(end.engagement / belt.spec.pitch.value + 1e-9)
         if teeth < dd.CLAMP_TEETH_MIN:
             return FAIL, (f"{end.port} holds {teeth} teeth ({end.engagement:g}mm), under the six a belt end needs "
                           f"(Polytech: 'to obtain full belt strength'): a clamp {dd.CLAMP_TEETH} teeth long, "
@@ -163,7 +183,7 @@ def _clamps(solved, belt) -> tuple:
                           f"{end.engagement:g}mm its line strays {off:.3g}mm from the span's, more than "
                           f"{CLAMP_LINE:g}mm (assumed), so the belt bends at the clamp's mouth: turn its frame's u "
                           f"along the span toward {wrap}"), None, angle * deg
-    held = ", ".join(f"{e.port} {int(e.engagement / 2 + 1e-9)} teeth" for e in solved.ends)
+    held = ", ".join(f"{e.port} {int(e.engagement / belt.spec.pitch.value + 1e-9)} teeth" for e in solved.ends)
     return PASS, (f"{held}: at least the six a belt end needs (Polytech), each in line with its span's tangent, "
                   f"within {CLAMP_LINE:g}mm over the clamp (assumed)"), None, None
 
@@ -316,14 +336,17 @@ def _length(solved, belt, node) -> tuple:
         return PASS, (f"an open belt: cut {solved.purchase:g}mm (the {solved.length:.4g}mm path and "
                       f"{' + '.join(f'{e.engagement:g}' for e in solved.ends)}mm clamped, to an even mm); open belt is "
                       f"sold in 100mm steps (typical)"), None, solved.purchase * mm
-    stock = dd.stock_lengths(belt.spec.width)
+    stock = belt.spec.stock
     tol = 2 * dd.cd_tolerance(solved.length * mm).value
     span = _range_lengths(node, belt)
     lo, hi = (solved.length - tol, solved.length + tol) if span is None else (min(span) - tol, max(span) + tol)
     found = [L for L in stock if lo - 1e-9 <= L <= hi + 1e-9]
     if found:
         best = min(found, key=lambda L: abs(L - solved.length))
-        where = "Gates 2MR" if best in dd.GATES_2MR else "hobby lists (typical)"
+        where = (belt.spec.lengths_source.title if belt.spec.lengths and belt.spec.lengths_source else
+                 "Gates 2MR" if best in dd.GATES_2MR else "hobby lists (typical)")
+        if belt.spec.profile != "GT2":
+            where += f": {best / belt.spec.pitch.value:g} teeth"
         how = ("with fixed centres: Gates holds them to 0.05-0.08mm, its Table 11 tolerance is wider: give it a "
                "tensioner" if span is None else f"the tensioner reaches it (the path {min(span):.4g} to "
                f"{max(span):.4g}mm over its range)")
@@ -331,7 +354,9 @@ def _length(solved, belt, node) -> tuple:
     near = sorted(stock, key=lambda L: abs(L - solved.length))[:2]
     return FAIL, (f"no stock loop between {lo:.4g} and {hi:.4g}mm (the path {solved.length:.4g}mm"
                   f"{'' if span is None else ' over the tensioner range'}, Gates Table 11's tolerance): the nearest "
-                  f"are {' and '.join(f'{L}mm' for L in sorted(near))} (Gates 2MR, hobby lists): move the shafts, or "
+                  f"are {' and '.join(f'{L}mm' for L in sorted(near))} ("
+                  f"{belt.spec.lengths_source.title if belt.spec.lengths_source else 'Gates 2MR, hobby lists'}): move "
+                  f"the shafts, or "
                   f"a tensioner whose range reaches one (tensioner=)"), None, solved.length * mm
 
 
@@ -353,12 +378,13 @@ def _tensioner(solved, belt, node, slack) -> tuple:
     stretch = spec.t_general.value * L / spec.ea.value
     tol = 4 * dd.cd_tolerance(L * mm).value if belt.closed else 0.0
     slack_mm = (slack if slack is not None else dd.INSTALL_SLACK).value
-    need = 2.0 + stretch + tol + 2 * slack_mm
+    tooth = spec.pitch.value
+    need = tooth + stretch + tol + 2 * slack_mm
     inputs = (Input("T", _plain(spec.t_general), "datasheet", "Gates Table 8 (general)"),
               Input("L", L * mm, "measured", belt.path), Input("EA", _plain(spec.ea), "datasheet", "Gates Table 6"),
               Input("slack", slack_mm * mm, "declared" if slack is not None else "typical",
                     "aicad's default (Gates: 'determined experimentally')" if slack is None else ""))
-    budget = (f"2mm (a tooth) + {stretch:.3g}mm stretch at Gates' general {spec.t_general.value:.3g}N (T·L/EA) "
+    budget = (f"{tooth:g}mm (a tooth) + {stretch:.3g}mm stretch at Gates' general {spec.t_general.value:.3g}N (T·L/EA) "
               f"{f'+ {tol:.3g}mm length tolerance (Table 11) ' if tol else ''}+ 2 x {slack_mm:g}mm installation slack")
     if given < need - 1e-9:
         return PASS, (f"its range takes up {given:.3g}mm of belt; it needs {need:.3g}mm: {budget}: lengthen its range "

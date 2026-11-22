@@ -127,6 +127,14 @@ def _link_parts(link) -> tuple:
     return tuple(link.instances) if isinstance(link, PartPattern) else (link,)
 
 
+def _slide_frame(poses, slide) -> tuple:
+    """A slide at `poses`: a's point less b's (u, v), the line's direction (u, v), and a's turn on b (radians)."""
+    ax, ay, af = poses[id(slide.a)]
+    bx, by, bf = poses[id(slide.b)]
+    pa, pb, d = _rot(af, slide.pa), _rot(bf, slide.pb), _rot(bf, slide.along)
+    return (ax + pa[0] - bx - pb[0], ay + pa[1] - by - pb[1]), d, af - bf
+
+
 class LinkPin:
     """`Pin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: the module docstring's pins."""
 
@@ -405,12 +413,9 @@ class Linkage(Exported):
             pa, pb = _rot(af, pin.pa), _rot(bf, pin.pb)
             out += [ax + pa[0] - bx - pb[0], ay + pa[1] - by - pb[1]]
         for slide, kept in zip(self.slides, self._kept):
-            ax, ay, af = poses[id(slide.a)]
-            bx, by, bf = poses[id(slide.b)]
-            pa, pb, d = _rot(af, slide.pa), _rot(bf, slide.pb), _rot(bf, slide.along)
+            rel, d, turn = _slide_frame(poses, slide)
             # a's point on the line (its offset square to it), and a's turn on b kept (in mm, as the drive's)
-            out += [(ax + pa[0] - bx - pb[0]) * -d[1] + (ay + pa[1] - by - pb[1]) * d[0],
-                    (af - bf - kept) * self._size]
+            out += [rel[0] * -d[1] + rel[1] * d[0], (turn - kept) * self._size]
         af, bf = poses[id(self.drive.a)][2], poses[id(self.drive.b)][2]
         # the drive's turn in mm at the pin's own scale, so its row weighs as the closure rows do
         out.append((bf - af - offset - math.radians(theta)) * self._size)
@@ -460,15 +465,13 @@ class Linkage(Exported):
                            f"frame there (guess=), or the pin's points in each link's own frame", source)
         kept = []
         for slide in self.slides:
-            ax, ay, af = poses[id(slide.a)]
-            bx, by, bf = poses[id(slide.b)]
-            pa, pb, d = _rot(af, slide.pa), _rot(bf, slide.pb), _rot(bf, slide.along)
-            off = (ax + pa[0] - bx - pb[0]) * -d[1] + (ay + pa[1] - by - pb[1]) * d[0]
+            rel, d, turn = _slide_frame(poses, slide)
+            off = rel[0] * -d[1] + rel[1] * d[0]
             if abs(off) > CLOSE:
                 raise _bad(f"Linkage: slide {slide.name}'s point on {short_name(slide.a)} lies {abs(off):.3g}mm off its "
                            f"line on {short_name(slide.b)} where the links stand in their own frames (drive 0); give "
                            f"each link's frame there (guess=), or the slide's points in each link's own frame", source)
-            kept.append(af - bf)
+            kept.append(turn)
         self._kept = tuple(kept)
         self._offset = poses[id(self.drive.b)][2] - poses[id(self.drive.a)][2]
         q, ok, cond = self._newton(q0, 0.0, self._offset)
@@ -536,10 +539,8 @@ class Linkage(Exported):
         if found is None:
             raise _bad(f"Linkage {self.name} has no slide {value_text(slide)}", caller_source())
         poses = self.solve(self.at if angle is None else angle)
-        ax, ay, af = poses[id(found.a)]
-        bx, by, bf = poses[id(found.b)]
-        pa, pb, d = _rot(af, found.pa), _rot(bf, found.pb), _rot(bf, found.along)
-        return (ax + pa[0] - bx - pb[0]) * d[0] + (ay + pa[1] - by - pb[1]) * d[1]
+        rel, d, _ = _slide_frame(poses, found)
+        return rel[0] * d[0] + rel[1] * d[1]
 
     def _pin(self, pin) -> LinkPin:
         found = next((p for p in self.pins if p is pin or p.name == pin), None)

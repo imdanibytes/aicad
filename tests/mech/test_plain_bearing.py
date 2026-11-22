@@ -286,3 +286,28 @@ def test_a_shell_part_takes_only_a_spec():
         mech.BearingShell(WASHER)
     with pytest.raises(ParamError, match="expected a ThrustSpec"):
         mech.ThrustWasher(MAIN)
+
+
+def test_a_groove_in_both_shells_splits_the_bearing_into_two_lands():
+    """Both shells grooved 4mm in a 25mm bearing: two 10.5mm lands, half the load each; the specific load reads the
+    21mm of land, the film one land at half the load (the short bearing's capacity goes as L cubed)."""
+    both = mech.PlainBearing((MAIN, MAIN), journal=GROUND, housing="H5", load=5000 * N, speed=3000 * rpm,
+                             viscosity=0.02)
+    one = mech.PlainBearing((MAIN, MAIN.plain()), journal=GROUND, housing="H5", load=5000 * N, speed=3000 * rpm,
+                            viscosity=0.02)
+    assert (both.lands, both.land) == (2, pytest.approx(10.5)) and (one.lands, one.land) == (1, 25.0)
+    assert both.specific_load == pytest.approx(5000 / (50 * 21))
+    c = 0.05
+    assert both.film(c).h_min == pytest.approx(P.film(50.0, 10.5, c, 0.02, 3000.0, 2500.0).h_min)
+    assert both.film(c).h_min < one.film(c).h_min
+    (p,) = [x for x in both.checks() if x.name.endswith("specific load")]
+    assert "two 10.5mm lands" in p.note
+
+
+def test_a_spread_wider_than_the_band_asks_for_tighter_classes():
+    b = mech.PlainBearing(MAIN.plain(), journal=(0.01 * mm, -0.03 * mm), housing=(0.03 * mm, 0 * mm), load=5000 * N,
+                          speed=3000 * rpm, viscosity=0.02)
+    c = next(b.checks())
+    lo, hi = b.clearance_range
+    assert not c.ok and lo < 0.025 and hi > 0.05
+    assert "tighter tolerance classes" in c.fix

@@ -405,9 +405,10 @@ def _xz_plane():
 
 # --- the bearing -------------------------------------------------------------------------------------------------
 
-def _shell_specs(shells, source) -> BearingShellSpec:
+def _shell_specs(shells, source) -> tuple[BearingShellSpec, float | None]:
     """The one BearingShellSpec a bearing's shells share (a BearingShell, a BearingShellSpec, or a pair of either): their d, width,
-    wall, deviations, crush and lining alike (a pair may differ in groove, hole and tang)."""
+    wall, deviations, crush and lining alike (a pair may differ in groove, hole and tang); and the groove (mm) that
+    runs all the way round when every shell has one (the widest), else None."""
     items = list(shells) if isinstance(shells, (tuple, list)) else [shells]
     specs = [s.spec if isinstance(s, BearingShell) else s for s in items]
     if not (1 <= len(specs) <= 2 and all(isinstance(s, BearingShellSpec) for s in specs)):
@@ -419,7 +420,9 @@ def _shell_specs(shells, source) -> BearingShellSpec:
                                 f"{signed(specs[0].wall_tol[1].value)}, crush {specs[0].crush}) and {specs[1]} (wall "
                                 f"{specs[1].wall}, {signed(specs[1].wall_tol[0].value)}/"
                                 f"{signed(specs[1].wall_tol[1].value)}, crush {specs[1].crush})", source=source)
-    return specs[0]
+    grooves = [s.groove.value if s.groove is not None else None for s in specs]
+    full = None if len(specs) < 2 or None in grooves else max(grooves)
+    return specs[0], full
 
 
 class PlainBearing:
@@ -439,8 +442,13 @@ class PlainBearing:
                  name: str | None = None):
         source = caller_source()
         self.source = source
-        self.spec = s = _shell_specs(shells, source)
+        self.spec, self.groove = _shell_specs(shells, source)
+        s = self.spec
         self.d, self.width, self.bore = s.d.value, s.width.value, s.outside.value
+        # a groove all the way round splits the bearing into two lands, each carrying half the load (a groove in one
+        # shell only leaves the other, loaded, shell's full width)
+        self.lands = 1 if self.groove is None else 2
+        self.land = self.width if self.groove is None else (self.width - self.groove) / 2
         self.journal, self.journal_text = deviations(journal, self.d, "PlainBearing journal", shaft=True,
                                                      source=source)
         self.housing, self.housing_text = deviations(housing, self.bore, "PlainBearing housing", shaft=False,
@@ -513,17 +521,18 @@ class PlainBearing:
 
     @property
     def specific_load(self) -> float:
-        """p = F / (d b), MPa."""
-        return self.load / (self.d * self.width)
+        """p = F / (d b), MPa, b the lands' width (less a groove all the way round)."""
+        return self.load / (self.d * self.land * self.lands)
 
     def film(self, clearance: float | None = None) -> Film:
-        """The film (`film`) at a diametral `clearance` (mm; the middle of `clearance_range` unless given)."""
+        """The film (`film`) at a diametral `clearance` (mm; the middle of `clearance_range` unless given): of one land
+        carrying its share of the load."""
         if clearance is None:
             clearance = sum(self.clearance_range) / 2
         if not clearance > 0:
             raise PlainBearingError(f"{self.name}: no film at a diametral clearance of {num(clearance)}mm: the "
                                     f"journal does not clear its shells", source=self.source)
-        return film(self.d, self.width, clearance, self.viscosity, self.rpm, self.load)
+        return film(self.d, self.land, clearance, self.viscosity, self.rpm, self.load / self.lands)
 
     def checks(self):
         """The oil clearance, the crush, the specific load and the least film, one check each."""
@@ -531,8 +540,12 @@ class PlainBearing:
         lo, hi = self.clearance_range
         band = tuple(round(f * d, 6) for f in self.clearance_band)
         ok = band[0] - 1e-9 <= lo and hi <= band[1] + 1e-9
-        fix = ("a looser journal or bore class, or thinner walls" if lo < band[0] - 1e-9
-               else "a tighter journal or bore class, or thicker walls")
+        if lo < band[0] - 1e-9 and hi > band[1] + 1e-9:
+            fix = "tighter tolerance classes on the journal, the bore or the walls: the spread is wider than the band"
+        elif lo < band[0] - 1e-9:
+            fix = "a looser journal or bore class, or thinner walls"
+        else:
+            fix = "a tighter journal or bore class, or thicker walls"
         yield check_of(f"{label}: oil clearance", ok, measured=f"{num(lo, 4)} to {num(hi, 4)}mm",
                        expected=f"{num(band[0], 4)} to {num(band[1], 4)}mm ({num(self.clearance_band[0], 5)} to "
                                 f"{num(self.clearance_band[1], 5)} d)",
@@ -556,7 +569,10 @@ class PlainBearing:
         yield check_of(f"{label}: specific load", p <= self.allowable + 1e-9, measured=f"{num(p, 2)}MPa",
                        expected=f"<= {num(self.allowable, 2)}MPa ({self.allowable_text})",
                        fix=None if p <= self.allowable + 1e-9 else "a wider or larger bearing, or a stronger lining",
-                       note=f"F {num(self.load, 1)}N / (d {num(d, 3)} x b {num(self.width, 3)}mm)")
+                       note=f"F {num(self.load, 1)}N / (d {num(d, 3)} x b {num(self.land * self.lands, 3)}mm"
+                            + ("" if self.groove is None else
+                               f", two {num(self.land, 3)}mm lands either side of a {num(self.groove, 3)}mm groove")
+                            + ")")
         if lo <= 0:
             yield check_of(f"{label}: oil film", False, measured="no film: the journal does not clear its shells",
                            expected=f">= {num(self.min_film * 1000, 2)}µm",
@@ -565,7 +581,7 @@ class PlainBearing:
         films = (self.film(lo), self.film(hi))
         worst = min(films, key=lambda f: f.h_min)
         ok = worst.h_min >= self.min_film - 1e-12
-        ld = self.width / d
+        ld = self.land / d
         valid = "" if ld <= 1 + 1e-9 else f"; L/D {num(ld, 2)} is past the short bearing's 1: it overstates the film"
         yield check_of(f"{label}: oil film", ok, measured=f"{num(worst.h_min * 1000, 2)}µm",
                        expected=f">= {num(self.min_film * 1000, 2)}µm ({self.min_film_text})",
@@ -573,8 +589,9 @@ class PlainBearing:
                        note=f"at the least clearance {num(lo, 4)}mm: S {num(films[0].s, 4)}, e {num(films[0].e, 3)}, "
                             f"h_min {num(films[0].h_min * 1000, 2)}µm; at the most {num(hi, 4)}mm: S "
                             f"{num(films[1].s, 4)}, e {num(films[1].e, 3)}, h_min {num(films[1].h_min * 1000, 2)}µm; "
-                            f"{num(self.load, 1)}N at {num(self.rpm, 1)}rpm, {self.oil_text}; Sommerfeld's number and "
-                            f"the short bearing (Ocvirk, NACA Report 1157){valid}")
+                            f"{num(self.load, 1)}N at {num(self.rpm, 1)}rpm"
+                            + ("" if self.lands == 1 else f" on two {num(self.land, 3)}mm lands, half each")
+                            + f", {self.oil_text}; Sommerfeld's number and the short bearing (Ocvirk, NACA Report 1157){valid}")
 
 
 # --- thrust washers and end float --------------------------------------------------------------------------------

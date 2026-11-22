@@ -18,18 +18,18 @@ minutes, the car engine's 720deg crank sweep an estimated two and a half hours. 
 ## 2. What changed
 
 Three tiers now stand between a pair and OCCT, each proving what the one before could not, in
-`kernel/measure/mesh.py`, `kernel/measure/swept.py` and `kernel/measure/sweep.py`:
+`kernel/measure/triangles.py`, `kernel/measure/swept.py` and `kernel/measure/sweep.py`:
 
 - **Boxes** (as before): a pair whose moved boxes stay past `SWEEP_MARGIN` is never measured.
-- **The mesh tier** (`mesh`): each unit is triangulated once (0.02mm chord, on a copy: the model's shapes carry no
-  triangles of ours) into a tree of spheres read at any pose. `mesh.apart` gives a lower bound on a pair's distance,
+- **The mesh tier** (`triangles`): each unit is triangulated once (0.02mm chord, on a copy: the model's shapes carry no
+  triangles of ours) into a tree of spheres read at any pose. `triangles.apart` gives a lower bound on a pair's distance,
   the triangles' distance less a slack for each mesh; past `clear`, OCCT is not asked. Long strips and wide flat
   triangles are halved (`_squarer`) so a sphere never holds half a part.
 - **The pair's own relative motion** (`swept`): the pair is seen from one of its units (`Relative`), and its poses
   read as fixed, a turn about one axis, a slide along one line, or free.
   - *A turn or a slide keeps something.* A turn keeps each point's distance from the axis and place along it; a
     slide its place across the line. Two shapes apart in what the motion keeps are apart at every pose
-    (`Envelope`): a journal in its bearing, a carriage over its rail, proved for the whole sweep at once, whatever
+    (`Kept`): a journal in its bearing, a carriage over its rail, proved for the whole sweep at once, whatever
     else carries them both.
   - *A free motion sweeps a volume.* The unit with fewer triangles is swept through the other on a grid
     (`_swept_open`), its own poses first, then finer where it came near: a rod that passes nowhere near a bolt is
@@ -77,10 +77,22 @@ its end's distance), fixed with its case in the unit tests.
 
 ## Outcome
 
-RESULTS
+Measured on the 4-CPU cloud box, other work running beside it:
 
-Carry-overs: multi-joint sweeps (#30) still sample the joints not being swept; a drag chain and a cable that bends
-are still re-solved at every pose on the old path; a roller chain drive is not modelled (a feature, Daniel
-2026-11-22); the mesh tier is single-threaded numpy, so a pair that truly runs close over a large area (two castings
-1mm apart) still costs seconds an interval; `Spin` and `Slide` sweeps go through the same tiers but were not
-re-measured here.
+| sweep | before | after |
+| --- | --- | --- |
+| the robot arm's J1 swing, 300deg, belts on the turning body | 184s, then a false belt-routing failure | 21s, a real result |
+| the car engine's cycle, 720deg, 3,876 pairs (bottom end) | not finished in 28 minutes; 2.5 hours estimated | 9m45s, passing |
+| the router's `turns` golden | | word for word the same |
+
+In the engine's run the tiers proved every pair between the steps with 1,045 interval proofs (19s) and 486 mesh
+bounds; OCCT was asked 75 times (41s), where the block casting against one rod alone had taken 626 probes and 20
+minutes. What is left of its ten minutes: the six distinct poses of the crankshaft against the casting and the main
+caps at the steps, about 14s each on the mesh tier (two large meshes running 1 to 2mm apart over all five mains),
+and the swept volumes of 54 free pairs (85s).
+
+Carry-overs: that close-running step reading (a tighter tree than spheres, or the envelope asked at the steps too);
+multi-joint sweeps (#30) still sample the joints not being swept; a drag chain and a cable that bends are still
+re-solved at every pose on the old path; a roller chain drive is not modelled (a feature, Daniel 2026-11-22); the
+mesh tier is single-threaded numpy; `Spin` and `Slide` sweeps go through the same tiers but were not re-measured
+here.

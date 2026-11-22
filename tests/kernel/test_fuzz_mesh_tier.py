@@ -1,8 +1,8 @@
 """Sweep speed (issue #29) fuzz: the mesh tier and the swept bounds never say more than OCCT's exact distance does.
 
-- `mesh.tri_distance` is the least distance between two triangles: never more than between any two of their points,
+- `triangles.tri_distance` is the least distance between two triangles: never more than between any two of their points,
   and within the points' spacing of the nearest two sampled;
-- two units' triangles are as far apart as their faces are, within each mesh's `SLACK` (so the bound `mesh.apart`
+- two units' triangles are as far apart as their faces are, within each mesh's `SLACK` (so the bound `triangles.apart`
   gives is one): random solids at random poses;
 - `swept.apart_over` proves a pair apart over an interval only when it is, at every pose read in it: random solids
   on a turn, a slide, or both at once.
@@ -22,8 +22,8 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel.common import compound
 from aicad.kernel.faces import faces_of
-from aicad.kernel.measure import mesh
-from aicad.kernel.measure.swept import Envelope, Relative, apart_over
+from aicad.kernel.measure import triangles
+from aicad.kernel.measure.swept import Kept, Relative, apart_over
 from tests.kernel.test_fuzz_b_sweep_speed import axis, point, solids
 from tests.kernel.test_mesh_tier import Unit
 
@@ -50,14 +50,14 @@ def _sampled(tri: np.ndarray) -> np.ndarray:
 @examples(ci=60)
 def test_two_triangles_distance_is_their_nearest_points(a, b):
     a, b = np.array(a), np.array(b)
-    got = float(mesh.tri_distance(a[None], b[None])[0])
+    got = float(triangles.tri_distance(a[None], b[None])[0])
     pa, pb = _sampled(a), _sampled(b)
     least = float(np.linalg.norm(pa[:, None, :] - pb[None, :, :], axis=2).min())
     spacing = max(float(np.linalg.norm(np.roll(t, -1, axis=0) - t, axis=1).max()) for t in (a, b)) / GRID
     assert got <= least + 1e-9
     assert got >= least - 2 * spacing - 1e-9
-    assert got == float(mesh.tri_distance(b[None], a[None])[0]) or abs(
-        got - float(mesh.tri_distance(b[None], a[None])[0])) <= 1e-9
+    assert got == float(triangles.tri_distance(b[None], a[None])[0]) or abs(
+        got - float(triangles.tri_distance(b[None], a[None])[0])) <= 1e-9
 
 
 @st.composite
@@ -83,14 +83,14 @@ def _exact(ux, uy, tx, ty) -> float:
 @examples(ci=25)
 def test_two_meshes_are_as_far_apart_as_their_faces_within_the_slack(a, b, tx, ty):
     ux, uy = Unit(a), Unit(b)
-    mx, my = mesh.mesh_of(ux), mesh.mesh_of(uy)
+    mx, my = triangles.mesh_of(ux), triangles.mesh_of(uy)
     assert mx is not None and my is not None
-    found = mesh.closest(mx, my, *mesh._relative(tx, ty))
+    found = triangles.closest(mx, my, *triangles._relative(tx, ty))
     exact = _exact(ux, uy, tx, ty)
-    assert found is not None and abs(found[0] - exact) <= 2 * mesh.SLACK
-    bound = mesh.apart(ux, uy, tx, ty, 0.0)
+    assert found is not None and abs(found[0] - exact) <= 2 * triangles.SLACK
+    bound = triangles.apart(ux, uy, tx, ty, 0.0)
     assert bound is None or bound <= exact
-    if exact > mesh.ENOUGH + 4 * mesh.SLACK:
+    if exact > triangles.ENOUGH + 4 * triangles.SLACK:
         assert bound is not None  # far apart: proved
 
 
@@ -132,7 +132,7 @@ def test_a_pair_proved_apart_over_an_interval_is_apart_at_every_pose_in_it(a, b,
     ux, uy = Unit(a), Unit(b)
     relative = Relative(pose, TS)
     assert relative.kind == {"turn": "turn", "slide": "slide", "both": "free"}[kind]
-    envelope = Envelope(mesh.mesh_of(ux), mesh.mesh_of(uy), relative, 2 * mesh.SLACK)
+    envelope = Kept(triangles.mesh_of(ux), triangles.mesh_of(uy), relative, 2 * triangles.SLACK)
     t1 = min(1.0, t0 + width)
     spans = [(t0, t1), (0.0, 1.0)] if envelope.clear else [(t0, t1)]
     for lo, hi in spans:

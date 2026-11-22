@@ -1,5 +1,5 @@
 """A rigid pair proved apart over a stretch of a sweep, or all of it, by its own relative motion on the mesh tier's
-trees (`measure.mesh`; sweep speed, issue #29). The sweep's older bound moves every point of both units at the unit's
+trees (`measure.triangles`; sweep speed, issue #29). The sweep's older bound moves every point of both units at the unit's
 fastest (`sweep._pair_scale`), so a rod's eye 1.5mm round its pin, which only turns about that pin, was bisected
 thousands of times. Here the pair is seen from one of its units (`Relative`: the other's poses in its frame, read
 from the sweep at `FINE` points a step and wherever it is asked), and each sphere of the other's tree is bounded by
@@ -15,7 +15,7 @@ how far its own points move there:
   in those coordinates are apart at every pose, for the whole sweep at once (`mech.Spin`'s revolved envelope, for
   any pair).
 
-`Envelope` finds the triangles of each unit the envelope bound cannot keep apart from the other's (none: the pair is
+`Kept` finds the triangles of each unit the envelope bound cannot keep apart from the other's (none: the pair is
 clear for the whole sweep); `apart_over` walks the two trees for those alone with the path bound, down to the
 triangles, and says whether every pair of them is proved apart over an interval. A pair it cannot prove is bisected
 and read as before; it never says a pair touches."""
@@ -23,8 +23,8 @@ import math
 
 import numpy as np
 
-from aicad.kernel.measure import mesh
-from aicad.kernel.measure.mesh import LEAF, SLACK, _Tree, tri_distance
+from aicad.kernel.measure import triangles
+from aicad.kernel.measure.triangles import LEAF, SLACK, _Tree, tri_distance
 
 FINE = 16  # poses read between two steps of a sweep for a pair's relative motion
 MARGIN = 1.25  # a path read as chords between poses is taken this many times over (`mech.linkage.RATE_MARGIN`)
@@ -56,7 +56,7 @@ class Relative:
     def at(self, t: float) -> tuple:
         hit = self._memo.get(t)
         if hit is None:
-            hit = self._memo[t] = mesh._relative(*self._pose(t))
+            hit = self._memo[t] = triangles._relative(*self._pose(t))
         return hit
 
     def _classify(self) -> tuple:
@@ -158,7 +158,7 @@ GRID = 1536  # cells along the longer side of an envelope's raster
 CELL = 0.25  # mm: its cells are no finer
 
 
-class Envelope:
+class Kept:
     """A pair's trees with what its relative motion keeps (`Relative.kind`). About a turn's axis a triangle keeps its
     ring (`_ring`: its box in distance from the axis and place along it); across a slide's line, its shadow's box on
     the plane square to it. Two triangles whose boxes there are apart never meet, at any pose. Each unit's boxes are
@@ -450,7 +450,7 @@ def _below(tree: _Tree, flags: np.ndarray) -> np.ndarray:
     return out
 
 
-def apart_over(envelope: Envelope, t0: float, t1: float) -> bool:
+def apart_over(envelope: Kept, t0: float, t1: float) -> bool:
     """Whether the pair is proved more than the envelope's `need` apart on its meshes (so more than `clear` in
     truth) at every pose over [t0, t1]: every two triangles that the envelopes leave open are farther apart at the
     interval's middle than the first's points move in it. False says only that it is not proved."""

@@ -1,10 +1,10 @@
 """Sweep speed (issue #29) fuzz: the mesh tier, the swept bounds and the readings kept by relative pose
-(`kernel.measure.mesh`, `kernel.measure.swept`, `sweep._reading`) never change what a `turns` says.
+(`kernel.measure.triangles`, `kernel.measure.swept`, `sweep._reading`) never change what a `turns` says.
 
 An arm swings about a pivot 1mm over its base, a rider on it (carried: the two move alike), a journal on it turning
 in a bored block 0.4mm round it, and a post somewhere about the arm's way (met between two steps, just missed, or
 nowhere near): the `turns` check says word for word, figure for figure, what it says with all of it bypassed
-(`kernel.units._FRESH`, the speed caches' test hook), with the mesh tier read for every pair (`mesh.WORTH` 0: these
+(`kernel.units._FRESH`, the speed caches' test hook), with the mesh tier read for every pair (`triangles.WORTH` 0: these
 few-faced blocks would else go straight to OCCT) and as shipped.
 
 `ci` runs a few examples; the `fuzz` profile `FUZZ_EXAMPLES` (`AICAD_FUZZ_SWEEP_MESH` overrides it), e.g.
@@ -19,7 +19,7 @@ from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Cylinder, Datum, Holes, Part, build, deg, mm
-from aicad.kernel.measure import mesh
+from aicad.kernel.measure import triangles
 from aicad.kits import mech
 
 FUZZ = settings.default.max_examples >= 1000
@@ -44,12 +44,12 @@ def _fresh():
 
 @contextlib.contextmanager
 def _worth(faces: int):
-    """`mesh.WORTH` as `faces` for the block, restored however it ends."""
-    was, mesh.WORTH = mesh.WORTH, faces
+    """`triangles.WORTH` as `faces` for the block, restored however it ends."""
+    was, triangles.WORTH = triangles.WORTH, faces
     try:
         yield
     finally:
-        mesh.WORTH = was
+        triangles.WORTH = was
 
 
 class Block(Part):

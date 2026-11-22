@@ -80,6 +80,12 @@ def edge_faces(shape) -> AncestorMap:
     return ancestors
 
 
+def moved_xyz(p, trsf) -> tuple:
+    """The point `p` moved by `trsf`, as a tuple."""
+    q = gp_Pnt(*p).Transformed(trsf)
+    return (q.X(), q.Y(), q.Z())
+
+
 def moved_point(point, direction, trsf):
     """A point and a direction moved by a step's `trsf` (None: as placed)."""
     if trsf is None:

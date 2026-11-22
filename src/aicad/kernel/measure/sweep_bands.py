@@ -146,6 +146,7 @@ class _Bands:
         self.lifts: dict = {}  # (`_lift`): the same, for a rolled body and a part it rests on
         self._pipes = store.setdefault("pipes", {})  # W3 speed pass: (piece, radius) -> its pipe (`cable_shape`)
         self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its _Unit)
+        self._whole = store.setdefault("whole", set())  # the ids of the bands carried whole (`whole`)
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
         self._built = store.setdefault("built", {})  # belt path -> its open length as built
@@ -169,6 +170,11 @@ class _Bands:
         kind, at = key
         return self.decl.steps[at][0] if kind == "step" else self.decl.between(at)[0]
 
+    def whole(self, unit) -> bool:
+        """Whether `unit` is a held body's band as built, carried whole (`placed`): one unit at every pose, as a
+        rigid part's is."""
+        return id(unit) in self._whole
+
     def carried(self, name: str, moves: dict) -> gp_Trsf | None:
         """The one transform `moves` gives every holder of the held body `name`, when it turns them all alike (a
         belt and both its pulleys on an arm that swings): the body is then where it is built, moved with them, so it
@@ -176,7 +182,7 @@ class _Bands:
         refused by a plane a rounding off). None for any other moves; holders shifted alike are `_signature`'s."""
         belt = self.belts.get(name)
         body = None if belt is None else flexible.body(belt)
-        if body is None or not body.shared or getattr(moves, "rolls", None):
+        if body is None or not body.shared:
             return None
         found = [moves.get(rel(self.node, part)) for part in body.holders(self, belt)]
         first = found[0] if found else None
@@ -331,7 +337,7 @@ class _Bands:
             if entry is not None:
                 if entry[2] is None:
                     entry[2] = body.unit(self, name, entry[1])
-                entry[2].kept = True  # one unit for every pose: worth a mesh (`sweep._probe`)
+                self._whole.add(id(entry[2]))  # one unit for every pose, kept by `_shapes`: worth a mesh
                 self._memo[(name, key)] = (entry[2], turned)
                 return self._memo[(name, key)]
         if not body.shared:

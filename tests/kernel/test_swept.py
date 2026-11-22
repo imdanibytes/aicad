@@ -12,8 +12,8 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.kernel.measure import mesh
-from aicad.kernel.measure.swept import Envelope, Relative, apart_over
+from aicad.kernel.measure import triangles
+from aicad.kernel.measure.swept import Kept, Relative, apart_over
 from tests.kernel.test_mesh_tier import Unit
 
 TS = [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -82,10 +82,10 @@ def _journal(key: bool):
     return BRepAlgoAPI_Fuse(shaft, arm).Shape()
 
 
-def _pair(key: bool, need: float = 2 * mesh.SLACK):
+def _pair(key: bool, need: float = 2 * triangles.SLACK):
     journal, plate = Unit(_journal(key)), Unit(_bored())
     relative = Relative(lambda t: (_turned(2 * math.pi * t), None), TS)
-    return journal, plate, Envelope(mesh.mesh_of(journal), mesh.mesh_of(plate), relative, need)
+    return journal, plate, Kept(triangles.mesh_of(journal), triangles.mesh_of(plate), relative, need)
 
 
 def test_a_journal_in_its_bearing_is_clear_for_the_whole_sweep():
@@ -118,10 +118,10 @@ def test_a_carriage_over_its_rail_is_clear_for_the_whole_slide():
     rail = Unit(BRepPrimAPI_MakeBox(gp_Pnt(-200, -5, -10), 400, 10, 10).Shape())
     carriage = Unit(BRepPrimAPI_MakeBox(gp_Pnt(-15, -10, 0.5), 30, 20, 12).Shape())
     relative = Relative(lambda t: (_shifted(-150 + 300 * t, 0, 0), None), TS)
-    envelope = Envelope(mesh.mesh_of(carriage), mesh.mesh_of(rail), relative, 2 * mesh.SLACK)
+    envelope = Kept(triangles.mesh_of(carriage), triangles.mesh_of(rail), relative, 2 * triangles.SLACK)
     assert envelope.kind == "slide" and envelope.clear and apart_over(envelope, 0.0, 1.0)
     stop = Unit(BRepPrimAPI_MakeBox(gp_Pnt(100, -5, 0.5), 5, 10, 5).Shape())  # in the carriage's way
-    blocked = Envelope(mesh.mesh_of(carriage), mesh.mesh_of(stop), relative, 2 * mesh.SLACK)
+    blocked = Kept(triangles.mesh_of(carriage), triangles.mesh_of(stop), relative, 2 * triangles.SLACK)
     assert not blocked.clear and apart_over(blocked, 0.0, 0.25) and not apart_over(blocked, 0.5, 1.0)
 
 
@@ -132,7 +132,7 @@ def test_a_free_motion_is_proved_by_its_points_paths_alone():
     post = Unit(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 9, -20), gp_Dir(0, 0, 1)), 1, 40).Shape())
     pose = lambda t: (_shifted(-60 + 120 * t, 0, 0).Multiplied(_turned(0.2 * t, axis=(1, 0, 0))), None)  # noqa: E731
     relative = Relative(pose, TS)
-    envelope = Envelope(mesh.mesh_of(block), mesh.mesh_of(post), relative, 2 * mesh.SLACK)
+    envelope = Kept(triangles.mesh_of(block), triangles.mesh_of(post), relative, 2 * triangles.SLACK)
     assert relative.kind == "free" and envelope.kind is None and not envelope.clear
     assert apart_over(envelope, 0.0, 0.1) and apart_over(envelope, 0.3, 0.35)
     assert not apart_over(envelope, 0.0, 1.0)
@@ -145,7 +145,7 @@ def _passing(clearance: float):
     pose = lambda t: (_shifted(60 * t, 0, clearance + 8).Multiplied(_turned(0.5 * t)), None)  # noqa: E731
     relative = Relative(pose, TS)
     assert relative.kind == "free"
-    return block, rail, Envelope(mesh.mesh_of(block), mesh.mesh_of(rail), relative, 2 * mesh.SLACK)
+    return block, rail, Kept(triangles.mesh_of(block), triangles.mesh_of(rail), relative, 2 * triangles.SLACK)
 
 
 def test_a_free_motion_that_passes_nowhere_near_is_clear_for_the_whole_sweep():
@@ -171,5 +171,5 @@ def test_a_free_motions_sweep_leaves_open_only_what_it_passes():
 def test_the_unit_with_fewer_triangles_is_the_one_swept_whichever_is_named_first():
     block, rail, envelope = _passing(-6.0)
     back = Relative(lambda t: (None, _shifted(60 * t, 0, 2.0).Multiplied(_turned(0.5 * t))), TS)
-    other = Envelope(mesh.mesh_of(rail), mesh.mesh_of(block), back, 2 * mesh.SLACK)
+    other = Kept(triangles.mesh_of(rail), triangles.mesh_of(block), back, 2 * triangles.SLACK)
     assert (other.open_x == envelope.open_y).all() and (other.open_y == envelope.open_x).all()

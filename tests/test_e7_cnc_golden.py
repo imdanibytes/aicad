@@ -65,8 +65,9 @@ def _write(key: str, value) -> None:
 
 
 def _rel(obj, root: Path):
-    if isinstance(obj, str):  # the build_file call's own line (a plotter check's source) is this file's, not the model's
-        return re.sub(r"tests/test_e7_cnc_golden\.py:\d+", "<the build_file call>",
+    if isinstance(obj, str):  # the build_file call's own line (a plotter check's source) is this file's, or
+        # `as_recorded`'s (which makes the call), not the model's
+        return re.sub(r"tests/(?:test_e7_cnc_golden|golden_compare)\.py:\d+", "<the build_file call>",
                       obj.replace(str(root) + os.sep, "").replace(str(REPO) + os.sep, ""))
     if isinstance(obj, (list, tuple)):
         return [_rel(x, root) for x in obj]

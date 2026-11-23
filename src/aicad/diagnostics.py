@@ -649,9 +649,9 @@ def _check_detail(check) -> str | None:
 
 
 def _trail_text(measured) -> str | None:
-    """`trail: 14 waypoints through tube, plug and outside air`: a heavy leak trail's waypoints (`measured` a sequence of
-    `((x, y, z), part)`, `fluid.passages_ok`'s), summarised, never printed whole (the JSON keeps them); None for any
-    other measured value."""
+    """`trail: 14 waypoints through tube, plug and outside air`: a heavy leak trail's waypoints (`measured` a
+    sequence of `((x, y, z), part)`, `fluid.passages_ok`'s), summarised, never printed whole (the JSON keeps them);
+    None for any other measured value."""
     if not isinstance(measured, (tuple, list)) or not measured or not all(
             isinstance(w, (tuple, list)) and len(w) == 2 and isinstance(w[1], str) and isinstance(w[0], (tuple, list))
             for w in measured):

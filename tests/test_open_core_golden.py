@@ -85,9 +85,10 @@ def _num(x: float) -> float:
 
 
 def _rel(obj, root: Path):
-    if isinstance(obj, str):  # the build_file call's own line is this file's, not the model's
+    if isinstance(obj, str):  # the build_file call's own line is this file's, or `as_recorded`'s (which makes the
+        # call), not the model's
         text = obj.replace(str(root) + os.sep, "").replace(str(root), "<root>").replace(str(REPO) + os.sep, "")
-        return re.sub(r"tests/test_open_core_golden\.py:\d+", "<the build_file call>", text)
+        return re.sub(r"tests/(?:test_open_core_golden|golden_compare)\.py:\d+", "<the build_file call>", text)
     if isinstance(obj, (list, tuple)):
         return [_rel(x, root) for x in obj]
     if isinstance(obj, dict):

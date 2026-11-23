@@ -50,8 +50,8 @@ def _picked(n: int) -> list[int]:
 
 def _rest(decl: RigidSweep) -> float | None:
     """The rest pose's t (`RigidSweep.rest_t`) where a lighter form reads it (and heavy, as a step: `_with_rest`): one
-    of heavy's steps, or a sweep heavy proves between its steps (no unit turning, no follower: those pairs heavy reads at its samples alone, so a touch
-    between them would be one heavy never sees); else None."""
+    of heavy's steps, or a sweep heavy proves between its steps (no unit turning, no follower: those pairs heavy reads
+    at its samples alone, so a touch between them would be one heavy never sees); else None."""
     rest = decl.rest_t
     if rest is None or decl.between is None:
         return None

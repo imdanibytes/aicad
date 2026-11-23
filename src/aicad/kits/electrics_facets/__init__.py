@@ -132,7 +132,7 @@ class ResistanceAnalysis(Declaration):
 
     measured_by = Measured("aicad.kits.electrics_facets.kernel.resistance_reader:measure_resistance")
 
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

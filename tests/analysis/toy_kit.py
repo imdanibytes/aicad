@@ -84,7 +84,7 @@ class NoiseAnalysis(Declaration):
     measured_by = Measured(f"{__name__}:measure_noise")
 
     extra: float = 10.0
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -100,7 +100,7 @@ class QuietOk(Declaration):
 
     part: object = None
     below: float = 0.0
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

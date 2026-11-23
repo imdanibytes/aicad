@@ -45,7 +45,7 @@ TIMES = "check-times.json"  # under the project's .aicad: the last seconds of ea
 class Recipe:
     """What `project.build_file` was given, to build the same tree again: the target and root as given, the working
     directory they resolve from, the root's overrides, the profile, the build cache's directory and cap, and the
-    deferred flag."""
+    check level (`aicad.levels`: a worker measures each check at the form the parent does)."""
 
     target: str
     root: str | None
@@ -54,12 +54,13 @@ class Recipe:
     profile: object
     cache_dir: str
     max_size: int | None
-    deferred: bool
+    level: str
     root_dir: str  # the project root as resolved: its .aicad holds the check times
     only: object = None  # `--only`, `--skip` and whether an unknown name refuses: a worker declares as the parent did
     skip: object = None
     refuse_unknown: bool = True
     call_source: str | None = None  # the line that made the root part (its `_call_source`, keyed: `CheckStore._key`)
+    on: object = None  # `--on`: the parts whose checks run
 
 
 @dataclass(frozen=True)
@@ -340,8 +341,8 @@ def worker_main() -> None:
     try:
         cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
         result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,
-                            cache=cache, deferred=recipe.deferred, only=recipe.only, skip=recipe.skip,
-                            refuse_unknown=recipe.refuse_unknown)
+                            cache=cache, level=recipe.level, only=recipe.only, skip=recipe.skip,
+                            refuse_unknown=recipe.refuse_unknown, on=recipe.on)
         if result.built is None:
             print(result, file=sys.stderr, flush=True)
             os._exit(4)

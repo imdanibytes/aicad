@@ -74,7 +74,7 @@ class FreeAnalysis(Declaration):
     anchor: object = None
     t_ref: float = T_REF
     network: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -116,7 +116,7 @@ class GapHotOk(Declaration):
     b: object = None
     at_least: Quantity | None = None
     growth: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

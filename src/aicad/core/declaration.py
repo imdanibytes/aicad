@@ -37,10 +37,11 @@ class Declaration:
     depends on (`depends_on`): the check cache keys a check on exactly those."""
 
     measured_by: ClassVar[Measured | None] = None
-    # F1: declared and not run, run only by the fab pack (`deferred=True`) or `--only` naming it (`build_order`)
-    deferred: ClassVar[bool] = False
-    # P3: deferred and run only by `aicad analyse` or `--only` naming it or its function's kind (an analysis kit's
-    # declarations: `aicad.analysis.kits`), never by the fab pack nor listed as owed to it
+    # check levels (`aicad.levels`): the forms it has, coarse to exact, of fast, medium and heavy; a run at a level
+    # measures each check at its heaviest form at or below it, and leaves out one whose lightest is above it
+    # (`build_order` and the analysis kits' declarations are heavy alone)
+    levels: ClassVar[tuple] = ("fast",)
+    # P3: an analysis kit's declaration (`aicad.analysis.kits`), which `aicad analyse` runs and tables
     analysis: ClassVar[bool] = False
     # whether the check cache keys it (an analysis that reads records of any part below: never kept)
     keyed: ClassVar[bool] = True
@@ -53,6 +54,10 @@ class Declaration:
     # (the after-probe's stuck point #12): the check function that declared it (`@declares`: "tip_ok"), which
     # `--only`/`--skip` match beside its name; None for a generic `check()` and a declaration made without one
     function: str | None = field(default=None, kw_only=True, compare=False, repr=False)
+    # check levels: the level this check sits at, moved from its type's (`runs_at="heavy"`: a slow custom check run
+    # only at heavy; `runs_at="fast"`: a sweep cheap enough to run exactly every build), its heaviest form run from
+    # there up; set by `@declares` from the call's `runs_at=` (`aicad.levels.form_at`), so in its cache key
+    runs_at: str | None = field(default=None, kw_only=True, repr=False)
 
     @property
     def label(self) -> str:

@@ -136,7 +136,7 @@ class ModesAnalysis(Declaration):
 
     of: object = None
     modulus: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -211,7 +211,7 @@ class ModeOk(Declaration):
 
     at_least: float = 0.0
     modes: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

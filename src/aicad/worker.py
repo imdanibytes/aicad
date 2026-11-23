@@ -198,7 +198,7 @@ class Worker:
         action on that result: the reply is the build's (`result`, `text`,
         `cache`) plus the action's output as `action` (none for `build`)."""
         import aicad.project
-        from aicad.actions import ACTION_CACHE, run, runs_checks, runs_deferred
+        from aicad.actions import ACTION_CACHE, run, run_level, runs_checks
         from aicad.diagnostics import format_result
         from aicad.project import resolve_target
 
@@ -210,7 +210,8 @@ class Worker:
                 result = aicad.project.build_file(target, overrides=params["overrides"] or None, root=root,
                                                   cache=self.cache, debug=params["debug"],
                                                   checks=runs_checks(name, params), only=params.get("only"),
-                                                  skip=params.get("skip"), deferred=runs_deferred(name, params))
+                                                  skip=params.get("skip"), level=run_level(name, params),
+                                                  on=params.get("on"), fail_fast=params.get("fail_fast", False))
             except SystemExit as err:  # second guard: user code must never end the worker
                 result = _exit_result(err, target)
                 result.cache, result.root = {"hits": [], "misses": []}, root
@@ -230,7 +231,7 @@ class Worker:
             self.send({"id": request_id, "progress": {"stage": "act", "action": name, "part": part, "source": None}})
             token = ACTION_CACHE.set(self.cache)  # X1: an exploded render's build orders replay from it
             try:
-                # X1: a render may run the deferred build orders: their `checks` progress lines, as a build's
+                # X1: a render may run the build orders (heavy): their `checks` progress lines, as a build's
                 # M9: a drawing names each part it draws (stage `drawing`), so a time limit says which
                 with self._progress(request_id) if name in ("render", "drawing") else nullcontext():
                     reply["action"] = run(action, result, params)

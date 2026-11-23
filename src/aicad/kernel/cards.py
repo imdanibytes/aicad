@@ -726,9 +726,10 @@ def _in_plane_rectangle(faces: list, shape, n: tuple) -> tuple[tuple[float, floa
 
 
 def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
-                wants: Callable[[str], bool] | None = None) -> list[CheckResult]:
+                wants: Callable[..., bool] | None = None) -> list[CheckResult]:
     """Every part's `follows()` records' rules, parent before children, in tree order, each record's rules in the
-    card's order; with `wants` (a build's `--only`/`--skip`), only the rules whose names (`rule_names`) it keeps."""
+    card's order; with `wants` (a build's `--only`/`--skip`/`--on`), only the rules it keeps by name (`rule_names`),
+    no function, and the following part's path (`rule_paths`)."""
     results: list[CheckResult] = []
     for node in _walk(built):
         records = node.part.follows_records
@@ -738,7 +739,7 @@ def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors
             measure = KernelMeasure(built, profile, record)
             names = [r.name for r in record.spec.roles]
             for rule, unknown in _applying(record):
-                if wants is not None and not wants(f"{record.spec}: {rule.text}"):
+                if wants is not None and not wants(f"{record.spec}: {rule.text}", None, node.part.path):
                     continue
                 if unknown:  # the card's bug: a typo in `needs` must not skip the rule for ever
                     message = (f"{rule.text}: the rule needs role {unknown[0]!r}, which the spec does not have "
@@ -754,6 +755,12 @@ def rule_names(built: Built) -> list[str]:
     """The names of the results `run_follows` gives (`"<spec>: <rule>"`), in its order, without measuring."""
     return [f"{record.spec}: {rule.text}" for node in _walk(built) for record in node.part.follows_records
             for rule, _ in _applying(record)]
+
+
+def rule_paths(built: Built) -> list[str]:
+    """The path of the part that follows each of `rule_names`' rules, in its order."""
+    return [node.part.path for node in _walk(built) for record in node.part.follows_records
+            for _ in _applying(record)]
 
 
 def _applying(record: Follows):

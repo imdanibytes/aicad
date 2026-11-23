@@ -159,7 +159,7 @@ class NetworkAnalysis(Declaration):
     ambient: float = 25.0
     convection: Convection = field(default=FREE_AIR)
     enclosures: tuple = ()
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -203,7 +203,7 @@ class TempsOk(Declaration):
     part: object = None
     below: float = 0.0
     network: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

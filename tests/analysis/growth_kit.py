@@ -60,7 +60,7 @@ class GrowAnalysis(Declaration):
     measured_by = Measured(f"{__name__}:measure_grow")
 
     t_ref: float = 20.0
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -75,7 +75,7 @@ class GapHotOk(Declaration):
     a: object = None
     b: object = None
     at_least: float = 0.0
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

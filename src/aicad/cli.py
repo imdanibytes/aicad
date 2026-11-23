@@ -1,7 +1,8 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET [--checks] [--no-skills] [--brief] [--only PREFIX,...] [--skip PREFIX,...] [--fail-fast]
+    aicad build   TARGET [--checks] [--no-skills] [--brief] [--level fast|medium|heavy] [--only PREFIX,...]
+                  [--skip PREFIX,...] [--on PATH,...] [--fail-fast]
                                               the build: a short part tree, then the text form
     aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
                                               the part tree, or the node at each PATH (one build); a
@@ -27,8 +28,8 @@
                                               table, and <out>/sim/<part>-<key>.csv, .json, .svg, .png
     aicad analyse TARGET [--facet NAME,...] [--why PATH] [--all]
                                               the analyses: each facet a short table (the analysis
-                                              kits' facets), the deferred analyses and their checks
-                                              run (aicad help analyses)
+                                              kits' facets), the analyses (heavy checks) and their
+                                              checks run (aicad help analyses)
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -40,7 +41,7 @@
                                               names, or a part aicad has none of yet; no query, the kinds
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
-    aicad test    [DIR] [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
+    aicad test    [DIR] [--checks] [--no-skills] [--level fast|medium|heavy] [--only PREFIX,...] [--skip PREFIX,...]
                                               every parts/*.py main part, a line each
     aicad help    [TOPIC | NAME] [--root DIR] the topics, the core's first, then each kit's under the kit, a
                                               line each; or a topic's page (every feature, lint, project.toml
@@ -102,11 +103,22 @@ a failed build's counts line `checks not run`. `build`, `test` and
 `compare` always run them; `export` does unless `--no-checks` (W1: a
 geometry format's file does not need them), and `--format cables` (the cut
 list and harness, read from `cables_ok`'s records) and `--format fab` (F1: the
-fab pack, which also runs the deferred `build_order`) refuse `--no-checks`.
+fab pack, which runs its build at `--level heavy`, `build_order` too) refuse `--no-checks`.
 X1: `render --explode` reads the build orders, so a build that ran none
-runs the deferred `build_order` checks alone after it, through the check
-cache (`--checks` runs every check and them in the build); `--no-checks`
+runs the `build_order` checks alone after it, at heavy, through the check
+cache (`--checks` runs every check at heavy and them in the build); `--no-checks`
 runs none, and every assembly is listed `not exploded`.
+
+Check levels (`aicad help levels`): `build` and `test` take `--level
+fast|medium|heavy` (default fast), and so do the reads with `--checks`. Each
+check runs at its heaviest form at or below the level: fast is coarse and
+cheap, heavy exact and pedantic, and a lower level may miss a problem but
+never invents one. The counts line says the level (`ok — 133 checks passed
+at fast`) and the line under it what a heavier level would still check:
+current (its result is in the check cache: a current failure fails the
+build), out of date (last status and when, from `.aicad/checks/last.json`)
+or never run, and the command (`aicad build --level heavy`). Only a heavy
+pass is a pass of the design.
 
 `--only PREFIX,...` and `--skip PREFIX,...` (on `build` and `test`;
 comma-separated or repeated) run only the checks and card rules whose
@@ -120,7 +132,9 @@ counts line says so
 `FAILED — ...` when anything failed), its JSON's `ok` is false with
 `"partial": {"only", "skip", "run", "of", "passed"}`, and it exits 3 when
 what ran passed. `aicad build --fail-fast` (#62) runs the checks cheapest first and stops at the first that fails, partial
-as above. `aicad test` with --only or --skip builds each file so and is never
+as above. `aicad build --on PATH,...` keeps the checks declared on those parts (full paths or relative to the
+root) and below, as Gradle runs `:sub:task`; partial too, and a path that names no part is refused
+(`unknown-path`). `aicad test` with --only or --skip builds each file so and is never
 ok (exit 3 when every file passed what ran; its last line says it is not
 a pass of the project). A prefix that starts no check's name is refused:
 `build` reports an `unknown-check` error listing the prefixes the model's
@@ -191,7 +205,8 @@ import sys
 from pathlib import Path
 
 from aicad import trace
-from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred, validate
+from aicad.actions import ACTION_CACHE, ACTIONS, run, run_level, runs_checks, validate
+from aicad.levels import NAMES as LEVEL_NAMES
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS
@@ -326,6 +341,8 @@ def _build(args, name: str, **extra):
     target, root = resolve_target(args.target, args.root)
     request = {"target": target, "overrides": dict(args.override) or None, "root": str(root),
                "debug": args.debug, **extra}
+    if getattr(args, "level", None) is not None:  # check levels: the build's and the reads' --level
+        request["level"] = args.level
     action = ACTIONS[name]
     try:
         params = validate(name, action, request)
@@ -335,7 +352,8 @@ def _build(args, name: str, **extra):
     cache = _cache(root)
     result = build_file(target, overrides=params["overrides"], root=root, cache=cache, debug=args.debug,
                         checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"),
-                        deferred=runs_deferred(name, params), spread=True, fail_fast=params.get("fail_fast", False))
+                        level=run_level(name, params), spread=True, fail_fast=params.get("fail_fast", False),
+                        on=params.get("on"))
     token = ACTION_CACHE.set(cache)  # X1: an exploded render's build orders replay from it
     try:
         out = run(action, result, params)
@@ -427,6 +445,14 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names, or the functio
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
+LEVEL_HELP = ("the check level (aicad help levels): fast (the default) runs each check's cheap, coarse form; medium "
+              "a closer one; heavy the exact, pedantic one (the full sweeps, build_order, the analyses), each check "
+              "at its heaviest form at or below the level. A lower level may miss a problem, never invents one; "
+              "the counts line says the level and the line under it what a heavier one would still check")
+READ_LEVEL_HELP = "with --checks: the check level they run at (aicad help levels; default fast)"
+ON_HELP = ("run only the checks declared on these parts and below, comma-separated or repeated paths, full or "
+           "relative to the root (--on engine.lubrication); partial, as --only, which it narrows when both are "
+           "given. A path that names no part is refused (unknown-path)")
 FAIL_FAST_HELP = ("run the checks cheapest first (by their last measured seconds) and stop at the first that fails; "
                   "the build is partial, as with --only: its counts line says where it stopped and how many ran")
 BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (past 4 KB of rows, those alike "
@@ -445,6 +471,7 @@ NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills bloc
 def cmd_build(args) -> int:
 
     built = _build(args, "build", checks=args.checks, only=_prefixes(args.only), skip=_prefixes(args.skip),
+                   on=_prefixes(args.on),
                    fail_fast=args.fail_fast)
     if isinstance(built, int):
         return built
@@ -733,7 +760,7 @@ def cmd_test(args) -> int:
         return 2
     directory = test_dir(args.root if args.root is not None else args.dir)
     params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism, "checks": args.checks,
-              "only": _prefixes(args.only), "skip": _prefixes(args.skip)}
+              "only": _prefixes(args.only), "skip": _prefixes(args.skip), "level": args.level}
     out = run(ACTIONS["test"], params, _cache(directory))
     _attach(args, out=out, root=directory)
     if args.json:
@@ -1143,11 +1170,14 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
     cmd.add_argument("--fail-fast", action="store_true", help=FAIL_FAST_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, default="fast", help=LEVEL_HELP)
+    cmd.add_argument("--on", action="append", default=[], type=parse_prefixes, metavar="PATH,...", help=ON_HELP)
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH (several PATHs "
               "inspect from one build, in order)", [builds, limit])
     cmd.add_argument("path", nargs="*", help="a dotted path, full or relative to the root part")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
     cmd.add_argument("--depth", type=parse_depth, metavar="N", help=DEPTH_HELP)
     cmd.add_argument("--kinds", type=parse_kinds, metavar="KIND,...", help=KINDS_HELP)
 
@@ -1160,6 +1190,7 @@ def parser() -> argparse.ArgumentParser:
               "run unless --checks", [builds, limit])
     cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
               [builds, limit, writes])
@@ -1168,6 +1199,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--view", default="iso", help="the view of --render (default: iso)")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
 
     cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
               "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png (-5mm as m5mm), so the plain views "
@@ -1227,6 +1259,7 @@ def parser() -> argparse.ArgumentParser:
                      "deflection (mm) of a flex kit mechanism at the pose it is built in (-o travel=...); other parts "
                      "faded. Not with --explode, --labels or --print")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
               "fab pack", [builds, limit, writes])
@@ -1242,6 +1275,9 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction,
                      help="run the model's checks (the default): --no-checks skips them for stl, 3mf or step (a "
                      "large model's checks are most of its build); --format cables and fab refuse it")
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help="the check level its checks run at (aicad help levels; "
+                     "default fast); --format fab runs heavy whatever is given, so a pack never ships on a coarse "
+                     "pass")
     cmd.add_argument("--part", help="export this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
                      "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "
@@ -1282,6 +1318,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--width", type=int, metavar="PX", help="the PNG's width in pixels (default: 1600 for A3, "
                      "scaled for the others)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
 
     cmd = add("sim", cmd_sim, "simulation mode: step one param over a range (a pose, a load, a size), build the model "
               "at each step and read its probes (each part's probes(): sim.probe(name, value)) and any measure "
@@ -1381,6 +1418,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...",
                      help=TEST_ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, default="fast", help=LEVEL_HELP)
 
     cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; <<topics>>"
               + "; or an exported name (mech.Swing, BallBearingSpec, Source): its signature, docstring and fields",

@@ -12,7 +12,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
 from aicad.analysis.kernel.compose import requested, solve
 from aicad.analysis.kernel.stored import facet_store_for
-from aicad.check_run import CheckRun, current, memo, running
+from aicad.check_run import Above, CheckRun, current, memo, running
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
                           short_name)
@@ -20,7 +20,7 @@ from aicad.core.graph import EncapsulationError, ModelError
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, mm
-from aicad.diagnostics import analysis_entry
+from aicad.levels import DEFAULT, above as forms_above, form_at, lowest, parse
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
@@ -44,17 +44,18 @@ def _held_flat(declared) -> None:
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
-               deferred: bool = False, named: Callable[[str], bool] | None = None,
-               skipped: list | None = None, pairs: list | None = None, flat: list | None = None,
+               level=DEFAULT, named: Callable[[str], bool] | None = None,
+               above: list | None = None, pairs: list | None = None, flat: list | None = None,
                fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
-    `select` (a build's `--only`/`--skip`, `aicad._build._verdicts`): every
-    part's `checks()` declares first, then `select` is called once with the
-    names of all the declared checks, in order, and their functions
-    (`Declaration.function`, None for none), and returns which run (by name
-    and function);
+    `select` (a build's `--only`/`--skip`/`--on`, `aicad._build._verdicts`):
+    every part's `checks()` declares first, then `select` is called once with
+    the names of all the declared checks, in order, their functions
+    (`Declaration.function`, None for none), their checking parts' paths and
+    whether the run's level has a form of each, and returns which run (by
+    name, function and path);
     the others are not measured. It may raise to refuse them all (none runs).
     A failed `checks()` is reported whatever it keeps.
 
@@ -62,12 +63,15 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     is replayed, and every other keyed one is stored as it is measured: a check
     `select` keeps is keyed as in a full run (every check is still declared).
 
-    F1: a deferred declaration (`deferred = True` on its class: `build_order`)
-    is declared and not run, its `"<part>: <label>"` added to `skipped`, unless
-    `deferred` (the fab pack's run) or `named(label)` (`CheckFilter.names`:
-    `--only build_order`) says to run it. Such a run declares a default one
-    on every assembly with more than one child that is not a cable and no
-    `build_order` of its own (the plan's Decision 3).
+    Check levels (`aicad.levels`): the run is at `level` (fast, medium or
+    heavy), and measures each check at its heaviest form at or below it
+    (`form_at`); a declaration with none there is declared and not run, unless
+    `named(label)` (`CheckFilter.names`: `--only build_order`) names it or the
+    function that declared it, which runs it at its lightest form. Each form of
+    a kept check that a heavier level would measure is added to `above` (when
+    given), a `check_run.Above` with its keys. Every assembly with more than
+    one child that is not a cable and no `build_order` of its own declares a
+    default one (the plan's Decision 3), heavy alone like any.
 
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
     added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
@@ -78,21 +82,22 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     replayed failure stops them before any is measured); the long ones left (`check_pool.SPLIT_MIN` or more) then
     spread as usual. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
     and how many checks it left unmeasured, which are not in the results."""
-    # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
+    # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the pairs measured
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
     facets = None if store is None else facet_store_for(store.cache, store.facet_base,
                                                         functools.partial(type(store.ids), profile=profile))
-    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs, flat=flat, facets=facets)
-    run = (deferred, named, skipped)
-    defaults = deferred or (named is not None and named("build_order"))
+    level = parse(level)
+    check_run = CheckRun(mass=MassReader(built, profile), level=str(level), named=named, above=above, pairs=pairs,
+                         flat=flat, facets=facets)
+    run = check_run
     from aicad.kernel import check_pool
 
     work, parallel = check_pool.WORK.get(), check_pool.PARALLEL.get()
     # taken by this run alone: a build inside a check measures serially, in this process
     tokens = check_pool.WORK.set(None), check_pool.PARALLEL.set(None)
     try:
-        return _run_checks(built, profile, on_error, select, store, check_run, run, defaults, work, parallel,
-                           fail_fast, stopped)
+        return _run_checks(built, profile, on_error, select, store, check_run, run, work, parallel, fail_fast,
+                           stopped)
     finally:
         check_pool.WORK.reset(tokens[0])
         check_pool.PARALLEL.reset(tokens[1])
@@ -101,22 +106,23 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
 
 def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store, check_run: CheckRun, run,
-                defaults: bool, work, parallel, fail_fast: bool = False, stopped: list | None = None
-                ) -> list[CheckResult]:
+                work, parallel, fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     results: list[CheckResult] = []
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
-        if select is None and not defaults and work is None and parallel is None and not fail_fast:
+        if select is None and work is None and parallel is None and not fail_fast:
             for node in _walk(built):
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, store=store, run=run)
         else:
             declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
-            if defaults:
-                _default_orders(declared)
             # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
+            # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
             wants = None if select is None else select([label for _, _, labels in declared for label in labels],
-                                                       [d.function for _, (found, _), _ in declared for d in found])
+                                                       [d.function for _, (found, _), _ in declared for d in found],
+                                                       [n.part.path for n, (found, _), _ in declared for _ in found],
+                                                       [form_at(d, run.level) is not None
+                                                        for _, (found, _), _ in declared for d in found])
             # P4: the analyses the selected checks read, solved here (and stored) before the checks spread, so a
             # check worker replays them; a worker registers them alone (its readers hit the facet store)
             check_run.solves = _requested_solves(declared, wants, run, profile)
@@ -141,9 +147,9 @@ def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
         for i, decl in enumerate(found):
             if not decl.analysis:
                 continue
-            if wants is not None and not wants(names[i], decl.function):
+            if wants is not None and not wants(names[i], decl.function, node.part.path):
                 continue
-            if not _runs_deferred(decl, names[i], run):
+            if _form(decl, names[i], run) is None:
                 continue
             for read in requested(decl, found):
                 if id(read) not in seen:
@@ -166,28 +172,36 @@ def _solve_first(solves: list) -> None:
             _CHECKING.reset(token)
 
 
-def _runs_deferred(decl, label: str, run) -> bool:
-    """Whether a deferred `decl` (labelled `label`) runs in this run (`run_checks`' `(deferred, named, skipped)`): a
-    `build_order` in the fab pack's run (`deferred`) or when `--only` names it; an analysis (an analysis kit's
-    declaration) only when `--only` names it or the function that declared it (`--only <kind>`), never in the pack's
-    run."""
-    deferred, named, _ = run
-    if named is not None and (named(label) or (decl.function is not None and named(decl.function))):
-        return True
-    return deferred and not decl.analysis
+def _form(decl, label: str, run: CheckRun):
+    """The form this run measures `decl` (labelled `label`) at (`aicad.levels.form_at` at the run's level), or None
+    when it has none there and `--only` names neither it nor the function that declared it (`--only vibration`
+    runs an analysis kit's declarations); named, its lightest form."""
+    form = form_at(decl, run.level)
+    named = run.named
+    if form is None and named is not None and (named(label) or (decl.function is not None and named(decl.function))):
+        form = lowest(decl)
+    return form
 
 
-def _skip(part, decl, label: str, run) -> None:
-    """List a deferred `decl` not run in `skipped` (`BuildResult.deferred`): a `build_order` as `"<part>: <label>"`,
-    an analysis with its kind after it (`diagnostics.analysis_entry`) and only outside the pack's run (the pack owes
-    it nothing)."""
-    deferred, _, skipped = run
-    if skipped is None:
-        return
-    if not decl.analysis:
-        skipped.append(f"{part.path}: {label}")
-    elif not deferred:
-        skipped.append(analysis_entry(part.path, label, decl.function))
+def _kept(node: Built, decl, label: str, run: CheckRun, store, declared: list) -> bool:
+    """Whether the run measures `decl` (declared in `node`'s checks() beside `declared`, kept by the build's filter):
+    its form chosen (`_form`, kept for `CheckRun.form_of`), and each form a heavier level would measure added to the
+    run's `above` with its keys, the same check's heavier forms' after its own (`CheckStore.load`'s stand-ins)."""
+    form = _form(decl, label, run)
+    if form is not None:
+        run.forms[id(decl)] = form
+    if run.above is not None:
+        for level, higher in forms_above(decl, run.level, form):
+            keys = ()
+            if store is not None:
+                token = _CHECKING.set(node.part)
+                try:
+                    key = store.key(node, decl, declared, higher, note=False)
+                finally:
+                    _CHECKING.reset(token)
+                keys = () if key is None else (key, *store.heavier(key))
+            run.above.append(Above(str(level), str(higher), node.part.path, label, keys))
+    return form is not None
 
 
 def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool]:
@@ -317,10 +331,9 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         row: list = []
         for i, decl in enumerate(found):
             name = names[i]  # as `_declared` read it, under `_CHECKING` as the serial run reads it (A1)
-            if wants is not None and not wants(name, decl.function):
+            if wants is not None and not wants(name, decl.function, part.path):
                 continue
-            if getattr(decl, "deferred", False) and not _runs_deferred(decl, name, run):
-                _skip(part, decl, name, run)
+            if not _kept(node, decl, name, run, store, found):
                 continue
             label, hit = _label(node, decl), None
             if store is not None:
@@ -504,20 +517,18 @@ def _assembled(declared: list, slots: list, errors: list, measured: dict) -> lis
     return results
 
 
-def _default_orders(declared: list) -> None:
-    """F1 (Decision 3): a default `build_order` on every assembly with more than one child that is not a cable and
-    no `build_order` of its own, its label added (`declared`: `run_checks`' `(node, (found, error), labels)` rows).
-    Where none is declared anywhere that is every such assembly; where some are (the root's alone), the rest still
-    get theirs, so no sub-assembly's section is dropped from the pack."""
+def _default_order(node: Built, declared: list) -> list:
+    """F1 (Decision 3): a default `build_order` for `node` when it is an assembly with more than one child that is
+    not a cable and declares no `build_order` of its own (`declared`), else none. Where none is declared anywhere
+    that is every such assembly; where some are (the root's alone), the rest still get theirs, so no sub-assembly's
+    section is dropped from the pack. Heavy alone, like any `build_order`: a lighter run lists it above its level."""
     from aicad.fab.declare import BuildOrder
 
-    for node, (found, _), labels in declared:
-        if any(isinstance(d, BuildOrder) for d in found):
-            continue
-        if node.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in node.children.values()) > 1:
-            decl = BuildOrder(default=True, function="build_order")
-            found.append(decl)
-            labels.append(decl.label)
+    if any(isinstance(d, BuildOrder) for d in declared):
+        return []
+    if node.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in node.children.values()) > 1:
+        return [BuildOrder(default=True, function="build_order")]
+    return []
 
 
 def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[str, str | None, str | None]:
@@ -534,10 +545,10 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
 
 
 def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, wants=None,
-              store=None, run=(False, None, None)) -> list[CheckResult]:
+              store=None, run: CheckRun | None = None) -> list[CheckResult]:
     """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
-    keeps (all without it), through the check cache's `store` (when given); and its `checks()`' failure. `run`:
-    `run_checks`' `(deferred, named, skipped)`."""
+    keeps (all without it) and the run's level measures (`_kept`), through the check cache's `store` (when given);
+    and its `checks()`' failure. `run`: `run_checks`' `CheckRun` (None: a fast run of its own)."""
     token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
     try:
         declared, error = found if found is not None else _declare(node, on_error)
@@ -635,22 +646,21 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
     from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
 
     declared += seam_checks(part)
+    declared += _default_order(node, declared)
     return declared, error
 
 
 def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared: list[Declaration],
-                     error: tuple | None, wants=None, store=None, run=(False, None, None)) -> list[CheckResult]:
+                     error: tuple | None, wants=None, store=None, run: CheckRun | None = None) -> list[CheckResult]:
     part = node.part
+    run = run if run is not None else CheckRun()
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
 
     def kept(decl) -> bool:
-        if wants is not None and not wants(decl.label, decl.function):
+        if wants is not None and not wants(decl.label, decl.function, part.path):
             return False
-        if getattr(decl, "deferred", False) and not _runs_deferred(decl, decl.label, run):
-            _skip(part, decl, decl.label, run)  # F1: declared, run only by the pack or --only (`BuildResult.deferred`)
-            return False
-        return True
+        return _kept(node, decl, decl.label, run, store, declared)  # check levels: run at this level, or above it
 
     pairs = memo("pairs")  # `parts-overlap` leaves the pairs these measure to them (`overlaps.measured_by_checks`)
     if pairs is not None:
@@ -714,7 +724,14 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
             if i not in have:
                 have.append(i)
         result = dataclasses.replace(result, inputs=tuple(have))
-    return dataclasses.replace(result, seconds=time.perf_counter() - started)
+    return dataclasses.replace(result, seconds=time.perf_counter() - started, level=str(_form_now(decl)))
+
+
+def _form_now(decl: Declaration):
+    """The form the current run measures `decl` at (`CheckRun.form_of`); outside a run, its form at fast, else its
+    lightest."""
+    run = current()
+    return run.form_of(decl) if run is not None else form_at(decl, DEFAULT) or lowest(decl)
 
 
 def _mate(node: Built, decl, mates: dict | None):
@@ -753,13 +770,16 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
 class MeasureCall:
     """What one measurement is handed (`Measured`'s functions' third argument): what the checks of one `checks()`
     share (the profile; `declared`, every declaration of it; `narrow`, its narrowed `min_wall`s; `mates`, each
-    `threads_mate` outcome measured once) and `named`, what the declaration type's `names` returned."""
+    `threads_mate` outcome measured once) and `named`, what the declaration type's `names` returned. `level` (check
+    levels, `aicad.levels`) is the form the run measures this declaration at, `"fast"`, `"medium"` or `"heavy"`: a
+    graduated check's measurer reads it to choose its fidelity."""
 
     profile: Profile
     declared: list
     narrow: list
     mates: dict | None
     named: object = None
+    level: str = "fast"
 
     def again(self, node: Built, decl: Declaration) -> CheckResult:
         """Another declaration of the same `checks()` measured as the run measures it (a `turns`' pressed pairs
@@ -784,7 +804,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     if how is None:
         raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check",
                          source=decl.source)
-    call = MeasureCall(profile, declared or [], narrow or [], mates)
+    call = MeasureCall(profile, declared or [], narrow or [], mates, level=str(_form_now(decl)))
     if how.names is not None:
         call.named = _resolved(how.names)(node, decl, call)
     measure = _resolved(how.measure)

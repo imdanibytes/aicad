@@ -274,7 +274,7 @@ class PatternAnalysis(Declaration):
     antenna: object = None
     steer: tuple = (0.0, 0.0)
     deform: bool = False
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -317,7 +317,7 @@ class BeamOk(Declaration):
     sidelobes: float | None = None
     pointing: float | None = None
     pattern: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -377,7 +377,7 @@ class PatchAnalysis(Declaration):
     antenna: object = None
     t_ref: float = 20.0
     strain: bool = False
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -411,7 +411,7 @@ class DetuneOk(Declaration):
     antenna: object = None
     within: float = 0.0
     patch: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

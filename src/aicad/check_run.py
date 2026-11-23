@@ -15,8 +15,11 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
   without a disk cache; `solves`: the analyses the run's selected checks solve (an analysis kit's `Solver`
   declarations), `(node, declaration, solve)` each, solved before the checks spread (`kernel.measure.run`), whose
   facets the existing checks read (`cables_ok`'s cable temperature).
-- What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
-  `"<part>: <label>"`) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
+- Its level (check levels, `aicad.levels`): `level`, the run's; `named`, `--only`'s test of a label (a check whose
+  lightest form is above the level runs at it when named); `forms`, the form each kept declaration is measured at
+  (`form_of`), which measurers read through `MeasureCall.level`.
+- What the run reports back to its caller: `above` (check levels: each form of a declared check this run's level
+  does not measure that a heavier one would, an `Above` each) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
   which `parts-overlap` then leaves to them) and `flat` (the boards its `wood.movement_ok` checks name, which
   `wood-cup` then leaves alone: their holders hold them flat), each None when the caller asked for none.
 
@@ -26,6 +29,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from aicad.analysis.kits import solver_for
+from aicad.levels import form_at, lowest
 from aicad.run_context import check_run as _RUN
 
 
@@ -46,9 +50,45 @@ class CheckRun:
     mass: object = None
     facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
     solves: list = field(default_factory=list)  # P4: the analyses this run solves, `(node, decl, solve)` each
-    skipped: list | None = None
+    level: str = "fast"
+    named: object = None  # `CheckFilter.names`, or None
+    forms: dict = field(default_factory=dict)  # id(declaration) -> the form it is measured at
+    above: list | None = None
     pairs: list | None = None
     flat: list | None = None
+
+    def form_of(self, decl):
+        """The form this run measures `decl` at: as chosen when it was kept, else its form at the run's level, else
+        (named, or measured through another check: `MeasureCall.again`) its lightest."""
+        got = self.forms.get(id(decl))
+        return got if got is not None else form_at(decl, self.level) or lowest(decl)
+
+
+@dataclass(frozen=True)
+class Above:
+    """One form of a declared check that the run's level leaves to a heavier one (check levels spec §5): the `level`
+    that would measure it, the `form` it would measure it at, the checking part's `path`, the check's `label`, and
+    `keys`, its check-cache keys at that form then at each heavier one (none for a check the cache does not key):
+    the build reads them for its state, current, out of date or never run (`aicad._build.BuildResult.above`)."""
+
+    level: str
+    form: str
+    path: str
+    label: str
+    keys: tuple = ()
+
+    def to_list(self) -> list:
+        return [self.level, self.form, self.path, self.label, list(self.keys)]
+
+    @classmethod
+    def of(cls, item) -> "Above | None":
+        try:
+            level, form, path, label, keys = item
+            if all(isinstance(x, str) for x in (level, form, path, label, *keys)):
+                return cls(level, form, path, label, tuple(keys))
+        except (TypeError, ValueError):
+            pass
+        return None
 
 
 def current() -> CheckRun | None:

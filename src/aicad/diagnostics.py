@@ -649,9 +649,10 @@ def _inputs_detail(check) -> str | None:
     return ("inputs: " + "; ".join(str(i) for i in inputs)) if inputs else None
 
 
-def filter_text(only, skip, fail_fast: bool = False) -> str:
-    """`--only cables_ok,turns --skip reach --fail-fast`: a build's check filter as typed (`aicad.checks.CheckFilter`)."""
-    said = [f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip)) if given]
+def filter_text(only, skip, fail_fast: bool = False, on=()) -> str:
+    """`--only cables_ok,turns --skip reach --on engine.lubrication --fail-fast`: a build's check filter
+    (`aicad.checks.CheckFilter`)."""
+    said = [f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip), ("on", on)) if given]
     return " ".join(said + (["--fail-fast"] if fail_fast else []))
 
 
@@ -660,48 +661,58 @@ def partial_text(partial: dict) -> str:
     `--fail-fast`'s says where it stopped, `12 of 156 checks run (--fail-fast: stopped at its first failure, engine:
     turns(cycle))`."""
     of = partial["of"]
-    said = filter_text(partial["only"], partial["skip"], partial.get("fail_fast", False))
+    said = filter_text(partial["only"], partial["skip"], partial.get("fail_fast", False), partial.get("on", ()))
     if partial.get("stopped"):
         said += f": stopped at its first failure, {partial['stopped']}"
     return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({said})"
 
 
-ANALYSIS_MARK = " [analysis: "  # P3: a skipped analysis's entry in `BuildResult.deferred`: `... [analysis: <kind>]`
+ABOVE_SHOWN = 6  # names listed per group on the line above a build's level, then "+N"
 
 
-def analysis_entry(path: str, label: str, function: str | None) -> str:
-    """P3: a skipped analysis's entry in `BuildResult.deferred`, its kind (its function's first word, what `--only`
-    takes) after it."""
-    kind = (function or label).split(".")[0]
-    return f"{path}: {label}{ANALYSIS_MARK}{kind}]"
+def _names(names) -> str:
+    names = list(dict.fromkeys(names))
+    shown = ", ".join(names[:ABOVE_SHOWN])
+    return shown + (f", +{len(names) - ABOVE_SHOWN}" if len(names) > ABOVE_SHOWN else "")
 
 
-def owed_to_pack(deferred) -> list:
-    """The entries of `BuildResult.deferred` the fab pack runs (`build_order`), the analyses left out."""
-    return [label for label in deferred if ANALYSIS_MARK not in label]
+def above_text(above) -> str | None:
+    """Check levels (spec §5): the line under a build's counts naming what each heavier level would still check
+    (`BuildResult.above`), and the command that runs it: `medium: 2 current (passed); heavy: 3 out of date (turns:
+    last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy`; None when nothing is
+    above the level."""
+    from aicad.check_index import ago
+    from aicad.levels import NAMES as LEVELS
 
-
-def deferred_text(deferred) -> str:
-    """F1: the line a build that declared deferred checks prints after its counts, `build_order on 4 assemblies: run
-    by `aicad export --format fab` or `aicad build --only build_order``; P3: the analyses (an analysis kit's) on a
-    line of their own, `run by `aicad analyse FILE` or `aicad build --only <kind>``."""
-    def said(labels) -> tuple:
-        paths = list(dict.fromkeys(label.split(": ", 1)[0] for label in labels))
-        names = list(dict.fromkeys(label.split(": ", 1)[-1].split("(")[0] for label in labels))
-        return ", ".join(names), "1 assembly" if len(paths) == 1 else f"{len(paths)} assemblies", names
-
-    lines = []
-    pack = owed_to_pack(deferred)
-    if pack:
-        names, where, listed = said(pack)
-        lines.append(f"{names} on {where}: run by `aicad export --format fab` or "
-                     f"`aicad build --only {','.join(listed)}`")
-    analyses = [label for label in deferred if ANALYSIS_MARK in label]
-    if analyses:
-        kinds = list(dict.fromkeys(label.rsplit(ANALYSIS_MARK, 1)[1].rstrip("]") for label in analyses))
-        names, where, _ = said([label.rsplit(ANALYSIS_MARK, 1)[0] for label in analyses])
-        lines.append(f"{names} on {where}: run by `aicad analyse FILE` or `aicad build --only {','.join(kinds)}`")
-    return "\n".join(lines)
+    if not above:
+        return None
+    levels: dict[str, list] = {}
+    for a in sorted(above, key=lambda a: LEVELS.index(a.level)):  # lightest first, in the build's order within
+        levels.setdefault(a.level, []).append(a)
+    said, runs = [], None
+    for level, items in levels.items():
+        cells = []
+        current = [a for a in items if a.state == "current"]
+        if current:
+            failed = [a for a in current if a.failed]
+            how = "passed" if not failed else f"{len(failed)} failed: {_names(a.name for a in failed)}"
+            cells.append(f"{len(current)} current ({how})")
+        stale = [a for a in items if a.state == "stale"]
+        if stale:
+            groups: dict[str, list] = {}
+            for a in stale:
+                last = "passed" if a.status == "pass" else "failed"
+                groups.setdefault(f"last {last} {ago(a.at)}", []).append(a.name)
+            cells.append(f"{len(stale)} out of date ("
+                         + "; ".join(f"{_names(names)}: {when}" for when, names in groups.items()) + ")")
+        never = [a for a in items if a.state == "never"]
+        if never:
+            cells.append(f"{len(never)} never run ({_names(a.name for a in never)})")
+        if stale or never:
+            runs = level
+        said.append(f"{level}: " + ", ".join(cells))
+    line = "; ".join(said)
+    return f"{line}:\n  aicad build --level {runs}" if runs is not None else line
 
 
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:
@@ -714,9 +725,11 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     default) reads `checks not run` in place of the checks passed. A partial build (`--only`, `--skip`: its
     `partial`) says so before its checks passed, `4 of 156 checks run (--only cables_ok)`, and its status is
     `partial`, never `ok`, when what ran passed (`partial — 4 of 156 checks run (--only cables_ok), 4 checks
-    passed`). A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
-    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then one row per item: errors, failed
-    checks (each followed, indented four spaces, by
+    passed`). A build that ran its checks says the level they passed at (check levels: `18 checks passed at fast`).
+    A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
+    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then, when a heavier level would still
+    check something, what (`above_text`: current, out of date, never run) and the command that runs it. Then one row
+    per item: errors, failed checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
@@ -730,6 +743,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
     passing = [c for c in result.checks if c.passed]
+    above_failed = [a for a in (getattr(result, "above", None) or ()) if a.failed and a.result is not None]
 
     merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
     for d in diags:
@@ -750,6 +764,10 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
         rows = [(diag_row(g), g[0][0].detail) for g in groups if g[0][0].level == ERROR]
         rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)),
                   "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None) for c in failed]
+        # check levels: a current result above the build's level that failed fails it, as if it ran (its form said)
+        rows += [((display_source(c.source, root), c.path, "FAIL", f"{c.name} [{a.form}]", _check_message(c)),
+                  "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None)
+                 for a in above_failed for c in (a.result,)]
         if passed:
             rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), _inputs_detail(c))
                      for c in passing]
@@ -779,11 +797,16 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     infos = sum(d.level == INFO for d in unsuppressed)
     checked = getattr(result, "checked", True)
     partial = getattr(result, "partial", None) if checked else None
+    level = getattr(result, "level", None) if checked else None  # check levels: `passed at fast`
+    at = f" at {level}" if level is not None else ""
     counts = [_error_count(error_codes),
               partial_text(partial.to_dict(False)) if partial is not None else None,  # `4 of 156 checks run (...)`
               "checks not run" if not checked else
-              f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
+              f"{len(passing)} check passed{at}" if len(passing) == 1 else f"{len(passing)} checks passed{at}",
               f"{len(failed)} failed" if failed else None,
+              # check levels: current results above the level that failed (each a row below, its form said)
+              *(f"{sum(a.level == lv for a in above_failed)} failed at {lv}"
+                for lv in dict.fromkeys(a.level for a in above_failed)),
               _count(warnings, "warning") if warnings else None,
               f"{infos} info" if infos else None]  # an info row is easy to miss without its count
     # a partial build (--only, --skip) is never ok: what did not run did not pass
@@ -792,8 +815,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
     if slowest is not None:
         lines.append(slowest["hint"])
-    deferred = getattr(result, "deferred", None)  # F1: declared, run by the pack (build_order)
-    if deferred:
-        lines.append(deferred_text(deferred))
+    above = above_text(getattr(result, "above", None) if checked else None)  # what a heavier level would check
+    if above:
+        lines.append(above)
     lines += rows
     return "\n".join(lines)

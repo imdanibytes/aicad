@@ -40,6 +40,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from aicad import check_index
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, source_of
@@ -57,7 +58,8 @@ from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
-from aicad.kernel.cards import rule_names, run_follows
+from aicad.kernel.cards import rule_names, rule_paths, run_follows
+from aicad.levels import DEFAULT, NAMES as LEVELS, parse as parse_level
 from aicad.process import check_parts, named, process_of, processes
 from aicad.profile import Profile, using
 from aicad.timing import span, timed
@@ -101,11 +103,12 @@ class BuildResult:
     `checks` are then empty and whose `ok` says nothing about them. `partial` is the record of a
     build that ran only some of its checks (`build(only=, skip=)`: `aicad build --only`, `--skip`),
     an `aicad.checks.Partial`: such a build is never `ok`, whatever ran, and `passed` says whether
-    what ran passed; None for a build of every check. `deferred` (F1) is the
-    deferred checks the build declared and did not run, `"<part>: <label>"`
-    each (`build_order`: the fab pack runs it, `aicad export --format fab`, as
-    does `aicad build --only build_order`); `to_dict()` gives it only when it
-    is not empty."""
+    what ran passed; None for a build of every check. `level` (check levels,
+    `aicad.levels`) is the level its checks ran at, `"fast"`, `"medium"` or
+    `"heavy"` (None for a build that ran none), and `above` what a heavier
+    level would still check (`Above` each: a form of a declared check this
+    level does not measure, current, out of date or never run, spec §5); a
+    current result above that failed fails the build, as if it ran."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -122,20 +125,22 @@ class BuildResult:
     # the build's wall time (s), which `build()` sets; None for a result made by hand
     seconds: float | None = field(default=None, repr=False)
     check_cache: dict | None = field(default=None, repr=False)
-    deferred: list[str] = field(default_factory=list)
+    level: str | None = None
+    above: list = field(default_factory=list)
 
     @property
     def slowest(self) -> dict | None:
         """A build over a minute: its slowest check groups and the `--skip` to iterate without them
         (`aicad.checks.slowest_of`, probe FINDINGS quick fix 2), else None."""
-        return slowest_of(self.seconds, self.checks)
+        return slowest_of(self.seconds, self.checks, level=self.level)
 
     @property
     def passed(self) -> bool:
-        """No unsuppressed error and no failed check: `ok`, for a build of every check."""
+        """No unsuppressed error, no failed check and no current result above its level that failed: `ok`, for a
+        build of every check."""
         return not any(d.level == ERROR and d.suppressed_reason is None for d in self.diagnostics) and all(
             c.passed for c in self.checks
-        )
+        ) and not any(a.failed for a in self.above)
 
     @property
     def ok(self) -> bool:
@@ -184,8 +189,9 @@ class BuildResult:
         slowest = self.slowest
         if slowest is not None:  # a build over a minute: `{"seconds", "groups", "hint"}`; any other leaves it out
             out["slowest"] = slowest
-        if self.deferred:  # F1: the deferred checks declared and not run (build_order); any other leaves it out
-            out["deferred"] = list(self.deferred)
+        if self.level is not None:  # check levels: the level it ran at, and what a heavier one would still check
+            out["level"] = self.level
+            out["above"] = above_dict(self.above)
         return out
 
     def __str__(self) -> str:
@@ -197,8 +203,8 @@ BuildResult.__module__ = "aicad"
 
 def build(
     part: Part, profile: Profile | None = None, *, overrides=None, cache=None, debug: bool = False,
-    checks: bool = True, only=None, skip=None, refuse_unknown: bool = True, deferred: bool = False,
-    fail_fast: bool = False,
+    checks: bool = True, only=None, skip=None, refuse_unknown: bool = True, level=DEFAULT,
+    fail_fast: bool = False, on=None,
 ) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
@@ -255,23 +261,30 @@ def build(
     (`_fresh_copy()`), so an older `BuildResult` keeps its feature graph
     and its references keep resolving.
 
-    `deferred` (F1) runs the deferred checks too (`build_order`), as the fab
-    pack does (`aicad export --format fab`): a plain build declares them, does
-    not run them, and lists them in `BuildResult.deferred`; `only=` naming one
-    runs it as well. The whole verdicts are cached apart for each."""
+    `on` (`--on engine.lubrication`, check levels): only the checks declared
+    on those parts (paths, full or relative to the root) and below; partial,
+    as `only`. A path that names no part refuses the checks (`unknown-path`).
+
+    `level` (check levels, `aicad.levels`: `"fast"`, the default, `"medium"`
+    or `"heavy"`) runs each check at its heaviest form at or below it; one
+    whose lightest form is above it (`build_order`, the analysis kits') is
+    declared and not run, unless `only=` names it. Each form a heavier level
+    would measure is the result's `above`. The whole verdicts are cached
+    apart for each level."""
     started = time.perf_counter()  # the result's `seconds`: a build over a minute names its slowest checks
     profile = profile if profile is not None else Profile()
-    chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown, fail_fast=fail_fast) if checks else None
+    level = parse_level(level)
+    chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown, fail_fast=fail_fast, on=on) if checks else None
     with using(profile):
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
         if overrides is None:
-            result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen, deferred=deferred)
+            result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen, level=level)
         else:
             token = _overrides.set(overrides)
             try:
                 result = _build(part, profile, overrides, cache=cache, debug=debug, checking=checks, chosen=chosen,
-                                deferred=deferred)
+                                level=level)
             finally:
                 _overrides.reset(token)
     _collect_stores(cache)
@@ -329,20 +342,20 @@ def _record_tree(part: Part) -> None:
 
 
 def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False,
-           checking: bool = True, chosen: CheckFilter | None = None, deferred: bool = False) -> BuildResult:
+           checking: bool = True, chosen: CheckFilter | None = None, level=DEFAULT) -> BuildResult:
     from aicad.kernel import check_pool
 
     # this build's alone: one inside it (a model's import, a lint, a check) has its own, or none
     recipe, work = check_pool.RECIPE.get(), check_pool.WORK.get()
     tokens = check_pool.RECIPE.set(None), check_pool.WORK.set(None)
     try:
-        return _built(part, profile, overrides, cache, debug, checking, chosen, deferred, recipe, work)
+        return _built(part, profile, overrides, cache, debug, checking, chosen, level, recipe, work)
     finally:
         check_pool.RECIPE.reset(tokens[0])
         check_pool.WORK.reset(tokens[1])
 
 
-def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking: bool, chosen, deferred: bool,
+def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking: bool, chosen, level,
            recipe, work) -> BuildResult:
     from aicad.kernel import check_pool
 
@@ -372,15 +385,15 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
     # the lints alone are not kept, nor a partial build's verdicts (the entry holds a whole build's)
-    key = _verdict_key(cache, built, stats, profile, debug, deferred) if checking and chosen is None else None
+    key = _verdict_key(cache, built, stats, profile, debug, level) if checking and chosen is None else None
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
     partial = None
-    skipped: list[str] = []  # F1: the deferred checks declared and not run
+    above: list = []  # check levels: the forms above this level of the checks declared (`check_run.Above`)
     if stored is not None:
         diagnostics, checks, linted, reads = stored
-        skipped = _stored_deferred(cache, key)
+        above = _stored_above(cache, key)
     else:
         reads = []
         token = verdicts._reads.set(reads)
@@ -389,13 +402,13 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         worker = check_pool.WORK.set(work)  # a check worker's own build (`check_pool.worker_main`)
         try:
             diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
-                                                             stats, deferred, skipped)
+                                                             stats, level, above)
         finally:
             check_pool.WORK.reset(worker)
             check_pool.PARALLEL.reset(spread)
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
-        _store_deferred(cache, key, skipped)
+        _store_above(cache, key, above)
     if outer is not None:
         outer.extend(reads)
     checked = checking and (chosen is None or partial is not None)  # a refused filter (unknown-check) ran none
@@ -410,13 +423,14 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
     check_stats = stats.pop("checks", None) if stats is not None else None
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
-                                    check_cache=check_stats, deferred=skipped), part)
+                                    check_cache=check_stats, level=str(level) if checked else None,
+                                    above=_resolved_above(cache, part, above) if checked else []), part)
 
 
 def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking: bool = True,
               chosen: CheckFilter | None = None, cache=None,
-              stats: dict | None = None, deferred: bool = False,
-              skipped: list | None = None) -> tuple[list, list, bool, Partial | None]:
+              stats: dict | None = None, level=DEFAULT,
+              above: list | None = None) -> tuple[list, list, bool, Partial | None]:
     """`(diagnostics, checks, linted, partial)`: the lints, checks and card
     rules of `built` (the lints alone when not `checking`). Lints and checks
     fail separately: an error in one keeps the other. `linted` is False when
@@ -427,9 +441,10 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     check whose own key it holds is replayed (`aicad.check_cache`; a partial
     build's too: a check is keyed as in a full build), and `stats["checks"]`
     lists the replayed, measured and unkeyed checks (`{"hits", "misses",
-    "uncached"}`), which `_build` moves to `BuildResult.check_cache`. F1:
-    `deferred` runs the deferred checks (`build_order`), as `--only` naming
-    one does; the others are added to `skipped`."""
+    "uncached"}`), which `_build` moves to `BuildResult.check_cache`. Check
+    levels: the checks run at `level`, and the forms a heavier one would
+    measure are added to `above` (`check_run.Above`); the forms measured go
+    to the last-result index (`aicad.check_index`)."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
@@ -463,29 +478,37 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     chose: dict[str, list[str]] = {}  # "names": every check's and card rule's name, once `select` has chosen
     stopped: list = []  # `--fail-fast`: (the failed check it stopped at, the checks left unmeasured)
 
-    def select(declared: list[str], functions: list = ()):
-        every = [*declared, *rule_names(built)]
+    def select(declared: list[str], functions: list = (), paths: list = (), runs: list = ()):
+        nonlocal chosen
+        if chosen.on:  # `--on`: full paths, each naming a part of the tree (else unknown-path, no check run)
+            chosen = _on_paths(chosen, built)
+        rules = rule_names(built)
+        every = [*declared, *rules]
         made = [*functions, *[None] * (len(every) - len(functions))]  # each check's function (rules none)
+        where = [*paths, *[None] * (len(declared) - len(paths)), *rule_paths(built)]
         refused = chosen.refusal(every, part.path, made) if chosen.refuse_unknown else None
         if refused is not None:
             raise ModelError(refused, path=part.path, code="unknown-check")
-        chose["names"], chose["functions"] = every, made
+        # whether the level runs each (card rules always): a heavier check left out is not counted as left out
+        chose["runs"] = [*runs, *[True] * (len(every) - len(runs))]
+        chose["names"], chose["functions"], chose["paths"] = every, made, where
         return chosen.wants
 
-    store = _check_store(cache, profile)
+    store = _check_store(cache, profile, part)
     try:
         with span("build.checks"):
-            # F1: only what is asked for is passed (the deferred labels a run skips come back in `skipped`)
-            extra = {k: v for k, v in (("deferred", deferred), ("named", chosen.names if chosen else None)) if v}
+            naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
             pairs, flat = [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                store=store, skipped=skipped, pairs=pairs, flat=flat,
-                                fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **extra)
+                                store=store, level=level, above=above, pairs=pairs, flat=flat,
+                                fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
                 diagnostics = after(diagnostics, flat)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    if store is not None:
+        store.write_index()  # check levels: the forms measured, for a lighter build's line above its level
     if store is not None and stats is not None:
         stats["checks"] = {"hits": store.hits, "misses": store.misses, "uncached": store.uncached}
     if chosen is not None and "names" not in chose:  # refused, or failed before choosing: nothing chosen runs
@@ -498,7 +521,8 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     diagnostics += _check_warnings(checks)
     if chosen is None:
         return diagnostics, checks, linted, None
-    skipped = sum(not chosen.wants(n, f) for n, f in zip(chose["names"], chose["functions"]))
+    skipped = sum(r and not chosen.wants(n, f, p)
+                  for n, f, p, r in zip(chose["names"], chose["functions"], chose["paths"], chose["runs"]))
     left = sum(n for _, n in stopped)
     return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped + left,
                                                 tuple(chose["names"]), tuple(chose["functions"]),
@@ -510,14 +534,35 @@ def _build_hooks() -> list:
     return list(dict.fromkeys(p.build for p in processes().values() if p.build is not None))
 
 
-def _check_store(cache, profile: Profile):
+def _check_store(cache, profile: Profile, part: Part | None = None):
     """The check cache's store for one run (`aicad.check_cache.CheckStore`), for a cache that keys verdicts
-    (`BuildCache`); None for none."""
+    (`BuildCache`); None for none. `part`: the build's root, which its last-result index keys under."""
     if getattr(cache, "verdict_key", None) is None:
         return None
     from aicad.check_cache import CheckStore
 
-    return CheckStore(cache, profile)
+    return CheckStore(cache, profile, None if part is None else check_index.root_of(part))
+
+
+def _on_paths(chosen: CheckFilter, built: Built) -> CheckFilter:
+    """`chosen` with its `on` paths made full (one given relative to the root is under it); a path that names no part
+    of the evaluated tree refuses the checks (`unknown-path`), naming the near ones."""
+    import difflib
+
+    from aicad.kernel.mass import nodes
+
+    root = built.part.path
+    paths = [n.part.path for n in nodes(built)]
+    known = set(paths)
+    full = []
+    for p in chosen.on:
+        candidate = p if p == root or p.startswith(root + ".") else f"{root}.{p}"
+        if candidate not in known:
+            close = difflib.get_close_matches(candidate, paths, n=3, cutoff=0.6)
+            hint = f"; did you mean {', '.join(close)}?" if close else f"; paths start with {root!r}"
+            raise ModelError(f"--on {p} names no part of {root}{hint}", path=root, code="unknown-path")
+        full.append(candidate)
+    return replace(chosen, on=tuple(dict.fromkeys(full)))
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:
@@ -530,21 +575,21 @@ def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:
 
 
 def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debug: bool,
-                 deferred: bool = False) -> str | None:
+                 level=DEFAULT) -> str | None:
     """The key `built`'s verdicts are cached under (`aicad.verdicts`), or
     None (not cached) without a cache that keys them, when a part was
     uncacheable, or when any node of the evaluated tree has no key: the
     root's key covers its whole tree only when every part in it is keyed.
     Nor when a part's class is defined inside a function: what its closure
     holds can change its `build()` or `checks()` and no key sees it. The key
-    holds the tree's allows (`_allow_material`), and F1's `deferred` (the
-    pack's verdicts, its deferred checks run, are never a plain build's)."""
+    holds the tree's allows (`_allow_material`), and the run's check level
+    (a heavy build's verdicts are never a fast one's)."""
     make = getattr(cache, "verdict_key", None)
     if (make is None or (stats or {}).get("uncacheable") or not _all_keyed(built)
             or any("<locals>" in type(p).__qualname__ for p in _recorded_parts(built.part))):
         return None
     allows = _allow_material(built.part)
-    return make(built.key, profile, debug, [*allows, ["deferred checks run"]] if deferred else allows)
+    return make(built.key, profile, debug, [*allows, ["level", str(level)]])
 
 
 def _allow_material(root: Part) -> list:
@@ -583,31 +628,96 @@ def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, check
         cache.put(key, data)
 
 
-def _deferred_key(key: str) -> str:
-    """The key of the deferred checks' labels stored beside the verdicts under `key` (F1)."""
+def _above_key(key: str) -> str:
+    """The key of the forms above the build's level (`check_run.Above`) stored beside the verdicts under `key`."""
     import hashlib
 
-    return hashlib.sha256(f"deferred:{key}".encode()).hexdigest()
+    return hashlib.sha256(f"above:{key}".encode()).hexdigest()
 
 
-def _stored_deferred(cache, key: str) -> list[str]:
-    """The deferred checks a build whose verdicts are stored under `key` declared and did not run (none stored:
-    none)."""
+def _stored_above(cache, key: str) -> list:
+    """The forms above its level of the checks a build whose verdicts are stored under `key` declared (none stored:
+    none); their state is read afresh (`_resolved_above`): a heavier build since may have made one current."""
     import json
 
-    data = cache.get(_deferred_key(key))
+    from aicad.check_run import Above
+
+    data = cache.get(_above_key(key))
     try:
-        labels = json.loads(data) if data is not None else []
+        items = json.loads(data) if data is not None else []
     except ValueError:
         return []
-    return [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else []
+    return [a for a in (Above.of(x) for x in items) if a is not None] if isinstance(items, list) else []
 
 
-def _store_deferred(cache, key: str | None, labels: list[str]) -> None:
+def _store_above(cache, key: str | None, above: list) -> None:
     import json
 
-    if key is not None and labels:
-        cache.put(_deferred_key(key), json.dumps(labels).encode())
+    if key is not None and above:
+        cache.put(_above_key(key), json.dumps([a.to_list() for a in above]).encode())
+
+
+@dataclass(frozen=True)
+class AboveCheck:
+    """One form above a build's level (check levels spec §5), with its state: `"current"` (the check cache holds
+    its key, or a heavier form's: `result` is that stored result, counted as if it ran), `"stale"` (out of date: a
+    miss, the last-result index has it: `status` and `at` are its last), or `"never"` (never run)."""
+
+    level: str
+    form: str
+    path: str
+    name: str
+    state: str
+    status: str | None = None
+    at: float | None = None
+    result: CheckResult | None = field(default=None, repr=False)
+
+    @property
+    def failed(self) -> bool:
+        """A current result that failed: the build fails, as if it ran."""
+        return self.state == "current" and self.status != "pass"
+
+
+def _resolved_above(cache, part: Part, above: list) -> list[AboveCheck]:
+    """Each of `above` (`check_run.Above`) with its state, read now from the check cache and the last-result index
+    (`aicad.check_index`), in order."""
+    index = check_index.read(check_index.index_path(cache)) if above else {}
+    root = check_index.root_of(part)
+    out = []
+    for a in above:
+        result = None
+        for k in a.keys:
+            data = cache.get(k) if cache is not None else None
+            got = verdicts.load_check(data) if data is not None else None
+            if got is not None:
+                result = got[0]
+                break
+        if result is not None:
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "current", result.status, result=result))
+            continue
+        last = check_index.entry(index, root, a.path, a.label, a.form)
+        if last is not None:
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "stale", last["status"], last["at"]))
+        else:
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "never"))
+    return out
+
+
+def above_dict(above: list) -> dict:
+    """`BuildResult.to_dict()`'s `"above"`: by level, `{"current": [{"path", "name", "form", "status"}], "stale":
+    [{"path", "name", "form", "status", "at"}], "never": [{"path", "name", "form"}]}`, a failed current entry with
+    its `message`; a level with nothing above is left out."""
+    out: dict = {}
+    for a in sorted(above, key=lambda a: LEVELS.index(a.level)):  # lightest first
+        row = {"path": a.path, "name": a.name, "form": a.form}
+        if a.state != "never":
+            row["status"] = a.status
+        if a.state == "stale":
+            row["at"] = a.at
+        if a.failed and a.result is not None:
+            row["message"] = a.result.message
+        out.setdefault(a.level, {"current": [], "stale": [], "never": []})[a.state].append(row)
+    return out
 
 
 def _load_angles(built) -> dict | None:

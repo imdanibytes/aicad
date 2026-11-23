@@ -227,6 +227,16 @@ Only = Annotated[str | list[str] | None, Field(
 Skip = Annotated[str | list[str] | None, Field(
     description="do not run the checks (and card rules) whose names, or the functions that declared them, start "
                 "with one of these prefixes, e.g. \"reach\": partial, as `only`, which it narrows when both are given")]
+On = Annotated[str | list[str] | None, Field(
+    description="run only the checks declared on these parts and below, paths full or relative to the root, e.g. "
+                "\"engine.lubrication\" or [\"x\", \"y\"]: partial, as `only`, which it narrows when both are "
+                "given; a path that names no part is refused (unknown-path)")]
+Level = Annotated[Literal["fast", "medium", "heavy"], Field(
+    description="the check level (aicad://help/levels): fast (the default, cheap and coarse: every build while "
+                "working), medium (a closer look after a group of changes), heavy (exact and pedantic: the full "
+                "sweeps, build_order and the analyses; before calling the design done). A lower level may miss a "
+                "problem, never invents one; the counts line says the level and the line under it what a heavier "
+                "one would still check (current, out of date, never run). Only a heavy pass is a pass of the design")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
@@ -475,12 +485,14 @@ class AicadTools:
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
                     debug: Debug = False, checks: Checks = "failed", skills: Skills = True, only: Only = None,
-                    skip: Skip = None) -> CallToolResult:
+                    skip: Skip = None, on: On = None, level: Level = "fast") -> CallToolResult:
         """Build a part file and report its diagnostics and checks. Call it at checkpoints (a sub-assembly done, a
         batch of edits made, before exporting); inspect, measure and render without checks answer faster between them.
         `only` and `skip` run some of the checks, by name prefix (only="cables_ok": the cable rules alone, in the time
         the geometry and those checks take; skip="reach": all but the reach checks, about 31s of the router's 94s
-        cold build): a partial build, never ok, so build without them before calling the design done.
+        cold build): a partial build, never ok, so build without them before calling the design done. `on` keeps the
+        checks declared on some parts and below (partial too). `level` (fast by default) runs each check at its
+        heaviest form at or below it: ok at fast while working; ok at heavy before calling the design done.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
         (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),
@@ -493,9 +505,11 @@ class AicadTools:
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
         each card's conventions to answer too, and `guides`, deprecated; with `only` or `skip`, `partial`: `{"only",
-        "skip", "run", "of", "passed"}`) plus the `build` counts. No images: use `render`."""
-        params = {**self._params(file, overrides, root, debug, only=_prefix_list(only), skip=_prefix_list(skip)),
-                  "checks": checks == "all"}
+        "skip", "run", "of", "passed"}`; `level` and `above`: `{"<level>": {"current", "stale", "never"}}`, what each
+        heavier level would still check) plus the `build` counts. No images: use `render`."""
+        params = {**self._params(file, overrides, root, debug, only=_prefix_list(only), skip=_prefix_list(skip),
+                                 on=_prefix_list(on)),
+                  "checks": checks == "all", "level": level}
         try:
             _validate("build", params)
         except WorkerError as err:
@@ -734,7 +748,8 @@ class AicadTools:
         and WireViz harness under <root>/out/cables/, or (`fab`) the whole fab pack under <root>/out/fab/. Refused
         (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`
         while any check fails (a failing `build_order` with its own message); `fab` also refuses `part`, `each` and
-        `checks=false`. It runs the deferred `build_order` (minutes on a large model). `each`: per-piece print files,
+        `checks=false`. It builds at the heavy check level (`build_order` and the full sweeps: minutes on a large
+        model; what is current replays from the check cache), so a pack never ships on a coarse pass. `each`: per-piece print files,
         and a machined part's STEP. `step` of an assembly is structured (M6c): a product per part class and body,
         named `<Class> <first instance path>`, an instance per placement named by its path, a product per
         alike sub-assembly, so a pattern stores its body once; a single part's STEP is flat, a product per solid.
@@ -889,17 +904,17 @@ class AicadTools:
             description="the project root (default: the server's working directory's project)")] = None,
             determinism: Annotated[bool, Field(description="also check each part builds the same twice")] = False,
             debug: Debug = False, root: Root = None, checks: Checks = "failed",
-            skills: Skills = True) -> CallToolResult:
+            skills: Skills = True, level: Level = "fast") -> CallToolResult:
         """Build every parts/*.py main part of a project, as CI does. `root` is the same as `dir` (either one).
 
         Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, every file's
         passing checks too with `checks="all"`, `skipped (no part)` for a helper module), then the total.
-        `skills` is taken as build takes it; test's text never has the skills block. Structured: `{"root", "ok",
-        "parts", "skipped"}`."""
+        `skills` is taken as build takes it; test's text never has the skills block. `level` as build's. Structured:
+        `{"root", "ok", "parts", "skipped", "level"}`."""
         if dir is not None and root is not None and test_dir(dir) != test_dir(root):  # the same project
             return self._refused("give the project as dir or root, not both")
         params = {"dir": str(test_dir(root if root is not None else dir)), "debug": debug,
-                  "determinism": determinism, "checks": checks == "all"}
+                  "determinism": determinism, "checks": checks == "all", "level": level}
         return await self._plain("test", params, lambda out: test_text(out, checks=checks == "all"))
 
     async def compare(self, options: Annotated[list[CompareOption], Field(
@@ -998,7 +1013,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     (`bad-target` with no tree: raised by the part's own code, a tree was
     recorded and it is the model's failure), or refused one of its
     `overrides` (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key), or its `only` or
-    `skip` (`unknown-check`)."""
+    `skip` (`unknown-check`), or its `on` (`unknown-path`)."""
     if code in REQUEST_ERRORS or (code == WRITE_FAILED and out_given):
         return True
     overrides = params.get("overrides") or {}
@@ -1007,7 +1022,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
         if d["level"] != ERROR:
             continue
         if (d["code"] == "bad-target" and unloaded) or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides) or (
-                d["code"] == UNKNOWN_CHECK):
+                d["code"] == UNKNOWN_CHECK) or (d["code"] == "unknown-path" and params.get("on")):
             return True
     return False
 

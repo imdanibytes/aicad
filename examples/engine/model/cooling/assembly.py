@@ -4,7 +4,7 @@ head's intake water gallery's front mouth. In the engine's axes. Its ports: `inl
 `outlet` (the thermostat housing's), what the engine's coolant check (`model/coolant.py`) opens the circuit at."""
 from aicad import Assembly, mm
 from aicad.kits import fluid, mech
-from aicad.parts import HexBolt, LipSeal
+from aicad.parts import LipSeal, Screw
 from model.cooling.dims import (
     BOSS_FRONT,
     CAVITY_FRONT,
@@ -50,14 +50,14 @@ class Cooling(Assembly):
         self.pump_pulley = PumpPulley().at(SHAFT_FRONT * mm, PUMP_Y * mm, PUMP_Z * mm, axis="+x")
         oy, oz = OUTLET
         self.outlet_ring = fluid.ORing(OUTLET_GLAND, 0 * mm).at(BLOCK_FRONT * mm, oy * mm, oz * mm, axis="+x")
-        self.pump_bolts = [HexBolt("ISO 4017 M6", length=PUMP_BOLT * mm).at(WALL_FRONT * mm, y * mm, z * mm, axis="+x")
+        self.pump_bolts = [Screw("ISO 4017 M6", length=PUMP_BOLT * mm).at(WALL_FRONT * mm, y * mm, z * mm, axis="+x")
                            for y, z in PUMP_BOLTS]
         # the thermostat on the head's rear face; the intake gallery's front mouth plugged
         self.stat_housing = ThermostatHousing()
         self.thermostat = Thermostat()
         self.stat_ring = fluid.ORing(STAT_GLAND, 0 * mm).at(STAT_BACK * mm, STAT_Y * mm, STAT_Z * mm, axis="-x")
         end = STAT_BACK + STAT_BODY
-        self.stat_bolts = [HexBolt("ISO 4017 M6", length=STAT_BOLT * mm).at(end * mm, y * mm, z * mm, axis="-x")
+        self.stat_bolts = [Screw("ISO 4017 M6", length=STAT_BOLT * mm).at(end * mm, y * mm, z * mm, axis="-x")
                            for y, z in STAT_BOLTS]
         self.gallery_ring, self.gallery_plug = plug(GALLERY_PLUG, (BLOCK_FRONT, WATER_Y, WATER_Z), "+x", (-1, 0, 0))
         for part in (*self.pump_bolts, *self.stat_bolts, self.gallery_plug):

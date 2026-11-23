@@ -6,7 +6,7 @@ from aicad import M10, Assembly, deg, mm, screw_fits
 from aicad.kits import mech
 from aicad.parts import (
     DowelPin,
-    HexBolt,
+    Screw,
     ScrewPlug,
     SealingRing,
     screw_plug,
@@ -61,7 +61,7 @@ class Block(Assembly):
     def build(self):
         self.casting = BlockCasting()
         self.caps = [MainCap(width=cap_width(i) * mm).at(cap_x(i) * mm, 0 * mm, 0 * mm) for i in range(len(MAIN_X))]
-        self.cap_bolts = [HexBolt("ISO 4017 M10", length=CAP_BOLT * mm).at(cap_x(i) * mm, s * CAP_BOLT_Y * mm,
+        self.cap_bolts = [Screw("ISO 4017 M10", length=CAP_BOLT * mm).at(cap_x(i) * mm, s * CAP_BOLT_Y * mm,
                                                                            -CAP_H * mm)
                           for i in range(len(MAIN_X)) for s in (1, -1)]
         x0 = [m - MAIN_SHELL_W / 2 for m in MAIN_X]

@@ -5,7 +5,7 @@ posts. In the engine's axes. Its ports: `air_inlet` (the throttle body's mouth),
 `manifold` (its flange's bolts' screw_fits into the head, in the engine's checks)."""
 from aicad import M6, Assembly, bar, mm, screw_fits
 from aicad.kits import fluid, mech
-from aicad.parts import HexBolt
+from aicad.parts import Screw
 from model.dims import CYL_X
 from model.head.dims import manifold_bolts
 from model.intake.dims import (
@@ -48,12 +48,12 @@ class Intake(Assembly):
         a = injector_axis()
         self.gasket = IntakeGasket()
         self.manifold = IntakeManifold()
-        self.bolts = [HexBolt("ISO 4017 M8", length=FLANGE_BOLT * mm).at(x * mm, FLANGE_FRONT * mm, z * mm, axis="-y")
+        self.bolts = [Screw("ISO 4017 M8", length=FLANGE_BOLT * mm).at(x * mm, FLANGE_FRONT * mm, z * mm, axis="-y")
                       for x, z in manifold_bolts(1)]
         self.throttle = ThrottleBody()
         self.throttle_ring = fluid.ORing(THROTTLE_GLAND, 0 * mm).at(THROTTLE_BACK * mm, PLENUM_Y * mm, THROTTLE_Z * mm,
                                                                      axis="+x")
-        self.throttle_bolts = [HexBolt("ISO 4017 M6", length=THROTTLE_BOLT * mm).at(
+        self.throttle_bolts = [Screw("ISO 4017 M6", length=THROTTLE_BOLT * mm).at(
             (THROTTLE_BACK - THROTTLE_FLANGE_T) * mm, y * mm, z * mm, axis="+x") for y, z in THROTTLE_BOLTS]
         self.shaft = ThrottleShaft()
         self.plate = ThrottlePlate()
@@ -64,7 +64,7 @@ class Intake(Assembly):
                             for i in range(len(CYL_X))]
         self.rail = FuelRail()
         ry, rz = rail_axis_yz()
-        self.rail_bolts = [HexBolt("ISO 4017 M6", length=RAIL_BOLT * mm).at(x * mm, (ry + POST_DY) * mm,
+        self.rail_bolts = [Screw("ISO 4017 M6", length=RAIL_BOLT * mm).at(x * mm, (ry + POST_DY) * mm,
                                                                            (rz - LUG_DROP) * mm, axis="-z")
                            for x in POST_X]
         for bolt in (*self.bolts, *self.throttle_bolts, *self.rail_bolts):

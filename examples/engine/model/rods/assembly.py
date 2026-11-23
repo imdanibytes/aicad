@@ -2,7 +2,7 @@
 the linkage's coupler (`parts/engine.py`), placed turned onto the engine's x (its own z along the crank pin)."""
 from aicad import M8, Assembly, deg, mm, screw_fits
 from aicad.kits import mech
-from aicad.parts import HexBolt
+from aicad.parts import Screw
 from model.dims import PIN_D, PIN_SHELL_W, PIN_WALL
 from model.rods.con_rod import ConRod
 from model.rods.dims import BOLT_LEN, BOLT_X, SHOULDER_TOP
@@ -19,7 +19,7 @@ class RodSet(Assembly):
     def build(self):
         self.rod = ConRod()
         self.cap = RodCap()
-        self.bolts = [HexBolt("ISO 4017 M8", length=BOLT_LEN * mm).at(x * mm, SHOULDER_TOP * mm, 0 * mm, axis="-y")
+        self.bolts = [Screw("ISO 4017 M8", length=BOLT_LEN * mm).at(x * mm, SHOULDER_TOP * mm, 0 * mm, axis="-y")
                       for x in (BOLT_X, -BOLT_X)]
         for bolt in self.bolts:
             self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in the cap's tapped hole "

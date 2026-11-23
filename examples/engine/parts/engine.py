@@ -68,7 +68,7 @@ from model.valvetrain.intake_camshaft import IntakeCamshaft
 
 from aicad import Angle, Assembly, deg, mm
 from aicad.kits import mech
-from aicad.parts import HexBolt
+from aicad.parts import Screw
 
 
 class Engine(Assembly):
@@ -131,7 +131,7 @@ class Engine(Assembly):
         # the top end: the head on the block's deck, the two camshafts turned by the crank at half its speed, each
         # lifting its eight follower trains (bucket, valve, retainer, collets) against their springs
         self.head = Head()
-        self.head_bolts = [HexBolt("ISO 4014 M10", length=HEAD_BOLT * mm).at(x * mm, y * mm, HEAD_BOLT_SEAT * mm,
+        self.head_bolts = [Screw("ISO 4014 M10", length=HEAD_BOLT * mm).at(x * mm, y * mm, HEAD_BOLT_SEAT * mm,
                                                                              axis="-z") for x, y in HEAD_BOLTS]
         for bolt in self.head_bolts:
             self.allow("parts-overlap", on=bolt, reason="a head bolt drawn at its major diameter in the deck's tapped "

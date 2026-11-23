@@ -3,7 +3,7 @@ taps with nuts, and the heat shield on four M6s. In the engine's axes. Its ports
 the downpipe's flange, n out of the gas: -z) and `manifold` (its studs' screw_fits into the head, in the engine's
 checks)."""
 from aicad import M6, Assembly, mm, screw_fits
-from aicad.parts import HexBolt, HexNut
+from aicad.parts import Nut, Screw
 from model.dims import CYL_X
 from model.exhaust.dims import (
     BOSS_Y,
@@ -27,9 +27,9 @@ class Exhaust(Assembly):
         self.manifold = ExhaustManifold()
         self.studs = [Stud(length=STUD * mm).at(x * mm, -MANIFOLD_Y * mm, z * mm, axis="-y")
                       for x, z in manifold_bolts(-1)]
-        self.nuts = [HexNut(NUT).at(x * mm, FLANGE_FRONT * mm, z * mm, axis="-y") for x, z in manifold_bolts(-1)]
+        self.nuts = [Nut(NUT).at(x * mm, FLANGE_FRONT * mm, z * mm, axis="-y") for x, z in manifold_bolts(-1)]
         self.shield = HeatShield()
-        self.shield_bolts = [HexBolt("ISO 4017 M6", length=SHIELD_BOLT * mm).at(
+        self.shield_bolts = [Screw("ISO 4017 M6", length=SHIELD_BOLT * mm).at(
             x * mm, BOSS_Y * mm, (SHIELD_Z + SHIELD_T) * mm, axis="-z") for x in CYL_X]
         for part in (*self.studs, *self.shield_bolts):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "

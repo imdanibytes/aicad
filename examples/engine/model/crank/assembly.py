@@ -5,7 +5,7 @@ turn with it)."""
 
 from aicad import M10, Assembly, joint, mm, screw_fits
 from aicad.kits import mech
-from aicad.parts import HexBolt
+from aicad.parts import Screw
 from model.crank.crank_pulley import CrankPulley
 from model.crank.crank_sprocket import CrankSprocket
 from model.crank.crankshaft import Crankshaft
@@ -36,7 +36,7 @@ class Crank(Assembly):
             self.port(f"pin_oil_{i + 1}", getattr(self.crankshaft, f"pin_oil_{i + 1}"))
         self.flywheel = Flywheel().at(0 * mm, 0 * mm, FLANGE_END * mm)
         face = FLANGE_END + FLYWHEEL_T
-        self.flywheel_bolts = [HexBolt("ISO 4017 M10", length=FLYWHEEL_BOLT * mm).at(x, y, face * mm, axis="-z")
+        self.flywheel_bolts = [Screw("ISO 4017 M10", length=FLYWHEEL_BOLT * mm).at(x, y, face * mm, axis="-z")
                                for x, y in bolt_circle()]
         for bolt in self.flywheel_bolts:
             self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in the flange's tapped hole "

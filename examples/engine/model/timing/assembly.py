@@ -4,7 +4,7 @@ engine's own children: the belt's tensioner slide moves them), and the two cover
 axes; the wheels along +x (`axis="+x"`: their own x, y the engine's y, z) from their front faces."""
 from aicad import Assembly, mm
 from aicad.kits import mech
-from aicad.parts import HexBolt
+from aicad.parts import Screw
 from model.dims import BLOCK_FRONT
 from model.lubrication.dims import HOUSING_FRONT
 from model.timing.cover import LOWER_POSTS, UPPER_POSTS, LowerCover, UpperCover
@@ -43,25 +43,25 @@ class Timing(Assembly):
         self.intake_pulley = CamPulley().at(FRONT * mm, INTAKE[0] * mm, INTAKE[1] * mm, axis="+x")
         self.exhaust_pulley = CamPulley().at(FRONT * mm, EXHAUST[0] * mm, EXHAUST[1] * mm, axis="+x")
         seat = FRONT + FACE - 6.0
-        self.cam_bolts = [HexBolt("ISO 4017 M10", length=CAM_BOLT * mm).at(seat * mm, y * mm, z * mm, axis="+x")
+        self.cam_bolts = [Screw("ISO 4017 M10", length=CAM_BOLT * mm).at(seat * mm, y * mm, z * mm, axis="+x")
                           for y, z in (INTAKE, EXHAUST)]
         # the back idler: its roller on a concentric hub, on a spacer, on an M10 bolt into the block's front face
         self.idler = Roller().at(ROLLER_FRONT * mm, IDLER[0] * mm, IDLER[1] * mm, axis="+x")
         self.idler_hub = Hub().at(ROLLER_FRONT * mm, IDLER[0] * mm, IDLER[1] * mm, axis="+x")
         self.idler_spacer = Spacer(length=(BLOCK_FRONT - ROLLER_BACK) * mm).at(ROLLER_BACK * mm, IDLER[0] * mm,
                                                                                 IDLER[1] * mm, axis="+x")
-        self.idler_bolt = HexBolt(STUD, length=STUD_LEN * mm).at(ROLLER_FRONT * mm, IDLER[0] * mm, IDLER[1] * mm,
+        self.idler_bolt = Screw(STUD, length=STUD_LEN * mm).at(ROLLER_FRONT * mm, IDLER[0] * mm, IDLER[1] * mm,
                                                                   axis="+x")
         # the tensioner's fixed parts: its bolt (the eccentric's pivot), spacer, spring and the spring's post
         sy, sz = stud_at(TENSIONER)
         back = ROLLER_BACK + ARM_BACK
         self.tensioner_spacer = Spacer(length=(BLOCK_FRONT - back) * mm).at(back * mm, sy * mm, sz * mm, axis="+x")
-        self.tensioner_bolt = HexBolt(STUD, length=STUD_LEN * mm).at(ROLLER_FRONT * mm, sy * mm, sz * mm, axis="+x")
+        self.tensioner_bolt = Screw(STUD, length=STUD_LEN * mm).at(ROLLER_FRONT * mm, sy * mm, sz * mm, axis="+x")
         y, foot, top = spring_seat()
         self.tensioner_spring = mech.CoilSpring(SPRING, (top - foot) * mm).at(TENSIONER_SPRING_X * mm, y * mm,
                                                                                foot * mm)
         py, pz = spring_post()
-        self.spring_post = HexBolt("ISO 4017 M8", length=POST_BOLT * mm).at(
+        self.spring_post = Screw("ISO 4017 M8", length=POST_BOLT * mm).at(
             (BLOCK_FRONT - POST_BOLT + POST_IN) * mm, py * mm, pz * mm, axis="+x")
         # the covers on their posts
         front = COVER_BACK - COVER_T
@@ -72,7 +72,7 @@ class Timing(Assembly):
             onto = HOUSING_FRONT if (y, z) in LOWER_POSTS[1:] else BLOCK_FRONT
             posts.append(CoverPost(length=(onto - COVER_BACK) * mm).at(COVER_BACK * mm, y * mm, z * mm,
                                                                                  axis="+x"))
-            bolts.append(HexBolt("ISO 4017 M6", length=COVER_BOLT * mm).at(front * mm, y * mm, z * mm,
+            bolts.append(Screw("ISO 4017 M6", length=COVER_BOLT * mm).at(front * mm, y * mm, z * mm,
                                                                                     axis="+x"))
         self.cover_posts, self.cover_bolts = posts, bolts
         for part in (*self.cam_bolts, self.idler_bolt, self.tensioner_bolt, self.spring_post, *self.cover_bolts,

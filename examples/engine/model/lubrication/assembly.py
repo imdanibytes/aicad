@@ -4,7 +4,7 @@ its gasket, drain nut and plug, and the dipstick in its tube. In the engine's ax
 strainer's mouth, n down out of the oil), what the engine's oil check (`model/oiling.py`) opens the circuit at."""
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.kits import fluid
-from aicad.parts import HexBolt, ScrewPlug, SealingRing, screw_plug, sealing_ring
+from aicad.parts import Screw, ScrewPlug, SealingRing, screw_plug, sealing_ring
 from model.dims import BLOCK_FRONT, SUMP_Z
 from model.lubrication.dims import (
     DRAIN_PLUG,
@@ -60,7 +60,7 @@ class Lubrication(Assembly):
         self.outer_rotor = OuterRotor()
         gy, gz = GALLERY_MOUTH
         self.gallery_ring = fluid.ORing(GALLERY_GLAND, 0 * mm).at(BLOCK_FRONT * mm, gy * mm, gz * mm, axis="+x")
-        self.housing_bolts = [HexBolt("ISO 4017 M8", length=HOUSING_BOLT * mm).at(HOUSING_FRONT * mm, y * mm, z * mm,
+        self.housing_bolts = [Screw("ISO 4017 M8", length=HOUSING_BOLT * mm).at(HOUSING_FRONT * mm, y * mm, z * mm,
                                                                                     axis="+x")
                               for y, z in HOUSING_BOLTS]
         self.outlet_ring, self.outlet_plug = plug(SIDE_PLUG, (PORT_X, SIDE_Y, OUTLET[1]), "+y", (0, -1, 0))
@@ -69,7 +69,7 @@ class Lubrication(Assembly):
         # the pickup on the housing's foot
         self.pickup = Pickup()
         self.pickup_ring = fluid.ORing(PICKUP_GLAND, 0 * mm).at(PORT_X * mm, PICKUP_Y * mm, SUMP_Z * mm, axis="+z")
-        self.pickup_bolts = [HexBolt("ISO 4017 M6", length=PICKUP_BOLT * mm).at(
+        self.pickup_bolts = [Screw("ISO 4017 M6", length=PICKUP_BOLT * mm).at(
             PORT_X * mm, (PICKUP_Y + dy) * mm, (SUMP_Z - FLANGE_T) * mm) for dy in PICKUP_BOLTS]
         # the filter on its nipple
         self.nipple = FilterNipple().at(HOUSING_FRONT * mm, FILTER_Y * mm, FILTER_Z * mm, axis="-x")
@@ -77,7 +77,7 @@ class Lubrication(Assembly):
         # the sump
         self.gasket = SumpGasket()
         self.sump = Sump()
-        self.sump_bolts = [HexBolt("ISO 4017 M6", length=SUMP_BOLT * mm).at(x * mm, y * mm, (TOP - SUMP_T) * mm)
+        self.sump_bolts = [Screw("ISO 4017 M6", length=SUMP_BOLT * mm).at(x * mm, y * mm, (TOP - SUMP_T) * mm)
                            for x, y in bolt_points()]
         self.drain_nut = DrainNut()
         self.drain_ring, self.drain_plug = plug(DRAIN_PLUG, (DRAIN_X, DRAIN_Y, SUMP_FLOOR), "+z", (0, 0, -1))

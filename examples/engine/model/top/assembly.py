@@ -4,7 +4,7 @@ engine's axes. Its ports: `filler` (the filler's mouth) and `cover` (its bolts' 
 engine's checks)."""
 from aicad import Assembly, bar, mm
 from aicad.kits import fluid
-from aicad.parts import HexBolt
+from aicad.parts import Screw
 from model.dims import CYL_X
 from model.head.dims import COVER_LUG_X, COVER_LUG_Y, TOP_Z
 from model.top.cam_cover import CamCover
@@ -25,7 +25,7 @@ class Top(Assembly):
     def build(self):
         self.gasket = CoverGasket()
         self.cover = CamCover()
-        self.bolts = [HexBolt("ISO 4017 M6", length=COVER_BOLT * mm).at(x * mm, side * COVER_LUG_Y * mm,
+        self.bolts = [Screw("ISO 4017 M6", length=COVER_BOLT * mm).at(x * mm, side * COVER_LUG_Y * mm,
                                                                        (TOP_Z + LUG_T) * mm, axis="-z")
                       for side in (1, -1) for x in COVER_LUG_X]
         self.tower_rings = [fluid.ORing(TOWER_GLAND, 0 * mm).at(x * mm, 0 * mm, TOP_Z * mm, axis="-z") for x in CYL_X]

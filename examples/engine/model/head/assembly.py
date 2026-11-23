@@ -4,7 +4,7 @@ ten head bolts that hold it to the block are the engine's own children (`parts/e
 sub-assemblies, and their threads in the block's taps are allowed there, bolt by bolt."""
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.kits import mech
-from aicad.parts import HexBolt, ScrewPlug, SealingRing, screw_plug, sealing_ring
+from aicad.parts import Screw, ScrewPlug, SealingRing, screw_plug, sealing_ring
 from model.dims import (
     CAM_Z,
     CYL_X,
@@ -44,7 +44,7 @@ class Head(Assembly):
         self.gasket = HeadGasket()
         self.cam_caps = [CamCap(width=w * mm).at(x * mm, cam_y(side) * mm, CAM_Z * mm) for side in (1, -1)
                          for x, w in SADDLES]
-        self.cap_bolts = [HexBolt("ISO 4017 M6", length=CAP_BOLT * mm).at(x * mm, (cam_y(side) + dy) * mm,
+        self.cap_bolts = [Screw("ISO 4017 M6", length=CAP_BOLT * mm).at(x * mm, (cam_y(side) + dy) * mm,
                                                                            (CAM_Z + CAP_H) * mm, axis="-z")
                           for side in (1, -1) for x, _ in SADDLES for dy in (CAP_BOLT_DY, -CAP_BOLT_DY)]
         for bolt in self.cap_bolts:

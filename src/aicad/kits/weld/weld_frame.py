@@ -46,7 +46,7 @@ import itertools
 import math
 
 from aicad.cards._core import Source, sourced
-from aicad.core.declaration import moved
+from aicad.core.declaration import moved as _moved_to
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
@@ -692,7 +692,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
                          source).value
             out.append(check_of(f"frame {st.case}: stiffness at ({where})", k_n >= fl, measured, f">= {st.floor}",
                                 f"{_n(k_n)}N/mm is under {st.floor}: larger tubes where the frame bends", note))
-    return moved(tuple(out), runs_at)
+    return _moved_to(tuple(out), runs_at)
 
 
 def stress_range_of(a, b, m, end, offset):

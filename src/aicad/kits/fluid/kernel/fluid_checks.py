@@ -130,6 +130,8 @@ class Chambers:
         self.solids = solids_of(cut.Shape())
         self.caps = caps
         self.box = (lo, (x1 + MARGIN, y1 + MARGIN, z1 + MARGIN))
+        self.boxes = [_bounds(shape) for _, shape in self.bodies]  # each body's, a lower bound on its distances
+        self.parts = {}  # chamber -> the parts touching it (`_chamber_parts`), read once
         corner = tuple(c + 0.01 for c in lo)
         self.outside = self.where(corner)
         self._volumes = {}
@@ -177,11 +179,23 @@ def _name(node: Built, built: Built) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
+def _bounds(shape) -> Bnd_Box:
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box)
+    return box
+
+
 def _chamber_parts(node: Built, ch: Chambers, i: int) -> list[str]:
-    """The parts whose bodies touch chamber `i`, by name."""
+    """The parts whose bodies touch chamber `i`, by name, read once per chambers model; a body whose box is
+    farther from the chamber's than the touch is not measured (#62: the engine's 400 bodies, 11 minutes)."""
+    if i in ch.parts:
+        return ch.parts[i]
     solid = ch.solids[i]
-    out = []
-    for built, shape in ch.bodies:
+    room = _bounds(solid)
+    out = ch.parts[i] = []
+    for (built, shape), box in zip(ch.bodies, ch.boxes):
+        if room.Distance(box) >= 1e-4:
+            continue
         d = BRepExtrema_DistShapeShape(solid, shape)
         if d.IsDone() and d.Value() < 1e-4:
             name = _name(node, built)
@@ -363,16 +377,21 @@ def _gap(ch: Chambers, node: Built, pts: list) -> tuple | None:
         n = max(1, int(math.dist(a, b) / step))
         samples += [tuple(x + (y - x) * k / n for x, y in zip(a, b)) for k in range(n + (b is pts[-1]))]
     best = None
+    names = [_name(node, built) for built, _ in ch.bodies]
     for p in samples:
         if any(c < l - 1e-6 or c > h + 1e-6 for c, l, h in zip(p, *inner)):
             continue
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
+        point = Bnd_Box()
+        point.Add(gp_Pnt(*p))
         near = {}
-        for built, shape in ch.bodies:
-            d = BRepExtrema_DistShapeShape(vertex, shape)
+        # nearest boxes first: a body whose box is past the second-nearest part read so far cannot be either
+        for bound, k in sorted((point.Distance(box), k) for k, box in enumerate(ch.boxes)):
+            if len(near) >= 2 and bound > sorted(near.values())[1]:
+                break
+            d = BRepExtrema_DistShapeShape(vertex, ch.bodies[k][1])
             if d.IsDone():
-                name = _name(node, built)
-                near[name] = min(d.Value(), near.get(name, math.inf))
+                near[names[k]] = min(d.Value(), near.get(names[k], math.inf))
         if len(near) < 2:
             continue
         (d1, a), (d2, b) = sorted((d, n) for n, d in near.items())[:2]

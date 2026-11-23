@@ -119,10 +119,8 @@ counts line says so
 (`partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`, or
 `FAILED — ...` when anything failed), its JSON's `ok` is false with
 `"partial": {"only", "skip", "run", "of", "passed"}`, and it exits 3 when
-what ran passed. `aicad build --fail-fast` (#62) runs the checks cheapest first, by their
-last measured seconds, and stops at the first that fails: partial as
-above, its counts line `12 of 156 checks run (--fail-fast: stopped at its first
-failure, engine: turns(cycle))`. `aicad test` with --only or --skip builds each file so and is never
+what ran passed. `aicad build --fail-fast` (#62) runs the checks cheapest first and stops at the first that fails, partial
+as above. `aicad test` with --only or --skip builds each file so and is never
 ok (exit 3 when every file passed what ran; its last line says it is not
 a pass of the project). A prefix that starts no check's name is refused:
 `build` reports an `unknown-check` error listing the prefixes the model's

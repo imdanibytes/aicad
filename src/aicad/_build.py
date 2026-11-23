@@ -246,12 +246,8 @@ def build(
     nor calls a port or an allow unused (a skipped check could use it). An
     empty prefix raises `bad-check-args`.
 
-    `fail_fast` (`aicad build --fail-fast`, #62) runs the checks cheapest
-    first (by their last measured seconds) and stops at the first that
-    fails: the result is partial too, its counts line `12 of 156 checks run
-    (--fail-fast: stopped at its first failure, engine: turns(cycle))`; one that never
-    stops ran them all and passes no differently than without it, but for
-    being partial (a future build script folds it in as a setting).
+    `fail_fast` (`--fail-fast`, #62): the checks cheapest first, stopped at the first that fails; partial
+    too (`12 of 156 checks run (--fail-fast: stopped at its first failure, engine: turns(cycle))`).
 
     A part already recorded under another profile (an earlier `build()`
     with different fits), or recorded before these overrides applied, is

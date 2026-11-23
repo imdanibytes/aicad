@@ -95,9 +95,9 @@ def test_check_results_unchanged(key, example, target, only, tmp_path):
     from aicad import build_file
 
     root = _copy(example, tmp_path)
-    result = build_file(target, root=root, only=list(only))
+    result = build_file(target, root=root, only=list(only), level="heavy")  # each reach read in full, as recorded
     reply = result.to_dict()
-    got = {"checks": _rel(unlevelled(reply["checks"], "fast"), root),
+    got = {"checks": _rel(unlevelled(reply["checks"]), root),
            "diagnostics": _rel(reply["diagnostics"], root)}
     assert got["checks"], f"{key}: no check ran"
     if RECORD:

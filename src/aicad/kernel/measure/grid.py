@@ -2,6 +2,7 @@
 bands (`kernel.measure.sweep`) or, for several axes, over the grid of their poses (`_grid_sweep`, a cable's box of
 poses `_cable_box`, and lines of poses grouped by axis); `Swept` (`_swept`) sweeps each of its declarations."""
 
+import bisect
 import dataclasses
 import itertools
 import math
@@ -48,13 +49,31 @@ def _picked(n: int) -> list[int]:
 
 
 def _rest(decl: RigidSweep) -> float | None:
-    """The rest pose's t (`RigidSweep.rest_t`) where a lighter form reads it: one of heavy's steps, or a sweep heavy
-    proves between its steps (no unit turning, no follower: those pairs heavy reads at its samples alone, so a touch
+    """The rest pose's t (`RigidSweep.rest_t`) where a lighter form reads it (and heavy, as a step: `_with_rest`): one
+    of heavy's steps, or a sweep heavy proves between its steps (no unit turning, no follower: those pairs heavy reads at its samples alone, so a touch
     between them would be one heavy never sees); else None."""
     rest = decl.rest_t
     if rest is None or decl.between is None:
         return None
     return rest if any(abs(rest - t) <= 1e-9 for t in decl.ts) or not _turning(decl) else None
+
+
+def _with_rest(decl: RigidSweep) -> RigidSweep:
+    """`decl` with its rest pose (`_rest`) read exactly as a step of its own when none of its steps is there: heavy's,
+    so it reads every pose a lighter form reads (spec §2). Its bisection alone stops at `REFINE` of stroke and never
+    starts from a touch the slack parts, so a touch microns long at the rest pose (two pins built tangent) would pass
+    heavy while fast and medium failed on it."""
+    rest = _rest(decl)
+    if rest is None or len(decl.ts) != len(decl.steps) or any(abs(rest - t) <= 1e-9 for t in decl.ts):
+        return decl
+    k = bisect.bisect(decl.ts, rest)
+    return dataclasses.replace(decl, steps=(*decl.steps[:k], decl.between(rest), *decl.steps[k:]),
+                               ts=(*decl.ts[:k], rest, *decl.ts[k:]))
+
+
+def _rest_of(slide) -> float | None:
+    """The t of a slide's (or a box's axis's) built position along its range: a line's `rest_t`."""
+    return (slide.at - slide.lo) / (slide.hi - slide.lo) if slide.hi != slide.lo else None
 
 
 def _sampled(decl: RigidSweep, form: str) -> tuple[RigidSweep, str]:
@@ -124,6 +143,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
         if note:
             result = dataclasses.replace(result, message=result.message + note)
         return _formed(result, form, lead)
+    decl = _with_rest(decl)  # heavy reads the rest pose too: every pose a lighter form reads
     bands, broken = _Bands(node, decl, shared), None
     if decl.belts or _rolled_units(decl):  # a rolled body past its range (a chain's stroke) fails there too
         stepped = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
@@ -728,7 +748,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                 at, ts, span = grid.line(k, ps)
                 line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
                                   fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow,
-                                  straight=True)  # one slide's shifts on the others' fixed lines
+                                  straight=True, rest_t=_rest_of(grid.slides[k]))  # one slide's shifts on the others'
+                # fixed lines, its built position read too (as `_coarse_grid` reads it)
                 result = _rigid_sweep(node, line, shared)
                 if not result.passed:
                     return result
@@ -791,13 +812,15 @@ def _coarse_grid(node: Built, decl: RigidSweep, form: str) -> CheckResult:
         held = [[x.at] if j in grid.skip or form != "medium" else sorted({x.lo, x.at, x.hi})
                 for j, x in enumerate(grid.slides) if j != k]
         x = grid.slides[k]
-        rest = (x.at - x.lo) / (x.hi - x.lo) if x.hi != x.lo else 0.0
+        rest = _rest_of(x) or 0.0
         ts = sorted({*(j / grid.n for j in _picked(grid.n)), rest}) if form == "medium" else [0.0, rest, 1.0]
         for ps in itertools.product(*held):
             at, _, _ = grid.line(k, ps)
             for t in ts:
                 add(at, t)
-    line = RigidSweep(steps=tuple(steps), pairs=pairs, fix=decl.fix, source=decl.source, belts=decl.belts,
+    belts = tuple(x for x in decl.belts if any(x is a or x is b for a, b in pairs))  # the kept pairs' alone, as heavy
+    # re-solves each line's: a belt is never solved at a pose heavy never solves it at
+    line = RigidSweep(steps=tuple(steps), pairs=pairs, fix=decl.fix, source=decl.source, belts=belts,
                       name=decl.name, allow=decl.allow, code=decl.code, fix_for=decl.fix_for, bent=decl.bent)
     result = _rigid_sweep(node, line, {})
     if form == "medium":
@@ -1003,7 +1026,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
                 ts = tuple(j / grid.n for j in range(grid.n + 1))
                 line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts,
                                   stroke=ax.hi - ax.lo, fix=decl.fix, source=decl.source, belts=belts, name=decl.name,
-                                  allow=decl.allow)
+                                  allow=decl.allow, rest_t=_rest_of(ax))
                 result = _rigid_sweep(node, line, shared)
                 if not result.passed:
                     return result

@@ -5,12 +5,13 @@ here that fails at fast or medium fails at heavy, and the "no invented failures"
 and fail at heavy only (a clash between the sampled poses).
 
 The toys: a carriage on one slide past a thin post (`Line`), and a tool on a two-slide stage past a post (`Stage`),
-both of axis-aligned boxes, so where they touch is plain arithmetic."""
+both of axis-aligned boxes, so where they touch is plain arithmetic; and curved bodies built tangent at a pose none of
+heavy's steps reads (`Pins`, `Balls`), a touch so brief along the stroke that only reading the rest pose finds it."""
 import re
 
 import pytest
 
-from aicad import Angle, Assembly, Box, Length, Part, build, deg, mm
+from aicad import Angle, Assembly, Box, Cylinder, Datum, Length, Part, Revolve, Sketch, build, deg, mm
 from aicad.checks import RigidSweep, Swept
 from aicad.kits import mech
 from aicad.levels import forms
@@ -140,6 +141,83 @@ def test_fast_and_medium_read_the_rest_pose_a_clash_where_it_is_built():
     assert clear["fast"].message.startswith("clear at the rest and end poses (fast): clear at 3 steps"), \
         clear["fast"].message
     assert clear["medium"].message.startswith("clear at 12 poses"), clear["medium"].message
+    assert clear["heavy"].message.startswith("clear at 12 steps"), clear["heavy"].message  # its 11 and the rest pose
+
+
+class Pin(Part):
+    """A pin `r` in radius, 10mm long up z from its origin."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    r: Length = 5 * mm
+
+    def build(self):
+        self.body = Cylinder(self.r, 10 * mm)
+
+
+class Ball(Part):
+    """A ball `r` in radius about its origin."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    r: Length = 5 * mm
+
+    def build(self):
+        self.axial = Datum.frame(normal="-y")
+        half = Sketch.path(start=(0 * mm, -self.r)).arc_to((0 * mm, self.r), through=(self.r, 0 * mm)).close()
+        self.body = Revolve(half.on(self.axial))
+
+
+class Pins(Assembly):
+    """Two 10mm pins side by side across the stroke, built tangent at x = 33.3mm on a slide -50 to 50mm (heavy's
+    steps every 10mm): they touch over a few microns of travel, under heavy's 0.1mm bisection."""
+
+    def build(self):
+        self.cx = Blk().at(33.3 * mm, 0 * mm, 40 * mm)
+        self.pin = Pin().at(33.3 * mm, 0 * mm, 0 * mm)
+        self.post = Pin().at(33.3 * mm, 10 * mm, 0 * mm)
+        self.x = mech.Slide(self.cx, along=(1, 0, 0), range=(-50 * mm, 50 * mm), at=33.3 * mm, carried=[self.pin])
+
+    def checks(self):
+        yield mech.turns_ok(self, self.x)
+
+
+class Balls(Assembly):
+    """A ball on a two-slide stage built at (33.3, 12.7)mm under a ball it touches from below: every move of x or y
+    parts them, so they touch at the rest pose alone. `ride`: y rides on the upper ball (the pair swept along x
+    alone, y held where built)."""
+
+    ride = False
+
+    def build(self):
+        self.cx = Blk().at(33.3 * mm, 12.7 * mm, 40 * mm)
+        self.cy = Blk().at(33.3 * mm, 12.7 * mm, 60 * mm)
+        self.tool = Ball().at(33.3 * mm, 12.7 * mm, 0 * mm)
+        self.post = Ball().at(33.3 * mm, 12.7 * mm, 10 * mm)
+        self.x = mech.Slide(self.cx, along=(1, 0, 0), range=(-50 * mm, 50 * mm), at=33.3 * mm,
+                            carried=[self.cy, self.tool])
+        self.y = mech.Slide(self.cy, along=(0, 1, 0), range=(-50 * mm, 50 * mm), at=12.7 * mm, carried=[self.tool],
+                            rides=[self.post] if self.ride else [])
+
+    def checks(self):
+        yield mech.turns_ok(self, [self.x, self.y])
+
+
+class RidingBalls(Balls):
+    ride = True
+
+
+@pytest.mark.parametrize("make", [Pins, Balls, RidingBalls], ids=["line", "stage", "riding"])
+def test_a_touch_only_at_the_rest_pose_fails_every_level_heavy_too(make):
+    """Built tangent between heavy's steps: fast and medium read the rest pose and fail, so heavy must too (§2: a
+    lighter form never reports a failure heavy would not). Heavy reads the rest pose exactly, as a step of its own
+    (a line of a box: each slide's rest pose on it)."""
+    got = at_levels(make)
+    for level, check in got.items():
+        assert check.status == "fail", (level, check.message)
+        assert check.message.startswith("at cx at 33.3mm"), (level, check.message)
+        assert " and " in check.message and ".post touch or overlap" in check.message, (level, check.message)
+    never_invented(got)
 
 
 def test_medium_reads_12_steps_of_a_longer_sweep_and_heavy_all_of_them():
@@ -204,3 +282,17 @@ def test_a_gear_pair_fast_reads_its_built_pose_and_last_sample(misphase):
     else:
         assert got["fast"].status == "fail" and got["fast"].code == "gear-interference", got["fast"].message
     never_invented(got)
+
+
+def test_the_heavy_test_helper_skips_build_order_alone_and_refuses_any_other_unknown_name():
+    """`tests.helpers.swept_in_full`: heavy without the default build_order, a model owing none built plainly, and a
+    misspelt `only=` refused as a plain build refuses it."""
+    from tests.helpers import swept_in_full
+
+    at_heavy = swept_in_full(build)
+    names = [c.name for c in at_heavy(Line(post_x=200 * mm)).checks]
+    assert names == ["turns(car)"], names
+    lone = at_heavy(Blk())  # a part: no build_order to skip
+    assert not [d for d in lone.diagnostics if d.level == "error"], lone.diagnostics
+    typo = at_heavy(Line(post_x=200 * mm), only=["turnz"])
+    assert [d.code for d in typo.diagnostics if d.level == "error"] == ["unknown-check"], typo.diagnostics

@@ -25,8 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries, mismatch, unlevelled
-from tests.helpers import swept_in_full
+from tests.golden_compare import as_recorded, assert_entries, mismatch, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "e4_members.json.gz"
@@ -126,7 +125,7 @@ def test_chain_rig_results_unchanged(key, module, cls, params, attrs):
     if attrs:
         kind = type(cls, (kind,), {k: (v * mm if k in ("over",) else v) for k, v in attrs.items()})
     rig = kind(**{k: v * mm for k, v in params.items()})
-    got = _reply(swept_in_full(build)(rig))  # the sweeps in full, as recorded
+    got = _reply(as_recorded(build)(rig))  # the sweeps in full, as recorded
     assert got["checks"], f"{key}: no check ran"
     _compare(f"rig:{key}", got)
 

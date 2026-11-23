@@ -908,3 +908,11 @@ def test_a_short_chains_refusal_names_no_reverse():
     """A chain too short for its slide (position 0: negating it changes nothing) keeps the stroke's fix alone."""
     c = _turns(type("Short", (Run,), {})(stroke=200 * mm))
     assert not c.passed and "reverse" not in c.message, c.message
+
+
+# check levels: these tests mean the certified sweep (the exact pose a part first meets). Rebound here, at the end, so
+# no line above moves: the e4 members golden records this module's lines (its rigs' sources); `build` is read when a
+# test calls it.
+from tests.helpers import swept_in_full  # noqa: E402
+
+build = swept_in_full(build)

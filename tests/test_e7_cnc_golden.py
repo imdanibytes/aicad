@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries, mismatch, unlevelled
+from tests.golden_compare import as_recorded, assert_entries, mismatch, unlevelled
 
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "golden" / "e7_cnc.json.gz"
@@ -102,9 +102,11 @@ def test_cnc_results_unchanged(key, project, target, tmp_path):
     from aicad import build_file
 
     root = Path(shutil.copytree(REPO / project, tmp_path / Path(project).name, ignore=IGNORE))
-    result = build_file(target, root=root)
+    # check levels: at heavy, the level the golden was recorded at (every check at its exact form), its build_order
+    # left out as it was then
+    result = as_recorded(build_file)(target, root=root)
     reply = result.to_dict()
-    got = {"checks": _rel(unlevelled(reply["checks"], "fast"), root),
+    got = {"checks": _rel(unlevelled(reply["checks"]), root),
            "diagnostics": _rel(reply["diagnostics"], root)}
     if key == "router":
         got["controller"] = _rel(_controller(result), root)

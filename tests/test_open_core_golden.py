@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 from threadpoolctl import threadpool_limits
 
-from tests.golden_compare import assert_entries, mismatch, same, unlevelled
+from tests.golden_compare import as_recorded, assert_entries, mismatch, same, unlevelled
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
@@ -189,7 +189,10 @@ def _record(target: str, tmp_path: Path) -> dict:
     # one BLAS thread, as under -n (the plugin's OMP_NUM_THREADS=1): a solve's last bits, and the order of the
     # contributions at noise level that the stiffness lines list, would otherwise depend on how the run was started
     with threadpool_limits(1):
-        result = build_file(file, root=root, level="heavy" if fab else "fast", overrides=OVERRIDES.get(target))
+        # check levels: at heavy, the level the golden was recorded at; its build_order left out as it was then, but
+        # where the example's tests export a fab pack, which runs it
+        result = (build_file(file, root=root, level="heavy", overrides=OVERRIDES.get(target)) if fab else
+                  as_recorded(build_file)(file, root=root, overrides=OVERRIDES.get(target)))
     reply = result.to_dict()
     got = {"ok": reply["ok"], "checks": _rel(unlevelled(reply["checks"]), root),
            "diagnostics": _rel(reply["diagnostics"], root)}

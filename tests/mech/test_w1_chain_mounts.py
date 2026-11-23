@@ -113,7 +113,7 @@ def probes(monkeypatch):
 
 
 def _turns(kind, **params):
-    result = build(kind(**params))
+    result = build(kind(**params), level="heavy", skip=["build_order"], refuse_unknown=False)  # the certified sweep
     [c] = [c for c in result.checks if c.name.startswith("turns")]
     return c, result
 

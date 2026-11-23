@@ -9,6 +9,7 @@ from aicad import Assembly, Box, Length, Load, N, Part, Pose, build, deg, joint,
 from aicad.kits import mech
 from aicad.kits.mech import BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, PillowBlock, Rail, screw_data as sd
 from tests.mech.test_lead_screw import Stand
+from tests.helpers import swept_in_full
 
 
 class Plate(Part):
@@ -308,7 +309,8 @@ def test_a_ball_screw_pair_is_a_train_link_as_a_lead_screw_is():
             yield mech.turns_ok(self, train)
             yield mech.drives_ok(self.motor, train, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
 
-    checks = {c.name: c for c in build(Trained()).checks if not c.name.startswith("holes")}
+    # check levels: the certified sweep, whose message names the pose it reached
+    checks = {c.name: c for c in swept_in_full(build)(Trained()).checks if not c.name.startswith("holes")}
     assert all(c.passed for c in checks.values()), [c.message for c in checks.values() if not c.passed]
     assert "screw -9000deg (table +100mm)" in checks["turns(screw, table)"].message  # 4mm a turn, the rest up
     assert checks["drives(motor)"].measured.to(N * mm) == pytest.approx(107.8, abs=0.5)

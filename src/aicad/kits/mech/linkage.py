@@ -343,6 +343,7 @@ class Linkage(Exported):
                 carrying.append((pin.a, bolts))
         self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
+        self.timed: list = []  # the `CamDrive`s timed to it (by=), each adding itself: they move with its drive
         self.catches = tuple(catches)
         for c in self.catches:
             if not isinstance(c, Catch):
@@ -682,10 +683,21 @@ class Linkage(Exported):
         return _link_parts(link) + self._carried(link)
 
     def ported_parts(self) -> tuple:
+        """`Exported.ported_parts`: every link's members; those carried with the ground (a pin's bolts there: the
+        engine's oil pump housing the crank turns in), which never move, as the child holding them, at any depth of
+        the assembly (#53)."""
+        frame = self.frame
+
+        def child(p):
+            node = p
+            while node is not None and node.owner is not frame:
+                node = node.owner
+            return p if node is None else node
+
         out = []
         for link in self.links:
-            out.extend(self.members(link))
-        return tuple(out)
+            out.extend(self.members(link) if link is not self.ground else (child(p) for p in self.members(link)))
+        return tuple(dict.fromkeys(out))
 
     @property
     def frame(self):
@@ -718,20 +730,22 @@ class Linkage(Exported):
         return tuple(out)
 
     def to(self, angle) -> Moved:
-        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose."""
+        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; the cam drives timed to it
+        (`timed`) turned and their followers lifted there too."""
         source = caller_source()
         a = _deg(angle, "Linkage.to angle", source)
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
-        return Moved(self.label(a), self.moves(a), (self,))
+        return Moved(self.label(a), (*self.moves(a), *(m for d in self.timed for m in d.moves(a))), (self,))
 
     def kinematics(self):
         """The linkage as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.LinkageKind`): its coordinates, bodies and
-        poses, and its `turns` sweep."""
+        poses, and its `turns` sweep; with cam drives timed to it (`timed`), `cam_drive.TimedKind`: it and they as one
+        motion of its drive."""
         # lazily: kinds imports mech.checks, which imports this module
         from aicad.kits.mech.kinds import LinkageKind
 
-        return LinkageKind(self)
+        return self.timed[0].timed_kind() if self.timed else LinkageKind(self)
 
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin

@@ -246,10 +246,11 @@ constant-velocity ramps; lift, velocity, acceleration and jerk continuous but at
 outline is the flat follower's envelope (or a roller's pitch curve offset), a concave flank refused; `mech.Camshaft(
 lobes, d=, length=, journals=)` and `mech.Cam(lobe, bore=)` the parts; `mech.CamDrive(shaft, [mech.CamFollower(part,
 lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=, by=linkage, ratio=0.5, timing=)` the motion
-(`place()`, `to(c)`, `turns_ok`, `render --animate`), timed to a linkage's drive and swept with it, and
-`cams.checks(speed=)` its followers' acceleration, no float, coil bind, Hertz contact and face width:
+(`place()`, `to(c)`, `turns_ok`, `render --animate`), timed to a linkage's drive and part of its motion (every drive
+timed to it swept and animated with it), and `cams.checks(speed=)` its followers' acceleration, no float, coil bind,
+Hertz contact and face width:
 
-    yield mech.turns_ok(self, [self.cycle, self.cams])
+    yield mech.turns_ok(self, self.cycle)                 # or [self.cycle, self.intake, self.exhaust]: one sweep
     yield from self.cams.checks(speed=6500 * rpm)
 
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`

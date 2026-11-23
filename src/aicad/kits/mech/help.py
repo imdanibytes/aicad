@@ -664,14 +664,15 @@ _CAMS = (
     "    (range=, at= otherwise: the cam's own turn). cams.lift(i, a), travel(i, a), cam_turn(a), to(a*deg).",
     "",
     "  In checks():",
-    "  yield mech.turns_ok(self, [self.cycle, self.cams])   pistons and valves swept together (one coordinate)",
+    "  yield mech.turns_ok(self, self.cycle)               pistons and every drive timed to the crank swept",
+    "    together (one coordinate, each cam at its own ratio and timing); [cycle, intake, exhaust] is the same",
     "  yield from self.cams.checks(speed=6500*rpm, margin=1.2, allowable=1200*MPa, bind=0.5*mm, edge=1*mm)",
     "    follower acceleration  the peaks at the drive's speed (max_accel= a limit)",
     "    no float               the spring at every lift >= margin x the train's mass x its deceleration",
     "    coil bind              installed - (lift - lash) >= the spring's solid length + bind",
     "    contact stress         Hertz line contact at the nose and on the flanks, at rest and at speed",
     "    follower face          max |p'| within the flat face's radius less edge (a roller: its pressure angle)",
-    "  self.port(\"cams\", self.cams); aicad render --animate cycle,cams",
+    "  self.port(\"cycle\", self.cycle); aicad render --animate cycle   the crank and every drive timed to it",
 )
 
 

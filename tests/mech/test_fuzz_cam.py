@@ -4,15 +4,19 @@
 - lift, velocity, acceleration and jerk are continuous at every junction of the flanks, and the duration at the
   stated lift is the one stated;
 - a lobe's outline (flat or roller) closes round the shaft: one counterclockwise turn of small steps, no crossing;
-- the spring's hold on the follower train falls as the speed rises, as its square."""
+- the spring's hold on the follower train falls as the speed rises, as its square;
+- two drives timed to one linkage (`cam_rig.Pair`) at random timings: at every crank angle c of the linkage's sweep
+  (the combined `turns`' own pose between its steps), each shaft has turned ratio·(c - at) and each follower stands
+  out by its lobe's lift at ratio·c + timing (or its lash), from where it is built."""
 import math
 
-from hypothesis import assume, given
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from aicad import Part, deg, g, mm, rpm
+from aicad import Part, build, deg, g, mm, rpm
 from aicad.kits import mech
 from aicad.kits.mech import camshaft as C
+from tests.mech import cam_rig as R
 
 bases = st.floats(min_value=10.0, max_value=25.0)
 lifts = st.floats(min_value=3.0, max_value=12.0)
@@ -119,3 +123,38 @@ def test_the_lift_is_one_turn_periodic_and_continuous_past_180(c, t):
     e = 1e-7
     for x in (180.0, -180.0):
         assert math.isclose(c.lift(x - e), c.lift(x + e), abs_tol=1e-4)
+
+
+class _Posed(R.Pair):
+    """`Pair` with no checks: its poses are read, not swept."""
+
+    def checks(self):
+        return iter(())
+
+
+def _reach(timing: float, crank: float) -> float:
+    return R.CURVE.base.value + max(R.CURVE.lift(0.5 * crank + timing), R.LASH)
+
+
+@settings(max_examples=8 if settings.default.max_examples < 1000 else 200, deadline=None)
+@given(st.floats(min_value=-360.0, max_value=360.0), st.floats(min_value=-360.0, max_value=360.0),
+       st.lists(st.floats(min_value=0.0, max_value=1.0), min_size=1, max_size=6))
+def test_each_follower_in_the_combined_sweep_stands_at_its_lift(intake, exhaust, ts):
+    rig = type("Timed2", (_Posed,), {"intake": intake, "exhaust": exhaust})()
+    result = build(rig)
+    assert not [d for d in result.diagnostics if d.level == "error"]
+    kind = rig.cycle.kinematics()
+    sweep = kind.sweep(rig)  # the combined `turns` declaration: its steps and its pose between them
+    at = rig.cycle.at
+    for t in ts:
+        c = rig.cycle.lo + t * (rig.cycle.hi - rig.cycle.lo)
+        _, moves = sweep.between(t)
+        moved = {id(p): m for p, m in moves}
+        for drive, valve, shaft, timing in ((rig.intake_cams, rig.intake_valve, rig.intake_cam, intake),
+                                            (rig.exhaust_cams, rig.exhaust_valve, rig.exhaust_cam, exhaust)):
+            assert math.isclose(drive.cam_turn(c), 0.5 * c + timing, abs_tol=1e-9)
+            want = _reach(timing, c) - _reach(timing, at)
+            shift = moved[id(valve)].shift
+            assert math.isclose(shift[2], -want, abs_tol=1e-9) and shift[:2] == (0.0, 0.0), (c, shift, want)
+            assert math.isclose(moved[id(shaft)].turn, 0.5 * (c - at), abs_tol=1e-6)
+        assert id(rig.piston) in moved  # the linkage moves with them

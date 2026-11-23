@@ -113,7 +113,11 @@ def _frame_moves(built, motions, t: float, stub):
     (`Mech.moves`: a linkage grounded on another's link carried by it)."""
     from aicad.kernel.measure import _step_moves
 
-    mech = Mech(built.part, motions)
+    kinds = {}  # one motion named twice is moved once (a cam drive timed to a linkage is the linkage's motion)
+    for m in motions:
+        k = m.kinematics()
+        kinds.setdefault(id(k.motion), k)
+    mech = Mech(built.part, tuple(kinds.values()))
     moved = mech.moves(tuple(c.lo + t * (c.hi - c.lo) for c in mech.coordinates))
     return _step_moves(built, stub, moved.moves)
 

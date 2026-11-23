@@ -2,7 +2,7 @@
 each a bucket, a valve and a retainer (its face at its own origin, its body down its own -z), a still head (two
 rails beside the buckets), and a still stop under the valves (`Rig.stop_z`: moved up, a valve meets it at full
 lift); and `Timed`, the same over a slider-crank whose piston rises under valve 0, the cam timed to its crank."""
-from aicad import Angle, Assembly, Box, Cylinder, Part, deg, gap, mm, rpm
+from aicad import Angle, Assembly, Length, Box, Cylinder, Part, deg, gap, mm, rpm
 from aicad.kits import mech
 
 CURVE = mech.LiftCurve(17 * mm, 8 * mm, 110 * deg, at=1 * mm, ramp=(0.25 * mm, 25 * deg))
@@ -139,3 +139,89 @@ class Timed(Rig):
 
     def checks(self):
         yield mech.turns_ok(self, [self.cycle, self.cams])
+
+
+# --- two cam drives on one slider-crank: an intake and an exhaust camshaft, one coordinate -----------------------------
+ONE_LOBE = [mech.Lobe(CURVE, width=14 * mm, z=20 * mm, phase=0 * deg)]
+
+
+class WidePiston(Part):
+    """The piston with its crown 69mm along its own +z (the rig's +x, 22 to 91 placed): under both valves."""
+
+    def build(self):
+        self.crown = Box(20 * mm, 20 * mm, 69 * mm).at(0 * mm, 0 * mm, -5 * mm)
+
+
+class Finger(Part):
+    """A tab the exhaust train carries (`Pair.finger`), under the intake's retainer: x 32 to 60, its top `top`."""
+
+    top: Length = 0 * mm
+
+    def build(self):
+        self.tab = Box(28 * mm, 8 * mm, 4 * mm).at(46 * mm, 0 * mm, self.top - 4 * mm)
+
+
+class Pair(Assembly):
+    """One slider-crank (`Timed`'s, its piston `WidePiston`, rising to z -45 at top dead centre, crank 0, 360 and
+    720) and two one-lobe camshafts on one axis (x, z 80), each timed to the crank at half its speed: the intake's
+    (x 0 to 45, its valve at x 27) and the exhaust's (x 50 to 95, its valve at x 77), both over the crown. `intake`
+    and `exhaust` are the timings: 90 and -90deg put each nose at a bottom dead centre (crank 540 and 180), clear.
+    Built at `angle` (180: the exhaust valve fully open, where a sweep leaving it frozen meets the rising piston).
+    `finger`: the exhaust train carries a tab `FINGER_GAP` under the intake's retainer as built, which the intake's
+    opening runs into while the exhaust stays shut."""
+
+    angle: Angle = 180 * deg
+    intake = 90.0
+    exhaust = -90.0
+    finger = False
+    FINGER_GAP = 2.0
+
+    def build(self):
+        self.ground = Ground()
+        self.crank = Crank()
+        self.rod = Rod()
+        self.piston = WidePiston()
+        self.cycle = mech.Linkage(
+            self.ground, [mech.LinkPin("main", self.ground, (0, 0), self.crank, (0, 0), bolt=self.main_bolts()),
+                          mech.LinkPin("big end", self.rod, (0, 0), self.crank, (0, CRANK_R)),
+                          mech.LinkPin("gudgeon", self.piston, (0, 0), self.rod, (0, ROD_L))],
+            slides=[mech.LinkSlide("bore", self.piston, (0, 0), self.ground, (0, 0), along=(0, 1))],
+            drive="main", range=(0 * deg, 720 * deg), at=self.angle, normal="+x", origin=(27, 0, -135),
+            guess={self.rod: (0, CRANK_R, 0 * deg), self.piston: (0, CRANK_R + ROD_L, 0 * deg)}, name="cycle")
+        self.cycle.place()
+        self.port("cycle", self.cycle)
+        self.head = [Rail().at(0 * mm, 22 * mm, 0 * mm), Rail().at(0 * mm, -22 * mm, 0 * mm)]
+        self.intake_cam = mech.Camshaft(ONE_LOBE, d=20 * mm, length=45 * mm)
+        self.exhaust_cam = mech.Camshaft(ONE_LOBE, d=20 * mm, length=45 * mm)
+        self.intake_valve = ValveSet()
+        self.exhaust_valve = ValveSet()
+        carried = []
+        if self.finger:
+            self.tab = Finger(top=self.finger_top() * mm)
+            carried = [self.tab]
+        self.intake_cams = mech.CamDrive(self.intake_cam, [self.follower(self.intake_valve)], axis="+x",
+                                         origin=(0, 0, AXIS_Z), by=self.cycle, ratio=0.5, timing=self.intake * deg,
+                                         name="intake cams")
+        self.exhaust_cams = mech.CamDrive(self.exhaust_cam, [self.follower(self.exhaust_valve, carried)], axis="+x",
+                                          origin=(50, 0, AXIS_Z), by=self.cycle, ratio=0.5,
+                                          timing=self.exhaust * deg, name="exhaust cams")
+        self.intake_cams.place()
+        self.exhaust_cams.place()
+        self.port("intake_cams", self.intake_cams)
+        self.port("exhaust_cams", self.exhaust_cams)
+
+    def main_bolts(self) -> list:
+        """What the crank turns in on the ground (`LinkPin bolt=`): none."""
+        return []
+
+    def follower(self, valve, carried=()):
+        return mech.CamFollower(valve, 0, along="-z", lash=LASH * mm, face=30 * mm, spring=SPRING, installed=37 * mm,
+                                carried=carried, rides=self.head)
+
+    def finger_top(self) -> float:
+        """The tab's top: `FINGER_GAP` under the intake retainer's underside (its own z -26) as built."""
+        lift = CURVE.lift(0.5 * self.angle.value + self.intake)
+        return AXIS_Z - (CURVE.base.value + max(lift, LASH)) - 26.0 - self.FINGER_GAP
+
+    def checks(self):
+        yield mech.turns_ok(self, [self.cycle, self.intake_cams, self.exhaust_cams])

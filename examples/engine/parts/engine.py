@@ -14,8 +14,9 @@ crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. aicad'
 direct children of one assembly, so a piston and its rod are two sub-assemblies (`PistonSet`, `RodSet`), not one.
 
 What it checks (`model/bottom_end.py`): the displacement from the bores and the solved stroke, the deck height stack
-and the crowns at the deck at TDC, the cycle swept over 720deg (`mech.turns_ok`: the rods clear the skirt, the
-bulkheads and each other, the counterweights the pistons, each piston kept in its bore by its slide's guides), the
+and the crowns at the deck at TDC, the cycle swept over 720deg with both cam drives (`mech.turns_ok`, from
+`model/top_end.py`: the rods clear the skirt, the bulkheads and each other, the counterweights the pistons, each piston
+kept in its bore by its slide's guides; the valves clear the pistons, the head and each other), the
 main and big-end bearings (`mech.PlainBearing`: oil clearance, crush, specific load at peak firing, the film at the
 redline) and the crank's end float (`mech.EndFloat`), the fits (`mech.fits_ok`), the rods' buckling and the gudgeon
 pins' bending and shear at peak cylinder pressure, and the main caps' bolts' clamp against the peak main load.
@@ -146,6 +147,7 @@ class Engine(Assembly):
         self.exhaust_valves = [ExhaustValveSet() for _ in valves()]
         self.intake_cams = self._drive(1, self.intake_cam, self.intake_valves, INTAKE_TIMING, "intake cams")
         self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.exhaust_valves, EXHAUST_TIMING, "exhaust cams")
+        self.port("cycle", self.cycle)  # aicad render --animate cycle: the crank, the pistons and both cam drives
         # the intake, the exhaust, the cam cover and the ignition on the head
         self.intake = Intake()
         self.exhaust = Exhaust()

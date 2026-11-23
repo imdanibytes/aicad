@@ -49,22 +49,16 @@ def swept_in_full(build_fn):
     """`build_fn` (`aicad.build` or `aicad.project.build_file`) at check level heavy, for a module whose tests mean
     a check's heaviest form (a sweep certified between its steps, a reach's whole approach, a leak's trail): check
     levels (spec `2026-11-22-aicad-check-levels-design.md`). Without the default `build_order` heavy adds to every
-    assembly (`--skip build_order`): those tests name the checks they declare. Every other unknown check name is
-    refused as a plain build refuses it: a model that owes no build_order (a part, an assembly of one child) is built
-    again without the skip only when `--skip build_order` is the one name its refusal names. A call's own `level=` or
-    `skip=` wins."""
+    assembly: those tests name the checks they declare. A call naming its checks (`only=`) leaves build_order out by
+    that alone, and any unknown name in it is refused as a plain build refuses it; a call naming none skips
+    build_order (`--skip build_order`, which a model owing none, a part or an assembly of one child, does not refuse:
+    it is the one name the call gives). A call's own `level=` or `skip=` wins."""
     import functools
-
-    def refused_build_order_alone(result) -> bool:
-        errors = [d for d in getattr(result, "diagnostics", ()) if d.level == "error"]
-        return len(errors) == 1 and errors[0].code == "unknown-check" and \
-            errors[0].message.startswith("--skip build_order matches no check of ")
 
     def at_heavy(*args, **kwargs):
         kwargs.setdefault("level", "heavy")
-        if "skip" in kwargs:
-            return build_fn(*args, **kwargs)
-        result = build_fn(*args, **kwargs, skip=["build_order"])
-        return build_fn(*args, **kwargs) if refused_build_order_alone(result) else result
+        if "skip" not in kwargs and not kwargs.get("only"):
+            kwargs.update(skip=["build_order"], refuse_unknown=False)
+        return build_fn(*args, **kwargs)
 
     return functools.wraps(build_fn)(at_heavy)

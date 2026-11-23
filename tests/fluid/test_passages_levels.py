@@ -10,6 +10,8 @@ import json
 from aicad import Assembly, Datum, Holes, Length, Part, Revolve, Sketch, build, mm
 from aicad.kits import fluid
 from aicad.kits.fluid.passages import Passages, Walls
+from aicad.core.wording import and_list
+from aicad.diagnostics import format_result
 from aicad.levels import forms
 from aicad.profile import Profile
 
@@ -116,6 +118,17 @@ def test_no_invented_failure_a_leak_only_the_chambers_find():
     plain = json.loads(json.dumps(heavy.to_dict()))
     assert plain["level"] == "heavy" and plain["measured"][0][1] == heavy.measured[0][1]
     assert plain["measured"][0][0] == list(heavy.measured[0][0])
+
+
+def test_the_text_form_summarises_a_heavy_trail_never_dumping_its_waypoints():
+    """The failed row's detail line names the trail's waypoint count and what they lie on; the waypoints themselves
+    stay in the JSON (`measured`)."""
+    result = build(Pipe(ring=0 * mm), Profile(process="turn"), level="heavy")
+    [heavy] = [c for c in result.checks if c.name == "passages"]
+    text = format_result(result)
+    parts = list(dict.fromkeys(part for _, part in heavy.measured))
+    assert f"trail: {len(heavy.measured)} waypoints through {and_list(parts)}" in text, text
+    assert "measured ((" not in text and str(heavy.measured[0][0]) not in text, text
 
 
 def test_an_opening_on_material_is_blocked_at_every_level():

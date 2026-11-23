@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from aicad.analysis.kits import analysis_codes as kit_analysis_codes, codes as kit_codes
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES, processes
-from aicad.core.wording import count_text as _count
+from aicad.core.wording import and_list, count_text as _count
 from aicad.check_index import ago
 from aicad.levels import NAMES as CHECK_LEVELS
 
@@ -635,7 +635,10 @@ def _check_detail(check) -> str | None:
     is set and its text is not already in the message (most messages say both: `measured 3.1mm, expected >= 4mm`);
     the location is in the checking part's frame (`CheckResult.local_location`), to 0.01mm."""
     parts = []
-    if check.measured is not None and _text(check.measured) not in check.message:
+    trail = _trail_text(check.measured)
+    if trail is not None:
+        parts.append(trail)
+    elif check.measured is not None and _text(check.measured) not in check.message:
         parts.append(f"measured {_text(check.measured)}")
     if check.expected is not None and _text(check.expected) not in check.message:
         parts.append(f"required {_text(check.expected)}")
@@ -643,6 +646,18 @@ def _check_detail(check) -> str | None:
     if local is not None and point_text(local) not in check.message:
         parts.append(f"at {point_text(local)}")
     return "; ".join(parts) or None
+
+
+def _trail_text(measured) -> str | None:
+    """`trail: 14 waypoints through tube, plug and outside air`: a heavy leak trail's waypoints (`measured` a sequence of
+    `((x, y, z), part)`, `fluid.passages_ok`'s), summarised, never printed whole (the JSON keeps them); None for any
+    other measured value."""
+    if not isinstance(measured, (tuple, list)) or not measured or not all(
+            isinstance(w, (tuple, list)) and len(w) == 2 and isinstance(w[1], str) and isinstance(w[0], (tuple, list))
+            for w in measured):
+        return None
+    through = and_list(list(dict.fromkeys(part for _, part in measured)))
+    return f"trail: {len(measured)} waypoint{'' if len(measured) == 1 else 's'} through {through}"
 
 
 def _inputs_detail(check) -> str | None:

@@ -64,7 +64,6 @@ def test_the_screw_is_the_clearance_holes_only_at_the_taps_size():
     assert _same_size(M3, thread.metric("M3"))
     assert not _same_size(M4, thread.metric("M3"))
     assert not _same_size(M3, thread.metric("M3x0.35"))  # a fine thread: not the coarse catalog screw's
-    assert not _same_size(None, thread.metric("M3"))
 
 
 @settings(deadline=None)

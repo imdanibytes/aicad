@@ -564,6 +564,9 @@ class RigidSweep(Declaration):
     still for its motion are its own, read without the export rule."""
 
     measured_by = Measured("aicad.kernel.measure:run_rigid_sweep", names="aicad.kernel.measure:name_sweep")
+    # check levels: fast reads the poses at t = 0, `rest_t` and 1 (a gear's samples: its first and last), medium 12 of
+    # its steps (all when fewer), heavy the certified sweep (`kernel.measure.grid._rigid_sweep`)
+    levels = ("fast", "medium", "heavy")
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -621,6 +624,9 @@ class RigidSweep(Declaration):
     # and the rail it bears on): each is swept as any pair but where it touches in the run of samples at an end of the
     # range (its bearing pose), and the interval next to that run, which no bisection reads
     bears: tuple = ()
+    # check levels: the t in [0, 1] of the pose the parts are built at (the rest pose), which fast reads besides the
+    # ends; None when the builder does not say (a gear's samples start at it: fast reads the first)
+    rest_t: float | None = None
 
     def default_name(self) -> str:
         return "sweep"
@@ -667,6 +673,7 @@ class Swept(Declaration):
     the first failure, else one pass."""
 
     measured_by = Measured("aicad.kernel.measure:run_swept", names="aicad.kernel.measure:name_sweep")
+    levels = ("fast", "medium", "heavy")  # each of its sweeps at the form (`RigidSweep.levels`)
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")

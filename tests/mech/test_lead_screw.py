@@ -10,6 +10,9 @@ from aicad.kits import mech
 from aicad.kits.mech import LM8UU, FlangeNut, LeadScrew, LinearBearing, Rod, lead_screw
 from aicad.core.graph import ModelError
 from aicad.kits.mech.catalogue.data import FlangeNutSpec
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 ROD_X = 25 * mm
 

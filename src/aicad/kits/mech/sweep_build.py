@@ -122,7 +122,8 @@ def stroke(kind, bodies, p0: float, p1: float, n: int) -> dict:
     ts = tuple(k / n for k in range(n + 1))
     span = p1 - p0
     rates = [r for b, r in zip(kind.bodies(), kind.rates()) if b.coordinate is not None]  # paired as `bodies`
-    out = {"steps": tuple(at(t) for t in ts), "between": at, "ts": ts}
+    [c] = kind.coordinates()
+    out = {"steps": tuple(at(t) for t in ts), "between": at, "ts": ts, "rest_t": rest_t(c.at, p0, p1)}
     plane = next((r.plane for r in rates if r.plane is not None), None)
     about = next((r.about for r in rates if r.about is not None), None)
     if plane is not None:
@@ -132,6 +133,15 @@ def stroke(kind, bodies, p0: float, p1: float, n: int) -> dict:
         return {**out, "stroke": 0.0, "swing": (about, max(r.turn for r in rates) * span,
                                                 tuple(u for b in bodies for u in b.units))}
     return {**out, "stroke": max(abs(r.shift * span) for r in rates), "straight": True}
+
+
+def rest_t(at: float, p0: float, p1: float) -> float | None:
+    """The t in [0, 1] of the built coordinate `at` on a sweep from `p0` to `p1` (`RigidSweep.rest_t`, the pose check
+    levels' fast form reads besides the ends), None when it lies off the sweep."""
+    if p1 == p0:
+        return None
+    t = (at - p0) / (p1 - p0)
+    return round(t, 12) if -1e-9 <= t <= 1 + 1e-9 else None
 
 
 def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source, name: str, bears=()) -> RigidSweep:
@@ -344,7 +354,8 @@ def _line(mech, i, fixed, n, pairs, pressed, belts, bearing, named, label, sourc
                                           *((moved or (None,)) + (held,) if held else moved))}
     else:
         bound = {"stroke": max(abs(r.shift * span) for _, r in rated), "straight": True}
-    return RigidSweep(**bound, steps=tuple(at(t) for t in ts), between=at, ts=ts, pairs=pairs, source=source,
+    return RigidSweep(**bound, steps=tuple(at(t) for t in ts), between=at, ts=ts, rest_t=rest_t(c.at, c.lo, c.hi),
+                      pairs=pairs, source=source,
                       belts=belts, named=named, pressed=pressed, name=label,
                       bears=tuple(k for k, (a, b) in enumerate(pairs) if (id(a), id(b)) in bearing), **kind.terms())
 

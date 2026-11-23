@@ -9,6 +9,9 @@ import pytest
 from aicad import Assembly, Box, Length, Part, build, deg, mm
 from aicad.kits import mech
 from tests.mech.test_swing import PenLift
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Rail(Part):

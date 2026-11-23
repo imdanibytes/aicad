@@ -6,6 +6,9 @@ from aicad import Assembly, build, mm
 from aicad.checks import Moved, Shift
 from aicad.kits import mech
 from tests.mech.test_lead_screw import Stand
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Glide(Stand):

@@ -29,7 +29,76 @@ from aicad.kernel.measure import sweep  # its `_second_reading`, read through th
 from aicad.core.wording import and_list as _listed_names
 
 
-def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> CheckResult:
+HEAVY = "heavy"
+MEDIUM_STEPS = 12  # check levels: medium reads 12 steps per coordinate (both ends: 13), or the declared steps if fewer
+
+
+def _turning(decl: RigidSweep) -> bool:
+    """Whether any unit of `decl` turns as it steps (a gear's spin) or rides a follower: heavy reads those pairs at its
+    samples only (`sweep._refines`), never between them."""
+    from aicad.kernel.measure.sweep import _turns
+
+    return bool(decl.followers) or any(_turns(m) for _, motions in decl.steps for _, m in motions)
+
+
+def _picked(n: int) -> list[int]:
+    """Medium's step indices of a sweep of `n` + 1 steps: `MEDIUM_STEPS` + 1 of them evenly (both ends), all when
+    there are no more."""
+    if n <= MEDIUM_STEPS:
+        return list(range(n + 1))
+    return sorted({round(k * n / MEDIUM_STEPS) for k in range(MEDIUM_STEPS + 1)})
+
+
+def _rest(decl: RigidSweep) -> float | None:
+    """The rest pose's t (`RigidSweep.rest_t`) where a lighter form reads it: one of heavy's steps, or a sweep heavy
+    proves between its steps (no unit turning, no follower: those pairs heavy reads at its samples alone, so a touch
+    between them would be one heavy never sees); else None."""
+    rest = decl.rest_t
+    if rest is None or decl.between is None:
+        return None
+    return rest if any(abs(rest - t) <= 1e-9 for t in decl.ts) or not _turning(decl) else None
+
+
+def _sampled(decl: RigidSweep, form: str) -> tuple[RigidSweep, str]:
+    """`decl` at a lighter form (check levels spec §3), sampled, never bisected (`between` dropped), and the words its
+    pass leads with. A lower level may miss a clash, never invent one: every pose read is a pose of the motion
+    heavy sweeps, and a touch at it is a touch.
+
+    - fast: the steps at t = 0, the rest pose (`_rest`) and 1. A gear's samples (no `between`): its first (the built
+      pose) and last.
+    - medium: `MEDIUM_STEPS` + 1 of the declared steps, evenly (all, when fewer), and fast's rest pose: heavy's own
+      samples, and what fast reads."""
+    steps, ts = list(decl.steps), list(decl.ts)
+    if decl.between is None or len(ts) != len(steps):  # a gear's samples: from where it is built
+        keep = _picked(len(steps) - 1) if form == "medium" else sorted({0, len(steps) - 1})
+        lead = (f"clear at {len(keep)} of its samples" if form == "medium" else
+                "clear at the built pose" + (" and the last sample" if len(keep) > 1 else ""))
+        return dataclasses.replace(decl, steps=tuple(steps[i] for i in keep), ts=(), between=None), lead
+    want = [ts[i] for i in _picked(len(steps) - 1)] if form == "medium" else [0.0, 1.0]
+    rest = _rest(decl)
+    if rest is not None and all(abs(rest - t) > 1e-9 for t in want):
+        want = sorted([*want, rest])
+    out, got = [], []
+    for t in want:
+        i = next((i for i, x in enumerate(ts) if abs(x - t) <= 1e-9), None)
+        out.append(steps[i] if i is not None else decl.between(t))
+        got.append(ts[i] if i is not None else t)
+    if form == "medium":
+        lead = f"clear at {len(want)} poses, not swept between them"
+    else:
+        lead = "clear at the rest and end poses" if len(want) == 3 else "clear at the end poses"
+    return dataclasses.replace(decl, steps=tuple(out), ts=tuple(got), between=None), lead
+
+
+def _formed(result: CheckResult, form: str, lead: str) -> CheckResult:
+    """A lighter form's result said as that form's: a pass leads with what it read, a failure names its form (its
+    pose and parts are the sampled step's)."""
+    if result.passed:
+        return dataclasses.replace(result, message=f"{lead} ({form}): {result.message}")
+    return dataclasses.replace(result, message=f"{result.message} ({form}: found at a sampled pose)")
+
+
+def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form: str = HEAVY) -> CheckResult:
     """`_sweep_with_bands`, after the kernel resolves a belt train's direction (G2b fix round 1 I1,
     `RigidSweep.resolve`: each link's sign measured, `kernel.belts.belt_direction`, named at the message's end), and
     with each re-solved belt checked at every step first (I2): a step where its path cannot be solved, or (no wrap
@@ -37,7 +106,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> C
     before it swept). Two slides' rectangle (`decl.grid`) is `_grid_sweep`'s; `shared` is its lines' store of
     bands (`_Bands`)."""
     if decl.grid is not None:
-        return _grid_sweep(node, decl)
+        return _grid_sweep(node, decl) if form == HEAVY else _coarse_grid(node, decl, form)
     note = ""
     if decl.resolve is not None:
         from aicad.kernel.belts import belt_direction
@@ -51,6 +120,12 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> C
         except AicadError as err:  # a stroke the measured direction takes off its slide's range: say which way
             return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}{note}",
                            code=err.code)
+    if form != HEAVY and decl.steps and decl.pairs:  # (none: refused as heavy refuses it, `sweep_samples`)
+        decl, lead = _sampled(decl, form)  # resolved (no `resolve` left): read by heavy's own steps, sampled
+        result = _rigid_sweep(node, decl, shared)
+        if note:
+            result = dataclasses.replace(result, message=result.message + note)
+        return _formed(result, form, lead)
     bands, broken = _Bands(node, decl, shared), None
     if decl.belts or _rolled_units(decl):  # a rolled body past its range (a chain's stroke) fails there too
         stepped = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
@@ -691,6 +766,51 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     return _result(node, decl, PASS, message)
 
 
+def _coarse_grid(node: Built, decl: RigidSweep, form: str) -> CheckResult:
+    """A box of slides (`RigidSweep.grid`) at a lighter form (check levels): its pairs read at poses of the box, never
+    swept between them, as one sampled sweep. Each slide the class's pairs do not ride along (`grid.skip`: those stay
+    where built, as on heavy's own line there) is moved over its poses with the others held: fast, its `lo`, `at` and
+    `hi` with the others where built; medium, `_picked` of its steps with each other at its `lo`, `at` and `hi`. Every
+    pose lies in the box heavy proves, so a touch read is a touch heavy finds. A pair with a cable a slide bends is left
+    to heavy (proved over the whole box, `_cable_box`): a lighter form may miss, never invent."""
+    grid = decl.grid
+    free = [k for k in range(len(grid.slides)) if k not in grid.skip]
+    pairs = tuple((a, b) for a, b in decl.pairs if not _bent_cable(grid, a, b))
+    left = len(decl.pairs) - len(pairs)
+    tail = f"; {left} pair{'' if left == 1 else 's'} with a bent cable left to heavy" if left else ""
+    names = _listed_names([short_name(grid.slides[k].part) for k in free])
+    if not pairs or not free:
+        return _result(node, decl, PASS, f"nothing read at {form}: left to heavy{tail}")
+    steps, seen = [], set()
+
+    def add(at, t: float) -> None:
+        step = at(t)
+        if step[0] not in seen:
+            seen.add(step[0])
+            steps.append(step)
+
+    for k in free:
+        held = [[x.at] if j in grid.skip or form != "medium" else sorted({x.lo, x.at, x.hi})
+                for j, x in enumerate(grid.slides) if j != k]
+        x = grid.slides[k]
+        rest = (x.at - x.lo) / (x.hi - x.lo) if x.hi != x.lo else 0.0
+        ts = sorted({*(j / grid.n for j in _picked(grid.n)), rest}) if form == "medium" else [0.0, rest, 1.0]
+        for ps in itertools.product(*held):
+            at, _, _ = grid.line(k, ps)
+            for t in ts:
+                add(at, t)
+    line = RigidSweep(steps=tuple(steps), pairs=pairs, fix=decl.fix, source=decl.source, belts=decl.belts,
+                      name=decl.name, allow=decl.allow, code=decl.code, fix_for=decl.fix_for, bent=decl.bent)
+    result = _rigid_sweep(node, line, {})
+    if form == "medium":
+        lead = (f"clear at {len(steps)} poses of {names}, each along its range with the others at their ends and "
+                f"where built, not swept between them")
+    else:
+        lead = f"clear at the rest and end poses of {names}, the others where built"
+    result = dataclasses.replace(result, message=result.message + tail) if result.passed else result
+    return _formed(result, form, lead)
+
+
 def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared: dict) -> "CheckResult | str":
     """Each pair of `bent` (`_bent_cable`) proved over the whole box (`_cable_box`): the first failure, else what a
     pass says of them ("" for none)."""
@@ -912,7 +1032,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     return _result(node, decl, PASS, message)
 
 
-def _swept(node: Built, decl: Swept) -> CheckResult:
+def _swept(node: Built, decl: Swept, form: str = HEAVY) -> CheckResult:
     """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion. A box of
     slides not square to each other is refused first (`_square`)."""
     from aicad.kernel.check_pool import SPLIT, PieceMeasured
@@ -928,14 +1048,17 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
             words = f"over {_listed_names([short_name(x.part) for x in sweep.grid.slides])}"  # no rectangle
         if split is not None and split.only is not None:  # a piece of a spread check (`check_pool`): sweep k alone
             if k == split.only:
-                split.got[k] = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
+                split.got[k] = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label), form=form)
                 raise PieceMeasured
             continue
         given = split.got.get(k) if split is not None else None  # measured as a piece, in a worker or here
-        result = given if given is not None else _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
+        result = given if given is not None else _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label),
+                                                              form=form)
         if not result.passed:
             return result
         passes.append(f"{words}: {result.message}")
     if split is not None and split.only is not None:
         raise PieceMeasured  # no sweep k: the whole check measures it
+    if form != HEAVY:  # check levels: the lead says what heavy proves; each line's pass says what its form read
+        return _result(node, decl, PASS, " | ".join(passes))
     return _result(node, decl, PASS, decl.lead + " | ".join(passes))

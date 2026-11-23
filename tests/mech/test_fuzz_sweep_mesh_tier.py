@@ -21,6 +21,9 @@ from hypothesis import strategies as st
 from aicad import Assembly, Box, Cylinder, Datum, Holes, Part, build, deg, mm
 from aicad.kernel.measure import triangles
 from aicad.kits import mech
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 FUZZ = settings.default.max_examples >= 1000
 FUZZ_EXAMPLES = int(os.environ.get("AICAD_FUZZ_SWEEP_MESH", "40"))

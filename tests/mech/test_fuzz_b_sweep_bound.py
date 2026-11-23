@@ -26,6 +26,9 @@ from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad import Assembly, Box, Part, build, mm
 from aicad.kits import mech
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 FUZZ = settings.default.max_examples >= 1000
 FUZZ_EXAMPLES = int(os.environ.get("AICAD_FUZZ_B_SWEEP", "30"))

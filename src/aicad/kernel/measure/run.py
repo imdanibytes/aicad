@@ -783,8 +783,8 @@ class MeasureCall:
 
     def again(self, node: Built, decl: Declaration) -> CheckResult:
         """Another declaration of the same `checks()` measured as the run measures it (a `turns`' pressed pairs
-        measure their sweep through it, `kernel.trips.sweep_pressed`)."""
-        return _run_one(node, decl, self.profile, self.narrow, self.mates, self.declared)
+        measure their sweep through it, `kernel.trips.sweep_pressed`), at this call's form."""
+        return _run_one(node, decl, self.profile, self.narrow, self.mates, self.declared, level=self.level)
 
 
 @functools.cache
@@ -797,14 +797,15 @@ def _resolved(where: str) -> Callable:
 
 
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
-             mates: dict | None = None, declared: list | None = None) -> CheckResult:
+             mates: dict | None = None, declared: list | None = None, level: str | None = None) -> CheckResult:
     """`decl` measured by its type's `measured_by` (`aicad.checks.Measured`): its `names` unguarded, then its
-    `measure`, guarded unless the type says not."""
+    `measure`, guarded unless the type says not; at form `level` (None: the run's form of it, `_form_now`)."""
     how = type(decl).measured_by
     if how is None:
         raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check",
                          source=decl.source)
-    call = MeasureCall(profile, declared or [], narrow or [], mates, level=str(_form_now(decl)))
+    call = MeasureCall(profile, declared or [], narrow or [], mates,
+                       level=str(_form_now(decl)) if level is None else str(level))
     if how.names is not None:
         call.named = _resolved(how.names)(node, decl, call)
     measure = _resolved(how.measure)
@@ -943,7 +944,7 @@ def run_rigid_sweep(node: Built, decl: RigidSweep, call: MeasureCall) -> CheckRe
         from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
         return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
-    return _allow_note(_rigid_sweep(node, decl), decl.allow)
+    return _allow_note(_rigid_sweep(node, decl, form=call.level), decl.allow)
 
 
 def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:
@@ -952,7 +953,7 @@ def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:
         from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
         return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
-    return _allow_note(_swept(node, decl), decl.allow)
+    return _allow_note(_swept(node, decl, form=call.level), decl.allow)
 
 
 def _exported(node: Built, motion, decl: Declaration) -> None:

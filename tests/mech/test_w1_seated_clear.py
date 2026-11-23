@@ -16,6 +16,9 @@ from aicad import Assembly, Box, Datum, Length, Part, build, deg, joint, mm
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_VH, JST_XH, Cable, cables_ok
 from aicad.kits.mech import Nema
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 R = 2.75  # the CF9_4X05's radius
 

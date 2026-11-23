@@ -158,3 +158,7 @@ To be completed at close-out. Deliberate deviations from the text above, kept on
   declare one. Its state is read like any other check's: the order is part of what a heavy run would still check.
 - **The last-result index lives inside the cache directory** (`.aicad/cache/checks-last.json`, a name the cache's
   collector skips), not beside it as §5 says: a `BuildCache` then owns everything it writes.
+- **A fourth state, not cached.** A check the check cache never keys (an analysis kit's, `keyed = False`) is never
+  current, so its last-result entry says nothing of this model: it is listed `not cached`, not out of date, and the
+  line names `aicad analyse FILE` for the analyses beside `aicad build --level heavy`. The JSON's level gains
+  `"uncached"` when it has one.

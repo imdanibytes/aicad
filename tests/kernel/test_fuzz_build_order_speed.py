@@ -22,7 +22,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel import states
-from aicad.kernel.measure import _extrema
+from aicad.kernel.measure import _extrema, triangles
 
 point = st.tuples(*(st.floats(-25, 25) for _ in range(3)))
 size = st.tuples(*(st.floats(1.0, 15) for _ in range(3)))
@@ -129,3 +129,24 @@ def test_a_kept_walk_that_met_its_obstacle_far_off_waits_for_its_round():
     assert first is not None and 40.0 <= first[0] <= 40.0 + states.STEP + 1e-6, first
     second = states._sweep([mover], [far, near], (0.0, 0.0, 1.0), 60.0, walks)
     assert second is not None and second[2] is near and 10.0 <= second[0] <= 10.0 + states.STEP + 1e-6, second
+
+
+@settings(deadline=None, max_examples=10 if settings.default.max_examples <= 25 else settings.default.max_examples // 10)
+@given(st.floats(50.0, 400.0), st.floats(2.0, 40.0), st.floats(2.0, 30.0), st.floats(-100.0, 100.0),
+       st.floats(1.5, 60.0))
+def test_a_long_fine_mesh_far_across_the_pull_is_proved_clear(length, radius, gap, x, pull):
+    """Finding 1 of #69: a long shaft's mesh (hundreds of thousands of triangles) and a small part's, their boxes
+    `gap` apart square to the pull, are proved clear over any pull. A tree whose few leaves held triangles from both
+    ends of the shaft (a Morton curve's jumps) met everything, and the proof gave up."""
+    shaft = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-length / 2, 0, radius + gap), gp_Dir(1, 0, 0)), radius,
+                                     length).Shape()
+    plate = BRepPrimAPI_MakeBox(gp_Pnt(x - 20, -30, -20), 40, 1, 20).Shape()  # z -20..0, its top `gap` below
+    mover, other = _body(plate, None), _body(shaft, None)
+    assert states._pulled_apart(mover, other, (0.0, 1.0, 0.0), 0.0, pull)
+    tree = other.facing_tree((0.0, 1.0, 0.0), -1)[0].tree
+    leaves = tree.tris.reshape(tree.width, -1, 3)
+    span = (leaves.max(axis=1) - leaves.min(axis=1)).max()
+    assert span < 4 * triangles.BIG, span  # every leaf a few triangles together, never the shaft's two ends
+    rotation, shift = triangles.matrix(None)
+    near = triangles.closest(mover.facing_tree((0.0, 1.0, 0.0), 1)[0].tree, tree, rotation, shift)
+    assert near is None or near[0] >= gap - 2 * triangles.SLACK, near  # the trees agree they are that far apart

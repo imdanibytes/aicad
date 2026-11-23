@@ -34,17 +34,17 @@ LEAF = 4  # triangles a leaf of the tree holds at most
 class _Tree:
     """A unit's triangles (`tris`: (n, 3, 3), as placed; `face`: each one's face index) under a binary tree of spheres,
     as a heap: node 1 the root, a node's children 2n and 2n + 1, the leaves the last `width`, each `LEAF` triangles
-    of the triangles sorted along a space-filling curve (so a node's triangles lie together). `centre`, `radius`:
+    of the triangles halved at their median, level by level (`_split_order`: so a node's triangles lie together). `centre`, `radius`:
     each node's sphere, which holds its triangles; `point`: a vertex of one of them (on the unit: its distance to
     another unit's is an upper bound on the pair's)."""
 
     def __init__(self, tris: np.ndarray, face: np.ndarray):
-        order = _curve_order(tris.mean(axis=1))
-        tris, face = tris[order], face[order]
         n = len(tris)
         width = 1
         while width * LEAF < n:
             width *= 2
+        order = _split_order(tris.mean(axis=1), width * LEAF)
+        tris, face = tris[order], face[order]
         pad = width * LEAF - n
         if pad:  # the last triangle again: a leaf's slots are all read
             tris = np.concatenate([tris, np.repeat(tris[-1:], pad, axis=0)])
@@ -73,15 +73,35 @@ class _Tree:
         self.point[0] = self.point[1]
 
 
-def _curve_order(points: np.ndarray) -> np.ndarray:
-    """The order of `points` along a Morton curve through their box (10 bits an axis): neighbours on it lie together."""
-    lo, hi = points.min(axis=0), points.max(axis=0)
-    cells = ((points - lo) / np.maximum(hi - lo, 1e-12) * 1023).astype(np.uint64)
-    code = np.zeros(len(points), dtype=np.uint64)
-    for bit in range(10):
-        for axis in range(3):
-            code |= ((cells[:, axis] >> np.uint64(bit)) & np.uint64(1)) << np.uint64(3 * bit + axis)
-    return np.argsort(code, kind="stable")
+def _split_order(points: np.ndarray, slots: int) -> np.ndarray:
+    """An order of `points` in which every node of the heap over `slots` places (a power of two times `LEAF`; the
+    places past the points are the padding) holds a compact group: each node's points split across their longest
+    side at the node's middle place, level by level, down to the leaves (GitHub #69: a Morton curve's jumps left a
+    few leaves holding triangles from both ends of a shaft, 400mm apart, and those spheres met everything)."""
+    n = len(points)
+    order = np.arange(n)
+    size = slots
+    while size > LEAF:
+        half = size // 2
+        full = n // size
+        if full:  # the nodes wholly of points, all at once
+            rows = order[:full * size].reshape(full, size)
+            order[:full * size] = _halved(points, rows, half).ravel()
+        rest = n - full * size
+        if rest > half:  # the one node the padding starts in: its first half all points
+            tail = order[full * size:n].reshape(1, rest)
+            order[full * size:n] = _halved(points, tail, half).ravel()
+        size = half
+    return order
+
+
+def _halved(points: np.ndarray, rows: np.ndarray, half: int) -> np.ndarray:
+    """`rows` (groups of indices into `points`) each reordered so that its first `half` lie on the low side of its
+    longest extent."""
+    p = points[rows]
+    axis = np.argmax(p.max(axis=1) - p.min(axis=1), axis=1)
+    key = np.take_along_axis(p, axis[:, None, None], axis=2)[:, :, 0]
+    return np.take_along_axis(rows, np.argpartition(key, half - 1, axis=1), axis=1)
 
 
 def mesh_of(unit) -> _Tree | None:

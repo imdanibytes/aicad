@@ -53,7 +53,7 @@ from aicad.kits.brand import BEND_TOL, FACES, StyleOk, end_name, hex_of, in_band
 from aicad.parts.fasteners import (
     BlindRivet,
     ChicagoScrew,
-    HexBolt,
+    Screw,
     ShoulderBolt,
     SolidRivet,
 )
@@ -68,7 +68,7 @@ FACING = math.cos(math.radians(45))  # a head whose axis is within 45deg of a fa
 EDGE = 1.0         # mm: a door's face this near its extreme along a side is its outer edge
 SQUARE = 0.99      # cosine: a face this near square to a direction faces it
 LIFT = 0.05        # mm: a head's sight line starts this far out, clear of the faces it bears on
-FASTENER_PARTS = (HexBolt, ShoulderBolt, ChicagoScrew, SolidRivet, BlindRivet)
+FASTENER_PARTS = (Screw, ShoulderBolt, ChicagoScrew, SolidRivet, BlindRivet)
 SHOWN = 12        # faults of one rule a failure spells out; the rest are counted
 RULES = ("brand-colour", "brand-fastener", "brand-reveal", "brand-bend", "brand-window")
 

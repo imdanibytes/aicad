@@ -241,7 +241,7 @@ def _head_passes(screw, bolt, holes) -> str:
 
     bore, margin = holes.spec.bore_d, HEAD_MARGIN.value
     least = Quantity(bore.value + margin, "length")
-    fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.name.startswith("M")
+    fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.metric
                    and b.d.value < bore.value and b.head_d.value >= least.value - 1e-9), key=lambda b: b.d.value)
     names = [b.name for b in fits]
     which = (f" ({names[0]})" if len(names) == 1 else f" ({names[0]} or {names[1]})" if len(names) == 2 else
@@ -266,7 +266,7 @@ def _head_over_counterbore(screw, bolt, holes, seat: Quantity) -> str:
 
     bore = holes.spec.bore_d
     least = bore.value + _head_margin() if holes.spec.fit == "stated" else 0.0
-    fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.name.startswith("M")
+    fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.metric
                    and b.d.value < bore.value and least - 1e-9 <= b.head_d.value < seat.value - 1e-9
                    and (holes.spec.fit == "stated" or b.d == bolt.d)), key=lambda b: b.d.value)
     names = [b.name for b in fits]
@@ -318,7 +318,7 @@ def _thread_mismatch(screw, item) -> str:
             f"hole.tapped({mine}){metric}")
 
 
-_SEAT_FOR = {"flat": "countersink", "socket": "counterbore"}
+_SEAT_FOR = {"flat": "countersink", "oval": "countersink", "socket": "counterbore"}
 _SEATED = {"countersink": "countersunk", "counterbore": "counterbored"}
 
 
@@ -329,6 +329,7 @@ def _head_mismatch(screw, bolt, holes) -> str:
     from aicad.catalog import import_name
 
     mine, theirs = import_name(screw) or screw.name, import_name(bolt) or bolt.name
-    return (f"screw_fits: {mine} is a {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
+    article = "an" if screw.head[:1] in "aeiou" else "a"
+    return (f"screw_fits: {mine} is {article} {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
             f"{theirs}: use {theirs}, or hole.clearance({mine}, seat='{_SEAT_FOR[screw.head]}')")
 

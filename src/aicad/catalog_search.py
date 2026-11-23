@@ -3,7 +3,7 @@ electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`) and each kit's row
 all, so `aicad.catalog` stays a leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
-from aicad.catalog import FLAT_WORDS, ITEMS, import_name
+from aicad.catalog import FLAT_WORDS, ITEMS, Bolt, import_name
 from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
 from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
 from aicad.electrics.device_sockets import ITEMS as SOCKETS
@@ -15,6 +15,7 @@ from aicad.parts.foot_data import ITEMS as FEET
 from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circlips, seals, shims, plugs
 from aicad.parts.pin_data import ITEMS as PINS
 from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
+from aicad import fastener
 
 
 def kit_rows(rank: str | None = None) -> list[tuple[str, object]]:
@@ -56,6 +57,41 @@ def rows(kind: str) -> dict:
     return {i.name: i for i in all_items() if i.kind == kind}
 
 
+# words naming hardware no screw, nut or washer table makes (its own rows answer, or none do)
+NOT_MADE = {"wood", "heatset", "heat", "insert", "inserts", "standoff", "clinch", "pem", "rivet", "rivets", "shoulder",
+            "chicago", "tnut", "ejot", "pt", "lead", "ball", "plug", "panel", "pin", "dowel", "sleeve", "spacer"}
+
+
+def _made(query: str):
+    """The fastener `aicad.fastener` makes for a designation (`"m8 nyloc"`, `"ISO 4017 M10"`, `"1/4-20 jam nut"`),
+    or None when the query reads as none."""
+
+    if not re.search(r"(?i)(?<![a-z0-9_])m\d|#\d|\d/\d|(?<![a-z0-9_])\d+-\d", query):
+        return None  # no size a designation writes (M8, #10, 1/4, 6-32): a row's name ("D_SHAFT_6")
+    if set(re.split(r"[^a-z]+", query.lower())) & NOT_MADE:
+        return None  # a kind the tables do not make ("#2 wood screw", "m3 heatset")
+    try:
+        spec, _ = fastener.parse(query)
+    except fastener.FastenerError:
+        return None
+    return spec
+
+
+def _names_standard(query: str) -> bool:
+    try:
+        return fastener.read(query).family is not None
+    except fastener.FastenerError:
+        return False
+
+
+def _names_more(query: str) -> bool:
+    """Whether `query` names more than a size ("6-32 button", not "#6-32"): a head, a drive or a standard."""
+    try:
+        return bool(fastener.read(query).words)
+    except fastener.FastenerError:
+        return False
+
+
 def lookup(query: str) -> list[object]:
     """Items whose name, import name, kind or aliases match `query`,
     case-insensitively: either the whole query is a substring, or every
@@ -70,7 +106,9 @@ def lookup(query: str) -> list[object]:
     with its own words). A wood screw's own words are
     its gauge and head: `"#8 wood screw"` finds `WOOD_8` and `WOOD_8_PAN`,
     `"8 pan"` the pan head. A flat-head bolt (`M3_FLAT`) is found only when a query word names its head (`flat`,
-    `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A shaft's own words are `d` for a D-shaft
+    `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A query that names a standard (`"ISO 4017 M10"`) or
+    finds no row (`"m8 nyloc"`, `"m14 flange nut"`) and reads as a fastener's designation finds the fastener
+    `aicad.fastener` makes for it, first. A shaft's own words are `d` for a D-shaft
     (`"d shaft"`), a panel part's its `also` (`"jack"`). A bought-in part (`aicad.parts`, D1) is found by its name or
     import name (a query word a substring of them), or by its kind and aliases as whole words (`"screw"` is a lead
     screw, not a screwdriver; `"lm8uu bearing"`, `"mgn12 rail"`, `"hex key 2.5"`), its kind also as the catalogue
@@ -134,6 +172,13 @@ def lookup(query: str) -> list[object]:
     # of them the query) before the screwdrivers, whose alias it also is; then (W3 fix 5, fix 2's re-review n5) an
     # item whose own phrase is the whole query: "inductive sensor" lists the inductive rows before the kind's levers;
     # the order is otherwise the catalogue's
+    made = _made(query)
+    bolts = [r for r in results if isinstance(r, Bolt)]
+    other_head = isinstance(made, Bolt) and bool(bolts) and _names_more(query) and all(
+        r.head != made.head for r in bolts)
+    if made is not None and all(r.name != made.name for r in results) and (
+            not results or other_head or _names_standard(query)):
+        results.insert(0, made)  # the fasteners spec: any standard nut, bolt or washer, made for the query
     return sorted(results, key=lambda i: (0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
                                           i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1,
                                           0 if getattr(i, "bought_in", False) and q in getattr(i, "phrases", ())

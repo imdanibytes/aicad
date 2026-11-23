@@ -8,7 +8,6 @@ import functools
 import heapq
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
 
 import numpy as np
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -36,31 +35,8 @@ from .sweep_bounds import band_spine_gap as _spine_gap, planar_frame as _planar_
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
+from .sweep_steps import Sample, bearing, fails
 from .swept import Kept, Relative, apart_over
-
-
-@dataclass(frozen=True)
-class Sample:
-    """One pair at one step of a `RigidSweep`: its smallest distance (mm)
-    and where (world, the midpoint of the closest points). `slack` is True
-    when the pair touches but a shift of the sweep's `slack` along the line
-    of their origins (or the pair's `slack_along`) parts them
-    (`RigidSweep.slack`): not a clash. `limit` is the pair's `engaged`
-    bound (mm; None: none): a sample beyond it is apart."""
-
-    label: str
-    a: str
-    b: str
-    distance: float
-    location: tuple
-    slack: bool = False
-    limit: float | None = None
-    # a touch's second reading, made only when the sweep would fail on it (`_second_reading`)
-    recheck: Callable | None = field(default=None, compare=False, repr=False)
-
-    @property
-    def apart(self) -> bool:
-        return self.limit is not None and self.distance > self.limit
 
 
 def _motion_trsf(node: Built, motion, unit: Built | None = None, memo: dict | None = None) -> gp_Trsf:
@@ -821,7 +797,7 @@ def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: 
 def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False,
                   between: list | None = None, bands: "_Bands | None" = None,
                   travels: dict | None = None, rested: list | None = None, across: list | None = None,
-                  meshed: list | None = None) -> list[Sample]:
+                  meshed: list | None = None, first_failure: bool = False) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
@@ -847,7 +823,12 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     A rolled body's pair that its re-solver proves clear once over the whole sweep (`FlexibleBody.rests`:
     a drag chain on its tray, or with one of its mounts, which rest a hair apart throughout, which no bisection can
     prove apart) is left out of the steps, its paths in `rested` (when given); one it cannot is swept step by step,
-    to name where."""
+    to name where.
+
+    With `first_failure` (the check's pass or fail, `_sweep_with_bands`, which names only its first failure), the
+    steps stop at the first that fails (`_fails`): a clash at the build pose costs one step, not the whole sweep
+    (#62). The sweep is then read over the steps up to it alone (its refine too), so the failure it names is the one
+    the whole sweep would name first."""
     if not decl.steps or not decl.pairs:
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
@@ -951,7 +932,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                                                                            decl.clear.value, axis, along)
                     # only a touch the classifier made (OCCT-045's path) is read again: one the faces' distance
                     # found stands, as the divided faces measure it more finely than the whole solids would
-                    recheck = (functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value)
+                    recheck = (functools.cache(functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value))
                                if held and value <= decl.clear.value and not slack else None)
                     values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = value
                     touching.setdefault((id(x), id(y)), [False] * len(steps))[k] = (
@@ -967,7 +948,16 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                     per_step[k].append(_Later(bound, x.part.path, y.part.path, functools.partial(far, True), read))
                     continue
                 per_step[k].append(read())
-    _bearing(decl, groups, steps, per_step, values, touching)
+        if first_failure and k < len(steps) - 1 and fails(decl, groups, per_step[k], values, touching, k):
+            n = k + 1  # stopped here: the sweep read over its steps up to this one
+            steps, per_step = steps[:n], per_step[:n]
+            for got in (values, touching, gaps):
+                for key in got:
+                    got[key] = got[key][:n]
+            if continuous:
+                decl = dataclasses.replace(decl, ts=decl.ts[:n])
+            break
+    bearing(decl, groups, steps, per_step, values, touching, full=len(steps) == len(decl.steps))
     _settle(node, per_step, decl.clear.value, meshed)
     later: dict[int, list[Sample]] = {}  # step k -> the touches found between it and step k + 1
     if continuous:
@@ -991,45 +981,6 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
-
-
-BEAR = 1.0  # mm: a `bears` pair this close at its bearing pose bears there (a stop pad modelled clear of its rail)
-
-
-def _bearing(decl: RigidSweep, groups: list, steps: list, per_step: list, values: dict, touching: dict) -> None:
-    """`RigidSweep.bears`' pairs (a linkage's stop and its rail) read as they bear: where one touches (or is within
-    `BEAR`) in the run of
-    samples from the range's first step, or to its last (its bearing pose), those samples are dropped and their
-    distances read as apart, so the continuous refine never bisects into the pose either (the interval next to the
-    run included). A touch anywhere else stands."""
-    n = len(steps)
-    for i, (a, b) in enumerate(groups):
-        if i not in decl.bears:
-            continue
-        for x, y in _pairs(a, b):
-            key = (id(x), id(y))
-            touch, near = touching.get(key), values.get(key)
-            if not touch and not near:
-                continue
-
-            def bears(k):  # touching, or a stop modelled a hair clear of what it bears on
-                return bool((touch and touch[k]) or (near and near[k] <= BEAR))
-
-            ends = set()
-            k = 0
-            while k < n and bears(k):
-                ends.add(k)
-                k += 1
-            k = n - 1
-            while k >= 0 and bears(k):
-                ends.add(k)
-                k -= 1
-            for k in ends:
-                per_step[k] = [s for s in per_step[k] if (s.a, s.b) != (x.part.path, y.part.path)]
-                if near:
-                    near[k] = math.inf
-                if touch:
-                    touch[k] = False
 
 
 def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,
@@ -1351,7 +1302,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     across: list = []  # the folding chair: a linkage's pairs side by side along its plane's normal
     meshed: list = []  # a pair at a step, its boxes within the margin, its triangles past it: not measured
     samples = sweep_samples(node, decl, skipped, prune=True, between=between, bands=bands, travels=travels,
-                            rested=rested, across=across, meshed=meshed)
+                            rested=rested, across=across, meshed=meshed, first_failure=True)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"

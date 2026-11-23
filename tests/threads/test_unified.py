@@ -1,6 +1,8 @@
 """ASME B1.1's Unified fine threads (`thread.unified`, the engine's oil filter, 2026-11-22): the UNF rows 1/4-28 to 1-12,
 the 60deg Unified form, classes 2A/2B (2A's allowance), the 75% tap drill; a machined pair mates by class; refused
-names say what aicad has; the drawing's callout."""
+names say what aicad has; the drawing's callout. Merged with the fasteners milestone's `thread.unified` (UNC and UNF
+from `aicad.fastener`'s table): a UNF size alone is its fine thread, and a size off the UNF table takes ASME B1.1's
+2A allowance formula."""
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -28,8 +30,7 @@ def test_the_oil_filters_thread():
     assert thread_designation(t, "2A") == "3/4-16 UNF-2A"
 
 
-@pytest.mark.parametrize("name, words", [("3/4-14 UNF", "has 16 threads per inch"), ("3/4-10 UNC", "UNC and the "
-                                         "other series are not in aicad"), ("1 1/4-12", "1/4-28")])
+@pytest.mark.parametrize("name, words", [("3/4-14 UNF", "gives 3/4 10, 16"), ("1 1/4-12", 'named like "1/4-20"')])
 def test_unknown_names_are_refused(name, words):
     with pytest.raises(ThreadError, match=words):
         thread.unified(name)
@@ -56,3 +57,17 @@ def test_every_row_is_a_sixty_degree_thread_with_its_drill_inside_the_basic_mino
     assert t.minor_d.value - 1e-6 <= t.tap_drill.value < t.pitch_d.value
     assert 0 < class_clearance(t)[2] < 0.03 * p
     assert thread.unified(t.designation, hand=hand) == t
+
+
+def test_a_coarse_thread_takes_the_allowance_formula_and_d_minus_p():
+    t = thread.unified("3/4-10")
+    assert t.label == "3/4-10 UNC" and t.tap_drill.value == pytest.approx(t.major_d.value - INCH / 10)
+    assert class_clearance(t)[2] > class_clearance(UNF34)[2]  # a coarser pitch, a larger allowance
+
+
+@given(st.sampled_from(sorted(UNF)))
+def test_the_allowance_formula_agrees_with_the_unf_table(size):
+    from aicad.thread.spec import unified_allowance
+    tpi, allowance = UNF[size][:2]
+    d = thread.unified(size).major_d.value / INCH
+    assert unified_allowance(d, 1 / tpi) == pytest.approx(allowance, abs=0.00025)  # 6 microns: both from memory

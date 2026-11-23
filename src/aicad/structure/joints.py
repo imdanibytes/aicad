@@ -172,7 +172,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
             beyond = (f", {head[2]:.3g}mm² of it beyond the walls on x{head[3].value:.2g} infill (Krawulski's share, "
                       f"assumed for compression)" if head[2] > 0 else "")
             cone = " (a countersunk cone: its projected area; the wedge's splitting not rated)" \
-                if screw.head == "flat" else ""
+                if screw.head in ("flat", "oval") else ""
             crept = (f" x{creep.value:g} creep (derived: a week of clamp loss, Amza, read as a bearing derating)"
                      if case_kind == "sustained" else "")
             lines.append(f"head bearing {_n(share.tension)} on {head[1]:.3g}mm²{cone} at "

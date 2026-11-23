@@ -1,6 +1,9 @@
 """The checks a spec-made `Holes` brings (M6a spec §4), and the screw stack's numbers (`screw_fits`).
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.catalog import Bolt
 from aicad.core.units import Quantity, mm
+from aicad.fastener.screw_specs import ScrewForm, size_name as fastener_size
+from aicad.fastener.thread_sizes import coarse_pitch
 
 
 def auto_checks(part) -> list:
@@ -36,7 +39,8 @@ def length_tolerance(length: float) -> float:
     return IT15[-1][1] / 2
 
 
-# The stock lengths a screw_fits failure suggests: ISO 4762's and ISO 10642's preferred lengths, mm (typical stock).
+# The stock lengths of a metric screw of your own (a `Bolt` with no `lengths`): ISO 4762's preferred lengths to 50mm,
+# mm (typical stock); a standard screw's are its standard's range (`aicad.fastener`, `Bolt.lengths`).
 STOCK_MM = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50)
 # hardware spec §3: a wood screw's stock lengths, inch (1/2 to 3in), in mm; typical: the stockists' usual steps
 # (Bolt Depot's and the makers' length charts list these), from memory
@@ -59,14 +63,20 @@ def stock_lengths(screw) -> tuple:
         return tuple(own)
     if getattr(screw, "kind", None) == "wood_screw":
         return WOOD_STOCK_MM
-    return STOCK_MM if screw.name.upper().startswith("M") else ()
+    metric = screw.metric if isinstance(screw, Bolt) else screw.name.upper().startswith("M")
+    return STOCK_MM if metric else ()
 
 
 def size_name(bolt) -> str:
-    """`M3` for a metric screw, whatever its head (`M3_FLAT`); a wood screw's gauge (`#8`); an inch screw's name
-    (`6-32`)."""
+    """`M3` for a metric screw, whatever its head or standard (`M3_FLAT`, `ISO 7380-1 M3`; `M8x1` a fine pitch); a
+    wood screw's gauge (`#8`); an inch screw's size and thread (`6-32`, `1/4-20`)."""
     if getattr(bolt, "kind", None) == "wood_screw":
         return f"#{bolt.gauge}"
+
+    form = bolt.form if isinstance(bolt, Bolt) else None
+    if isinstance(form, ScrewForm):
+        name = fastener_size(form.size, bolt.pitch.value, coarse_pitch(form.size))
+        return bolt.name if bolt.name == name.lstrip("#") else name  # the catalog's 6-32 as it is named
     return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name
 
 
@@ -78,7 +88,7 @@ def bearing_depth(spec, screw=None) -> float:
     one passing (default the spec's own): with no seat, its own head decides; `screw_fits` refuses a seat for
     another head."""
     bolt = spec.item if screw is None or spec.seat is not None else screw
-    if bolt.head in ("flat", "countersunk"):  # a wood screw's countersunk head (hardware spec §3) as a flat head
+    if bolt.head in ("flat", "oval", "countersunk"):  # a wood screw's countersunk head (hardware spec §3) as a flat head
         return spec.recess.value if spec.seat == "countersink" else -bolt.head_h.value
     return spec.seat_length.value if spec.seat == "counterbore" else 0.0
 
@@ -99,12 +109,13 @@ def min_engagement(spec) -> tuple[Quantity, str]:
     return spec.item.d * 1, "Nord-Lock: 1·d in steel"
 
 
-def nearest_lengths(low: float, high: float, lo: float, hi: float | None) -> tuple[float | None, float | None]:
+def nearest_lengths(low: float, high: float, lo: float, hi: float | None,
+                    lengths: tuple = STOCK_MM) -> tuple[float | None, float | None]:
     """When no stock length of a metric screw fits (the pairs' grips span `low` to `high`; `lo` to `hi` engaged):
     the longest stock length too short for the worst pair and the shortest too long for the shallowest (None when
     the stock list has none on that side, or `hi` is None)."""
-    short = [float(n) for n in STOCK_MM if n - high < lo - 1e-9]
-    long = [float(n) for n in STOCK_MM if hi is not None and n - low > hi + 1e-9]
+    short = [float(n) for n in lengths if n - high < lo - 1e-9]
+    long = [float(n) for n in lengths if hi is not None and n - low > hi + 1e-9]
     return (short[-1] if short else None), (long[0] if long else None)
 
 

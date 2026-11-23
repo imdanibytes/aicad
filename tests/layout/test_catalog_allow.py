@@ -23,7 +23,7 @@ def test_m2_is_iso_4762_with_iso_273_clearances():
     assert nominal == pytest.approx([2.2, 2.4, 2.6])
     assert "ISO 4762" in M2.source and "ISO 273" in M2.source
     d, source = counterbore(M2)
-    assert d == 4.4 * mm and "Machinery's Handbook" in source
+    assert d == 4.4 * mm and "DIN 974-1" in source  # its M2 row read from Machinery's Handbook (metric.py)
 
 
 def test_m2_heatset_is_ruthexs():

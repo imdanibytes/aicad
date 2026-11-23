@@ -111,13 +111,11 @@ def spans(node: Built, fastener: Built, r_in: float, r_out: float, reach: float)
 def stack_of(node: Built, fastener: Built):
     """`(Stack, the spans read, the nut's Built or None)` for a placed fastener below `node`."""
     from aicad.parts import grip_rules as gr
-    from aicad.parts.fasteners import _body_d
-
     part = fastener.part
     spec = part.spec
     kind = gr.kind_of(spec)
-    body = _body_d(spec)
-    bearing = {"hex": lambda: spec.dw.value, "shoulder": lambda: spec.dk.value * 0.9,
+    body = gr.body_d(spec)
+    bearing = {"hex": lambda: (spec.form.dw if spec.form is not None and spec.form.dw else 0.9 * spec.head_d.value), "shoulder": lambda: spec.dk.value * 0.9,
                "chicago": lambda: spec.head_d.value * 0.9}.get(kind, lambda: spec.dk.value * 0.9)()
     length = part.length.value
     found = spans(node, fastener, body / 2 + RING_IN, max(bearing / 2, body / 2 + 0.5),

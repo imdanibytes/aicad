@@ -393,3 +393,28 @@ def test_a_prisms_end_is_measured_in_local_pieces():
     value, pairs = bar.distance(block, axis=Z)
     assert value == pytest.approx(bar.distance(block)[0], abs=1e-9) == pytest.approx(8.0, abs=1e-9)
     assert all(abs(p[1] - 5.0) < 1e-6 and abs(q[1] - 13.0) < 1e-6 and abs(p[2] - 5.0) < 1e-6 for p, q in pairs)
+
+
+def test_a_sweep_stops_at_its_first_failing_step():
+    """#62: the check names only its first failure, so its steps stop there: the steps after it are never read, and
+    the failure named is the one the whole sweep names."""
+    result = build(Pair())
+    sweep = _sweep(result.built.part)
+    whole = sweep_samples(result.built, sweep)
+    stopped = sweep_samples(result.built, sweep, first_failure=True)
+    assert [s.label for s in whole][-1] == "step 3"
+    assert [s.label for s in stopped] == ["step 0", "step 1", "step 2"]
+    assert stopped == whole[:3]
+
+
+def test_a_clash_at_the_build_pose_reads_one_step():
+    class Built(Pair):
+        def build(self):
+            self.a = Block().at(0 * mm, 0 * mm)
+            self.b = Block().at(5 * mm, 0 * mm)
+
+    result = build(Built())
+    sweep = next(c for c in result.checks if c.name == "sweep")
+    assert sweep.status == "fail" and sweep.message.startswith("at step 0, built.a and built.b touch or overlap")
+    stopped = sweep_samples(result.built, _sweep(result.built.part), prune=True, first_failure=True)
+    assert [s.label for s in stopped] == ["step 0"]

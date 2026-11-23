@@ -45,7 +45,8 @@ def _held_flat(declared) -> None:
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                deferred: bool = False, named: Callable[[str], bool] | None = None,
-               skipped: list | None = None, pairs: list | None = None, flat: list | None = None) -> list[CheckResult]:
+               skipped: list | None = None, pairs: list | None = None, flat: list | None = None,
+               fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -70,7 +71,13 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
     added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
-    `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
+    `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`.
+
+    `fail_fast` (`aicad build --fail-fast`, #62): the checks to measure run cheapest first (their last measured
+    seconds, `check_pool.estimate`), the short ones in this process one by one, and stop at the first that fails (a
+    replayed failure stops them before any is measured); the long ones left (`check_pool.SPLIT_MIN` or more) then
+    spread as usual. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
+    and how many checks it left unmeasured, which are not in the results."""
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
     facets = None if store is None else facet_store_for(store.cache, store.facet_base,
@@ -84,7 +91,8 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     # taken by this run alone: a build inside a check measures serially, in this process
     tokens = check_pool.WORK.set(None), check_pool.PARALLEL.set(None)
     try:
-        return _run_checks(built, profile, on_error, select, store, check_run, run, defaults, work, parallel)
+        return _run_checks(built, profile, on_error, select, store, check_run, run, defaults, work, parallel,
+                           fail_fast, stopped)
     finally:
         check_pool.WORK.reset(tokens[0])
         check_pool.PARALLEL.reset(tokens[1])
@@ -93,10 +101,12 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
 
 def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store, check_run: CheckRun, run,
-                defaults: bool, work, parallel) -> list[CheckResult]:
+                defaults: bool, work, parallel, fail_fast: bool = False, stopped: list | None = None
+                ) -> list[CheckResult]:
     results: list[CheckResult] = []
+    fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
-        if select is None and not defaults and work is None and parallel is None:
+        if select is None and not defaults and work is None and parallel is None and not fail_fast:
             for node in _walk(built):
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, store=store, run=run)
@@ -114,8 +124,8 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
                 _solve_first(check_run.solves)
             if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
                 _work(declared, profile, on_error, store, *work)
-            if parallel is not None:
-                return _spread(declared, profile, on_error, wants, store, run, parallel)
+            if parallel is not None or fail_fast:
+                return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
             for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store, run=run)
@@ -279,13 +289,15 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: lis
     os._exit(0)
 
 
-def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe) -> list[CheckResult]:
+def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe,
+            fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
     keeps it, replayed where `store` holds it, and the rest planned longest first over the processes, a long `Swept`
     as one task per sweep (`check_pool.SplitCheck`, spec §7); this process measures its share while the workers measure
     theirs, then takes their results (stored as `store.measure` stores them), measures what no worker finished, and
     measures each split check whole over its pieces. The results in `_run_part_checks`' order. Serial (each node's
-    checks measured in turn) when the checks left are estimated under `check_pool.minimum()`."""
+    checks measured in turn) when the checks left are estimated under `check_pool.minimum()`, or with no `recipe` (no
+    workers: `fail_fast` in a serial run). `fail_fast`: see `run_checks`."""
     import pickle
 
     from aicad import verdicts
@@ -326,8 +338,9 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     def decl_of(n: int, i: int) -> Declaration:
         return declared[n][1][0][i]
 
-    times = check_pool.read_times(recipe.root_dir)
-    costs = [check_pool.estimate(label, type(decl_of(n, i)).__name__, times) for n, i, label in todo]
+    times = check_pool.read_times(recipe.root_dir) if recipe is not None else {}
+    costs = [check_pool.estimate(label, type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
+             for n, i, label in todo]
     measured: dict[tuple[int, int], CheckResult] = {}
     seconds: dict[str, float] = {}
     mates_of: dict[int, dict] = {}
@@ -358,25 +371,55 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         measured[n, i] = result
         seconds[label] = result.seconds or 0.0
 
-    if check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum():
+    serial = recipe is None or check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum()
+    if fail_fast:  # cheapest first, one by one here, to the first failure (a replayed one stops them at once)
+        failed = next((_label(declared[n][0], declared[n][1][0][i]) for n, row in enumerate(slots) for i, hit in row
+                       if hit is not None and hit.status == FAIL), None)
+        order = sorted(range(len(todo)), key=lambda k: (costs[k], k))
+        for k in order:
+            if failed is not None or (not serial and costs[k] >= check_pool.SPLIT_MIN):
+                break
+            n, i, label = todo[k]
+            whole(n, i, label)
+            if measured[n, i].status == FAIL:
+                failed = label
+        if failed is not None:
+            left = [(n, i) for n, i, _ in todo if (n, i) not in measured]
+            if stopped is not None:
+                stopped.append((failed, len(left)))
+            gone = set(left)
+            slots = [[(i, hit) for i, hit in row if (n, i) not in gone] for n, row in enumerate(slots)]
+            if recipe is not None:
+                check_pool.write_times(recipe.root_dir, seconds, set(seconds))
+            return _assembled(declared, slots, errors, measured)
+        rest = [k for k in order if (todo[k][0], todo[k][1]) not in measured]
+        todo, costs = [todo[k] for k in rest], [costs[k] for k in rest]
+        serial = serial or not todo or sum(costs) < check_pool.minimum()
+    if serial:
         for n, i, label in todo:
             whole(n, i, label)
+        if recipe is not None and fail_fast:
+            check_pool.write_times(recipe.root_dir, seconds, set(seconds))
         return _assembled(declared, slots, errors, measured)
 
     # a long `Swept`, one task per sweep (C2): its pieces planned as tasks of their own, measured whole at the end
     tasks: list = []
     task_costs: list[float] = []
+    together: list = []  # each task's shared reading's key (`Declaration.shares`), measured in one process
     for (n, i, label), cost in zip(todo, costs):
         decl = decl_of(n, i)
+        shared = decl.shares()
         count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
         if count > 1 and cost >= check_pool.SPLIT_MIN:
             for k in range(count):
                 tasks.append(check_pool.Task(n, i, label, k, keys.get((n, i))))
                 task_costs.append(check_pool.estimate(check_pool.piece_label(label, k), "", times, cost / count))
+                together.append(None)
         else:
             tasks.append(check_pool.Task(n, i, label, None, keys.get((n, i))))
             task_costs.append(cost)
-    processes = min(check_pool.wanted(), len(tasks))
+            together.append(shared)
+    processes = min(check_pool.wanted(), len({k if k is not None else ("task", t) for t, k in enumerate(together)}))
     pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
 
     def own(task) -> None:
@@ -388,7 +431,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         pieces.setdefault((task.node, task.index), {})[task.part] = _measure_piece(
             node, found[task.index], profile, on_error, found, mates(task.node), task.part)
 
-    shares = check_pool.plan(task_costs, processes)
+    shares = check_pool.plan(task_costs, processes, together=together)
     pool = check_pool.Pool(recipe, [[tasks[k] for k in share] for share in shares[1:] if share])
     try:
         for k in shares[0]:

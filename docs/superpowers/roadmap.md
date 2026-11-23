@@ -56,6 +56,10 @@ adds a resin-printing kit, plan T3) is the measure of how open the core really i
 `practice/2026-11-22-open-core-after-probe.md`, sets the starting cost the next milestones are judged against
 (before the open core: 70-115 tool calls for a new kind of object, by the gap analysis).
 
+2026-11-22: fasteners. `aicad.fastener` makes any standard screw, bolt, nut or washer (40 ISO/DIN and ASME families)
+from its table; the catalog's fixed screw, nut and washer rows are gone. OCCT 760-769 unused. Carry-overs (inch stock
+lengths, typical drive recess sizes) in its spec's Outcome.
+
 ## 4. Next milestones, in order
 
 Each is its own spec, plan and thread (CLAUDE.md "How work runs"), and ends with a re-probe of the reference objects.

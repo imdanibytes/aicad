@@ -234,20 +234,20 @@ def test_a_rod_in_a_slide_bore_joins_the_path():
     assert "not connected" not in c.message and "nothing holds this path against the weight" in c.message, c.message
 
 
-# --- a long screw down through a tower's own body: a joint (the after-probe's bed bridge, M3x50) ---------------------
+# --- a long screw down through a tower's own body: a joint (the after-probe's bed bridge, there M3x50) ---------------
 
 
 class Column(Part):
-    """A 20 x 40 x 47.5mm PETG block, two M3 counterbored from its top down through it all."""
+    """A 20 x 40 x 27.5mm PETG block, two M3 counterbored from its top down through it all."""
 
     process = "fdm"
     material = "petg"
 
     def build(self):
-        self.body = Box(20 * mm, 40 * mm, 47.5 * mm)
+        self.body = Box(20 * mm, 40 * mm, 27.5 * mm)
         self.screws = Holes(hole.clearance(M3, seat="counterbore"), at=[xyz(x=0 * mm, y=y * mm) for y in (-12, 12)]
                             ).through(self.body.top)
-        self.top_frame = Datum.frame(at=(10 * mm, 0 * mm, 47.5 * mm), normal="+x")
+        self.top_frame = Datum.frame(at=(10 * mm, 0 * mm, 27.5 * mm), normal="+x")
         self.port("top", self.top_frame)
 
 
@@ -275,14 +275,14 @@ class Through(Assembly):
     def checks(self):
         from aicad import screw_fits
 
-        yield screw_fits(M3, 50 * mm, through=self.column.screws, into=self.plinth.ins)
+        yield screw_fits(M3, 30 * mm, through=self.column.screws, into=self.plinth.ins)
         yield holds_ok(self.column, self.plinth, loads=Load(self.column.top, (-5 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.plinth.side, "fixed"))
 
 
 def test_a_screw_counterbored_down_a_tall_part_is_a_joint():
-    # 47.5mm of column and an insert's 4.7mm of thread are past the longest stock screw (50mm) from its top, but its
-    # head bears on the counterbore's floor: the M3x50 that screw_fits passes is a joint, as the frame needs
+    # 27.5mm of column and an insert's 4.7mm of thread are past the longest stock screw (ISO 4762 lists M3 to 30mm)
+    # from its top, but its head bears on the counterbore's floor: the M3x30 that screw_fits passes is a joint
     result = build(Through(), PETG)
     fits, held = (next(c for c in result.checks if c.name.startswith(k)) for k in ("screw_fits", "holds"))
     assert fits.passed, fits.message

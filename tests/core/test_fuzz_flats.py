@@ -61,10 +61,12 @@ def test_flats_lie_their_width_across_apart_and_take_their_segments(d, af_i, fla
     assert ends == [round(z0, 6), round(z0 + length, 6)]
 
 
-@given(d=st.floats(8, 60), af_i=st.integers(0, len(SIZES) - 1), flats=st.sampled_from([2, 6]))
-def test_flats_not_under_the_diameter_are_refused_with_smaller_sizes(d, af_i, flats):
+@given(af_i=st.integers(0, len(SIZES) - 1), flats=st.sampled_from([2, 6]), data=st.data())
+def test_flats_not_under_the_diameter_are_refused_with_smaller_sizes(af_i, flats, data):
     af = SIZES[af_i]
-    assume(d <= af < 2 * d)
+    assume(af / 2 < 60 and af >= 8)
+    # d drawn in (af / 2, af] within 8..60 (an assume() on a free d threw away most draws: a health-check failure)
+    d = data.draw(st.floats(max(8.0, af / 2), min(60.0, af)).filter(lambda v: v <= af < 2 * v))
     r = build(_round(d, 20, af, 10, flats, 0, 0), checks=False)
     (e,) = [x for x in r.diagnostics if x.level == "error"]
     assert e.code == "no-effect" and "is not smaller than the diameter" in e.message

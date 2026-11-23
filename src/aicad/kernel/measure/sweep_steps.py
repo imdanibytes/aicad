@@ -1,0 +1,104 @@
+"""A sweep's samples, step by step (`sweep.sweep_samples`): a `Sample` (one pair at one step), a step's failure
+(`fails`: where a sweep stops, #62) and a bearing pair's ends forgiven (`bearing`)."""
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from aicad.checks import RigidSweep
+from aicad.kernel.measure.distance import _pairs
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One pair at one step of a `RigidSweep`: its smallest distance (mm)
+    and where (world, the midpoint of the closest points). `slack` is True
+    when the pair touches but a shift of the sweep's `slack` along the line
+    of their origins (or the pair's `slack_along`) parts them
+    (`RigidSweep.slack`): not a clash. `limit` is the pair's `engaged`
+    bound (mm; None: none): a sample beyond it is apart."""
+
+    label: str
+    a: str
+    b: str
+    distance: float
+    location: tuple
+    slack: bool = False
+    limit: float | None = None
+    # a touch's second reading, made only when the sweep would fail on it (`_second_reading`)
+    recheck: Callable | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def apart(self) -> bool:
+        return self.limit is not None and self.distance > self.limit
+
+
+BEAR = 1.0  # mm: a `bears` pair this close at its bearing pose bears there (a stop pad modelled clear of its rail)
+
+
+def fails(decl: RigidSweep, groups: list, samples: list, values: dict, touching: dict, k: int) -> bool:
+    """Whether step `k`'s `samples` hold a failure the check names (`_sweep_with_bands`): a pair beyond its engaged
+    bound, or a touch no slack parts that a second reading confirms (OCCT-045), of a pair that bears by design
+    (`RigidSweep.bears`) never; and no bearing pair is in a run of touches that started after the range's first step
+    (it may run to the range's end, where it is forgiven, so the steps go on)."""
+    bears = set()
+    for i in decl.bears:
+        if i >= len(groups):
+            continue
+        for x, y in _pairs(*groups[i]):
+            bears.add((x.part.path, y.part.path))
+            touch, near = touching.get((id(x), id(y))), values.get((id(x), id(y)))
+
+            def on(j):
+                return bool((touch and touch[j]) or (near and near[j] <= BEAR))
+
+            if on(k) and not all(on(j) for j in range(k)):
+                return False
+    clear = decl.clear.value
+    for s in samples:
+        if not isinstance(s, Sample) or (s.a, s.b) in bears:
+            continue
+        if s.apart:
+            return True
+        if s.distance <= clear and not s.slack:
+            second = s.recheck() if s.recheck is not None else None
+            if second is None or second <= clear:
+                return True
+    return False
+
+
+def bearing(decl: RigidSweep, groups: list, steps: list, per_step: list, values: dict, touching: dict,
+             full: bool = True) -> None:
+    """`RigidSweep.bears`' pairs (a linkage's stop and its rail) read as they bear: where one touches (or is within
+    `BEAR`) in the run of
+    samples from the range's first step, or to its last (its bearing pose), those samples are dropped and their
+    distances read as apart, so the continuous refine never bisects into the pose either (the interval next to the
+    run included). A touch anywhere else stands. Not `full` (the steps stopped at a failure, `_fails`): the range's
+    last step was never read, so no run reaches it."""
+    n = len(steps)
+    for i, (a, b) in enumerate(groups):
+        if i not in decl.bears:
+            continue
+        for x, y in _pairs(a, b):
+            key = (id(x), id(y))
+            touch, near = touching.get(key), values.get(key)
+            if not touch and not near:
+                continue
+
+            def bears(k):  # touching, or a stop modelled a hair clear of what it bears on
+                return bool((touch and touch[k]) or (near and near[k] <= BEAR))
+
+            ends = set()
+            k = 0
+            while k < n and bears(k):
+                ends.add(k)
+                k += 1
+            k = n - 1 if full else -1
+            while k >= 0 and bears(k):
+                ends.add(k)
+                k -= 1
+            for k in ends:
+                per_step[k] = [s for s in per_step[k] if (s.a, s.b) != (x.part.path, y.part.path)]
+                if near:
+                    near[k] = math.inf
+                if touch:
+                    touch[k] = False

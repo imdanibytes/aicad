@@ -139,17 +139,26 @@ def piece_label(label: str, k: int) -> str:
     return f"{label} #{k}"
 
 
-def plan(costs: list[float], processes: int, startup: float | None = None) -> list[list[int]]:
+def plan(costs: list[float], processes: int, startup: float | None = None,
+         together: list | None = None) -> list[list[int]]:
     """The tasks (indices into `costs`) of each process, the parent's first: longest first onto the least loaded,
     each worker loaded with `startup` before its first task (the parent with none); within a share, longest first.
-    Ties go to the lower process. `startup` defaults to `STARTUP`."""
+    Ties go to the lower process. `startup` defaults to `STARTUP`. `together` (one per task, a key or None): the
+    tasks of one key go to one process as one, their costs summed, one after another in their order (#62: the fluid
+    kit's checks that read one chambers model, made once there)."""
     startup = STARTUP if startup is None else startup
+    units: dict = {}
+    for i in range(len(costs)):
+        key = None if together is None else together[i]
+        units.setdefault(("task", i) if key is None else ("key", key), []).append(i)
+    members = list(units.values())
+    cost = [sum(costs[i] for i in m) for m in members]
     loads = [0.0] + [startup] * (processes - 1)
     shares: list[list[int]] = [[] for _ in range(processes)]
-    for i in sorted(range(len(costs)), key=lambda i: (-costs[i], i)):
+    for u in sorted(range(len(members)), key=lambda u: (-cost[u], members[u][0])):
         p = min(range(processes), key=lambda p: (loads[p], p))
-        shares[p].append(i)
-        loads[p] += costs[i]
+        shares[p].extend(members[u])
+        loads[p] += cost[u]
     return shares
 
 

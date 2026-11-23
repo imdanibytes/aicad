@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from aicad import M3
 from aicad.cli import main
 from tests.skill_blocks import EVERY_BUILD, FDM, ends
 
@@ -501,7 +502,8 @@ def test_catalog(enclosure, capsys):
     code, out, _ = _run(capsys, "catalog", "m3")
     assert code == 0
     rows = [
-        "bolt M3  d=3mm head_d=5.5mm head_h=3mm nut_af=5.5mm nut_h=2.4mm  hole.clearance close/fine/H12=3.2mm "
+        "bolt M3  d=3mm head_d=5.5mm head_h=3mm nut_af=5.5mm nut_h=2.4mm standard=ISO 4762 designation=ISO 4762 M3 "
+        f"drive=hex lengths=5, 6, 8, 10, 12, 16, 20, 25, 30mm source={M3.source}  hole.clearance close/fine/H12=3.2mm "
         "normal/medium/free/H13=3.4mm loose/coarse/H14=3.6mm (ISO 273, as drilled; on an FDM part hole.clearance adds "
         "[fits] hole 0.2mm)  clearance() close=3.5mm normal=3.7mm loose=3.9mm",
         "insert M3_HEATSET  bolt=M3 hole_d=4mm depth=5.7mm",

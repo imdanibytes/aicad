@@ -45,9 +45,9 @@ def test_the_worked_example_builds_and_holds():
     assert "the worst member at x0.0567 of its allowable" in held.message
     assert "the path's own give 1.71mm to 1.71mm" in held.message and "tower L/d 4.3: approximate" in held.message
     [fits] = [c for c in result.checks if c.name.startswith("screw_fits")]
-    assert "x0.0249 of its capacity, head bearing governs" in fits.message
+    assert "x0.0258 of its capacity, head bearing governs" in fits.message
     text = structure_text()
-    for words in ("x0.0567 of its allowable", "1.71mm", "L/d 4.3", "x0.0249", "head's bearing governing"):
+    for words in ("x0.0567 of its allowable", "1.71mm", "L/d 4.3", "x0.0258", "head's bearing governing"):
         assert words in text, words
 
 

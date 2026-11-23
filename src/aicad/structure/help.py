@@ -251,6 +251,6 @@ def structure_text() -> str:
         *("  " + line if line else "" for line in STRUCTURE_EXAMPLE.strip().splitlines()),
         "",
         "  holds passes: 2 parts, 1 joints, the worst member at x0.0567 of its allowable, the top moving 1.71mm in",
-        "  both bounds (the tower's L/d 4.3: approximate); screw_fits: each screw at x0.0249 of its capacity, its",
+        "  both bounds (the tower's L/d 4.3: approximate); screw_fits: each screw at x0.0258 of its capacity, its",
         "  head's bearing governing.",
     ])

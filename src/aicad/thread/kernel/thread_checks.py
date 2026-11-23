@@ -46,7 +46,7 @@ from aicad.kernel.units import resolve
 from aicad.process import process_of, processes
 from aicad.profile import active_profile
 from aicad.refs.tags import face_label
-from aicad.thread.spec import GAUGED, INCH, NH, TAPER_NOTE, UNF, mate_fault, thread_of
+from aicad.thread.spec import GAUGED, INCH, NH, TAPER_NOTE, UNF, mate_fault, thread_of, unified_allowance
 
 PHASES = 36
 STEP = 360.0 / PHASES  # deg
@@ -218,7 +218,8 @@ def class_clearance(spec) -> tuple[str, str, float]:
     if spec.family == "nh":  # ASME B1.20.7: class 2A's allowance (0.010in at 3/4-11.5 NH), 2B's none
         return "2A", "2B", NH[spec.size][2] * INCH
     if spec.family == "unified":  # ASME B1.1: class 2A's allowance on the pitch diameter, 2B's none
-        return "2A", "2B", UNF[spec.size][1] * INCH
+        row = UNF.get(spec.size) if spec.designation.endswith("UNF") else None
+        return "2A", "2B", (row[1] if row else unified_allowance(spec.major_d.value / INCH, p / INCH)) * INCH
     if spec.family in GAUGED:  # ISO 7-1, ASME B1.20.1: no class; a taper's flanks meet, gauged at the gauge plane
         return "", "", 0.0
     return "7e", "7H", (50 + 11 * p) / 1000

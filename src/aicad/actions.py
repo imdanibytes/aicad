@@ -70,6 +70,7 @@ from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists
 from aicad.replies import annotate_tree
 from aicad.timing import span
 from aicad.run_context import action_cache as ACTION_CACHE, on_test_file
+from aicad.fastener import designation as screw_designation
 
 # --- the parameter schema ---------------------------------------------------------------------------
 
@@ -713,12 +714,21 @@ def catalog_item(item, profile) -> dict:
     if imported is not None and imported != item.name:  # the bolt "6-32" is UNC6_32 in Python
         out["import"] = imported
     if isinstance(item, Bolt):
-        out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
+        out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")
+                    if getattr(item, k) is not None})
         if item.head != "socket":  # M6a: a flat head says so; a socket head's line is as before
             out["head"] = item.head
             out["head_angle"] = _plain(item.head_angle)
             if item.source is not None:
                 out["source"] = item.source
+        if item.standard is not None:  # the fasteners spec: the standard it is made to, its drive and stock lengths
+            out["standard"] = item.standard
+            out["designation"] = screw_designation(item)
+            if item.drive is not None:
+                out["drive"] = item.drive
+            if item.lengths:
+                out["lengths"] = ", ".join(f"{v:g}" for v in item.lengths) + "mm"
+            out["source"] = item.source
         out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
         # hole.clearance's sizes, ISO 273 as drilled, and what FDM adds to them
         out["hole_clearance"] = {f: _plain(d) for f, d in (clearance_table(item) or {}).items()}
@@ -1059,7 +1069,8 @@ def _passed(entry: dict) -> bool:
 SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
 
 ACTIONS: dict[str, ActionSpec] = {
-    "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES}, needs_build=True),
+    "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES,
+                                 "fail_fast": BOOL}, needs_build=True),
     "test": ActionSpec(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
                            "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
     "inspect": ActionSpec(_inspect, {**BUILD_PARAMS, "path": Param(

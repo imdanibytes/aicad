@@ -22,7 +22,7 @@ from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _own_message, _resu
 from aicad.kernel.measure.distance import _extrema, _midpoint, _node_axis, _pairs, _unit
 from aicad.kernel.measure.sweep import (
     _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_units, Sample,
-    _step_moves, _sweep_with_bands,
+    _step_moves, _sweep_with_bands, _turns,
 )
 from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _pair_units
 from aicad.kernel.measure import sweep  # its `_second_reading`, read through the module: one to patch
@@ -36,8 +36,6 @@ MEDIUM_STEPS = 12  # check levels: medium reads 12 steps per coordinate (both en
 def _turning(decl: RigidSweep) -> bool:
     """Whether any unit of `decl` turns as it steps (a gear's spin) or rides a follower: heavy reads those pairs at its
     samples only (`sweep._refines`), never between them."""
-    from aicad.kernel.measure.sweep import _turns
-
     return bool(decl.followers) or any(_turns(m) for _, motions in decl.steps for _, m in motions)
 
 

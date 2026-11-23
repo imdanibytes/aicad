@@ -7,6 +7,9 @@ from aicad.cli import main
 from aicad.kits import mech
 from tests.mech.test_slide import Stopped
 from tests.mech.test_swing import PenLift
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep (an obstacle between steps)
 
 
 def test_aicad_help_belts(capsys):

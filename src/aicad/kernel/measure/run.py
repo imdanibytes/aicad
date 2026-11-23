@@ -204,7 +204,8 @@ def _kept(node: Built, decl, label: str, run: CheckRun, store, declared: list) -
                 finally:
                     _CHECKING.reset(token)
                 keys = () if key is None else (key, *store.heavier(key))
-            run.above.append(Above(str(level), str(higher), node.part.path, label, keys, own or ()))
+            run.above.append(Above(str(level), str(higher), node.part.path, label, keys, own or (),
+                                   unkeyed=store is not None and not keys, analysis=bool(decl.analysis)))
     return form is not None
 
 

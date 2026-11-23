@@ -16,7 +16,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.mass import nodes
 from aicad.levels import NAMES as LEVELS
 
-ABOVE_FORMAT = 2  # the stored forms above a build's level (`store_above`); 2: each with its run's own keys
+ABOVE_FORMAT = 2  # the stored forms above a build's level (`store_above`); 2: each with its run's own keys, unkeyed
 
 
 def on_paths(chosen: CheckFilter, built: Built) -> CheckFilter:
@@ -63,7 +63,9 @@ def store_above(cache, key: str | None, above: list) -> None:
 class AboveCheck:
     """One form above a build's level (check levels spec §5), with its state: `"current"` (the check cache holds
     its key, or a heavier form's: `result` is that stored result, counted as if it ran), `"stale"` (out of date: a
-    miss, the last-result index has it: `status` and `at` are its last), or `"never"` (never run)."""
+    miss, the last-result index has it: `status` and `at` are its last), `"never"` (never run), or `"uncached"`
+    (not cached: the check cache keys no result of it, an analysis kit's, so it is never current and its last
+    result says nothing of this model). `analysis`: an analysis kit's, which `aicad analyse FILE` runs too."""
 
     level: str
     form: str
@@ -73,6 +75,7 @@ class AboveCheck:
     status: str | None = None
     at: float | None = None
     result: CheckResult | None = field(default=None, repr=False)
+    analysis: bool = False
 
     @property
     def failed(self) -> bool:
@@ -100,6 +103,9 @@ def resolved_above(cache, part: Part, above: list) -> list[AboveCheck]:
     used: dict[str, set] = {}  # a check (its heaviest form's key) -> the stored keys already counted
     out = []
     for a in above:
+        if a.unkeyed:
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "uncached", analysis=a.analysis))
+            continue
         key, result = _held(cache, a.keys)
         if result is not None:
             seen = used.get(a.keys[-1])
@@ -109,30 +115,33 @@ def resolved_above(cache, part: Part, above: list) -> list[AboveCheck]:
             if key in seen:
                 continue
             seen.add(key)
-            out.append(AboveCheck(a.level, a.form, a.path, a.label, "current", result.status, result=result))
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "current", result.status, result=result,
+                                  analysis=a.analysis))
             continue
         last = check_index.entry(index, root, a.path, a.label, a.form)
         if last is not None:
-            out.append(AboveCheck(a.level, a.form, a.path, a.label, "stale", last["status"], last["at"]))
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "stale", last["status"], last["at"],
+                                  analysis=a.analysis))
         else:
-            out.append(AboveCheck(a.level, a.form, a.path, a.label, "never"))
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "never", analysis=a.analysis))
     return out
 
 
 def above_dict(above: list) -> dict:
     """`BuildResult.to_dict()`'s `"above"`: by level, `{"current": [{"path", "name", "form", "status"}], "stale":
-    [{"path", "name", "form", "status", "at"}], "never": [{"path", "name", "form"}]}`, a failed current entry with
-    its `message`; a level with nothing above is left out."""
+    [{"path", "name", "form", "status", "at"}], "never": [{"path", "name", "form"}], "uncached": [{"path", "name",
+    "form"}]}`, a failed current entry with its `message`; a level with nothing above is left out, and so is
+    `"uncached"` when empty."""
     out: dict = {}
     for a in sorted(above, key=lambda a: LEVELS.index(a.level)):  # lightest first
         row = {"path": a.path, "name": a.name, "form": a.form}
-        if a.state != "never":
+        if a.state not in ("never", "uncached"):
             row["status"] = a.status
         if a.state == "stale":
             row["at"] = a.at
         if a.failed and a.result is not None:
             row["message"] = a.result.message
-        out.setdefault(a.level, {"current": [], "stale": [], "never": []})[a.state].append(row)
+        out.setdefault(a.level, {"current": [], "stale": [], "never": []}).setdefault(a.state, []).append(row)
     return out
 
 

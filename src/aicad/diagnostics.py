@@ -681,8 +681,9 @@ def _names(names) -> str:
 def above_text(above) -> str | None:
     """Check levels (spec §5): the line under a build's counts naming what each heavier level would still check
     (`BuildResult.above`), and the command that runs it: `medium: 2 current (passed); heavy: 3 out of date (turns:
-    last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy`; None when nothing is
-    above the level."""
+    last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy` (and, with an
+    analysis kit's check left to run, `; the analyses: aicad analyse FILE`); an analysis kit's checks, which the
+    check cache never keys, are `not cached`; None when nothing is above the level."""
     if not above:
         return None
     levels: dict[str, list] = {}
@@ -707,11 +708,18 @@ def above_text(above) -> str | None:
         never = [a for a in items if a.state == "never"]
         if never:
             cells.append(f"{len(never)} never run ({_names(a.name for a in never)})")
-        if stale or never:
+        uncached = [a for a in items if a.state == "uncached"]  # an analysis kit's: the cache keys none
+        if uncached:
+            cells.append(f"{len(uncached)} not cached ({_names(a.name for a in uncached)})")
+        if stale or never or uncached:
             runs = level
         said.append(f"{level}: " + ", ".join(cells))
     line = "; ".join(said)
-    return f"{line}:\n  aicad build --level {runs}" if runs is not None else line
+    if runs is None:
+        return line
+    # the analyses left to run are `aicad analyse`'s too (P3)
+    analyses = any(a.analysis and a.state != "current" for a in above)
+    return f"{line}:\n  aicad build --level {runs}" + ("; the analyses: aicad analyse FILE" if analyses else "")
 
 
 def _heavier_form(form: str | None, level: str | None) -> bool:

@@ -72,7 +72,9 @@ class Above:
     the build reads them for its state, current, out of date or never run (`aicad._build.BuildResult.above`).
     `own` is the same check's keys at the form the run measured it at then at each heavier one (none when the run
     left it out): the stored result its own row used is the first held, so a form above that resolves to it is not
-    counted twice (`aicad.build_levels.resolved_above`)."""
+    counted twice (`aicad.build_levels.resolved_above`). `unkeyed`: the run had a check cache and it keys no result
+    of this check (an analysis kit's, `keyed = False`, or one it cannot key): never current, its state is its own,
+    not cached. `analysis`: an analysis kit's (`Declaration.analysis`), which `aicad analyse` runs too."""
 
     level: str
     form: str
@@ -80,16 +82,20 @@ class Above:
     label: str
     keys: tuple = ()
     own: tuple = ()
+    unkeyed: bool = False
+    analysis: bool = False
 
     def to_list(self) -> list:
-        return [self.level, self.form, self.path, self.label, list(self.keys), list(self.own)]
+        return [self.level, self.form, self.path, self.label, list(self.keys), list(self.own), self.unkeyed,
+                self.analysis]
 
     @classmethod
     def of(cls, item) -> "Above | None":
         try:
-            level, form, path, label, keys, own = item
-            if all(isinstance(x, str) for x in (level, form, path, label, *keys, *own)):
-                return cls(level, form, path, label, tuple(keys), tuple(own))
+            level, form, path, label, keys, own, unkeyed, analysis = item
+            if all(isinstance(x, str) for x in (level, form, path, label, *keys, *own)) \
+                    and isinstance(unkeyed, bool) and isinstance(analysis, bool):
+                return cls(level, form, path, label, tuple(keys), tuple(own), unkeyed, analysis)
         except (TypeError, ValueError):
             pass
         return None

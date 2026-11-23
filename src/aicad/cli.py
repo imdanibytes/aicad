@@ -106,7 +106,7 @@ list and harness, read from `cables_ok`'s records) and `--format fab` (F1: the
 fab pack, which runs its build at `--level heavy`, `build_order` too) refuse `--no-checks`.
 X1: `render --explode` reads the build orders, so a build that ran none
 runs the `build_order` checks alone after it, at heavy, through the check
-cache (`--checks` runs every check at heavy and them in the build); `--no-checks`
+cache (`--checks` runs every check at the level asked first); `--no-checks`
 runs none, and every assembly is listed `not exploded`.
 
 Check levels (`aicad help levels`): `build` and `test` take `--level

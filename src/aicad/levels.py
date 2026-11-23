@@ -158,10 +158,12 @@ The counts line says the level. The line under it names, for each heavier level,
   current      the check cache holds that form's result (or a heavier form's, which stands in): it counts exactly as
                if it ran, and a current failure fails the build (its row says the form: FAIL turns [heavy]);
   out of date  a miss, with its last status and when, from the last-result index (.aicad/cache/checks-last.json);
-  never run    no entry.
+  never run    no entry;
+  not cached   an analysis kit's check (or one the cache cannot key): never current, run it to know (the line adds
+               aicad analyse FILE for the analyses).
 Exit 0 when every check passed at its level and every current result above it passed. The JSON adds "level" and
-"above": {"medium": {"current", "stale", "never"}, "heavy": {...}}; each check's row has its "level", the form it was
-measured at."""
+"above": {"medium": {"current", "stale", "never", "uncached"?}, "heavy": {...}}; each check's row has its "level",
+the form it was measured at."""
 
 
 __all__ = ["DEFAULT", "LEVELS", "Level", "NAMES", "above", "check_runs_at", "form_at", "forms", "levels_text", "lowest",

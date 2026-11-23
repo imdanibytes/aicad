@@ -505,8 +505,8 @@ class AicadTools:
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
         each card's conventions to answer too, and `guides`, deprecated; with `only` or `skip`, `partial`: `{"only",
-        "skip", "run", "of", "passed"}`; `level` and `above`: `{"<level>": {"current", "stale", "never"}}`, what each
-        heavier level would still check) plus the `build` counts. No images: use `render`."""
+        "skip", "run", "of", "passed"}`; `level` and `above`: `{"<level>": {"current", "stale", "never",
+        "uncached"?}}`, what each heavier level would still check) plus the `build` counts. No images: use `render`."""
         params = {**self._params(file, overrides, root, debug, only=_prefix_list(only), skip=_prefix_list(skip),
                                  on=_prefix_list(on)),
                   "checks": checks == "all", "level": level}

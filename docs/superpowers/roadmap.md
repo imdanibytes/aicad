@@ -60,6 +60,11 @@ adds a resin-printing kit, plan T3) is the measure of how open the core really i
 from its table; the catalog's fixed screw, nut and washer rows are gone. OCCT 760-769 unused. Carry-overs (inch stock
 lengths, typical drive recess sizes) in its spec's Outcome.
 
+2026-11-23: the car engine (`examples/engine`): a 1.6 litre inline-4 built to full depth, with 464 parts and 183 checks,
+all green, and the 720deg cycle swept with both cam drives. It added `mech.LinkSlide`, `mech.PlainBearing`, cams and cam
+drives, HTD 8M belts and UNF threads. Its fab pack is refused on `build_order` (#48: sub-assemblies taken whole), and is
+exported per sub-assembly. Size report: `practice/2026-11-23-engine-size-report.md`.
+
 ## 4. Next milestones, in order
 
 Each is its own spec, plan and thread (CLAUDE.md "How work runs"), and ends with a re-probe of the reference objects.

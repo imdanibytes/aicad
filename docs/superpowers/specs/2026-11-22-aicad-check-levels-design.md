@@ -51,7 +51,7 @@ First graduated checks (this step):
 
 | Check | Fast | Medium | Heavy |
 | --- | --- | --- | --- |
-| `mech.turns_ok` and the sweeps (`RigidSweep`, `Swept`, `mech.folds`) | the rest pose and the joint limits' poses, static clash (#62) | a coarse sweep, a fixed number of poses per coordinate (12), mesh tier only | today's certified sweep: every interval proved, OCCT where the mesh can't decide, the closest pose and distance |
+| `mech.turns_ok` and the sweeps (`RigidSweep`, `Swept`) | the rest pose and the joint limits' poses, static clash (#62) | a coarse sweep, 12 poses per coordinate, no bisection; the mesh tier decides, and a pair it finds touching is confirmed by one exact reading before it fails | today's certified sweep: every interval proved, OCCT where the mesh can't decide, the closest pose and distance |
 | `fluid.passages_ok` | each opening lies on a cavity, and the circuit's parts touch in one connected graph | each circuit's chambers sealed (today's check, chambers read once) | the same, plus the leak's trail as a polyline with the part at each waypoint (#57 item 4) |
 | `Reach` | the tool fits at its face, straight in | (none) | today's full approach path |
 | `build_order`, analysis kits' checks (vibration, growth, rf) | (none) | (none) | as today |
@@ -59,11 +59,12 @@ First graduated checks (this step):
 Every other check (about 60 classes) is `fast` alone at first: it runs every build, as today. A kit adds coarser or
 finer forms to its own classes; the core names no kit's check.
 
-- **On a declaration.** Any check takes `level=` to move it: `level="heavy"` on a slow custom check so it runs only at
-  heavy, `level="fast"` on a sweep cheap enough to run exactly every time. It is part of the declaration, so it is in
-  the cache key.
+- **On a declaration.** Any check takes `runs_at=` to move it: `runs_at="heavy"` on a slow custom check so it runs
+  only at heavy, `runs_at="fast"` on a sweep cheap enough to run exactly every time (the check then runs its
+  heaviest form at that level). Set once for every check by the `@declares` wrapper, as `function` is; part of the
+  declaration, so in its cache key. (`level=` is taken: `smooth(level="G1")`.)
 - **Declared, never measured.** A check's level never depends on how long it took, so a build's output is the same on
-  every machine. When a check takes over 60s at fast, the build's `slowest` line says so and names `level=`.
+  every machine. When a check takes over 60s at fast, the build's `slowest` line says so and names `runs_at=`.
 
 `deferred` goes: `build_order` is heavy-only. `analysis` stays, as the flag `aicad analyse` reads. No alias or shim
 (no-deprecations rule): every caller moves.
@@ -116,7 +117,7 @@ calling the design done".
 
 ## 7. Tests
 
-- Levels: a class's forms, `level=` both ways, a fast-only check running at every level, a heavy-only one only at
+- Levels: a class's forms, `runs_at=` both ways, a fast-only check running at every level, a heavy-only one only at
   heavy, a kit's own class.
 - No invented failures: for each graduated check, a fixture where the fast and medium forms pass and heavy fails (a
   clash between two sampled poses, a leak only the trail finds), and none where a lower form fails and heavy passes.

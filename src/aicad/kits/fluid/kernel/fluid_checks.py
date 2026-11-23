@@ -185,22 +185,29 @@ def _bounds(shape) -> Bnd_Box:
     return box
 
 
+TOUCHES = 1e-4  # mm: a body this near a chamber wets it
+
+
 def _chamber_parts(node: Built, ch: Chambers, i: int) -> list[str]:
-    """The parts whose bodies touch chamber `i`, by name, read once per chambers model; a body whose box is
-    farther from the chamber's than the touch is not measured (#62: the engine's 400 bodies, 11 minutes)."""
+    """The parts whose bodies touch chamber `i`, by name, read once per chambers model. A body is measured against
+    the chamber's faces near its box alone, to the first that touches it (#62: the engine's 400 bodies against
+    whole chambers took 11 minutes): the chamber is the air less the bodies, so a body lies outside it and is
+    nearest it on a face."""
     if i in ch.parts:
         return ch.parts[i]
-    solid = ch.solids[i]
-    room = _bounds(solid)
+    faces = [(f, _bounds(f)) for f in faces_of(ch.solids[i])]
     out = ch.parts[i] = []
     for (built, shape), box in zip(ch.bodies, ch.boxes):
-        if room.Distance(box) >= 1e-4:
+        name = _name(node, built)
+        if name in out:
             continue
-        d = BRepExtrema_DistShapeShape(solid, shape)
-        if d.IsDone() and d.Value() < 1e-4:
-            name = _name(node, built)
-            if name not in out:
+        for face, near in faces:
+            if near.Distance(box) >= TOUCHES:
+                continue
+            d = BRepExtrema_DistShapeShape(face, shape)
+            if d.IsDone() and d.Value() < TOUCHES:
                 out.append(name)
+                break
     return out
 
 

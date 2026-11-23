@@ -53,8 +53,13 @@ First graduated checks (this step):
 | --- | --- | --- | --- |
 | `mech.turns_ok` and the sweeps (`RigidSweep`, `Swept`) | the rest pose and the joint limits' poses, static clash (#62) | a coarse sweep, 12 poses per coordinate, no bisection; the mesh tier decides, and a pair it finds touching is confirmed by one exact reading before it fails | today's certified sweep: every interval proved, OCCT where the mesh can't decide, the closest pose and distance |
 | `fluid.passages_ok` | each opening lies on a cavity, and the circuit's parts touch in one connected graph | each circuit's chambers sealed (today's check, chambers read once) | the same, plus the leak's trail as a polyline with the part at each waypoint (#57 item 4) |
+| `fluid.walls_ok` | (none) | today's check, on the chambers medium reads | the same |
 | `Reach` | the tool fits at its face, straight in | (none) | today's full approach path |
 | `build_order`, analysis kits' checks (vibration, growth, rf) | (none) | (none) | as today |
+
+A check that needs the chambers model (`walls_ok` reads the wall round each sealed chamber) starts at medium, where
+that model is first read: fast reads no chambers, so a fast build lists `walls` above its level, as it lists
+`build_order`.
 
 Every other check (about 60 classes) is `fast` alone at first: it runs every build, as today. A kit adds coarser or
 finer forms to its own classes; the core names no kit's check.
@@ -162,3 +167,16 @@ To be completed at close-out. Deliberate deviations from the text above, kept on
   current, so its last-result entry says nothing of this model: it is listed `not cached`, not out of date, and the
   line names `aicad analyse FILE` for the analyses beside `aicad build --level heavy`. The JSON's level gains
   `"uncached"` when it has one.
+- **`walls_ok` from medium.** Not in the first draft's table: it needs the chambers model, which fast never reads
+  (fast `passages_ok` probes the openings alone), so its lowest form is medium and a fast build lists it above (§3).
+- **Fast `passages_ok` reads the openings only.** The connectivity half of §3's fast form (the circuit's parts touching
+  in one connected graph) is not implemented: fast checks each opening's probe point against the placed bodies and
+  says it did not check sealing. Carried over.
+- **Heavy reads the rest pose exactly.** A sweep whose built pose lies between its steps gains that pose as a step of
+  its own at heavy (a box's line: each slide's built position along it), so heavy reads every pose fast and medium
+  read (§2): its 0.1mm bisection, which never starts from a touch the slack parts, stepped over a touch microns long
+  there (two pins built tangent). Heavy step counts move by one where the rest pose is not a step; the goldens holding
+  heavy sweep results were re-recorded for that reading alone.
+- **The `turns_decls` golden** was re-recorded for the declarations' new `rest_t` field alone.
+- **The router's cold build** on the 4-CPU cloud box: 152s at fast against 192s at heavy. `tip_ok` and `cables_ok`
+  dominate the fast build; both are candidates for graduated forms later.

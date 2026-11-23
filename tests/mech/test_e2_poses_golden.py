@@ -97,6 +97,10 @@ def test_check_results_unchanged(key, example, target, only, tmp_path):
     root = _copy(example, tmp_path)
     result = build_file(target, root=root, only=list(only), level="heavy")  # each reach read in full, as recorded
     reply = result.to_dict()
+    graduated = [row for row in reply["checks"] if row["name"].startswith("reach")]  # Reach: fast and heavy forms
+    assert graduated or "reach" not in only, f"{key}: no reach ran"
+    for row in graduated:  # the form recorded: reach's whole approach
+        assert row.get("level") == "heavy", (row["name"], row.get("level"))
     got = {"checks": _rel(unlevelled(reply["checks"]), root),
            "diagnostics": _rel(reply["diagnostics"], root)}
     assert got["checks"], f"{key}: no check ran"

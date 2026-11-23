@@ -120,6 +120,7 @@ from model.valvetrain.dims import (
 )
 
 LENGTH = HEAD_REAR - HEAD_FRONT
+END_BOLT_X = 150.0  # the head bolts at the end mains (|x| 172) are past this
 SPRING_POCKET = 27.0    # the spring pocket's bore (the spring's 24.9 outside)
 FULL_LIFT = 8.5         # the most a valve opens: the buckets' bores run 1.5mm past their skirts there
 
@@ -293,9 +294,15 @@ class HeadCasting(Part):
                            [(x, side * COVER_LUG_Y, TOP_Z) for x in COVER_LUG_X])
             setattr(self, f"cover_taps_{key}", Holes(hole.tapped(M6, thread_length=COVER_TAP_THREAD * mm),
                                                      depth=COVER_TAP_DEPTH * mm, at=o).through(f))
-        # the head bolts: a pocket from the floor for each head, the clearance hole on down through the face
+        # the head bolts: a pocket from the floor for each head, the clearance hole on down through the face. The
+        # four end bolts' pockets (at the front and rear mains) stand under the valley's end walls' floor fillet and
+        # draft: each is milled on up through them to the cover's face, a straight Ø20 column, so the bolt lifts out
+        # (and goes in) square to the floor, its head clear (the end walls stay 6mm thick there)
         self.bolt_pockets = Holes(HEAD_BOLT_POCKET * mm, depth=(FLOOR_Z - HEAD_BOLT_SEAT) * mm,
                                   at=[(x * mm, y * mm) for x, y in HEAD_BOLTS]).through(self.floor_at)
+        for i, (x, y) in enumerate((x, y) for x, y in HEAD_BOLTS if abs(x) > END_BOLT_X):
+            setattr(self, f"bolt_relief_{i + 1}", Extrude(Sketch.circle(HEAD_BOLT_POCKET / 2 * mm).on(
+                self.top_at, offset=(x * mm, y * mm)), (TOP_Z - FLOOR_Z) * mm, cut=True))
         self.bolt_seat_at = Datum.frame(at=(0 * mm, 0 * mm, HEAD_BOLT_SEAT * mm), normal="+z")
         self.bolt_holes = Holes(hole.clearance(M10), at=[(x * mm, y * mm) for x, y in HEAD_BOLTS]
                                 ).through(self.bolt_seat_at)
@@ -365,7 +372,7 @@ class HeadCasting(Part):
         n = len(OUTLINE)
         face, top = self.body.side[2 * n - 1], self.body.side[n - 1]
         self.machined(self.body.start, self.body.end, face, top, self.body.side[0], self.body.side[2 * n - 2],
-                      *saddles, *bores,
+                      *saddles, *bores, *(getattr(self, f"bolt_relief_{i + 1}") for i in range(4)),
                       *(getattr(self, f"chamber_{i + 1}{r}") for i in range(len(CYL_X)) for r in ("", "_roof_in",
                                                                                                "_roof_ex")))
         self.cored(*ports, core="port cores")

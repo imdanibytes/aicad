@@ -25,6 +25,7 @@ from model.crank.dims import (
     OIL_HOLE,
     PUMP_FLATS,
     REAR_JOURNAL_END,
+    SEAL_D,
     SPIGOT_D,
     SPIGOT_H,
 )
@@ -85,7 +86,12 @@ class Crankshaft(Part):
             setattr(self, f"main_{i + 2}", self._main(i + 1))
         # the nose: the seal's journal through the front wall, then the keyed seat of the sprocket and the pulley
         m1 = MAIN_X[0] - MAIN_JOURNAL_L / 2
-        self.seal_journal = Cylinder(NOSE_SEAL_D / 2 * mm, (m1 - NOSE_SEAL_END) * mm).at(0 * mm, 0 * mm, NOSE_SEAL_END * mm)
+        # the pump's journal through the front wall, the back plate and the rotor (flatted under it), and forward of it
+        # the front seal's, stepped down under the flats: the rotor slides on from the front over the seal's journal
+        self.seal_journal = Cylinder(NOSE_SEAL_D / 2 * mm, (m1 - CAVITY_FRONT) * mm).at(0 * mm, 0 * mm,
+                                                                                    CAVITY_FRONT * mm)
+        self.front_seal_journal = Cylinder(SEAL_D / 2 * mm, (CAVITY_FRONT - NOSE_SEAL_END) * mm).at(
+            0 * mm, 0 * mm, NOSE_SEAL_END * mm)
         self.nose = Cylinder(NOSE_D / 2 * mm, (NOSE_SEAL_END - NOSE_END) * mm).at(0 * mm, 0 * mm, NOSE_END * mm)
         self.fit(self.nose, "k6")  # the sprocket's and the pulley's hubs (H7) on the key: a transition
         # the oil pump's drive: two flats milled on the seal journal under the gerotor's inner rotor

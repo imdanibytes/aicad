@@ -31,11 +31,11 @@ RUNNER_WALL = 4.0
 RUNNER_START = 96.0     # (y) the runner's bore starts inside its block's chamber
 RUNNER_Y = 172.0        # out to here, then down into the plenum's top
 RUNNER_BEND = 30.0
-PLENUM = (-200.0, 190.0, 136.0, 210.0, 120.0, 206.0)   # its outside: x, x, y, y, z, z (6mm walls, cored; the
-# front wall 16mm, the throttle body's pad)
+PLENUM = (-200.0, 190.0, 136.0, 215.0, 120.0, 206.0)   # its outside: x, x, y, y, z, z (6mm walls, cored; the
+# front wall 16mm, the throttle body's pad; the outer (+y) wall 11mm, its top the fuel rail's posts' footing)
 PLENUM_WALL = 6.0
 PLENUM_FILLET = 8.0
-PLENUM_Y = (PLENUM[2] + PLENUM[3]) / 2   # 173
+PLENUM_Y = 173.0        # the core's middle across (y) and the throttle's axis: the outer wall thickened outward
 THROTTLE_Z = 163.0      # the throttle's bore's axis on the plenum's front wall
 # --- the throttle body on the plenum's front wall ------------------------------------------------------------------
 PAD_T = 16.0            # the plenum's front wall: the throttle body's pad, machined flat
@@ -65,7 +65,9 @@ CUP_DEPTH = 16.0        # the cup's bore, from its mouth up; the injector's top 
 RAIL_D = 20.0           # the rail's tube (8mm bore), along x over the cups
 RAIL_BORE = 8.0
 RAIL_X = (-170.0, 175.0)
-POST_X = (-86.0, 86.0)  # the rail's two posts, cast on the plenum's top between the runners, straight up to its lugs
+POST_X = (-102.0, 102.0)  # the rail's two posts, cast on the plenum's outer edge between the runners, straight up
+# to its lugs: off the flange's middle bolts' lines (x +-86, out along +y from their heads) and past their sockets'
+# reach (y 192), so each bolt and its socket come straight out (the posts at y 200: `model/intake/manifold.py`)
 POST_D = 16.0
 RAIL_BOLT = 20.0        # ISO 4017 M6 x 20 through each lug (8), 12 into its post's tap (2d in aluminium)
 LUG_T = 8.0

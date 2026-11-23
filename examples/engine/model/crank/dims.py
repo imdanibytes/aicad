@@ -3,7 +3,10 @@ numbers), its first throw toward +y (the engine's +z at crank 0: cylinder 1 at t
 is placed turned onto the engine's x (`axis="+x"`), so its own x is the engine's y."""
 from model.dims import BLOCK_FRONT, BLOCK_REAR
 
-NOSE_SEAL_D = 38.0      # the front seal's journal, through the block's front wall
+NOSE_SEAL_D = 38.0      # the journal through the block's front wall and the oil pump's back plate, and under the
+# pump's inner rotor (its two flats there)
+SEAL_D = 33.0           # forward of the rotor, the front seal's journal through the pump housing's front wall: under
+# the flats (34mm across), so the inner rotor slides off forward over it, as it goes on
 NOSE_D = 32.0           # the nose: the sprocket and the pulley on one key
 NOSE_SEAL_END = BLOCK_FRONT - 38.0   # -226: the seal journal's end (through the block's front wall and the oil
 # pump's housing, the pump's inner rotor on its flats), the sprocket's back face

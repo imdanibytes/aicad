@@ -25,7 +25,7 @@ from model.intake.dims import (
 from model.intake.manifold import LUG_DROP, LUG_T, POST_DY
 
 FEED_D = 4.0
-LUG = (20.0, 30.0)      # the lugs: along x, across y (from the tube's axis out past its bolt)
+LUG = (20.0, 44.0)      # the lugs: along x, across y (from the tube's axis out past its bolt)
 
 
 class FuelRail(Part):

@@ -67,7 +67,7 @@ ALLOWANCE = 2.0     # the machined faces' stock
 RUNNER_END = PLENUM[5] - PLENUM_WALL - 8.0   # the runners' bores end 8mm into the plenum, under its roof
 LUG_DROP = 4.0      # the rail's lugs' tops under its axis (model/intake/fuel_rail.py)
 LUG_T = 8.0
-POST_DY = 17.0      # the posts (and the lugs' bolts) out from the rail's axis (y)
+POST_DY = 34.0      # the posts (and the lugs' bolts) out from the rail's axis (y): past the bolts' sockets' reach
 
 
 def post_top() -> float:
@@ -107,7 +107,7 @@ class IntakeManifold(Part):
                 frame(self, f"boss_at_{n}", *along(t, a, -6.0), a)), (BOSS_FACE + 6.0) * mm))
         x0, x1, y0, y1, pz0, pz1 = PLENUM
         self.plenum = Extrude(Sketch.rect((x1 - x0 + ALLOWANCE) * mm, (y1 - y0) * mm).on(
-            frame(self, "plenum_at", 0, 0, pz0, "+z"), offset=((x0 - ALLOWANCE + x1) / 2 * mm, PLENUM_Y * mm)),
+            frame(self, "plenum_at", 0, 0, pz0, "+z"), offset=((x0 - ALLOWANCE + x1) / 2 * mm, (y0 + y1) / 2 * mm)),
             (pz1 - pz0) * mm, taper=DRAFT * deg)
         for k, x in enumerate(POST_X):
             setattr(self, f"post_{k + 1}", Extrude(Sketch.circle(POST_D / 2 * mm).on(
@@ -131,7 +131,8 @@ class IntakeManifold(Part):
                 getattr(self, f"post_{k + 1}").side, self.plenum.end)))
         # --- the cores: the plenum, the runners' bores, the chambers, the tunnels ---------------------------------
         cx0 = x0 + PAD_T
-        self.plenum_core = Extrude(Sketch.rect((x1 - cx0 - PLENUM_WALL) * mm, (y1 - y0 - 2 * PLENUM_WALL - 4) * mm).on(
+        core_w = 2 * (PLENUM_Y - y0 - PLENUM_WALL) - 4  # about the throttle's axis, the outer wall the thicker
+        self.plenum_core = Extrude(Sketch.rect((x1 - cx0 - PLENUM_WALL) * mm, core_w * mm).on(
             frame(self, "plenum_core_at", 0, 0, pz1 - PLENUM_WALL, "+z"),
             offset=((cx0 + x1 - PLENUM_WALL) / 2 * mm, PLENUM_Y * mm)), (pz1 - pz0 - 2 * PLENUM_WALL) * mm, cut=True)
         c = self.plenum_core

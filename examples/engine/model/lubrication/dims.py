@@ -63,9 +63,11 @@ NIPPLE_IN = 18.0
 NIPPLE_BORE = 10.0
 FILTER_D = 76.0         # the filter: Ø76 x 100 (the class of a 1.6 litre's, e.g. a Mann W 712 size)
 FILTER_L = 100.0
-HOUSING_BOLTS = ((72.0, -44.0), (-62.0, -46.0), (-64.0, 54.0), (14.0, 58.0))   # M8 into the block's front wall: clear
+HOUSING_BOLTS = ((60.0, -31.0), (-54.0, -30.0), (-64.0, 54.0), (14.0, 58.0))   # M8 into the block's front wall: clear
 # of the cavity, the riser's drilling (y -77), the main cap's register (|y| < 48 under the axis), and with their heads
-# clear of the belt's runs and the idler (the heads stand in front of the housing, in the belt's plane)
+# clear of the belt's runs and the idler (the heads stand in front of the housing, in the belt's plane); the low two
+# over the ledge (z -42), so their sockets come straight off forward over it, and clear of the filter's can and the
+# lower cover's posts (18mm)
 
 # --- the sump: a pressed steel pan (process sheet: a base and four walls bent up, flanges bent out) ----------------
 SUMP_T = 1.5

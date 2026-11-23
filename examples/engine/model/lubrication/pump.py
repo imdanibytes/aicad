@@ -22,7 +22,7 @@ from aicad import (
     thread,
 )
 from aicad.kits import fluid
-from model.crank.dims import NOSE_SEAL_D, PUMP_FLATS
+from model.crank.dims import NOSE_SEAL_D, PUMP_FLATS, SEAL_D
 from model.dims import BLOCK_FRONT, SUMP_Z
 from model.frames import auto, axial, frame, pattern
 from model.lubrication.dims import (
@@ -99,7 +99,7 @@ class OilPumpHousing(Part):
             setattr(self, f"corner_{k}", Fillet(FILLET * mm, edges_between=(self.body.side[k - 1], self.body.side[k])))
         # the rotors' cavity, machined into the back face about the outer rotor's centre; the crank's bore
         self.cavity = Holes(OUTER_D * mm, depth=ROTOR_W * mm).through(auto(self, HOUSING_BACK, 0, ECC, "+x"))
-        self.crank_bore = Holes(NOSE_SEAL_D * mm).through(auto(self, HOUSING_FRONT, 0, 0, "-x"))
+        self.crank_bore = Holes(SEAL_D * mm).through(auto(self, HOUSING_FRONT, 0, 0, "-x"))  # the front seal's
         # the kidney ports in the cavity's front wall, and the drillings that meet them
         self.inlet_port = Holes(KIDNEY_D * mm, depth=(CAVITY_FRONT - KIDNEY_FRONT) * mm).through(
             auto(self, CAVITY_FRONT, INLET[0], INLET[1], "+x"))

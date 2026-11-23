@@ -268,10 +268,24 @@ def _apart(w: np.ndarray, *bores: _Bore) -> float:
     return float(np.linalg.norm(w))
 
 
+def _same_size(bolt, bare) -> bool:
+    """Whether catalog screw `bolt` fits the bare thread `bare` (its nominal diameter, and its pitch where both give
+    one): the screw a clearance hole names, driven into a tap of that thread."""
+    d, b = getattr(bolt, "d", None), getattr(bare, "d", None)
+    if d is None or b is None or abs(d.value - b.value) > 1e-9:
+        return False
+    p, q = getattr(bolt, "pitch", None), getattr(bare, "pitch", None)
+    return p is None or q is None or abs(p.value - q.value) <= 1e-9
+
+
 def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> ScrewConnection:
     """A screw from `head`'s part into `into`'s, along `e`, entering `into`'s bore at `at` along `e`."""
     spec = into.holes.spec
     item = spec.item.bolt if spec.purpose in ("insert", "clinch_thread") else spec.item
+    if getattr(item, "head", None) is None:  # a tap of a bare thread (`hole.tapped(thread.metric("M6"))`): the screw
+        given = getattr(head.holes.spec, "item", None)  # is the clearance hole's, where it names one of that size
+        if getattr(given, "head", None) is not None and _same_size(given, item):
+            item = given
     point = into.mouth + (at - float(into.mouth @ e)) * e
     return ScrewConnection(head.kid, into.kid, tuple(float(x) for x in point), tuple(float(x) for x in e), item, kind,
                  bool(getattr(spec, "slot", None)), head.holes, into.holes)

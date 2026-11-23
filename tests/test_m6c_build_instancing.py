@@ -67,7 +67,7 @@ def machine():
 
 def test_the_fixtures_screws_share_one_tshape(machine):
     for result in machine:
-        screws = [n for n in _leaves(result.built) if type(n.part).__name__ == "CapScrew"]
+        screws = [n for n in _leaves(result.built) if type(n.part).__name__ == "Screw"]
         assert len(screws) > 120
         first = screws[0].local_body.shape
         assert all(n.local_body.shape.IsPartner(first) for n in screws)  # one TShape
@@ -79,7 +79,7 @@ def test_the_fixtures_screws_share_one_tshape(machine):
 
 def test_each_instance_keeps_its_own_tags(machine):
     cold, _ = machine
-    screws = [n for n in _leaves(cold.built) if type(n.part).__name__ == "CapScrew"]
+    screws = [n for n in _leaves(cold.built) if type(n.part).__name__ == "Screw"]
     for node in screws[:5] + screws[-5:]:
         features = {tag.feature for tags in node.local_body.table.faces.values() for tag in tags}
         assert features <= set(node.part.features), node.part.path  # its own features, not the first instance's

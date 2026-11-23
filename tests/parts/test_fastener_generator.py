@@ -112,3 +112,16 @@ def test_a_screw_with_its_thread_modelled_and_a_tapped_nut():
 def test_a_screw_by_a_designation_it_cannot_read_is_refused():
     with pytest.raises(PartError, match=r"Screw\('ISO 4762 M7'\)"):
         Screw("ISO 4762 M7", length=20 * mm)
+
+
+@pytest.mark.parametrize("standard", ["ISO 4762", "ISO 7380-1", "ISO 14580", "ISO 1207", "ISO 7045"])
+def test_a_screws_shank_is_its_d_from_under_its_head(standard):
+    # the bearing face square to the shank: a shank drawn from the head's rim to the tip tapered (a cone 2x the volume)
+    from math import pi
+
+    from aicad.kernel.faces import volume
+
+    b = fastener.screw(f"{standard} M6")
+    r = build(Screw(b, 20 * mm), Profile(process="none"))
+    head = pi * (b.head_d.value / 2) ** 2 * b.head_h.value
+    assert volume(r.built.body.shape) < head + pi * 3 ** 2 * 20 + 1.0

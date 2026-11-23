@@ -649,15 +649,21 @@ def _inputs_detail(check) -> str | None:
     return ("inputs: " + "; ".join(str(i) for i in inputs)) if inputs else None
 
 
-def filter_text(only, skip) -> str:
-    """`--only cables_ok,turns --skip reach`: a build's check filter as typed (`aicad.checks.CheckFilter`)."""
-    return " ".join(f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip)) if given)
+def filter_text(only, skip, fail_fast: bool = False) -> str:
+    """`--only cables_ok,turns --skip reach --fail-fast`: a build's check filter as typed (`aicad.checks.CheckFilter`)."""
+    said = [f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip)) if given]
+    return " ".join(said + (["--fail-fast"] if fail_fast else []))
 
 
 def partial_text(partial: dict) -> str:
-    """`4 of 156 checks run (--only cables_ok)`: a partial build's (`"partial"` of its reply, or of `aicad test`'s)."""
+    """`4 of 156 checks run (--only cables_ok)`: a partial build's (`"partial"` of its reply, or of `aicad test`'s);
+    `--fail-fast`'s says where it stopped, `12 of 156 checks run (--fail-fast: stopped at its first failure, engine:
+    turns(cycle))`."""
     of = partial["of"]
-    return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({filter_text(partial['only'], partial['skip'])})"
+    said = filter_text(partial["only"], partial["skip"], partial.get("fail_fast", False))
+    if partial.get("stopped"):
+        said += f": stopped at its first failure, {partial['stopped']}"
+    return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({said})"
 
 
 ANALYSIS_MARK = " [analysis: "  # P3: a skipped analysis's entry in `BuildResult.deferred`: `... [analysis: <kind>]`

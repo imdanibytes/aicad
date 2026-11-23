@@ -70,7 +70,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.units import resolve
 from aicad.kits.fluid import fatigue
-from aicad.kits.fluid.passages import CAP, INSET, PROBE
+from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
 from aicad.process import mechanical_of
 from aicad.profile import active_profile
 from aicad.traits import has
@@ -130,9 +130,12 @@ class Chambers:
         self.solids = solids_of(cut.Shape())
         self.caps = caps
         self.box = (lo, (x1 + MARGIN, y1 + MARGIN, z1 + MARGIN))
+        self.boxes = [_bounds(shape) for _, shape in self.bodies]  # each body's, a lower bound on its distances
+        self.parts = {}  # chamber -> the parts touching it (`_chamber_parts`), read once
         corner = tuple(c + 0.01 for c in lo)
         self.outside = self.where(corner)
         self._volumes = {}
+        self.leaks = {}  # (chamber, opening) -> the first check's trace of its way out: (label, words, path, at, named)
 
     def where(self, point) -> int | None:
         p = gp_Pnt(*point)
@@ -161,8 +164,7 @@ def _shift(node: Built, vector) -> gp_Trsf:
 
 def chambers(node: Built, openings, moved) -> Chambers:
     """The chambers of `node` for these openings and shifts, kept for the run's other checks of the same."""
-    key = (id(node), tuple((o.name, id(o.port), o.d.value) for o in openings),
-           tuple((id(p), v) for p, v in moved))
+    key = (id(node), *chambers_key(openings, moved))
     found = _CACHE.get(key)
     if found is not None and found.node is node:
         return found
@@ -177,16 +179,35 @@ def _name(node: Built, built: Built) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
+def _bounds(shape) -> Bnd_Box:
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box)
+    return box
+
+
+TOUCHES = 1e-4  # mm: a body this near a chamber wets it
+
+
 def _chamber_parts(node: Built, ch: Chambers, i: int) -> list[str]:
-    """The parts whose bodies touch chamber `i`, by name."""
-    solid = ch.solids[i]
-    out = []
-    for built, shape in ch.bodies:
-        d = BRepExtrema_DistShapeShape(solid, shape)
-        if d.IsDone() and d.Value() < 1e-4:
-            name = _name(node, built)
-            if name not in out:
+    """The parts whose bodies touch chamber `i`, by name, read once per chambers model. A body is measured against
+    the chamber's faces near its box alone, to the first that touches it (#62: the engine's 400 bodies against
+    whole chambers took 11 minutes): the chamber is the air less the bodies, so a body lies outside it and is
+    nearest it on a face."""
+    if i in ch.parts:
+        return ch.parts[i]
+    faces = [(f, _bounds(f)) for f in faces_of(ch.solids[i])]
+    out = ch.parts[i] = []
+    for (built, shape), box in zip(ch.bodies, ch.boxes):
+        name = _name(node, built)
+        if name in out:
+            continue
+        for face, near in faces:
+            if near.Distance(box) >= TOUCHES:
+                continue
+            d = BRepExtrema_DistShapeShape(face, shape)
+            if d.IsDone() and d.Value() < TOUCHES:
                 out.append(name)
+                break
     return out
 
 
@@ -363,16 +384,21 @@ def _gap(ch: Chambers, node: Built, pts: list) -> tuple | None:
         n = max(1, int(math.dist(a, b) / step))
         samples += [tuple(x + (y - x) * k / n for x, y in zip(a, b)) for k in range(n + (b is pts[-1]))]
     best = None
+    names = [_name(node, built) for built, _ in ch.bodies]
     for p in samples:
         if any(c < l - 1e-6 or c > h + 1e-6 for c, l, h in zip(p, *inner)):
             continue
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
+        point = Bnd_Box()
+        point.Add(gp_Pnt(*p))
         near = {}
-        for built, shape in ch.bodies:
-            d = BRepExtrema_DistShapeShape(vertex, shape)
+        # nearest boxes first: a body whose box is past the second-nearest part read so far cannot be either
+        for bound, k in sorted((point.Distance(box), k) for k, box in enumerate(ch.boxes)):
+            if len(near) >= 2 and bound > sorted(near.values())[1]:
+                break
+            d = BRepExtrema_DistShapeShape(vertex, ch.bodies[k][1])
             if d.IsDone():
-                name = _name(node, built)
-                near[name] = min(d.Value(), near.get(name, math.inf))
+                near[names[k]] = min(d.Value(), near.get(names[k], math.inf))
         if len(near) < 2:
             continue
         (d1, a), (d2, b) = sorted((d, n) for n, d in near.items())[:2]
@@ -416,6 +442,18 @@ def run_passages(node: Built, decl, call) -> CheckResult:
     at = {name: ch.where(p) for name, p in ch.probes.items()}
     faults, said, path, where, named = [], [], (), None, False
 
+    def _leak(ch: Chambers, i: int, name: str, label: str, placed) -> str:
+        """The way out of chamber `i` from opening `name`, traced once per chambers model (#62): a later check of
+        the same model leaking from the same opening is told the first's trace, and says it is that one's."""
+        nonlocal path, where, named
+        got = ch.leaks.get((i, name))
+        if got is not None:
+            first, words, path, where, named = got
+            return words if first == label else f"; the same leak as {first!r}{words}"
+        words = placed(trail(ch, i, ch.probes[name]))
+        ch.leaks[(i, name)] = (label, words, path, where, named)
+        return words
+
     def placed(pts) -> str:
         """Where a trail's narrowest gap is, in words (and the check's path and location set from it)."""
         nonlocal path, where, named
@@ -435,7 +473,7 @@ def run_passages(node: Built, decl, call) -> CheckResult:
             faults.append(f"opening {name} is blocked: 0.3mm inside it is material, not a chamber")
         elif i == ch.outside:  # the first leak is traced (the rest leak into the same air)
             faults.append(f"opening {name}'s chamber reaches the outside air: a gap no seal closes (or a vent) "
-                          f"joins them{placed(trail(ch, i, ch.probes[name])) if not path else ''}")
+                          f"joins them{_leak(ch, i, name, decl.label, placed) if not path else ''}")
     for group in decl.joined:
         rooms = {at[n] for n in group}
         if len(rooms) > 1 or None in rooms:

@@ -746,6 +746,7 @@ def build_file(
     refuse_unknown: bool = True,
     deferred: bool = False,
     spread: bool = False,
+    fail_fast: bool = False,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -760,6 +761,7 @@ def build_file(
     `aicad.build()`; with `debug` a loading error carries a `detail` too, and
     with `checks=False` its result's `checked` is False. `deferred` (F1)
     runs the deferred checks too (`build_order`), as the fab pack does.
+    `fail_fast` (`--fail-fast`): the checks cheapest first, to the first failure.
     `spread` (the CLI's, track C): the checks may spread over check workers
     (`kernel.check_pool`), each building this target again from `cache`'s
     directory; never for a build inside another's checks.
@@ -806,7 +808,7 @@ def build_file(
         work = check_pool.WORK.set(None if order is None else order[:2])
         try:
             result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only,
-                           skip=skip, refuse_unknown=refuse_unknown, deferred=deferred)
+                           skip=skip, refuse_unknown=refuse_unknown, deferred=deferred, fail_fast=fail_fast)
         finally:
             check_pool.WORK.reset(work)
             check_pool.RECIPE.reset(token)

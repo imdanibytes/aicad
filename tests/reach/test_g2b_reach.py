@@ -7,6 +7,9 @@ from aicad.checks import Moved, Shift, combine
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from tests.mech.test_belt_motion import Axis, R
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 def test_two_positions_combine():

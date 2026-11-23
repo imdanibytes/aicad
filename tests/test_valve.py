@@ -20,7 +20,7 @@ pytestmark = pytest.mark.slow
 @pytest.fixture(scope="module")
 def result(tmp_path_factory):
     root = Path(shutil.copytree(VALVE, tmp_path_factory.mktemp("v") / "valve", ignore=IGNORE))
-    return build_file("parts/valve.py", root=root)
+    return build_file("parts/valve.py", root=root, level="medium")  # the chambers and walls (check levels)
 
 
 def _named(result, name):
@@ -165,7 +165,8 @@ def test_a_seal_left_loose_names_ride(tmp_path_factory):
 @pytest.fixture(scope="module", params=[1.0, 0.0], ids=["open", "shut"])
 def diaphragm(request, tmp_path_factory):
     root = Path(shutil.copytree(VALVE, tmp_path_factory.mktemp("d") / "valve", ignore=IGNORE))
-    return request.param, build_file("parts/diaphragm.py", root=root, overrides={"lift": f"{request.param}mm"})
+    return request.param, build_file("parts/diaphragm.py", root=root, overrides={"lift": f"{request.param}mm"},
+                                     level="medium")
 
 
 def test_the_diaphragm_variant_builds_clean(diaphragm):

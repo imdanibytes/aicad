@@ -745,6 +745,9 @@ class Reach(Declaration):
     Measured on the placed assembly (`kernel.access`)."""
 
     measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_reach")
+    # check levels: fast reads each screw's first tool piece straight in (`kernel.access.fast_reach`); heavy the
+    # whole approach (the hand, a ball-end key's tilts, the fixes, the `without=` state verified)
+    levels = ("fast", "heavy")
 
     targets: tuple = ()
     tool: object = None

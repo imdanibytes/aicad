@@ -20,7 +20,7 @@ STAGES = ("router.y", "router.x", "router.x.z")
 @pytest.fixture(scope="module")
 def router(tmp_path_factory):
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
-    return build_file("parts/router.py", root=root)
+    return build_file("parts/router.py", root=root, level="heavy")  # the sweeps and reaches in full (check levels)
 
 
 def _checks(result, start):
@@ -276,7 +276,7 @@ def moved(tmp_path_factory):
     overrides = dict(o.split("=") for o in re.findall(r"-o (\S+)", line))
     assert overrides == {"x_pos": "150mm", "y_pos": "-150mm", "z_pos": "-40mm"}, overrides
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("m") / "router", ignore=IGNORE))
-    return build_file("parts/router.py", root=root, overrides=overrides)
+    return build_file("parts/router.py", root=root, overrides=overrides, level="heavy")  # check levels: in full
 
 
 def test_the_documented_moved_pose_builds_and_covers_its_area(moved):

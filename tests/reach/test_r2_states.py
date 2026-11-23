@@ -11,6 +11,9 @@ import pytest
 
 from aicad import M3, Assembly, Box, Datum, Holes, Part, Pose, build, hole, joint, mm, reach, xyz
 from aicad.core.graph import ModelError
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 class Base(Part):

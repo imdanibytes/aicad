@@ -8,6 +8,9 @@ from aicad.core.graph import ModelError
 from aicad.kits import mech
 from tests.reach.test_g2b_reach import Block, Roof
 from tests.reach.test_reach import Head
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 class Covered(Assembly):

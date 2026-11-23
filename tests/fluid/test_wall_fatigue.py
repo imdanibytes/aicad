@@ -77,7 +77,7 @@ class Cycled(Pipe):
 
 
 def _walls(**params):
-    result = build(Cycled(**params), Profile(process="turn"))
+    result = build(Cycled(**params), Profile(process="turn"), level="medium")  # walls read the chambers
     [walls] = [c for c in result.checks if c.name.startswith("walls")]
     return walls
 
@@ -133,7 +133,7 @@ class Fitting(Assembly):
 
 
 def test_a_thread_root_bounds_the_wall():
-    [walls] = build(Fitting(), Profile(process="turn")).checks
+    [walls] = build(Fitting(), Profile(process="turn"), level="medium").checks
     assert walls.status == "pass", walls.message
     # the bore r 10 to M36x1.5's minor radius 17.19: a closed end's axial stress 1 x 100/(295.4 - 100) = 0.512MPa,
     # Kt 5.16: 1.32MPa amplitude and mean (over the plain wall's Lamé at r 20, 1.67MPa / 2, and the root's hoop
@@ -186,7 +186,7 @@ def test_a_thread_under_its_mating_part_is_read():
     """Review fix 1: the wall's ray comes out on the nipple's thread under the collar, not in the air; it is read to
     the thread's root, statically (Lamé r 10 to 17.19 at 1MPa: (295.4 + 100)/(295.4 - 100) = 2.02MPa) and for
     fatigue (the same root reading as the free thread's, n 68.9)."""
-    [walls] = build(Joint(), Profile(process="turn")).checks
+    [walls] = build(Joint(), Profile(process="turn"), level="medium").checks
     assert walls.status == "pass", walls.message
     assert "nipple 7.19mm at" in walls.message
     assert "(a cylinder of bore r 10.0mm to the M36x1.5 thread's root under its mating part): 2.0MPa" in walls.message

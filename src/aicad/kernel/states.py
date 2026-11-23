@@ -897,6 +897,20 @@ def _local_way(node, d) -> str:
     return _direction_text(_local(node, d))
 
 
+def left_of(node, decl) -> frozenset:
+    """The units' keys `verify` leaves out once every part of `decl.without` is off, companions too (its `Verdict.left`
+    when it passes), without verifying anything: `reach` at fast (check levels) reads the screws with these off, so a
+    block it finds is one heavy (the state verified, then the same screws read) finds too."""
+    g = graph(view(node))
+    left: frozenset = frozenset()
+    for part in decl.without:
+        movers = _keys(node, part, decl)
+        if movers and movers <= left:
+            continue
+        left = left | movers | _companions(node, g, movers, left)
+    return left
+
+
 def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None, compound: bool = False
            ) -> Verdict:
     """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of

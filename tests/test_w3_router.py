@@ -19,7 +19,7 @@ SOURCE = (ROUTER / "parts" / "router.py").read_text(encoding="utf-8")
 @pytest.fixture(scope="module")
 def router(tmp_path_factory):
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
-    return build_file("parts/router.py", root=root)
+    return build_file("parts/router.py", root=root, level="heavy")  # the sweeps and reaches in full (check levels)
 
 
 def _check(router, name):

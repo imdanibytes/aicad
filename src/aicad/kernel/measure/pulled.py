@@ -27,7 +27,9 @@ BLOCK = 20_000  # triangle pairs read at once, the nearest first
 
 class _Facing:
     """Some of a tree's faces (those facing along a pull) as flags on it: `on` per triangle slot, `some` per node
-    (any triangle below it on) and `point` per node (a vertex of an `on` triangle below it, where `some`)."""
+    (any triangle below it on) and `slot` per node (an `on` triangle below it, where `some`: its first vertex is the
+    node's `point`). Indices, not points: a casting's tree has half a million nodes, and a unit is read along a dozen
+    ways."""
 
     def __init__(self, tree: _Tree, index: tuple):
         self.tree = tree
@@ -35,17 +37,20 @@ class _Facing:
         self.on = np.isin(tree.face, np.asarray(index, dtype=np.int64))
         leaves = self.on.reshape(width, LEAF)
         self.some = np.zeros(2 * width, dtype=bool)
-        self.point = np.zeros((2 * width, 3))
+        self.slot = np.zeros(2 * width, dtype=np.int32)
         self.some[width:] = leaves.any(axis=1)
-        first = np.argmax(leaves, axis=1)
-        self.point[width:] = tree.tris[np.arange(width) * LEAF + first, 0]
+        self.slot[width:] = np.arange(width) * LEAF + np.argmax(leaves, axis=1)
         n = width // 2
         while n >= 1:  # level by level, up to the root
             kids = np.arange(n, 2 * n)
             left, right = 2 * kids, 2 * kids + 1
             self.some[kids] = self.some[left] | self.some[right]
-            self.point[kids] = np.where(self.some[left][:, None], self.point[left], self.point[right])
+            self.slot[kids] = np.where(self.some[left], self.slot[left], self.slot[right])
             n //= 2
+
+    def point(self, nodes: np.ndarray) -> np.ndarray:
+        """The vertex each of `nodes` stands for (where `some`)."""
+        return self.tree.tris[self.slot[nodes], 0]
 
 
 class _Mesh:
@@ -106,7 +111,7 @@ def clear(fx: _Facing, px: tuple, fy: _Facing, py: tuple, d, t0: float, t1: floa
         live = fx.some[nx] & fy.some[ny]
         nx, ny = nx[live], ny[live]
         # the nodes read at this level placed (only these: a casting's tree holds a few hundred thousand)
-        if (_segment_gap(_placed(fx.point[nx], px), d, t0, t1, _placed(fy.point[ny], py)) <= need).any():
+        if (_segment_gap(_placed(fx.point(nx), px), d, t0, t1, _placed(fy.point(ny), py)) <= need).any():
             return False  # two vertices come within need: not provable
         rx, ry = tx.radius[nx], ty.radius[ny]
         keep = _segment_gap(_placed(tx.centre[nx], px), d, t0, t1, _placed(ty.centre[ny], py)) - rx - ry <= need

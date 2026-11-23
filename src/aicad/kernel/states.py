@@ -302,17 +302,22 @@ class _Travel:
         swept = Bnd_Box()
         swept.Add(mover.box)
         swept.Add(mover.box.Transformed(_shift(d, length)))
-        self.front = self.back = None
+        self.front = self.back = self.corners = None
         if swept.IsOut(other.box):
-            self.done = True
+            self._finish()
             return
         self.front, self.back = mover.facing(d, 1), other.facing(d, -1)
         if not self.front or not self.back:
-            self.done = True
+            self._finish()
             return
         self.corners = (_corners(self.front), _corners(self.back))  # B3: read once per sweep (`_gap`)
         if _behind(self.corners, d):  # its faces ahead can never reach the other's: the walk would go clear
-            self.done = True
+            self._finish()
+
+    def _finish(self):
+        """Done: a kept walk keeps only its answer (#69: a plan keeps thousands, each step's bodies and faces else)."""
+        self.done = True
+        self.mover = self.other = self.front = self.back = self.corners = None
 
     def proved(self, reach: float) -> bool:
         """GitHub #69: whether the pair is proved on its meshes to stay more than `TOUCH` apart over [0, `reach`]
@@ -326,7 +331,7 @@ class _Travel:
         if _pulled_apart(self.mover, self.other, self.d, 0.0, reach):
             self.clear_to = reach
             if reach >= self.length:  # the whole way: the walk's answer
-                self.done = True
+                self._finish()
             return True
         self.unproved = reach
         return False
@@ -342,9 +347,10 @@ class _Travel:
                 moved = self.mover.shape.Moved(TopLoc_Location(_shift(self.d, self.t)))
                 if _overlap(moved, self.other.shape) > self.start + BLOCK or self.steps > STEPS:
                     self.done, self.result = True, self.t
+                    self._finish()
                     return self.t
             if not self.t < self.length:
-                self.done = True
+                self._finish()
                 return None
             if self.t > beyond:
                 return _PAUSED

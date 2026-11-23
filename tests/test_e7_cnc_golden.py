@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries, mismatch
+from tests.golden_compare import assert_entries, mismatch, unlevelled
 
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "golden" / "e7_cnc.json.gz"
@@ -104,7 +104,8 @@ def test_cnc_results_unchanged(key, project, target, tmp_path):
     root = Path(shutil.copytree(REPO / project, tmp_path / Path(project).name, ignore=IGNORE))
     result = build_file(target, root=root)
     reply = result.to_dict()
-    got = {"checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    got = {"checks": _rel(unlevelled(reply["checks"], "fast"), root),
+           "diagnostics": _rel(reply["diagnostics"], root)}
     if key == "router":
         got["controller"] = _rel(_controller(result), root)
     assert got["checks"], f"{key}: no check ran"

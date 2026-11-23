@@ -151,10 +151,13 @@ def test_only_thermal_selects_by_kind_and_a_plain_build_leaves_the_analyses_to_h
     ran = build(Named(), only=["thermal"])
     assert {c.name for c in ran.checks} == {"bay", "cpu"}
     plain = build(Named())
-    assert [(a.level, a.name, a.state) for a in plain.above] == [("heavy", "bay", "never"), ("heavy", "cpu", "never")]
-    assert str(plain).splitlines()[1:3] == ["heavy: 2 never run (bay, cpu):", "  aicad build --level heavy"]
+    # the analyses, and the pair's default build_order (heavy alone too)
+    assert [(a.level, a.name, a.state) for a in plain.above] == [("heavy", "bay", "never"), ("heavy", "cpu", "never"),
+                                                                 ("heavy", "build_order", "never")]
+    assert str(plain).splitlines()[1:3] == ["heavy: 3 never run (bay, cpu, build_order):",
+                                           "  aicad build --level heavy"]
     heavy = build(Named(), level="heavy")  # the analyses are heavy checks: a heavy build (and the fab pack's) runs them
-    assert {c.name for c in heavy.checks} == {"bay", "cpu"} and heavy.above == []
+    assert {c.name for c in heavy.checks} == {"bay", "cpu", "build_order"} and heavy.above == []
 
 
 def test_a_part_stated_twice_warns():

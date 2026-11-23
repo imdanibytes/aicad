@@ -16,6 +16,8 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.mass import nodes
 from aicad.levels import NAMES as LEVELS
 
+ABOVE_FORMAT = 1  # the stored forms above a build's level (`store_above`)
+
 
 def on_paths(chosen: CheckFilter, built: Built) -> CheckFilter:
     """`chosen` with its `on` paths made full (one given relative to the root is under it); a path that names no part
@@ -44,15 +46,17 @@ def stored_above(cache, key: str) -> list:
     none); their state is read afresh (`resolved_above`): a heavier build since may have made one current."""
     data = cache.get(above_key(key))
     try:
-        items = json.loads(data) if data is not None else []
+        got = json.loads(data) if data is not None else {}
     except ValueError:
         return []
+    items = got.get("above") if isinstance(got, dict) and got.get("format") == ABOVE_FORMAT else None
     return [a for a in (Above.of(x) for x in items) if a is not None] if isinstance(items, list) else []
 
 
 def store_above(cache, key: str | None, above: list) -> None:
+    """`above` beside the verdicts stored under `key`, as `{"format", "above"}` (a JSON entry, as the verdicts')."""
     if key is not None and above:
-        cache.put(above_key(key), json.dumps([a.to_list() for a in above]).encode())
+        cache.put(above_key(key), json.dumps({"format": ABOVE_FORMAT, "above": [a.to_list() for a in above]}).encode())
 
 
 @dataclass(frozen=True)

@@ -140,7 +140,9 @@ def test_a_cli_build_ends_with_the_skills_block_and_no_guides_line(practice, cap
     code, out = _run(capsys, "build", "parts/picture_frame.py")
     assert code == 0
     lines = ends(out.rstrip("\n").split("\n"), SKILLS["parts/picture_frame.py"])
-    assert lines[-1].startswith("ok — ")
+    # the counts line, then (check levels) what heavy would still check: the frame's default build_order
+    assert lines[-3].startswith("ok — ") and lines[-2].startswith("heavy: 1 ") and "(build_order" in lines[-2]
+    assert lines[-1] == "  aicad build --level heavy"
     assert sum(line.startswith("guides:") for line in lines) == 0
 
 

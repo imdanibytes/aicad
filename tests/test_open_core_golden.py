@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 from threadpoolctl import threadpool_limits
 
-from tests.golden_compare import assert_entries, mismatch, same
+from tests.golden_compare import assert_entries, mismatch, same, unlevelled
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
@@ -191,7 +191,8 @@ def _record(target: str, tmp_path: Path) -> dict:
     with threadpool_limits(1):
         result = build_file(file, root=root, level="heavy" if fab else "fast", overrides=OVERRIDES.get(target))
     reply = result.to_dict()
-    got = {"ok": reply["ok"], "checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    got = {"ok": reply["ok"], "checks": _rel(unlevelled(reply["checks"]), root),
+           "diagnostics": _rel(reply["diagnostics"], root)}
     if result.built is not None:
         got["tree"] = _rel(_tree_rows(reply["tree"]), root)
         got["parts"] = _parts(result)

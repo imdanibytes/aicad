@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries, mismatch
+from tests.golden_compare import assert_entries, mismatch, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "e4_members.json.gz"
@@ -112,7 +112,7 @@ def _compare(key: str, got: dict) -> None:
 
 def _reply(result, root=None) -> dict:
     reply = result.to_dict()
-    return {"checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    return {"checks": _rel(unlevelled(reply["checks"]), root), "diagnostics": _rel(reply["diagnostics"], root)}
 
 
 @pytest.mark.parametrize("key,module,cls,params,attrs", RIGS, ids=[r[0] for r in RIGS])

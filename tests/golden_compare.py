@@ -124,3 +124,19 @@ def assert_entries(key: str, part: str, got: list, want: list, limit: int = 4000
         assert found is None, (f"{key} {part}[{i}] differs ({found[:600]}):\n got  {json.dumps(a)[:limit]}\n"
                                f" want {json.dumps(b)[:limit]}")
     assert len(got) == len(want), f"{key} {part}: {len(got)} entries, golden {len(want)}"
+
+
+def unlevelled(checks: list, level: str | None = None) -> list:
+    """A reply's check rows as recorded before check levels: each row's `"level"` (the form it was measured at, added
+    by check levels) taken out, after asserting it is a level (and `level` where given: a build at fast measures its
+    checks at fast, `--only` naming a heavier one at its lightest form), or absent (a card rule's row, measured at no
+    form); every other key is the oracle's."""
+    from aicad.levels import NAMES
+
+    out = []
+    for row in checks:
+        row = dict(row)
+        got = row.pop("level", None)
+        assert got is None or (got in NAMES and (level is None or got == level)), (got, row.get("name"))
+        out.append(row)
+    return out

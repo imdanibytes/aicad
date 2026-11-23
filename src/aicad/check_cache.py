@@ -805,11 +805,13 @@ class CheckStore:
             got = (node, decl, declared, *self._base_key(node, decl, declared))
             self._bases[memo] = got
         _, _, _, base, why = got
+        if base is None and why is None:  # never keyed (a plain check, an analysis's): nothing to note
+            return None
         label = label_of(node, decl)
         if note:
             self._label_forms[label] = str(form)
         if base is None:
-            if note and why is not None:
+            if note:
                 self.uncached.append((label, why))
             return None
         key = _form_key(base, form)

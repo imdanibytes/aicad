@@ -409,7 +409,9 @@ def test_each_project_points_to_its_guide(tmp_path, name, uri):
     code, out = _cli("build", f"parts/{name}.py", "--root", root, "--json")
     assert json.loads(out)["guides"] == [uri]
     block = skills_lines(json.loads(out)["skills"])  # M2d: the skills block replaces the guides line
-    assert lines[len(lines) - len(block):] == block and lines[-1 - len(block)].startswith("ok — ")
+    assert lines[len(lines) - len(block):] == block
+    # the counts line, then (check levels) what heavy would still check: the assembly's default build_order
+    assert lines[-3 - len(block)].startswith("ok — ") and lines[-1 - len(block)] == "  aicad build --level heavy"
 
 
 def test_the_projects_docstrings_point_to_their_guides():

@@ -16,7 +16,10 @@ children go on, planned by greedy disassembly read backwards and verified.
   a part riding a guide only along it, swept until clear of the guide's end), the units held to it by `joint()`
   alone coming with it. A sub-assembly is one mover (spec §5: built on the bench by its own order, then fitted as
   one unit), until it must be opened (**Opening**). Cables and belts are fitted last, so off first, and left out of
-  every sweep (Decision 23).
+  every sweep (Decision 23). Where no straight way is clear, once two-leg ways are tried, a part in the way that
+  rests on a coil spring's end may be held pressed into it, to the spring's shortest working length (GitHub #73,
+  `states._pressed`): a valve's collets go in with its retainer held down its spring by a spring compressor, the
+  step's note says so.
 - **Opening** (GitHub #48: a machine grouped by function, not by the order it goes together). Where no order frees
   every child with each sub-assembly whole (two-leg ways and glue-ups tried), the plan opens, automatically and only
   then, each stuck sub-assembly with two parts or more that is in another stuck part's way: its parts become steps
@@ -306,6 +309,7 @@ class _Off:
     at: object
     screws_at: tuple = ()
     lift: tuple | None = None  # a compound way: `(world d1, mm)` lifted first, then along `direction`
+    press: object = None  # GitHub #73: a `states.Press`, a part held pressed into its spring while this one goes on
 
 
 class _Ctx:
@@ -373,7 +377,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
             return Try(False, gone, f"{name}: its screw {label} is blocked by {key}{more}", keys)
     else:
         used = []
-    tried, clear, broke, lift = [], None, None, None
+    tried, clear, broke, lift, press = [], None, None, None, None
     for at in ctx.positions:
         try:
             _, bodies = S._scene_bodies(node, decl, at, left)
@@ -408,6 +412,11 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
             if two is not None:
                 d1, h, d, length = two
                 clear, lift = (d, length, "", at), (d1, h)
+        if clear is None and ctx.compound and not ride:
+            got = S._pressed(mine, others, here, plans)
+            if got is not None:
+                press, d, length = got
+                clear = (d, length, "", at)
         if clear is not None:
             break
     if clear is None and not tried and broke is not None:
@@ -428,7 +437,10 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
     way = "no body to sweep" if d is None else f"along {S._local_way(node, d)}"
     if lift is not None:
         way = f"lifted {lift[1]:.1f}mm along {S._local_way(node, lift[0])}, then {way}"
-    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at, tuple(used), lift))
+    if press is not None:
+        way = (f"{way}, with {press.key} held {press.mm:.1f}mm along {S._local_way(node, press.along)} into "
+               f"{press.spring} (a spring compressor)")
+    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at, tuple(used), lift, press))
 
 
 # --- the declaration's reading -------------------------------------------------------------------------------------
@@ -1164,6 +1176,10 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         for kind in dict.fromkeys(gd.kind for gd in ridden if gd.guide in on and gd.kind in GUIDE_NOTES
                                   and S.capable(ctx.g.kids[gd.mover].part, GUIDE_RUNNER[gd.kind])):
             said.append(GUIDE_NOTES[kind])
+        if o is not None and o.press is not None:  # GitHub #73: held pressed while it goes on, let back after
+            p = o.press
+            said.append(f"press {p.key} {p.mm:.1f}mm along {S._local_way(node, p.along)} into {p.spring} with a "
+                        f"spring compressor first, and let it back once {k} is in")
         if o is not None and o.lift is not None:  # on: the second leg's way, then the first's back
             down = S._local_way(node, tuple(-c for c in o.lift[0]))
             two = f"in two moves: along {way}, then {o.lift[1]:.1f}mm along {down}"

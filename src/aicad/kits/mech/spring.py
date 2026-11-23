@@ -314,6 +314,12 @@ class CoilSpring(Part):
         s = self.spec
         return s.D.value / 2 - s.d.value / 2, s.D.value / 2 + s.d.value / 2, self.length.value
 
+    def squeeze(self) -> float:
+        """How far (mm) its ends may be pressed together from as drawn, to its shortest working length
+        (`spec.shortest`): a build order may press a part resting on either end that far into it while another part
+        goes on (a valve spring compressor holding a retainer down while its collets go in: `kernel.states._pressed`)."""
+        return max(self.length.value - self.spec.shortest.value, 0.0)
+
     def build(self):
         s, L = self.spec, self.length.value
         d, r = s.d.value, s.D.value / 2

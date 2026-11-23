@@ -1,8 +1,9 @@
 """A small valve train for the cam tests (`test_cam.py`): a two-lobe camshaft along x over two bucket followers,
 each a bucket, a valve and a retainer (its face at its own origin, its body down its own -z), a still head (two
 rails beside the buckets), and a still stop under the valves (`Rig.stop_z`: moved up, a valve meets it at full
-lift); and `Timed`, the same over a slider-crank whose piston rises under valve 0, the cam timed to its crank."""
-from aicad import Angle, Assembly, Length, Box, Cylinder, Part, deg, gap, mm, rpm
+lift); `Timed`, the same over a slider-crank whose piston rises under valve 0, the cam timed to its crank; and
+`Pair`, two one-lobe camshafts (an intake and an exhaust) timed to one slider-crank, swept as one motion."""
+from aicad import Angle, Assembly, Box, Cylinder, Length, Part, deg, gap, mm, rpm
 from aicad.kits import mech
 
 CURVE = mech.LiftCurve(17 * mm, 8 * mm, 110 * deg, at=1 * mm, ramp=(0.25 * mm, 25 * deg))

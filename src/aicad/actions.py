@@ -1069,7 +1069,8 @@ def _passed(entry: dict) -> bool:
 SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
 
 ACTIONS: dict[str, ActionSpec] = {
-    "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES}, needs_build=True),
+    "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES,
+                                 "fail_fast": BOOL}, needs_build=True),
     "test": ActionSpec(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
                            "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
     "inspect": ActionSpec(_inspect, {**BUILD_PARAMS, "path": Param(

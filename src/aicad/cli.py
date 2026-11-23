@@ -1,7 +1,7 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET [--checks] [--no-skills] [--brief] [--only PREFIX,...] [--skip PREFIX,...]
+    aicad build   TARGET [--checks] [--no-skills] [--brief] [--only PREFIX,...] [--skip PREFIX,...] [--fail-fast]
                                               the build: a short part tree, then the text form
     aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
                                               the part tree, or the node at each PATH (one build); a
@@ -119,7 +119,10 @@ counts line says so
 (`partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`, or
 `FAILED — ...` when anything failed), its JSON's `ok` is false with
 `"partial": {"only", "skip", "run", "of", "passed"}`, and it exits 3 when
-what ran passed. `aicad test` with them builds each file so and is never
+what ran passed. `aicad build --fail-fast` (#62) runs the checks cheapest first, by their
+last measured seconds, and stops at the first that fails: partial as
+above, its counts line `12 of 156 checks run (--fail-fast: stopped at its first
+failure, engine: turns(cycle))`. `aicad test` with --only or --skip builds each file so and is never
 ok (exit 3 when every file passed what ran; its last line says it is not
 a pass of the project). A prefix that starts no check's name is refused:
 `build` reports an `unknown-check` error listing the prefixes the model's
@@ -334,7 +337,7 @@ def _build(args, name: str, **extra):
     cache = _cache(root)
     result = build_file(target, overrides=params["overrides"], root=root, cache=cache, debug=args.debug,
                         checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"),
-                        deferred=runs_deferred(name, params), spread=True)
+                        deferred=runs_deferred(name, params), spread=True, fail_fast=params.get("fail_fast", False))
     token = ACTION_CACHE.set(cache)  # X1: an exploded render's build orders replay from it
     try:
         out = run(action, result, params)
@@ -426,6 +429,8 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names, or the functio
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
+FAIL_FAST_HELP = ("run the checks cheapest first (by their last measured seconds) and stop at the first that fails; "
+                  "the build is partial, as with --only: its counts line says where it stopped and how many ran")
 BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (past 4 KB of rows, those alike "
               "but for a pattern index share one row, as without --brief; and the slowest-checks line of "
               "a long build): no part tree, info rows or skills and cards blocks; the exit code and --json are "
@@ -441,7 +446,8 @@ NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills bloc
 
 def cmd_build(args) -> int:
 
-    built = _build(args, "build", checks=args.checks, only=_prefixes(args.only), skip=_prefixes(args.skip))
+    built = _build(args, "build", checks=args.checks, only=_prefixes(args.only), skip=_prefixes(args.skip),
+                   fail_fast=args.fail_fast)
     if isinstance(built, int):
         return built
     result, _, root, _ = built
@@ -1138,6 +1144,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--brief", action="store_true", help=BRIEF_HELP)
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
+    cmd.add_argument("--fail-fast", action="store_true", help=FAIL_FAST_HELP)
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH (several PATHs "
               "inspect from one build, in order)", [builds, limit])

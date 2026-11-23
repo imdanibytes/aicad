@@ -173,3 +173,28 @@ def test_a_render_draws_the_trail():
     (plain,) = render(result, views=("front",), size=(300, 240), section={"plane": "xz", "offset": 0})
     im = np.asarray(Image.open(BytesIO(plain.png)).convert("RGB")).astype(int)
     assert (np.abs(im - np.array(TRAIL)).max(axis=2) <= 2).sum() == 0  # only with --highlight diagnostics
+
+
+# --- one chambers model, one leak (#62) ----------------------------------------------------------------------------
+
+
+class Twice(Pipe):
+    """Two passages checks of the same openings (the engine's oil and coolant circuits read one model)."""
+
+    def checks(self):
+        inlet = fluid.opening(self.tube.inlet, 24 * mm)
+        side = fluid.opening(self.tube.side, 6 * mm)
+        yield fluid.passages_ok(inlet, side, name="first circuit")
+        yield fluid.passages_ok(inlet, side, joined=(), name="second circuit")
+        yield fluid.walls_ok(inlet, side, pressure=15 * fluid.bar)
+
+
+def test_checks_of_one_model_share_it_and_report_its_leak_once():
+    result = build(Twice(ring=0 * mm), Profile(process="turn"))
+    first, second = (next(c for c in result.checks if c.name == n) for n in ("first circuit", "second circuit"))
+    assert first.status == second.status == "fail"
+    assert "its way out narrows to 0.05mm between tube and plug" in first.message
+    assert "the same leak as 'first circuit'; its way out narrows to 0.05mm between tube and plug" in second.message
+    assert second.trail == first.trail and second.location == first.location
+    declared = list(result.built.part.checks())
+    assert len({d.shares() for d in declared}) == 1  # the walls too: measured in one process, the model made once

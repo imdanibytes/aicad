@@ -277,7 +277,7 @@ def test_any_partition_gives_the_serial_results(edits, data):
         finished.append(len(done))
         return done, left
 
-    def random_plan(costs, processes, startup=None):
+    def random_plan(costs, processes, startup=None, together=None):
         owner = data.draw(st.lists(st.integers(0, processes - 1), min_size=len(costs), max_size=len(costs)))
         shares = [[i for i in range(len(costs)) if owner[i] == p] for p in range(processes)]
         sent.append(sum(len(s) for s in shares[1:]))

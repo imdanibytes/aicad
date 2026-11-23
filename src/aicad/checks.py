@@ -168,16 +168,19 @@ class CheckFilter:
     `Declaration.function`), starts with one of `only` (any, when `only` is empty) and neither starts with any of
     `skip`, as written, case and all. With `refuse_unknown`, a prefix that starts no name nor function of the model's
     checks refuses them all (`unknown-check`, `refusal`): `aicad test` turns it off for each part file and refuses a
-    prefix that starts none in any of them."""
+    prefix that starts none in any of them. `fail_fast` (`aicad build --fail-fast`, #62): the checks it keeps run
+    cheapest first (by their last measured seconds) and stop at the first that fails, the rest not run."""
 
     only: tuple[str, ...] = ()
     skip: tuple[str, ...] = ()
     refuse_unknown: bool = True
+    fail_fast: bool = False
 
     @classmethod
-    def of(cls, only=None, skip=None, *, refuse_unknown: bool = True) -> "CheckFilter | None":
-        """The filter of `build(only=, skip=)`, each a comma-separated string or a list of prefixes; None when both
-        are empty (every check runs). An empty prefix, or one that is not a string, is `bad-check-args`."""
+    def of(cls, only=None, skip=None, *, refuse_unknown: bool = True, fail_fast: bool = False) -> "CheckFilter | None":
+        """The filter of `build(only=, skip=, fail_fast=)`, each prefix list a comma-separated string or a list of
+        prefixes; None when both are empty and not `fail_fast` (every check runs). An empty prefix, or one that is not
+        a string, is `bad-check-args`."""
         chosen = {}
         for flag, given in (("only", only), ("skip", skip)):
             items = ([] if not given else given.split(",") if isinstance(given, str) else
@@ -187,9 +190,9 @@ class CheckFilter:
                                  f"non-empty strings, e.g. {flag}=\"cables_ok,turns\"; got {value_text(given)}",
                                  code="bad-check-args")
             chosen[flag] = tuple(dict.fromkeys(p.strip() for p in items))
-        if not chosen["only"] and not chosen["skip"]:
+        if not chosen["only"] and not chosen["skip"] and not fail_fast:
             return None
-        return cls(chosen["only"], chosen["skip"], refuse_unknown)
+        return cls(chosen["only"], chosen["skip"], refuse_unknown, bool(fail_fast))
 
     def wants(self, name: str, function: str | None = None) -> bool:
         """Whether a check of `name`, declared by `function` (None: by its name alone), runs."""
@@ -203,8 +206,8 @@ class CheckFilter:
         return bool(self.only) and label.startswith(self.only)
 
     def text(self) -> str:
-        """`--only cables_ok,turns --skip reach`."""
-        return filter_text(self.only, self.skip)
+        """`--only cables_ok,turns --skip reach --fail-fast`."""
+        return filter_text(self.only, self.skip, self.fail_fast)
 
     def unknown(self, names, functions=()) -> list[str]:
         """`--only x` for each prefix that starts none of `names` nor of `functions` (their checks' functions), in the
@@ -268,15 +271,20 @@ class Partial:
     of: int
     names: tuple[str, ...] = field(default=(), repr=False, compare=False)
     functions: tuple = field(default=(), repr=False, compare=False)  # each name's check function, or None
+    stopped: str | None = None  # `--fail-fast`: the failed check the run stopped at (None: it never stopped)
 
     def text(self) -> str:
         """`4 of 156 checks run (--only cables_ok)`, the counts line's."""
         return partial_text(self.to_dict(False))
 
     def to_dict(self, passed: bool) -> dict:
-        """`{"only", "skip", "run", "of", "passed"}`: `passed` whether what ran passed, with no error."""
-        return {"only": list(self.filter.only), "skip": list(self.filter.skip), "run": self.run, "of": self.of,
-                "passed": passed}
+        """`{"only", "skip", "run", "of", "passed"}`: `passed` whether what ran passed, with no error; with
+        `--fail-fast`, `"fail_fast": true` and `"stopped"`, the failed check it stopped at (or null)."""
+        out = {"only": list(self.filter.only), "skip": list(self.filter.skip), "run": self.run, "of": self.of,
+               "passed": passed}
+        if self.filter.fail_fast:
+            out.update(fail_fast=True, stopped=self.stopped)
+        return out
 
 
 # --- declarations ----------------------------------------------------------------------

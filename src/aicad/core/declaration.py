@@ -44,6 +44,9 @@ class Declaration:
     analysis: ClassVar[bool] = False
     # whether the check cache keys it (an analysis that reads records of any part below: never kept)
     keyed: ClassVar[bool] = True
+    # s: its cost before it has been measured once (`check_pool.estimate`: the parallel plan, `--fail-fast`'s
+    # cheapest first); None: its type's default there
+    typical_seconds: ClassVar[float | None] = None
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)
@@ -72,6 +75,12 @@ class Declaration:
         layer P4, §2.8: the check cache leaves it unkept in a run that solves one over them), none by default; part
         None: any part of its checking assembly (a loop's members, read as it measures)."""
         return ()
+
+    def shares(self) -> object:
+        """A key (hashable) for a reading this check makes that another check of the run may make too (a kit's
+        costly model of the assembly, read once per process): the parallel checks (`check_pool.plan`) measure the
+        checks of one key in one process, one after another, so it is made once. None (the default): none."""
+        return None
 
     def held_flat(self) -> tuple:
         """The parts this check holds flat, which the run keeps for its process's `build` hook (`Process.build`: a

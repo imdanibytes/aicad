@@ -15,6 +15,7 @@ drilled port's, a thread root's) against its material's fatigue strength by Good
 Pure Python: never imports OCP or aicad.kernel."""
 import math
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from aicad.checks import Declaration, Measured, check_part, declares
 from aicad.core.graph import ModelError
@@ -91,15 +92,28 @@ def _openings(openings, what: str, source) -> tuple:
     return tuple(openings)
 
 
+CHAMBERS_SECONDS = 60.0  # s: a chambers check's cost before it is first measured: one boolean of every placed body
+
+
+def chambers_key(openings, moved) -> tuple:
+    """What one chambers model is made of (`fluid_checks.chambers`): the openings' discs and the parts moved first. The
+    checks of one key read one model (`Declaration.shares`: measured in one process, it is made once)."""
+    return (tuple((o.name, id(o.port), o.d.value) for o in openings), tuple((id(p), v) for p, v in moved))
+
+
 @dataclass(frozen=True, eq=False)
 class Passages(Declaration):
     measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_passages")
+    typical_seconds: ClassVar[float] = CHAMBERS_SECONDS
 
     openings: tuple = ()
     joined: tuple = ()
     apart: tuple = ()
     vents: tuple = ()
     moved: tuple = field(default=(), compare=False)
+
+    def shares(self) -> tuple:
+        return ("fluid.chambers", chambers_key(self.openings, self.moved))
 
     def default_name(self) -> str:
         shut = " shut" if self.apart else ""
@@ -109,6 +123,7 @@ class Passages(Declaration):
 @dataclass(frozen=True, eq=False)
 class Walls(Declaration):
     measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_walls")
+    typical_seconds: ClassVar[float] = CHAMBERS_SECONDS
 
     openings: tuple = ()
     pressure: Quantity | None = None
@@ -117,6 +132,9 @@ class Walls(Declaration):
     cycles: float | None = None
     surface: str = "machined"
     fatigue_safety: float = FATIGUE_SAFETY
+
+    def shares(self) -> tuple:
+        return ("fluid.chambers", chambers_key(self.openings, self.moved))
 
     def default_name(self) -> str:
         cycled = f", {cycles_text(self.cycles)} cycles" if self.cycles is not None else ""

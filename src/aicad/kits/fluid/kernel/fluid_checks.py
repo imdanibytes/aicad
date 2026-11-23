@@ -70,7 +70,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.units import resolve
 from aicad.kits.fluid import fatigue
-from aicad.kits.fluid.passages import CAP, INSET, PROBE
+from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
 from aicad.process import mechanical_of
 from aicad.profile import active_profile
 from aicad.traits import has
@@ -133,6 +133,7 @@ class Chambers:
         corner = tuple(c + 0.01 for c in lo)
         self.outside = self.where(corner)
         self._volumes = {}
+        self.leaks = {}  # (chamber, opening) -> the first check's trace of its way out: (label, words, path, at, named)
 
     def where(self, point) -> int | None:
         p = gp_Pnt(*point)
@@ -161,8 +162,7 @@ def _shift(node: Built, vector) -> gp_Trsf:
 
 def chambers(node: Built, openings, moved) -> Chambers:
     """The chambers of `node` for these openings and shifts, kept for the run's other checks of the same."""
-    key = (id(node), tuple((o.name, id(o.port), o.d.value) for o in openings),
-           tuple((id(p), v) for p, v in moved))
+    key = (id(node), *chambers_key(openings, moved))
     found = _CACHE.get(key)
     if found is not None and found.node is node:
         return found
@@ -416,6 +416,18 @@ def run_passages(node: Built, decl, call) -> CheckResult:
     at = {name: ch.where(p) for name, p in ch.probes.items()}
     faults, said, path, where, named = [], [], (), None, False
 
+    def _leak(ch: Chambers, i: int, name: str, label: str, placed) -> str:
+        """The way out of chamber `i` from opening `name`, traced once per chambers model (#62): a later check of
+        the same model leaking from the same opening is told the first's trace, and says it is that one's."""
+        nonlocal path, where, named
+        got = ch.leaks.get((i, name))
+        if got is not None:
+            first, words, path, where, named = got
+            return words if first == label else f"; the same leak as {first!r}{words}"
+        words = placed(trail(ch, i, ch.probes[name]))
+        ch.leaks[(i, name)] = (label, words, path, where, named)
+        return words
+
     def placed(pts) -> str:
         """Where a trail's narrowest gap is, in words (and the check's path and location set from it)."""
         nonlocal path, where, named
@@ -435,7 +447,7 @@ def run_passages(node: Built, decl, call) -> CheckResult:
             faults.append(f"opening {name} is blocked: 0.3mm inside it is material, not a chamber")
         elif i == ch.outside:  # the first leak is traced (the rest leak into the same air)
             faults.append(f"opening {name}'s chamber reaches the outside air: a gap no seal closes (or a vent) "
-                          f"joins them{placed(trail(ch, i, ch.probes[name])) if not path else ''}")
+                          f"joins them{_leak(ch, i, name, decl.label, placed) if not path else ''}")
     for group in decl.joined:
         rooms = {at[n] for n in group}
         if len(rooms) > 1 or None in rooms:

@@ -198,6 +198,7 @@ BuildResult.__module__ = "aicad"
 def build(
     part: Part, profile: Profile | None = None, *, overrides=None, cache=None, debug: bool = False,
     checks: bool = True, only=None, skip=None, refuse_unknown: bool = True, deferred: bool = False,
+    fail_fast: bool = False,
 ) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
@@ -245,6 +246,13 @@ def build(
     nor calls a port or an allow unused (a skipped check could use it). An
     empty prefix raises `bad-check-args`.
 
+    `fail_fast` (`aicad build --fail-fast`, #62) runs the checks cheapest
+    first (by their last measured seconds) and stops at the first that
+    fails: the result is partial too, its counts line `12 of 156 checks run
+    (--fail-fast: stopped at its first failure, engine: turns(cycle))`; one that never
+    stops ran them all and passes no differently than without it, but for
+    being partial (a future build script folds it in as a setting).
+
     A part already recorded under another profile (an earlier `build()`
     with different fits), or recorded before these overrides applied, is
     not re-recorded in place: the build records a fresh copy of it
@@ -257,7 +265,7 @@ def build(
     runs it as well. The whole verdicts are cached apart for each."""
     started = time.perf_counter()  # the result's `seconds`: a build over a minute names its slowest checks
     profile = profile if profile is not None else Profile()
-    chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown) if checks else None
+    chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown, fail_fast=fail_fast) if checks else None
     with using(profile):
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
@@ -457,6 +465,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     if not checking:
         return diagnostics, checks, linted, None
     chose: dict[str, list[str]] = {}  # "names": every check's and card rule's name, once `select` has chosen
+    stopped: list = []  # `--fail-fast`: (the failed check it stopped at, the checks left unmeasured)
 
     def select(declared: list[str], functions: list = ()):
         every = [*declared, *rule_names(built)]
@@ -474,7 +483,8 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
             extra = {k: v for k, v in (("deferred", deferred), ("named", chosen.names if chosen else None)) if v}
             pairs, flat = [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                store=store, skipped=skipped, pairs=pairs, flat=flat, **extra)
+                                store=store, skipped=skipped, pairs=pairs, flat=flat,
+                                fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **extra)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
                 diagnostics = after(diagnostics, flat)
@@ -493,8 +503,10 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     if chosen is None:
         return diagnostics, checks, linted, None
     skipped = sum(not chosen.wants(n, f) for n, f in zip(chose["names"], chose["functions"]))
-    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]),
-                                                tuple(chose["functions"]))
+    left = sum(n for _, n in stopped)
+    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped + left,
+                                                tuple(chose["names"]), tuple(chose["functions"]),
+                                                stopped[0][0] if stopped else None)
 
 
 def _build_hooks() -> list:

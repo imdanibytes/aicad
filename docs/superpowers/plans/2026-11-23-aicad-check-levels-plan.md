@@ -23,7 +23,7 @@ kernel/access.py, fab/declare.py, kernel/fab_export.py. Each task: tests first, 
 ## T2. What a build says above its level
 
 - `CheckStore.load` on a miss at a form tries the same check's keys at higher forms (a heavy result stands in).
-- The last-result index `.aicad/checks/last.json` (atomic write, as `check-times.json`): `{key, status, seconds, at}`
+- The last-result index `.aicad/cache/checks-last.json` (atomic write, as `check-times.json`): `{key, status, seconds, at}`
   by root, path, label, form; written when a form is measured; a corrupt file is ignored; untouched by cache GC.
 - For each declared check, each form above the run's level: current (the cache holds its key: its result counts,
   a failure fails the build), out of date (index entry), never run. `BuildResult.level` and `.above`, `to_dict`,

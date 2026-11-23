@@ -1,13 +1,17 @@
 """The last-result index (check levels spec §5): what each check's form last gave, so a build can say what a heavier
 level would still check ("heavy: 3 out of date (turns: last passed 2h ago)").
 
-One JSON file beside the check cache, `.aicad/checks/last.json` (the build cache's directory is `.aicad/cache`):
-`{"<root>": {"<checking part's path>": {"<check's label>": {"<form>": {"key", "status", "seconds", "at"}}}}}`, the
-root the root part's class (its file and name), `at` the Unix time it was measured. Written, atomically as
-`check_pool.write_times` writes the check times, after a run that measured a form; read when the build reports its
-`above`. It only says what was last seen and never stands in for a result (the check cache's entry does that). The
-cache's collector (`aicad cache`, `store_gc`) works on `.aicad/cache` and never touches it; a file that does not read
-(corrupt, another shape) is taken as empty.
+One JSON file inside the check cache's own directory, `.aicad/cache/checks-last.json` (a name the cache's collector,
+`aicad cache` and `store_gc`, skips: it counts only its entries' suffixes), so a `BuildCache(dir)` writes nothing
+outside `dir`: `{"<root>": {"<checking part's path>": {"<check's label>": {"<form>": {"key", "status", "seconds",
+"at"}}}}}`, the root the root part's class (its file and name), `at` the Unix time it was measured. Written
+atomically after a run that measured a form (a failed write leaves no temp file); read when the build reports its
+`above`; a file that does not read (corrupt, another shape) is taken as empty.
+
+A courtesy record, never a result: the last writer wins (two builds at once: one's entries may be lost), it is never
+pruned (a check renamed or removed keeps its entry), and it is not keyed by overrides or the profile (an entry may
+be another variant's last result: its `key` says which). It only says what was last seen; the check cache's entry
+stands in for a result.
 
 Pure Python: never imports OCP or the kernel."""
 import json
@@ -17,15 +21,14 @@ import tempfile
 import time
 from pathlib import Path
 
-DIR = "checks"
-FILE = "last.json"
+FILE = "checks-last.json"
 
 
 def index_path(cache) -> Path | None:
-    """The index of the project whose build cache is `cache` (`<cache dir>/../checks/last.json`), or None for a
-    cache with no directory (memory only: nothing to keep between processes)."""
+    """The index of the project whose build cache is `cache` (`<cache dir>/checks-last.json`), or None for a cache
+    with no directory (memory only: nothing to keep between processes)."""
     directory = getattr(cache, "dir", None)
-    return None if directory is None else Path(directory).parent / DIR / FILE
+    return None if directory is None else Path(directory) / FILE
 
 
 def root_of(part) -> str:
@@ -78,6 +81,7 @@ def write(path: Path | None, root: str, measured: list) -> None:
             check = part[label] = {}
         check[str(form)] = {"key": key, "status": status,
                             "seconds": None if seconds is None else round(float(seconds), 3), "at": now}
+    temp = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{FILE}.", suffix=".tmp")
@@ -85,7 +89,11 @@ def write(path: Path | None, root: str, measured: list) -> None:
             json.dump(index, out, sort_keys=True)
         os.replace(temp, path)
     except OSError:
-        pass
+        if temp is not None:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
 
 
 def ago(at: float, now: float | None = None) -> str:

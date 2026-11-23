@@ -116,7 +116,7 @@ cheap, heavy exact and pedantic, and a lower level may miss a problem but
 never invents one. The counts line says the level (`ok — 133 checks passed
 at fast`) and the line under it what a heavier level would still check:
 current (its result is in the check cache: a current failure fails the
-build), out of date (last status and when, from `.aicad/checks/last.json`)
+build), out of date (last status and when, from `.aicad/cache/checks-last.json`)
 or never run, and the command (`aicad build --level heavy`). Only a heavy
 pass is a pass of the design.
 

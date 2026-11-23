@@ -334,7 +334,7 @@ def test_a_heavy_result_replays_for_a_fast_run_of_the_same_key(cache):
 def test_the_index_records_each_form_measured_and_a_corrupt_one_is_ignored(cache):
     build(Pair(), cache=cache, level="heavy")
     path = index_path(cache)
-    assert path == Path(cache.dir).parent / "checks" / "last.json"
+    assert path == Path(cache.dir) / "checks-last.json"  # inside the cache's own directory
     index = read(path)
     (root,) = index
     assert root.endswith("test_levels.py:Pair")
@@ -353,6 +353,29 @@ def test_the_index_is_beside_the_cache_and_survives_its_collector(cache):
     before = path.read_text()
     cache.collect(1)  # every entry of the store over its cap, collected
     assert path.read_text() == before
+
+
+def test_a_cache_writes_its_index_inside_its_own_directory(tmp_path):
+    """The index never lands beside the cache's directory (for `BuildCache(tmp_path)`, pytest's shared basetemp)."""
+    inside = tmp_path / "store"
+    build(Pair(), cache=BuildCache(inside), level="heavy")
+    assert not any("check" in p.name for p in tmp_path.iterdir())
+    assert (inside / "checks-last.json").is_file()
+
+
+def test_a_failed_index_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    import os
+
+    from aicad import check_index
+
+    path = tmp_path / "checks-last.json"
+
+    def refuse(src, dst):
+        raise OSError("no")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    check_index.write(path, "root", [("a", "min_wall", "heavy", "k", "pass", 1.0)])  # a courtesy: never raises
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_a_memory_cache_keeps_no_index():

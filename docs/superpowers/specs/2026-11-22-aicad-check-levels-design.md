@@ -99,7 +99,7 @@ medium: 2 current (passed); heavy: 3 out of date (turns: last passed 2h ago; coo
 - **Out of date:** a miss, with an entry in the index: its last status and when.
 - **Never run:** no entry.
 
-The index is one JSON file beside the check cache (`.aicad/checks/last.json`), keyed by the root file, the checking
+The index is one JSON file inside the check cache (`.aicad/cache/checks-last.json`), keyed by the root file, the checking
 part's path, the check's label and the level: `{key, status, seconds, at}`. It only says what was last seen; it never
 stands in for a result. JSON: the build block gains `"level"` and `"above": {"medium": {...}, "heavy": {"current",
 "stale", "never"}}`.
@@ -144,3 +144,17 @@ calling the design done".
   visible; a fast pass never reads as a full pass.
 - A coarse form that can invent a failure breaks the rule; the fuzz test above guards each graduated check.
 - Test churn across the examples; budgeted as its own task in the plan.
+
+## Outcome
+
+To be completed at close-out. Deliberate deviations from the text above, kept on review:
+
+- **The fab pack runs the analyses too.** `aicad export --format fab` runs at heavy, and heavy includes the analysis
+  kits' checks (vibration, growth, rf, thermal), which before this step ran only under `aicad analyse`. A failed
+  analysis now refuses the pack like any other failed check: a pack ships only on a full pass of the design.
+- **Every multi-child assembly lists a `build_order` above a plain build.** An assembly of two or more children that
+  declares no `build_order` gets the default one (`_default_orders`), which is heavy alone, so a fast or medium build
+  lists it in the line under its counts ("heavy: N never run (build_order, ...)"), not only the assemblies that
+  declare one. Its state is read like any other check's: the order is part of what a heavy run would still check.
+- **The last-result index lives inside the cache directory** (`.aicad/cache/checks-last.json`, a name the cache's
+  collector skips), not beside it as §5 says: a `BuildCache` then owns everything it writes.

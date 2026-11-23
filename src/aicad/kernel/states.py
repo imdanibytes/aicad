@@ -14,8 +14,9 @@ screws, with the spoilboard off") and verifies each, the earlier ones already of
   (`_travel`); a blocker is named as an edge of the directional blocking graph ("lid comes off along +z only past
   shelf"). F1 (spec §5, the guided way out): a part riding a guide still in place (`guides`: a Carriage on its Rail,
   a BallNut on its BallScrew, either way round, or a `Link.slides` pair) is tried along the guide's axis only, both
-  ways, the shorter slide first, swept until its box is past the guide's along it plus `CLEAR` (`_clear_length`),
-  the guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail") where it is the same all
+  ways, the shorter slide first, swept until its box is past the guide's along it plus `CLEAR` (`_slide_length`; a
+  bore's far end where its part stands across the line past it, GitHub #68: a bolt in a manifold's clearance hole), the
+  guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail") where it is the same all
   along it (a rail, a screw, a rod, or the carriage, nut or bearing on one); a made screw's `Thread` in a coaxial
   tapped hole of its thread is unscrewed along its axis, the nut no obstacle (`_threaded`); a part a slide bore joins it to stays
   an obstacle (the bore may be blind). Belts are left out of every sweep, as cables are;
@@ -71,7 +72,7 @@ from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
-from aicad.kernel.units import rel, units as _units_of, view
+from aicad.kernel.units import rel, resolve, units as _units_of, view
 from aicad.traits import capable, has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import dot as _dot
@@ -357,12 +358,14 @@ def _positions(decl) -> list:
     return [None] if at is None else list(at.moveds) if isinstance(at, AnyOf) else [at]
 
 
-def _keys(node, part, decl) -> frozenset:
+def _keys(node, part, decl, named: bool = True) -> frozenset:
     """The units' keys `part` (named in `without=`) stands for (`access._left_out`'s, for one part); a tuple of parts
-    (a glue-up, taken off as one: `kernel.build_order`) stands for all of theirs."""
+    (a glue-up, taken off as one: `kernel.build_order`) stands for all of theirs. `named` False: a part at any depth
+    below `node`, not only a direct child or an export (a build order that opened a sub-assembly vouches for its
+    parts: `kernel.build_order`, `resolve(named=False)`)."""
     if isinstance(part, tuple):
-        return frozenset().union(*(_keys(node, p, decl) for p in part))
-    unit = _child(node, part, decl)
+        return frozenset().union(*(_keys(node, p, decl, named) for p in part))
+    unit = _child(node, part, decl) if named else resolve(node, part, decl, named=False)
     if hasattr(part, "instances"):
         return frozenset(unit.children)
     return frozenset(_leaf_keys(node, part, decl))
@@ -430,6 +433,7 @@ class MoverGuide:
     axis: tuple
     kind: str
     through: bool = True  # no obstacle along its line (a catalogue pair, or a rail, screw or rod), else one
+    bore: tuple | None = None  # a "rod" slide's bore, `(its middle, its length)`: what a part slid out must clear
 
 
 def _meshed(a, b) -> tuple | None:
@@ -514,7 +518,8 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
             out.append(MoverGuide(m, r, axis, "thread"))
             continue
         for slid in g.link(m, r).slides:
-            out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
+            out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part),
+                                  (tuple(slid.point), float(slid.length))))
             break
     return out
 
@@ -526,7 +531,9 @@ def _envelope(unit, shape):
     """`shape` as a sweep reads `unit`: a part with a modelled `Thread` (the vise's lead screw) with each thread filled
     to a tube from its minor diameter to its major over its length, made once and kept on the unit. The tooth is a helical sweep:
     each step's cut against it took seconds, and a lead screw sliding along its bore and nut is stepped and cut its
-    whole way out. The cylinder holds every tooth, so the sweep reads no less than the thread."""
+    whole way out. The cylinder holds every tooth, so the sweep reads no less than the thread. A part that gives a
+    `sweep_tube()` (`(inner radius, outer radius, length)` mm along its own +z from its origin: a coil spring, GitHub
+    #68) is read as that tube in its place."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
@@ -534,6 +541,20 @@ def _envelope(unit, shape):
     from aicad.thread.kernel.thread_checks import _direction
     from aicad.thread.feature import Thread
 
+    tube = getattr(unit.part, "sweep_tube", None)
+    if callable(tube):
+        found = unit.__dict__.get("_sweep_envelope")
+        if found is None:
+            inner, outer, length = tube()
+            axis = gp_Ax2(gp_Pnt(*map(float, unit.to_world((0.0, 0.0, 0.0)))),
+                          gp_Dir(*map(float, _turn((0.0, 0.0, 1.0), unit.placement))))
+            found = BRepPrimAPI_MakeCylinder(axis, outer, length).Shape()
+            if inner > 0:
+                cut = nd_cut(found, BRepPrimAPI_MakeCylinder(axis, inner, length).Shape())
+                if cut.IsDone():
+                    found = cut.Shape()
+            unit.__dict__["_sweep_envelope"] = found
+        return found
     threads = [f for f in getattr(unit.part, "features", ()) if isinstance(f, Thread)]
     if not threads or not hasattr(unit, "drilled"):
         return shape
@@ -644,9 +665,28 @@ def _span(bodies: list, d) -> tuple[float, float]:
     return lo, hi
 
 
-def _clear_length(mine: list, guide_bodies: list, d) -> float:
-    """How far along `d` until every mover's box is past every guide body's box (their extents along d), + CLEAR."""
-    return _span(guide_bodies, d)[1] - _span(mine, d)[0] + CLEAR
+def _slide_length(mine: list, others: list, ride: list, d) -> float:
+    """How far a part riding the guides `ride` is swept along `d` (GitHub #68 O1): past the far end of each guide
+    along `d`, + CLEAR. A guide that stands across the line past its bore (a "rod" slide whose guide is not
+    `through`: a bolt in a plain clearance hole of a manifold) is cleared at its bore's far end, not its whole body's
+    (the rest of it stays an obstacle, swept); any other guide at its body's (a carriage past its rail's end). Where
+    it rides no guide along `d`, its own extent + CLEAR, as an unguided part's."""
+    along = [gd for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL]
+    if not along:
+        return _extent(mine, d) + CLEAR
+    low, ends = _span(mine, d)[0], []
+    whole = {gd.guide for gd in along if gd.through or gd.bore is None}
+    if whole:
+        ends.append(_span([b for b in others if b.key in whole], d)[1] if any(b.key in whole for b in others)
+                    else -math.inf)
+    for gd in along:
+        if gd.guide not in whole:
+            point, length = gd.bore
+            ends.append(_dot(point, d) + length / 2)
+    far = max(ends)
+    if far == -math.inf:  # no body to clear
+        return _extent(mine, d) + CLEAR
+    return far - low + CLEAR
 
 
 def _belts(node) -> frozenset:
@@ -796,7 +836,39 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
             for axis in _shared_axes(g, ms[mi], rs[ri]):
                 add(axis)
                 add(tuple(-c for c in axis))
+        for m in ms:  # GitHub #68: a part of revolution along its own axis (a tilted valve spring off its seal), last
+            axis = _own_axis(g.kids[m])
+            if axis is not None:
+                add(axis)
+                add(tuple(-c for c in axis))
     return found
+
+
+def _own_axis(unit) -> tuple | None:
+    """The world axis a unit is a body of revolution about (GitHub #68): its `sweep_tube`'s (its own +z), else the one
+    axis every round face of its shape shares (coaxial within `_COAX`), else None. Read once and kept on the unit."""
+    if "_own_axis" in unit.__dict__:
+        return unit.__dict__["_own_axis"]
+    out = None
+    if callable(getattr(unit.part, "sweep_tube", None)):
+        out = _turn((0.0, 0.0, 1.0), unit.placement)
+    else:
+        faces = list(_round_faces(unit.shape)) if unit.solids() else []
+        if faces:
+            o0, d0 = faces[0][0], faces[0][1]
+            same = True
+            for o, d, *_ in faces[1:]:
+                v = o - o0
+                if abs(float(d @ d0)) < _COAX_COS or np.linalg.norm(v - (v @ d0) * d0) > _COAX:
+                    same = False
+                    break
+            if same:
+                out = tuple(float(c) for c in d0)
+    if out is not None:
+        n = math.sqrt(_dot(out, out))
+        out = tuple(c / n for c in out)
+    unit.__dict__["_own_axis"] = out
+    return out
 
 
 def _shared_axes(g, a: str, b: str) -> list:
@@ -833,6 +905,9 @@ def _sweep(movers: list, others: list, d, length: float):
     while walks:
         first, going = None, []
         for m, o, w in walks:
+            if not w.done and _apart(m, o, d, reach + STEP):  # GitHub #48: it meets nothing short of `reach`, so its
+                going.append((m, o, w))  # walk waits, unread (the engine's crank: a few of its 400 pairs read)
+                continue
             hit = w.run(reach)
             if hit is _PAUSED:
                 going.append((m, o, w))
@@ -843,6 +918,15 @@ def _sweep(movers: list, others: list, d, length: float):
         walks = going
         reach *= 4.0
     return None
+
+
+def _apart(mover: _Body, other: _Body, d, reach: float) -> bool:
+    """Whether `mover`'s box, swept `reach` along `d`, is clear of `other`'s: no step of their walk up to `reach` can
+    overlap (`_sweep` leaves that walk where it stands until `reach` grows; its answer is the same)."""
+    swept = Bnd_Box()
+    swept.Add(mover.box)
+    swept.Add(mover.box.Transformed(_shift(d, reach)))
+    return swept.IsOut(other.box)
 
 
 LIFT_MIN = 1.0  # mm: a first leg shorter than this lifts nothing past what it stands in
@@ -897,15 +981,16 @@ def _local_way(node, d) -> str:
     return _direction_text(_local(node, d))
 
 
-def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None, compound: bool = False
-           ) -> Verdict:
+def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None, compound: bool = False,
+           named: bool = True) -> Verdict:
     """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of
     `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
     verified (`_settle`: the parts in the way taken off first, a declared way dropped), else only named (a search's
     own trials). `tools` (build_order's): a Holes' path to the `(tool, room)` its screws are driven with
     (`_screw_heads`). `compound` (build_order's, when its plan needed one): a part with no straight way out may come
-    off in two legs (`_two_legs`)."""
+    off in two legs (`_two_legs`). `named` False (build_order's, when it opened a sub-assembly): `order` may name
+    parts at any depth (`_keys`)."""
     order = list(decl.without) if order is None else list(order)
     outs = list(decl.out if out is None else out)
     declared = {id(p): v for p, v in outs}
@@ -933,7 +1018,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
 
     for i, part in enumerate(order):
         name = mover_name(node, part)
-        movers = _keys(node, part, decl)
+        movers = _keys(node, part, decl, named)
         if movers and movers <= left:  # it came off with an earlier part (a companion): nothing more to do
             offs.append(Off(name, (), (), None, False, 0.0, note="already off (it came off with an earlier part)"))
             continue
@@ -1014,8 +1099,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
             for d in ways:
                 # F1: along a guide it rides, until clear of the guide's end, the guide no obstacle along its line
                 along = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL}
-                rails = [b for b in others if b.key in along]
-                length = _clear_length(mine, rails, d) if rails else _extent(mine, d) + CLEAR
+                length = _slide_length(mine, others, ride, d)
                 free = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL and gd.through}  # a bore stays
                 plans.append((d, length, [b for b in others if b.key not in free], _names(along)))
             if ride and world is None:  # the nearer clear end first: the shorter slide

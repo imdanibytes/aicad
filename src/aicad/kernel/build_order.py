@@ -15,7 +15,22 @@ children go on, planned by greedy disassembly read backwards and verified.
   own fastening screws reached (each with its own tool, at one of the positions at least), a straight way out (F1:
   a part riding a guide only along it, swept until clear of the guide's end), the units held to it by `joint()`
   alone coming with it. A sub-assembly is one mover (spec §5: built on the bench by its own order, then fitted as
-  one unit). Cables and belts are fitted last, so off first, and left out of every sweep (Decision 23).
+  one unit), until it must be opened (**Opening**). Cables and belts are fitted last, so off first, and left out of
+  every sweep (Decision 23).
+- **Opening** (GitHub #48: a machine grouped by function, not by the order it goes together). Where no order frees
+  every child with each sub-assembly whole (two-leg ways and glue-ups tried), the plan opens, automatically and only
+  then, each stuck sub-assembly with two parts or more that is in another stuck part's way: its parts become steps
+  of this order, interleaved with their siblings' (an engine's block opened, its main caps go on after the crank),
+  and what remains of it stays a candidate too, taken off as one ahead of its own parts (tie-break), so its
+  pre-assembly holds where it can ("the rest of block (...): put together on the bench first"). Two stuck parts
+  each in the other's way (what remains of an opened sub-assembly too) are tried as a locked pair: it comes off as
+  one only where no part of it comes off alone, and an order puts it together alone (`_bench_order`): a piston and
+  its rod, pinned, go down the bore together, while a pin headed at both ends through a plate is still no order.
+  Rounds repeat (`OPEN_ROUNDS`), nested sub-assemblies opened in turn, until an order is found or none is left to
+  open or pair. Steps name an opened part by its path (`block.cap`), the plan's `opened` says each opening in words
+  ("block opened: block.cap goes on after crank"), the check's message heads with them, and the order is verified
+  by `states.verify` with those parts named (`named=False`). An order found with every sub-assembly whole is never
+  opened: it and its record are as before. Each re-plan reuses the steps already taken (`_seen`).
 - **Ties** (`_tie`): the agent's `order=` first (the latest-listed part still on comes off next, as the order is a
   build order read backwards), then a part others stand on comes off last (support-first, Decision 22: one
   that holds them up, `_holds_up`, not one that only hangs from them), then the smallest by volume, then by name.
@@ -225,7 +240,8 @@ class Step:
 class Plan:
     """A build order: `node` the assembly's path, `steps` in the order they go on, `verified` (the whole order
     verified by `states.verify`), `default` (the pack's, on an assembly that declares no build_order), `seconds` and `calls`
-    (the steps run) of the plan, `last` the children fitted last (cables, belts)."""
+    (the steps run) of the plan, `last` the children fitted last (cables, belts), `opened` the sub-assemblies it
+    opened, each in words ("block opened: block.cap goes on after crank"; `plan_order`)."""
 
     node: str
     steps: tuple
@@ -234,14 +250,16 @@ class Plan:
     seconds: float | None
     calls: int
     last: tuple = ()
+    opened: tuple = ()
 
 
 TAG = "build_order"  # the head of the plan's `measured` record
 
 
 def _plain_plan(plan: Plan) -> tuple:
-    return (TAG, plan.node, plan.verified, plan.default, plan.calls, tuple(plan.last),
-            tuple(s.plain() for s in plan.steps))
+    out = (TAG, plan.node, plan.verified, plan.default, plan.calls, tuple(plan.last),
+           tuple(s.plain() for s in plan.steps))
+    return out + (tuple(plan.opened),) if plan.opened else out  # a plan that opened none keeps its record as it was
 
 
 def orders_of(result) -> list:
@@ -254,9 +272,9 @@ def orders_of(result) -> list:
         m = c.measured
         if not c.passed or not isinstance(m, (tuple, list)) or not m or m[0] != TAG:
             continue
-        _, node, verified, default, calls, last, steps = m
+        _, node, verified, default, calls, last, steps, *more = m
         out.append(Plan(node, tuple(_step_of(s) for s in steps), bool(verified), bool(default), c.seconds, int(calls),
-                        tuple(last)))
+                        tuple(last), tuple(more[0]) if more else ()))
     return out
 
 
@@ -312,12 +330,14 @@ def _where(at) -> str:
     return "" if at is None else f" at {at.label}"
 
 
-def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
+def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, name: str | None = None) -> Try:
     """`part` (a direct child) taken off with the units in `left` off already: `states.verify`'s step for one part,
-    its fixes not searched (`fixes=False`): a failure names what blocks it (`blockers`: the units' keys)."""
+    its fixes not searched (`fixes=False`): a failure names what blocks it (`blockers`: the units' keys). `movers`
+    and `name` given (`plan_order`'s, for a part of an opened sub-assembly or what remains of one): the units that
+    move and the step's name, `part` unread."""
     node, decl, g = ctx.node, ctx.decl, ctx.g
-    name = S.mover_name(node, part)
-    movers = S._keys(node, part, decl)
+    name = S.mover_name(node, part) if name is None else name
+    movers = S._keys(node, part, decl) if movers is None else movers
     if movers and movers <= left:
         return Try(True, movers, "already off (it came off with an earlier part)", (), _Off((), None, 0.0, "", None))
     comps = S._companions(node, g, movers, left)
@@ -369,8 +389,7 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
         plans = []
         for d in S._candidates(node, g, gone, remaining, screws, None, guided=ride):
             along = {gd.guide for gd in ride if abs(S._dot(gd.axis, d)) >= S.PARALLEL}
-            rails = [b for b in others if b.key in along]
-            length = S._clear_length(mine, rails, d) if rails else S._extent(mine, d) + S.CLEAR
+            length = S._slide_length(mine, others, ride, d)
             free = {gd.guide for gd in ride if abs(S._dot(gd.axis, d)) >= S.PARALLEL and gd.through}
             plans.append((d, length, [b for b in others if b.key not in free], S._names(along)))
         if ride:  # the nearer clear end first: the shorter slide
@@ -650,12 +669,12 @@ def _holds_up(stands: set, screwed: dict, bottoms: dict | None = None) -> set:
     return out
 
 
-def _riders(node, g, keys: dict, left: frozenset) -> dict:
+def _riders(node, g, keys: dict, left: frozenset, only=None) -> dict:
     """The children held to another by `joint()` alone (`states._companions`: the knob on the lid), each to the one it
     rides: never a step of its own, it goes on with that one ("with top"). A part riding a guide (a carriage jointed
-    to its rail) is a step of its own: it slides on."""
+    to its rail) is a step of its own: it slides on. `only`: the hosts read (an opened sub-assembly's new parts)."""
     out: dict = {}
-    for j in sorted(keys):
+    for j in sorted(keys if only is None else only):
         if j in out:
             continue
         comps = S._companions(node, g, keys[j], left)
@@ -809,53 +828,101 @@ def weldment(node) -> bool:
     return len(seen) == len(kids)
 
 
+OPEN_ROUNDS = 8  # the most rounds of opening sub-assemblies, or joining parts that lock each other, a stuck order tries
+LOCKS = 64  # the most locked pairs one round tries (each is swept as a part is): the smallest first
+TOGETHER = " + "  # a locked pair's kid name joins its two members' names
+
+
 def plan_order(node, decl, profile, declared=None) -> tuple:
     """`(Plan, failure)`: `decl`'s (a `BuildOrder`) build order of `node`'s direct children, planned and verified
-    (the module's docstring); `failure` None, or `(code, message)`."""
+    (the module's docstring); `failure` None, or `(code, message)`. Where no order frees every child with each
+    sub-assembly whole, it opens the ones that block and joins the parts that lock each other (the module's
+    docstring, **Opening**)."""
     started = time.perf_counter()
     ctx = _Ctx(node, profile, _decl(node, decl, declared), declared)
     kids = {k: c for k, c in node.children.items() if getattr(c.part, "bought", True)}  # a weld cope's cutter: no step
     last = sorted(k for k, c in kids.items() if _is_last(c.part))
     cand = {k: c.part for k, c in kids.items() if k not in last}
+    built = {k: kids[k] for k in cand}  # each part's placed node (an opened sub-assembly's parts too)
     keys = {k: S._keys(node, p, ctx.decl) for k, p in cand.items()}
-    owner = {u: k for k, us in keys.items() for u in us}
     vols = {k: _volume(node, keys[k]) for k in cand}
-    stands = _holds_up(_stands_on(node, ctx.g, keys), _screwed(ctx.g, keys, ctx.decl), _bottoms(node, ctx.g, keys))
     order = [p.name for p in decl.order if p.name in cand]
+    composite: dict = {}  # what remains of an opened sub-assembly, or a locked pair: its name -> its members' names
+    opened: dict = {}  # each sub-assembly opened -> its parts' names
+    groups = {}  # a glue-up's kid name -> its members' names, when no part alone frees the rest (`glue_ups`)
+    raw: dict = {}  # each part's last failing step's blockers, as units' keys (`_to_open` and `_locks` read them)
+    locks: set = set()  # the locked pairs among `composite`
+    benches: dict = {}  # each locked pair taken off: its parts in the order they go together on the bench
+    seen: dict = {}  # `(movers, left) -> (Try, compound)`: every step taken, for the re-plans to reuse (`_seen`)
 
+    def atomic() -> list:  # the parts a unit belongs to: neither a composite nor a glue-up
+        return [k for k in cand if k not in composite and k not in groups]
+
+    def owners() -> dict:
+        return {u: k for k in atomic() for u in keys[k]}
+
+    owner = owners()
+    under: dict = {}  # each stander's supports, read once: `tie` runs for every part left at every step
+
+    def standing():
+        under.clear()
+        ks = {k: keys[k] for k in atomic()}
+        for s, t in _holds_up(_stands_on(node, ctx.g, ks), _screwed(ctx.g, ks, ctx.decl), _bottoms(node, ctx.g, ks)):
+            under.setdefault(t, []).append(s)
+        for k in composite:  # a composite stands under what stands under one of its parts, but its own
+            mine = set(_atoms(composite, k))
+            under[k] = sorted({s for m in mine for s in under.get(m, ()) if s not in mine})
+
+    standing()
     freed: set = set()  # riders over their host's screws: steps of their own, after the host
+
+    def alone(k, left) -> Try:
+        return _seen(seen, ctx, cand[k], left, keys[k] - left if k in composite else keys[k],
+                     k if k in composite else None)
 
     def step(k, left):
         if k in riders and k not in freed:
             return Try(False, frozenset(), f"{k} goes on with {riders[k]} (joint() alone)", (), final=False)
-        r = try_off(ctx, cand[k], left)
+        if k in locks:  # a locked pair: only where no part of it comes off alone, and it goes together on the bench
+            if any(keys[m] <= left for m in composite[k]):
+                return Try(False, frozenset(), f"{k}: one of them is off already: no lock", ())
+            for a in _atoms(composite, k):
+                if not keys[a] <= left and alone(a, left).ok:
+                    return Try(False, frozenset(), f"{k}: {a} comes off alone: no lock", (a,))
+        r = alone(k, left)
+        if not r.ok:
+            raw[k] = r.blockers
+        elif k in locks:
+            bench = _bench_order(ctx, seen, k, left, cand, keys, vols, composite)
+            if bench is None:
+                return Try(False, r.gone, f"{k}: locked, and no order puts it together on the bench alone", ())
+            benches[k] = bench
         blk = tuple(dict.fromkeys(owner[b] for b in r.blockers if b in owner and owner[b] != k))
         for b in blk:
             if not r.ok and riders.get(b) == k:
                 freed.add(b)
         return replace(r, blockers=blk)
 
-    under: dict = {}  # each stander's supports, read once: `tie` runs for every part left at every step
-    for s, t in stands:
-        under.setdefault(t, []).append(s)
-
     def tie(k, remaining):
         if k.startswith(GLUE_UP):  # a glue-up only after every part alone
             return (True, math.inf, vols[k])
         support = any(s in remaining and s != k and (s not in riders or s in freed) for s in under.get(k, ()))
-        return (support, vols[k], 0.0)
+        return (support, -1.0 if k in composite else vols[k], 0.0)  # what stays together first: its pre-assembly
 
     start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))
     riders = _riders(node, ctx.g, keys, start)
     riders.update(_declared_riders(cand, riders))
-    found = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+
+    def plan():
+        return plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+
+    found = plan()
     if found.stuck is not None:  # no straight order: ways out in two legs too (lifted, then slid)
         ctx.compound = True
         freed.clear()
-        again = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+        again = plan()
         if again.stuck is None or len(again.stuck) < len(found.stuck):
             found = again
-    groups = {}  # a glue-up's kid name -> its members' names, when no part alone frees the rest (`glue_ups`)
     if found.stuck is not None:
         for members in glue_ups(node.part, sorted(found.stuck)):
             name = GLUE_UP + " + ".join(members)
@@ -865,27 +932,81 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
             vols[name] = sum(vols[m] for m in members)
         if groups:
             freed.clear()
-            again = plan_greedy(sorted(cand), step, tie, order, keys, start,
-                                before={k: (h,) for k, h in riders.items()})
+            again = plan()
             if again.stuck is None or len(again.stuck) < len(found.stuck):
                 found = again
+    for _ in range(OPEN_ROUNDS):  # no order with each sub-assembly whole: open the ones that block, or join locks
+        if found.stuck is None or found.broken is not None:
+            break
+        opens = _to_open(found.stuck, raw, keys, built, composite, opened, groups)
+        pairs = _locks(found.stuck, raw, keys, vols, composite)  # by name: an opened one's are what remains of it
+        if not opens and not pairs:
+            break
+        new = []
+        for k in opens:
+            members = []
+            for c in built[k].children.values():
+                if not getattr(c.part, "bought", True):
+                    continue
+                name, ks = rel(node, c.part), S._keys(node, c.part, ctx.decl, named=False)
+                if not ks or ks <= start:  # a cable or belt below it: fitted last already
+                    continue
+                if _is_last(c.part):
+                    start |= ks
+                    last.append(name)
+                    continue
+                cand[name], built[name], keys[name], vols[name] = c.part, c, ks, _volume(node, ks)
+                members.append(name)
+            opened[k] = members
+            composite[k] = tuple(members)
+            cand[k] = None
+            keys[k] = frozenset().union(*(keys[m] for m in members))  # its own path's key is no unit
+            new += members
+        for a, b in pairs:
+            name = f"{a}{TOGETHER}{b}"
+            composite[name] = (a, b)
+            locks.add(name)
+            cand[name], keys[name], vols[name] = None, keys[a] | keys[b], vols[a] + vols[b]
+        owner = owners()
+        standing()
+        if new:  # the opened parts' riders: joint() alone, or Assembly.ride
+            riders.update(_riders(node, ctx.g, {k: keys[k] for k in atomic()}, start, only=new))
+            riders.update(_declared_riders({k: cand[k] for k in new}, riders))
+        freed.clear()
+        found = plan()
     seconds = time.perf_counter() - started
-    movers = [cand[k] for k, _, _ in found.off]  # in the order taken off, a glue-up as the tuple of its parts
     glued = {}  # each glue-up taken off: its lead part -> its members
+    together = {}  # each step of an opened sub-assembly's rest or a locked pair: its lead part -> its note
+    movers = []  # in the order taken off, a step of more than one part as the tuple of theirs
     for i, (k, r, comps) in enumerate(found.off):  # the riders that came with it (joint() alone); a glue-up's members
-        comps = [c for c in comps if c not in groups]
+        comps = [c for c in comps if c not in groups and c not in composite]
         if k in groups:
+            movers.append(cand[k])
             glued[groups[k][0]] = groups[k]
             k, comps = groups[k][0], [*groups[k][1:], *(c for c in comps if c not in groups[k])]
-        found.off[i] = (k, r, sorted({*comps, *(j for j in riders if j not in freed and keys[j] <= r.gone)}))
+        elif k in composite:
+            atoms = set(_atoms(composite, k))
+            mine = [c for c in comps if c in atoms]
+            lead = max(mine, key=lambda m: vols[m])  # the largest, the first by name of equals
+            if len(mine) > 1:
+                together[lead] = _together_note(composite, opened, k, mine, benches.get(k))
+            movers.append(tuple(p for m in mine for p in _flat(cand[m])) if len(mine) > 1 else cand[lead])
+            k, comps = lead, [c for c in comps if c != lead]
+        else:
+            movers.append(cand[k])
+        found.off[i] = (k, r, sorted({*comps, *(j for j in riders if j not in freed and j in keys and
+                                                j not in composite and keys[j] <= r.gone)} - {k}))
     if found.stuck is not None:
-        found.stuck = {k: v for k, v in found.stuck.items() if k not in groups}
-    plan = _plan(node, decl, ctx, found, last, seconds)
-    if glued:
-        plan = replace(plan, steps=tuple(
+        found.stuck = {k: v for k, v in found.stuck.items() if k not in groups and k not in composite}
+    plan_ = _plan(node, decl, ctx, found, tuple(sorted(last)), seconds)
+    if glued or together:
+        plan_ = replace(plan_, steps=tuple(
             replace(st, notes=(*st.notes, f"{_made_up(node.part, glued[st.part])} first ({_bench(node, glued[st.part])}), "
                                           f"then fitted as one: no part of it comes off alone"))
-            if st.part in glued else st for st in plan.steps))
+            if st.part in glued else replace(st, notes=(*st.notes, together[st.part])) if st.part in together else st
+            for st in plan_.steps))
+    if opened:
+        plan_ = replace(plan_, opened=_opened_words(plan_.steps, opened, composite))
     if found.broken is not None:
         i, part, previous, r = found.broken
         after = f" after {previous}" if previous is not None else " first"
@@ -899,16 +1020,122 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
             fix = (f"fix: list {part} {before} in order= (it goes on before what blocks it), or leave it out of "
                    f"order= (build_order(self, order=[...]))")
         # numbered by order='s entries, not by build step: the parts order= leaves out take steps of their own
-        return plan, ("build-order-broken", f"{decl.label}: order= entry {i + 1}, {part}{after}: {r.why}; {fix}")
+        return plan_, ("build-order-broken", f"{decl.label}: order= entry {i + 1}, {part}{after}: {r.why}; {fix}")
     if found.stuck is not None:
-        return plan, ("no-build-order", _stuck_text(node, decl, ctx, found, profile))
+        return plan_, ("no-build-order", _stuck_text(node, decl, ctx, found, profile, sorted(opened)))
     verdict = S.verify(node, replace(ctx.decl, without=tuple(movers)), profile, fixes=False, tools=ctx.tools,
-                       compound=ctx.compound)
+                       compound=ctx.compound, named=not opened)
     if not verdict.ok:
-        return replace(plan, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
-                                               f"({verdict.result.message}); fix: give build_order(self, order=[...])"
-                                               f" the order the parts go on, or at= the positions they go on in")
-    return replace(plan, verified=True, seconds=time.perf_counter() - started), None
+        return replace(plan_, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
+                                                f"({verdict.result.message}); fix: give build_order(self, order=[...])"
+                                                f" the order the parts go on, or at= the positions they go on in")
+    return replace(plan_, verified=True, seconds=time.perf_counter() - started), None
+
+
+def _seen(seen: dict, ctx, part, left: frozenset, movers: frozenset, name) -> Try:
+    """`try_off`, each `(movers, left)` stepped once for every plan of one build order: its re-plans (two-leg ways,
+    glue-ups, opened sub-assemblies) repeat the steps the first took. A step that passed passes again (a two-leg way
+    is tried only where no straight one is found); one that failed straight is stepped again once two-leg ways are
+    tried (`ctx.compound`)."""
+    hit = seen.get((movers, left))
+    if hit is not None and (hit[0].ok or hit[1] >= ctx.compound):
+        return hit[0]
+    r = try_off(ctx, part, left, movers, name)
+    seen[(movers, left)] = (r, ctx.compound)
+    return r
+
+
+def _atoms(composite: dict, k) -> list:
+    """The parts (each a unit's owner) a composite stands for, its nested composites' too; a part itself alone."""
+    if k not in composite:
+        return [k]
+    return [a for m in composite[k] for a in _atoms(composite, m)]
+
+
+def _flat(part) -> tuple:
+    return part if isinstance(part, tuple) else (part,)
+
+
+def _to_open(stuck: dict, raw: dict, keys: dict, built: dict, composite: dict, opened: dict, groups: dict) -> list:
+    """The sub-assemblies a stuck order opens next: each stuck one, not opened yet, with two parts or more, a unit of
+    which is in another stuck part's way. Its parts then go on in the parent's steps."""
+    out = []
+    for k in sorted(stuck):
+        if k in composite or k in groups or k in opened or k not in built or built[k].part.kind != "assembly":
+            continue
+        if sum(bool(getattr(c.part, "bought", True)) for c in built[k].children.values()) < 2:
+            continue
+        if any(o != k and set(raw.get(o, ())) & keys[k] for o in stuck):
+            out.append(k)
+    return out
+
+
+def _locks(stuck: dict, raw: dict, keys: dict, vols: dict, composite: dict) -> list:
+    """Pairs of stuck parts (or what remains of opened sub-assemblies, or locked pairs) each in the other's way, with
+    no unit in common and not tried yet, smallest first (`LOCKS` of them): a piston and its rod, pinned together, go
+    down the bore as one."""
+    have = {keys[k] for k in composite}
+    holders: dict = {}
+    for k in stuck:
+        for u in keys[k]:
+            holders.setdefault(u, []).append(k)
+    found = set()
+    for a in sorted(stuck):
+        for u in raw.get(a, ()):
+            for b in holders.get(u, ()):
+                if b == a or not keys[a].isdisjoint(keys[b]) or not set(raw.get(b, ())) & keys[a]:
+                    continue
+                if keys[a] | keys[b] in have:
+                    continue
+                found.add(tuple(sorted((a, b))))
+    return sorted(found, key=lambda p: (vols[p[0]] + vols[p[1]], p))[:LOCKS]
+
+
+def _together_note(composite: dict, opened: dict, k, mine: list, bench=None) -> str:
+    """A step's note where what remains of an opened sub-assembly, or a locked pair, went on as one (`bench`: a
+    locked pair's parts in the order they go together)."""
+    if k in opened:
+        return (f"the rest of {k} ({', '.join(mine)}): put together on the bench first, by {k}'s own build order, "
+                f"then fitted as one")
+    a, b = composite[k]
+    return (f"{a} and {b} lock each other here (neither comes off alone): put together on the bench first "
+            f"({', then '.join(bench or mine)}), then fitted as one")
+
+
+def _bench_order(ctx, seen: dict, k, left: frozenset, cand: dict, keys: dict, vols: dict, composite: dict):
+    """A locked pair's parts (those still on, with `left` off) in an order they go together alone, every other unit
+    away (greedy disassembly, as the plan's, smallest off first), else None: no bench order, so no lock."""
+    atoms = [a for a in _atoms(composite, k) if not keys[a] <= left]
+    mine = frozenset().union(*(keys[a] - left for a in atoms))
+    rest = frozenset(ctx.g.kids) - mine | left
+    found = plan_greedy(sorted(atoms), lambda a, off: _seen(seen, ctx, cand[a], off, keys[a] - left, None),
+                        lambda a, remaining: (vols[a],), (), {a: keys[a] - left for a in atoms}, rest)
+    if found.stuck is not None:
+        return None
+    return [n for a, _, comps in reversed(found.off) for n in (a, *comps)]
+
+
+def _opened_words(steps: tuple, opened: dict, composite: dict) -> tuple:
+    """`Plan.opened`: each opened sub-assembly whose parts went on in more than one step, in words: the first of its
+    parts fitted after a part not its own that went on after its first ("block opened: block.cap goes on after
+    shaft"), else "block opened: in 2 steps" (its parts' steps one after another). One whose parts all went on in one
+    step was opened for nothing: not said."""
+    out = []
+    for a in sorted(opened):
+        mine = set(_atoms(composite, a))
+        said, begun, other, count = None, False, None, 0
+        for st in steps:
+            ours = [n for n in (st.part, *st.companions) if n in mine]
+            if ours:
+                count += 1
+                if said is None and begun and other is not None:
+                    said = f"{a} opened: {ours[0]} goes on after {other}"
+                begun = True
+            elif begun:
+                other = st.part
+        if count > 1:
+            out.append(said or f"{a} opened: in {count} steps")
+    return tuple(out)
 
 
 def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
@@ -1139,7 +1366,7 @@ def _passes(boxes, gone, done, way, travel) -> tuple:
     return tuple(out)
 
 
-def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:
+def _stuck_text(node, decl, ctx, found: Greedy, profile, opened=()) -> str:
     """`no-build-order`'s words: each part no order frees and what blocks it, with a proposal where `states.propose`
     finds one, and `at=` where every failure is a tool blocked as placed."""
     left = frozenset(ctx.cables)
@@ -1164,8 +1391,9 @@ def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:
     if seals:  # an O-ring squeezed in its groove: it goes on with its grooved part
         fix += (f"; a seal ({', '.join(seals)}) goes on with the part whose groove holds it: ride it on that part in "
                 f"build() (self.ride(self.{seals[0]}, on=self.piston))")
-    return (f"{decl.label}: no order frees {', '.join(sorted(found.stuck))} (taken off first: {off}): {said}{fix}; "
-            f"checked: {S.LIMITS}")
+    tried = f" (with {', '.join(opened)} opened)" if opened else ""
+    return (f"{decl.label}: no order frees {', '.join(sorted(found.stuck))}{tried} (taken off first: {off}): "
+            f"{said}{fix}; checked: {S.LIMITS}")
 
 
 def _text(decl, plan: Plan) -> str:
@@ -1174,6 +1402,7 @@ def _text(decl, plan: Plan) -> str:
     if plan.default:
         head += "; default: no build_order declared"
     lines = [head]
+    lines += [f"    {o}" for o in plan.opened]
     for i, s in enumerate(plan.steps, 1):
         bits = [s.words, f"along {s.way}" if s.way != "no body to sweep" else s.way]
         if s.how:

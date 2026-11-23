@@ -107,6 +107,36 @@ def _failed(result) -> set:
     return {c.path for c in getattr(result, "checks", ()) if c.name.startswith(TAG) and not c.passed}
 
 
+def _opened(plan) -> set:
+    """The sub-assemblies `plan` opened (`build_order.plan_order`), by their names below its assembly: each dotted
+    name's heads (`block.cap`: `block`; `head.valves.spring`: `head` and `head.valves`)."""
+    out = set()
+    for s in () if plan is None else plan.steps:
+        for n in (s.part, *s.companions):
+            bits = n.split(".")
+            out.update(".".join(bits[:i]) for i in range(1, len(bits)))
+    return out
+
+
+def _members(b, opened: set, prefix: str = ""):
+    """`(name, Built)` of `b`'s children, each opened one (`opened`) replaced by its own, recursively."""
+    for k, c in b.children.items():
+        name = f"{prefix}{k}"
+        if name in opened:
+            yield from _members(c, opened, f"{name}.")
+        else:
+            yield name, c
+
+
+def _below_named(b, name: str):
+    """The Built at `name` (dotted) below `b`, else None."""
+    for k in name.split("."):
+        b = b.children.get(k)
+        if b is None:
+            return None
+    return b
+
+
 def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
     """`(nodes, paths, flexible)`: the `ExplodeNode`s of `built`'s subtree (the module docstring), `{id(Built): its
     explode path}` for every node in it, and the explode paths of the flexible children. `plans` the `Plan`s (None:
@@ -123,9 +153,11 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         box = _box(b)
         if not b.children:
             return box
-        names = tuple(k for k, c in b.children.items() if getattr(c.part, "bought", True))  # not a weld cope's cutter
         plan = by_node.get(b.part.path)
-        soft = {k for k, c in b.children.items() if _is_last(c.part)} | set(plan.last if plan is not None else ())
+        opened = _opened(plan)
+        every = dict(_members(b, opened))  # a sub-assembly the plan opened: its parts are this level's children
+        names = tuple(k for k, c in every.items() if getattr(c.part, "bought", True))  # not a weld cope's cutter
+        soft = {k for k, c in every.items() if _is_last(c.part)} | set(plan.last if plan is not None else ())
         soft &= set(names)
         flexible.update(f"{path}.{k}" for k in soft)
         steps = () if plan is None else tuple(
@@ -139,7 +171,11 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         at = len(nodes)
         nodes.append(None)  # its size needs its children's boxes: filled in after them, in this place
         boxes = {}
-        for k, c in b.children.items():
+        for k in opened:  # an opened sub-assembly is no node of its own: its parts move at this level
+            inner = _below_named(b, k)
+            if inner is not None:
+                paths[id(inner)] = f"{path}.{k}"
+        for k, c in every.items():
             sub = walk(c, f"{path}.{k}")
             boxes[k] = sub
             if c.part.kind != "tool" and k not in soft and not sub.IsVoid():  # a cable or belt sizes nothing

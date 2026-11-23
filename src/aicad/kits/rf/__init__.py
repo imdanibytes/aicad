@@ -41,7 +41,7 @@ from aicad.analysis.facets import Facet, Reader
 from aicad.materials import Property
 from aicad.analysis.kits import Code, KitView, Solver, Table
 from aicad.kit import Kit, register
-from aicad.checks import Declaration, Measured
+from aicad.checks import Declaration, Measured, moved
 from aicad.core.datums import Datum
 from aicad.core.declaration import check_part, short_name
 from aicad.core.features import Box
@@ -284,7 +284,8 @@ class PatternAnalysis(Declaration):
         return f"rf.pattern({short_name(self.antenna)}{at}{moved})"
 
 
-def pattern(antenna, *, steer=None, deform: bool = False, name: str | None = None) -> PatternAnalysis:
+def pattern(antenna, *, steer=None, deform: bool = False, name: str | None = None,
+            runs_at: str | None = None) -> PatternAnalysis:
     """`antenna`'s far field in `checks()`: `yield rf.pattern(self.tracker, steer=(20 * deg, 0 * deg))`. `steer`:
     (θ₀, φ₀) its phase shifters point it at (θ₀ from boresight, 0 to 80deg; φ₀ from its x). `deform=True`: each
     element's `shift[port]` (a growth analysis of the same checks()) is where it really is. Heavy alone: `aicad analyse
@@ -301,7 +302,8 @@ def pattern(antenna, *, steer=None, deform: bool = False, name: str | None = Non
     if not isinstance(deform, bool):
         raise ModelError(f"rf.pattern(deform=) is True or False, got {value_text(deform)}", code="bad-check-args",
                          source=line)
-    return PatternAnalysis(antenna=target, steer=st, deform=deform, name=name, source=line, function="rf.pattern")
+    return moved(PatternAnalysis(antenna=target, steer=st, deform=deform, name=name, source=line,
+                                 function="rf.pattern"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -349,7 +351,7 @@ def _db(value, what: str, line, lo: float, hi: float) -> float | None:
 
 
 def beam_ok(antenna, *, beamwidth=None, coverage=None, gain=None, sidelobes=None, pointing=None,
-            pattern: str | None = None, name: str | None = None) -> BeamOk:
+            pattern: str | None = None, name: str | None = None, runs_at: str | None = None) -> BeamOk:
     """`antenna`'s beam, read from this checks()' `rf.pattern` of it (`pattern=`: the one of that name): each
     half-power width at most `beamwidth` (a narrow beam: an angle, or (along x, along y)) and at least `coverage` (a
     wide one), its directivity at least `gain` dBi, every sidelobe at most `sidelobes` dB under the peak (a grating
@@ -364,8 +366,8 @@ def beam_ok(antenna, *, beamwidth=None, coverage=None, gain=None, sidelobes=None
     if all(x is None for x in (bw, cov, g, sl, pt)):
         raise ModelError("rf.beam_ok(...) needs a limit: beamwidth=, coverage=, gain=, sidelobes= or pointing=",
                          code="bad-check-args", source=line)
-    return BeamOk(antenna=target, beamwidth=bw, coverage=cov, gain=g, sidelobes=sl, pointing=pt, pattern=pattern,
-                  name=name, source=line, function="rf.beam_ok")
+    return moved(BeamOk(antenna=target, beamwidth=bw, coverage=cov, gain=g, sidelobes=sl, pointing=pt,
+                        pattern=pattern, name=name, source=line, function="rf.beam_ok"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -385,7 +387,8 @@ class PatchAnalysis(Declaration):
         return f"rf.patch({short_name(self.antenna)})"
 
 
-def patch(antenna, *, t_ref=20, strain: bool = False, name: str | None = None) -> PatchAnalysis:
+def patch(antenna, *, t_ref=20, strain: bool = False, name: str | None = None,
+          runs_at: str | None = None) -> PatchAnalysis:
     """`antenna`'s patches' resonance `f_res`, in `checks()`: `yield rf.patch(self.tracker)`. The board's
     `temperature` (a `thermal.network` of the same checks(), else its service temperature) moves its εr by its
     TCεr from `t_ref` °C; `strain=True` also reads the board's `strain` (a growth analysis of the same checks()):
@@ -398,8 +401,8 @@ def patch(antenna, *, t_ref=20, strain: bool = False, name: str | None = None) -
     if not isinstance(strain, bool):
         raise ModelError(f"rf.patch(strain=) is True or False, got {value_text(strain)}", code="bad-check-args",
                          source=line)
-    return PatchAnalysis(antenna=target, t_ref=float(t_ref), strain=strain, name=name, source=line,
-                         function="rf.patch")
+    return moved(PatchAnalysis(antenna=target, t_ref=float(t_ref), strain=strain, name=name, source=line,
+                               function="rf.patch"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -423,7 +426,8 @@ class DetuneOk(Declaration):
                 and (self.patch is None or d.label == self.patch)]
 
 
-def detune_ok(antenna, *, within, patch: str | None = None, name: str | None = None) -> DetuneOk:
+def detune_ok(antenna, *, within, patch: str | None = None, name: str | None = None,
+              runs_at: str | None = None) -> DetuneOk:
     """`antenna`'s patches resonate within `within` (a frequency, `50 * rf.MHz`) of its `freq`, read from this
     checks()' `rf.patch` of it: pass when its whole band is inside, fail (`rf-detuned`) when all of it is outside,
     else a pass that warns `rf-detune-band`."""
@@ -432,8 +436,8 @@ def detune_ok(antenna, *, within, patch: str | None = None, name: str | None = N
     if not isinstance(within, Quantity) or within.dim != "frequency" or not within.value > 0:
         raise ModelError(f"rf.detune_ok(within=) is a frequency over 0, like 50 * rf.MHz, got {value_text(within)}",
                          code="bad-check-args", source=line)
-    return DetuneOk(antenna=target, within=float(within.value), patch=patch, name=name, source=line,
-                    function="rf.detune_ok")
+    return moved(DetuneOk(antenna=target, within=float(within.value), patch=patch, name=name, source=line,
+                          function="rf.detune_ok"), runs_at)
 
 
 # --- the plugins (pure: they read the kernel's views) ---------------------------------------------------------------

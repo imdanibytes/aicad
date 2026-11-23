@@ -227,6 +227,31 @@ def test_runs_at_on_a_declaration_moves_it_in_a_build():
     assert sorted(c.level for c in build(Moved(), level="heavy").checks) == ["fast", "heavy"]
 
 
+def test_runs_at_is_taken_by_every_declaring_function_the_same_way():
+    """`runs_at=` reaches every function that declares checks through `@declares`, not only the core's: a bundle
+    (`thread.clamp_checks`: each of its checks), `build_order`, an analysis kit's analysis and its check."""
+    from aicad import build_order, kN, thread
+    from aicad.core.units import Quantity
+    from aicad.kits import thermal, vibration
+
+    bundle = thread.clamp_checks(thread.trapezoidal("Tr16x4"), torque=Quantity(26.7, "torque"), rated=5 * kN,
+                                 engaged=50 * mm, runs_at="heavy")
+    assert bundle and {c.runs_at for c in bundle} == {"heavy"}
+    assert thermal.network(ambient=20, runs_at="fast").runs_at == "fast"
+    assert thermal.temps_ok(Leaf(), below=100, runs_at="fast").runs_at == "fast"
+    assert vibration.modes(runs_at="medium").runs_at == "medium"
+    with pytest.raises(AicadError):
+        thermal.network(ambient=20, runs_at="slow")
+
+    class Ordered(Pair):
+        def checks(self):
+            yield build_order(self, runs_at="fast")
+
+    fast = build(Ordered())
+    assert [(c.name, c.level) for c in fast.checks if c.name.startswith("build_order")] == [("build_order", "heavy")]
+    assert not [a for a in fast.above if a.name == "build_order"]
+
+
 # --- above the level: current, out of date, never run --------------------------------------------------------------
 
 

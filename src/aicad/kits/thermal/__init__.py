@@ -35,7 +35,7 @@ from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
-from aicad.checks import _CHECKING, Declaration, Measured
+from aicad.checks import _CHECKING, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.sources import Source
@@ -167,7 +167,8 @@ class NetworkAnalysis(Declaration):
         return "thermal.network"
 
 
-def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None) -> NetworkAnalysis:
+def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None,
+            runs_at: str | None = None) -> NetworkAnalysis:
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node, its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
@@ -188,8 +189,8 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     if twice:
         raise ModelError(f"thermal.network(enclosure=): two enclosures are named {twice[0]!r}: each air node needs "
                          f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
-    return NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
-                           enclosures=tuple(encs), name=name, source=line, function="thermal.network")
+    return moved(NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
+                                 enclosures=tuple(encs), name=name, source=line, function="thermal.network"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -215,7 +216,8 @@ class TempsOk(Declaration):
                 and (self.network is None or d.label == self.network)]
 
 
-def temps_ok(part, *, below, network: str | None = None, name: str | None = None) -> TempsOk:
+def temps_ok(part, *, below, network: str | None = None, name: str | None = None,
+             runs_at: str | None = None) -> TempsOk:
     """`part` (a leaf, or an assembly: each of its parts) stays under `below` °C, read from this checks()'
     `thermal.network` (`network=`: the one of that name, where it declares several): pass when every part's band is
     all under it, fail (`too-hot`) when any part's band is all at or over it, else pass warning `temperature-band`
@@ -226,8 +228,8 @@ def temps_ok(part, *, below, network: str | None = None, name: str | None = None
         raise ModelError(f"thermal.temps_ok(network=) takes the name of a thermal.network of the same checks() "
                          f"(thermal.network(ambient=30, name=\"bay\")), got {value_text(network)}",
                          code="bad-check-args", source=line)
-    return TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), network=network, name=name,
-                   source=line, function="thermal.temps_ok")
+    return moved(TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), network=network,
+                         name=name, source=line, function="thermal.temps_ok"), runs_at)
 
 
 _KERNEL = "aicad.kits.thermal.kernel.thermal_reader"

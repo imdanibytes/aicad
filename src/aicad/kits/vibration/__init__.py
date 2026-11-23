@@ -30,7 +30,7 @@ from aicad.analysis.facets import Facet, Reader
 from aicad.analysis.kits import Code, Solver, Table, solver_for
 from aicad.kit import Kit, register
 from aicad.analysis.plugin import FacetValue
-from aicad.checks import Declaration, Input, Measured
+from aicad.checks import Declaration, Input, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
@@ -223,7 +223,7 @@ class ModeOk(Declaration):
         return [d for d in declared if isinstance(d, ModesAnalysis) and (self.modes is None or d.label == self.modes)]
 
 
-def modes(*, of=None, modulus: str | None = None, name: str | None = None) -> ModesAnalysis:
+def modes(*, of=None, modulus: str | None = None, name: str | None = None, runs_at: str | None = None) -> ModesAnalysis:
     """The first mode of this assembly, `first_mode[structure]`, from the loop of `of` (a `structure.stiffness_ok` or
     kit's check built on it, declared in the same checks(), or its name; left out: the only one), in `checks()`:
     `yield vibration.modes(of=arm)`. `modulus=` names the analysis of the same checks() that writes `modulus`
@@ -236,10 +236,10 @@ def modes(*, of=None, modulus: str | None = None, name: str | None = None) -> Mo
     if modulus is not None and not (isinstance(modulus, str) and modulus):
         raise ModelError(f"vibration.modes(modulus=) takes the name of an analysis of the same checks() that writes "
                          f"modulus, got {value_text(modulus)}", code="bad-check-args", source=line)
-    return ModesAnalysis(of=of, modulus=modulus, name=name, source=line, function="vibration.modes")
+    return moved(ModesAnalysis(of=of, modulus=modulus, name=name, source=line, function="vibration.modes"), runs_at)
 
 
-def mode_ok(*, at_least, modes: str | None = None, name: str | None = None) -> ModeOk:
+def mode_ok(*, at_least, modes: str | None = None, name: str | None = None, runs_at: str | None = None) -> ModeOk:
     """The checking assembly's lumped first mode at or over `at_least` (30 * Hz, or a plain number of Hz), read from
     this checks()' `vibration.modes` (`modes=`: the one of that name, where it declares several): fail
     `mode-too-low` under it, naming the direction and pose."""
@@ -247,8 +247,8 @@ def mode_ok(*, at_least, modes: str | None = None, name: str | None = None) -> M
     if modes is not None and not (isinstance(modes, str) and modes):
         raise ModelError(f"vibration.mode_ok(modes=) takes the name of a vibration.modes of the same checks(), got "
                          f"{value_text(modes)}", code="bad-check-args", source=line)
-    return ModeOk(at_least=_hz(at_least, "vibration.mode_ok(at_least=)", line), modes=modes, name=name, source=line,
-                  function="vibration.mode_ok")
+    return moved(ModeOk(at_least=_hz(at_least, "vibration.mode_ok(at_least=)", line), modes=modes, name=name,
+                        source=line, function="vibration.mode_ok"), runs_at)
 
 
 def _cell(value, band) -> str:

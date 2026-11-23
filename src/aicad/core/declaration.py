@@ -11,6 +11,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
+from aicad.levels import check_runs_at
 from aicad.run_context import checking_part as _CHECKING
 
 
@@ -91,6 +92,20 @@ class Declaration:
         """The parts this check holds flat, which the run keeps for its process's `build` hook (`Process.build`: a
         board that `wood.movement_ok` names, its `wood-cup` dropped), none by default."""
         return ()
+
+
+def moved(made, runs_at):
+    """`made` (a declaration, or a tuple or list of them) with each declaration moved to `runs_at` (check levels: a
+    level's name, validated, `bad-check-args` otherwise; None leaves each where its type puts it), and returned. Every
+    function that declares checks takes `runs_at=` through here: `aicad.checks.declares` for the functions it wraps,
+    and by hand in those it does not (an analysis kit's, which names its own `function`; `build_order`; a bundle such
+    as `thread.clamp_checks`)."""
+    runs_at = check_runs_at(runs_at)
+    if runs_at is not None:
+        for d in (made if isinstance(made, (tuple, list)) else (made,)):
+            if isinstance(d, Declaration):
+                object.__setattr__(d, "runs_at", runs_at)
+    return made
 
 
 def short_name(part: "Part | PartPattern") -> str:

@@ -19,6 +19,7 @@ thrust collar and its nut (Euler or Johnson, `aicad.structure.data.strut_load`),
 import math
 
 from aicad.cards._core import Source
+from aicad.core.declaration import moved
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 
@@ -137,7 +138,8 @@ def _kn(x: float) -> str:
 
 def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, collar=None,
                  collar_friction: float | None = None, starts: int = 1, engaged, free_length=None,
-                 ends: str = "pinned", screw: str = "steel", nut: str = "steel", name: str = "screw") -> tuple:
+                 ends: str = "pinned", screw: str = "steel", nut: str = "steel", name: str = "screw",
+                 runs_at: str | None = None) -> tuple:
     """The checks of a clamping screw of thread `spec` (in `checks()`: `yield from thread.clamp_checks(...)`):
 
     - its force at the hand `torque` (`clamp_force`) reaches the `rated` clamping force;
@@ -233,4 +235,4 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
                           f"thread, or the screw pulling, not pushing",
                           f"{_kn(f_peak)} against {_kn(p_cr)} on the Ø{d3:g}mm root, {free:g}mm {ends} (K "
                           f"{k.value:g}, KL/r {slender:.3g}; {k.source})"))
-    return tuple(out)
+    return moved(tuple(out), runs_at)

@@ -3,7 +3,7 @@
 (`kernel.measure.records_of`). Pure Python."""
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, Measured
+from aicad.checks import Declaration, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 
@@ -112,7 +112,7 @@ class BuildOrder(Declaration):
         return [d for d in declared if isinstance(d, Reach)]
 
 
-def build_order(self, *, order=None, at=None, name: str | None = None):
+def build_order(self, *, order=None, at=None, name: str | None = None, runs_at: str | None = None):
     """The order this assembly's direct children go on, planned and verified (F1 spec §5), in `checks()`:
     `yield build_order(self)`. It plans by greedy disassembly read backwards: each step's own screws reached (each
     with its tool), a straight way on (a carriage along its rail, until clear of the rail's end), the parts held by
@@ -147,8 +147,8 @@ def build_order(self, *, order=None, at=None, name: str | None = None):
     at = _at(at, line)
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ModelError("build_order(name=) is a non-empty string", code="bad-check-args", source=line)
-    return BuildOrder(order=tuple(items), at=at, name=None if name is None else f"build_order({name.strip()})",
-                      source=line, function="build_order")
+    return moved(BuildOrder(order=tuple(items), at=at, name=None if name is None else f"build_order({name.strip()})",
+                            source=line, function="build_order"), runs_at)
 
 
 def _at(at, line):

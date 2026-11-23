@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
-                                    check_part, mass, short_name)
+                                    check_part, mass, moved, short_name)
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity, deg, mm, record_text, require, value_text
@@ -369,9 +369,7 @@ def declares(fn=None, *, many: bool = False):
         for d in (made if isinstance(made, tuple) else (made,)):
             if isinstance(d, Declaration) and not isinstance(d, Check):  # a check()'s name is all of it
                 object.__setattr__(d, "function", fn.__name__)
-            if isinstance(d, Declaration) and runs_at is not None:  # check levels: where the call moved it
-                object.__setattr__(d, "runs_at", runs_at)
-        return made
+        return moved(made, runs_at)  # check levels: where the call moved it
 
     @functools.wraps(fn)
     def declare(*args, **kwargs):

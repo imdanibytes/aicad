@@ -140,7 +140,8 @@ Running a level
   --only NAME,... / --skip NAME,...              pick checks by name or prefix at any level; --only naming a check
                                                  heavier than the level runs it at its lightest form.
   --on PATH,...                                  keeps the checks declared on those parts and below (paths full or
-                                                 relative to the root: --on engine.lubrication); partial, as --only.
+                                                 relative to the root: --on engine.lubrication; a pattern's name,
+                                                 engine.blocks, keeps each instance's); partial, as --only.
 Working: ok at fast after each edit; --level medium after a group of changes; ok at --level heavy before calling the
 design done.
 

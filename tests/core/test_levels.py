@@ -433,6 +433,22 @@ def test_on_keeps_the_checks_declared_on_a_part_and_below():
     assert {c.path for c in build(Pair(), on="pair").checks} == {"pair", "pair.a"}
 
 
+class Row(Assembly):
+    def build(self):
+        self.leaves = Leaf().at_each([(0 * mm, 0 * mm), (30 * mm, 0 * mm)])
+        self.other = Other().at(0 * mm, 40 * mm, 0 * mm)
+
+    def checks(self):
+        yield check("row ok", True)
+
+
+def test_on_a_patterns_name_keeps_the_checks_of_all_its_instances():
+    result = build(Row(), on="leaves")
+    assert sorted({c.path for c in result.checks}) == ["row.leaves[0]", "row.leaves[1]"]
+    assert result.partial.filter.on == ("row.leaves",)  # the pattern: each of its instances, and their parts below
+    assert {c.path for c in build(Row(), on="row.leaves[1]").checks} == {"row.leaves[1]"}
+
+
 def test_on_a_path_that_names_no_part_is_refused():
     result = build(Pair(), on="c")
     assert [d.code for d in result.diagnostics if d.level == "error"] == ["unknown-path"] and result.checks == []
@@ -511,6 +527,17 @@ def test_the_reads_run_their_checks_at_the_level_asked(project, capsys):
     reply = json.loads(_run(capsys, "measure", "parts/kit.py", "kit.volume", "--checks", "--level", "heavy",
                             "--json")[1])
     assert reply["build"]["level"] == "heavy" and reply["build"]["failed_checks"] == 1
+
+
+@pytest.mark.parametrize("argv", [["inspect", "parts/kit.py"], ["measure", "parts/kit.py", "kit.volume"],
+                                  ["query", "parts/kit.py", "faces(kit)"], ["render", "parts/kit.py", "--views", "iso"]])
+def test_a_read_given_a_level_without_checks_is_refused(project, capsys, argv):
+    code, out = _run(capsys, *argv, "--level", "heavy", "--json")
+    reply = json.loads(out)
+    assert code == 1 and reply["error"]["code"] == "bad-check-args", reply
+    assert "--checks" in reply["error"]["message"]
+    code, out = _run(capsys, *argv, "--level", "heavy", "--checks", "--json")
+    assert json.loads(out).get("error") is None and json.loads(out)["build"]["level"] == "heavy"
 
 
 def test_the_actions_take_a_level_and_on():

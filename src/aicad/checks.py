@@ -211,7 +211,7 @@ class CheckFilter:
         said = (name,) if not function else (name, function)
         return (not self.only or any(n.startswith(self.only) for n in said)) and \
             not any(n.startswith(self.skip) for n in said) and \
-            (not self.on or path is None or any(path == p or path.startswith(p + ".") for p in self.on))
+            (not self.on or path is None or any(path == p or path.startswith((p + ".", p + "[")) for p in self.on))
 
     def names(self, label: str) -> bool:
         """F1: whether one of `only`'s prefixes starts `label` (a check heavier than the run's level, `build_order`,
@@ -273,8 +273,9 @@ def slowest_of(seconds: float | None, checks, shown: int = 3, level: str | None 
         return None
     hint = f"slowest: {', '.join(f'{p} {s:.0f}s' for p, s in top)}: aicad build --skip {top[0][0]} to iterate"
     slow = [c for c in timed if level == "fast" and c.seconds > SLOW_AT_FAST]
-    if slow:  # check levels: declared, never measured, so moved by hand
-        hint += (f"; {slow[0].name} took {slow[0].seconds:.0f}s at fast: runs_at=\"heavy\" on its declaration runs it "
+    if slow:  # check levels: declared, never measured, so moved by hand; the slowest named
+        worst = max(slow, key=lambda c: c.seconds)
+        hint += (f"; {worst.name} took {worst.seconds:.0f}s at fast: runs_at=\"heavy\" on its declaration runs it "
                  f"only at --level heavy")
     return {"seconds": round(seconds, 1), "groups": [{"prefix": p, "seconds": round(s, 1)} for p, s in top],
             "hint": hint}

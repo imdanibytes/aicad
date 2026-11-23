@@ -21,14 +21,16 @@ ABOVE_FORMAT = 2  # the stored forms above a build's level (`store_above`); 2: e
 
 def on_paths(chosen: CheckFilter, built: Built) -> CheckFilter:
     """`chosen` with its `on` paths made full (one given relative to the root is under it); a path that names no part
-    of the evaluated tree refuses the checks (`unknown-path`), naming the near ones."""
+    of the evaluated tree, nor a pattern of parts (`engine.blocks`: each of its instances, `CheckFilter.wants`),
+    refuses the checks (`unknown-path`), naming the near ones."""
     root = built.part.path
     paths = [n.part.path for n in nodes(built)]
     known = set(paths)
+    patterns = {q.rsplit("[", 1)[0] for q in paths if q.endswith("]")}  # `engine.blocks` of `engine.blocks[0]`
     full = []
     for p in chosen.on:
         candidate = p if p == root or p.startswith(root + ".") else f"{root}.{p}"
-        if candidate not in known:
+        if candidate not in known and candidate not in patterns:
             close = difflib.get_close_matches(candidate, paths, n=3, cutoff=0.6)
             hint = f"; did you mean {', '.join(close)}?" if close else f"; paths start with {root!r}"
             raise ModelError(f"--on {p} names no part of {root}{hint}", path=root, code="unknown-path")

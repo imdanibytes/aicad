@@ -116,6 +116,9 @@ REQUIRED_STRING = Param(_string, "string", required=True)
 # check levels (`aicad.levels`): the level a build's checks run at; null for fast
 LEVEL = Param(_optional(lambda v: isinstance(v, str) and v in ("fast", "medium", "heavy")),
               "must be fast, medium, heavy or null", default="fast")
+# a read's (and export's) `level`: null when not given, so a read whose build runs no checks refuses one given
+# (`run`); its build runs at `run_level`'s fast by default
+READ_LEVEL = LEVEL._replace(default=None)
 # `--on`: the part paths whose checks (and their parts' below) run; null or [] for every part
 PATHS = Param(_optional(lambda v: isinstance(v, list) and all(isinstance(p, str) and p.strip() for p in v)),
               "must be a list of part paths (non-empty strings) or null")
@@ -195,10 +198,18 @@ class ActionSpec(NamedTuple):
     flat: bool = False  # the output is the reply itself (`ping`), not its `action`
 
 
+LEVEL_NEEDS_CHECKS = ("{name}: --level (level=) is the level the checks run at, and this {name} runs none: give "
+                      "--checks too (checks=true), or drop --level")
+
+
 def run(action: ActionSpec, *args) -> dict | None:
-    """`action.fn(*args)`, normalised (see the module docstring)."""
+    """`action.fn(*args)`, normalised (see the module docstring). A read given a `level` whose build ran no checks
+    is refused (`bad-check-args`): the level would say nothing."""
+    name = action.fn.__name__.lstrip("_")
     try:
-        with span(f"action.{action.fn.__name__.lstrip('_')}"):
+        if name in READS and len(args) > 1 and args[1].get("level") is not None and not runs_checks(name, args[1]):
+            raise AicadError(LEVEL_NEEDS_CHECKS.format(name=name), code="bad-check-args")
+        with span(f"action.{name}"):
             out = action.fn(*args)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
@@ -1091,17 +1102,18 @@ ACTIONS: dict[str, ActionSpec] = {
                            "only": PREFIXES, "skip": PREFIXES, "level": LEVEL}, needs_build=False),
     "inspect": ActionSpec(_inspect, {**BUILD_PARAMS, "path": Param(
         _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
-        "must be a string, a non-empty list of strings or null"), "checks": CHECKS, "level": LEVEL,
+        "must be a string, a non-empty list of strings or null"), "checks": CHECKS, "level": READ_LEVEL,
         # M6c §2: the levels of parts below the path (0: the node alone), and what each part lists
         "depth": Param(_optional(lambda v: _int(v) and v >= 0), "must be a whole number >= 0 or null"),
         "kinds": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(k in INSPECT_KINDS for k in v)),
                        "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
     "measure": ActionSpec(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
-        "string", required=True), "checks": CHECKS, "level": LEVEL}, needs_build=True),  # or a non-empty list of strings
+        "string", required=True), "checks": CHECKS, "level": READ_LEVEL}, needs_build=True),  # or a non-empty list of strings
     "query": ActionSpec(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
-        "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS, "level": LEVEL,
+        "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,
+        "level": READ_LEVEL,
     }, needs_build=True),
     "render": ActionSpec(_render, {
         **BUILD_PARAMS, "part": STRING_OR_NULL,
@@ -1123,11 +1135,11 @@ ACTIONS: dict[str, ActionSpec] = {
         "field": Param(_optional(_string), "must be a field's name (stress, deflection) or null"),
         "format": Param(_optional(_string), "must be an animation format (gif, webp, mp4, webm) or null"),
         "camera": Param(_optional(_string), "must be \"orbit\", views to move between (iso,front,top), or null"),
-        "checks": CHECKS, "level": LEVEL,
+        "checks": CHECKS, "level": READ_LEVEL,
     }, needs_build=True),
     "export": ActionSpec(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
-        "each": BOOL, "checks": CHECKS, "level": LEVEL,
+        "each": BOOL, "checks": CHECKS, "level": READ_LEVEL,
     }, needs_build=True),
     "drawing": ActionSpec(_drawing, {
         **BUILD_PARAMS, "part": STRING_OR_NULL, "sheet": STRING_OR_NULL,
@@ -1147,7 +1159,7 @@ ACTIONS: dict[str, ActionSpec] = {
         "assembly": Param(_optional(lambda v: isinstance(v, bool) or _string(v)),
                           "must be true (the root's assembly drawing), a node's path, false or null"),
         "wiring": Param(_optional(lambda v: isinstance(v, bool)), "must be true (the wiring diagram), false or null"),
-        "checks": CHECKS, "level": LEVEL,
+        "checks": CHECKS, "level": READ_LEVEL,
     }, needs_build=True),
     "catalog": ActionSpec(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL, "origin": STRING_OR_NULL,
                                      "show": STRING_OR_NULL, "sources": BOOL,

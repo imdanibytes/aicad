@@ -547,6 +547,16 @@ def test_a_build_over_a_minute_names_its_slowest_check_groups_and_the_prefix_to_
         "hint": "slowest: turns 120s, cables_ok 25s, reach 1s: aicad build --skip turns to iterate"}
 
 
+def test_a_fast_build_names_its_slowest_check_over_a_minute_with_runs_at():
+    """Check levels §3: the hint names the slowest check over 60s at fast, not the first in tree order."""
+    from dataclasses import replace
+
+    result = replace(_timed_result(300.0, [("cables_ok(x)", 70.0), ("turns(a, b)", 130.0), ("gap(p, q)", 0.2)]),
+                     level="fast")
+    assert result.slowest["hint"].endswith("; turns(a, b) took 130s at fast: runs_at=\"heavy\" on its declaration "
+                                           "runs it only at --level heavy"), result.slowest["hint"]
+
+
 def test_a_quick_build_says_nothing_of_its_timings():
     result = _timed_result(59.0, SLOW)
     assert "slowest" not in format_result(result) and "slowest" not in result.to_dict()

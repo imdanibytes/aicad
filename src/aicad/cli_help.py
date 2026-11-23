@@ -28,7 +28,8 @@ LEVEL_HELP = ("the check level (aicad help levels): fast (the default) runs each
               "the counts line says the level and the line under it what a heavier one would still check")
 READ_LEVEL_HELP = "with --checks: the check level they run at (aicad help levels; default fast)"
 ON_HELP = ("run only the checks declared on these parts and below, comma-separated or repeated paths, full or "
-           "relative to the root (--on engine.lubrication); partial, as --only, which it narrows when both are "
+           "relative to the root (--on engine.lubrication; a pattern's name, every instance's: --on engine.blocks); "
+           "partial, as --only, which it narrows when both are "
            "given. A path that names no part is refused (unknown-path)")
 FAIL_FAST_HELP = ("run the checks cheapest first (by their last measured seconds) and stop at the first that fails; "
                   "the build is partial, as with --only: its counts line says where it stopped and how many ran")

@@ -758,7 +758,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     passing = [c for c in result.checks if c.passed]
     above_all = getattr(result, "above", None) or ()  # check levels: the forms above the build's level
     above_failed = [a for a in above_all if a.failed and a.result is not None]
-    run_level = getattr(result, "level", None)
+    run_level = getattr(result, "level", None)  # check levels: the level the build ran its checks at
     # check levels: a failure counts once, under the form that produced it (`CheckResult.level`): one of the run's
     # own rows replayed from a heavier form's result, or a current result above the run's level
     heavier = {id(c): c.level for c in failed if _heavier_form(c.level, run_level)}
@@ -818,7 +818,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     infos = sum(d.level == INFO for d in unsuppressed)
     checked = getattr(result, "checked", True)
     partial = getattr(result, "partial", None) if checked else None
-    level = getattr(result, "level", None) if checked else None  # check levels: `passed at fast`
+    level = run_level if checked else None  # check levels: `passed at fast`
     at = f" at {level}" if level is not None else ""
     counts = [_error_count(error_codes),
               partial_text(partial.to_dict(False)) if partial is not None else None,  # `4 of 156 checks run (...)`

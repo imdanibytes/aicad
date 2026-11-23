@@ -16,7 +16,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.mass import nodes
 from aicad.levels import NAMES as LEVELS
 
-ABOVE_FORMAT = 1  # the stored forms above a build's level (`store_above`)
+ABOVE_FORMAT = 2  # the stored forms above a build's level (`store_above`); 2: each with its run's own keys
 
 
 def on_paths(chosen: CheckFilter, built: Built) -> CheckFilter:
@@ -80,21 +80,35 @@ class AboveCheck:
         return self.state == "current" and self.status != "pass"
 
 
+def _held(cache, keys) -> tuple[str | None, CheckResult | None]:
+    """The first of `keys` the check cache holds a result under, and that result; `(None, None)` for none."""
+    for k in keys:
+        data = cache.get(k) if cache is not None else None
+        got = verdicts.load_check(data) if data is not None else None
+        if got is not None:
+            return k, got[0]
+    return None, None
+
+
 def resolved_above(cache, part: Part, above: list) -> list[AboveCheck]:
     """Each of `above` (`check_run.Above`) with its state, read now from the check cache and the last-result index
-    (`aicad.check_index`), in order."""
+    (`aicad.check_index`), in order. A current result counts once, under the form that produced it (its `level`):
+    an entry that resolves to the stored result the run's own row used (`Above.own`'s first held: a heavier form's
+    result replayed for the lighter run) or a lighter entry of the same check already used is left out."""
     index = check_index.read(check_index.index_path(cache)) if above else {}
     root = check_index.root_of(part)
+    used: dict[str, set] = {}  # a check (its heaviest form's key) -> the stored keys already counted
     out = []
     for a in above:
-        result = None
-        for k in a.keys:
-            data = cache.get(k) if cache is not None else None
-            got = verdicts.load_check(data) if data is not None else None
-            if got is not None:
-                result = got[0]
-                break
+        key, result = _held(cache, a.keys)
         if result is not None:
+            seen = used.get(a.keys[-1])
+            if seen is None:
+                own, _ = _held(cache, a.own)
+                seen = used[a.keys[-1]] = {own} - {None}
+            if key in seen:
+                continue
+            seen.add(key)
             out.append(AboveCheck(a.level, a.form, a.path, a.label, "current", result.status, result=result))
             continue
         last = check_index.entry(index, root, a.path, a.label, a.form)

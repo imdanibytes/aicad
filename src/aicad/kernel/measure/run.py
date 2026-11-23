@@ -191,16 +191,20 @@ def _kept(node: Built, decl, label: str, run: CheckRun, store, declared: list) -
     if form is not None:
         run.forms[id(decl)] = form
     if run.above is not None:
+        own: tuple | None = None  # the run's own form's keys, then its heavier forms' (`Above.own`), read once
         for level, higher in forms_above(decl, run.level, form):
             keys = ()
             if store is not None:
                 token = _CHECKING.set(node.part)
                 try:
                     key = store.key(node, decl, declared, higher, note=False)
+                    if own is None:
+                        mine = store.key(node, decl, declared, form, note=False) if form is not None else None
+                        own = () if mine is None else (mine, *store.heavier(mine))
                 finally:
                     _CHECKING.reset(token)
                 keys = () if key is None else (key, *store.heavier(key))
-            run.above.append(Above(str(level), str(higher), node.part.path, label, keys))
+            run.above.append(Above(str(level), str(higher), node.part.path, label, keys, own or ()))
     return form is not None
 
 

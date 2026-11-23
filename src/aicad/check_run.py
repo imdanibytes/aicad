@@ -69,23 +69,27 @@ class Above:
     """One form of a declared check that the run's level leaves to a heavier one (check levels spec §5): the `level`
     that would measure it, the `form` it would measure it at, the checking part's `path`, the check's `label`, and
     `keys`, its check-cache keys at that form then at each heavier one (none for a check the cache does not key):
-    the build reads them for its state, current, out of date or never run (`aicad._build.BuildResult.above`)."""
+    the build reads them for its state, current, out of date or never run (`aicad._build.BuildResult.above`).
+    `own` is the same check's keys at the form the run measured it at then at each heavier one (none when the run
+    left it out): the stored result its own row used is the first held, so a form above that resolves to it is not
+    counted twice (`aicad.build_levels.resolved_above`)."""
 
     level: str
     form: str
     path: str
     label: str
     keys: tuple = ()
+    own: tuple = ()
 
     def to_list(self) -> list:
-        return [self.level, self.form, self.path, self.label, list(self.keys)]
+        return [self.level, self.form, self.path, self.label, list(self.keys), list(self.own)]
 
     @classmethod
     def of(cls, item) -> "Above | None":
         try:
-            level, form, path, label, keys = item
-            if all(isinstance(x, str) for x in (level, form, path, label, *keys)):
-                return cls(level, form, path, label, tuple(keys))
+            level, form, path, label, keys, own = item
+            if all(isinstance(x, str) for x in (level, form, path, label, *keys, *own)):
+                return cls(level, form, path, label, tuple(keys), tuple(own))
         except (TypeError, ValueError):
             pass
         return None

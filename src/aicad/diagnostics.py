@@ -714,6 +714,12 @@ def above_text(above) -> str | None:
     return f"{line}:\n  aicad build --level {runs}" if runs is not None else line
 
 
+def _heavier_form(form: str | None, level: str | None) -> bool:
+    """Whether a result measured at `form` was produced by a form heavier than the run's `level` (a heavier
+    result replayed for a lighter run: check levels)."""
+    return form in CHECK_LEVELS and level in CHECK_LEVELS and CHECK_LEVELS.index(form) > CHECK_LEVELS.index(level)
+
+
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
     `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error (bad-override), 18 checks passed, 1 failed,
@@ -744,6 +750,11 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     passing = [c for c in result.checks if c.passed]
     above_all = getattr(result, "above", None) or ()  # check levels: the forms above the build's level
     above_failed = [a for a in above_all if a.failed and a.result is not None]
+    run_level = getattr(result, "level", None)
+    # check levels: a failure counts once, under the form that produced it (`CheckResult.level`): one of the run's
+    # own rows replayed from a heavier form's result, or a current result above the run's level
+    heavier = {id(c): c.level for c in failed if _heavier_form(c.level, run_level)}
+    by_form = [*heavier.values(), *(a.result.level or a.form for a in above_failed)]
 
     merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
     for d in diags:
@@ -762,10 +773,12 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     def table(groups: list) -> list[str]:
         # (row, detail) pairs: the detail is printed under its row, unaligned
         rows = [(diag_row(g), g[0][0].detail) for g in groups if g[0][0].level == ERROR]
-        rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)),
+        rows += [((display_source(c.source, root), c.path, "FAIL",
+                   f"{c.name} [{heavier[id(c)]}]" if id(c) in heavier else c.name, _check_message(c)),
                   "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None) for c in failed]
         # check levels: a current result above the build's level that failed fails it, as if it ran (its form said)
-        rows += [((display_source(c.source, root), c.path, "FAIL", f"{c.name} [{a.form}]", _check_message(c)),
+        rows += [((display_source(c.source, root), c.path, "FAIL", f"{c.name} [{c.level or a.form}]",
+                   _check_message(c)),
                   "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None)
                  for a in above_failed for c in (a.result,)]
         if passed:
@@ -803,10 +816,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
               partial_text(partial.to_dict(False)) if partial is not None else None,  # `4 of 156 checks run (...)`
               "checks not run" if not checked else
               f"{len(passing)} check passed{at}" if len(passing) == 1 else f"{len(passing)} checks passed{at}",
-              f"{len(failed)} failed" if failed else None,
-              # check levels: current results above the level that failed (each a row below, its form said)
-              *(f"{sum(a.level == lv for a in above_failed)} failed at {lv}"
-                for lv in dict.fromkeys(a.level for a in above_failed)),
+              f"{len(failed) - len(heavier)} failed" if len(failed) > len(heavier) else None,
+              # check levels: failures a heavier form produced (each a row below, its form said), counted once each
+              *(f"{by_form.count(lv)} failed at {lv}" for lv in CHECK_LEVELS if lv in by_form),
               _count(warnings, "warning") if warnings else None,
               f"{infos} info" if infos else None]  # an info row is easy to miss without its count
     # a partial build (--only, --skip) is never ok: what did not run did not pass

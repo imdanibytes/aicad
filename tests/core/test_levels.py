@@ -246,14 +246,14 @@ def test_the_three_states_on_a_toy_model(cache):
     current = build(_pair(), cache=cache)
     assert _states(current) == [("heavy", "pair", "build_order", "current", "pass"),
                                 ("heavy", "pair.a", "min_wall", "current", "pass"),
-                                ("medium", "pair.a", "min_wall", "current", "pass"),  # its heavy form stands in
-                                ("heavy", "pair.a", "min_wall", "current", "pass")]
+                                ("medium", "pair.a", "min_wall", "current", "pass")]  # its heavy form stands in
+    # the graded wall's heavy form resolves to the result its medium form already counted: listed once
     assert current.ok
     stale = build(_pair(a_size=12 * mm), cache=cache)  # an edit in pair.a's subtree, and so in pair's
     assert [s[3:] for s in _states(stale)] == [("stale", "pass"), ("stale", "pass"), ("never", None),
                                                ("stale", "pass")]  # the medium form never ran itself
     again = build(_pair(b_size=12 * mm), cache=cache)  # an edit outside pair.a: its keys unchanged
-    assert [s[3] for s in _states(again)] == ["stale", "current", "current", "current"]
+    assert [s[3] for s in _states(again)] == ["stale", "current", "current"]
 
 
 def test_the_line_under_the_counts_names_what_a_heavier_level_would_check(cache):
@@ -295,6 +295,31 @@ def test_a_current_failure_above_the_level_fails_a_fast_build(cache):
     assert reply["ok"] is False and reply["level"] == "fast"
     assert reply["above"]["heavy"]["current"][0]["status"] == "fail"
     assert "message" in reply["above"]["heavy"]["current"][0]
+
+
+class GradedThin(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    def checks(self):
+        yield graded_wall(50 * mm)  # fails at every form: the walls are 10mm
+
+
+def _graded_thin() -> GradedThin:
+    return GradedThin()
+
+
+@pytest.mark.parametrize("level", ["fast", "medium"])
+def test_a_graded_failure_at_heavy_is_counted_once_under_the_form_that_produced_it(cache, level):
+    assert not build(_graded_thin(), cache=cache, level="heavy").ok
+    lighter = build(_graded_thin(), cache=cache, level=level)  # its own form misses; the heavy result stands in
+    assert not lighter.ok
+    assert [(c.name.split("(")[0], c.level, c.status) for c in lighter.checks] == [("min_wall", "heavy", "fail")]
+    assert lighter.above == []  # the forms above resolve to the same stored result: not counted again
+    lines = str(lighter).splitlines()
+    assert lines[0] == f"FAILED — 0 checks passed at {level}, 1 failed at heavy"
+    fails = [line for line in lines if "  FAIL  " in line]
+    assert len(fails) == 1 and "min_wall [heavy]" in fails[0]
 
 
 def test_a_heavy_result_replays_for_a_fast_run_of_the_same_key(cache):

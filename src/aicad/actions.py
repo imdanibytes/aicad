@@ -47,7 +47,7 @@ runs it at the heavy level (`run_level`: `build_order` too), so it refuses `chec
 `part` and `each`. X1: `render` with `explode` (not 0) and a build that ran no
 `build_order` runs the build orders alone after it, at heavy, through the check
 cache (`_with_build_orders`, as `--only build_order` does); with `checks` true
-its build runs every check at heavy, the build orders too; `checks=false` runs none, and
+its build runs every check at the request's level first; `checks=false` runs none, and
 every assembly is then reported not exploded. The others' builds run at the
 request's `level` (check levels: `fast` by default).
 
@@ -181,12 +181,8 @@ def runs_checks(name: str, params: dict) -> bool:
 def run_level(name: str, params: dict) -> str:
     """The check level the build behind action `name` runs at (check levels, `aicad.levels`): the request's `level`
     (`fast` by default); `heavy` for the fab pack's export, so a pack never ships on a coarse pass (it replays what is
-    current), and for an exploded render's with `checks` true (X1: every check, the build orders too, which are heavy
-    alone). An exploded render without `checks` runs the build orders alone, after the build, at heavy
-    (`_with_build_orders`)."""
-    if name == "render" and params.get("explode") is not None and params.get("checks") is True \
-            and params.get("explode") != 0:  # at 0 nothing moves: no order read
-        return "heavy"
+    current). An exploded render's build runs at the request's level too; the build orders it reads, heavy alone, run
+    by themselves after it, at heavy (`_with_build_orders`)."""
     if name == "export" and str(params.get("format", "")).lower() == "fab":
         return "heavy"
     return params.get("level") or "fast"
@@ -572,7 +568,9 @@ def _with_build_orders(result):
                             named=chosen.names)
     if store is not None:
         store.write_index()
-    return replace(result, checks=[*result.checks, *checks])
+    # they ran: no longer listed above the build's level
+    return replace(result, checks=[*result.checks, *checks],
+                   above=[a for a in result.above if not a.name.startswith("build_order")])
 
 
 def _export(result, params) -> dict:

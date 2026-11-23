@@ -474,7 +474,8 @@ def test_the_actions_take_a_level_and_on():
         validate("build", action, {"target": "x.py", "level": "slow"})
     assert run_level("export", {"format": "fab"}) == "heavy" and run_level("export", {"format": "stl"}) == "fast"
     assert run_level("build", {"level": "medium"}) == "medium"
-    assert run_level("render", {"explode": 1.0, "checks": True}) == "heavy"
+    assert run_level("render", {"explode": 1.0, "checks": True}) == "fast"  # the build orders after, at heavy
+    assert run_level("render", {"explode": 1.0, "checks": True, "level": "medium"}) == "medium"
 
 
 def test_the_fab_pack_runs_heavy_and_refuses_a_heavy_failure_a_fast_build_passed(project, capsys):

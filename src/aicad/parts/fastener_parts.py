@@ -284,6 +284,8 @@ class Screw(_Fastener):
             self.head_chamfer = _turned_cut(self, [(dw / 2, -kk), (e / 2 + 1, -kk), (e / 2 + 1, -kk + (e / 2 + 1 - dw / 2) *
                                                                                 CHAMFER)])
             pts = [(0.0, -0.01), (r, -0.01)]
+        if head in ("socket", "cheese", "button", "pan"):
+            pts.append((r, 0.0))  # the bearing face, square to the shank (else the shank tapers from the head's rim)
         # the shank: plain to `plain_end`, its tip chamfered unless the thread ends it
         if thread_len is None:
             if s.head == "none" or (form is not None and form.point in ("flat", "cup", "cone", "dog")):

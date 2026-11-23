@@ -29,6 +29,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
+from aicad.core.datums import Datum
 from aicad.core.features import Box, Extrude, Revolve
 from aicad.core.iso286 import ToleranceError, limits, num, signed
 from aicad.core.part import Part
@@ -39,6 +40,8 @@ from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.fits import declared_fit, pair
 from aicad.kits.mech.mech_materials import LINING_NAMES
 from aicad.kits.mech.spec import check_of
+from aicad.materials import given
+from aicad.materials import value as material_value
 
 OCVIRK = Source("DuBois, G. B. and Ocvirk, F. W., Analytical derivation and experimental evaluation of short-bearing "
                 "approximation for full journal bearings, NACA Report 1157 (1953)", "the short bearing's load W = mu U "
@@ -234,9 +237,7 @@ def _band(value, what: str, source) -> tuple[float, float]:
 
 def _lining_allowable(lining: str):
     """The lining's `bearing_pressure` Value, None where it has none."""
-    from aicad.materials import value
-
-    return value(lining, "bearing_pressure")
+    return material_value(lining, "bearing_pressure")
 
 
 def _is_lining(lining) -> bool:
@@ -303,8 +304,6 @@ class BearingShellSpec:
             raise PlainBearingError(f"a shell's crush is 0 or more (its peripheral length's excess), got {crush}",
                                     source=source)
         if not _is_lining(lining):
-            from aicad.materials import given
-
             raise PlainBearingError(f"a shell's lining is a material with a bearing_pressure "
                                     f"({', '.join(sorted({m for m, _ in given('bearing_pressure')}))}), got {value_text(lining)}",
                                     source=source)
@@ -379,8 +378,6 @@ class BearingShell(Part):
             ring = Sketch.rect((depth + 0.5) * mm, s.groove).on(plane, offset=(at * mm, b / 2 * mm))
             self.groove = Revolve(ring, 360 * deg, offset=-at * mm, cut=True)
         if s.oil_hole is not None:
-            from aicad.core.datums import Datum
-
             self.crown = crown = Datum.frame(at=(0 * mm, (r + t) * mm, b / 2 * mm), normal="+y")
             self.oil_hole = Extrude(Sketch.circle(s.oil_hole / 2).on(crown), (t + 0.5) * mm, cut=True)
         if s.tang:
@@ -398,8 +395,6 @@ class BearingShell(Part):
 
 def _xz_plane():
     """The part's xz plane as a sketch frame: u along +x, v along +z (a Revolve's axis `v` is the part's z)."""
-    from aicad.core.datums import Datum
-
     return Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-y")
 
 
@@ -665,8 +660,6 @@ class ThrustWasher(Part):
         return f"{self.spec.name}, steel-backed"
 
     def build(self):
-        from aicad.core.datums import Datum
-
         s = self.spec
         ri, ro, t = s.inner.value / 2, s.outer.value / 2, s.thickness.value
         self.section = plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-y")

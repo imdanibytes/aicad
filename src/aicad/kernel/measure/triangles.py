@@ -54,9 +54,11 @@ class _Tree:
         hi = np.empty((2 * width, 3))
         leaves = tris.reshape(width, LEAF * 3, 3)
         lo[width:], hi[width:] = leaves.min(axis=1), leaves.max(axis=1)
-        for node in range(width - 1, 0, -1):
-            lo[node] = np.minimum(lo[2 * node], lo[2 * node + 1])
-            hi[node] = np.maximum(hi[2 * node], hi[2 * node + 1])
+        n = width // 2
+        while n >= 1:  # level by level, up to the root (GitHub #69: a node at a time took a second a casting)
+            lo[n:2 * n] = np.minimum(lo[2 * n:4 * n:2], lo[2 * n + 1:4 * n:2])
+            hi[n:2 * n] = np.maximum(hi[2 * n:4 * n:2], hi[2 * n + 1:4 * n:2])
+            n //= 2
         lo[0], hi[0] = lo[1], hi[1]
         self.centre = (lo + hi) / 2
         self.radius = np.linalg.norm(hi - lo, axis=1) / 2
@@ -64,8 +66,10 @@ class _Tree:
         self.radius[width:] = np.linalg.norm(leaves - self.centre[width:, None, :], axis=2).max(axis=1)
         self.point = np.empty((2 * width, 3))
         self.point[width:] = tris[::LEAF, 0]
-        for node in range(width - 1, 0, -1):
-            self.point[node] = self.point[2 * node]
+        n = width // 2
+        while n >= 1:
+            self.point[n:2 * n] = self.point[2 * n:4 * n:2]
+            n //= 2
         self.point[0] = self.point[1]
 
 

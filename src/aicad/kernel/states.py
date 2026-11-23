@@ -40,6 +40,9 @@ between those two sets is how far it moves before anything can meet (conservativ
 (`BRepAlgoAPI_Common`): an overlap growing past `access.BLOCK` blocks. A collision shallower than `STEP` along the
 motion between two bodies both thinner than `STEP` there could be missed (the record says so). A body overlapping an
 obstacle as placed is judged by the growth of that overlap (an interference is `no_interference`'s to fail).
+GitHub #69: a pair whose facing faces the mesh tier proves more than `TOUCH` apart over the whole pull
+(`_pulled_apart`, `measure.pulled`) is clear without a walk, as the walk would find; and a build order keeps each
+pair's walk (`_sweep`'s `walks`), so its later steps, re-plans and verification go on from it.
 
 **Proposals** (`propose`): when `reach` fails, the parts in the tool's way (by unit, taken off as the shallowest part
 the agent can name that does not hold a target: a direct child, or a part exported up to one) are taken off, and
@@ -72,6 +75,8 @@ from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
+from aicad.kernel.measure import pulled as _pulled
+from aicad.kernel.measure.triangles import SLACK as _SLACK, matrix as _matrix
 from aicad.kernel.units import rel, resolve, units as _units_of, view
 from aicad.traits import capable, has
 from aicad.kernel.common import bnd_box as _box
@@ -108,6 +113,8 @@ class _Body:
     unit: object
     shape: object
     box: Bnd_Box
+    base: object = None  # GitHub #69: the shape `shape` is a translation or turn of (`trsf`), as the unit keeps it
+    trsf: object = None  # a `gp_Trsf`, None: `shape` is `base` (or `base` is None: `shape` itself)
 
     def __post_init__(self):
         self._faces: dict = {}
@@ -119,13 +126,31 @@ class _Body:
             self._faces[k] = _facing(self.shape, d, sign)
         return self._faces[k]
 
+    def facing_tree(self, d, sign: int):
+        """GitHub #69: `(flags, (rotation, shift))`: `facing(d, sign)`'s faces as flags on the body's mesh
+        (`measure.pulled._Facing`), its tree in `base`'s frame and kept on the unit; None when it has no mesh."""
+        k = (tuple(round(c, 9) for c in d), sign, "tree")
+        if k not in self._faces:
+            base = self.shape if self.base is None else self.base
+            owner = self if self.unit is None or isinstance(self.unit, str) else self.unit
+            index = tuple(i for i, _ in _facing_index(self.shape, d, sign))
+            flags = _pulled.mesh(owner, base).facing(index) if index else None
+            self._faces[k] = None if flags is None else (flags, (None, None) if self.base is None or self.trsf is None
+                                                         else _matrix(self.trsf))
+        return self._faces[k]
+
 
 def _facing(shape, d, sign: int) -> list:
     """The faces of `shape` (with their boxes) whose outward normal has a part along `sign`·`d` somewhere: a plane by
     its normal, a cylinder or a surface of extrusion along `d` never (every normal square to it), any other surface
     always (conservative: more faces can only shorten a step)."""
+    return [(face, _box(face)) for _, face in _facing_index(shape, d, sign)]
+
+
+def _facing_index(shape, d, sign: int) -> list:
+    """`_facing`'s faces as `(index, face)`, each face's index its place in `faces_of(shape)`."""
     out = []
-    for face in faces_of(shape):
+    for i, face in enumerate(faces_of(shape)):
         surface = BRepAdaptor_Surface(face)
         kind = surface.GetType()
         if kind == GeomAbs_Plane:
@@ -139,7 +164,7 @@ def _facing(shape, d, sign: int) -> list:
             a = surface.Direction()
             if abs(_dot((a.X(), a.Y(), a.Z()), d)) >= 1 - 1e-9:
                 continue
-        out.append((face, _box(face)))
+        out.append((i, face))
     return out
 
 
@@ -273,6 +298,7 @@ class _Travel:
         self.mover, self.other, self.d, self.length = mover, other, d, length
         self.t, self.steps, self.start, self.pending = 0.0, 0, None, False
         self.done, self.result = False, None
+        self.clear_to, self.unproved = 0.0, math.inf  # GitHub #69: the stretches proved clear, and not (`proved`)
         swept = Bnd_Box()
         swept.Add(mover.box)
         swept.Add(mover.box.Transformed(_shift(d, length)))
@@ -287,6 +313,23 @@ class _Travel:
         self.corners = (_corners(self.front), _corners(self.back))  # B3: read once per sweep (`_gap`)
         if _behind(self.corners, d):  # its faces ahead can never reach the other's: the walk would go clear
             self.done = True
+
+    def proved(self, reach: float) -> bool:
+        """GitHub #69: whether the pair is proved on its meshes to stay more than `TOUCH` apart over [0, `reach`]
+        (`_pulled_apart`): no step of the walk up to it can cut, so `_sweep` may leave it unread, as `_apart`; proved
+        the whole way, the walk is done, clear. A stretch that fails is not tried again, nor any longer one. Read only
+        as `_sweep`'s rounds reach the pair, so a unit far along the pull is not meshed for a part stopped short."""
+        if reach <= self.clear_to:
+            return True
+        if reach >= self.unproved or self.front is None:
+            return False
+        if _pulled_apart(self.mover, self.other, self.d, 0.0, reach):
+            self.clear_to = reach
+            if reach >= self.length:  # the whole way: the walk's answer
+                self.done = True
+            return True
+        self.unproved = reach
+        return False
 
     def run(self, beyond: float = math.inf):
         if self.done:
@@ -314,6 +357,20 @@ class _Travel:
             self.t = min(self.t + STEP, self.length)
             self.steps += 1
             self.pending = True
+
+
+PULL_NEED = TOUCH + 2 * _SLACK  # mm: two facing sets of triangles this far apart are more than `TOUCH` apart in truth
+
+
+def _pulled_apart(mover: _Body, other: _Body, d, t0: float, t1: float) -> bool:
+    """Whether `mover`'s faces facing along `d` (`_facing`), moved by every t in [t0, t1] along `d`, stay more than
+    `TOUCH` from `other`'s facing back, proved on their meshes (`measure.pulled.clear`, GitHub #69). Then every gap
+    the walk reads over that stretch is more than `TOUCH`: it steps by them, never cuts, and goes clear. False: not
+    proved (no mesh, or too near), and the walk is read."""
+    front, back = mover.facing_tree(d, 1), other.facing_tree(d, -1)
+    if front is None or back is None:
+        return False
+    return _pulled.clear(front[0], front[1], back[0], back[1], d, t0, t1, PULL_NEED)
 
 
 @dataclass(frozen=True)
@@ -791,7 +848,8 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
     for unit, shape, box, trsf in _bodies(node, moves, bands, out_):
         shape = _envelope(unit, shape)
         placed = shape if trsf is None else shape.Moved(TopLoc_Location(trsf))
-        out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf)))
+        out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf), shape,
+                         trsf))
     if decl.desk:
         for unit, shape, box, _ in _desk(node, _feet(node)):
             out.append(_Body(None, unit, shape, box))
@@ -894,25 +952,64 @@ def _shared_axes(g, a: str, b: str) -> list:
     return out
 
 
-def _sweep(movers: list, others: list, d, length: float):
+def _sweep(movers: list, others: list, d, length: float, walks: dict | None = None):
     """The first obstacle `movers` (`_Body`s) meet going `length` along `d`, `(where, mover, obstacle)`, or None: the
     least of each pair's `_travel`, the first pair (movers, then others, in order) on a tie. Every pair is walked
     together, as far as `reach` (1mm, then 4 times as far each round): the first round in which any pair meets its
     obstacle holds the answer, as every other pair has met nothing short of `reach`. So a pair sliding along faces it
-    touches (a rail on its bed, stepped and cut) is walked only as far as the nearest obstacle, not to its end."""
-    walks = [(m, o, _Travel(m, o, d, length)) for m in movers for o in others]
+    touches (a rail on its bed, stepped and cut) is walked only as far as the nearest obstacle, not to its end.
+
+    `walks` (a build order's, GitHub #69): each pair's walk kept by its two units as placed, `d` and `length`, so a
+    later sweep of the same pair the same way (the next step's try, a re-plan's, the order's verification) goes on
+    from where this one left it. A walk's steps do not depend on when it is read (`_Travel`), so the answer is the
+    same."""
+    pairs = [(m, o, _walk(m, o, d, length, walks)) for m in movers for o in others]
+    return _first(pairs, d)
+
+
+def _walk(mover: _Body, other: _Body, d, length: float, walks: dict | None) -> "_Travel":
+    """`_Travel(mover, other, d, length)`, or the one `walks` keeps for that pair, that way and length."""
+    if walks is None or not (_kept(mover) and _kept(other)):
+        return _Travel(mover, other, d, length)
+    key = (_placed_key(mover), _placed_key(other), tuple(float(c) for c in d), float(length))
+    found = walks.get(key)
+    if found is None:
+        found = walks[key] = _Travel(mover, other, d, length)
+    return found
+
+
+def _kept(body: _Body) -> bool:
+    return body.unit is not None and not isinstance(body.unit, str) and body.base is not None
+
+
+def _placed_key(body: _Body) -> tuple:
+    """A body's unit, its shape as the unit keeps it and where it stands (`trsf`'s values): two bodies with the same
+    are the same solid in the same place. The ids stay good while a walk keeping the body is kept."""
+    trsf = None if body.trsf is None else tuple(body.trsf.Value(i, j) for i in range(1, 4) for j in range(1, 5))
+    return id(body.unit), id(body.base), trsf
+
+
+def _first(walks: list, d):
+    """`_sweep`'s rounds over `walks` (`(mover, other, _Travel)`, in order, along `d`). A kept walk may have gone
+    past `reach` in an earlier sweep: what it met there waits for the round that reaches it, as a fresh walk's would."""
     reach = 1.0
     while walks:
         first, going = None, []
         for m, o, w in walks:
-            if not w.done and _apart(m, o, d, reach + STEP):  # GitHub #48: it meets nothing short of `reach`, so its
-                going.append((m, o, w))  # walk waits, unread (the engine's crank: a few of its 400 pairs read)
+            if w.done and w.result is None:  # clear to its end
+                continue
+            if not w.done and (_apart(m, o, d, reach + STEP) or w.proved(min(reach + STEP, w.length))):
+                # GitHub #48: it meets nothing short of `reach`, so its walk waits, unread (the engine's crank: a few
+                # of its 400 pairs read); #69: so too where its meshes prove it
+                going.append((m, o, w))
                 continue
             hit = w.run(reach)
-            if hit is _PAUSED:
+            if hit is _PAUSED or (hit is not None and hit > reach):
                 going.append((m, o, w))
             elif hit is not None and (first is None or hit < first[0]):
                 first = (hit, m, o)
+                if hit <= min(STEP, w.length):  # GitHub #69: no walk meets sooner (its first cut is a step out), and
+                    return first  # a tie keeps the first pair: the pairs after it are not read
         if first is not None:
             return first
         walks = going
@@ -937,7 +1034,9 @@ ACROSS = 1e-6  # |cos| at most: a second leg square to the first
 def _moved(body: _Body, d, t: float) -> _Body:
     """`body` moved `t` along `d` (a sweep's second leg starts from there)."""
     move = _shift(d, t)
-    return _Body(body.key, body.unit, body.shape.Moved(TopLoc_Location(move)), body.box.Transformed(move))
+    base = body.shape if body.base is None else body.base
+    trsf = move if body.base is None or body.trsf is None else move.Multiplied(body.trsf)
+    return _Body(body.key, body.unit, body.shape.Moved(TopLoc_Location(move)), body.box.Transformed(move), base, trsf)
 
 
 def _two_legs(mine: list, others: list, tried: list, ways: list):
@@ -982,7 +1081,7 @@ def _local_way(node, d) -> str:
 
 
 def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None, compound: bool = False,
-           named: bool = True) -> Verdict:
+           named: bool = True, walks: dict | None = None) -> Verdict:
     """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of
     `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
@@ -990,7 +1089,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
     own trials). `tools` (build_order's): a Holes' path to the `(tool, room)` its screws are driven with
     (`_screw_heads`). `compound` (build_order's, when its plan needed one): a part with no straight way out may come
     off in two legs (`_two_legs`). `named` False (build_order's, when it opened a sub-assembly): `order` may name
-    parts at any depth (`_keys`)."""
+    parts at any depth (`_keys`). `walks` (build_order's): the sweeps' walks its plan kept (`_sweep`)."""
     order = list(decl.without) if order is None else list(order)
     outs = list(decl.out if out is None else out)
     declared = {id(p): v for p, v in outs}
@@ -1106,7 +1205,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                 plans.sort(key=lambda p: p[1])
             here = []
             for d, length, past, along in plans:
-                hit = _sweep(mine, past, d, length)
+                hit = _sweep(mine, past, d, length, walks)
                 if hit is None:
                     clear = (d, length, along)
                     break

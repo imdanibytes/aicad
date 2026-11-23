@@ -318,6 +318,7 @@ class _Ctx:
         self.positions = S._positions(decl)
         self.cables = _cables(node, decl) | S._belts(node)
         self.compound = False  # two-leg ways out tried (`states._two_legs`): only once no straight order is found
+        self.walks: dict = {}  # GitHub #69: every sweep's pair walks, kept for the steps and re-plans after (`_sweep`)
         self.tools = {}  # each step's screws driven with the tool the model's reach() gives their holes
         for d in _reaches(node, declared):
             if d.tool is not None or d.room is not None:
@@ -396,7 +397,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
             plans.sort(key=lambda p: p[1])
         here = []
         for d, length, past, along in plans:
-            hit = S._sweep(mine, past, d, length)
+            hit = S._sweep(mine, past, d, length, ctx.walks)
             if hit is None:
                 clear = (d, length, along, at)
                 break
@@ -571,6 +572,12 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
         if any(g.link(a, b).touch is not None for a in mine for b in units if b in g.kids and b not in gone):
             return f"fitted to {p} (a rod in its bore)"
     return ""
+
+
+def bought(piece) -> bool:
+    """Whether `piece` (a child's part) is a step of a build order: every part but a cutter whose class says `bought =
+    False` (a weld cope's envelope, `core.boolean`)."""
+    return bool(getattr(piece, "bought", True))
 
 
 def _is_last(part) -> bool:
@@ -810,7 +817,7 @@ def weldment(node) -> bool:
     (`aicad.kits.weld.joints_of`, one connected set)."""
     from aicad.kits import weld
 
-    kids = [k for k, c in node.children.items() if getattr(c.part, "bought", True)]
+    kids = [k for k, c in node.children.items() if bought(c.part)]
     if len(kids) < 2:
         return False
     near: dict = {k: set() for k in kids}
@@ -840,7 +847,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     docstring, **Opening**)."""
     started = time.perf_counter()
     ctx = _Ctx(node, profile, _decl(node, decl, declared), declared)
-    kids = {k: c for k, c in node.children.items() if getattr(c.part, "bought", True)}  # a weld cope's cutter: no step
+    kids = {k: c for k, c in node.children.items() if bought(c.part)}  # a weld cope's cutter: no step
     last = sorted(k for k, c in kids.items() if _is_last(c.part))
     cand = {k: c.part for k, c in kids.items() if k not in last}
     built = {k: kids[k] for k in cand}  # each part's placed node (an opened sub-assembly's parts too)
@@ -946,7 +953,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         for k in opens:
             members = []
             for c in built[k].children.values():
-                if not getattr(c.part, "bought", True):
+                if not bought(c.part):
                     continue
                 name, ks = rel(node, c.part), S._keys(node, c.part, ctx.decl, named=False)
                 if not ks or ks <= start:  # a cable or belt below it: fitted last already
@@ -990,7 +997,8 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
             lead = max(mine, key=lambda m: vols[m])  # the largest, the first by name of equals
             if len(mine) > 1:
                 together[lead] = _together_note(composite, opened, k, mine, benches.get(k))
-            movers.append(tuple(p for m in mine for p in _flat(cand[m])) if len(mine) > 1 else cand[lead])
+            movers.append(tuple(p for m in mine for p in (cand[m] if isinstance(cand[m], tuple) else (cand[m],)))
+                          if len(mine) > 1 else cand[lead])
             k, comps = lead, [c for c in comps if c != lead]
         else:
             movers.append(cand[k])
@@ -1024,7 +1032,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     if found.stuck is not None:
         return plan_, ("no-build-order", _stuck_text(node, decl, ctx, found, profile, sorted(opened)))
     verdict = S.verify(node, replace(ctx.decl, without=tuple(movers)), profile, fixes=False, tools=ctx.tools,
-                       compound=ctx.compound, named=not opened)
+                       compound=ctx.compound, named=not opened, walks=ctx.walks)
     if not verdict.ok:
         return replace(plan_, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
                                                 f"({verdict.result.message}); fix: give build_order(self, order=[...])"
@@ -1052,10 +1060,6 @@ def _atoms(composite: dict, k) -> list:
     return [a for m in composite[k] for a in _atoms(composite, m)]
 
 
-def _flat(part) -> tuple:
-    return part if isinstance(part, tuple) else (part,)
-
-
 def _to_open(stuck: dict, raw: dict, keys: dict, built: dict, composite: dict, opened: dict, groups: dict) -> list:
     """The sub-assemblies a stuck order opens next: each stuck one, not opened yet, with two parts or more, a unit of
     which is in another stuck part's way. Its parts then go on in the parent's steps."""
@@ -1063,7 +1067,7 @@ def _to_open(stuck: dict, raw: dict, keys: dict, built: dict, composite: dict, o
     for k in sorted(stuck):
         if k in composite or k in groups or k in opened or k not in built or built[k].part.kind != "assembly":
             continue
-        if sum(bool(getattr(c.part, "bought", True)) for c in built[k].children.values()) < 2:
+        if sum(bought(c.part) for c in built[k].children.values()) < 2:
             continue
         if any(o != k and set(raw.get(o, ())) & keys[k] for o in stuck):
             out.append(k)

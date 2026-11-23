@@ -48,7 +48,7 @@ from aicad.explode import (
     level_offsets,
     offsets,
 )
-from aicad.kernel.build_order import TAG, _is_last, orders_of
+from aicad.kernel.build_order import TAG, _is_last, bought, orders_of
 from aicad.kernel.ops import moved
 
 
@@ -156,7 +156,7 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         plan = by_node.get(b.part.path)
         opened = _opened(plan)
         every = dict(_members(b, opened))  # a sub-assembly the plan opened: its parts are this level's children
-        names = tuple(k for k, c in every.items() if getattr(c.part, "bought", True))  # not a weld cope's cutter
+        names = tuple(k for k, c in every.items() if bought(c.part))  # not a weld cope's cutter
         soft = {k for k, c in every.items() if _is_last(c.part)} | set(plan.last if plan is not None else ())
         soft &= set(names)
         flexible.update(f"{path}.{k}" for k in soft)

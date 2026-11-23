@@ -7,10 +7,11 @@ from model.timing.dims import COVER_BACK, COVER_SPLIT, COVER_T, CRANK_HOLE
 
 UPPER = ((-118.0, COVER_SPLIT), (118.0, COVER_SPLIT), (118.0, 345.0), (80.0, 385.0), (-80.0, 385.0),
          (-118.0, 345.0))
-LOWER = ((-72.0, -42.0), (88.0, -42.0), (88.0, 190.0), (60.0, COVER_SPLIT), (-108.0, COVER_SPLIT), (-108.0, 40.0),
+LOWER = ((-80.0, -48.0), (88.0, -48.0), (88.0, 190.0), (60.0, COVER_SPLIT), (-108.0, COVER_SPLIT), (-108.0, 40.0),
          (-72.0, 40.0))  # its lower left cut back round the oil filter
 UPPER_POSTS = ((0.0, 250.0), (0.0, 280.0))
-LOWER_POSTS = ((0.0, 175.0), (70.0, -30.0), (-60.0, -30.0), (-80.0, 80.0))
+LOWER_POSTS = ((0.0, 175.0), (72.0, -38.0), (-70.0, -38.0), (-80.0, 80.0))  # the low two clear of the crank
+# pulley's Ø140 rim behind their bolts' heads (by 4mm or more)
 
 
 class TimingCover(Part):

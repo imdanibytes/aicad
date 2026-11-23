@@ -80,10 +80,35 @@ class Engine(Assembly):
         self.rods = [RodSet() for _ in CYL_X]
         self.pistons = [PistonSet() for _ in CYL_X]
         # each pin's bearing (its `bolt=`, what link b turns in, never swept against b): the main shells and thrust
-        # washers on the crank's journals, each rod's shells on its crank pin, each gudgeon pin in its rod's small end
+        # washers on the crank's journals, each rod's shells on its crank pin, each gudgeon pin in its rod's small end;
+        # the oil pump's housing and back plate, whose bores the crank's seal journal turns in (the front seal's
+        # place: their bores are the journal's diameter, the seal not drawn) and between whose faces the gerotor's
+        # inner rotor turns; the outer rotor, turned by the inner at 8/9 (no ratio-driven part: #58; the gerotor's
+        # mesh is `model/lubrication/gerotor.py`'s); and the cam belt, wrapped on the crank's
+        # sprocket: a linkage's sweep holds a belt still, and a running belt's band keeps its shape, so it is swept
+        # against everything but the crank it wraps (its pulleys are not turned by the cycle: #58)
         b = self.block
+        self.lubrication = Lubrication()
+        lube = self.lubrication
+        # the timing drive and the cooling, made before the linkage (its main pin names the belt); the cam belt round
+        # the crank's sprocket, the tensioner's roller, the cam pulleys, the water pump's pulley and the back idler
+        # (anticlockwise seen from the rear)
+        self.timing = Timing()
+        self.cooling = Cooling()
+        roller = (ROLLER_BACK - ROLLER_FACE) * mm
+        self.tensioner = Roller().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm, axis="+x")
+        self.tensioner_hub = Eccentric().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm,
+                                                                    axis="+x")
+        self.tensioner_slide = mech.Slide(self.tensioner, "+y", (-TRAVEL * mm, TRAVEL * mm), at=0 * mm,
+                                          carried=[self.tensioner_hub])
+        t = self.timing
+        self.belt = mech.Belt([(self.crank.sprocket, "ccw"), (self.tensioner, "ccw"), (t.intake_pulley, "ccw"),
+                               (t.exhaust_pulley, "ccw"), (self.cooling.pump_pulley, "ccw"), (t.idler, "cw")],
+                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_slide, lockable=False,
+                              profile="HTD 8M")
         pins = [mech.LinkPin("main", b, (0, 0), self.crank, (0, 0),
-                             bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear])]
+                             bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear, lube.housing,
+                                   lube.plate, lube.outer_rotor, self.belt])]
         slides, guess = [], {}
         for i, (rod, piston) in enumerate(zip(self.rods, self.pistons)):
             up = 1.0 if THROW[i] == 0 else -1.0
@@ -121,22 +146,6 @@ class Engine(Assembly):
         self.exhaust_valves = [ExhaustValveSet() for _ in valves()]
         self.intake_cams = self._drive(1, self.intake_cam, self.intake_valves, INTAKE_TIMING, "intake cams")
         self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.exhaust_valves, EXHAUST_TIMING, "exhaust cams")
-        # the timing drive, the lubrication and the cooling; the cam belt round the crank's sprocket, the tensioner's
-        # roller, the cam pulleys, the water pump's pulley and the back idler (anticlockwise seen from the rear)
-        self.timing = Timing()
-        self.lubrication = Lubrication()
-        self.cooling = Cooling()
-        roller = (ROLLER_BACK - ROLLER_FACE) * mm
-        self.tensioner = Roller().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm, axis="+x")
-        self.tensioner_hub = Eccentric().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm,
-                                                                    axis="+x")
-        self.tensioner_slide = mech.Slide(self.tensioner, "+y", (-TRAVEL * mm, TRAVEL * mm), at=0 * mm,
-                                          carried=[self.tensioner_hub])
-        t = self.timing
-        self.belt = mech.Belt([(self.crank.sprocket, "ccw"), (self.tensioner, "ccw"), (t.intake_pulley, "ccw"),
-                               (t.exhaust_pulley, "ccw"), (self.cooling.pump_pulley, "ccw"), (t.idler, "cw")],
-                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_slide, lockable=False,
-                              profile="HTD 8M")
         # the intake, the exhaust, the cam cover and the ignition on the head
         self.intake = Intake()
         self.exhaust = Exhaust()
@@ -149,9 +158,13 @@ class Engine(Assembly):
 
     def _drive(self, side, shaft, trains, timing, name):
         """A camshaft's drive, timed to the crank (the cycle's drive) at half its turn; each train rides its lobe
-        along its valve's axis, in its guide, seat, spring and seal (never swept against them)."""
+        along its valve's axis, in its guide, seat, spring and seal (never swept against them); the shaft rides in the
+        head's bearings and carries its pulley."""
         key = "intake" if side > 0 else "exhaust"
         head, springs = self.head, self.springs
+        # its pulley and the pulley's bolt on its front end turn with it (driven by the belt, not by a ratio: #58)
+        pulley = getattr(self.timing, f"{key}_pulley")
+        bolt = self.timing.cam_bolts[0 if side > 0 else 1]
         _, (uy, uz) = valve_line(side)
         followers = [mech.CamFollower(
             train, j, along=(0.0, -uy, -uz), lash=lash(side) * mm, face=BUCKET_D * mm, spring=SPRING,
@@ -160,7 +173,8 @@ class Engine(Assembly):
                    getattr(springs, f"{key}_springs")[j], getattr(springs, f"{key}_seals")[j]])
             for j, train in enumerate(trains)]
         drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z), by=self.cycle,
-                              ratio=0.5, timing=timing * deg, rides=[head.casting, *head.cam_caps], name=name)
+                              ratio=0.5, timing=timing * deg,
+                              rides=[head.casting, *head.cam_caps, pulley, bolt], name=name)
         drive.place()
         return drive
 

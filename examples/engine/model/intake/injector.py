@@ -9,6 +9,7 @@ from aicad import Box, Datum, Part, Revolve, Sketch, mm
 from aicad.core.sources import Source
 from aicad.kits import fluid
 from model.intake.dims import CUP_BORE, CUP_MOUTH, INJECTOR_BORE, INJECTOR_L
+from model.seals import seated_section
 
 SOURCE = Source("Bosch EV14 port fuel injector, the class's drawing", "top feed, O-ring bores 14mm both ends, about "
                 "49mm from the nozzle to the top, the body about 17mm across", "typical",
@@ -38,8 +39,8 @@ class Injector(Part):
                 .line_to((0 * mm, INJECTOR_L * mm)).close())
         self.xz = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-y")
         self.body = Revolve(path.on(self.xz))
-        self.lower_groove = Revolve(LOWER_GLAND.section(LOWER_RING * mm).on(axis), cut=True)
-        self.upper_groove = Revolve(UPPER_GLAND.section(UPPER_RING * mm).on(axis), cut=True)
+        self.lower_groove = Revolve(seated_section(LOWER_GLAND, LOWER_RING).on(axis), cut=True)
+        self.upper_groove = Revolve(seated_section(UPPER_GLAND, UPPER_RING).on(axis), cut=True)
         out, across, along = CONNECTOR
         self.connector = Box(out * mm, across * mm, along * mm).at((BODY_D / 2 + out / 2 - 1) * mm, 0 * mm,
                                                                    (SPIGOT_TOP + 3) * mm)

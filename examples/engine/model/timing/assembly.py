@@ -33,7 +33,8 @@ ROLLER_FRONT = ROLLER_BACK - ROLLER_FACE   # -253
 CAM_BOLT = 30.0         # ISO 4017 M10 x 30: 6mm through the pulley under its seat, 24 into the camshaft's tap
 STUD_LEN = 80.0         # ISO 4017 M10 x 80: the hub's 26 (+ the arm's 5), the spacer, 15 into the block
 SPRING = mech.CompressionSpring(2.5 * mm, 12 * mm, 7, 42 * mm, material="music_wire")
-POST_BOLT = 60.0
+POST_BOLT = 55.0        # ISO 4017 M8 x 55: POST_IN into the block, its head where the spring's post wants it
+POST_IN = 17.0          # into the block's front wall, its tip 4mm short of cylinder 1's bore
 COVER_BOLT = 12.0       # ISO 4017 M6 x 12: the cover's 1.5, 10.5 into its post        # the tensioner spring's post: ISO 4017 M8 x 60, 22 into the block
 
 
@@ -61,7 +62,7 @@ class Timing(Assembly):
                                                                                foot * mm)
         py, pz = spring_post()
         self.spring_post = HexBolt("ISO 4017 M8", length=POST_BOLT * mm).at(
-            (BLOCK_FRONT - POST_BOLT + 22.0) * mm, py * mm, pz * mm, axis="+x")
+            (BLOCK_FRONT - POST_BOLT + POST_IN) * mm, py * mm, pz * mm, axis="+x")
         # the covers on their posts
         front = COVER_BACK - COVER_T
         self.upper_cover = UpperCover()

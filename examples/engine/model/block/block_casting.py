@@ -251,8 +251,8 @@ class BlockCasting(Part):
         roller_taps_at_f, roller_taps_at_o = pattern(self, "roller_taps_at", (BLOCK_FRONT, 0, 0), "-x",
             [(BLOCK_FRONT, y, z) for y, z in (stud_at(TENSIONER), IDLER)])
         self.roller_taps = Holes(hole.tapped(M10, thread_length=20 * mm), depth=STUD_TAP * mm, at=roller_taps_at_o).through(roller_taps_at_f)
-        py, pz = spring_post()
-        self.spring_post_tap = Holes(hole.tapped(M8, thread_length=20 * mm), depth=24 * mm).through(
+        py, pz = spring_post()  # its tap 4mm short of cylinder 1's bore
+        self.spring_post_tap = Holes(hole.tapped(M8, thread_length=17 * mm), depth=19 * mm).through(
             frame(self, "spring_post_at", BLOCK_FRONT, py, pz, "-x"))
         # the sump's bolts, up into the skirt under the bulkheads
         sump_taps_at_f, sump_taps_at_o = pattern(self, "sump_taps_at", (0, 0, SUMP_Z), "-z",

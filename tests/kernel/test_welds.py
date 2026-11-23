@@ -262,7 +262,7 @@ class Headset(Assembly):
 
 
 def test_a_shaft_comes_out_of_a_tilted_bore_along_it():
-    [c] = [c for c in build(Headset(), STEEL, deferred=True).checks if c.name.startswith("build_order")]
+    [c] = [c for c in build(Headset(), STEEL, level="heavy").checks if c.name.startswith("build_order")]
     assert c.passed, c.message
 
 
@@ -277,7 +277,7 @@ def test_a_copes_cutter_has_no_build_step_and_no_bom_row():
 
             yield build_order(self)
 
-    r = build(Ordered(), STEEL, deferred=True)
+    r = build(Ordered(), STEEL, level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert c.passed and "ta_" not in c.message and "tb_" not in c.message, c.message
     names = {n for row in bom_build(r, STEEL).rows for n in row.used_on.split(", ") if n}

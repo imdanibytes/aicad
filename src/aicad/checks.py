@@ -214,8 +214,8 @@ class CheckFilter:
             (not self.on or path is None or any(path == p or path.startswith(p + ".") for p in self.on))
 
     def names(self, label: str) -> bool:
-        """F1: whether one of `only`'s prefixes starts `label` (a deferred check, `build_order`, runs when `--only`
-        names it: `kernel.measure.run_checks`' `named`)."""
+        """F1: whether one of `only`'s prefixes starts `label` (a check heavier than the run's level, `build_order`,
+        runs when `--only` names it: `kernel.measure.run_checks`' `named`)."""
         return bool(self.only) and label.startswith(self.only)
 
     def text(self) -> str:
@@ -264,15 +264,15 @@ def slowest_of(seconds: float | None, checks, shown: int = 3, level: str | None 
     if seconds is None or seconds <= SLOW_BUILD:
         return None
     groups: dict[str, float] = {}
-    for c in checks:
-        if getattr(c, "seconds", None) is not None:
-            prefix = name_prefix(c.name)
-            groups[prefix] = groups.get(prefix, 0.0) + c.seconds
+    timed = [c for c in checks if getattr(c, "seconds", None) is not None]
+    for c in timed:
+        prefix = name_prefix(c.name)
+        groups[prefix] = groups.get(prefix, 0.0) + c.seconds
     top = sorted(((p, s) for p, s in groups.items() if s >= 1.0), key=lambda t: -t[1])[:shown]
     if not top:
         return None
     hint = f"slowest: {', '.join(f'{p} {s:.0f}s' for p, s in top)}: aicad build --skip {top[0][0]} to iterate"
-    slow = [c for c in checks if level == "fast" and (getattr(c, "seconds", None) or 0.0) > SLOW_AT_FAST]
+    slow = [c for c in timed if level == "fast" and c.seconds > SLOW_AT_FAST]
     if slow:  # check levels: declared, never measured, so moved by hand
         hint += (f"; {slow[0].name} took {slow[0].seconds:.0f}s at fast: runs_at=\"heavy\" on its declaration runs it "
                  f"only at --level heavy")

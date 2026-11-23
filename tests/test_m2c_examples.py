@@ -231,7 +231,7 @@ def test_the_wall_bracket_text_points_to_the_fdm_guide(tmp_path):
     assert code == 0, out
     lines = out.splitlines()
     block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])  # M2d: the guides line
-    assert lines[-1 - len(block):] == ["ok — 5 checks passed", *block]  # M2d Task 5 (sanctioned edit 8)
+    assert lines[-1 - len(block):] == ["ok — 5 checks passed at fast", *block]  # M2d Task 5 (sanctioned edit 8)
 
 
 def _vector(out: dict) -> list[float]:
@@ -308,7 +308,7 @@ def test_the_wall_bracket_runs_as_a_script(tmp_path):
                          timeout=300)
     assert run.returncode == 0, run.stderr
     *notes, last = run.stdout.strip().splitlines()
-    assert last == "ok — 5 checks passed"  # M2d Task 5 (sanctioned edit 8)
+    assert last == "ok — 5 checks passed at fast"  # M2d Task 5 (sanctioned edit 8)
     assert notes == []  # nothing allowed: on its side, every hole is a small round one in an upright wall
 
 

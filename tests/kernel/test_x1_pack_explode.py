@@ -16,7 +16,7 @@ from tests.kernel.test_x1_render_explode import Rig
 @pytest.fixture(scope="module")
 def pack(tmp_path_factory):
     """The Rig's pack (three plans: left, right, rig) and the exploded view it drew."""
-    r = build(Rig(), deferred=True)
+    r = build(Rig(), level="heavy")
     seen = []
     real = fab_export._exploded_view
 

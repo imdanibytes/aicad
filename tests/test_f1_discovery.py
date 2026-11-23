@@ -35,7 +35,7 @@ def test_the_help_pages_example_builds_and_orders():
     from aicad import build_order, buy, step_note
     scope.update(build_order=build_order, buy=buy, step_note=step_note)
     exec(source, scope)  # noqa: S102 (the page's own example)
-    result = build(scope["Router"](), deferred=True)
+    result = build(scope["Router"](), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
 
 

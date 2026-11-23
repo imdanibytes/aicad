@@ -265,9 +265,9 @@ def _angle(value, what: str, line, lo: float, hi: float) -> float:
 
 @dataclass(frozen=True, eq=False)
 class PatternAnalysis(Declaration):
-    """`rf.pattern(antenna, steer=, deform=)`'s declaration: the antenna's far field. Deferred (run by `aicad
-    analyse` or `--only rf`), unkept by the check cache as `thermal.network` is (its solve is kept by the facet
-    store)."""
+    """`rf.pattern(antenna, steer=, deform=)`'s declaration: the antenna's far field. Heavy alone (run by `aicad
+    analyse`, `--level heavy` or `--only rf`), unkept by the check cache as `thermal.network` is (its solve is kept by the
+    facet store)."""
 
     measured_by = Measured("aicad.kits.rf.kernel.rf_reader:measure_pattern")
 
@@ -287,8 +287,8 @@ class PatternAnalysis(Declaration):
 def pattern(antenna, *, steer=None, deform: bool = False, name: str | None = None) -> PatternAnalysis:
     """`antenna`'s far field in `checks()`: `yield rf.pattern(self.tracker, steer=(20 * deg, 0 * deg))`. `steer`:
     (θ₀, φ₀) its phase shifters point it at (θ₀ from boresight, 0 to 80deg; φ₀ from its x). `deform=True`: each
-    element's `shift[port]` (a growth analysis of the same checks()) is where it really is. Deferred: `aicad analyse
-    FILE` runs it."""
+    element's `shift[port]` (a growth analysis of the same checks()) is where it really is. Heavy alone: `aicad analyse
+    FILE` or `aicad build --level heavy` runs it."""
     line = caller_source()
     target = _antenna(antenna, "rf.pattern", line)
     if steer is None:
@@ -389,7 +389,7 @@ def patch(antenna, *, t_ref=20, strain: bool = False, name: str | None = None) -
     """`antenna`'s patches' resonance `f_res`, in `checks()`: `yield rf.patch(self.tracker)`. The board's
     `temperature` (a `thermal.network` of the same checks(), else its service temperature) moves its εr by its
     TCεr from `t_ref` °C; `strain=True` also reads the board's `strain` (a growth analysis of the same checks()):
-    every length x (1 + ε), so f₀/(1 + ε). Deferred."""
+    every length x (1 + ε), so f₀/(1 + ε). Heavy alone."""
     line = caller_source()
     target = _antenna(antenna, "rf.patch", line)
     if isinstance(t_ref, bool) or not isinstance(t_ref, (int, float)) or not -50 <= t_ref <= 300:

@@ -51,6 +51,6 @@ def test_apart_or_herringbone_no_guide():
 
 
 def test_the_build_order_takes_a_gear_off_its_mate_axially():
-    r = build(Pair(), deferred=True)
+    r = build(Pair(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert c.passed, c.message

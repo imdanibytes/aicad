@@ -1,4 +1,4 @@
-"""Quiet check reports (L1 spec §6): the text form leads with one counts line, `18 checks passed, 1 failed, 1
+"""Quiet check reports (L1 spec §6): the text form leads with one counts line, `18 checks passed at fast, 1 failed, 1
 warning, 1 info`, spells each failed check out (measured, required, its fix in its message), and lists passing
 checks only with `--checks` (CLI) or `checks="all"` (MCP). The JSON reply and `aicad test`'s exit codes are
 unchanged."""
@@ -87,15 +87,15 @@ def test_passing_checks_are_listed_only_on_request():
 
 
 def test_build_status_and_test_text_read_the_first_line():
-    text = "FAILED — 0 checks passed, 1 failed\na.py:2  a  FAIL  reach  measured 3.1mm, expected >= 4mm"
-    assert build_status(text) == "build FAILED — 0 checks passed, 1 failed"
+    text = "FAILED — 0 checks passed at fast, 1 failed\na.py:2  a  FAIL  reach  measured 3.1mm, expected >= 4mm"
+    assert build_status(text) == "build FAILED — 0 checks passed at fast, 1 failed"
     out = {"root": "/r", "skipped": [], "parts": [
         {"target": "parts/a.py", "ok": False, "text": text, "result": {}},
-        {"target": "parts/b.py", "ok": True, "text": "ok — 2 checks passed\nb.py:1  b  pass  wide  passed",
+        {"target": "parts/b.py", "ok": True, "text": "ok — 2 checks passed at fast\nb.py:1  b  pass  wide  passed",
          "result": {}}]}
-    assert test_text(out) == ["parts/a.py  FAILED — 0 checks passed, 1 failed",
+    assert test_text(out) == ["parts/a.py  FAILED — 0 checks passed at fast, 1 failed",
                               "  a.py:2  a  FAIL  reach  measured 3.1mm, expected >= 4mm",
-                              "parts/b.py  ok — 2 checks passed",
+                              "parts/b.py  ok — 2 checks passed at fast",
                               "FAILED — 1 of 2 parts failed"]
     assert "  b.py:1  b  pass  wide  passed" in test_text(out, checks=True)
 
@@ -121,14 +121,14 @@ def test_the_cli_build_and_test_take_checks(project, capsys):
     assert main(["build", "parts/plate.py"]) == 1
     quiet = capsys.readouterr().out.splitlines()
     status = quiet[1]  # the tree's one line, then the counts line
-    assert status == "FAILED — 2 checks passed, 1 failed, 1 warning", quiet
+    assert status == "FAILED — 2 checks passed at fast, 1 failed, 1 warning", quiet
     assert not any("  pass  " in line for line in quiet)
     assert main(["build", "parts/plate.py", "--checks"]) == 1
     loud = capsys.readouterr().out.splitlines()
     assert sum("  pass  " in line for line in loud) == 2
     assert main(["test", "--checks"]) == 1  # exit codes unchanged
     tested = capsys.readouterr().out.splitlines()
-    assert tested[0] == "parts/plate.py  FAILED — 2 checks passed, 1 failed, 1 warning"
+    assert tested[0] == "parts/plate.py  FAILED — 2 checks passed at fast, 1 failed, 1 warning"
     assert sum("  pass  " in line for line in tested) == 2
 
 
@@ -151,7 +151,7 @@ def test_the_mcp_build_and_test_take_checks(project):
         quiet = anyio.run(lambda: tools.build(file="parts/plate.py")).content[0].text.splitlines()
         loud = anyio.run(lambda: tools.build(file="parts/plate.py", checks="all")).content[0].text.splitlines()
         tested = anyio.run(lambda: tools.test(checks="all")).content[0].text.splitlines()
-    assert quiet[0] == "build FAILED — 2 checks passed, 1 failed, 1 warning"
+    assert quiet[0] == "build FAILED — 2 checks passed at fast, 1 failed, 1 warning"
     assert not any("  pass  " in line for line in quiet)
     assert sum("  pass  " in line for line in loud) == 2
     assert sum("  pass  " in line for line in tested) == 2

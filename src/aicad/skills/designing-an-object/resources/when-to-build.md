@@ -121,7 +121,22 @@ results, so each runs its checks again. Use it between checkpoints, for
 the checks an edit is about (the cable rules while wiring, `--skip reach`
 while the reach checks are not in question), and build in full at each
 checkpoint: the Check's `checks-pass` needs a full build. `aicad test`
-takes them too and is then never ok.
+takes them too and is then never ok. `--on PATH,...` (MCP `on=`) keeps
+the checks declared on those parts and below, partial too.
+
+## Check levels: fast while working, heavy at the end
+
+`aicad build` runs each check at the fast level by default: its cheap,
+coarse form (a sweep's rest and end poses), or the check itself where it is
+cheap and exact already. A fast failure is real: fix it at once. A fast
+pass means only that nothing was found at fast, and the counts line says
+so (`ok — 133 checks passed at fast`); the line under it names what a
+heavier level would still check (current, out of date, never run) and the
+command. Build `--level medium` after a group of changes and `--level
+heavy` at a milestone and before calling the design done: heavy runs the
+full sweeps, `build_order` and the analyses, and only a heavy pass is a
+pass of the design (`aicad help levels`). A heavy run on a large model
+takes minutes: run it in the background and keep working at fast.
 
 ## Build a sub-assembly in its own file
 
@@ -150,8 +165,8 @@ Build the whole machine:
 - when a batch of related edits is done (the clips, a joint's screws, a
   part's holes), not after each one;
 - before `aicad export` or `aicad compare` (both build and check anyway);
-- at the end, for the Check's `checks-pass` (never a partial build: no
-  `--only` or `--skip`).
+- at the end, for the Check's `checks-pass`, at `--level heavy` (never a
+  partial build: no `--only`, `--skip` or `--on`).
 
 Between checkpoints, settle each edit with `measure` or `render`: whether
 a moved clip clears its neighbour is a `measure` (about 4s), not a build

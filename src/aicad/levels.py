@@ -14,6 +14,7 @@ A lower level may miss a problem, never invent one: a lighter form reports a fai
 Pure Python: never imports OCP or the kernel."""
 import enum
 
+from aicad.core.units import value_text
 from aicad.errors import AicadError
 
 
@@ -56,8 +57,6 @@ def parse(text, *, code: str = "bad-check-args", what: str = "level") -> Level:
             return Level(text.strip().lower())
         except ValueError:
             pass
-    from aicad.core.units import value_text
-
     raise AicadError(f"{what} must be one of {', '.join(NAMES)}, got {value_text(text)}", code=code)
 
 
@@ -75,9 +74,8 @@ def form_at(decl, level) -> Level | None:
     have = forms(decl)
     if not have:
         return None
-    runs_at = getattr(decl, "runs_at", None)
-    if runs_at is not None:
-        return have[-1] if level >= runs_at else None
+    if decl.runs_at is not None:
+        return have[-1] if level >= decl.runs_at else None
     below = [f for f in have if f <= level]
     return below[-1] if below else None
 
@@ -86,13 +84,12 @@ def lowest(decl) -> Level:
     """The form a run that names `decl` (`--only NAME`) measures it at when the run's level has none: its lightest
     (or, with `runs_at`, its heaviest, the one form it runs)."""
     have = forms(decl)
-    return have[-1] if getattr(decl, "runs_at", None) is not None else have[0]
+    return have[-1] if decl.runs_at is not None else have[0]
 
 
 def sits_at(decl) -> Level:
     """The lowest level at which `decl` runs at all."""
-    runs_at = getattr(decl, "runs_at", None)
-    return parse(runs_at) if runs_at is not None else forms(decl)[0]
+    return parse(decl.runs_at) if decl.runs_at is not None else forms(decl)[0]
 
 
 def above(decl, level, form: Level | None = None) -> list[tuple[Level, Level]]:
@@ -117,5 +114,55 @@ def check_runs_at(value) -> str | None:
     return str(parse(value, what="runs_at"))
 
 
-__all__ = ["DEFAULT", "LEVELS", "Level", "NAMES", "above", "check_runs_at", "form_at", "forms", "lowest", "parse",
-           "sits_at"]
+def levels_text() -> str:
+    """`aicad help levels`."""
+    return """check levels: fast, medium and heavy (aicad build FILE --level fast|medium|heavy)
+
+Checking is graduated, as an engineer works: a quick look first, a closer one when that passes, the full analysis at
+the end. Each check has one or more forms:
+  fast    is this roughly right? Coarse and cheap enough for every build: a sweep's rest and end poses, the static
+          clash. Most checks (min_wall, fits, a clearance from measure) are cheap and exact already: they are the
+          same at every level and declare fast alone, which every level runs.
+  medium  the middle ground: a basic sweep, each circuit sealed.
+  heavy   exact and pedantic: the full certified sweep, a leak traced to its breach, build_order, the analysis kits'
+          checks (thermal, vibration, growth, rf), anything that solves a complex model. A check with no lighter
+          form runs only here.
+A build at a level runs each check at its heaviest form at or below it. The rule that makes it safe: a lower level
+may miss a problem, never invents one. A fast failure is real, so fix it at once; a fast pass means nothing found at
+fast. Only a heavy pass is a pass of the design.
+
+Running a level
+  aicad build FILE [--level fast|medium|heavy]   fast by default; aicad test, and the reads with --checks (inspect,
+                                                 measure, query, render, export, drawing), take it too; the MCP
+                                                 build and test tools take level=.
+  aicad export FILE --format fab                 runs heavy (replaying what is current), so a pack never ships on a
+                                                 coarse pass; render --explode runs the build orders at heavy.
+  --only NAME,... / --skip NAME,...              pick checks by name or prefix at any level; --only naming a check
+                                                 heavier than the level runs it at its lightest form.
+  --on PATH,...                                  keeps the checks declared on those parts and below (paths full or
+                                                 relative to the root: --on engine.lubrication); partial, as --only.
+Working: ok at fast after each edit; --level medium after a group of changes; ok at --level heavy before calling the
+design done.
+
+On a declaration: runs_at=
+  Any check takes runs_at= to move where it sits: min_wall(runs_at="heavy") on a slow check of your own runs it only
+  at heavy; runs_at="fast" on a sweep cheap enough to run exactly every build runs its heaviest form at every level.
+  It is part of the declaration, so of its cache key. A check's level never depends on how long it took, so a build
+  says the same on every machine; a check over 60s at fast is named on a slow build's line, with runs_at= to move it.
+
+What a build says
+  ok — 133 checks passed at fast
+  medium: 2 current (passed); heavy: 3 out of date (turns: last passed 2h ago; coolant, oil: last failed 2h ago):
+    aicad build --level heavy
+The counts line says the level. The line under it names, for each heavier level, what it would still check:
+  current      the check cache holds that form's result (or a heavier form's, which stands in): it counts exactly as
+               if it ran, and a current failure fails the build (its row says the form: FAIL turns [heavy]);
+  out of date  a miss, with its last status and when, from the last-result index (.aicad/checks/last.json);
+  never run    no entry.
+Exit 0 when every check passed at its level and every current result above it passed. The JSON adds "level" and
+"above": {"medium": {"current", "stale", "never"}, "heavy": {...}}; each check's row has its "level", the form it was
+measured at."""
+
+
+__all__ = ["DEFAULT", "LEVELS", "Level", "NAMES", "above", "check_runs_at", "form_at", "forms", "levels_text", "lowest",
+           "parse", "sits_at"]

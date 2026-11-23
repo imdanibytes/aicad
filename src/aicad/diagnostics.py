@@ -12,6 +12,8 @@ from aicad.analysis.kits import analysis_codes as kit_analysis_codes, codes as k
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES, processes
 from aicad.core.wording import count_text as _count
+from aicad.check_index import ago
+from aicad.levels import NAMES as CHECK_LEVELS
 
 # The version of the structured output (`BuildResult.to_dict()` and every
 # worker message carry it as `"schema"`); spec §4.3, §5.6.
@@ -681,13 +683,10 @@ def above_text(above) -> str | None:
     (`BuildResult.above`), and the command that runs it: `medium: 2 current (passed); heavy: 3 out of date (turns:
     last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy`; None when nothing is
     above the level."""
-    from aicad.check_index import ago
-    from aicad.levels import NAMES as LEVELS
-
     if not above:
         return None
     levels: dict[str, list] = {}
-    for a in sorted(above, key=lambda a: LEVELS.index(a.level)):  # lightest first, in the build's order within
+    for a in sorted(above, key=lambda a: CHECK_LEVELS.index(a.level)):  # lightest first, in the build's order within
         levels.setdefault(a.level, []).append(a)
     said, runs = [], None
     for level, items in levels.items():
@@ -743,7 +742,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
     passing = [c for c in result.checks if c.passed]
-    above_failed = [a for a in (getattr(result, "above", None) or ()) if a.failed and a.result is not None]
+    above_all = getattr(result, "above", None) or ()  # check levels: the forms above the build's level
+    above_failed = [a for a in above_all if a.failed and a.result is not None]
 
     merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
     for d in diags:
@@ -815,7 +815,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
     if slowest is not None:
         lines.append(slowest["hint"])
-    above = above_text(getattr(result, "above", None) if checked else None)  # what a heavier level would check
+    above = above_text(above_all if checked else None)  # what a heavier level would check
     if above:
         lines.append(above)
     lines += rows

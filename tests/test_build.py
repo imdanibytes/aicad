@@ -101,8 +101,8 @@ def test_clean_part_is_ok_with_a_summary_line():
     assert result.diagnostics == []
     assert result.checks == []
     assert result.built is not None and result.built.part.path == "block"
-    assert format_result(result) == "ok — 0 checks passed"
-    assert str(result) == "ok — 0 checks passed"
+    assert format_result(result) == "ok — 0 checks passed at fast"
+    assert str(result) == "ok — 0 checks passed at fast"
 
 
 def test_passing_checks_are_ok_and_kept():
@@ -110,7 +110,7 @@ def test_passing_checks_are_ok_and_kept():
     assert result.ok
     assert [c.name for c in result.checks] == ["screw reach"]
     assert result.checks[0].passed
-    assert format_result(result).splitlines()[0] == "ok — 1 check passed"
+    assert format_result(result).splitlines()[0] == "ok — 1 check passed at fast"
 
 
 def test_a_passing_checks_measured_and_expected_show_under_checks():
@@ -133,7 +133,7 @@ def test_warnings_do_not_fail_the_build():
     result = build(Plate())
     assert of(result.diagnostics, "thin-wall")
     assert result.ok
-    assert format_result(result).splitlines()[0] == "ok — 0 checks passed, 1 warning"
+    assert format_result(result).splitlines()[0] == "ok — 0 checks passed at fast, 1 warning"
 
 
 def test_profile_defaults_and_is_used():
@@ -145,7 +145,7 @@ def test_failed_checks_make_ok_false():
     result = build(Failing())
     assert not result.ok
     assert [c.status for c in result.checks] == ["fail"]
-    assert format_result(result).splitlines()[0] == "FAILED — 0 checks passed, 1 failed"
+    assert format_result(result).splitlines()[0] == "FAILED — 0 checks passed at fast, 1 failed"
 
 
 # --- build(): modelling errors never raise ------------------------------------------------
@@ -410,7 +410,7 @@ def test_allow_suppresses_a_warning_with_its_reason():
     assert result.ok
     text = format_result(result)
     assert "[allowed: printed on its side]" in text
-    assert text.splitlines()[0] == "ok — 0 checks passed"
+    assert text.splitlines()[0] == "ok — 0 checks passed at fast"
 
 
 def test_allowed_warnings_do_not_count_in_the_summary():
@@ -422,7 +422,7 @@ def test_allowed_warnings_do_not_count_in_the_summary():
         def checks(self):
             yield check("never", False)
 
-    assert format_result(build(Mixed())).splitlines()[0] == "FAILED — 0 checks passed, 1 failed, 1 info"
+    assert format_result(build(Mixed())).splitlines()[0] == "FAILED — 0 checks passed at fast, 1 failed, 1 info"
 
 
 def test_allow_covers_descendants_but_not_siblings_or_parents():
@@ -590,7 +590,7 @@ def test_an_allow_that_suppressed_nothing_is_an_unused_allow_info():
     )
     assert d.suppressed_reason is None
     assert result.ok
-    assert format_result(result).splitlines()[0] == "ok — 0 checks passed, 1 info"
+    assert format_result(result).splitlines()[0] == "ok — 0 checks passed at fast, 1 info"
 
 
 def test_a_used_allow_is_not_reported():
@@ -811,7 +811,7 @@ def test_to_dict_is_json_serialisable():
         out = result.to_dict()
         json.loads(json.dumps(out, allow_nan=False))
         assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
-                            "cards"}
+                            "cards"} | ({"level", "above"} if result.level is not None else set())
         assert out["profile"] == (None if result.profile is None else {"process": "none", "material": None})
         assert out["ok"] is result.ok
 

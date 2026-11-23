@@ -11,9 +11,9 @@
   give (a cable's I²R, a supply's (1 − η)/η × its output). `aicad analyse FILE --facet heat` lists every part's.
 - `network(ambient=, convection=FREE_AIR)`: the steady-state lumped network of the checking assembly's leaf parts
   (`aicad.kits.thermal.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
-  over each assumed figure's range. Deferred, as `build_order` is: a plain build declares it, `aicad analyse` and
-  `aicad build --only thermal` run it (and print its tables), solved once and kept in `.aicad/facets` (P4). Its line
-  is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
+  over each assumed figure's range. Heavy alone, as `build_order` is: a fast build declares it, `aicad analyse`,
+  `aicad build --level heavy` and `aicad build --only thermal` run it (and print its tables), solved once and kept in
+  `.aicad/facets` (P4). Its line is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
   rule at the higher of its solved band's top and `ambient=` (`aicad build --only thermal,cables_ok`).
 - `enclosure(inside, walls=, flow=, convection=)` (heat round two): a box's inside air as one more node of the
   network it is given to (`network(enclosure=)`): the parts `inside` shed to it at `convection` (a fan's draught), the
@@ -148,8 +148,8 @@ def _ambient(value, what: str, line) -> float:
 @dataclass(frozen=True, eq=False)
 class NetworkAnalysis(Declaration):
     """`thermal.network(...)`'s declaration: the analysis on the checking assembly's leaf parts, `ambient` °C,
-    `convection` its coefficient. Deferred (run by `aicad analyse` or `--only thermal`). Its solve is kept by the facet
-    store (P4, `aicad.analysis.store`); its line is never kept by the check cache (`keyed = False`), whose key sees the
+    `convection` its coefficient. Heavy alone (run by `aicad analyse`, `--level heavy` or `--only thermal`). Its solve is kept by the
+    facet store (P4, `aicad.analysis.store`); its line is never kept by the check cache (`keyed = False`), whose key sees the
     checking node's subtree and its own checks() alone, while the network reads `thermal.source` records of any
     checks() in the model and the circuits of the whole model (a supply's output, a load's draw): a key that saw them
     would read them, which the facet store's key does. So its line re-measures each run, cheaply: the solve replays."""
@@ -173,8 +173,8 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
     default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient` °C. Every
     temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
-    puts a box's inside air between its parts and the room. Long cables are split along their length. Deferred:
-    `aicad analyse FILE` runs it."""
+    puts a box's inside air between its parts and the room. Long cables are split along their length. Heavy alone:
+    `aicad analyse FILE` or `aicad build --level heavy` runs it."""
     line = caller_source()
     if not isinstance(convection, Convection):
         raise ModelError(f"thermal.network(convection=) takes thermal.FREE_AIR or thermal.convection(h, low, high), "

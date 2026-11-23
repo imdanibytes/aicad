@@ -126,9 +126,9 @@ class HotResistance:
 
 @dataclass(frozen=True, eq=False)
 class ResistanceAnalysis(Declaration):
-    """`resistance(at="temperature")`'s declaration: the cables' resistance at their solved temperature. Deferred (run
-    by `aicad analyse` or `--only electrics.resistance`); a `thermal.network` of the same checks() reads it through
-    its heat, so the two are one coupling group."""
+    """`resistance(at="temperature")`'s declaration: the cables' resistance at their solved temperature. Heavy alone
+    (run by `aicad analyse`, `--level heavy` or `--only electrics.resistance`); a `thermal.network` of the same checks()
+    reads it through its heat, so the two are one coupling group."""
 
     measured_by = Measured("aicad.kits.electrics_facets.kernel.resistance_reader:measure_resistance")
 

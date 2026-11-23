@@ -41,7 +41,7 @@ class Under(Assembly):
 
 
 def _order(cls):
-    r = build(cls(), deferred=True)
+    r = build(cls(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     return r, c
 
@@ -57,7 +57,7 @@ def test_two_legs_finds_the_lift_then_the_slide():
     from aicad.checks import Reach
     from aicad.kernel import states as S
 
-    node = build(Under(), deferred=True).built
+    node = build(Under(), level="heavy").built
     decl = Reach(targets=(), at=None, desk=False, empty=(), name="t", source=None)
     _, bodies = S._scene_bodies(node, decl, None, frozenset())
     mine = [b for b in bodies if b.key == "tile"]

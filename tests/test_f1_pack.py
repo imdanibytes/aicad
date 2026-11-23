@@ -31,7 +31,7 @@ def _kit(tmp, toml: str = ""):
 @pytest.fixture(scope="module")
 def pack(tmp_path_factory):
     root = _kit(tmp_path_factory.mktemp("k"))
-    result = build_file("parts/kit.py", root=root, deferred=True)
+    result = build_file("parts/kit.py", root=root, level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=root / "out")
     assert "error" not in reply, reply
@@ -159,18 +159,19 @@ def test_the_pack_refuses_a_build_without_checks(tmp_path):
     assert out["error"]["code"] == "bad-export-args" and "--no-checks" in out["error"]["message"], out
 
 
-def test_the_pack_refuses_a_build_that_skipped_the_build_order(tmp_path):
+def test_the_pack_refuses_a_build_below_heavy_that_skipped_the_build_order(tmp_path):
     root = _kit(tmp_path)
     result = build_file("parts/kit.py", root=root)
     out = export(result, "fab", out_dir=tmp_path / "o")
-    assert out["error"]["code"] == "bad-export-args" and "deferred=True" in out["error"]["message"], out
+    assert out["error"]["code"] == "bad-export-args" and 'level="heavy"' in out["error"]["message"], out
+    assert "ran its checks at fast" in out["error"]["message"], out
 
 
 def test_the_pack_refuses_a_failing_build_naming_the_first_failure(tmp_path):
     root = _kit(tmp_path)
     kit = root / "parts" / "kit.py"
     kit.write_text(kit.read_text().replace("M5, 16 * mm", "M5, 4 * mm"))
-    result = build_file("parts/kit.py", root=root, deferred=True)
+    result = build_file("parts/kit.py", root=root, level="heavy")
     assert not result.ok
     out = export(result, "fab", out_dir=tmp_path / "o")
     assert out["error"]["code"] == "export-blocked" and "screw_fits" in out["error"]["message"], out
@@ -184,7 +185,7 @@ def test_a_failing_build_order_blocks_with_its_own_message(tmp_path):
         def checks(self):
             yield build_order(self, order=[self.lid, self.bracket])
 
-    result = build(Bad(), deferred=True)
+    result = build(Bad(), level="heavy")
     [broken] = [c for c in result.checks if not c.passed]
     out = export(result, "fab", out_dir=tmp_path)
     assert out["error"]["code"] == "export-blocked", out
@@ -206,9 +207,9 @@ def test_mcp_and_actions_take_the_format():
     from aicad import actions, mcp_server
     assert "fab" in typing.get_args(mcp_server._ExportFormat)
     assert "fab" in (actions.__doc__ or "")
-    assert actions.runs_deferred("export", {"format": "FAB"}) and not actions.runs_deferred("export",
-                                                                                           {"format": "step"})
-    assert not actions.runs_deferred("build", {"format": "fab"})
+    assert actions.run_level("export", {"format": "FAB"}) == "heavy"
+    assert actions.run_level("export", {"format": "step"}) == "fast"
+    assert actions.run_level("build", {"format": "fab"}) == "fast"
 
 
 # --- the review leftovers ------------------------------------------------------------------------------------
@@ -218,7 +219,7 @@ def test_the_profile_shop_self_does_not_machine_a_printed_part(tmp_path):
     """`[cnc] shop = "self"` reads "self" for every part: the printed bracket still gets its STL and 3MF and no hole
     table or STEP, the cnc plate and cap their STEP and tables."""
     root = _kit(tmp_path, '\n[cnc]\nshop = "self"\n')
-    result = build_file("parts/kit.py", root=root, deferred=True)
+    result = build_file("parts/kit.py", root=root, level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     out = export(result, "fab", out_dir=root / "out")
     assert "error" not in out, out
@@ -285,7 +286,7 @@ class Table(Assembly):
 
 @pytest.fixture(scope="module")
 def table(tmp_path_factory):
-    result = build(Table(), deferred=True)
+    result = build(Table(), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     out = tmp_path_factory.mktemp("t")
     reply = export(result, "fab", out_dir=out)
@@ -338,7 +339,7 @@ def test_a_cut_row_with_no_stock_length_is_a_gaps_line(pack):
 def test_a_clip_screws_length_to_suit_is_a_gaps_line_with_its_fix(tmp_path):
     from tests.test_f1_screws import Clipped
 
-    result = build(Clipped(), deferred=True)
+    result = build(Clipped(), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     out = export(result, "fab", out_dir=tmp_path)
     assert "error" not in out, out
@@ -352,7 +353,7 @@ def test_a_clip_screws_gap_names_the_clips_spec(tmp_path):
     which clip, so a reader could not tell which `ClipSpec(base=)` fills it."""
     from tests.test_f1_screws import Clipped
 
-    result = build(Clipped(), deferred=True)
+    result = build(Clipped(), level="heavy")
     out = export(result, "fab", out_dir=tmp_path)
     assert "error" not in out, out
     gaps = (tmp_path / "fab" / "GAPS.md").read_text()
@@ -407,7 +408,7 @@ def _sneaky(*allows):
 
 
 def test_the_pack_reports_an_unused_pack_code_allow_and_not_a_used_one(tmp_path):
-    result = build(_sneaky("unlisted-hole", "fab-rail-end"), deferred=True)
+    result = build(_sneaky("unlisted-hole", "fab-rail-end"), level="heavy")
     assert not [d for d in result.diagnostics if d.code == "unused-allow"], "the build leaves a pack code unjudged"
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
@@ -419,7 +420,7 @@ def test_the_pack_reports_an_unused_pack_code_allow_and_not_a_used_one(tmp_path)
 
 
 def test_an_unallowed_unlisted_hole_counts_as_one_warning_and_a_gap(tmp_path):
-    reply = export(build(_sneaky(), deferred=True), "fab", out_dir=tmp_path)
+    reply = export(build(_sneaky(), level="heavy"), "fab", out_dir=tmp_path)
     assert [g["where"] for g in reply["gaps"] if "Holes(" in g["what"]] and reply["warnings"] == 1, reply
 
 
@@ -486,7 +487,7 @@ def test_a_model_with_no_machined_part_says_it_has_no_hole_tables(tmp_path):
             self.a = Printed()
             self.b = Printed().at(0 * mm, 0 * mm, 5 * mm)
 
-    result = build(Kit(), deferred=True)
+    result = build(Kit(), level="heavy")
     out = export(result, "fab", out_dir=tmp_path)
     assert "error" not in out, out
     readme = (tmp_path / "fab" / "README.md").read_text()
@@ -597,7 +598,7 @@ def _build_warnings(result) -> int:
 
 
 def test_a_screw_no_stock_length_fits_is_an_unallowed_warning_and_a_gap(tmp_path):
-    result = build(_short_tap(), deferred=True)
+    result = build(_short_tap(), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
@@ -607,7 +608,7 @@ def test_a_screw_no_stock_length_fits_is_an_unallowed_warning_and_a_gap(tmp_path
 
 
 def test_an_allowed_fab_screw_length_is_listed_as_allowed_and_no_warning(tmp_path):
-    result = build(_short_tap("fab-screw-length"), deferred=True)
+    result = build(_short_tap("fab-screw-length"), level="heavy")
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
     assert not [g for g in reply["gaps"] if "no stock length fits" in g["what"]], reply["gaps"]
@@ -633,7 +634,7 @@ def test_a_short_screw_is_an_info_the_pack_reports_and_not_a_gap(tmp_path):
             self.block = Eight()
             self.plate = Clamped()
 
-    result = build(Joint(), deferred=True)
+    result = build(Joint(), level="heavy")
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
     infos = [d for d in reply["diagnostics"] if d["code"] == "fab-screw-length"]
@@ -647,7 +648,7 @@ def test_a_clip_screw_with_a_stock_length_is_reached_not_a_gaps_line(tmp_path):
     the finished machine (`kernel.clip_reach`); reached, it is no gap, and its host's step says so."""
     from tests.test_f1_screws import _one_clip
 
-    result = build(_one_clip()(), deferred=True)
+    result = build(_one_clip()(), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply

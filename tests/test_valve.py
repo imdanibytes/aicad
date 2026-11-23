@@ -137,7 +137,7 @@ def test_its_build_order(tmp_path_factory):
     """Item 2 of plan rev 2: the O-rings ride their parts (`ride`), a thread's sweep envelope is a tube, so the valve
     has a build order again, each step saying how it goes on."""
     root = Path(shutil.copytree(VALVE, tmp_path_factory.mktemp("v") / "valve", ignore=IGNORE))
-    r = build_file("parts/valve.py", root=root, deferred=True, only=["build_order"])
+    r = build_file("parts/valve.py", root=root, level="heavy", only=["build_order"])
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert c.passed, c.message
     steps = {line.split()[1]: line for line in c.message.splitlines() if line[:2].strip().isdigit()}
@@ -156,7 +156,7 @@ def test_a_seal_left_loose_names_ride(tmp_path_factory):
     loose = "\n".join(line for line in text.splitlines() if "self.ride(" not in line)
     assert loose != text
     src.write_text(loose)
-    r = build_file("parts/valve.py", root=root, deferred=True, only=["build_order"])
+    r = build_file("parts/valve.py", root=root, level="heavy", only=["build_order"])
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert not c.passed and c.code == "no-build-order", c.message
     assert "goes on with the part whose groove holds it: ride it on that part" in c.message, c.message

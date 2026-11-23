@@ -53,7 +53,7 @@ def test_each_step_carries_its_way_off_and_travel():
 
 
 def test_a_turned_sub_assemblys_steps_are_in_its_own_axes():
-    r = build(Outer(), deferred=True)
+    r = build(Outer(), level="heavy")
     plans = {p.node: p for p in orders_of(r)}
     inner = plans["outer.bench"]
     for s in inner.steps:
@@ -107,7 +107,7 @@ class Abutting(Assembly):
 def test_an_edge_to_edge_neighbour_is_no_support():
     """Both tiles lift off +z; the one fitted second touches the first only on its side: it rests on the slab alone
     (else an exploded view would stack it on the first, a staircase)."""
-    [plan] = orders_of(build(Abutting(), deferred=True))
+    [plan] = orders_of(build(Abutting(), level="heavy"))
     by = {s.part: s for s in plan.steps}
     assert [s.part for s in plan.steps] == ["slab", "a", "b"]
     assert by["a"].direction == by["b"].direction == (0.0, 0.0, 1.0)
@@ -143,7 +143,7 @@ class Covered(Assembly):
 def test_a_cover_passes_the_board_it_covers():
     """The cover rests on the slab and passes the board (its box round the board's): the distance that clears the
     board's box is the board's top over the cover's bottom, 15mm."""
-    [plan] = orders_of(build(Covered(), deferred=True))
+    [plan] = orders_of(build(Covered(), level="heavy"))
     by = {s.part: s for s in plan.steps}
     assert [s.part for s in plan.steps] == ["slab", "board", "cover"], plan.steps
     # on the slab, and in the board's way up (it came off first): it stays ahead of the board
@@ -165,7 +165,7 @@ def test_a_guided_parts_travel_is_its_slide_off_the_rails_end():
         def checks(self):
             yield build_order(self)
 
-    [plan] = orders_of(build(S2(), deferred=True))
+    [plan] = orders_of(build(S2(), level="heavy"))
     car = next(s for s in plan.steps if s.part == "car")
     assert abs(car.direction[0]) == 1.0 and car.direction[1:] == (0.0, 0.0)
     assert car.travel == pytest.approx(127.7, abs=0.01) and car.extent == pytest.approx(45.4, abs=0.01)
@@ -191,7 +191,7 @@ class Top(Assembly):
 def test_two_levels_of_turns_compose():
     """The bench's +z along Mid's +x, Mid's +z along the world's +y: the bench's own plan still reads in its own axes,
     and its world placement (both turns) carries its lid's way off to Mid's +x in the world."""
-    r = build(Top(), deferred=True)
+    r = build(Top(), level="heavy")
     plans = {p.node: p for p in orders_of(r)}
     assert set(plans) == {"top", "top.mid", "top.mid.bench"}
     for p in plans.values():

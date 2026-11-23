@@ -1,6 +1,7 @@
 """F1 Task 9 (spec §5): build_order plans by greedy disassembly read backwards, verifies, breaks ties support-first,
 keeps an agent's order= or says where it breaks, names what blocks a part no order frees, takes sub-assemblies as
-one unit, and is deferred: a plain build declares it and does not run it."""
+one unit, and is heavy alone (check levels): a fast or medium build declares it and does not run it, and says so above
+its level."""
 
 from aicad import M3, Assembly, Box, Datum, Holes, Part, build, build_order, hole, joint, mm, step_note, xyz
 from tests.reach.test_r2_states import Base, Bracket, Lid, Knob, Shelf
@@ -21,7 +22,7 @@ class Bench(Assembly):
 
 
 def _order(cls, **kw):
-    r = build(cls(), deferred=True, **kw)
+    r = build(cls(), level="heavy", **kw)
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     return r, c
 
@@ -29,7 +30,7 @@ def _order(cls, **kw):
 def test_a_plain_build_declares_it_and_runs_nothing():
     r = build(Bench())
     assert not [c for c in r.checks if c.name.startswith("build_order")]
-    assert r.deferred == ["bench: build_order"], r.deferred
+    assert [(a.level, a.path, a.name, a.state) for a in r.above] == [("heavy", "bench", "build_order", "never")]
 
 
 def test_the_order_goes_base_first_and_verifies():
@@ -162,7 +163,7 @@ def test_a_sub_assembly_goes_on_as_one_unit_after_its_own_order():
         def checks(self):
             yield build_order(self)
 
-    r = build(Outer(), deferred=True)
+    r = build(Outer(), level="heavy")
     orders = [c for c in r.checks if c.name.startswith("build_order")]
     assert {c.path for c in orders} == {"outer", "outer.bench"} and all(c.passed for c in orders)
 
@@ -170,13 +171,13 @@ def test_a_sub_assembly_goes_on_as_one_unit_after_its_own_order():
 def test_only_runs_it():
     r = build(Bench(), only=["build_order"])
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
-    assert c.passed and r.deferred == []
+    assert c.passed and r.above == []
 
 
 def test_the_check_cache_replays_it(tmp_path):
     from aicad.cache import BuildCache
     cache = BuildCache(tmp_path)
-    a, b = [build(Bench(), deferred=True, cache=cache) for _ in range(2)]  # one line: the same key
+    a, b = [build(Bench(), level="heavy", cache=cache) for _ in range(2)]  # one line: the same key
     assert [c.message for c in a.checks] == [c.message for c in b.checks]
     assert b.cache["misses"] == [], b.cache  # the whole verdicts replay: nothing re-measured
 
@@ -185,8 +186,8 @@ def test_a_plain_builds_cached_verdicts_never_stand_in_for_the_packs(tmp_path):
     from aicad.cache import BuildCache
     cache = BuildCache(tmp_path)
     build(Bench(), cache=cache)
-    r = build(Bench(), deferred=True, cache=cache)
-    assert [c for c in r.checks if c.name.startswith("build_order")], "the deferred flag is in the verdict key"
+    r = build(Bench(), level="heavy", cache=cache)
+    assert [c for c in r.checks if c.name.startswith("build_order")], "the level is in the verdict key"
 
 
 def test_the_default_at_is_the_nodes_own_reach_positions():
@@ -202,7 +203,7 @@ def test_step_note_refuses_a_part_not_a_child():
         def checks(self):
             yield step_note(Base(), "x")
 
-    r = build(Bad(), deferred=True)
+    r = build(Bad(), level="heavy")
     [c] = [c for c in r.checks if c.name == "checks"]
     assert not c.passed and c.code == "bad-check-args" and "step_note(self.<child>, " in c.message, c.message
     assert c.source and c.source.endswith(f"test_f1_build_order.py:{Bad.checks.__code__.co_firstlineno + 1}")
@@ -228,12 +229,12 @@ def test_build_order_refuses_an_order_of_parts_not_its_children():
     assert not c.passed and c.code == "bad-check-args" and "order=[self.<child>" in c.message, c.message
 
 
-def test_the_text_form_names_the_deferred_check_and_how_to_run_it():
+def test_the_text_form_names_the_heavy_check_and_how_to_run_it():
     r = build(Bench())
-    assert ("build_order on 1 assembly: run by `aicad export --format fab` or `aicad build --only build_order`"
-            in str(r)), str(r)
-    assert r.to_dict()["deferred"] == ["bench: build_order"]
-    assert "deferred" not in build(Bench(), deferred=True).to_dict()
+    assert str(r).splitlines()[1:3] == ["heavy: 1 never run (build_order):", "  aicad build --level heavy"], str(r)
+    assert r.to_dict()["above"] == {"heavy": {"current": [], "stale": [], "never": [
+        {"path": "bench", "name": "build_order", "form": "heavy"}]}}
+    assert build(Bench(), level="heavy").to_dict()["above"] == {}
 
 
 def test_the_record_reads_back_as_the_plan():
@@ -251,11 +252,12 @@ def test_the_record_reads_back_as_the_plan():
 def test_the_pack_runs_a_default_order_where_none_is_declared():
     from aicad.kernel.build_order import orders_of
     from tests.reach.test_r2_states import Bench as Plain
-    r = build(Plain(), deferred=True)
+    r = build(Plain(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert c.passed and "default: no build_order declared" in c.message, c.message
     assert orders_of(r)[0].default
-    assert build(Plain()).deferred == []  # a plain build declares no default
+    # a plain build declares the default too, and leaves it to heavy
+    assert [(a.name, a.state) for a in build(Plain()).above] == [("build_order", "never")]
 
 
 def test_the_check_cache_keeps_it_for_the_next_run_of_an_unchanged_subtree(tmp_path):
@@ -462,18 +464,20 @@ class RootOnly(Assembly):
 def test_an_order_on_the_root_alone_still_orders_each_sub_assembly_by_default():
     from aicad.kernel.build_order import orders_of
 
-    r = build(RootOnly(), deferred=True)
+    r = build(RootOnly(), level="heavy")
     assert r.ok, [c.message for c in r.checks if not c.passed]
     plans = {p.node: p for p in orders_of(r)}
     assert set(plans) == {"root_only", "root_only.bench"}, plans
     assert plans["root_only.bench"].default and not plans["root_only"].default
-    assert build(RootOnly()).deferred == ["root_only: build_order"]  # a plain build adds no default
+    # a plain build declares each, and leaves them to heavy
+    assert [(a.path, a.name) for a in build(RootOnly()).above] == [("root_only", "build_order"),
+                                                                    ("root_only.bench", "build_order")]
 
 
 def test_the_pack_writes_the_sub_assemblys_default_section(tmp_path):
     from aicad.kernel.export import export
 
-    reply = export(build(RootOnly(), deferred=True), "fab", out_dir=tmp_path)
+    reply = export(build(RootOnly(), level="heavy"), "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
     text = (tmp_path / "fab" / "build-order.md").read_text()
     assert "## bench (" in text and "## root_only (" in text, text

@@ -193,7 +193,7 @@ def _area_notes() -> dict[str, tuple[str, ...]]:
         FAB_AREA: (f"  {fab(buy)}: a BOM row for what the model draws no body for; {fab(step_note)}: a note on one "
                    "build step;",
                    f"    {fab(build_order)}: the verified order the children go on; all three go in checks() and are",
-                   "    records or deferred, not checks that fail a plain build (aicad help fab)")}
+                   "    records or heavy alone, not checks that fail a fast build (aicad help fab, aicad help levels)")}
 
 
 # Names exported twice, meaning different things (the tool for reach() versus the part's data).
@@ -442,6 +442,10 @@ _CORE_TOPICS = (
      "wiring to the pin: pins= on ports, cores landed by role or wiring=, wiring_ok, wiring.md, the diagram",
      ("wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and junctions, wiring_ok's rules, "
       "wiring.md, the wiring diagram and FluidNC's pins (the text of aicad help wiring)")),
+    ("levels", "aicad.levels:levels_text",
+     "check levels: fast, medium and heavy, --level, runs_at=, --on, and what a build says above its level",
+     ("check levels: fast, medium and heavy forms of a check, aicad build --level, runs_at= on a declaration, --on, "
+      "and the line a build prints for what a heavier level would still check (the text of aicad help levels)")),
     ("fab", "aicad.fab_help:fab_text",
      "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps",
      ("the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, build order, buy, "

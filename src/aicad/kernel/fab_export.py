@@ -17,9 +17,9 @@ one BOM row, one file and one hole table, which names the instances it covers.
 The pack is written into a temporary directory beside `fab/` and swapped in at the end, so a failed export leaves no
 half pack. Refused: `--no-checks`, `--part` and `--each` (`bad-export-args`, each with its fix, as `--format cables`
 does); a build with errors or a failing check (`export-blocked`, naming the first failure: a failing `build_order`
-among them, with its own message); a build whose checks ran below heavy (`bad-export-args`: check levels); a build
-order that is not verified, as an assembly's default order is not (`no-build-order`, with the fix: declare
-`build_order(self, order=[...])` or `at=`).
+among them, with its own message); a build whose checks ran below heavy with a heavier form unchecked
+(`bad-export-args`: check levels); a build order that is not verified, as an assembly's default order is not
+(`no-build-order`, with the fix: declare `build_order(self, order=[...])` or `at=`).
 
 Kernel."""
 import os
@@ -48,8 +48,8 @@ NO_CHECKS = ("--format fab reads the checked build (the screws, the build order)
              "--no-checks (aicad export FILE --format fab)")
 WHOLE_MODEL = ("--format fab writes the whole model's pack: drop {words} (aicad export FILE --format fab "
                "[--out DIR])")
-NOT_HEAVY = ("this build ran its checks at {level}, and the pack needs heavy (build_order, the full sweeps): build with "
-             "level=\"heavy\" (aicad export FILE --format fab does; aicad build FILE --level heavy runs the same)")
+NOT_HEAVY = ("this build ran its checks at {level} and did not check {unchecked} at heavy, which the pack needs: build "
+             "with level=\"heavy\" (aicad export FILE --format fab does; aicad build FILE --level heavy runs the same)")
 
 
 class FabBlocked(AicadError):
@@ -72,9 +72,12 @@ def _refuse(result, part, each) -> None:
         n = len(failed)
         raise FabBlocked(f"export refused: the build has {n} failing check{'s' if n != 1 else ''} to fix first; the "
                          f"first, {first.path}.{first.name}: {first.message}")
-    level = getattr(result, "level", None)
-    if level is not None and level != "heavy":  # check levels: a pack never ships on a coarse pass (#50)
-        raise AicadError(NOT_HEAVY.format(level=level), code=BAD_ARGS_CODE)
+    # check levels: a pack never ships on a coarse pass (#50): a build below heavy is one only when a heavier form it
+    # declared has no current result (one that is current counts as run, and a current failure failed it above)
+    unchecked = [a.name for a in result.above if a.state != "current"] if result.level not in (None, "heavy") else []
+    if unchecked:
+        raise AicadError(NOT_HEAVY.format(level=result.level, unchecked=", ".join(dict.fromkeys(unchecked))),
+                         code=BAD_ARGS_CODE)
 
 
 def _owed(root) -> list:

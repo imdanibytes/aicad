@@ -27,7 +27,7 @@ def _rig(height: int, over: int, tool: str) -> tuple[bool, bool]:
             self.tap = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.deck)
 
     rig = type("R", (Rig,), {"tool": TOOLS[tool], "hood": Hood})
-    r = build(rig(), deferred=True)
+    r = build(rig(), level="heavy")
     got = {c.name.split("(")[0]: c.passed for c in r.checks}
     return got["reach"], got["build_order"]
 

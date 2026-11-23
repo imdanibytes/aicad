@@ -12,6 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 
 from aicad.core.units import Quantity, mm, require, value_text
+from aicad.levels import check_runs_at
 from aicad.errors import AicadError, caller_source
 
 AXES = ("x", "y", "z")
@@ -147,7 +148,6 @@ class Stack:
         `within=True` passes a part that lies inside its level (a button shorter than the OLED beside it).
         Its failure names both ends. `runs_at=` moves it to a heavier level, as on any check (`aicad.levels`)."""
         from aicad.core.declaration import StackCheck, check_part
-        from aicad.levels import check_runs_at
 
         source = caller_source()
         self._index(layer)

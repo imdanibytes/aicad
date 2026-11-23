@@ -5,7 +5,7 @@ file:
   class says) read from a backbone view of its own (`toy_rating`, a kernel reader named by a string);
 - a plugin a user asks for, `toy.noise(extra=)`: each leaf of its assembly at its rating plus `extra`, banded ±3 dB,
   stored by the facet store like any built-in kit's;
-- a deferred check of its own, `toy.quiet_ok(part, below=)`, raising its own code `too-loud` (allowable, raised only
+- a heavy check of its own, `toy.quiet_ok(part, below=)`, raising its own code `too-loud` (allowable, raised only
   by an analysis: never `unused-allow` in a build);
 - a help topic (`aicad help toy`, `aicad://reference/toy`), a material property (`[materials.<name>] damping`),
   `aicad analyse`'s table (`loudness`, its own cell) and its JSON list (`noises`).
@@ -79,7 +79,7 @@ class Noise:
 
 @dataclass(frozen=True, eq=False)
 class NoiseAnalysis(Declaration):
-    """`toy.noise(extra=)`: deferred, an analysis, never kept by the check cache (its solve is the facet store's)."""
+    """`toy.noise(extra=)`: heavy alone, an analysis, never kept by the check cache (its solve is the facet store's)."""
 
     measured_by = Measured(f"{__name__}:measure_noise")
 

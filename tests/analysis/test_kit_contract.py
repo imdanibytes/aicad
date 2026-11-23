@@ -1,6 +1,6 @@
 """The analysis kit contract (analysis layer spec §2.8): a new analysis plugs in as one self-contained kit, with no
 edits to core files. `tests/analysis/toy_kit.py` is such a kit, registered here for a block: a facet with a fallback
-writer and its own backbone view, a plugin a user asks for, a deferred check with its own diagnostic code, a help
+writer and its own backbone view, a plugin a user asks for, a heavy check with its own diagnostic code, a help
 topic (from `toy_kit.help.toml` beside it, `aicad.kit_help`), a material property, an `aicad analyse` table and JSON list, and a solve cached by the facet store. Every one
 of them reaches the core's commands through the registry alone; nothing in `src/aicad` names it."""
 import json
@@ -134,7 +134,7 @@ def test_the_mcp_server_serves_its_page(kit):
 def test_a_build_declares_its_analysis_and_runs_it_only_when_asked(kit):
     plain = build(Rig())
     assert not [c for c in plain.checks if c.name.startswith("toy.")]
-    assert any(label.endswith("[analysis: toy]") for label in plain.deferred), plain.deferred
+    assert any(a.name.startswith("toy.") and a.level == "heavy" for a in plain.above), plain.above
     asked = build(Rig(), only=["toy"])
     got = {c.name: c for c in asked.checks}
     assert got["toy.noise"].status == "pass" and "loudest rig.loud 50 dB" in got["toy.noise"].message

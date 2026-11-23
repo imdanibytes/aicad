@@ -1,6 +1,6 @@
 """X1 Task 5 (spec §4): `aicad render --explode [FACTOR] --explode-depth N --steps --show-flexible` writes
 `<part>-explode-<view>.png`, prints the not-exploded lines once after the paths (the JSON carries them), and runs the
-deferred build orders itself when the build ran none; the MCP `render` tool takes the same fields; `aicad help render`
+build orders itself (heavy) when the build ran none; the MCP `render` tool takes the same fields; `aicad help render`
 says what exploding reads and moves."""
 import json
 import shutil
@@ -30,7 +30,7 @@ def _run(capsys, *argv) -> tuple[int, str]:
 
 
 def test_explode_steps_writes_its_file_and_prints_the_legend(kit, capsys):
-    """A plain read's build runs no build order: the render runs the deferred one (named parts from the root)."""
+    """A plain read's build runs no build order: the render runs it, at heavy (named parts from the root)."""
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--steps")
     assert code == 0, out
     path = kit / "out" / "kit-explode-iso.png"

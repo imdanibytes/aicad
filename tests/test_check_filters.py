@@ -192,11 +192,11 @@ def test_only_runs_the_checks_it_names_and_says_the_build_is_partial():
     assert _names(result) == ["reach board", "turns x"]
     assert (result.partial.run, result.partial.of) == (2, 5)
     assert result.passed and not result.ok  # what ran passed; a partial build is never ok
-    assert format_result(result) == "partial — 2 of 5 checks run (--only reach,turns), 2 checks passed"
+    assert format_result(result) == "partial — 2 of 5 checks run (--only reach,turns), 2 checks passed at fast"
     reply = result.to_dict()
     assert reply["ok"] is False and "checked" not in reply
     assert reply["partial"] == {"only": ["reach", "turns"], "skip": [], "run": 2, "of": 5, "passed": True}
-    assert build_summary(reply) == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 0,
+    assert build_summary(reply) == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 0, "level": "fast",
                                     "partial": reply["partial"]}
 
 
@@ -204,8 +204,8 @@ def test_a_failure_among_the_checks_run_fails_the_partial_build():
     result = build(Kit(), only=["cables_ok"])
     assert _names(result) == ["cables_ok route", "cables_ok slack"]
     assert not result.passed and not result.ok
-    assert format_result(result).splitlines()[0] == ("FAILED — 2 of 5 checks run (--only cables_ok), 1 check passed, "
-                                                     "1 failed")
+    assert format_result(result).splitlines()[0] == ("FAILED — 2 of 5 checks run (--only cables_ok), 1 check passed at "
+                                                     "fast, 1 failed")
     assert result.to_dict()["partial"]["passed"] is False
 
 
@@ -214,7 +214,7 @@ def test_skip_runs_all_but_the_checks_it_names_and_narrows_only():
     result = build(Kit(), only="cables_ok,reach", skip="cables_ok slack")
     assert _names(result) == ["cables_ok route", "reach board"]
     assert format_result(result) == ("partial — 2 of 5 checks run (--only cables_ok,reach --skip cables_ok slack), "
-                                     "2 checks passed")
+                                     "2 checks passed at fast")
 
 
 def test_a_check_run_in_a_partial_build_is_the_same_as_in_the_full_build():
@@ -239,7 +239,7 @@ def test_refuse_unknown_false_keeps_a_prefix_that_starts_no_name():
     result = build(Kit(), only="typo", refuse_unknown=False)
     assert result.checks == [] and result.checked and (result.partial.run, result.partial.of) == (0, 5)
     assert result.partial.names == tuple(NAMES)
-    assert format_result(result) == "partial — 0 of 5 checks run (--only typo), 0 checks passed"
+    assert format_result(result) == "partial — 0 of 5 checks run (--only typo), 0 checks passed at fast"
 
 
 def test_card_rules_are_kept_or_skipped_by_their_names_too():
@@ -262,7 +262,7 @@ def test_a_check_of_an_exported_part_is_chosen_by_the_name_its_row_shows():
     skipped = build(Outer(), skip="gap(shelf.low")
     assert _names(skipped) == ["reach nothing"] and (skipped.partial.run, skipped.partial.of) == (1, 2)
     refused = build(Outer(), only="gap(low")
-    assert "whose check names start with: gap (1), reach (1);" in refused.diagnostics[-1].message
+    assert "whose check names start with: build_order (1), gap (1), reach (1);" in refused.diagnostics[-1].message
 
 
 def test_a_failed_checks_is_reported_whatever_the_filter_keeps():
@@ -277,7 +277,8 @@ def test_a_failed_checks_is_reported_whatever_the_filter_keeps():
     result = build(Oops(), only="reach")
     assert [(c.name, c.status) for c in result.checks] == [("reach a", "pass"), ("checks", "fail")]
     assert (result.partial.run, result.partial.of) == (2, 2)
-    assert format_result(result).splitlines()[0] == "FAILED — 2 of 2 checks run (--only reach), 1 check passed, 1 failed"
+    assert format_result(result).splitlines()[0] == ("FAILED — 2 of 2 checks run (--only reach), 1 check passed at fast, "
+                                                     "1 failed")
 
 
 def test_a_partial_build_calls_no_port_or_allow_unused():
@@ -328,14 +329,15 @@ def test_a_partial_build_neither_replays_nor_stores_the_verdicts(project):
 PREFIXES = st.lists(st.sampled_from(["c", "cables_ok", "cables_ok s", "Cables", "min", "min_wall", "reach", "r",
                                      "turns x", "t", "zz", "x", "gap", "gap(shelf", "gap(shelf.low", "gap(low"]),
                     max_size=3)
-FULL = {}  # each model's full build's checks, built once
+FULL = {}  # each model's full build, built once
 
 
 @given(model=st.sampled_from([Kit, Outer]), only=PREFIXES, skip=PREFIXES)
 def test_fuzz_a_filtered_build_runs_exactly_the_kept_checks_as_the_full_build_does(model, only, skip):
     """Of a part's own checks (Kit) and of an exported part's (Outer, A1 naming): the names the filter reads are the
     names the full build's rows show."""
-    full = FULL.setdefault(model, build(model()).checks)
+    whole = FULL.setdefault(model, build(model()))
+    full = whole.checks
     chosen = CheckFilter.of(only, skip)
     result = build(model(), only=only, skip=skip, refuse_unknown=False)
     if chosen is None:
@@ -344,7 +346,11 @@ def test_fuzz_a_filtered_build_runs_exactly_the_kept_checks_as_the_full_build_do
     kept = [c for c in full if chosen.wants(c.name)]
     assert result.checks == kept
     assert (result.partial.run, result.partial.of) == (len(kept), len(full))
-    assert result.partial.names == tuple(c.name for c in full)
+    # every declared check's name, so `aicad test --only` knows one heavier than the level (check levels): the full
+    # build's rows, and the checks it lists above its level (an assembly's default build_order, heavy alone)
+    heavier = {a.name for a in whole.above}
+    assert tuple(n for n in result.partial.names if n not in heavier) == tuple(c.name for c in full)
+    assert set(result.partial.names) - {c.name for c in full} == heavier
     assert not result.ok and not format_result(result).startswith("ok")  # never reads as a pass
     strict = build(model(), only=only, skip=skip)
     unknown = chosen.unknown([c.name for c in full])
@@ -358,7 +364,7 @@ def test_fuzz_a_filtered_build_runs_exactly_the_kept_checks_as_the_full_build_do
 def test_aicad_build_only_is_partial_and_exits_3_when_what_ran_passed(project, capsys):
     code, out = _run(capsys, "build", "parts/kit.py", "--only", "reach", "--only", "min_wall", "--no-skills")
     assert code == PARTIAL_EXIT == 3
-    assert out.splitlines()[1] == "partial — 2 of 4 checks run (--only reach,min_wall), 2 checks passed"
+    assert out.splitlines()[1] == "partial — 2 of 4 checks run (--only reach,min_wall), 2 checks passed at fast"
     code, out = _run(capsys, "build", "parts/kit.py", "--skip", "min", "--checks", "--no-skills")
     assert code == 3
     assert [row.split("  pass  ")[1].split("  ")[0] for row in out.splitlines()[2:]] == [
@@ -368,7 +374,7 @@ def test_aicad_build_only_is_partial_and_exits_3_when_what_ran_passed(project, c
 def test_aicad_build_only_exits_1_when_what_ran_failed(project, capsys):
     code, out = _run(capsys, "build", "parts/kit.py", "--only", "cables_ok", "-o", "slack=1mm", "--no-skills")
     assert code == 1
-    assert out.splitlines()[1] == "FAILED — 2 of 4 checks run (--only cables_ok), 1 check passed, 1 failed"
+    assert out.splitlines()[1] == "FAILED — 2 of 4 checks run (--only cables_ok), 1 check passed at fast, 1 failed"
 
 
 def test_aicad_build_json_says_partial_and_not_ok(project, capsys):
@@ -400,8 +406,8 @@ def test_aicad_test_with_a_filter_is_never_ok(project, capsys):
     code, out = _run(capsys, "test", "--only", "cables_ok")
     assert code == 3
     assert out.splitlines() == [
-        "parts/kit.py  partial — 2 of 4 checks run (--only cables_ok), 2 checks passed",
-        "parts/plate.py  partial — 0 of 1 check run (--only cables_ok), 0 checks passed",
+        "parts/kit.py  partial — 2 of 4 checks run (--only cables_ok), 2 checks passed at fast",
+        "parts/plate.py  partial — 0 of 1 check run (--only cables_ok), 0 checks passed at fast",
         "partial — 2 of 5 checks run (--only cables_ok) in 2 parts, all passed: not a pass of the project (aicad "
         "test without --only and --skip runs every check)",
     ]
@@ -501,7 +507,8 @@ def test_the_mcp_build_takes_only_and_skip(tools, project, capsys):
     assert reply["ok"] is False and reply["build"]["partial"] == reply["partial"] == {
         "only": ["cables_ok", "reach"], "skip": ["cables_ok slack"], "run": 2, "of": 4, "passed": True}
     text = result.content[0].text.splitlines()
-    assert text[0] == "build partial — 2 of 4 checks run (--only cables_ok,reach --skip cables_ok slack), 2 checks passed"
+    assert text[0] == ("build partial — 2 of 4 checks run (--only cables_ok,reach --skip cables_ok slack), 2 checks passed "
+                       "at fast")
     expected = json.loads(_run(capsys, "build", "parts/kit.py", "--only", "cables_ok,reach", "--skip", "cables_ok slack",
                                "--json")[1])
     assert [c["name"] for c in reply["checks"]] == [c["name"] for c in expected["checks"]]

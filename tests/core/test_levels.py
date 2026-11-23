@@ -465,7 +465,8 @@ def test_the_pack_refuses_a_build_below_heavy():
     result = build(Pair())
     with pytest.raises(AicadError) as err:
         _refuse(result, None, False)
-    assert err.value.code == "bad-export-args" and str(err.value) == NOT_HEAVY.format(level="fast")
+    assert err.value.code == "bad-export-args"
+    assert str(err.value) == NOT_HEAVY.format(level="fast", unchecked="build_order, min_wall")
 
 
 @pytest.fixture(scope="module")

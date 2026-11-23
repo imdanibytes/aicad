@@ -19,8 +19,9 @@
   same checks() that writes `modulus`), so a hot modulus lowers the mode.
 - `vibration.mode_ok(at_least=)`: the lumped first mode over a floor, `mode-too-low` under it.
 
-Deferred, as every analysis: `aicad analyse FILE` or `aicad build --only vibration` runs it; a plain build never
-does. Pure Python here; the kernel side is `aicad.kits.vibration.kernel.modes_reader`."""
+Heavy alone, as every analysis: `aicad analyse FILE`, `aicad build --level heavy` or `aicad build --only vibration`
+runs it; a fast or medium build never does. Pure Python here; the kernel side is
+`aicad.kits.vibration.kernel.modes_reader`."""
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -128,7 +129,7 @@ def _hz(value, where: str, source: str) -> float:
 class ModesAnalysis(Declaration):
     """`vibration.modes(of=)`'s declaration: `first_mode[structure]` of the checking assembly from the loop of `of` (a
     stiffness check's declaration of the same checks(), or its name; None: the only one), with `modulus`
-    from `modulus=` (the name of the analysis of the same checks() that writes it, where several do). Deferred and
+    from `modulus=` (the name of the analysis of the same checks() that writes it, where several do). Heavy alone and
     unkept by the check cache: its loop's key would have to see what the stiffness check's sees, and the facet
     store keys its solve on the loop's modes by value."""
 
@@ -226,7 +227,7 @@ def modes(*, of=None, modulus: str | None = None, name: str | None = None) -> Mo
     """The first mode of this assembly, `first_mode[structure]`, from the loop of `of` (a `structure.stiffness_ok` or
     kit's check built on it, declared in the same checks(), or its name; left out: the only one), in `checks()`:
     `yield vibration.modes(of=arm)`. `modulus=` names the analysis of the same checks() that writes `modulus`
-    where several do. Deferred: `aicad analyse FILE` or `aicad build --only vibration` runs it."""
+    where several do. Heavy alone: `aicad analyse FILE`, `--level heavy` or `aicad build --only vibration` runs it."""
     line = caller_source()
     if of is not None and not isinstance(of, (str, Declaration)):
         raise ModelError(f"vibration.modes(of=) takes a stiffness check's declaration of the same checks() (arm = "

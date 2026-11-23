@@ -146,7 +146,7 @@ def test_the_fixture_reads_the_same_without_sharing(tmp_path, monkeypatch):
 
 
 def _fab(root: Path) -> dict:
-    result = build_file("parts/kit.py", root=root, deferred=True)
+    result = build_file("parts/kit.py", root=root, level="heavy")
     assert result.ok, str(result)
     reply = export(result, "fab", out_dir=root / "out")
     assert "error" not in reply, reply
@@ -168,7 +168,7 @@ def test_the_fixtures_fab_pack_is_byte_identical_without_sharing(tmp_path, monke
     for share in (False, True):
         monkeypatch.setattr(E, "SHARE_INSTANCES", share)
         root = Path(shutil.copytree(MACHINE, tmp_path / f"ms{share}"))
-        result = build_file(TARGET, root=root, deferred=True)
+        result = build_file(TARGET, root=root, level="heavy")
         assert result.ok, str(result)
         reply = export(result, "fab", out_dir=root / "out")
         assert "error" not in reply, reply

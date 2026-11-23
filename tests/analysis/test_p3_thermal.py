@@ -141,9 +141,7 @@ def test_two_networks_need_a_name_and_network_picks_one():
     assert lines["hot_ok"].passed and "top 71.8°C" in lines["hot_ok"].message, lines["hot_ok"].message
 
 
-def test_only_thermal_selects_by_kind_and_a_plain_build_owes_the_pack_nothing():
-    from aicad.diagnostics import deferred_text, owed_to_pack
-
+def test_only_thermal_selects_by_kind_and_a_plain_build_leaves_the_analyses_to_heavy():
     class Named(Pair):
         def checks(self):
             yield thermal.source(self.top, 5 * W)
@@ -153,11 +151,10 @@ def test_only_thermal_selects_by_kind_and_a_plain_build_owes_the_pack_nothing():
     ran = build(Named(), only=["thermal"])
     assert {c.name for c in ran.checks} == {"bay", "cpu"}
     plain = build(Named())
-    assert len(plain.deferred) == 2 and not owed_to_pack(plain.deferred), plain.deferred
-    assert deferred_text(plain.deferred) == "bay, cpu on 1 assembly: run by `aicad analyse FILE` or " \
-                                            "`aicad build --only thermal`"
-    pack = build(Named(), deferred=True)  # the fab pack's run: no analysis runs, none owed
-    assert not [c for c in pack.checks if c.name in ("bay", "cpu")] and not pack.deferred
+    assert [(a.level, a.name, a.state) for a in plain.above] == [("heavy", "bay", "never"), ("heavy", "cpu", "never")]
+    assert str(plain).splitlines()[1:3] == ["heavy: 2 never run (bay, cpu):", "  aicad build --level heavy"]
+    heavy = build(Named(), level="heavy")  # the analyses are heavy checks: a heavy build (and the fab pack's) runs them
+    assert {c.name for c in heavy.checks} == {"bay", "cpu"} and heavy.above == []
 
 
 def test_a_part_stated_twice_warns():
@@ -174,7 +171,7 @@ def test_a_part_stated_twice_warns():
 def test_a_plain_build_declares_and_runs_none():
     result = build(Pair())
     assert not [c for c in result.checks if c.name.startswith("thermal")]
-    assert any("thermal.network" in d for d in result.deferred)
+    assert any(a.name.startswith("thermal.network") and a.level == "heavy" for a in result.above), result.above
 
 
 def test_temps_ok_without_a_network_names_the_line():

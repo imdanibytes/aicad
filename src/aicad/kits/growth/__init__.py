@@ -66,7 +66,7 @@ def temperature_writers(declared: list, network: str | None = None) -> list:
 @dataclass(frozen=True, eq=False)
 class FreeAnalysis(Declaration):
     """`growth.free(anchor=, t_ref=, network=)`: the free thermal expansion of the checking assembly's parts from
-    `anchor` at `t_ref` °C. Deferred and unkept by the check cache (the facet store keeps its solve); it reads
+    `anchor` at `t_ref` °C. Heavy alone and unkept by the check cache (the facet store keeps its solve); it reads
     `temperature` by name (`network=` names which of several analyses that write it)."""
 
     measured_by = Measured(f"{_KERNEL}:measure_free")
@@ -90,7 +90,7 @@ def free(*, anchor, t_ref=T_REF, network: str | None = None, name: str | None = 
     Each part's strain α·(T − t_ref) and each port's shift from `anchor` (a part: held at its middle; a port: held at
     its point) along the joints between parts, each part growing about the point its path enters it. T from this
     checks()' `thermal.network` (`network=` names one of several), else each part's service_temp. Free expansion only:
-    no thermal stress, no bowing. Deferred: `aicad analyse FILE` runs it."""
+    no thermal stress, no bowing. Heavy alone: `aicad analyse FILE` or `aicad build --level heavy` runs it."""
     line = caller_source()
     if isinstance(anchor, Port):
         if anchor.kind not in PLACED:

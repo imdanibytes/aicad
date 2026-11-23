@@ -62,7 +62,7 @@ class Keyed(Assembly):
 
 
 def test_a_key_comes_off_with_its_shaft_through_the_hub():
-    r = build(Keyed(), deferred=True)
+    r = build(Keyed(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert c.passed, c.message
     steps = [line.split()[1] for line in c.message.splitlines()[1:] if line.strip()[:1].isdigit()]

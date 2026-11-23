@@ -39,7 +39,7 @@ class Screwed(Assembly):
 
 
 def _order(part):
-    r = build(part, deferred=True)
+    r = build(part, level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     return c
 

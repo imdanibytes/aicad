@@ -22,7 +22,7 @@ from tests.w3_fixtures import Bay, Load, Src
 
 @pytest.fixture(scope="module")
 def bay(tmp_path_factory):
-    result = build(Bay(), deferred=True)
+    result = build(Bay(), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     out = tmp_path_factory.mktemp("bay")
     for kind in ("fab", "cables"):
@@ -100,7 +100,7 @@ def test_a_hot_bay_derates_the_table_by_the_checks_own_ambient():
     class Hot(Bay):
         ambient = 60
 
-    result = build(Hot(), deferred=True)
+    result = build(Hot(), level="heavy")
     rows = _table_text(power_table("bay", circuits_for(result.built.part), electrics_records(result)))
     head = next(r for r in rows if r[0] == "supply")
     assert head[4] == "derated at 60°C"
@@ -199,7 +199,7 @@ NO_SECTION = CableSpec("FIX_NOSECTION", od=5 * mm, cores=2, k_moving=7.5, k_fixe
 
 
 def test_gaps_lists_each_unread_fit():
-    result = build(_NoSection(), deferred=True)
+    result = build(_NoSection(), level="heavy")
     [fit] = [g for g in electrics_gaps(result) if "fit not read" in g.what]
     assert "section is unpublished" in fit.what and "mm2=" in fit.fill, fit
 
@@ -211,7 +211,7 @@ def test_an_unread_fit_is_read_from_the_links_fields_not_its_words(monkeypatch):
 
     import aicad.electrics.links as lk_mod
 
-    result = build(_NoSection(), deferred=True)
+    result = build(_NoSection(), level="heavy")
     before = [g for g in electrics_gaps(result) if "FERRULE_05" in g.what and "terminal" in g.what]
     real = lk_mod.links
     monkeypatch.setattr(lk_mod, "links", lambda *a, **k: [dataclasses.replace(x, basis="") for x in real(*a, **k)])
@@ -242,7 +242,7 @@ class _Unchecked(Bay):
 def test_a_model_that_never_calls_electrics_ok_gets_no_assumed_power_table(tmp_path):
     """Task 9 review I3: no electrics_ok, no ambient or margin declared: power.tsv is one line saying so, never a
     table at 40°C that "passes"."""
-    result = build(_Unchecked(), deferred=True)
+    result = build(_Unchecked(), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     assert not electrics_records(result)
     reply = export(result, "fab", out_dir=tmp_path)
@@ -268,7 +268,7 @@ class _Tight(Assembly):
 
 def test_mean_wells_70_percent_can_be_over_where_the_margin_passes():
     """The spec's own example row (§7): the 20% margin passes, Mean Well's 70% load does not."""
-    result = build(_Tight(), deferred=True)
+    result = build(_Tight(), level="heavy")
     rows = _table_text(power_table("m", circuits_for(result.built.part), electrics_records(result)))
     supply = rows[1]
     assert supply[5] == "7.5A" and supply[6] == "75% (20% margin: passes; Mean Well's 70%: over)", supply
@@ -281,5 +281,5 @@ def test_a_model_without_a_supply_writes_no_power_table(tmp_path):
         def checks(self):
             yield from cables_ok(self)
 
-    result = build(Plain(), deferred=True)
+    result = build(Plain(), level="heavy")
     assert power_table("m", circuits_for(result.built.part), {}) == ""

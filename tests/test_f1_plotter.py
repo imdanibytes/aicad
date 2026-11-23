@@ -21,7 +21,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 @pytest.fixture(scope="module")
 def pack(tmp_path_factory):
     root = Path(shutil.copytree(PLOTTER, tmp_path_factory.mktemp("p") / "plotter", ignore=IGNORE))
-    result = build_file("parts/plotter.py", root=root, deferred=True)
+    result = build_file("parts/plotter.py", root=root, level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=root / "out")
     assert "error" not in reply, reply

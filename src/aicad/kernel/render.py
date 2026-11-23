@@ -973,7 +973,7 @@ def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), hig
                section=None, print_pose=False, explode=None, explode_depth=None, show_flexible=False,
                steps=False, field=None) -> tuple[list, int, int]:
     """`(view names, width, height)`: `render`'s arguments checked as far as they can be without the build, each
-    refusal `bad-render-args` (X1: the render action calls it before it runs the deferred build orders, so a refused
+    refusal `bad-render-args` (X1: the render action calls it before it runs the build orders (heavy), so a refused
     request never waits for them)."""
     if print_pose and part is None:
         raise AicadError("print_pose renders one part in its print pose: name it with part= (--part)",

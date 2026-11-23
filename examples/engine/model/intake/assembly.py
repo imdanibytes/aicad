@@ -62,6 +62,9 @@ class Intake(Assembly):
                             for i in range(len(CYL_X))]
         self.upper_rings = [fluid.ORing(UPPER_GLAND, UPPER_RING * mm).at(*(c * mm for c in tip(i)), axis=a)
                             for i in range(len(CYL_X))]
+        for injector, lower, upper in zip(self.injectors, self.lower_rings, self.upper_rings):
+            self.ride(lower, on=injector)  # each injector's two O-rings in its own grooves: they go on with it
+            self.ride(upper, on=injector)
         self.rail = FuelRail()
         ry, rz = rail_axis_yz()
         self.rail_bolts = [Screw("ISO 4017 M6", length=RAIL_BOLT * mm).at(x * mm, (ry + POST_DY) * mm,

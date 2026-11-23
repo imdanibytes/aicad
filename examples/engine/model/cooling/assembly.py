@@ -55,6 +55,7 @@ class Cooling(Assembly):
         # the thermostat on the head's rear face; the intake gallery's front mouth plugged
         self.stat_housing = ThermostatHousing()
         self.thermostat = Thermostat()
+        self.ride(self.thermostat, on=self.stat_housing)  # dropped into its housing's recess, then bolted on with it
         self.stat_ring = fluid.ORing(STAT_GLAND, 0 * mm).at(STAT_BACK * mm, STAT_Y * mm, STAT_Z * mm, axis="-x")
         end = STAT_BACK + STAT_BODY
         self.stat_bolts = [Screw("ISO 4017 M6", length=STAT_BOLT * mm).at(end * mm, y * mm, z * mm, axis="-x")

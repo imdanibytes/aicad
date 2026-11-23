@@ -83,6 +83,11 @@ class Lubrication(Assembly):
         self.drain_ring, self.drain_plug = plug(DRAIN_PLUG, (DRAIN_X, DRAIN_Y, SUMP_FLOOR), "+z", (0, 0, -1))
         self.dipstick_tube = DipstickTube()
         self.dipstick = Dipstick()
+        # the build order's units: the pickup's O-ring in its flange's groove; the tube brazed through the sump's wall,
+        # and the dipstick in it (it flexes round the tube's bend, which the build order's straight moves don't check)
+        self.ride(self.pickup_ring, on=self.pickup)
+        self.ride(self.dipstick_tube, on=self.sump)
+        self.ride(self.dipstick, on=self.dipstick_tube)
         for part in (*self.housing_bolts, *self.pickup_bolts, *self.sump_bolts, self.outlet_plug, self.return_plug,
                      self.riser_plug, self.drain_plug, self.nipple):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "

@@ -94,21 +94,34 @@ def _needs_order(root) -> bool:
     return bool(_owed(root))
 
 
+def _ran(result) -> list:
+    """The checks a build's pack reads: those it ran, and (check levels) the current results above its level, which
+    count exactly as if it ran them (a programmatic fast build after a heavy one holds its build orders there)."""
+    return [*result.checks, *(a.result for a in result.above if a.state == "current" and a.result is not None)]
+
+
+def _not_run(result, where: str) -> str:
+    """Why the build has no build order `where` (" on kit.base", or "" for none at all), and the fix."""
+    level = result.level
+    why = (f"the build ran its checks at {level} and holds no current build_order{where} (heavy alone)"
+           if level not in (None, "heavy") else f"the build ran no build_order{where}")
+    return (f"{why}: build at level=\"heavy\" so the pack can order every assembly (aicad export FILE --format fab "
+            f"does)")
+
+
 def _plans(result) -> list:
-    """The build orders the build ran, sub-assemblies first (post-order of their nodes), each verified; a pack
-    never prints a step that is not (`no-build-order`)."""
+    """The build orders the build ran (or holds current above its level), sub-assemblies first (post-order of their
+    nodes), each verified; a pack never prints a step that is not (`no-build-order`)."""
     from aicad.kernel.build_order import orders_of
 
-    plans = orders_of(result)
+    plans = orders_of(_ran(result))
     if not plans:
         if _needs_order(result.built):
-            raise AicadError("the build ran no build_order: build at level=\"heavy\" so the pack can order "
-                             "the assemblies (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
+            raise AicadError(_not_run(result, ""), code=BAD_ARGS_CODE)
         return []
     missing = sorted(set(_owed(result.built)) - {p.node for p in plans})
     if missing:  # every owed assembly gets its default where it declares none: one missing is a run that skipped it
-        raise AicadError(f"the build ran no build_order on {', '.join(missing)}: build at level=\"heavy\" so the "
-                         f"pack can order every assembly (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
+        raise AicadError(_not_run(result, f" on {', '.join(missing)}"), code=BAD_ARGS_CODE)
     bad = [p.node for p in plans if not p.verified]
     if bad:
         raise AicadError(f"no-build-order: the order of {', '.join(bad)} is not verified, and the pack prints no "

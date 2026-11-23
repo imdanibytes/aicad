@@ -167,6 +167,26 @@ def test_the_pack_refuses_a_build_below_heavy_that_skipped_the_build_order(tmp_p
     assert "ran its checks at fast" in out["error"]["message"], out
 
 
+def test_a_fast_build_whose_build_orders_are_current_above_it_writes_the_pack(tmp_path):
+    """Check levels: a programmatic fast build after a heavy one holds every build_order as a current result above
+    its level: the pack reads its plans from them (no refusal that the build ran none)."""
+    from aicad.cache import BuildCache
+
+    root = _kit(tmp_path)
+    cache = BuildCache(root / ".aicad" / "cache")
+
+    def made(level):  # one line builds both: the root's check keys hold the line that made it
+        return build_file("parts/kit.py", root=root, cache=cache, level=level)
+
+    assert made("heavy").ok
+    fast = made("fast")
+    assert fast.level == "fast" and not any(c.name.startswith("build_order") for c in fast.checks)
+    assert {a.state for a in fast.above if a.name == "build_order"} == {"current"}
+    out = export(fast, "fab", out_dir=tmp_path / "o")
+    assert "error" not in out, out
+    assert "step" in (tmp_path / "o" / "fab" / "build-order.md").read_text()
+
+
 def test_the_pack_refuses_a_failing_build_naming_the_first_failure(tmp_path):
     root = _kit(tmp_path)
     kit = root / "parts" / "kit.py"

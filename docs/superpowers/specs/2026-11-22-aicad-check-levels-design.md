@@ -1,6 +1,6 @@
 # Check levels: fast, medium and heavy checks, coarse to exact (step 1 of the build file)
 
-**Date:** 2026-11-23. **Status:** draft, for Daniel to read. **OCCT IDs:** none needed.
+**Date:** 2026-11-23. **Status:** landed 2026-11-24 (approved by Daniel 2026-11-23). **OCCT IDs:** none needed.
 
 Step 1 of three agreed on 2026-11-22 (write-up: https://claude.ai/artifact/EFe8mdPfjWvq23XxXbTQNC): (1) check levels,
 this spec; (2) a project's own tasks in `project.toml`, `aicad run TASK`; (3) jobs, `--async` and `aicad jobs`. Steps 2
@@ -152,7 +152,37 @@ calling the design done".
 
 ## Outcome
 
-To be completed at close-out. Deliberate deviations from the text above, kept on review:
+Landed on master 2026-11-24 from `claude/project-thread-mppy9l` (plan `2026-11-23-aicad-check-levels-plan.md`): the
+`aicad.levels` forms, `runs_at=` on every declaring function, `deferred` removed, the check key by form and the verdict
+key by level, a heavier result standing in for a lighter one, the last-result index, the line above a build's level
+(current, out of date, never run, not cached), `--level` and `--on PATH`, the fab pack at heavy, graduated sweeps,
+`passages_ok` and `reach`, and their fuzz tests (a lighter failure is a heavy failure). Two reviews; their findings
+fixed (a failure counted once at its own form; exploded renders build at their own level; heavy sweeps read the built
+pose, which a fuzz generator of tangent pins now catches).
+
+**After-probe, the engine** (`examples/engine` on its branch with this merged, 4-CPU cloud box; baseline §1):
+
+| Run | Wall | Before |
+| --- | --- | --- |
+| Cold build, fast | 501 s | 83 min (all checks) |
+| Rebuild, nothing changed, fast | 8 s | 6 s |
+| The dipstick edit, fast | 186 s | 44 min |
+| The dipstick edit, medium | 407 s | 44 min |
+| The dipstick edit, heavy | over 90 min, not finished (the box restarted) | 44 min without build orders |
+
+A fast build says what heavy would still check: `medium: 5 never run (turns(cycle), oil circuit, coolant circuit,
+intake, ...)`. Fast `turns(cycle)` still takes 94s (the cycle's cam drives and belts solved at its three poses), and
+heavy now runs the default `build_order` of every multi-child assembly (36 on the engine), which no `--checks` build
+ran before: heavy is the fab pack's cost.
+
+Carry-overs: graduated forms for `tip_ok` and `cables_ok` (they dominate the router's fast build); fast `passages_ok`'s
+connectivity half; narrower cache keys for the sweeps and `passages_ok` (an edit anywhere invalidates them); a cheaper
+fast form for a timed cycle sweep; steps 2 (a project's `[tasks]`, `aicad run TASK`) and 3 (jobs, `--async`). The
+goldens recorded before levels build through `tests/golden_compare.as_recorded`, which patches the private
+`kernel.measure.run._form` to leave build orders and analyses above heavy as master deferred them; re-recording them at
+plain heavy would retire it.
+
+Deliberate deviations from the text above, kept on review:
 
 - **The fab pack runs the analyses too.** `aicad export --format fab` runs at heavy, and heavy includes the analysis
   kits' checks (vibration, growth, rf, thermal), which before this step ran only under `aicad analyse`. A failed

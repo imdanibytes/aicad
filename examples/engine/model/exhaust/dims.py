@@ -42,7 +42,7 @@ SHIELD_T = 1.2
 SHIELD_Y = (-88.0, -172.0)   # its plate's inner edge and its flange's outer face
 SHIELD_X = 170.0
 SHIELD_DROP = 115.0     # the flange's height down the outside
-BOSS_Y = -98.0
+BOSS_Y = -102.0        # (y) the bolts' heads (11mm across corners) clear of the head's shoulder over them (y -93.5)
 BOSS_X = tuple(x - 15.0 * (1 if x > 0 else -1) for x in CYL_X)  # each 15mm in from its cylinder's line: a key
 # straight up from each bolt clears the head's cover lugs (x +-50, +-150, R12) over the port blocks
 BOSS_D = 16.0

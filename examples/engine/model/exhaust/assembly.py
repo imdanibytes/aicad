@@ -4,8 +4,8 @@ the downpipe's flange, n out of the gas: -z) and `manifold` (its studs' screw_fi
 checks)."""
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.parts import Nut, Screw
-from model.dims import CYL_X
 from model.exhaust.dims import (
+    BOSS_X,
     BOSS_Y,
     FLANGE_FRONT,
     NUT,
@@ -30,7 +30,7 @@ class Exhaust(Assembly):
         self.nuts = [Nut(NUT).at(x * mm, FLANGE_FRONT * mm, z * mm, axis="-y") for x, z in manifold_bolts(-1)]
         self.shield = HeatShield()
         self.shield_bolts = [Screw("ISO 4017 M6", length=SHIELD_BOLT * mm).at(
-            x * mm, BOSS_Y * mm, (SHIELD_Z + SHIELD_T) * mm, axis="-z") for x in CYL_X]
+            x * mm, BOSS_Y * mm, (SHIELD_Z + SHIELD_T) * mm, axis="-z") for x in BOSS_X]
         for part in (*self.studs, *self.shield_bolts):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
                        "tap drill's bore): its engagement is screw_fits'")

@@ -26,6 +26,7 @@ from model.exhaust.dims import (
     BLOCK_END,
     BLOCK_WALL,
     BOSS_D,
+    BOSS_X,
     BOSS_Y,
     COLLECTOR,
     COLLECTOR_WALL,
@@ -79,7 +80,7 @@ class ExhaustManifold(Part):
                 self.flange_at, offset=(x * mm, MOUTH_Z * mm)), (out + FLANGE_BACK) * mm))
             top = MOUTH_Z + h / 2 + BLOCK_WALL
             setattr(self, f"boss_{n}", Extrude(Sketch.circle(BOSS_D / 2 * mm).on(
-                frame(self, f"boss_at_{n}", x, BOSS_Y, top - 1.0, "+z")), (SHIELD_Z - top + 1.0) * mm,
+                frame(self, f"boss_at_{n}", BOSS_X[i], BOSS_Y, top - 1.0, "+z")), (SHIELD_Z - top + 1.0) * mm,
                 taper=DRAFT * deg))
         self.flange_draft = Draft([self.flange.side["-u"], self.flange.side["+u"]], DRAFT * deg,
                                   neutral=self.flange.side["-v"])
@@ -121,7 +122,7 @@ class ExhaustManifold(Part):
         f, o = pattern(self, "stud_holes_at", (0, FLANGE_FRONT, 0), "-y",
                        [(x, FLANGE_FRONT, z) for x, z in manifold_bolts(-1)])
         self.stud_holes = Holes(hole.clearance(M8), at=o).through(f)
-        f, o = pattern(self, "shield_taps_at", (0, 0, SHIELD_Z), "+z", [(x, BOSS_Y, SHIELD_Z) for x in CYL_X])
+        f, o = pattern(self, "shield_taps_at", (0, 0, SHIELD_Z), "+z", [(x, BOSS_Y, SHIELD_Z) for x in BOSS_X])
         self.shield_taps = Holes(hole.tapped(M6, thread_length=11 * mm), depth=13 * mm, at=o).through(f)
         self.cored(*cores, core="the gas's core (chambers, primaries, collector)")
         self.machined(self.flange.start, self.flange.end, self.outlet_face,

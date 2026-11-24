@@ -29,6 +29,7 @@ from model.head.dims import (
     OIL_RISER,
     OIL_Z,
     SADDLES,
+    TOP_Z,
     oil_side_y,
 )
 from model.head.head_casting import HeadCasting
@@ -42,8 +43,10 @@ class Head(Assembly):
     def build(self):
         self.casting = HeadCasting()
         self.gasket = HeadGasket()
-        self.cam_caps = [CamCap(width=w * mm).at(x * mm, cam_y(side) * mm, CAM_Z * mm) for side in (1, -1)
-                         for x, w in SADDLES]
+        # the front caps run on through the front wall's slots over the shafts (`CamCap`'s nose), to the cover's face
+        front = {"nose": (SADDLES[0][0] - SADDLES[0][1] / 2 - HEAD_FRONT) * mm, "rise": (TOP_Z - CAM_Z - CAP_H) * mm}
+        self.cam_caps = [CamCap(width=w * mm, **(front if i == 0 else {})).at(x * mm, cam_y(side) * mm, CAM_Z * mm)
+                         for side in (1, -1) for i, (x, w) in enumerate(SADDLES)]
         self.cap_bolts = [Screw("ISO 4017 M6", length=CAP_BOLT * mm).at(x * mm, (cam_y(side) + dy) * mm,
                                                                            (CAM_Z + CAP_H) * mm, axis="-z")
                           for side in (1, -1) for x, _ in SADDLES for dy in (CAP_BOLT_DY, -CAP_BOLT_DY)]

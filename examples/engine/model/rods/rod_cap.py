@@ -1,8 +1,9 @@
-"""The rod's cap: the big end's lower half, forged with the rod and cut from it, tapped M8 for the rod bolts. In the
-rod's own axes: below the split face (y 0)."""
+"""The rod's cap: the big end's lower half, forged with the rod and cut from it, its bosses drilled for the rod bolts,
+which go up through them into the rod's shoulders, their heads under the bosses (spot faced through the eye's
+flanks). In the rod's own axes: below the split face (y 0)."""
 from aicad import M8, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm
 from model.dims import PIN_BORE, ROD_W
-from model.rods.dims import BOLT_X, CAP_BOSS, EYE_R, SHOULDER_X, TAP_DEPTH, TAP_THREAD
+from model.rods.dims import BOLT_X, CAP_BOSS, EYE_R, SHOULDER_X
 
 
 class RodCap(Part):
@@ -18,6 +19,12 @@ class RodCap(Part):
         self.bore_at = Datum.frame(at=(0 * mm, 0 * mm, h * mm), normal="+z")
         self.bore = Holes(PIN_BORE * mm).through(self.bore_at)
         self.allow("hole-edge", on=self.bore, reason="the big end's bore opens at the split face by design")
-        self.split_at = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+y")
-        self.taps = Holes(hole.tapped(M8, thread_length=TAP_THREAD * mm), depth=TAP_DEPTH * mm,
-                          at=[(BOLT_X * mm, 0 * mm), (-BOLT_X * mm, 0 * mm)]).through(self.split_at)
+        # the bolts' seats: spot faces up to the bosses' underside through the eye's flanks (as the rod's were)
+        w, c = SHOULDER_X - 21.5 + 1, (SHOULDER_X + 21.5) / 2 + 0.5
+        self.seats = Extrude(Sketch.rect(w * mm, 20 * mm).at(c * mm, -(CAP_BOSS + 10) * mm, h * mm), ROD_W * mm,
+                             cut=True)
+        self.seats_b = Extrude(Sketch.rect(w * mm, 20 * mm).at(-c * mm, -(CAP_BOSS + 10) * mm, h * mm), ROD_W * mm,
+                               cut=True)
+        self.bottom_at = Datum.frame(at=(0 * mm, -CAP_BOSS * mm, 0 * mm), normal="-y")
+        self.bolt_holes = Holes(hole.clearance(M8), at=[(BOLT_X * mm, 0 * mm), (-BOLT_X * mm, 0 * mm)]
+                                ).through(self.bottom_at)

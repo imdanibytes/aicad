@@ -277,6 +277,13 @@ class HeadCasting(Part):
                 setattr(self, f"cam_bore_{key}_{i + 1}", bore)
                 self.fit(bore, JOURNAL_FIT[1])
                 bores.append(bore)
+                if i == 0:  # the front wall's slot over the shaft, the front cap's nose in it (`CamCap`)
+                    slot_at = Datum.frame(at=(HEAD_FRONT * mm, cam_y(side) * mm, CAM_Z * mm), normal="-x")
+                    setattr(self, f"cam_slot_at_{key}", slot_at)
+                    setattr(self, f"cam_slot_{key}", Extrude(
+                        Sketch.rect(2 * SADDLE_HALF * mm, (TOP_Z - CAM_Z) * mm).on(
+                            slot_at, offset=(0 * mm, (TOP_Z - CAM_Z) / 2 * mm)),
+                        (x - w / 2 - HEAD_FRONT) * mm, cut=True))
                 cap = Datum.frame(at=(x * mm, cam_y(side) * mm, CAM_Z * mm), normal="+z")
                 setattr(self, f"cap_tap_at_{key}_{i + 1}", cap)
                 setattr(self, f"cap_taps_{key}_{i + 1}", Holes(hole.tapped(M6, thread_length=CAP_TAP_THREAD * mm),
@@ -372,7 +379,8 @@ class HeadCasting(Part):
         n = len(OUTLINE)
         face, top = self.body.side[2 * n - 1], self.body.side[n - 1]
         self.machined(self.body.start, self.body.end, face, top, self.body.side[0], self.body.side[2 * n - 2],
-                      *saddles, *bores, *(getattr(self, f"bolt_relief_{i + 1}") for i in range(4)),
+                      *saddles, *bores, self.cam_slot_in, self.cam_slot_ex,
+                      *(getattr(self, f"bolt_relief_{i + 1}") for i in range(4)),
                       *(getattr(self, f"chamber_{i + 1}{r}") for i in range(len(CYL_X)) for r in ("", "_roof_in",
                                                                                                "_roof_ex")))
         self.cored(*ports, core="port cores")

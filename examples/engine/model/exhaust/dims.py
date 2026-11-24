@@ -5,6 +5,7 @@ port block, a cored chamber the width of the two mouths -> its primary, out from
 the middle -> the collector's chamber, where the four primaries end side by side (4 into 1) -> its outlet down through
 the downpipe's flange. The manifold hangs on five M8 studs in the head's face with nuts; a sheet heat shield over it
 on four bosses cast on the port blocks' tops."""
+from model.dims import CYL_X
 from model.head.dims import MANIFOLD_Y, port_mouth
 
 GASKET_T = 1.0          # the gasket, compressed: multi-layer stainless steel, three layers, the outer two beaded
@@ -42,6 +43,8 @@ SHIELD_Y = (-88.0, -172.0)   # its plate's inner edge and its flange's outer fac
 SHIELD_X = 170.0
 SHIELD_DROP = 115.0     # the flange's height down the outside
 BOSS_Y = -98.0
+BOSS_X = tuple(x - 15.0 * (1 if x > 0 else -1) for x in CYL_X)  # each 15mm in from its cylinder's line: a key
+# straight up from each bolt clears the head's cover lugs (x +-50, +-150, R12) over the port blocks
 BOSS_D = 16.0
 SHIELD_BOLT = 12.0      # ISO 4017 M6 x 12 through the shield, 10.8 into each boss's tap
 PEAK_PULSE = 3.0        # bar: the exhaust's peak pressure in the ports at full load (gauge; the blowdown's pulse)

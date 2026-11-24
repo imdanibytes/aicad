@@ -1,5 +1,5 @@
 """The connecting rod: a forged 42CrMo4 I-beam rod, 131mm centres, its big end split square to its length with the cap
-bolted on by two M8 bolts through its shoulders. The small end runs on the floating gudgeon pin (F7 over the pin's
+bolted on by two M8 bolts up through the cap into its shoulders' taps. The small end runs on the floating gudgeon pin (F7 over the pin's
 h5); the big end carries two shells on the crank pin. Its own axes: the big end's axis on z, the rod along +y."""
 from aicad import M8, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm
 from model.dims import PIN_BORE, ROD_LEN, ROD_W
@@ -13,6 +13,7 @@ from model.rods.dims import (
     SHOULDER_X,
     SMALL_END_BORE,
     SMALL_END_R,
+    TAP_THREAD,
     WEB,
 )
 
@@ -57,12 +58,14 @@ class ConRod(Part):
         self.allow("cnc-inside-corner", reason="forged: the beam's blends into the eyes and its I-section pockets are "
                    "the forging die's radii (aicad has no forging process); machined are the eyes' bores and faces, the "
                    "split face and the bolts' seats")
-        # the bolts' seats: spot faces down to the shoulders' top through the eye's flanks
+        # the shoulders' tops: faced down to SHOULDER_TOP through the eye's flanks, where the taps break out
         self.seats = Extrude(Sketch.rect((SHOULDER_X - 21.5 + 1) * mm, 20 * mm).at(((SHOULDER_X + 21.5) / 2 + 0.5) * mm,
                                                                                 (SHOULDER_TOP + 10) * mm, h * mm),
                              ROD_W * mm, cut=True)
         self.seats_b = Extrude(Sketch.rect((SHOULDER_X - 21.5 + 1) * mm, 20 * mm).at(-((SHOULDER_X + 21.5) / 2 + 0.5) * mm,
                                                                                   (SHOULDER_TOP + 10) * mm, h * mm),
                                ROD_W * mm, cut=True)
-        self.top_at = Datum.frame(at=(0 * mm, SHOULDER_TOP * mm, 0 * mm), normal="+y")
-        self.bolt_holes = Holes(hole.clearance(M8), at=[(BOLT_X * mm, 0 * mm), (-BOLT_X * mm, 0 * mm)]).through(self.top_at)
+        # the rod bolts' taps, up from the split face through the shoulders
+        self.split_at = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-y")
+        self.taps = Holes(hole.tapped(M8, thread_length=TAP_THREAD * mm), depth=SHOULDER_TOP * mm,
+                          at=[(BOLT_X * mm, 0 * mm), (-BOLT_X * mm, 0 * mm)]).through(self.split_at)

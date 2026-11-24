@@ -37,12 +37,22 @@ def _revolved(part, points, angle=360):
 
 
 class Plate(Part):
-    """A 60 x 60 plate (z 0..10), a Ø6.2 hole for the stem through it."""
+    """A 60 x 60 plate (z 0..10), a Ø6.2 hole for the stem through it; `pocket` > 0: a wall round the spring, that
+    far out from the stem's axis (a head's spring pocket), up past the collets."""
+
+    pocket: Length = 0 * mm
 
     def build(self):
         self.body = Box(60 * mm, 60 * mm, 10 * mm)
         self.hole_at = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
         self.hole = Holes(6.2 * mm).through(self.hole_at)
+        if self.pocket.value > 0:
+            r = self.pocket.value
+            wall = Sketch.path(start=(r * mm, 9 * mm))
+            for p in ((r + 3, 9), (r + 3, TOP + 4), (r, TOP + 4)):
+                wall = wall.line_to((p[0] * mm, p[1] * mm))
+            self.xz = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-y")
+            self.wall = Revolve(wall.close().on(self.xz), angle=360 * deg)
 
 
 class Stem(Part):
@@ -83,6 +93,7 @@ class Valve(Assembly):
     drop = 0.0  # mm the spring is drawn shorter than installed, the retainer and the collets lower by as much
     collet = COLLET_L  # mm: the collets' length
     tilt = 0.0  # deg: the whole set turned about x by this, as a head's valves lean
+    pocket = 0.0  # mm: a wall round the spring this far out from the stem's axis (`Plate.pocket`), 0 for none
 
     def _at(self, part, z, turn=0.0):
         """`part` `z` up the set's axis, turned `turn` about it."""
@@ -90,7 +101,7 @@ class Valve(Assembly):
         return part.at(0 * mm, -z * s * mm, z * c * mm, turn=turn * deg, axis=(0.0, -s, c))
 
     def build(self):
-        self.plate = self._at(Plate(), 0.0)
+        self.plate = self._at(Plate(pocket=self.pocket * mm), 0.0)
         self.stem = self._at(Stem(drop=self.drop * mm, groove=self.collet * mm), 0.0)
         self.spring = self._at(Spring(length=(INSTALLED - self.drop) * mm), 10.0)
         self.retainer = self._at(Retainer(), -self.drop)
@@ -150,4 +161,24 @@ def test_a_leaning_valve_s_collets_come_out_away_from_its_stem():
     [plan] = [p for p in orders_of(r) if p.node == r.built.part.path]
     steps = [s.part for s in plan.steps]
     assert {steps.index("collets[0]"), steps.index("collets[1]")} == {4, 5}, steps
+    assert plan.verified
+
+
+def test_collets_in_a_spring_pocket_come_out_sideways_then_up():
+    """The leaning set in a pocket round its spring (a head's): a collet pressed free goes out from the stem only as
+    far as the pocket's wall, then up the pocket (two legs, with the retainer held down)."""
+
+    class Pocketed(Valve):
+        tilt = 20.0
+        pocket = 13.0  # just round the spring (Ø24.9): a collet's straight way out meets it
+
+    r, c = _order(Pocketed)
+    assert c.passed, c.message
+    assert not [x for x in r.diagnostics if x.code == "parts-overlap"], r.diagnostics
+    [plan] = [p for p in orders_of(r) if p.node == r.built.part.path]
+    press = [s for s in plan.steps if s.part.startswith("collets")]
+    assert len(press) == 2, [s.part for s in plan.steps]
+    for s in press:
+        assert any(n.startswith("press retainer") for n in s.notes), s.notes
+        assert "in two moves" in s.how, s.how
     assert plan.verified

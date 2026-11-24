@@ -1249,7 +1249,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
 
                 got = pressed(mine, others, here, plans)
                 if got is not None:
-                    press, d, length = got
+                    press, d, length, lift = got
                     clear = (d, length, "")
             if clear is not None:
                 break

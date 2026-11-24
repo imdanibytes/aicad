@@ -8,7 +8,7 @@ from aicad.core.vec import dot as _dot
 from aicad.kernel.access import _turn
 from aicad.kernel.common import bnd_box as _box
 from aicad.kernel.measure import _extrema
-from aicad.kernel.states import LIFT_BACK, STEP, _Body, _moved, _span, _sweep, _tube
+from aicad.kernel.states import LIFT_BACK, STEP, _Body, _moved, _span, _sweep, _tube, _two_legs
 
 PRESS_TOUCH = 0.1  # mm: a part this close to a spring's tube rests on it (its seat on the spring's end)
 PRESS_MIN = 1.0  # mm: a press shorter than this frees nothing past what it stands in
@@ -69,12 +69,14 @@ def rests_on_spring(body: _Body, spring: _Body, ends) -> tuple | None:
 
 def pressed(mine: list, others: list, tried: list, plans: list):
     """A way out where no straight one is clear, with one of the parts in its way pressed into the spring it rests on
-    (GitHub #73): `(Press, d, length)`, else None. Each obstacle the straight sweeps met (`tried`'s `(d, (where,
+    (GitHub #73): `(Press, d, length, lift)`, else None. Each obstacle the straight sweeps met (`tried`'s `(d, (where,
     mover, obstacle))`) that rests on a spring's end (`rests_on_spring`) is swept into the spring as far as the
     spring squeezes (`squeeze()`, to its shortest working length) or until it meets anything but the spring, the
     spring's tube shortened by as much; then each of `plans`' ways (`(d, length, past, along)`) is swept again past it
-    there. A valve's collets come out of its stem's groove with the retainer pressed down its spring, off their cone
-    (the bench's valve spring compressor); a pressed part that leaves the way no clearer frees nothing."""
+    there, then in two legs (`_two_legs`: `lift` its `(d1, mm)`, else None). A valve's collets come out of its stem's
+    groove with the retainer pressed down its spring, off their cone (the bench's valve spring compressor), and up out
+    of the spring's pocket once clear of the stem (two legs); a pressed part that leaves the way no clearer frees
+    nothing."""
     springs = [(b, e) for b in others if (e := spring_ends(b)) is not None]
     if not springs:
         return None
@@ -101,10 +103,19 @@ def pressed(mine: list, others: list, tried: list, plans: list):
             start = origin if _dot(way, a) < 0 else tuple(p + press * c for p, c in zip(origin, a))
             shape = _tube(start, a, inner, outer, length - press)
             short = _Body(spring.key, spring.unit, shape, _box(shape))
+            held = Press(o.key, spring.key, tuple(float(c) for c in way), float(press))
+            again = []
             for d, run, past, _ in plans:
                 there = [down if b is o else short if b is spring else b for b in past]
-                if _sweep(mine, there, d, run) is None:
-                    return Press(o.key, spring.key, tuple(float(c) for c in way), float(press)), d, run
+                hit = _sweep(mine, there, d, run)
+                if hit is None:
+                    return held, d, run, None
+                again.append((d, hit))
+            scene = [down if b is o else short if b is spring else b for b in others]
+            two = _two_legs(mine, scene, again, [p[0] for p in plans])
+            if two is not None:
+                d1, lift, d, run = two
+                return held, d, run, (d1, lift)
     return None
 
 

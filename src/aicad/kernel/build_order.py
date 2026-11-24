@@ -416,7 +416,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
         if clear is None and ctx.compound and not ride:
             got = pressed(mine, others, here, plans)
             if got is not None:
-                press, d, length = got
+                press, d, length, lift = got
                 clear = (d, length, "", at)
         if clear is not None:
             break

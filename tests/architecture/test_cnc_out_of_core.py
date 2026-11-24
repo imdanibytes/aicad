@@ -43,7 +43,7 @@ ALLOWED = {
     "aicad.kits.mech.kernel.tip_calibrate": (8, "tip_ok(measured=)'s calibration, still in the mech kit's kernel: its refusals name tip_ok"),
     "aicad.kits.weld.weld_frame": (1, "a bicycle crank's spindle (the bottom bracket's), not a machine tool's"),
     # tip_ok named where the core's stiffness and frame words point to it (the frame's bands, a bracket's stiffness)
-    "aicad.cli": (4, "--only/--skip's help: tip_ok its example of a declaring function"),
+    "aicad.cli_help": (4, "--only/--skip's help: tip_ok its example of a declaring function"),
     "aicad.layout_help": (2, "the same --only example"),
     "aicad.kernel.connections": (1, "a bracket's stiffness is tip_ok's, its strength unrated"),
     "aicad.structure.help": (2, "the structure page's plates and ill-conditioned frames, named for tip_ok"),

@@ -124,3 +124,45 @@ def assert_entries(key: str, part: str, got: list, want: list, limit: int = 4000
         assert found is None, (f"{key} {part}[{i}] differs ({found[:600]}):\n got  {json.dumps(a)[:limit]}\n"
                                f" want {json.dumps(b)[:limit]}")
     assert len(got) == len(want), f"{key} {part}: {len(got)} entries, golden {len(want)}"
+
+
+def unlevelled(checks: list, level: str | None = None) -> list:
+    """A reply's check rows as recorded before check levels: each row's `"level"` (the form it was measured at, added
+    by check levels) taken out, after asserting it is a level (and `level` where given: a build at fast measures its
+    checks at fast, `--only` naming a heavier one at its lightest form), or absent (a card rule's row, measured at no
+    form); every other key is the oracle's."""
+    from aicad.levels import NAMES
+
+    out = []
+    for row in checks:
+        row = dict(row)
+        got = row.pop("level", None)
+        assert got is None or (got in NAMES and (level is None or got == level)), (got, row.get("name"))
+        out.append(row)
+    return out
+
+
+def as_recorded(build_fn):
+    """`build_fn` (`aicad.build` or `aicad.project.build_file`) as the goldens recorded a build before check levels:
+    every check at its exact form (check level heavy) but those then deferred, `build_order` and the analysis kits'
+    declarations, which the run leaves above its level as it did then (the build is whole, not partial: its
+    `unused-port` infos stand, as a plain build's did). A call's own `level=` wins. The run's choice of a form
+    (`kernel.measure.run._form`) is wrapped for the call: the build cache it uses must be its own (a copy of the
+    project, as the goldens build)."""
+    import functools
+    from unittest import mock
+
+    from aicad.fab.declare import BuildOrder
+    from aicad.kernel.measure import run as measure_run
+
+    real = measure_run._form
+
+    def deferred(decl, label, run):
+        return None if isinstance(decl, BuildOrder) or decl.analysis else real(decl, label, run)
+
+    def recorded(*args, **kwargs):
+        kwargs.setdefault("level", "heavy")
+        with mock.patch.object(measure_run, "_form", deferred):
+            return build_fn(*args, **kwargs)
+
+    return functools.wraps(build_fn)(recorded)

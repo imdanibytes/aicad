@@ -102,7 +102,8 @@ DIAGNOSTIC_KEYS = {"level", "code", "path", "source", "message", "measured", "ex
                    "suppressed_reason"}
 CHECK_KEYS = {"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}
 RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
-               "cards"}  # cards: M2e Task 4
+               "cards",  # cards: M2e Task 4
+               "level", "above"}  # check levels: a build that ran its checks
 
 
 def test_diagnostic_to_dict_keys():
@@ -264,7 +265,7 @@ def test_a_synthetic_failure_has_the_result_keys(rig):
     reply = synthetic_reply(failure_diagnostic(progress=None, target="parts/rig.py", returncode=-11), rig)
     json.dumps(reply, allow_nan=False)
     assert reply["schema"] == 1 and set(reply) == {"schema", "result", "text", "cache"}
-    assert set(reply["result"]) == RESULT_KEYS
+    assert set(reply["result"]) == RESULT_KEYS - {"level", "above"}  # its checks never ran: at no level
 
 
 def test_a_synthetic_failure_reads_relative_to_the_project_root(rig, tmp_path, monkeypatch):

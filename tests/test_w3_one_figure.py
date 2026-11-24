@@ -182,11 +182,11 @@ class TwoAirs(Assembly):
 
 
 def test_two_ambients_on_one_machine_fail_rated_naming_both():
-    result = build(TwoAirs(), deferred=True)
+    result = build(TwoAirs(), level="heavy")
     (rated,) = [c for c in result.checks if c.name.startswith("electrics_ok(rated")]
     assert rated.status == "fail" and "one bay, two ambients" in rated.message, rated.message
     assert "at 50°C" in rated.message and "40°C (cables_ok on self)" in rated.message, rated.message
-    result = build(type("Same", (TwoAirs,), {"electrics": 40})(), deferred=True)
+    result = build(type("Same", (TwoAirs,), {"electrics": 40})(), level="heavy")
     (rated,) = [c for c in result.checks if c.name.startswith("electrics_ok(rated")]
     assert rated.status == "pass" and "two ambients" not in rated.message, rated.message
 
@@ -219,7 +219,7 @@ class Tight(Assembly):
 
 
 def test_the_power_table_reads_the_margin_and_the_gaps_the_ambient_as_numbers():
-    result = build(Tight(), deferred=True)
+    result = build(Tight(), level="heavy")
     (supply,) = [c for c in result.checks if c.name.startswith("electrics_ok(supply")]
     got = {i.name: i for i in supply.inputs}
     assert got["margin"].value == 0.125 and got["ambient"].value == 35.0, got
@@ -241,5 +241,5 @@ def test_a_board_with_no_supply_record_reads_its_ambient_from_rated():
         def checks(self):
             yield from electrics_ok(self, ambient=55)
 
-    result = build(OnlyDriver(), deferred=True)
+    result = build(OnlyDriver(), level="heavy")
     assert [amb for _, amb in machines(result)] == [55.0]

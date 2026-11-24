@@ -202,7 +202,7 @@ def root(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def drawn(root):
-    result = build_file("parts/router.py", root=root, deferred=True, checks=False)
+    result = build_file("parts/router.py", root=root, level="heavy", checks=False)
     assert result.built is not None, result.diagnostics
     return result, _drawings(result)
 
@@ -211,7 +211,7 @@ def drawn(root):
 def swept(root):
     out = {}
     for h in HEIGHTS:
-        result = build_file("parts/router.py", root=root, deferred=True, checks=False,
+        result = build_file("parts/router.py", root=root, level="heavy", checks=False,
                             overrides={"router.left.height": h})
         assert result.built is not None, result.diagnostics
         out[h] = (result, _drawings(result))

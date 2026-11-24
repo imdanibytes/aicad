@@ -20,7 +20,7 @@ STAGES = ("router.y", "router.x", "router.x.z")
 @pytest.fixture(scope="module")
 def router(tmp_path_factory):
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
-    return build_file("parts/router.py", root=root)
+    return build_file("parts/router.py", root=root, level="heavy")  # the sweeps and reaches in full (check levels)
 
 
 def _checks(result, start):
@@ -276,7 +276,7 @@ def moved(tmp_path_factory):
     overrides = dict(o.split("=") for o in re.findall(r"-o (\S+)", line))
     assert overrides == {"x_pos": "150mm", "y_pos": "-150mm", "z_pos": "-40mm"}, overrides
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("m") / "router", ignore=IGNORE))
-    return build_file("parts/router.py", root=root, overrides=overrides)
+    return build_file("parts/router.py", root=root, overrides=overrides, level="heavy")  # check levels: in full
 
 
 def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
@@ -812,8 +812,11 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 8,
                       "cable-apart": 23, "sheet-hole-bend": 1, "backdrives": 1}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its forty-five warnings allowed" in guide and len(allowed) == 45
-            and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
+    # check levels: the guide counts a plain build's checks, which leaves the build orders (heavy alone) above it;
+    # this module's build is at heavy, so its build_order rows are not counted
+    plain = [c for c in router.checks if not c.name.startswith("build_order")]
+    assert (f"Its {len(plain)} checks pass, its forty-five warnings allowed" in guide and len(allowed) == 45
+            and "nine short-engagement on six joints" in guide), (len(plain), len(allowed))
 
 
 def test_the_x_beds_open_u_takes_vlasovs_warping_at_its_stiff_end(router):

@@ -43,7 +43,7 @@ def test_the_bench_legend_lists_each_moved_step_and_its_way_off(bench):
 
 @pytest.fixture(scope="module")
 def rig():
-    return build(Rig(), deferred=True)
+    return build(Rig(), level="heavy")
 
 
 def test_nested_steps_are_numbered_as_the_build_order_md_numbers_them(rig):
@@ -86,7 +86,7 @@ def test_a_part_picture_numbers_from_1_and_says_so_when_an_order_is_missing(rig)
 
 
 def test_a_turned_sub_assemblys_way_off_reads_in_the_worlds_axes():
-    r = build(Turned(), deferred=True)
+    r = build(Turned(), level="heavy")
     [v] = render(r, views="iso", size=(500, 400), explode=1.0, steps=True)
     car = next(line for line in v.legend if "slide.car" in line)
     assert car.endswith("off along +y, 127.7mm"), car  # its own +x, turned 90 degrees about z

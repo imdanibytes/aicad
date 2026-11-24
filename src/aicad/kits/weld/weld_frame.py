@@ -46,6 +46,7 @@ import itertools
 import math
 
 from aicad.cards._core import Source, sourced
+from aicad.core.declaration import moved as _moved_to
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
@@ -509,7 +510,7 @@ def _n(x: float) -> str:
 
 
 def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffness=(), buckling=None, deflection=(),
-                 frequency=()) -> tuple:
+                 frequency=(), runs_at: str | None = None) -> tuple:
     """The frame's checks (in `checks()`: `yield from weld.frame_checks(self, holds=[...], cases={...})`): the
     tubes against yield under each case, each `Cycles` against the allowable stress range, each `Stiffness`; with
     `buckling=weld.Buckling(...)` each case's tubes in compression against their buckling resistance; each
@@ -691,7 +692,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
                          source).value
             out.append(check_of(f"frame {st.case}: stiffness at ({where})", k_n >= fl, measured, f">= {st.floor}",
                                 f"{_n(k_n)}N/mm is under {st.floor}: larger tubes where the frame bends", note))
-    return tuple(out)
+    return _moved_to(tuple(out), runs_at)
 
 
 def stress_range_of(a, b, m, end, offset):

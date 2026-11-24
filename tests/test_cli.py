@@ -140,7 +140,7 @@ def test_build_brief_is_the_counts_line_and_the_findings(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/enclosure.py", "--brief")
     assert code == 0
     lines = out.splitlines()
-    assert lines[0] == "ok — 0 checks passed, 2 warnings, 1 info"
+    assert lines[0] == "ok — 0 checks passed at fast, 2 warnings, 1 info"
     assert [line.split()[2] for line in lines[1:]] == ["warning", "warning"], out
     assert "move the body into its own Part and make enclosure an Assembly (a Part with child parts is an error from M3)" in out
     assert "unused-port" not in out and "skills:" not in out and "check designing" not in out
@@ -165,7 +165,7 @@ def test_build_json_is_the_build_result(enclosure, capsys):
     code, reply = _json(capsys, "build", "parts/enclosure.py")
     assert code == 0
     assert set(reply) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
-                          "cards"}
+                          "cards", "level", "above"}
     assert reply["profile"] == {"process": "fdm", "material": None}  # an [fdm] section: fdm
     assert reply["schema"] == 1 and reply["ok"] is True
     assert reply["tree"]["path"] == "enclosure"
@@ -539,7 +539,7 @@ def test_test_summarises_each_file_and_totals(mixed, capsys):
     lines = out.splitlines()
     assert lines[0] == "parts/bad.py  FAILED — 1 error (user-code-error), 0 checks passed"
     assert any("user-code-error" in line and line.startswith("  ") for line in lines)
-    assert "parts/good.py  ok — 0 checks passed" in lines
+    assert "parts/good.py  ok — 0 checks passed at fast" in lines
     assert "parts/helper.py  skipped (no part)" in lines
     assert lines[-1] == "FAILED — 1 of 2 parts failed, 1 skipped"
 
@@ -548,7 +548,7 @@ def test_test_passes_when_every_part_does(mixed, capsys):
     (mixed / "parts" / "bad.py").unlink()
     code, out, _ = _run(capsys, "test", str(mixed))
     assert code == 0
-    assert out.splitlines()[-1] == "ok — 1 part passed, 1 skipped"
+    assert out.splitlines()[-1] == "ok — 1 part passed at fast, 1 skipped"
 
 
 def test_test_json(mixed, capsys):
@@ -581,7 +581,7 @@ def test_test_determinism(mixed, capsys):
     assert code == 0
     assert reply["parts"][0]["determinism"] == []
     code, out, _ = _run(capsys, "test", "--determinism")
-    assert "parts/good.py  ok — 0 checks passed, deterministic" in out.splitlines()
+    assert "parts/good.py  ok — 0 checks passed at fast, deterministic" in out.splitlines()
 
 
 def test_test_without_parts_exits_1(tmp_path, capsys):

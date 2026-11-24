@@ -5,6 +5,9 @@ import pytest
 
 from aicad import M3, M4, Assembly, Box, Holes, Moved, Part, Shift, ball_key, build, deg, hole, mm, reach
 from aicad.kits.mech import Coupler
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 class Plate(Part):

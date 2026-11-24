@@ -169,7 +169,7 @@ def test_its_erection_order(tmp_path_factory):
     the floor and each other: the shed goes up floor, walls, gable posts and ridge, ties, rafters, then the anchors;
     each wall's own order is sole, studs, top plate; the sheets go on after what they are nailed to."""
     root = Path(shutil.copytree(SHED, tmp_path_factory.mktemp("s") / "shed", ignore=IGNORE))
-    r = build_file("parts/shed.py", root=root, deferred=True, only=["build_order"])
+    r = build_file("parts/shed.py", root=root, level="heavy", only=["build_order"])
     orders = [c for c in r.checks if c.name.startswith("build_order")]
     assert len(orders) == 6 and all(c.passed for c in orders), [c.message for c in orders]
     top = next(c for c in orders if c.message.startswith("build_order: 64 steps"))

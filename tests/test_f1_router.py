@@ -1,7 +1,7 @@
 """F1 Task 11 (spec §8, §10.3): the router's whole pack against the baseline probe's hand work: the fasteners its
 hand count gives, the hole tables its hand CSVs give (after the frame), the XCAF tree the feasibility study read,
 and a build order that verifies with X's carriages on before either upright. One pack per module (about 6 minutes
-on the Mac, 7 on a 4-CPU cloud box: a deferred build and the pack)."""
+on the Mac, 7 on a 4-CPU cloud box: a heavy build and the pack)."""
 import csv
 import itertools
 import json
@@ -57,7 +57,7 @@ TOL = 0.01  # mm: spec §8's "same positions to 0.01mm"
 @pytest.fixture(scope="module")
 def pack(tmp_path_factory):
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
-    result = build_file("parts/router.py", root=root, deferred=True)
+    result = build_file("parts/router.py", root=root, level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=root / "out")
     assert "error" not in reply, reply

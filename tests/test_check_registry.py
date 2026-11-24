@@ -252,7 +252,7 @@ def test_a_check_naming_an_unexported_part_fails_on_its_own_either_side_of_the_g
     assert not by_name["no_interference"].message.startswith("no_interference(")
 
 
-def test_run_checks_lists_the_deferred_checks_it_skipped():
+def test_run_checks_lists_the_heavier_checks_it_left_above_its_level():
     from aicad.fab.declare import build_order
 
     class Ordered(aicad.Assembly):
@@ -263,6 +263,8 @@ def test_run_checks_lists_the_deferred_checks_it_skipped():
         def checks(self):
             yield build_order(self)
 
-    skipped = []
-    assert run_checks(evaluate(Ordered()), Profile(), skipped=skipped) == []
-    assert skipped == ["ordered: build_order"], skipped
+    above = []
+    assert run_checks(evaluate(Ordered()), Profile(), above=above) == []
+    assert [(a.level, a.form, a.path, a.label, a.keys) for a in above] == [
+        ("heavy", "heavy", "ordered", "build_order", ())], above  # no store: no keys
+    assert [r.name for r in run_checks(evaluate(Ordered()), Profile(), level="heavy")] == ["build_order"]

@@ -7,4 +7,4 @@ bookshelf  width=780mm depth=300mm height=1600mm board=18mm back=6mm foot=150mm 
   bookshelf.shelves[2]  width=756mm depth=294mm thickness=18mm cord_hole=0mm cord_inset=30mm  0 ports
   bookshelf.top  width=762mm depth=294mm thickness=18mm cord_hole=0mm cord_inset=30mm  0 ports
   bookshelf.back_panel  width=762mm height=1450mm thickness=6mm  1 port
-ok — 14 checks passed
+ok — 14 checks passed at fast

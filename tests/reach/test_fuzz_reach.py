@@ -3,11 +3,12 @@ its bottom, the block on a foot over a desk) under boxes in the tool's way, one 
 reached by a random tool and grip, as built, at a position, at positions together or at any of them, with a box
 perhaps left out.
 
-Property: every reach result (its name, status, code, message, measured and expected values, location and marks) is
+Properties: every reach result (its name, status, code, message, measured and expected values, location and marks) is
 the slow path's, where `_any_of` words each position in full (a blocked screw's fixes searched, then dropped), every
 hit's faces are named, and a fix's or a tilt's tries cut every piece against every body in order (`_first_hit`): the
 fast path skips only words nobody reads and cuts the same pairs in another order, so no verdict or word changes, and a
-screw the slow path finds blocked stays blocked."""
+screw the slow path finds blocked stays blocked. And (check levels) a reach that fails at fast fails at heavy: fast
+reads the tool's first piece straight in, one of heavy's pieces, and leaves a ball-end key's screw to heavy."""
 from contextlib import ExitStack
 from unittest import mock
 
@@ -101,9 +102,10 @@ def _rig(r) -> Assembly:
     return Rig()
 
 
-def _results(rig) -> list:
+def _results(rig, level: str = "heavy") -> list:
+    """The reach result of `rig` at `level` (heavy: the paths compared here are heavy's; check levels)."""
     return [(c.name, c.path, c.status, c.code, c.message, repr(c.measured), repr(c.expected), c.location, c.marks)
-            for c in build(rig, PETG).checks if c.name == "reach"]
+            for c in build(rig, PETG, level=level).checks if c.name == "reach"]
 
 
 def _slow() -> ExitStack:
@@ -158,3 +160,15 @@ def test_the_slow_path_is_patched_in():
         assert status == "pass" and not calls  # blocked at 0mm, clear at 40mm: the fast path searches no fix
         with _slow():
             assert _results(_rig(r))[0][2] == "pass" and calls  # the slow path searches the blocked position's
+
+
+@settings(max_examples=_budget(25))
+@given(rigs)
+@example(_r(tool="own"))  # blocked at 0mm, clear at 40mm: both pass
+@example(_r(tool="hex", positions=[0, 5]))  # blocked in both: both fail
+@example(_r(obstacles=[((40, 40, 3), (0, 0), 60)], tool="hex", at="built"))  # over the hand only: heavy alone fails
+def test_a_fast_reach_failure_is_a_heavy_failure(r):
+    [fast] = _results(_rig(r), "fast")
+    if fast[2] == "fail":
+        [heavy] = _results(_rig(r))
+        assert heavy[2] == "fail", (fast, heavy)

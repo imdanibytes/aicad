@@ -1,5 +1,5 @@
 """`aicad analyse FILE [--facet NAME,...] [--why PATH] [--all]` (analysis layer spec §2.7, §2.8, steps P2-P4): the
-deferred analyses of a model run, and its facets printed as short tables.
+analyses (heavy checks) of a model run, and its facets printed as short tables.
 
 It builds the target without its checks (a cache hit after a build), then in one check run: every part's `checks()`
 declared, its analyses (each analysis kit's declarations, `Declaration.analysis`) measured, and the facets solved on

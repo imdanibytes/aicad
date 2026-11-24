@@ -37,7 +37,13 @@ def test_a_small_models_build_and_inspect_text_is_as_on_master(capsys, example):
     target = str(root / "parts" / f"{example}.py")
     code, out = _run(capsys, "build", target, "--root", str(root))
     assert code == 0
-    assert out.split("\nskills: ")[0] + "\n" == (GOLDEN / f"{example}.build.txt").read_text()
+    # check levels: the line under the counts says what heavy would still check (the default build_order); its state
+    # (never run, out of date, current) is the project's own last-result index, so it is read apart from the golden
+    text = out.split("\nskills: ")[0]
+    above = re.search(r"\nheavy: 1 (never run|out of date|current)[^\n]*\(build_order[^\n]*\n  aicad build --level "
+                      r"heavy(?=\n|$)", text)
+    assert above is not None, text
+    assert text[:above.start()] + text[above.end():] + "\n" == (GOLDEN / f"{example}.build.txt").read_text()
     code, out = _run(capsys, "inspect", target, "--root", str(root))
     assert code == 0
     assert out == (GOLDEN / f"{example}.inspect.txt").read_text()
@@ -200,7 +206,7 @@ def test_the_fixtures_sixteen_cnc_stock_rows_print_once(scale_build):
     assert len(rows) == 2  # the base's, and the brackets' once
     assert re.match(r"parts/machine_scale.py:63  machine_scale.brackets\[0-15\]  info  cnc-stock  \(16 alike\)  "
                     r"machine_scale.brackets\[i\]: 40 x 40 x 40mm, ", rows[1])
-    assert text.splitlines()[0] == "ok — 7 checks passed, 17 info"  # the counts still count every one
+    assert text.splitlines()[0] == "ok — 7 checks passed at fast, 17 info"  # the counts still count every one
     assert sum(d.code == "cnc-stock" for d in scale_build.diagnostics) == 17  # and the JSON keeps them
 
 

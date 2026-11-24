@@ -52,7 +52,7 @@ class Pattern:
 class PatternAnalysis(Declaration):
     measured_by = Measured(f"{__name__}:measure_pattern")
 
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

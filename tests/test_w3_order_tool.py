@@ -43,7 +43,7 @@ class BallRig(Rig):
 
 
 def _checks(cls):
-    r = build(cls(), deferred=True)
+    r = build(cls(), level="heavy")
     return {c.name.split("(")[0]: c for c in r.checks}
 
 

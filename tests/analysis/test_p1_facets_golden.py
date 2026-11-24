@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries
+from tests.golden_compare import assert_entries, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "p1_facets.json.gz"
@@ -70,7 +70,7 @@ def test_temperature_readers_unchanged(key, project, target, only, tmp_path):
 
     root = Path(shutil.copytree(REPO / project, tmp_path / Path(project).name, ignore=IGNORE))
     reply = build_file(target, root=root, only=only).to_dict()
-    got = {"checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    got = {"checks": _rel(unlevelled(reply["checks"]), root), "diagnostics": _rel(reply["diagnostics"], root)}
     assert got["checks"], f"{key}: no check ran"
     if RECORD:
         _write(key, got)

@@ -15,11 +15,11 @@ def package_skills(monkeypatch):
     monkeypatch.setenv(skills.ENV_ONLY, "1")
 
 
-def _project(tmp_path, code):
+def _project(tmp_path, code, **kw):
     (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n')
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "p.py").write_text(code)
-    return build_file("parts/p.py", root=tmp_path)
+    return build_file("parts/p.py", root=tmp_path, **kw)
 
 
 def test_a_file_naming_a_gearbox_without_mech_gets_the_hint(tmp_path):
@@ -252,7 +252,7 @@ def test_every_gear_snippet_is_in_the_text_and_the_worked_file_builds(tmp_path):
     text = mech.gears_text()
     for snippet in GEAR_SNIPPETS:
         assert snippet in text and snippet in GEAR_WORKED, snippet
-    result = _project(tmp_path, GEAR_WORKED)
+    result = _project(tmp_path, GEAR_WORKED, level="heavy")  # the stroke swept in full: every sample read
     assert result.ok and all(c.passed for c in result.checks), str(result)
     stroke = next(c for c in result.checks if c.name == "stroke")
     assert "17 steps" in stroke.message and "(rack +80mm)" in stroke.message, stroke.message  # both ends sampled

@@ -14,6 +14,9 @@ none and what to change.
 from aicad import M3, Assembly, Box, Datum, Holes, Part, Pose, build, deg, hole, mm, reach, xyz
 from tests.reach.test_a1_desk import PETG, Stand
 from tests.reach.test_r2_states import Base, Bench, Bracket, Lid
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 def _one(top, profile=None):

@@ -33,7 +33,7 @@ def test_star_import_exposes_the_dsl():
 
 def test_wall_bracket_runs_as_a_script(capsys):
     runpy.run_path(BRACKET, run_name="__main__")
-    assert capsys.readouterr().out.strip() == "ok — 2 checks passed"
+    assert capsys.readouterr().out.strip() == "ok — 2 checks passed at fast"
 
 
 def test_wall_bracket_builds_through_the_cli(capsys):
@@ -42,7 +42,7 @@ def test_wall_bracket_builds_through_the_cli(capsys):
     # M2d: the skills block replaces the guides line
     assert ends(out.splitlines(), [*EVERY_BUILD, FDM, ("fitting-parts", "hardware insert on wall_bracket.shelf")]) == [
         "wall_bracket  width=40mm depth=30mm height=50mm wall=4mm floor=8mm screw=M4 insert=M3_HEATSET  2 ports",
-        "ok — 2 checks passed",
+        "ok — 2 checks passed at fast",
     ]
 
 
@@ -95,9 +95,10 @@ def test_the_enclosure_passes_aicad_test(capsys, enclosure):
     code, out = run(capsys, "test", str(enclosure))
     assert code == 0, out
     assert out.splitlines() == [
-        "parts/enclosure.py  ok — 4 checks passed, 3 warnings",  # its Part-with-children and 2 mate() `deprecated` (M2a)
-        "parts/pcb.py  ok — 0 checks passed",
-        "ok — 2 parts passed",
+        # its Part-with-children and 2 mate() `deprecated` (M2a)
+        "parts/enclosure.py  ok — 4 checks passed at fast, 3 warnings",
+        "parts/pcb.py  ok — 0 checks passed at fast",
+        "ok — 2 parts passed at fast",
     ]
 
 
@@ -206,7 +207,7 @@ def test_the_bookshelf_builds_clean_through_the_cli(capsys, bookshelf):
     assert code == 0, out
     # no warnings: 1.6m tall, yet no build-volume lint
     lines = ends(out.splitlines(), [*EVERY_BUILD, ("making-joints", "process none; material pine")])  # M2d
-    assert lines[-1] == "ok — 1 check passed"
+    assert lines[-1] == "ok — 1 check passed at fast"
 
 
 def test_the_bookshelf_has_no_diagnostics_and_weighs_as_pine(capsys, bookshelf):

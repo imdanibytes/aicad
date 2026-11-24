@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries, mismatch
+from tests.golden_compare import as_recorded, assert_entries, mismatch, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "e4_members.json.gz"
@@ -112,7 +112,7 @@ def _compare(key: str, got: dict) -> None:
 
 def _reply(result, root=None) -> dict:
     reply = result.to_dict()
-    return {"checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    return {"checks": _rel(unlevelled(reply["checks"]), root), "diagnostics": _rel(reply["diagnostics"], root)}
 
 
 @pytest.mark.parametrize("key,module,cls,params,attrs", RIGS, ids=[r[0] for r in RIGS])
@@ -125,7 +125,7 @@ def test_chain_rig_results_unchanged(key, module, cls, params, attrs):
     if attrs:
         kind = type(cls, (kind,), {k: (v * mm if k in ("over",) else v) for k, v in attrs.items()})
     rig = kind(**{k: v * mm for k, v in params.items()})
-    got = _reply(build(rig))
+    got = _reply(as_recorded(build)(rig))  # the sweeps in full, as recorded
     assert got["checks"], f"{key}: no check ran"
     _compare(f"rig:{key}", got)
 
@@ -136,7 +136,7 @@ def test_router_turns_unchanged(key, example, target, only, tmp_path):
     from aicad import build_file
 
     root = Path(shutil.copytree(REPO / example, tmp_path / Path(example).name, ignore=IGNORE))
-    got = _reply(build_file(target, root=root, only=list(only)), root)
+    got = _reply(build_file(target, root=root, only=list(only), level="heavy"), root)  # swept in full, as recorded
     assert got["checks"], f"{key}: no check ran"
     _compare(f"checks:{key}", got)
 

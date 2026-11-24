@@ -54,8 +54,8 @@ if __name__ == "__main__":
 Run as a script (`python bracket.py`), the second build's 0.5mm wall fails the part's own check and the printing lints:
 
 ```
-ok — 2 checks passed
-FAILED — 1 check passed, 1 failed, 2 warnings
+ok — 2 checks passed at fast
+FAILED — 1 check passed at fast, 1 failed, 2 warnings
 bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
     at (0, -1.25, 0.25)mm
 bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)

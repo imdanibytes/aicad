@@ -11,6 +11,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
+from aicad.levels import check_runs_at
 from aicad.run_context import checking_part as _CHECKING
 
 
@@ -37,10 +38,11 @@ class Declaration:
     depends on (`depends_on`): the check cache keys a check on exactly those."""
 
     measured_by: ClassVar[Measured | None] = None
-    # F1: declared and not run, run only by the fab pack (`deferred=True`) or `--only` naming it (`build_order`)
-    deferred: ClassVar[bool] = False
-    # P3: deferred and run only by `aicad analyse` or `--only` naming it or its function's kind (an analysis kit's
-    # declarations: `aicad.analysis.kits`), never by the fab pack nor listed as owed to it
+    # check levels (`aicad.levels`): the forms it has, coarse to exact, of fast, medium and heavy; a run at a level
+    # measures each check at its heaviest form at or below it, and leaves out one whose lightest is above it
+    # (`build_order` and the analysis kits' declarations are heavy alone)
+    levels: ClassVar[tuple] = ("fast",)
+    # P3: an analysis kit's declaration (`aicad.analysis.kits`), which `aicad analyse` runs and tables
     analysis: ClassVar[bool] = False
     # whether the check cache keys it (an analysis that reads records of any part below: never kept)
     keyed: ClassVar[bool] = True
@@ -53,6 +55,10 @@ class Declaration:
     # (the after-probe's stuck point #12): the check function that declared it (`@declares`: "tip_ok"), which
     # `--only`/`--skip` match beside its name; None for a generic `check()` and a declaration made without one
     function: str | None = field(default=None, kw_only=True, compare=False, repr=False)
+    # check levels: the level this check sits at, moved from its type's (`runs_at="heavy"`: a slow custom check run
+    # only at heavy; `runs_at="fast"`: a sweep cheap enough to run exactly every build), its heaviest form run from
+    # there up; set by `@declares` from the call's `runs_at=` (`aicad.levels.form_at`), so in its cache key
+    runs_at: str | None = field(default=None, kw_only=True, repr=False)
 
     @property
     def label(self) -> str:
@@ -86,6 +92,20 @@ class Declaration:
         """The parts this check holds flat, which the run keeps for its process's `build` hook (`Process.build`: a
         board that `wood.movement_ok` names, its `wood-cup` dropped), none by default."""
         return ()
+
+
+def moved(made, runs_at):
+    """`made` (a declaration, or a tuple or list of them) with each declaration moved to `runs_at` (check levels: a
+    level's name, validated, `bad-check-args` otherwise; None leaves each where its type puts it), and returned. Every
+    function that declares checks takes `runs_at=` through here: `aicad.checks.declares` for the functions it wraps,
+    and by hand in those it does not (an analysis kit's, which names its own `function`; `build_order`; a bundle such
+    as `thread.clamp_checks`)."""
+    runs_at = check_runs_at(runs_at)
+    if runs_at is not None:
+        for d in (made if isinstance(made, (tuple, list)) else (made,)):
+            if isinstance(d, Declaration):
+                object.__setattr__(d, "runs_at", runs_at)
+    return made
 
 
 def short_name(part: "Part | PartPattern") -> str:

@@ -65,7 +65,7 @@ class HotModulus:
 class ModesAnalysis(Declaration):
     measured_by = Measured(f"{__name__}:measure_modes")
 
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -78,7 +78,7 @@ class HotModulusAnalysis(Declaration):
     measured_by = Measured(f"{__name__}:measure_hot")
 
     factor: float = 1.0
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -91,7 +91,7 @@ class F1Ok(Declaration):
     measured_by = Measured(f"{__name__}:measure_f1")
 
     at_least: float = 0.0
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

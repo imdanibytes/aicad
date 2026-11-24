@@ -73,7 +73,8 @@ def test_the_lamps_both_arm_sweep(lamp_root, monkeypatch):
 
     monkeypatch.setenv("AICAD_CHECK_WORKERS", "1")
     start = time.process_time()
-    [c] = build_file("parts/lamp.py", root=lamp_root, only=["sweep both arms"]).checks
+    # check levels: the certified sweep, over its lines
+    [c] = build_file("parts/lamp.py", root=lamp_root, only=["sweep both arms"], level="heavy").checks
     took = time.process_time() - start
     assert c.name == "sweep both arms"
     assert c.passed, c.message

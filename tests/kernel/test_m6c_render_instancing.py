@@ -142,7 +142,7 @@ class PegBoard(Assembly):
 
 
 def test_an_exploded_pattern_shares_its_mesh(monkeypatch):
-    result = build(PegBoard(), deferred=True, cache=BuildCache(None))
+    result = build(PegBoard(), level="heavy", cache=BuildCache(None))
     assert result.ok, str(result)
     calls = _counting(monkeypatch)
     shared, own = _both(result, monkeypatch, explode=1.0, views=("iso", "front"))

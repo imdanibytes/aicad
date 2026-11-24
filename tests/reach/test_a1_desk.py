@@ -5,6 +5,9 @@ import pytest
 from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, Part, Pose, build, hole, mm, reach, xyz
 from aicad.parts import Foot
 from aicad.profile import Profile
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 PETG = Profile(process="fdm", material="petg")
 

@@ -33,7 +33,8 @@ at or over at_least (30 * Hz, or a plain number of Hz), else fail mode-too-low.
 
 What it leaves out: the stiffness check's own list (its feet's and the ground's give, each part's give between its
 nodes), higher modes and mode shapes, damping, and any change of modulus with temperature (aicad.structure.data
-states none). Both are deferred: aicad analyse FILE, or aicad build FILE --only vibration."""
+states none). Both are heavy alone (aicad help levels): aicad analyse FILE, aicad build FILE --level heavy, or aicad
+build FILE --only vibration."""
 
 
 def vibration_text() -> str:

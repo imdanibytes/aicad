@@ -144,7 +144,7 @@ def test_the_text_form(result):
     width = max(len(fail_src), len(warn_src), len(enc_src), len(housing_src), len(enc_mate), len(housing_mate))
     mate_text = "mate() is deprecated: use joint(), which means the same (mate() is removed in M3)"
     assert format_result(result, root=HERE.parent) == "\n".join([
-        "FAILED — 4 checks passed, 1 failed, 4 warnings",
+        "FAILED — 4 checks passed at fast, 1 failed, 4 warnings",
         f"{fail_src.ljust(width)}  enclosure               FAIL     pcb headroom        "
         "measured 8.4mm, expected >= 12mm",
         f"{warn_src.ljust(width)}  enclosure.housing.case  warning  potential-overhang  "

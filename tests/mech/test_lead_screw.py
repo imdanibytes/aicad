@@ -225,3 +225,11 @@ def test_a_carriage_run_into_the_gear_that_drives_the_screw_fails():
     check = build(type("G", (Geared,), {"over": 73 * mm})()).checks[0]
     assert check.status == "fail" and check.code is None, check.message
     assert "g.carriage and g.driven" in check.message and "(nut +70" in check.message, check.message
+
+
+# check levels: these tests mean the certified sweep (the exact pose a part first meets). Rebound here, at the end, so
+# no line above moves: the e4 members golden records this module's lines (its rigs' sources); `build` is read when a
+# test calls it.
+from tests.helpers import swept_in_full  # noqa: E402
+
+build = swept_in_full(build)

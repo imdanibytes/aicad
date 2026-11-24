@@ -744,9 +744,10 @@ def build_file(
     only=None,
     skip=None,
     refuse_unknown: bool = True,
-    deferred: bool = False,
+    level="fast",
     spread: bool = False,
     fail_fast: bool = False,
+    on=None,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -759,8 +760,8 @@ def build_file(
     checks do not run) and `only`, `skip` and `refuse_unknown` (the checks
     to run, by name: `aicad build --only`, `--skip`) are passed on to
     `aicad.build()`; with `debug` a loading error carries a `detail` too, and
-    with `checks=False` its result's `checked` is False. `deferred` (F1)
-    runs the deferred checks too (`build_order`), as the fab pack does.
+    with `checks=False` its result's `checked` is False. `level` (check
+    levels: fast, medium or heavy) and `on` (`--on PATH,...`) likewise.
     `fail_fast` (`--fail-fast`): the checks cheapest first, to the first failure.
     `spread` (the CLI's, track C): the checks may spread over check workers
     (`kernel.check_pool`), each building this target again from `cache`'s
@@ -802,13 +803,13 @@ def build_file(
         recipe = None if not spread or directory is None or not checks or current() is not None or \
             check_pool.wanted() < 2 else check_pool.Recipe(
                 target, None if given_root is None else str(given_root), os.getcwd(), overrides, profile,
-                str(directory), getattr(cache, "max_size", None), deferred, str(root), only, skip, refuse_unknown,
-                part.__dict__.get("_call_source"))
+                str(directory), getattr(cache, "max_size", None), str(level), str(root), only, skip, refuse_unknown,
+                part.__dict__.get("_call_source"), on)
         token = check_pool.RECIPE.set(recipe)
         work = check_pool.WORK.set(None if order is None else order[:2])
         try:
             result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only,
-                           skip=skip, refuse_unknown=refuse_unknown, deferred=deferred, fail_fast=fail_fast)
+                           skip=skip, refuse_unknown=refuse_unknown, level=level, fail_fast=fail_fast, on=on)
         finally:
             check_pool.WORK.reset(work)
             check_pool.RECIPE.reset(token)

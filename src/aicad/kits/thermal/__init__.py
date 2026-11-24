@@ -11,9 +11,9 @@
   give (a cable's I²R, a supply's (1 − η)/η × its output). `aicad analyse FILE --facet heat` lists every part's.
 - `network(ambient=, convection=FREE_AIR)`: the steady-state lumped network of the checking assembly's leaf parts
   (`aicad.kits.thermal.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
-  over each assumed figure's range. Deferred, as `build_order` is: a plain build declares it, `aicad analyse` and
-  `aicad build --only thermal` run it (and print its tables), solved once and kept in `.aicad/facets` (P4). Its line
-  is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
+  over each assumed figure's range. Heavy alone, as `build_order` is: a fast build declares it, `aicad analyse`,
+  `aicad build --level heavy` and `aicad build --only thermal` run it (and print its tables), solved once and kept in
+  `.aicad/facets` (P4). Its line is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
   rule at the higher of its solved band's top and `ambient=` (`aicad build --only thermal,cables_ok`).
 - `enclosure(inside, walls=, flow=, convection=)` (heat round two): a box's inside air as one more node of the
   network it is given to (`network(enclosure=)`): the parts `inside` shed to it at `convection` (a fan's draught), the
@@ -35,7 +35,7 @@ from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
-from aicad.checks import _CHECKING, Declaration, Measured
+from aicad.checks import _CHECKING, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.sources import Source
@@ -148,8 +148,8 @@ def _ambient(value, what: str, line) -> float:
 @dataclass(frozen=True, eq=False)
 class NetworkAnalysis(Declaration):
     """`thermal.network(...)`'s declaration: the analysis on the checking assembly's leaf parts, `ambient` °C,
-    `convection` its coefficient. Deferred (run by `aicad analyse` or `--only thermal`). Its solve is kept by the facet
-    store (P4, `aicad.analysis.store`); its line is never kept by the check cache (`keyed = False`), whose key sees the
+    `convection` its coefficient. Heavy alone (run by `aicad analyse`, `--level heavy` or `--only thermal`). Its solve is kept by the
+    facet store (P4, `aicad.analysis.store`); its line is never kept by the check cache (`keyed = False`), whose key sees the
     checking node's subtree and its own checks() alone, while the network reads `thermal.source` records of any
     checks() in the model and the circuits of the whole model (a supply's output, a load's draw): a key that saw them
     would read them, which the facet store's key does. So its line re-measures each run, cheaply: the solve replays."""
@@ -159,7 +159,7 @@ class NetworkAnalysis(Declaration):
     ambient: float = 25.0
     convection: Convection = field(default=FREE_AIR)
     enclosures: tuple = ()
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -167,14 +167,15 @@ class NetworkAnalysis(Declaration):
         return "thermal.network"
 
 
-def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None) -> NetworkAnalysis:
+def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None,
+            runs_at: str | None = None) -> NetworkAnalysis:
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node, its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
     default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient` °C. Every
     temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
-    puts a box's inside air between its parts and the room. Long cables are split along their length. Deferred:
-    `aicad analyse FILE` runs it."""
+    puts a box's inside air between its parts and the room. Long cables are split along their length. Heavy alone:
+    `aicad analyse FILE` or `aicad build --level heavy` runs it."""
     line = caller_source()
     if not isinstance(convection, Convection):
         raise ModelError(f"thermal.network(convection=) takes thermal.FREE_AIR or thermal.convection(h, low, high), "
@@ -188,8 +189,8 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     if twice:
         raise ModelError(f"thermal.network(enclosure=): two enclosures are named {twice[0]!r}: each air node needs "
                          f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
-    return NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
-                           enclosures=tuple(encs), name=name, source=line, function="thermal.network")
+    return moved(NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
+                                 enclosures=tuple(encs), name=name, source=line, function="thermal.network"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -203,7 +204,7 @@ class TempsOk(Declaration):
     part: object = None
     below: float = 0.0
     network: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -215,7 +216,8 @@ class TempsOk(Declaration):
                 and (self.network is None or d.label == self.network)]
 
 
-def temps_ok(part, *, below, network: str | None = None, name: str | None = None) -> TempsOk:
+def temps_ok(part, *, below, network: str | None = None, name: str | None = None,
+             runs_at: str | None = None) -> TempsOk:
     """`part` (a leaf, or an assembly: each of its parts) stays under `below` °C, read from this checks()'
     `thermal.network` (`network=`: the one of that name, where it declares several): pass when every part's band is
     all under it, fail (`too-hot`) when any part's band is all at or over it, else pass warning `temperature-band`
@@ -226,8 +228,8 @@ def temps_ok(part, *, below, network: str | None = None, name: str | None = None
         raise ModelError(f"thermal.temps_ok(network=) takes the name of a thermal.network of the same checks() "
                          f"(thermal.network(ambient=30, name=\"bay\")), got {value_text(network)}",
                          code="bad-check-args", source=line)
-    return TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), network=network, name=name,
-                   source=line, function="thermal.temps_ok")
+    return moved(TempsOk(part=target, below=_ambient(below, "thermal.temps_ok(below=)", line), network=network,
+                         name=name, source=line, function="thermal.temps_ok"), runs_at)
 
 
 _KERNEL = "aicad.kits.thermal.kernel.thermal_reader"

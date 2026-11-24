@@ -11,6 +11,9 @@ from aicad import Assembly, Box, Extrude, Length, Part, Sketch, build, deg, mm
 from aicad.checks import PartDistance, RigidSweep
 from aicad.kernel import measure
 from aicad.kernel.measure import sweep_samples
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Block(Part):

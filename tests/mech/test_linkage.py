@@ -8,6 +8,9 @@ import pytest
 from aicad import Angle, Assembly, Box, Length, N, Part, build, deg, mm
 from aicad.kits import mech
 from aicad.kits.mech import LinkageError
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 A, B, C, D = (0.0, 0.0), (200.0, 0.0), (40.0, 80.0), (190.0, 110.0)
 

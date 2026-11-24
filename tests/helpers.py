@@ -43,3 +43,22 @@ def example_lib(root):
                 sys.path.remove(str(root))
 
     return context()
+
+
+def swept_in_full(build_fn):
+    """`build_fn` (`aicad.build` or `aicad.project.build_file`) at check level heavy, for a module whose tests mean
+    a check's heaviest form (a sweep certified between its steps, a reach's whole approach, a leak's trail): check
+    levels (spec `2026-11-22-aicad-check-levels-design.md`). Without the default `build_order` heavy adds to every
+    assembly: those tests name the checks they declare. A call naming its checks (`only=`) leaves build_order out by
+    that alone, and any unknown name in it is refused as a plain build refuses it; a call naming none skips
+    build_order (`--skip build_order`, which a model owing none, a part or an assembly of one child, does not refuse:
+    it is the one name the call gives). A call's own `level=` or `skip=` wins."""
+    import functools
+
+    def at_heavy(*args, **kwargs):
+        kwargs.setdefault("level", "heavy")
+        if "skip" not in kwargs and not kwargs.get("only"):
+            kwargs.update(skip=["build_order"], refuse_unknown=False)
+        return build_fn(*args, **kwargs)
+
+    return functools.wraps(build_fn)(at_heavy)

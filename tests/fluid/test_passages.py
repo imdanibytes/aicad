@@ -75,7 +75,7 @@ class Pipe(Assembly):
 
 
 def _checks(**params):
-    result = build(Pipe(**params), Profile(process="turn"))
+    result = build(Pipe(**params), Profile(process="turn"), level="heavy")  # the chambers and walls: check levels
     return {c.name: c for c in result.checks}
 
 
@@ -165,7 +165,7 @@ def test_a_render_draws_the_trail():
 
     from aicad.kernel.render import TRAIL, render
 
-    result = build(Pipe(ring=0 * mm), Profile(process="turn"))
+    result = build(Pipe(ring=0 * mm), Profile(process="turn"), level="medium")  # the chambers trace the leak
     (front,) = render(result, views=("front",), size=(300, 240), highlight="diagnostics",
                       section={"plane": "xz", "offset": 0})
     im = np.asarray(Image.open(BytesIO(front.png)).convert("RGB")).astype(int)
@@ -190,7 +190,7 @@ class Twice(Pipe):
 
 
 def test_checks_of_one_model_share_it_and_report_its_leak_once():
-    result = build(Twice(ring=0 * mm), Profile(process="turn"))
+    result = build(Twice(ring=0 * mm), Profile(process="turn"), level="medium")  # the chambers, read once
     first, second = (next(c for c in result.checks if c.name == n) for n in ("first circuit", "second circuit"))
     assert first.status == second.status == "fail"
     assert "its way out narrows to 0.05mm between tube and plug" in first.message

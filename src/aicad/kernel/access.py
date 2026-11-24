@@ -736,5 +736,69 @@ def name_reach(node, decl, call) -> None:
 
 
 def run_reach(node, decl, call):
-    """`Reach`'s measurer (`aicad.checks.Measured`)."""
+    """`Reach`'s measurer (`aicad.checks.Measured`): at its form (check levels, `Reach.levels`)."""
+    if call.level == "fast":
+        return fast_reach(node, decl, call.profile)
     return measure_reach(node, decl, call.profile)
+
+
+def fast_reach(node, decl, profile):
+    """`decl` at fast (check levels spec §3): each screw's tool, its first piece alone (a key's arm in the socket, a
+    driver's shaft, the fingers), straight in along the screw's axis; no hand, no tilt, no fix searched, the
+    `without=` state not verified (its parts and their companions left out as heavy leaves them once it verifies,
+    `states.left_of`). It may miss a block, never invent one: heavy reads the same first piece straight in among its
+    pieces, so a screw blocked here is blocked there, unless a tool tilts (a ball-end key), whose tilts only heavy
+    tries: such a screw is not read here, and the pass says so. With `at=any_of(...)` a screw fails only when it is
+    blocked in every position, as heavy's does; a position where a belt cannot run fails as heavy's does."""
+    from aicad.access import AnyOf
+    from aicad.kernel import states
+    from aicad.kernel.measure import _BandBroken
+
+    cables = _cables(node, decl)
+    left = (states.left_of(node, decl) if decl.without else _left_out(node, decl)) | cables
+    positions = list(decl.at.moveds) if isinstance(decl.at, AnyOf) else [decl.at]
+    feet = _feet(node)
+    blocked, heads, tilting, broken = None, {}, {}, None
+    for at in positions:
+        moves, bands = scene(node, decl, at)
+        try:
+            bodies = _bodies(node, moves, bands, left)
+        except _BandBroken as broke:
+            broken = broken or broke
+            continue
+        if decl.desk:
+            bodies += _desk(node, feet)
+        here = {}
+        for head in _heads(node, decl, moves, left, profile):
+            heads.setdefault(head.label, head)
+            tool = decl.tool if decl.tool is not None else head.tool if head.tool is not None else tool_for(head.screw)
+            if isinstance(tool, KeyTool) and tool.tilt:  # a ball-end key's tilts are heavy's: not read here
+                tilting[head.label] = head
+                continue
+            piece = envelope(tool, head.screw, decl.room if decl.room is not None else head.room)[0]
+            hit = _first_hit(head.point, head.out, (piece,), bodies, named=False)
+            if hit is not None:
+                here[head.label] = (head, tool, hit, at)
+        blocked = here if blocked is None else {k: v for k, v in blocked.items() if k in here}
+    if blocked is None:  # no position measured: a belt cannot run in any (heavy's failure too)
+        return _result(node, decl, FAIL, f"reach: {broken.message}", code=broken.code)
+    noun = "screw" if len(heads) == 1 else "screws"
+    if blocked:
+        head, tool, hit, at = next(iter(blocked.values()))
+        more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
+        where = "" if at is None else f" at {at.label}"
+        every = " in every position" if len(positions) > 1 else ""
+        p = hit.piece
+        return _result(node, decl, FAIL, f"{head.label}'s {head.screw} is blocked{where}{every} by {_name(hit.unit)}"
+                       f"{more}: the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from "
+                       f"the head) straight in overlaps it by {round(hit.volume, 3):g}mm³ at "
+                       f"{_local_text(node, hit.centre)} (fast: the fixes, the hand and the tilts are heavy's)",
+                       Quantity(hit.volume, "volume"), Quantity(0.0, "volume"), code="tool-blocked",
+                       location=hit.centre)
+    read = len(heads) - len(tilting)
+    skipped = (f"; {len(tilting)} driven with a ball-end key, its tilts left to heavy" if tilting else "")
+    state = "; the without= state not verified" if decl.without else ""
+    each = ", each in one position at least," if len(positions) > 1 else ""
+    return _result(node, decl, PASS, f"{read} of {len(heads)} {noun} clear straight in{each} by the tool's first piece "
+                   f"(fast: the hand, tilts and fixes are heavy's){_without_text(node, decl)}{skipped}{state}",
+                   Quantity(0.0, "volume"), Quantity(0.0, "volume"))

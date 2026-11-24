@@ -12,6 +12,9 @@ from aicad.kernel.measure import sweep_samples
 from aicad.kits import mech
 from aicad.kits.mech import GearError
 from tests.mech.gears import Gear
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep (the exact pose a part first meets)
 
 A, B = mech.GearSpec(20, 1.5 * mm), mech.GearSpec(30, 1.5 * mm)
 SPUR = mech.Mesh(A, B)

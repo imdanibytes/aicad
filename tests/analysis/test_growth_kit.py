@@ -9,7 +9,7 @@ models built from geometry.
   temperatures instead (8W on the plate in 25°C air) the hot gap is read across the network's band.
 - A material with no α (a GT2 belt's) is `missing-input` naming `[materials.gt2_belt] expansion`; the project's key
   or the class's `expansion` gives it.
-- The growth declarations are analyses: a plain build declares them and runs none (deferred).
+- The growth declarations are analyses, heavy checks: a fast build declares them and runs none (they are above it).
 - `aicad analyse` prints the shift table, and a second run replays growth.free from the facet store.
 - The kit took no core edit: no module of `aicad` outside its package names it."""
 import math
@@ -182,7 +182,7 @@ def test_a_plain_build_runs_no_growth():
     names = {c.name for c in result.checks}
     assert "gap(plate.end, stop.face)" in names
     assert not any(n.startswith("growth.") for n in names)
-    assert any("growth.free" in d for d in result.deferred)
+    assert any(a.name.startswith("growth.free") and a.level == "heavy" for a in result.above), result.above
 
 
 class NetBed(Bed):

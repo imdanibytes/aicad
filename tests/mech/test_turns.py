@@ -11,6 +11,7 @@ from aicad.errors import AicadError
 from aicad.kernel.measure import sweep_samples
 from aicad.kits import mech
 from tests.mech.gears import Gear, Ring
+from tests.golden_compare import as_recorded
 
 GB = mech.Planetary(sun=12, planet=15, ring=42, module=1.5 * mm, planets=3)
 
@@ -103,7 +104,7 @@ def test_a_zero_backlash_train_touches_within_the_slack_and_turns():
             yield mech.meshes_ok(self.planets, self.ring, tight.planet_ring)
             yield mech.turns_ok(self, tight, sun=self.sun, planets=self.planets, ring=self.ring, steps=2)
 
-    result = build(Tight())
+    result = as_recorded(build)(Tight())  # check levels: the certified sweep reads the slack
     assert result.ok, str(result)
     sweep = next(c for c in result.checks if c.name.startswith("turns"))
     assert sweep.message.startswith("touching within the 0.02mm slack") and sweep.measured.value == 0.0

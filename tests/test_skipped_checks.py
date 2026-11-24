@@ -96,7 +96,7 @@ def test_a_build_runs_its_checks_by_default_and_its_reply_is_unchanged():
     result = build(Failing())
     assert result.checked and not result.ok
     assert "checked" not in result.to_dict()
-    assert format_result(result).splitlines()[0] == "FAILED — 0 checks passed, 1 failed"
+    assert format_result(result).splitlines()[0] == "FAILED — 0 checks passed at fast, 1 failed"
 
 
 def test_without_checks_no_port_is_called_unused_nor_any_allow():
@@ -141,7 +141,7 @@ def test_measure_checks_runs_them_and_prints_the_failures(project, capsys):
     code, out = _run(capsys, "measure", "parts/failing.py", "failing.volume", "--checks")
     assert code == 1
     lines = out.splitlines()
-    assert lines[:2] == ["failing.volume = 4000mm³  at (0, 0, 5)", "FAILED — 0 checks passed, 1 failed"]
+    assert lines[:2] == ["failing.volume = 4000mm³  at (0, 0, 5)", "FAILED — 0 checks passed at fast, 1 failed"]
     assert "screw reach" in lines[2]
 
 
@@ -152,7 +152,7 @@ def test_measure_json_says_the_checks_did_not_run(project, capsys):
                                         "checked": False}
     code, out = _run(capsys, "measure", "parts/failing.py", "failing.volume", "--json", "--checks")
     assert code == 1
-    assert json.loads(out)["build"] == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 1}
+    assert json.loads(out)["build"] == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 1, "level": "fast"}
 
 
 def test_measure_on_a_failed_build_still_reports_its_error(project, capsys):

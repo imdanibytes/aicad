@@ -32,6 +32,7 @@ SAME = 1e-7  # mm, and rad: two poses this close are one; an axis or a line this
 FRONTIER = 60_000  # node pairs at one level past which `apart_over` gives up (not proved: the pair is bisected)
 EXACT = 400_000  # triangle pairs past which it gives up
 CROSSING = 5_000_000  # pairs of nodes and triangles `Kept._crossing` reads at most
+BATCH = 1024  # pairs of leaves `Kept._crossing` reads at once
 
 
 def _turn(rotation: np.ndarray) -> float:
@@ -199,7 +200,7 @@ class Kept:
         if self.kind is not None:
             both[both] = _boxes_apart(self.box_x[ix[both]], self.box_y[iy[both]]) <= self.need
         if self.kind == "slide" and both.any():
-            both[both] = _flat_distance(self._shadows[0][ix[both]], self._shadows[1][iy[both]]) <= self.need
+            both[both] = _flat_within(self._shadows[0][ix[both]], self._shadows[1][iy[both]], self.need)
         return both
 
     def _crossing(self) -> tuple:
@@ -235,15 +236,17 @@ class Kept:
                 spent += int(done.sum()) * LEAF * LEAF
                 if spent > CROSSING:
                     return self.open_x, self.open_y
-                ix = ((nx[done] - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
-                iy = ((ny[done] - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
-                ix, iy = (a.ravel() for a in np.broadcast_arrays(ix, iy))
-                both = self.open_x[ix] & self.open_y[iy] & ~(open_x[ix] & open_y[iy])
-                both[both] = _boxes_apart(self.box_x[ix[both]], self.box_y[iy[both]]) <= self.need
-                if self.kind == "slide":
-                    both[both] = _flat_distance(self._shadows[0][ix[both]], self._shadows[1][iy[both]]) <= self.need
-                open_x[ix[both]] = True
-                open_y[iy[both]] = True
+                lx, ly = nx[done], ny[done]
+                for start in range(0, len(lx), BATCH):  # in batches: a pair whose two are both open by now is skipped
+                    ix = ((lx[start:start + BATCH] - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
+                    iy = ((ly[start:start + BATCH] - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
+                    ix, iy = (a.ravel() for a in np.broadcast_arrays(ix, iy))
+                    both = self.open_x[ix] & self.open_y[iy] & ~(open_x[ix] & open_y[iy])
+                    both[both] = _boxes_apart(self.box_x[ix[both]], self.box_y[iy[both]]) <= self.need
+                    if self.kind == "slide":
+                        both[both] = _flat_within(self._shadows[0][ix[both]], self._shadows[1][iy[both]], self.need)
+                    open_x[ix[both]] = True
+                    open_y[iy[both]] = True
                 nx, ny, rx, ry, ends_x, ends_y = (a[~done] for a in (nx, ny, rx, ry, ends_x, ends_y))
             split_x = ~ends_x & (ends_y | (rx >= ry))
             nx = np.concatenate([2 * nx[split_x], 2 * nx[split_x] + 1, nx[~split_x], nx[~split_x]])
@@ -251,10 +254,51 @@ class Kept:
         return open_x, open_y
 
 
-def _flat_distance(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """The distance between each two triangles in the plane ((n, 3, 2) arrays): 0 where they overlap."""
-    pad = lambda t: np.concatenate([t, np.zeros((*t.shape[:2], 1))], axis=2)  # noqa: E731
-    return tri_distance(pad(a), pad(b))
+def _flat_within(a: np.ndarray, b: np.ndarray, need: float) -> np.ndarray:
+    """Whether each two triangles in the plane ((n, 3, 2) arrays) lie within `need` of each other, as
+    their distance in space (`triangles.tri_distance`, at z = 0) says, read in the plane: two triangles apart are
+    nearest at a vertex of one (to an edge of the other), and two that overlap have an edge of each crossing or a
+    vertex of one inside the other."""
+    ea, eb = np.roll(a, -1, axis=1) - a, np.roll(b, -1, axis=1) - b  # edge i from vertex i
+    reach = need * need
+    near = (_vertex_edge(a, b, eb) <= reach) | (_vertex_edge(b, a, ea) <= reach)
+    rest = ~near
+    if rest.any():
+        near[rest] = _overlap(a[rest], ea[rest], b[rest], eb[rest])
+    return near
+
+
+def _cross2(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    return u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+
+
+def _vertex_edge(p: np.ndarray, q: np.ndarray, e: np.ndarray) -> np.ndarray:
+    """The least squared distance from a vertex of each `p` to an edge of its `q` (`q` + s·`e`, s in [0, 1])."""
+    w = p[:, :, None, :] - q[:, None, :, :]  # (n, vertex, edge, 2)
+    long = np.einsum("nki,nki->nk", e, e)[:, None, :]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = np.where(long > 0, np.clip(np.einsum("nvki,nki->nvk", w, e) / np.where(long > 0, long, 1), 0.0, 1.0), 0.0)
+    gap = w - s[..., None] * e[:, None, :, :]
+    return np.einsum("nvki,nvki->nvk", gap, gap).min(axis=(1, 2))
+
+
+def _overlap(a: np.ndarray, ea: np.ndarray, b: np.ndarray, eb: np.ndarray) -> np.ndarray:
+    """Whether each two triangles in the plane overlap: an edge of each crossing, or a vertex of one inside the other
+    (one wholly inside the other)."""
+    r, s = ea[:, :, None, :], eb[:, None, :, :]
+    w = b[:, None, :, :] - a[:, :, None, :]
+    den = _cross2(r, s)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t, u = _cross2(w, s) / den, _cross2(w, r) / den
+    crossed = ((den != 0) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)).any(axis=(1, 2))
+    return crossed | _inside(b, a, ea) | _inside(a, b, eb)
+
+
+def _inside(p: np.ndarray, q: np.ndarray, e: np.ndarray) -> np.ndarray:
+    """Whether a vertex of each `p` lies inside its triangle `q` (edges `e`), which has an area."""
+    side = _cross2(e[:, None, :, :], p[:, :, None, :] - q[:, None, :, :])  # (n, vertex, edge)
+    area = _cross2(e[:, 0], e[:, 1]) != 0
+    return area & (((side >= 0).all(axis=2)) | ((side <= 0).all(axis=2))).any(axis=1)
 
 
 def _across(axis: np.ndarray) -> np.ndarray:

@@ -32,28 +32,31 @@ LEAF = 4  # triangles a leaf of the tree holds at most
 
 
 class _Tree:
-    """A unit's triangles (`tris`: (n, 3, 3), as placed; `face`: each one's face index) under a binary tree of spheres,
-    as a heap: node 1 the root, a node's children 2n and 2n + 1, the leaves the last `width`, each `LEAF` triangles
-    of the triangles halved at their median, level by level (`_split_order`: so a node's triangles lie together). `centre`, `radius`:
-    each node's sphere, which holds its triangles; `point`: a vertex of one of them (on the unit: its distance to
-    another unit's is an upper bound on the pair's)."""
+    """A unit's triangles (`tris`: (n, 3, 3), as placed; `face`: each one's face index; `reach`: each one's farthest
+    vertex from its centroid) under a binary tree of spheres, as a heap: node 1 the root, a node's children 2n and
+    2n + 1, the leaves the last `width`, each `LEAF` triangles of the triangles halved at their median, level by level
+    (`_split_order`: so a node's triangles lie together). `centre`, `radius`: each node's sphere, which holds its
+    triangles; `point`: a vertex of one of them (on the unit: its distance to another unit's is an upper bound on the
+    pair's)."""
 
     def __init__(self, tris: np.ndarray, face: np.ndarray):
         n = len(tris)
         width = 1
         while width * LEAF < n:
             width *= 2
-        order = _split_order(tris.mean(axis=1), width * LEAF)
+        order = _split_order(_centroids(tris), width * LEAF)
         tris, face = tris[order], face[order]
         pad = width * LEAF - n
         if pad:  # the last triangle again: a leaf's slots are all read
             tris = np.concatenate([tris, np.repeat(tris[-1:], pad, axis=0)])
             face = np.concatenate([face, np.repeat(face[-1:], pad)])
         self.tris, self.face, self.width, self.count = tris, face, width, n
+        self.reach = _reaches(tris, _centroids(tris))  # each triangle's sphere about its centroid: a move keeps it
         lo = np.empty((2 * width, 3))
         hi = np.empty((2 * width, 3))
         leaves = tris.reshape(width, LEAF * 3, 3)
-        lo[width:], hi[width:] = leaves.min(axis=1), leaves.max(axis=1)
+        corners = [leaves[:, k] for k in range(LEAF * 3)]  # a leaf's vertices, k-th of each: elementwise, not per leaf
+        lo[width:], hi[width:] = np.minimum.reduce(corners), np.maximum.reduce(corners)
         n = width // 2
         while n >= 1:  # level by level, up to the root (GitHub #69: a node at a time took a second a casting)
             lo[n:2 * n] = np.minimum(lo[2 * n:4 * n:2], lo[2 * n + 1:4 * n:2])
@@ -63,7 +66,8 @@ class _Tree:
         self.centre = (lo + hi) / 2
         self.radius = np.linalg.norm(hi - lo, axis=1) / 2
         # a leaf's own sphere is tighter than its box's: its vertices' farthest from the centre
-        self.radius[width:] = np.linalg.norm(leaves - self.centre[width:, None, :], axis=2).max(axis=1)
+        mid = self.centre[width:]
+        self.radius[width:] = np.sqrt(np.maximum.reduce([_square(c - mid) for c in corners]))
         self.point = np.empty((2 * width, 3))
         self.point[width:] = tris[::LEAF, 0]
         n = width // 2
@@ -79,6 +83,7 @@ def _split_order(points: np.ndarray, slots: int) -> np.ndarray:
     side at the node's middle place, level by level, down to the leaves (GitHub #69: a Morton curve's jumps left a
     few leaves holding triangles from both ends of a shaft, 400mm apart, and those spheres met everything)."""
     n = len(points)
+    columns = np.ascontiguousarray(points.T)  # (3, n): each level's extents reduced along a row, not across axes
     order = np.arange(n)
     size = slots
     while size > LEAF:
@@ -86,22 +91,23 @@ def _split_order(points: np.ndarray, slots: int) -> np.ndarray:
         full = n // size
         if full:  # the nodes wholly of points, all at once
             rows = order[:full * size].reshape(full, size)
-            order[:full * size] = _halved(points, rows, half).ravel()
+            order[:full * size] = _halved(columns, rows, half).ravel()
         rest = n - full * size
         if rest > half:  # the one node the padding starts in: its first half all points
             tail = order[full * size:n].reshape(1, rest)
-            order[full * size:n] = _halved(points, tail, half).ravel()
+            order[full * size:n] = _halved(columns, tail, half).ravel()
         size = half
     return order
 
 
-def _halved(points: np.ndarray, rows: np.ndarray, half: int) -> np.ndarray:
-    """`rows` (groups of indices into `points`) each reordered so that its first `half` lie on the low side of its
-    longest extent."""
-    p = points[rows]
-    axis = np.argmax(p.max(axis=1) - p.min(axis=1), axis=1)
-    key = np.take_along_axis(p, axis[:, None, None], axis=2)[:, :, 0]
-    return np.take_along_axis(rows, np.argpartition(key, half - 1, axis=1), axis=1)
+def _halved(columns: np.ndarray, rows: np.ndarray, half: int) -> np.ndarray:
+    """`rows` (groups of indices into the points, `columns` their (3, n) coordinates) each reordered so that its first
+    `half` lie on the low side of its longest extent."""
+    across = rows.T  # (size, groups): a group's extent is then the elementwise max of rows, not a reduction per group
+    p = columns[:, across]
+    axis = np.argmax(p.max(axis=1) - p.min(axis=1), axis=0)
+    key = np.take_along_axis(p, axis[None, None, :], axis=0)[0]
+    return np.take_along_axis(across, np.argpartition(key, half - 1, axis=0), axis=0).T
 
 
 def mesh_of(unit) -> _Tree | None:
@@ -222,13 +228,17 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
         if budget is not None and spent > budget:
             return None
         cx = tx.centre[nx] @ rotation.T + shift
-        apart = np.linalg.norm(cx - ty.centre[ny], axis=1)
         rx, ry = tx.radius[nx], ty.radius[ny]
-        best = min(best, float(np.linalg.norm(tx.point[nx] @ rotation.T + shift - ty.point[ny], axis=1).min()))
-        if stop is not None and best <= stop:
-            return best, None, None, None
-        lower = apart - rx - ry
+        lower = _norm(cx - ty.centre[ny]) - rx - ry
+        # the nodes' points read only where their spheres are within reach of `best` as it stood: a point lies in its
+        # sphere, so the nearest two are among those
         keep = lower <= best + band
+        if keep.any():
+            px, py = nx[keep], ny[keep]
+            best = min(best, float(_norm(tx.point[px] @ rotation.T + shift - ty.point[py]).min()))
+            if stop is not None and best <= stop:
+                return best, None, None, None
+            keep &= lower <= best + band
         if np.isfinite(enough):
             far = keep & (lower > enough)
             capped = capped or bool(far.any())
@@ -255,21 +265,29 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
     lower = np.linalg.norm(cx - ty.centre[ly], axis=1) - tx.radius[lx] - ty.radius[ly]
     order = np.argsort(lower, kind="stable")
     lx, ly, lower = lx[order], ly[order], lower[order]
-    slots = np.arange(LEAF)
     found_x, found_y, found_d = [], [], []
+    leaves_x, leaves_y = tx.tris.reshape(tx.width, LEAF, 3, 3), ty.tris.reshape(ty.width, LEAF, 3, 3)
     block = 4096
     for start in range(0, len(lx), block):
         if lower[start] > best + band:
             break
         sel = slice(start, start + block)
-        ix = ((lx[sel] - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
-        iy = ((ly[sel] - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
-        ix, iy = np.broadcast_arrays(ix, iy)
-        ix, iy = ix.ravel(), iy.ravel()
-        ax, by = tx.tris[ix] @ rotation.T + shift, ty.tris[iy]
-        # a cheap lower bound first: the two triangles' gap along the line of their centroids (any line's is one)
-        line = by.mean(axis=1) - ax.mean(axis=1)
-        line /= np.maximum(np.linalg.norm(line, axis=1), 1e-300)[:, None]
+        # each leaf's triangles moved once, and each triangle's own sphere first (two farther apart than `best` hold
+        # no nearer pair), then the gap along the line of their centroids (any line's is a lower bound)
+        xs, ys = leaves_x[lx[sel] - tx.width] @ rotation.T + shift, leaves_y[ly[sel] - ty.width]
+        mx, my = _centroids(xs), _centroids(ys)
+        rx = tx.reach.reshape(tx.width, LEAF)[lx[sel] - tx.width]
+        ry = ty.reach.reshape(ty.width, LEAF)[ly[sel] - ty.width]
+        apart = mx[:, :, None, :] - my[:, None, :, :]
+        bound = np.sqrt(np.einsum("nijk,nijk->nij", apart, apart)) - rx[:, :, None] - ry[:, None, :]
+        pair, i, j = np.nonzero(bound <= best + band + 1e-9)  # a hair over: a point's own sphere is no wider than it
+        if not len(pair):
+            continue
+        ax, by = xs[pair, i], ys[pair, j]
+        ix = (lx[sel][pair] - tx.width) * LEAF + i
+        iy = (ly[sel][pair] - ty.width) * LEAF + j
+        line = (by[:, 0] + by[:, 1] + by[:, 2] - ax[:, 0] - ax[:, 1] - ax[:, 2]) / 3
+        line /= np.maximum(_norm(line), 1e-300)[:, None]
         gap = np.einsum("nki,ni->nk", by, line).min(axis=1) - np.einsum("nki,ni->nk", ax, line).max(axis=1)
         near = gap <= best + band
         if not near.any():
@@ -289,6 +307,27 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
     ix, iy, d = np.concatenate(found_x), np.concatenate(found_y), np.concatenate(found_d)
     keep = d <= best + band
     return best, ix[keep], iy[keep], d[keep]
+
+
+def _centroids(tris: np.ndarray) -> np.ndarray:
+    """Each triangle's centroid ((..., 3, 3) to (..., 3))."""
+    return (tris[..., 0, :] + tris[..., 1, :] + tris[..., 2, :]) / 3
+
+
+def _reaches(tris: np.ndarray, mid: np.ndarray) -> np.ndarray:
+    """Each triangle's farthest vertex from `mid` (its centroid): the radius of a sphere about it that holds it."""
+    far = [np.einsum("...i,...i->...", tris[..., k, :] - mid, tris[..., k, :] - mid) for k in range(3)]
+    return np.sqrt(np.maximum(np.maximum(far[0], far[1]), far[2]))
+
+
+def _square(v: np.ndarray) -> np.ndarray:
+    """The squared length of each row of `v` ((n, 3)), summed in order (as `np.linalg.norm` sums it)."""
+    return v[:, 0] * v[:, 0] + v[:, 1] * v[:, 1] + v[:, 2] * v[:, 2]
+
+
+def _norm(v: np.ndarray) -> np.ndarray:
+    """The length of each row of `v` ((n, 3))."""
+    return np.sqrt(np.einsum("ni,ni->n", v, v))
 
 
 def _dot(a, b):

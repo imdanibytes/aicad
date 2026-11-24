@@ -16,7 +16,7 @@ A unit's mesh is made once (`mesh`), in its own frame as built, and kept on the 
 (`states._facing`) are flags on its tree (`_Facing`), kept with the mesh by the faces' indices."""
 import numpy as np
 
-from aicad.kernel.measure.swept import _across, _flat_distance as _flat
+from aicad.kernel.measure.swept import _across, _flat_within
 from aicad.kernel.measure.triangles import LEAF, _meshed, _Tree
 from aicad.kernel.faces import faces_of
 
@@ -157,6 +157,6 @@ def clear(fx: _Facing, px: tuple, fy: _Facing, py: tuple, d, t0: float, t1: floa
     order = np.argsort(gap, kind="stable")
     for start in range(0, len(order), BLOCK):
         pick = order[start:start + BLOCK]
-        if (_flat(sa[pick], sb[pick]) <= need).any():
+        if _flat_within(sa[pick], sb[pick], need).any():
             return False
     return True

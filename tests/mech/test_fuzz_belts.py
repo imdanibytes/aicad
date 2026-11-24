@@ -25,6 +25,7 @@ from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 
 from aicad.kits.mech.belt_path import Circle2, PathError, Point2, solve
+from tests.helpers import swept_in_full
 
 TAU = 2 * math.pi
 
@@ -332,6 +333,7 @@ def _trsf(turn: float, pivot: tuple, shift: tuple):
        st.tuples(st.floats(-12, 12), st.floats(-12, 12)), st.floats(-math.pi, math.pi), st.floats(5, 60))
 def test_a_closed_loop_of_pulleys_is_re_solved_per_pose(layout, turn, pivot, shift, which, nudge, heading, length):
     from aicad import build
+    build = swept_in_full(build)  # check levels: the certified sweep
     from aicad.kernel.belts import solve_belt
 
     stroke = ((math.cos(heading), math.sin(heading)), length)
@@ -418,6 +420,7 @@ def test_an_open_belt_keeps_its_length_as_its_carriage_runs_along_the_run(axis, 
     """The loop less the clamps' gap, 2c + 2πR - (b - a), at every position that keeps both clamps between the
     tangent points (x 0 and c); the stroke passes, re-solving the band, exactly when it keeps them there."""
     from aicad import build
+    build = swept_in_full(build)  # check levels: the certified sweep
     from aicad.kernel.belts import solve_belt
 
     c, a, b, lo, hi = axis
@@ -446,6 +449,7 @@ def test_an_open_belt_axis_turned_over_reads_as_flat(axis_name, turn):
     mounted upside down or on a -x/-y face gives the flat stroke's verdict and message (it failed on a 3.2mm length
     change at lo -10, and 'pulley lies behind the clamp' at lo -19)."""
     from aicad import Assembly, build, deg, mm
+    build = swept_in_full(build)  # check levels: the certified sweep
 
     for lo in (-10, -19):
         class Outer(Assembly):
@@ -460,6 +464,7 @@ def test_an_open_belt_axis_turned_over_reads_as_flat(axis_name, turn):
 
 def _stroke(lo: float):
     from aicad import build
+    build = swept_in_full(build)  # check levels: the certified sweep
 
     [stroke] = [ch for ch in build(_axis(120, 20, 30, lo, 1)).checks if ch.name == "stroke"]
     return stroke

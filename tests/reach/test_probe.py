@@ -70,7 +70,7 @@ def _build(tmp_path_factory, *overrides):
 
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        main(["build", "parts/reach_stage.py", "--root", str(root), "--json", *overrides])
+        main(["build", "parts/reach_stage.py", "--root", str(root), "--json", "--level", "heavy", *overrides])
     return {c["name"]: c for c in json.loads(out.getvalue())["checks"]}
 
 

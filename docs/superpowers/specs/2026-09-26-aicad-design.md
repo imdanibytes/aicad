@@ -2108,3 +2108,5 @@ Principles that carry through every layer:
 Its fab pack is refused: `build_order` takes sub-assemblies whole (#48), and the engine's tree is grouped for motion and checks, not build. Eleven sub-assemblies export packs of their own.
 
 GitHub #32 to #66, with fab issues F1 to F5 in the thread's issue notes. OCCT 740-749 unused.
+
+**Check levels: done** (2026-11-24, branch `claude/project-thread-mppy9l`, merged straight to master; spec `docs/superpowers/specs/2026-11-22-aicad-check-levels-design.md`, its "Outcome"). Daniel: a job system and a Gradle-like build file, and "the heavier the check the more specific and pedantic the error". Added: fast, medium and heavy forms of a check, `aicad build --level` (default fast) and `--on PATH`, the line above a build's level, the last-result index, `runs_at=`, graduated sweeps, `passages_ok` and `reach`; `deferred` removed. The engine's one-line edit went from 44 min to 186 s at fast. Steps 2 (a project's tasks) and 3 (jobs) follow.

@@ -141,9 +141,7 @@ def test_two_networks_need_a_name_and_network_picks_one():
     assert lines["hot_ok"].passed and "top 71.8°C" in lines["hot_ok"].message, lines["hot_ok"].message
 
 
-def test_only_thermal_selects_by_kind_and_a_plain_build_owes_the_pack_nothing():
-    from aicad.diagnostics import deferred_text, owed_to_pack
-
+def test_only_thermal_selects_by_kind_and_a_plain_build_leaves_the_analyses_to_heavy():
     class Named(Pair):
         def checks(self):
             yield thermal.source(self.top, 5 * W)
@@ -153,11 +151,44 @@ def test_only_thermal_selects_by_kind_and_a_plain_build_owes_the_pack_nothing():
     ran = build(Named(), only=["thermal"])
     assert {c.name for c in ran.checks} == {"bay", "cpu"}
     plain = build(Named())
-    assert len(plain.deferred) == 2 and not owed_to_pack(plain.deferred), plain.deferred
-    assert deferred_text(plain.deferred) == "bay, cpu on 1 assembly: run by `aicad analyse FILE` or " \
-                                            "`aicad build --only thermal`"
-    pack = build(Named(), deferred=True)  # the fab pack's run: no analysis runs, none owed
-    assert not [c for c in pack.checks if c.name in ("bay", "cpu")] and not pack.deferred
+    # the analyses, and the pair's default build_order (heavy alone too)
+    assert [(a.level, a.name, a.state) for a in plain.above] == [("heavy", "bay", "never"), ("heavy", "cpu", "never"),
+                                                                 ("heavy", "build_order", "never")]
+    assert str(plain).splitlines()[1:3] == ["heavy: 3 never run (bay, cpu, build_order):",
+                                           "  aicad build --level heavy; the analyses: aicad analyse FILE"]
+    heavy = build(Named(), level="heavy")  # the analyses are heavy checks: a heavy build (and the fab pack's) runs them
+    assert {c.name for c in heavy.checks} == {"bay", "cpu", "build_order"} and heavy.above == []
+
+
+def _named() -> "Named":
+    """A `Named` made on this one line: the root's check keys hold the line that made it."""
+    return Named()
+
+
+class Named(Pair):  # at module level: its build_order is keyed (a class in a function is not)
+    def checks(self):
+        yield thermal.source(self.top, 5 * W)
+        yield thermal.network(ambient=20, name="bay")
+        yield thermal.temps_ok(self.top, below=100, name="cpu")
+
+
+def test_an_analysis_above_the_level_is_not_cached_never_out_of_date(tmp_path):
+    """An analysis kit's declarations are never keyed (`keyed = False`): with a disk cache, a fast build after a
+    heavy one lists them as not cached (their own state), not out of date, and the build_order as current."""
+    from aicad.cache import BuildCache
+
+    cache = BuildCache(tmp_path / "cache")
+    first = build(_named(), cache=cache)
+    assert [(a.name, a.state) for a in first.above] == [("bay", "uncached"), ("cpu", "uncached"),
+                                                        ("build_order", "never")]
+    assert build(_named(), cache=cache, level="heavy").ok
+    plain = build(_named(), cache=cache)
+    assert [(a.name, a.state) for a in plain.above] == [("bay", "uncached"), ("cpu", "uncached"),
+                                                        ("build_order", "current")]
+    assert str(plain).splitlines()[1:3] == ["heavy: 1 current (passed), 2 not cached (bay, cpu):",
+                                           "  aicad build --level heavy; the analyses: aicad analyse FILE"]
+    assert plain.to_dict()["above"]["heavy"]["uncached"] == [{"path": "named", "name": "bay", "form": "heavy"},
+                                                             {"path": "named", "name": "cpu", "form": "heavy"}]
 
 
 def test_a_part_stated_twice_warns():
@@ -174,7 +205,7 @@ def test_a_part_stated_twice_warns():
 def test_a_plain_build_declares_and_runs_none():
     result = build(Pair())
     assert not [c for c in result.checks if c.name.startswith("thermal")]
-    assert any("thermal.network" in d for d in result.deferred)
+    assert any(a.name.startswith("thermal.network") and a.level == "heavy" for a in result.above), result.above
 
 
 def test_temps_ok_without_a_network_names_the_line():

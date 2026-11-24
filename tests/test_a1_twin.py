@@ -75,5 +75,6 @@ def test_a_collision_between_the_axes_is_caught_where_the_flat_twin_catches_it(l
 
 
 @pytest.fixture(scope="module")
-def lowered():
-    return _build("low.py:LowFlat"), _build("low.py:LowNest")
+def lowered():  # check levels: the certified sweep, the exact pose the axes first meet
+    return (build_file(str(ROOT / "parts" / "low.py:LowFlat"), root=str(ROOT), level="heavy"),
+            build_file(str(ROOT / "parts" / "low.py:LowNest"), root=str(ROOT), level="heavy"))

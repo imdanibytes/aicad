@@ -7,6 +7,9 @@ from aicad import Assembly, Box, Part, build, deg, mm, reach
 from aicad.checks import Moved, Rotate
 from aicad.kits import mech
 from aicad.kits.mech import Servo, ServoHorn
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Collar(Part):

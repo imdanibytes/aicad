@@ -6,6 +6,7 @@ import math
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
+from aicad.core.features import Holes
 from aicad.core.part_fields import optional
 from aicad.core.units import as_mm as _mm
 from aicad.core.vec import dot as _dot
@@ -83,7 +84,6 @@ def _thread_pair(a, b) -> tuple | None:
     the thread's length and the hole's depth of the thread's start along the axis (a part may carry two threads on one
     axis, as the valve's bonnet does): a made lead screw in its nut, which a turn of the screw takes it out of along
     that axis (the vise's screw in its jaw); else None."""
-    from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import _off_axis, _world, hole_axes
     from aicad.thread.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
     from aicad.thread import mate_fault, thread_of

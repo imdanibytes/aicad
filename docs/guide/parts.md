@@ -34,8 +34,8 @@ Lengths are `mm`, `cm` and `inch` (`from aicad import inch`; `1.5 * inch` is 38.
 `clearance(M3)` comes from the hardware catalog: the ISO 273 hole plus the printer's clearance allowance. `process = "fdm"` makes the printing lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) apply; without it, and with no project default, only the checks you ask for would catch the thin wall. Run as a script (`python bracket.py`), the second build is too thin:
 
 ```
-ok — 2 checks passed
-FAILED — 1 check passed, 1 failed, 2 warnings
+ok — 2 checks passed at fast
+FAILED — 1 check passed at fast, 1 failed, 2 warnings
 bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
     at (0, -1.25, 0.25)mm
 bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)

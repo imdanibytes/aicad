@@ -90,18 +90,8 @@ class Chambers:
 
     def __init__(self, node: Built, openings, moved):
         self.node = node
-        shifts = {}
-        for part, vector in moved:
-            for b in _all(resolve(node, part, None, named=False)):
-                shifts[id(b)] = vector
-        self.bodies = []
-        for built, body in _placed_bodies(node):
-            shape = body.shape
-            vector = shifts.get(id(built))
-            if vector is not None:
-                shape = shape.Moved(TopLoc_Location(_shift(node, vector)))
-            self.bodies.append((built, shape))
-        self.probes = {}
+        self.bodies = placed(node, moved)
+        self.probes = probes(node, openings)
         caps = []
         for o in openings:
             frame = port_frame(node, o.port).frame
@@ -109,7 +99,6 @@ class Chambers:
             start = tuple(p - INSET * c for p, c in zip(origin, n))
             axis = gp_Ax2(gp_Pnt(*start), gp_Dir(*n))
             caps.append(BRepPrimAPI_MakeCylinder(axis, o.d.value / 2, INSET + CAP).Shape())
-            self.probes[o.name] = tuple(p - (INSET + PROBE) * c for p, c in zip(origin, n))
         box = Bnd_Box()
         for _, shape in self.bodies:
             BRepBndLib.Add_s(shape, box)
@@ -150,6 +139,32 @@ class Chambers:
             BRepGProp.VolumeProperties_s(self.solids[i], props)
             self._volumes[i] = props.Mass()
         return self._volumes[i]
+
+
+def placed(node: Built, moved) -> list:
+    """`(built, shape)` of every placed body below `node`, the parts of `moved` (a declaration's `(part, vector)`s)
+    shifted by their vector in `node`'s axes."""
+    shifts = {}
+    for part, vector in moved:
+        for b in _all(resolve(node, part, None, named=False)):
+            shifts[id(b)] = vector
+    out = []
+    for built, body in _placed_bodies(node):
+        shape = body.shape
+        vector = shifts.get(id(built))
+        if vector is not None:
+            shape = shape.Moved(TopLoc_Location(_shift(node, vector)))
+        out.append((built, shape))
+    return out
+
+
+def probes(node: Built, openings) -> dict:
+    """Each opening's probe point by name (world): `INSET` + `PROBE` inside its mouth, against its n."""
+    out = {}
+    for o in openings:
+        frame = port_frame(node, o.port).frame
+        out[o.name] = tuple(p - (INSET + PROBE) * c for p, c in zip(frame.origin, frame.n))
+    return out
 
 
 def _shift(node: Built, vector) -> gp_Trsf:
@@ -437,7 +452,81 @@ def _section_hint(pts: list, at) -> str:
     return f"{('yz', 'xz', 'xy')[k]}:{round(at[k], 2) + 0.0:g}"
 
 
+NEAR = 0.05  # mm: a leak trail's waypoint this near a body lies on it (heavy's waypoints)
+
+
+def _material(node: Built, bodies: list, boxes: list, point) -> str | None:
+    """The part whose material holds `point` (classified in one of its solids), by name, else None."""
+    p = gp_Pnt(*point)
+    for (built, shape), box in zip(bodies, boxes):
+        if box.IsOut(p):
+            continue
+        for solid in solids_of(shape):
+            if BRepClass3d_SolidClassifier(solid, p, 1e-7).State() == TopAbs_IN:
+                return _name(node, built)
+    return None
+
+
+def _moved_text(node: Built, decl) -> str:
+    return (" (moved: " + ", ".join(f"{_name(node, resolve(node, p, None, named=False))} by "
+                                    f"({', '.join(f'{x:g}' for x in v)})mm" for p, v in decl.moved) + ")"
+            if decl.moved else "")
+
+
+def _fast_passages(node: Built, decl) -> CheckResult:
+    """`passages_ok` at fast (check levels): each opening's probe point (and each vent's) classified against the
+    placed bodies themselves, no air box and no boolean. A probe in material is blocked: the chambers would hold no
+    point there either, so medium and heavy fail it too. Whether the openings share a chamber, or one reaches the
+    outside air, is medium's: a fast pass says it was not read."""
+    bodies = placed(node, decl.moved)
+    boxes = [_bounds(shape) for _, shape in bodies]
+    faults = []
+    for name, point in probes(node, decl.openings).items():
+        part = _material(node, bodies, boxes, point)
+        if part is not None:
+            faults.append(f"opening {name} is blocked: 0.3mm inside it is material ({part}), not a chamber")
+    for vent in decl.vents:
+        part = _material(node, bodies, boxes, tuple(port_frame(node, vent).frame.origin))
+        if part is not None:
+            faults.append(f"vent {vent} does not reach the outside air (in material: {part})")
+    moved = _moved_text(node, decl)
+    if faults:
+        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved} (fast)")
+    return _result(node, decl, PASS, f"{decl.label}: openings clear (0.3mm inside each is no material); not "
+                   f"sealed-checked (fast: medium reads the chambers){moved}")
+
+
+def waypoints(ch: Chambers, node: Built, path) -> tuple:
+    """A leak trail's waypoints with what each lies on (heavy, GitHub #57 item 4): `((x, y, z), part)` each, `part`
+    the body within `NEAR` of it by name, else "outside air" or "chamber" (where `ch` puts the point)."""
+    out = []
+    for point in path:
+        p = gp_Pnt(*point)
+        vertex = BRepBuilderAPI_MakeVertex(p).Vertex()
+        best = (NEAR, None)
+        for (built, shape), box in zip(ch.bodies, ch.boxes):
+            if box.Distance(_point_box(p)) > best[0]:
+                continue
+            d = BRepExtrema_DistShapeShape(vertex, shape)
+            if d.IsDone() and d.Value() <= best[0]:
+                best = (d.Value(), _name(node, built))
+        if best[1] is None:
+            lo, hi = ch.box
+            beyond = any(c <= low or c >= high for c, low, high in zip(point, lo, hi))
+            best = (0.0, "outside air" if beyond or ch.where(point) == ch.outside else "chamber")
+        out.append((tuple(round(c, 6) for c in point), best[1]))
+    return tuple(out)
+
+
+def _point_box(p) -> Bnd_Box:
+    box = Bnd_Box()
+    box.Add(p)
+    return box
+
+
 def run_passages(node: Built, decl, call) -> CheckResult:
+    if call.level == "fast":
+        return _fast_passages(node, decl)
     ch = chambers(node, decl.openings, decl.moved)
     at = {name: ch.where(p) for name, p in ch.probes.items()}
     faults, said, path, where, named = [], [], (), None, False
@@ -496,13 +585,17 @@ def run_passages(node: Built, decl, call) -> CheckResult:
         wetted = ", ".join(_chamber_parts(node, ch, i))
         rooms.append(f"{' and '.join(names)}: {ch.volume(i) / 1000:.2f}cm³, wetting {wetted}")
     summary = "; ".join(rooms) or "no sealed chamber holds an opening"
-    moved = (" (moved: " + ", ".join(f"{_name(node, resolve(node, p, None, named=False))} by "
-                                       f"({', '.join(f'{x:g}' for x in v)})mm" for p, v in decl.moved) + ")"
-             if decl.moved else "")
+    moved = _moved_text(node, decl)
     extra = ("; " + "; ".join(said)) if said else ""
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved}. Chambers: {summary}",
-                       location=where, trail=path, said=named)
+        trailed, measured = "", None
+        if call.level == "heavy" and path:  # check levels: the trail's waypoints and what each lies on (#57 item 4)
+            measured = waypoints(ch, node, path)
+            along = [p for p in dict.fromkeys(part for _, part in measured) if p not in ("chamber", "outside air")]
+            trailed = f"; its trail: {len(measured)} waypoints (world mm, in measured)" + (
+                f", along {', '.join(along)}" if along else "")
+        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved}. Chambers: {summary}{trailed}",
+                       measured, location=where, trail=path, said=named)
     pockets = len(ch.solids) - 1 - len(rooms)
     others = f"; {pockets} other sealed pocket(s) (behind seals, in grooves)" if pockets else ""
     return _result(node, decl, PASS, f"{decl.label}: sealed; {summary}{others}{extra}{moved}", len(rooms), None)

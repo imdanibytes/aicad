@@ -19,6 +19,9 @@ from aicad.checks import Composed, Planar, Rotate, Shift, Swept
 from aicad.kits import mech
 from aicad.mechanism import Mech
 from tests.mech.test_linkage import link
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 G1, G2 = (0.0, 0.0), (0.0, 40.0)  # the lower arm's pivots on the ground
 E1, E2 = (100.0, 0.0), (100.0, 40.0)  # its pins on the elbow block, which the upper arm's pivots share

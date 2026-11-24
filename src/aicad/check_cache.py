@@ -30,8 +30,11 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it depends on, as its type
   says (`Declaration.depends_on`: a narrowed `min_wall` the other narrowed ones, `no_interference` the
   `threads_mate`s, `holds` the `drives`, `tip_ok` the `screw_fits(torque=)`, ...), and the `step_note` records
-  `build_order` prints (`_records`). A deferred check (`build_order`) is stored when the pack or `--only` runs it, and replayed by
-  the next such run of an unchanged subtree.
+  `build_order` prints (`_records`);
+- the form it is measured at (check levels, `aicad.levels`): each form's result is kept under its own key, and a
+  heavier form's stands in for a lighter one's on a miss (`CheckStore.load`). A heavy-only check (`build_order`) is
+  stored when a heavy run or `--only` runs it, and replayed by the next such run of an unchanged subtree; a lighter
+  run reports it above its level, current while its key is held (`aicad.check_index`).
   R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
   resolution and pose), and a `Bracket(stiffness=)` is its part's state, by value in its identity: either changed
   re-measures the check (`tests/mech/test_r3_measured.py`, `tests/parts/test_r3_bracket_stiffness.py`).
@@ -138,7 +141,7 @@ from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
 
-from aicad import flexible, verdicts
+from aicad import check_index, flexible, verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _versions, check_dump
 from aicad.check_run import covering, solved_near, solved_scope
@@ -148,11 +151,12 @@ from aicad.core.graph import Node, Ref
 from aicad.core.part import Part, PartPattern, Port, source_of
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE
+from aicad.levels import DEFAULT, form_at, forms, lowest
 from aicad.process import material_of, print_direction_of, process_of, service_temp_of
 from aicad.profile import Profile
 from aicad.core.part_fields import optional
 
-FORMAT = 1
+FORMAT = 2  # 2: check levels, a key per form (`_form_key`)
 
 # A part's attributes that place it in its owner (and, for a pattern's instance, its pattern, which its owner holds):
 # keyed as its relation to the tree above it, not its state
@@ -767,7 +771,7 @@ class CheckStore:
     beside the bodies). `hits` and `misses` list the replayed and the measured-and-stored checks (`label_of`);
     `uncached` the checks measured but not stored, with why."""
 
-    def __init__(self, cache, profile: Profile):
+    def __init__(self, cache, profile: Profile, root: str | None = None):
         self.cache = cache
         self.ids = _Identities(cache, profile)
         self.hits: list[str] = []
@@ -778,30 +782,61 @@ class CheckStore:
         # analyses read
         self.profile_props = profile.material_props
         self.facet_base = [*self._base, ["material_props", _canonical(profile.material_props)]]
+        # check levels: each declaration's key without its form, `(node, decl, declared, base or None, why)` by their
+        # ids (the objects kept, so no id is reused while the run lasts)
+        # (`key`), and what each form key is (`(decl, base, form)`, for a heavier form standing in: `load`)
+        self._bases: dict[tuple[int, int, int], tuple] = {}
+        self._forms: dict[str, tuple] = {}
+        self._label_forms: dict[str, str] = {}  # each check's form as `key` was last asked it (`record`)
+        # the last-result index (`aicad.check_index`): the root it keys under, and the forms measured this run
+        self.root = root
+        self.measured: list[tuple] = []
 
-    def key(self, node, decl: Declaration, declared: list) -> str | None:
-        """The key of `decl`'s result, declared in `node.part.checks()` beside `declared`; None (measured, not
-        stored) when it cannot be keyed. Never raises: like the build cache, a fault of its own is a miss."""
+    def key(self, node, decl: Declaration, declared: list, form=None, *, note: bool = True) -> str | None:
+        """The key of `decl`'s result at `form` (a check level; None: the form the current run measures it at,
+        `CheckRun.form_of`), declared in `node.part.checks()` beside `declared`; None (measured, not stored) when it
+        cannot be keyed, why added to `uncached` unless `note` is False (a form this run does not measure). Never
+        raises: like the build cache, a fault of its own is a miss."""
+        if form is None:
+            form = _run_form(decl)
+        memo = (id(node), id(decl), id(declared))
+        got = self._bases.get(memo)
+        if got is None or got[0] is not node or got[1] is not decl or got[2] is not declared:
+            got = (node, decl, declared, *self._base_key(node, decl, declared))
+            self._bases[memo] = got
+        _, _, _, base, why = got
+        if base is None and why is None:  # never keyed (a plain check, an analysis's): nothing to note
+            return None
+        label = label_of(node, decl)
+        if note:
+            self._label_forms[label] = str(form)
+        if base is None:
+            if note:
+                self.uncached.append((label, why))
+            return None
+        key = _form_key(base, form)
+        self._forms[key] = (decl, base, form)
+        return key
+
+    def _base_key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None]:
+        """`(key without its form, None)`, or `(None, why)` (`why` None: never keyed, nothing to say)."""
         if isinstance(decl, (Check, Refused)) or not decl.keyed:
             # an analysis kit's declarations (`keyed = False`) read records and circuits of the whole model, which
             # this key does not see; their solve replays from the facet store (`aicad.analysis.store`), so they
             # re-measure fast
-            return None
+            return None, None
         for facet, part in decl.facet_reads():
             found = solved_near(node.part.path, facet) if part is None else covering(part.path, facet)
             if found is not None and (part is None or solved_scope(part, facet) is not None):
                 # P4: a facet an analysis over parts outside this subtree solves in this run
                 said = found[1].function or found[1].label
-                self.uncached.append((label_of(node, decl), f"it reads a {facet} {said} on {found[0].part.path} "
-                                                            f"solves in this run"))
-                return None
+                return None, f"it reads a {facet} {said} on {found[0].part.path} solves in this run"
         try:
             return self._key(node, decl, declared)
         except Exception as err:  # builtin-ok: the check is measured, as without a cache
-            self.uncached.append((label_of(node, decl), f"its key failed: {type(err).__name__}: {err}"))
-            return None
+            return None, f"its key failed: {type(err).__name__}: {err}"
 
-    def _key(self, node, decl: Declaration, declared: list) -> str | None:
+    def _key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None]:
         why = _belted(node.part)
         subtree = self.ids.subtree(node) if why is None else why
         if isinstance(subtree, str):
@@ -809,8 +844,7 @@ class CheckStore:
         elif subtree.reach > 0:
             why = "a part in its tree names a part above it"
         if why is not None:
-            self.uncached.append((label_of(node, decl), why))
-            return None
+            return None, why
         part = node.part
         try:
             ctx = _Context(part)
@@ -828,11 +862,17 @@ class CheckStore:
                 material.append([_canon(r, ctx) for r in records])
             if ctx.reach > 0:
                 raise CheckUnkeyable("it names a part outside the checking part's tree")
-            return _digest(["check", material])
+            return _digest(["check", material]), None
         except (CheckUnkeyable, RecursionError) as err:
-            why = str(err) if isinstance(err, CheckUnkeyable) else "it is nested too deeply to key"
-            self.uncached.append((label_of(node, decl), why))
-            return None
+            return None, str(err) if isinstance(err, CheckUnkeyable) else "it is nested too deeply to key"
+
+    def heavier(self, key: str) -> list[str]:
+        """The keys of the same check at its forms heavier than `key`'s, lightest first (`load`'s stand-ins)."""
+        got = self._forms.get(key)
+        if got is None:
+            return []
+        decl, base, form = got
+        return [_form_key(base, f) for f in forms(decl) if f > form]
 
     def _narrowed(self, node, decl: Declaration) -> list | None:
         """A narrowed check's reads in place of `node`'s subtree digest (the module docstring's **Narrowed**), or None
@@ -902,9 +942,14 @@ class CheckStore:
 
     def load(self, key: str, label: str) -> CheckResult | None:
         """The stored result under `key`, with the project files it read added to the build's (`verdicts._reads`),
-        or None."""
-        data = self.cache.get(key)
-        entry = verdicts.load_check(data) if data is not None else None
+        or None. On a miss, the same check's result at a heavier form stands in (check levels: it is finer), the
+        lightest held first; its `level` says the form it was measured at."""
+        entry = None
+        for k in (key, *self.heavier(key)):
+            data = self.cache.get(k)
+            entry = verdicts.load_check(data) if data is not None else None
+            if entry is not None:
+                break
         if entry is None:
             return None
         result, reads = entry
@@ -931,7 +976,10 @@ class CheckStore:
     def record(self, key: str | None, label: str, result: CheckResult, reads: list, clean: bool) -> CheckResult:
         """`result`, measured with `reads` (`clean`: no user code ran inside it), stored under `key` as `measure`
         stores it: in this process, or by a check worker (`kernel.check_pool`), whose reads the caller adds to the
-        build's."""
+        build's. Each is noted for the last-result index (`measured`, `aicad.check_index`), keyed or not."""
+        path, _, name = label.partition(": ")
+        self.measured.append((path, name, self._label_forms.get(label, str(result.level or "fast")), key,
+                              result.status, result.seconds))
         if key is None:
             return result
         data = verdicts.dump_check(result, reads) if clean else None
@@ -942,6 +990,28 @@ class CheckStore:
         self.cache.put(key, data)
         self.misses.append(label)
         return result
+
+
+    def write_index(self) -> None:
+        """The forms this run measured, laid over the project's last-result index (`aicad.check_index`)."""
+        if self.root is not None and self.measured:
+            check_index.write(check_index.index_path(self.cache), self.root, self.measured)
+
+
+def _form_key(base: str, form) -> str:
+    """A check's key at `form`: its form-free key and the form (check levels: each form's result is kept apart)."""
+    return hashlib.sha256(f"{base}:{form}".encode()).hexdigest()
+
+
+def _run_form(decl: Declaration):
+    """The form the current run measures `decl` at (`CheckRun.form_of`); outside a run, its form at fast, else its
+    lightest."""
+    from aicad.check_run import current
+
+    run = current()
+    if run is not None:
+        return run.form_of(decl)
+    return form_at(decl, DEFAULT) or lowest(decl)
 
 
 __all__ = ["CheckStore", "FORMAT", "CheckUnkeyable", "label_of"]

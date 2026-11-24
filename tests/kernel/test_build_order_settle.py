@@ -89,7 +89,7 @@ def test_the_train_settles_onto_its_seat_with_the_shaft_out():
 
 def _verify(order):
     """`verify` of the rig as built with its parts taken off in `order(rig)`, the rig the one built."""
-    r = build(Rig(), deferred=True)
+    r = build(Rig(), level="heavy")
     node = r.built
     decl = _decl(node, BuildOrder(default=True, function="build_order"))
     return S.verify(node, decl, r.profile, order=order(node.part), fixes=False, compound=True,

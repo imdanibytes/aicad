@@ -130,7 +130,7 @@ def test_the_assembly_drawing_refuses_dxf_alone_and_the_profiles_falls_back(tmp_
 def test_the_pack_under_dxf_only_names_what_it_wrote(tmp_path):
     from aicad.kernel.fab_export import export_fab
 
-    r = build(Kit(), deferred=True)
+    r = build(Kit(), level="heavy")
     out = export_fab(r, tmp_path, Profile(drawing_formats=("dxf",)))
     fab = Path(out["dir"])
     names = sorted(p.name for p in (fab / "drawings").iterdir())

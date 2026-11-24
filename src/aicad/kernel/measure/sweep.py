@@ -1193,7 +1193,7 @@ def _still_and_mover(node: Built, decl: RigidSweep, bad):
     """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None. A
     belt or cable the stroke re-solves (`decl.belts`) is no still part (W1: "cable does not move ...; if it
     rides on carriage, list it in carried=", of a cable the carriage drags)."""
-    if decl.between is None:
+    if decl.between is None and not decl.ts:  # a gear's samples (a stroke read at its steps alone keeps its ts)
         return None
     moving = {rel(node, unit) for _, motions in decl.steps for unit, _ in motions}
     units = {b.part.path: b for b in _walk(node)}

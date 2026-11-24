@@ -12,6 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 
 from aicad.core.units import Quantity, mm, require, value_text
+from aicad.levels import check_runs_at
 from aicad.errors import AicadError, caller_source
 
 AXES = ("x", "y", "z")
@@ -140,11 +141,12 @@ class Stack:
 
     # --- the check --------------------------------------------------------------------------------------
 
-    def check(self, layer: str, part, tol: Quantity = 0.01 * mm, *, within: bool = False, name: str | None = None):
+    def check(self, layer: str, part, tol: Quantity = 0.01 * mm, *, within: bool = False, name: str | None = None,
+              runs_at: str | None = None):
         """A check declaration for `checks()`: the direct child `part` (or `self`, or a part pattern: each
         instance), as placed, spans exactly `layer` along the axis, within `tol`, in the checking part's frame;
         `within=True` passes a part that lies inside its level (a button shorter than the OLED beside it).
-        Its failure names both ends."""
+        Its failure names both ends. `runs_at=` moves it to a heavier level, as on any check (`aicad.levels`)."""
         from aicad.core.declaration import StackCheck, check_part
 
         source = caller_source()
@@ -154,5 +156,9 @@ class Stack:
             raise StackError(f"Stack.check tol is 0mm or more, got {tol}", source=source)
         if not isinstance(within, bool):
             raise StackError(f"Stack.check within is True or False, got {value_text(within)}", source=source)
+        try:
+            runs_at = check_runs_at(runs_at)
+        except AicadError as err:
+            raise StackError(f"Stack.check {err.message}", source=source) from None
         return StackCheck(self, layer, check_part(part, "Stack.check part", source), tol, within, name=name,
-                          source=source)
+                          source=source, runs_at=runs_at)

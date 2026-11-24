@@ -47,7 +47,7 @@ class Outer(Assembly):
 
 @pytest.fixture(scope="module")
 def outer():
-    return build(Outer(), deferred=True)
+    return build(Outer(), level="heavy")
 
 
 def _shift(before, after) -> dict:
@@ -122,7 +122,7 @@ def test_the_adapter_names_children_and_rotations_as_explode_wants(outer):
 
 
 def test_no_plan_is_reported_and_nothing_moves():
-    r = build(Bench())  # build_order deferred: no plan
+    r = build(Bench())  # build_order heavy alone: no plan at fast
     [v] = render(r, views="iso", size=(120, 90), explode=1.0)
     assert v.not_exploded == tuple((f"bench.{k}", "no build order") for k in ("base", "bracket", "lid", "top"))
     assert v.png == render(r, views="iso", size=(120, 90))[0].png
@@ -155,7 +155,7 @@ class Rig(Assembly):
 
 @pytest.fixture(scope="module")
 def rig():
-    r = build(Rig(), deferred=True)
+    r = build(Rig(), level="heavy")
     plans = {p.node: p for p in orders_of(r)}
     assert [s.part for s in plans["rig"].steps] == ["right", "left"]
     # the benches stand apart, so the left rests on nothing fitted before it: a co-base that stays put. Read as an
@@ -208,7 +208,7 @@ class Turned(Assembly):
 
 
 def test_a_turned_sub_assemblys_local_x_step_moves_along_world_y():
-    r = build(Turned(), deferred=True)
+    r = build(Turned(), level="heavy")
     plans = orders_of(r)
     car = next(s for p in plans if p.node == "turned.slide" for s in p.steps if s.part == "car")
     assert abs(car.direction[0]) == pytest.approx(1.0)  # along its own x
@@ -267,7 +267,7 @@ class WithSolo(Assembly):
 def test_a_one_part_sub_assembly_is_its_own_base_not_reported():
     from aicad.explode import offsets
 
-    r = build(WithSolo(), deferred=True)
+    r = build(WithSolo(), level="heavy")
     plans = orders_of(r)
     assert "with_solo.solo" not in {p.node for p in plans}  # no order for one part
     nodes, _, _ = explode_nodes(r.built, plans=plans, result=r)

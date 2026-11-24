@@ -17,6 +17,9 @@ from OCP.gp import gp_Pnt
 from aicad import Assembly, Box, Part, build, mm, reach
 from aicad.kernel import states
 from tests.reach.test_r2_states import Bench
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
         "+z": (0.0, 0.0, 1.0), "-z": (0.0, 0.0, -1.0)}

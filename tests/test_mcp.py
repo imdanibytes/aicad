@@ -27,8 +27,9 @@ FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 REPO = Path(__file__).parent.parent
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # the enclosure fixture is a 1d `Part` with child parts that calls mate(): exactly its two `deprecated` warnings (M2a)
-OK = {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0}
-UNCHECKED = {**OK, "checked": False}  # measure's and render's build block: their checks do not run by default
+OK = {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0, "level": "fast"}
+# measure's and render's build block: their checks do not run by default, so it says no level
+UNCHECKED = {**{k: v for k, v in OK.items() if k != "level"}, "checked": False}
 
 BAD = """from aicad import Box, Part, mm
 
@@ -162,8 +163,9 @@ def test_measure_and_render_run_the_checks_only_when_asked(tools, enclosure):
     assert not result.is_error and result.structured_content["build"] == unchecked
     assert text_of(result) == "failing.volume = 4000mm³  at (0, 0, 5)"
     result = call(tools.measure, file="parts/failing.py", expr="failing.volume", checks=True)
-    assert result.structured_content["build"] == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 1}
-    assert text_of(result).splitlines()[:2] == ["build FAILED — 0 checks passed, 1 failed",
+    assert result.structured_content["build"] == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 1,
+                                                  "level": "fast"}
+    assert text_of(result).splitlines()[:2] == ["build FAILED — 0 checks passed at fast, 1 failed",
                                                 "failing.volume = 4000mm³  at (0, 0, 5)"]
     picture = {"file": "parts/failing.py", "views": ["iso"], "size": [120, 90]}
     assert call(tools.render, **picture).structured_content["build"] == unchecked

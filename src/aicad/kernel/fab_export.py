@@ -17,9 +17,9 @@ one BOM row, one file and one hole table, which names the instances it covers.
 The pack is written into a temporary directory beside `fab/` and swapped in at the end, so a failed export leaves no
 half pack. Refused: `--no-checks`, `--part` and `--each` (`bad-export-args`, each with its fix, as `--format cables`
 does); a build with errors or a failing check (`export-blocked`, naming the first failure: a failing `build_order`
-among them, with its own message); a build that skipped the deferred `build_order` (`bad-export-args`); a build
-order that is not verified, as an assembly's default order is not (`no-build-order`, with the fix: declare
-`build_order(self, order=[...])` or `at=`).
+among them, with its own message); a build whose checks ran below heavy with a heavier form unchecked
+(`bad-export-args`: check levels); a build order that is not verified, as an assembly's default order is not
+(`no-build-order`, with the fix: declare `build_order(self, order=[...])` or `at=`).
 
 Kernel."""
 import os
@@ -31,7 +31,7 @@ import time
 from importlib import metadata
 from pathlib import Path
 
-from aicad.diagnostics import INFO, WARNING, owed_to_pack
+from aicad.diagnostics import INFO, WARNING
 from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import FabGap, gaps_md
@@ -48,8 +48,8 @@ NO_CHECKS = ("--format fab reads the checked build (the screws, the build order)
              "--no-checks (aicad export FILE --format fab)")
 WHOLE_MODEL = ("--format fab writes the whole model's pack: drop {words} (aicad export FILE --format fab "
                "[--out DIR])")
-NO_DEFERRED = ("this build skipped the deferred build_order ({skipped}), which the pack runs: build with deferred=True "
-               "(aicad export FILE --format fab does), or run aicad build --only build_order first")
+NOT_HEAVY = ("this build ran its checks at {level} and did not check {unchecked} at heavy, which the pack needs: build "
+             "with level=\"heavy\" (aicad export FILE --format fab does; aicad build FILE --level heavy runs the same)")
 
 
 class FabBlocked(AicadError):
@@ -72,14 +72,17 @@ def _refuse(result, part, each) -> None:
         n = len(failed)
         raise FabBlocked(f"export refused: the build has {n} failing check{'s' if n != 1 else ''} to fix first; the "
                          f"first, {first.path}.{first.name}: {first.message}")
-    owed = owed_to_pack(getattr(result, "deferred", None) or ())
-    if owed:
-        raise AicadError(NO_DEFERRED.format(skipped=", ".join(owed)), code=BAD_ARGS_CODE)
+    # check levels: a pack never ships on a coarse pass (#50): a build below heavy is one only when a heavier form it
+    # declared has no current result (one that is current counts as run, and a current failure failed it above)
+    unchecked = [a.name for a in result.above if a.state != "current"] if result.level not in (None, "heavy") else []
+    if unchecked:
+        raise AicadError(NOT_HEAVY.format(level=result.level, unchecked=", ".join(dict.fromkeys(unchecked))),
+                         code=BAD_ARGS_CODE)
 
 
 def _owed(root) -> list:
     """The paths of the assemblies below `root` with more than one child that is not a cable: a build order is owed
-    each (declared, or the default the pack's run adds: `kernel.measure._default_orders`)."""
+    each (declared, or the default every assembly declares: `kernel.measure.run._default_order`)."""
     from aicad.kernel.measure import _is_wiring
 
     return [n.part.path for n in _walk(root)
@@ -91,21 +94,34 @@ def _needs_order(root) -> bool:
     return bool(_owed(root))
 
 
+def _ran(result) -> list:
+    """The checks a build's pack reads: those it ran, and (check levels) the current results above its level, which
+    count exactly as if it ran them (a programmatic fast build after a heavy one holds its build orders there)."""
+    return [*result.checks, *(a.result for a in result.above if a.state == "current" and a.result is not None)]
+
+
+def _not_run(result, where: str) -> str:
+    """Why the build has no build order `where` (" on kit.base", or "" for none at all), and the fix."""
+    level = result.level
+    why = (f"the build ran its checks at {level} and holds no current build_order{where} (heavy alone)"
+           if level not in (None, "heavy") else f"the build ran no build_order{where}")
+    return (f"{why}: build at level=\"heavy\" so the pack can order every assembly (aicad export FILE --format fab "
+            f"does)")
+
+
 def _plans(result) -> list:
-    """The build orders the build ran, sub-assemblies first (post-order of their nodes), each verified; a pack
-    never prints a step that is not (`no-build-order`)."""
+    """The build orders the build ran (or holds current above its level), sub-assemblies first (post-order of their
+    nodes), each verified; a pack never prints a step that is not (`no-build-order`)."""
     from aicad.kernel.build_order import orders_of
 
-    plans = orders_of(result)
+    plans = orders_of(_ran(result))
     if not plans:
         if _needs_order(result.built):
-            raise AicadError("the build ran no build_order: build with deferred=True so the pack can order the "
-                             "assemblies (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
+            raise AicadError(_not_run(result, ""), code=BAD_ARGS_CODE)
         return []
     missing = sorted(set(_owed(result.built)) - {p.node for p in plans})
     if missing:  # every owed assembly gets its default where it declares none: one missing is a run that skipped it
-        raise AicadError(f"the build ran no build_order on {', '.join(missing)}: build with deferred=True so the pack "
-                         f"can order every assembly (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
+        raise AicadError(_not_run(result, f" on {', '.join(missing)}"), code=BAD_ARGS_CODE)
     bad = [p.node for p in plans if not p.verified]
     if bad:
         raise AicadError(f"no-build-order: the order of {', '.join(bad)} is not verified, and the pack prints no "
@@ -413,7 +429,7 @@ def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
     """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`:
     the pack's own diagnostics (`fab-screw-length`, `unlisted-hole`, `fab-rail-end`) go through the model's allows as a
     build's do, and each unallowed warning is a gap (an unallowed info is reported, not a gap); the build's allowed ones
-    are listed as they are. The deferred build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
+    are listed as they are. The build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
     ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
     from aicad.diagnostics import PACK_CODES
     from aicad._build import _apply_allows

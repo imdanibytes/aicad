@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 from aicad.analysis.kits import analysis_codes as kit_analysis_codes, codes as kit_codes
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES, processes
-from aicad.core.wording import count_text as _count
+from aicad.core.wording import and_list, count_text as _count
+from aicad.check_index import ago
+from aicad.levels import NAMES as CHECK_LEVELS
 
 # The version of the structured output (`BuildResult.to_dict()` and every
 # worker message carry it as `"schema"`); spec §4.3, §5.6.
@@ -633,7 +635,10 @@ def _check_detail(check) -> str | None:
     is set and its text is not already in the message (most messages say both: `measured 3.1mm, expected >= 4mm`);
     the location is in the checking part's frame (`CheckResult.local_location`), to 0.01mm."""
     parts = []
-    if check.measured is not None and _text(check.measured) not in check.message:
+    trail = _trail_text(check.measured)
+    if trail is not None:
+        parts.append(trail)
+    elif check.measured is not None and _text(check.measured) not in check.message:
         parts.append(f"measured {_text(check.measured)}")
     if check.expected is not None and _text(check.expected) not in check.message:
         parts.append(f"required {_text(check.expected)}")
@@ -643,15 +648,28 @@ def _check_detail(check) -> str | None:
     return "; ".join(parts) or None
 
 
+def _trail_text(measured) -> str | None:
+    """`trail: 14 waypoints through tube, plug and outside air`: a heavy leak trail's waypoints (`measured` a
+    sequence of `((x, y, z), part)`, `fluid.passages_ok`'s), summarised, never printed whole (the JSON keeps them);
+    None for any other measured value."""
+    if not isinstance(measured, (tuple, list)) or not measured or not all(
+            isinstance(w, (tuple, list)) and len(w) == 2 and isinstance(w[1], str) and isinstance(w[0], (tuple, list))
+            for w in measured):
+        return None
+    through = and_list(list(dict.fromkeys(part for _, part in measured)))
+    return f"trail: {len(measured)} waypoint{'' if len(measured) == 1 else 's'} through {through}"
+
+
 def _inputs_detail(check) -> str | None:
     """G2b: an engineering check's record under its row: `inputs: T = 44.5N (datasheet: Gates Table 8); ...`."""
     inputs = getattr(check, "inputs", ())
     return ("inputs: " + "; ".join(str(i) for i in inputs)) if inputs else None
 
 
-def filter_text(only, skip, fail_fast: bool = False) -> str:
-    """`--only cables_ok,turns --skip reach --fail-fast`: a build's check filter as typed (`aicad.checks.CheckFilter`)."""
-    said = [f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip)) if given]
+def filter_text(only, skip, fail_fast: bool = False, on=()) -> str:
+    """`--only cables_ok,turns --skip reach --on engine.lubrication --fail-fast`: a build's check filter
+    (`aicad.checks.CheckFilter`)."""
+    said = [f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip), ("on", on)) if given]
     return " ".join(said + (["--fail-fast"] if fail_fast else []))
 
 
@@ -660,48 +678,79 @@ def partial_text(partial: dict) -> str:
     `--fail-fast`'s says where it stopped, `12 of 156 checks run (--fail-fast: stopped at its first failure, engine:
     turns(cycle))`."""
     of = partial["of"]
-    said = filter_text(partial["only"], partial["skip"], partial.get("fail_fast", False))
+    said = filter_text(partial["only"], partial["skip"], partial.get("fail_fast", False), partial.get("on", ()))
     if partial.get("stopped"):
         said += f": stopped at its first failure, {partial['stopped']}"
     return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({said})"
 
 
-ANALYSIS_MARK = " [analysis: "  # P3: a skipped analysis's entry in `BuildResult.deferred`: `... [analysis: <kind>]`
+ABOVE_SHOWN = 6  # names listed per group on the line above a build's level, then "+N"
 
 
-def analysis_entry(path: str, label: str, function: str | None) -> str:
-    """P3: a skipped analysis's entry in `BuildResult.deferred`, its kind (its function's first word, what `--only`
-    takes) after it."""
-    kind = (function or label).split(".")[0]
-    return f"{path}: {label}{ANALYSIS_MARK}{kind}]"
+NAME_SHOWN = 40  # characters of a check's label on the line above a build's level
 
 
-def owed_to_pack(deferred) -> list:
-    """The entries of `BuildResult.deferred` the fab pack runs (`build_order`), the analyses left out."""
-    return [label for label in deferred if ANALYSIS_MARK not in label]
+def _short(label: str) -> str:
+    """A check's label as the line above a build's level names it: up to its first `: ` (`oil circuit: sealed, the
+    strainer to ...` is `oil circuit`), at most `NAME_SHOWN` characters."""
+    head = label.split(": ", 1)[0]
+    return head if len(head) <= NAME_SHOWN else head[:NAME_SHOWN - 3] + "..."
 
 
-def deferred_text(deferred) -> str:
-    """F1: the line a build that declared deferred checks prints after its counts, `build_order on 4 assemblies: run
-    by `aicad export --format fab` or `aicad build --only build_order``; P3: the analyses (an analysis kit's) on a
-    line of their own, `run by `aicad analyse FILE` or `aicad build --only <kind>``."""
-    def said(labels) -> tuple:
-        paths = list(dict.fromkeys(label.split(": ", 1)[0] for label in labels))
-        names = list(dict.fromkeys(label.split(": ", 1)[-1].split("(")[0] for label in labels))
-        return ", ".join(names), "1 assembly" if len(paths) == 1 else f"{len(paths)} assemblies", names
+def _names(names) -> str:
+    names = list(dict.fromkeys(_short(n) for n in names))
+    shown = ", ".join(names[:ABOVE_SHOWN])
+    return shown + (f", +{len(names) - ABOVE_SHOWN}" if len(names) > ABOVE_SHOWN else "")
 
-    lines = []
-    pack = owed_to_pack(deferred)
-    if pack:
-        names, where, listed = said(pack)
-        lines.append(f"{names} on {where}: run by `aicad export --format fab` or "
-                     f"`aicad build --only {','.join(listed)}`")
-    analyses = [label for label in deferred if ANALYSIS_MARK in label]
-    if analyses:
-        kinds = list(dict.fromkeys(label.rsplit(ANALYSIS_MARK, 1)[1].rstrip("]") for label in analyses))
-        names, where, _ = said([label.rsplit(ANALYSIS_MARK, 1)[0] for label in analyses])
-        lines.append(f"{names} on {where}: run by `aicad analyse FILE` or `aicad build --only {','.join(kinds)}`")
-    return "\n".join(lines)
+
+def above_text(above) -> str | None:
+    """Check levels (spec §5): the line under a build's counts naming what each heavier level would still check
+    (`BuildResult.above`), and the command that runs it: `medium: 2 current (passed); heavy: 3 out of date (turns:
+    last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy` (and, with an
+    analysis kit's check left to run, `; the analyses: aicad analyse FILE`); an analysis kit's checks, which the
+    check cache never keys, are `not cached`; None when nothing is above the level."""
+    if not above:
+        return None
+    levels: dict[str, list] = {}
+    for a in sorted(above, key=lambda a: CHECK_LEVELS.index(a.level)):  # lightest first, in the build's order within
+        levels.setdefault(a.level, []).append(a)
+    said, runs = [], None
+    for level, items in levels.items():
+        cells = []
+        current = [a for a in items if a.state == "current"]
+        if current:
+            failed = [a for a in current if a.failed]
+            how = "passed" if not failed else f"{len(failed)} failed: {_names(a.name for a in failed)}"
+            cells.append(f"{len(current)} current ({how})")
+        stale = [a for a in items if a.state == "stale"]
+        if stale:
+            groups: dict[str, list] = {}
+            for a in stale:
+                last = "passed" if a.status == "pass" else "failed"
+                groups.setdefault(f"last {last} {ago(a.at)}", []).append(a.name)
+            cells.append(f"{len(stale)} out of date ("
+                         + "; ".join(f"{_names(names)}: {when}" for when, names in groups.items()) + ")")
+        never = [a for a in items if a.state == "never"]
+        if never:
+            cells.append(f"{len(never)} never run ({_names(a.name for a in never)})")
+        uncached = [a for a in items if a.state == "uncached"]  # an analysis kit's: the cache keys none
+        if uncached:
+            cells.append(f"{len(uncached)} not cached ({_names(a.name for a in uncached)})")
+        if stale or never or uncached:
+            runs = level
+        said.append(f"{level}: " + ", ".join(cells))
+    line = "; ".join(said)
+    if runs is None:
+        return line
+    # the analyses left to run are `aicad analyse`'s too (P3)
+    analyses = any(a.analysis and a.state != "current" for a in above)
+    return f"{line}:\n  aicad build --level {runs}" + ("; the analyses: aicad analyse FILE" if analyses else "")
+
+
+def _heavier_form(form: str | None, level: str | None) -> bool:
+    """Whether a result measured at `form` was produced by a form heavier than the run's `level` (a heavier
+    result replayed for a lighter run: check levels)."""
+    return form in CHECK_LEVELS and level in CHECK_LEVELS and CHECK_LEVELS.index(form) > CHECK_LEVELS.index(level)
 
 
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:
@@ -714,9 +763,11 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     default) reads `checks not run` in place of the checks passed. A partial build (`--only`, `--skip`: its
     `partial`) says so before its checks passed, `4 of 156 checks run (--only cables_ok)`, and its status is
     `partial`, never `ok`, when what ran passed (`partial — 4 of 156 checks run (--only cables_ok), 4 checks
-    passed`). A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
-    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then one row per item: errors, failed
-    checks (each followed, indented four spaces, by
+    passed`). A build that ran its checks says the level they passed at (check levels: `18 checks passed at fast`).
+    A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
+    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then, when a heavier level would still
+    check something, what (`above_text`: current, out of date, never run) and the command that runs it. Then one row
+    per item: errors, failed checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
@@ -730,6 +781,13 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
     passing = [c for c in result.checks if c.passed]
+    above_all = getattr(result, "above", None) or ()  # check levels: the forms above the build's level
+    above_failed = [a for a in above_all if a.failed and a.result is not None]
+    run_level = getattr(result, "level", None)  # check levels: the level the build ran its checks at
+    # check levels: a failure counts once, under the form that produced it (`CheckResult.level`): one of the run's
+    # own rows replayed from a heavier form's result, or a current result above the run's level
+    heavier = {id(c): c.level for c in failed if _heavier_form(c.level, run_level)}
+    by_form = [*heavier.values(), *(a.result.level or a.form for a in above_failed)]
 
     merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
     for d in diags:
@@ -748,8 +806,14 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     def table(groups: list) -> list[str]:
         # (row, detail) pairs: the detail is printed under its row, unaligned
         rows = [(diag_row(g), g[0][0].detail) for g in groups if g[0][0].level == ERROR]
-        rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)),
+        rows += [((display_source(c.source, root), c.path, "FAIL",
+                   f"{c.name} [{heavier[id(c)]}]" if id(c) in heavier else c.name, _check_message(c)),
                   "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None) for c in failed]
+        # check levels: a current result above the build's level that failed fails it, as if it ran (its form said)
+        rows += [((display_source(c.source, root), c.path, "FAIL", f"{c.name} [{c.level or a.form}]",
+                   _check_message(c)),
+                  "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None)
+                 for a in above_failed for c in (a.result,)]
         if passed:
             rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), _inputs_detail(c))
                      for c in passing]
@@ -779,11 +843,15 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     infos = sum(d.level == INFO for d in unsuppressed)
     checked = getattr(result, "checked", True)
     partial = getattr(result, "partial", None) if checked else None
+    level = run_level if checked else None  # check levels: `passed at fast`
+    at = f" at {level}" if level is not None else ""
     counts = [_error_count(error_codes),
               partial_text(partial.to_dict(False)) if partial is not None else None,  # `4 of 156 checks run (...)`
               "checks not run" if not checked else
-              f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
-              f"{len(failed)} failed" if failed else None,
+              f"{len(passing)} check passed{at}" if len(passing) == 1 else f"{len(passing)} checks passed{at}",
+              f"{len(failed) - len(heavier)} failed" if len(failed) > len(heavier) else None,
+              # check levels: failures a heavier form produced (each a row below, its form said), counted once each
+              *(f"{by_form.count(lv)} failed at {lv}" for lv in CHECK_LEVELS if lv in by_form),
               _count(warnings, "warning") if warnings else None,
               f"{infos} info" if infos else None]  # an info row is easy to miss without its count
     # a partial build (--only, --skip) is never ok: what did not run did not pass
@@ -792,8 +860,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
     if slowest is not None:
         lines.append(slowest["hint"])
-    deferred = getattr(result, "deferred", None)  # F1: declared, run by the pack (build_order)
-    if deferred:
-        lines.append(deferred_text(deferred))
+    above = above_text(above_all if checked else None)  # what a heavier level would check
+    if above:
+        lines.append(above)
     lines += rows
     return "\n".join(lines)

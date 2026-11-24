@@ -66,7 +66,8 @@ def test_every_red_entry_is_a_test():
 # measure grammar, face tags and
 # the run context. Core is the model (parts, features, the check protocol); everything else sits above it.
 FOUNDATION = ("aicad.errors", "aicad.diagnostics", "aicad.process", "aicad.profile", "aicad.settings", "aicad.measure_parse",
-              "aicad.refs", "aicad.store_gc", "aicad.check_run", "aicad.run_context")
+              "aicad.refs", "aicad.store_gc", "aicad.check_run", "aicad.run_context", "aicad.levels",
+              "aicad.check_index")
 # core modules that import nothing of aicad above the foundation, which the foundation may use
 CORE_LEAVES = ("aicad.core.units", "aicad.core.wording", "aicad.core.vec", "aicad.core.part_fields")
 

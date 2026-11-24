@@ -103,7 +103,12 @@ def chambers_key(openings, moved) -> tuple:
 
 @dataclass(frozen=True, eq=False)
 class Passages(Declaration):
+    """`passages_ok`'s declaration. Check levels: fast classifies each opening's probe (and vent) against the placed
+    bodies (one in material is blocked: real at every level); medium makes the chambers (the module's check); heavy
+    adds a leak's trail as waypoints, each with the part it lies on, as the result's `measured`."""
+
     measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_passages")
+    levels = ("fast", "medium", "heavy")
     typical_seconds: ClassVar[float] = CHAMBERS_SECONDS
 
     openings: tuple = ()
@@ -122,7 +127,11 @@ class Passages(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Walls(Declaration):
+    """`walls_ok`'s declaration. Check levels: medium and up (it reads the chambers' wetted faces, medium's model of
+    `passages_ok`, made once for both); a fast build lists it above its level."""
+
     measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_walls")
+    levels = ("medium",)
     typical_seconds: ClassVar[float] = CHAMBERS_SECONDS
 
     openings: tuple = ()

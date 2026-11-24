@@ -1,6 +1,6 @@
 """X1 Task 5 (spec §4): `aicad render --explode [FACTOR] --explode-depth N --steps --show-flexible` writes
 `<part>-explode-<view>.png`, prints the not-exploded lines once after the paths (the JSON carries them), and runs the
-deferred build orders itself when the build ran none; the MCP `render` tool takes the same fields; `aicad help render`
+build orders itself (heavy) when the build ran none; the MCP `render` tool takes the same fields; `aicad help render`
 says what exploding reads and moves."""
 import json
 import shutil
@@ -30,7 +30,7 @@ def _run(capsys, *argv) -> tuple[int, str]:
 
 
 def test_explode_steps_writes_its_file_and_prints_the_legend(kit, capsys):
-    """A plain read's build runs no build order: the render runs the deferred one (named parts from the root)."""
+    """A plain read's build runs no build order: the render runs it, at heavy (named parts from the root)."""
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--steps")
     assert code == 0, out
     path = kit / "out" / "kit-explode-iso.png"
@@ -54,14 +54,36 @@ def test_the_json_carries_not_exploded_once_and_no_checks_explodes_nothing(kit, 
     assert lines[-len(nots):] == nots  # after the paths
 
 
-def test_checks_runs_every_check_and_the_build_orders(kit, capsys, monkeypatch):
-    monkeypatch.setattr("aicad.actions._with_build_orders", _never)  # the build ran them: not run again
+def _counted(monkeypatch) -> list:
+    """`_with_build_orders` spied on: each call's result appended to the list returned."""
+    import aicad.actions as A
+
+    real, calls = A._with_build_orders, []
+
+    def spy(result):
+        calls.append(result.level)
+        return real(result)
+
+    monkeypatch.setattr(A, "_with_build_orders", spy)
+    return calls
+
+
+def test_checks_runs_every_check_at_the_level_asked_then_the_build_orders_at_heavy(kit, capsys, monkeypatch):
+    """Check levels: the build behind `--explode --checks` runs at the request's level (fast by default); the build
+    orders, heavy alone, then run by themselves at heavy, and are no longer listed above the level."""
+    calls = _counted(monkeypatch)
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--steps", "--checks",
                      "--json")
     reply = json.loads(out)
     assert code == 0 and reply["not_exploded"] == [], reply
     assert "checked" not in reply["build"]  # the key is there only when false
+    assert reply["build"]["level"] == "fast" and calls == ["fast"]
+    assert "build_order" not in json.dumps(reply["build"].get("above", {}))
     assert [line for line in reply["views"][0]["legend"]] == [x.strip() for x in LEGEND]
+    calls.clear()
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--checks", "--level", "medium",
+                     "--json")
+    assert code == 0 and json.loads(out)["build"]["level"] == "medium" and calls == ["medium"]
 
 
 def _never(result):
@@ -96,8 +118,8 @@ class Stuck(Locked):
 
 
 def test_a_failed_build_order_is_reported_and_never_run_twice(kit, capsys, monkeypatch):
-    """No order frees the pin and the plate: the render lists the failure (with --checks too, where the build ran
-    it and the render does not run it again)."""
+    """No order frees the pin and the plate: the render lists the failure (with --checks too, where the build at
+    fast leaves it above its level and the render runs it once, at heavy)."""
     (kit / "parts" / "stuck.py").write_text(STUCK)
     code, out = _run(capsys, "render", "parts/stuck.py", "--views", "iso", "--explode", "--json")
     reply = json.loads(out)
@@ -106,10 +128,11 @@ def test_a_failed_build_order_is_reported_and_never_run_twice(kit, capsys, monke
     assert {r["why"] for r in reply["not_exploded"]} == {"build order did not pass"}
     code, out = _run(capsys, "render", "parts/stuck.py", "--views", "iso", "--explode")
     assert "build order failed: stuck: build_order: no order frees" in out, out
-    monkeypatch.setattr("aicad.actions._with_build_orders", _never)
+    calls = _counted(monkeypatch)  # with --checks the build runs at fast, the orders once after it at heavy
     code, out = _run(capsys, "render", "parts/stuck.py", "--views", "iso", "--explode", "--checks", "--json")
     reply = json.loads(out)
     assert [f["path"] for f in reply["build_orders_failed"]] == ["stuck"], reply
+    assert calls == ["fast"]
 
 
 def test_overlaps_are_printed_once_after_the_paths_and_carried_in_the_json(kit, capsys, monkeypatch):

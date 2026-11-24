@@ -170,7 +170,7 @@ def test_the_guides_bay_gets_its_wiring_md_and_bom_wiring_rows_from_the_fab_pack
     from aicad.electrics.wiring_tables import NO_TERMINALS
     from aicad.kernel.export import export
 
-    result = build(_machine(wh.EXAMPLE)(), deferred=True)
+    result = build(_machine(wh.EXAMPLE)(), level="heavy")
     got = export(result, "fab", out_dir=tmp_path)
     assert "error" not in got, got
     text = (tmp_path / "fab" / "wiring.md").read_text(encoding="utf-8")

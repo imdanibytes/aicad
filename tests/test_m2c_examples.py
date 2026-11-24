@@ -231,7 +231,7 @@ def test_the_wall_bracket_text_points_to_the_fdm_guide(tmp_path):
     assert code == 0, out
     lines = out.splitlines()
     block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])  # M2d: the guides line
-    assert lines[-1 - len(block):] == ["ok — 5 checks passed", *block]  # M2d Task 5 (sanctioned edit 8)
+    assert lines[-1 - len(block):] == ["ok — 5 checks passed at fast", *block]  # M2d Task 5 (sanctioned edit 8)
 
 
 def _vector(out: dict) -> list[float]:
@@ -308,7 +308,7 @@ def test_the_wall_bracket_runs_as_a_script(tmp_path):
                          timeout=300)
     assert run.returncode == 0, run.stderr
     *notes, last = run.stdout.strip().splitlines()
-    assert last == "ok — 5 checks passed"  # M2d Task 5 (sanctioned edit 8)
+    assert last == "ok — 5 checks passed at fast"  # M2d Task 5 (sanctioned edit 8)
     assert notes == []  # nothing allowed: on its side, every hole is a small round one in an upright wall
 
 
@@ -409,7 +409,9 @@ def test_each_project_points_to_its_guide(tmp_path, name, uri):
     code, out = _cli("build", f"parts/{name}.py", "--root", root, "--json")
     assert json.loads(out)["guides"] == [uri]
     block = skills_lines(json.loads(out)["skills"])  # M2d: the skills block replaces the guides line
-    assert lines[len(lines) - len(block):] == block and lines[-1 - len(block)].startswith("ok — ")
+    assert lines[len(lines) - len(block):] == block
+    # the counts line, then (check levels) what heavy would still check: the assembly's default build_order
+    assert lines[-3 - len(block)].startswith("ok — ") and lines[-1 - len(block)] == "  aicad build --level heavy"
 
 
 def test_the_projects_docstrings_point_to_their_guides():

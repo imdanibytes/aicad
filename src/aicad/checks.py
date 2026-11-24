@@ -32,12 +32,13 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
-                                    check_part, mass, short_name)
+                                    check_part, mass, moved, short_name)
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity, deg, mm, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
 from aicad.errors import AicadError, _plain, _text, caller_source
+from aicad.levels import check_runs_at
 from aicad.core.motions import (Composed, Moved, Planar, Roll, Rotate, Shift, Spin, combine,  # noqa: F401 (re-exported)
                                 sum_shifts)
 
@@ -90,6 +91,9 @@ class CheckResult:
     # the wall time it took to measure (s), None when not timed (a card rule, a replayed verdict); for a slow build's
     # "slowest:" line (`slowest_text`); not part of the reply
     seconds: float | None = field(default=None, repr=False, compare=False)
+    # check levels: the form it was measured at (`"fast"`, `"medium"`, `"heavy"`: a heavier form's result replayed
+    # for a lighter run says its own), None for a card rule or a result made by hand
+    level: str | None = field(default=None, compare=False)
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -118,6 +122,8 @@ class CheckResult:
             out["warns"] = self.warns
         if self.inputs:
             out["inputs"] = [i.to_dict() for i in self.inputs]
+        if self.level is not None:  # check levels: the form it was measured at
+            out["level"] = self.level
         return out
 
 
@@ -169,20 +175,25 @@ class CheckFilter:
     `skip`, as written, case and all. With `refuse_unknown`, a prefix that starts no name nor function of the model's
     checks refuses them all (`unknown-check`, `refusal`): `aicad test` turns it off for each part file and refuses a
     prefix that starts none in any of them. `fail_fast` (`aicad build --fail-fast`, #62): the checks it keeps run
-    cheapest first (by their last measured seconds) and stop at the first that fails, the rest not run."""
+    cheapest first (by their last measured seconds) and stop at the first that fails, the rest not run. `on`
+    (`aicad build --on engine.lubrication`, check levels): only the checks declared on those parts and below, by the
+    checking part's path (full paths: the build resolves one given relative to the root, and refuses one that names
+    no part, `unknown-path`)."""
 
     only: tuple[str, ...] = ()
     skip: tuple[str, ...] = ()
     refuse_unknown: bool = True
     fail_fast: bool = False
+    on: tuple[str, ...] = ()
 
     @classmethod
-    def of(cls, only=None, skip=None, *, refuse_unknown: bool = True, fail_fast: bool = False) -> "CheckFilter | None":
-        """The filter of `build(only=, skip=, fail_fast=)`, each prefix list a comma-separated string or a list of
-        prefixes; None when both are empty and not `fail_fast` (every check runs). An empty prefix, or one that is not
-        a string, is `bad-check-args`."""
+    def of(cls, only=None, skip=None, *, refuse_unknown: bool = True, fail_fast: bool = False,
+           on=None) -> "CheckFilter | None":
+        """The filter of `build(only=, skip=, fail_fast=, on=)`, each prefix (or path) list a comma-separated string
+        or a list of them; None when all are empty and not `fail_fast` (every check runs). An empty prefix, or one
+        that is not a string, is `bad-check-args`."""
         chosen = {}
-        for flag, given in (("only", only), ("skip", skip)):
+        for flag, given in (("only", only), ("skip", skip), ("on", on)):
             items = ([] if not given else given.split(",") if isinstance(given, str) else
                      list(given) if isinstance(given, (list, tuple)) else [given])
             if not all(isinstance(p, str) and p.strip() for p in items):
@@ -190,24 +201,26 @@ class CheckFilter:
                                  f"non-empty strings, e.g. {flag}=\"cables_ok,turns\"; got {value_text(given)}",
                                  code="bad-check-args")
             chosen[flag] = tuple(dict.fromkeys(p.strip() for p in items))
-        if not chosen["only"] and not chosen["skip"] and not fail_fast:
+        if not chosen["only"] and not chosen["skip"] and not chosen["on"] and not fail_fast:
             return None
-        return cls(chosen["only"], chosen["skip"], refuse_unknown, bool(fail_fast))
+        return cls(chosen["only"], chosen["skip"], refuse_unknown, bool(fail_fast), chosen["on"])
 
-    def wants(self, name: str, function: str | None = None) -> bool:
-        """Whether a check of `name`, declared by `function` (None: by its name alone), runs."""
+    def wants(self, name: str, function: str | None = None, path: str | None = None) -> bool:
+        """Whether a check of `name`, declared by `function` (None: by its name alone) in the checks() of the part
+        at `path` (None: anywhere), runs."""
         said = (name,) if not function else (name, function)
         return (not self.only or any(n.startswith(self.only) for n in said)) and \
-            not any(n.startswith(self.skip) for n in said)
+            not any(n.startswith(self.skip) for n in said) and \
+            (not self.on or path is None or any(path == p or path.startswith((p + ".", p + "[")) for p in self.on))
 
     def names(self, label: str) -> bool:
-        """F1: whether one of `only`'s prefixes starts `label` (a deferred check, `build_order`, runs when `--only`
-        names it: `kernel.measure.run_checks`' `named`)."""
+        """F1: whether one of `only`'s prefixes starts `label` (a check heavier than the run's level, `build_order`,
+        runs when `--only` names it: `kernel.measure.run_checks`' `named`)."""
         return bool(self.only) and label.startswith(self.only)
 
     def text(self) -> str:
-        """`--only cables_ok,turns --skip reach --fail-fast`."""
-        return filter_text(self.only, self.skip, self.fail_fast)
+        """`--only cables_ok,turns --skip reach --on engine.lubrication --fail-fast`."""
+        return filter_text(self.only, self.skip, self.fail_fast, self.on)
 
     def unknown(self, names, functions=()) -> list[str]:
         """`--only x` for each prefix that starts none of `names` nor of `functions` (their checks' functions), in the
@@ -240,7 +253,10 @@ class CheckFilter:
 SLOW_BUILD = 60.0  # s: a build longer than this names its slowest check groups (probe FINDINGS quick fix 2)
 
 
-def slowest_of(seconds: float | None, checks, shown: int = 3) -> dict | None:
+SLOW_AT_FAST = 60.0  # s: a check longer than this at fast is named, with `runs_at=` to move it (check levels §3)
+
+
+def slowest_of(seconds: float | None, checks, shown: int = 3, level: str | None = None) -> dict | None:
     """A slow build's record (`BuildResult.slowest`): `{"seconds", "groups": [{"prefix", "seconds"}], "hint"}`, the
     check groups by name prefix (`name_prefix`) that took a second or more, slowest first, at most `shown`, and the
     line the text form prints after its counts, `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to
@@ -248,14 +264,19 @@ def slowest_of(seconds: float | None, checks, shown: int = 3) -> dict | None:
     if seconds is None or seconds <= SLOW_BUILD:
         return None
     groups: dict[str, float] = {}
-    for c in checks:
-        if getattr(c, "seconds", None) is not None:
-            prefix = name_prefix(c.name)
-            groups[prefix] = groups.get(prefix, 0.0) + c.seconds
+    timed = [c for c in checks if getattr(c, "seconds", None) is not None]
+    for c in timed:
+        prefix = name_prefix(c.name)
+        groups[prefix] = groups.get(prefix, 0.0) + c.seconds
     top = sorted(((p, s) for p, s in groups.items() if s >= 1.0), key=lambda t: -t[1])[:shown]
     if not top:
         return None
     hint = f"slowest: {', '.join(f'{p} {s:.0f}s' for p, s in top)}: aicad build --skip {top[0][0]} to iterate"
+    slow = [c for c in timed if level == "fast" and c.seconds > SLOW_AT_FAST]
+    if slow:  # check levels: declared, never measured, so moved by hand; the slowest named
+        worst = max(slow, key=lambda c: c.seconds)
+        hint += (f"; {worst.name} took {worst.seconds:.0f}s at fast: runs_at=\"heavy\" on its declaration runs it "
+                 f"only at --level heavy")
     return {"seconds": round(seconds, 1), "groups": [{"prefix": p, "seconds": round(s, 1)} for p, s in top],
             "hint": hint}
 
@@ -282,6 +303,8 @@ class Partial:
         `--fail-fast`, `"fail_fast": true` and `"stopped"`, the failed check it stopped at (or null)."""
         out = {"only": list(self.filter.only), "skip": list(self.filter.skip), "run": self.run, "of": self.of,
                "passed": passed}
+        if self.filter.on:  # `--on`: the parts whose checks ran
+            out["on"] = list(self.filter.on)
         if self.filter.fail_fast:
             out.update(fail_fast=True, stopped=self.stopped)
         return out
@@ -343,17 +366,18 @@ def declares(fn=None, *, many: bool = False):
     if fn is None:
         return lambda f: declares(f, many=many)
 
-    def tagged(made):  # each declaration knows the function that declared it (the outermost wins)
+    def tagged(made, runs_at):  # each declaration knows the function that declared it (the outermost wins)
         for d in (made if isinstance(made, tuple) else (made,)):
             if isinstance(d, Declaration) and not isinstance(d, Check):  # a check()'s name is all of it
                 object.__setattr__(d, "function", fn.__name__)
-        return made
+        return moved(made, runs_at)  # check levels: where the call moved it
 
     @functools.wraps(fn)
     def declare(*args, **kwargs):
         try:
+            runs_at = check_runs_at(kwargs.pop("runs_at", None))
             made = fn(*args, **kwargs)
-            return tagged(tuple(made) if many and inspect.isgenerator(made) else made)
+            return tagged(tuple(made) if many and inspect.isgenerator(made) else made, runs_at)
         except AicadError as err:
             if _CHECKING.get() is None or not getattr(err, "code", None):
                 raise
@@ -539,6 +563,9 @@ class RigidSweep(Declaration):
     still for its motion are its own, read without the export rule."""
 
     measured_by = Measured("aicad.kernel.measure:run_rigid_sweep", names="aicad.kernel.measure:name_sweep")
+    # check levels: fast reads the poses at t = 0, `rest_t` and 1 (a gear's samples: its first and last), medium 12 of
+    # its steps (all when fewer), heavy the certified sweep (`kernel.measure.grid._rigid_sweep`)
+    levels = ("fast", "medium", "heavy")
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -596,6 +623,9 @@ class RigidSweep(Declaration):
     # and the rail it bears on): each is swept as any pair but where it touches in the run of samples at an end of the
     # range (its bearing pose), and the interval next to that run, which no bisection reads
     bears: tuple = ()
+    # check levels: the t in [0, 1] of the pose the parts are built at (the rest pose), which fast reads besides the
+    # ends; None when the builder does not say (a gear's samples start at it: fast reads the first)
+    rest_t: float | None = None
 
     def default_name(self) -> str:
         return "sweep"
@@ -642,6 +672,7 @@ class Swept(Declaration):
     the first failure, else one pass."""
 
     measured_by = Measured("aicad.kernel.measure:run_swept", names="aicad.kernel.measure:name_sweep")
+    levels = ("fast", "medium", "heavy")  # each of its sweeps at the form (`RigidSweep.levels`)
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
@@ -713,6 +744,9 @@ class Reach(Declaration):
     Measured on the placed assembly (`kernel.access`)."""
 
     measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_reach")
+    # check levels: fast reads each screw's first tool piece straight in (`kernel.access.fast_reach`); heavy the
+    # whole approach (the hand, a ball-end key's tilts, the fixes, the `without=` state verified)
+    levels = ("fast", "heavy")
 
     targets: tuple = ()
     tool: object = None

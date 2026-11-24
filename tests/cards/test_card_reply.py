@@ -9,7 +9,8 @@ from aicad import Box, Holes, Part, build, mm
 from aicad.cli import main
 from aicad.replies import cards_lines
 
-RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills", "cards"}
+RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills", "cards",
+               "level", "above"}
 CONVENTIONS = [
     {"id": "stops", "text": "a stop at each end of the pad", "source": "Toyco plate drawing, sheet 1"},
     {"id": "face-down", "text": "the pad prints face down", "source": "Toyco plate drawing, sheet 1"},

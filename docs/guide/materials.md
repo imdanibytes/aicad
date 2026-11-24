@@ -47,7 +47,9 @@ kit  0 ports
   kit.metal  0 ports
   kit.printed  0 ports
   kit.veneer  0 ports
-ok — 0 checks passed, 2 warnings, 1 info
+ok — 0 checks passed at fast, 2 warnings, 1 info
+heavy: 1 never run (build_order):
+  aicad build --level heavy
 parts/kit.py:6  kit.metal    warning  cnc-thin-wall  kit.metal.sheet.bottom and kit.metal.sheet.top: a 0.600mm wall, under Hubs (Protolabs Network), CNC machining design guide's 0.8mm recommended (0.5mm feasible) in metal; fix: move them apart, or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)
 parts/kit.py:6  kit.printed  warning  thin-wall      wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 parts/kit.py:9  kit.metal    info     cnc-stock      kit.metal: 0.6 x 60 x 80mm, faced from cast plate 5mm (Gleich G.AL C250 cast aluminium plate), a 5 x 63 x 83mm blank (3mm over the part, Hubs, reducing CNC machining costs: 13 design tips); the part 8g of its blank's 71g (11%)
@@ -58,7 +60,7 @@ check designing-an-object (every build):
   [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
   [ ] loads: Every port where the object carries something or is carried states load=, pointing into the face (the force the mating part puts on it), on a face that really bears there: no load-unsupported warning (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface; a lid resting on its box needs none.
   [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
-  [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
+  [ ] checks-pass: The build is ok at fast while working, and ok at `--level heavy` before calling the design done (only a heavy pass is a pass of the design: aicad help levels); every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
   [ ] explained: The answer says where the design departs from a skill's convention, and why.
 check designing-for-fdm (process fdm):

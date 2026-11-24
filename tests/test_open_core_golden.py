@@ -10,7 +10,7 @@ built in a copy of its project with every check (and its `OVERRIDES`):
 - per part of the tree (tool parts too): class, process and material as the reply's tree states them, its own body's
   mass (g, its own material) and world bounding box (mm), and the colour its STEP product gets (`aicad.kernel.xcaf`'s
   lookup: the part's own `colour`, or its process's);
-- for the examples whose tests export a fab pack (`FAB`): built `deferred` as the pack is, the pack's text files by
+- for the examples whose tests export a fab pack (`FAB`): built at heavy as the pack is, the pack's text files by
   relative path (tmp paths, dates and aicad's version normalised), and the names of its binary files.
 
 And one golden of the help: the index and every `aicad help <topic>` page, `project` among them.
@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 from threadpoolctl import threadpool_limits
 
-from tests.golden_compare import assert_entries, mismatch, same
+from tests.golden_compare import as_recorded, assert_entries, mismatch, same, unlevelled
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
@@ -85,9 +85,10 @@ def _num(x: float) -> float:
 
 
 def _rel(obj, root: Path):
-    if isinstance(obj, str):  # the build_file call's own line is this file's, not the model's
+    if isinstance(obj, str):  # the build_file call's own line is this file's, or `as_recorded`'s (which makes the
+        # call), not the model's
         text = obj.replace(str(root) + os.sep, "").replace(str(root), "<root>").replace(str(REPO) + os.sep, "")
-        return re.sub(r"tests/test_open_core_golden\.py:\d+", "<the build_file call>", text)
+        return re.sub(r"tests/(?:test_open_core_golden|golden_compare)\.py:\d+", "<the build_file call>", text)
     if isinstance(obj, (list, tuple)):
         return [_rel(x, root) for x in obj]
     if isinstance(obj, dict):
@@ -189,9 +190,13 @@ def _record(target: str, tmp_path: Path) -> dict:
     # one BLAS thread, as under -n (the plugin's OMP_NUM_THREADS=1): a solve's last bits, and the order of the
     # contributions at noise level that the stiffness lines list, would otherwise depend on how the run was started
     with threadpool_limits(1):
-        result = build_file(file, root=root, deferred=fab, overrides=OVERRIDES.get(target))
+        # check levels: at heavy, the level the golden was recorded at; its build_order left out as it was then, but
+        # where the example's tests export a fab pack, which runs it
+        result = (build_file(file, root=root, level="heavy", overrides=OVERRIDES.get(target)) if fab else
+                  as_recorded(build_file)(file, root=root, overrides=OVERRIDES.get(target)))
     reply = result.to_dict()
-    got = {"ok": reply["ok"], "checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    got = {"ok": reply["ok"], "checks": _rel(unlevelled(reply["checks"]), root),
+           "diagnostics": _rel(reply["diagnostics"], root)}
     if result.built is not None:
         got["tree"] = _rel(_tree_rows(reply["tree"]), root)
         got["parts"] = _parts(result)

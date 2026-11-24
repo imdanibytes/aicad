@@ -12,9 +12,11 @@ and cam cover: the plugs sit in the chambers clear of the crowns and valves, the
 ports, the intake and the exhaust each reach every valve sealed and apart, and every new joint is bolted and its
 gasket clamped.
 
-The cycle's sweep (`mech.turns_ok` over the linkage's 720deg, both cam drives moving with it) runs in the build again
-since the sweep speed-up (GitHub #29); the shared build here skips it (`skip=["turns"]`) and `test_the_cycle_sweeps_clear`
-runs it on its own (`only=["turns"]`), slow like the rest."""
+The checks are read at `level="heavy"` (check levels), the exact forms these tests mean: the sweeps over every pose and
+the passages traced in full. The cycle's sweep (`mech.turns_ok` over the linkage's 720deg, both cam drives moving with
+it) runs in the build again since the sweep speed-up (GitHub #29); the shared build here skips it and the build order
+(`skip=["turns", "build_order"]`, the build order tested by its own sub-assemblies' packs) and
+`test_the_cycle_sweeps_clear` runs the sweep on its own (`only=["turns"]`), slow like the rest."""
 import re
 import shutil
 from pathlib import Path
@@ -33,7 +35,7 @@ pytestmark = pytest.mark.slow
 @pytest.fixture(scope="module")
 def result(tmp_path_factory):
     root = Path(shutil.copytree(ENGINE, tmp_path_factory.mktemp("e") / "engine", ignore=IGNORE))
-    return build_file("parts/engine.py", root=root, skip=["turns"])
+    return build_file("parts/engine.py", root=root, skip=["turns", "build_order"], level="heavy")
 
 
 def _named(result, name):
@@ -66,7 +68,7 @@ def test_the_cycle_sweeps_clear(tmp_path):
     """The four strokes and both cam drives swept over 720deg as one motion of the crank, each cam at its own timing:
     every pair of links kept apart, and every valve train clear of the head, the pistons and the other drive's."""
     root = Path(shutil.copytree(ENGINE, tmp_path / "engine", ignore=IGNORE))
-    swept = build_file("parts/engine.py", root=root, only=["turns"])
+    swept = build_file("parts/engine.py", root=root, only=["turns"], level="heavy")
     [sweep] = [c for c in swept.checks if c.name.startswith("turns")]
     assert sweep.name == "turns(cycle)" and sweep.passed, sweep.message
     assert "720deg" in sweep.message

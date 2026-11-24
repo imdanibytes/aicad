@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.golden_compare import unlevelled
+
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "e5_statics.json.gz"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
@@ -67,7 +69,7 @@ def _run(key, project, target, only, tmp_path):
 
     root = Path(shutil.copytree(REPO / project, tmp_path / Path(project).name, ignore=IGNORE))
     reply = build_file(target, root=root, only=list(only)).to_dict()
-    got = {"checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    got = {"checks": _rel(unlevelled(reply["checks"]), root), "diagnostics": _rel(reply["diagnostics"], root)}
     assert got["checks"], f"{key}: no check ran"
     if RECORD:
         _write(key, got)

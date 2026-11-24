@@ -39,6 +39,9 @@ from aicad.parts import foot_data as fd
 from aicad.kits.cnc import DragChain, chain_data
 from aicad.kits.cnc.chains import END_GAP
 from aicad.materials import density
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 AX = "xyz"
 

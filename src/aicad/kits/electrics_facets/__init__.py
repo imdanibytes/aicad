@@ -31,7 +31,7 @@ from aicad.analysis.facets import Facet, Reader
 from aicad.analysis.kits import KitView, Solver, Table
 from aicad.kit import Kit, register
 from aicad.analysis.plugin import Coupled, FacetValue
-from aicad.checks import Declaration, Input, Measured
+from aicad.checks import Declaration, Input, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.core.units import value_text
 from aicad.errors import caller_source
@@ -126,13 +126,13 @@ class HotResistance:
 
 @dataclass(frozen=True, eq=False)
 class ResistanceAnalysis(Declaration):
-    """`resistance(at="temperature")`'s declaration: the cables' resistance at their solved temperature. Deferred (run
-    by `aicad analyse` or `--only electrics.resistance`); a `thermal.network` of the same checks() reads it through
-    its heat, so the two are one coupling group."""
+    """`resistance(at="temperature")`'s declaration: the cables' resistance at their solved temperature. Heavy alone
+    (run by `aicad analyse`, `--level heavy` or `--only electrics.resistance`); a `thermal.network` of the same checks()
+    reads it through its heat, so the two are one coupling group."""
 
     measured_by = Measured("aicad.kits.electrics_facets.kernel.resistance_reader:measure_resistance")
 
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -140,7 +140,7 @@ class ResistanceAnalysis(Declaration):
         return "electrics.resistance"
 
 
-def resistance(*, at="temperature", name: str | None = None) -> ResistanceAnalysis:
+def resistance(*, at="temperature", name: str | None = None, runs_at: str | None = None) -> ResistanceAnalysis:
     """The cables' resistance at their own temperature, in `checks()` (P7): `yield resistance(at="temperature")` rates
     each cable at its temperature, solved together with a `thermal.network` of the same checks() (its I²R heats it,
     its heat warms it: a coupling group, swept until no cable moves 0.01K). R = R₂₀(1 + 0.00393(T − 20)). Without it every cable is at
@@ -150,7 +150,7 @@ def resistance(*, at="temperature", name: str | None = None) -> ResistanceAnalys
         raise ModelError(f"resistance(at=) takes \"temperature\": each cable's own, solved with its heat (without "
                          f"it each cable is at 20°C, IEC 60228's); got {value_text(at)}", code="bad-check-args",
                          source=line)
-    return ResistanceAnalysis(name=name, source=line, function="electrics.resistance")
+    return moved(ResistanceAnalysis(name=name, source=line, function="electrics.resistance"), runs_at)
 
 
 def through_loss(eta: float, out_watts: float) -> float:

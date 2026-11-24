@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import assert_entries
+from tests.golden_compare import assert_entries, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden" / "e6_tip.json.gz"
@@ -69,7 +69,7 @@ def _run(key, project, target, written, tmp_path):
 
         (root / target).write_text(getattr(recipes, written))
     reply = build_file(target, root=root, only=["tip_ok"]).to_dict()
-    got = {"checks": _rel(reply["checks"], root), "diagnostics": _rel(reply["diagnostics"], root)}
+    got = {"checks": _rel(unlevelled(reply["checks"]), root), "diagnostics": _rel(reply["diagnostics"], root)}
     assert got["checks"], f"{key}: no check ran"
     if RECORD:
         _write(key, got)

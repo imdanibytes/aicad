@@ -78,7 +78,7 @@ def _index(name: str) -> list:
 
 @given(st.lists(st.integers(0, 2), min_size=3, max_size=5))
 def test_an_interleaved_stack_goes_on_next_to_what_is_on(owners):
-    r = build(_stack(owners)(), deferred=True)
+    r = build(_stack(owners)(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order") and c.path == r.built.part.path]
     assert c.passed, c.message
     [plan] = [p for p in orders_of(r) if p.node == r.built.part.path]

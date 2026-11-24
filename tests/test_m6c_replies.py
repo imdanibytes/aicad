@@ -37,7 +37,13 @@ def test_a_small_models_build_and_inspect_text_is_as_on_master(capsys, example):
     target = str(root / "parts" / f"{example}.py")
     code, out = _run(capsys, "build", target, "--root", str(root))
     assert code == 0
-    assert out.split("\nskills: ")[0] + "\n" == (GOLDEN / f"{example}.build.txt").read_text()
+    # check levels: the line under the counts says what heavy would still check (the default build_order); its state
+    # (never run, out of date, current) is the project's own last-result index, so it is read apart from the golden
+    text = out.split("\nskills: ")[0]
+    above = re.search(r"\nheavy: 1 (never run|out of date|current)[^\n]*\(build_order[^\n]*\n  aicad build --level "
+                      r"heavy(?=\n|$)", text)
+    assert above is not None, text
+    assert text[:above.start()] + text[above.end():] + "\n" == (GOLDEN / f"{example}.build.txt").read_text()
     code, out = _run(capsys, "inspect", target, "--root", str(root))
     assert code == 0
     assert out == (GOLDEN / f"{example}.inspect.txt").read_text()
@@ -62,10 +68,10 @@ def test_the_fixtures_build_tree_fits_the_budget_and_names_the_paging_calls(caps
     assert _bytes(tree) <= TREE_BUDGET
     assert tree[-1] == ("tree: 300 parts, patterns collapsed (9 KB budget): inspect PATH, --depth N, "
                         "--kinds part,feature,port,param")
-    assert tree[-2].startswith("classes: CapScrew x152, Washer x40, ") and tree[-2].endswith(", BasePlate x1")
+    assert tree[-2].startswith("classes: Screw x152, Washer x40, ") and tree[-2].endswith(", BasePlate x1")
     assert "  machine_scale.screws" not in out
-    assert "  machine_scale.base_screws[0-39]  0 ports  (x40)" in tree
-    assert "    machine_scale.carriages[0-7].screws[0-3]  0 ports  (x4)" in tree
+    assert "  machine_scale.base_screws[0-39]  spec=M5 length=16mm  2 ports  (x40)" in tree
+    assert "    machine_scale.carriages[0-7].screws[0-3]  spec=M5 length=16mm  2 ports  (x4)" in tree
 
 
 def test_the_fixtures_root_inspect_fits_the_budget_with_its_summary(capsys):
@@ -73,44 +79,44 @@ def test_the_fixtures_root_inspect_fits_the_budget_with_its_summary(capsys):
     assert code == 0
     lines = out.splitlines()
     assert _bytes(lines) <= TREE_BUDGET
-    assert lines[-3] == "parts 300 (12 classes, 250 in patterns)  features 602  ports 0"
-    assert lines[-2] == ("classes: CapScrew x152, Washer x40, Spacer x32, TNut x32, Bracket x16, Block x8, Foot x6, "
+    assert lines[-3] == "parts 300 (12 classes, 250 in patterns)  features 1362  ports 384"
+    assert lines[-2] == ("classes: Screw x152, Washer x40, Spacer x32, TNut x32, Bracket x16, Block x8, Foot x6, "
                          "Beam x4, Panel x4, Motor x3, Rail x2, BasePlate x1")  # each class's count, most first
     assert lines[-1].startswith("tree: 300 parts, patterns collapsed, ")
     assert lines[-1].endswith("(9 KB budget): inspect PATH, --depth N, --kinds part,feature,port,param")
-    assert "  part machine_scale.carriages[0-7] (Carriage x8)  parts/machine_scale.py:96" in lines
-    assert "    part machine_scale.carriages[0-7].screws[0-3] (CapScrew x4)  parts/machine_scale.py:45" in lines
+    assert "  part machine_scale.carriages[0-7] (Carriage x8)  parts/machine_scale.py:94" in lines
+    assert "    part machine_scale.carriages[0-7].screws[0-3] (Screw x4)  parts/machine_scale.py:60" in lines
 
 
 def test_a_collapsed_node_is_reachable_by_its_path(capsys):
     code, out = _run(capsys, "inspect", SCALE_FILE, "machine_scale.carriages[3].screws[2]", "--root", str(SCALE))
     assert code == 0
     lines = out.splitlines()
-    assert lines[0] == "part machine_scale.carriages[3].screws[2] (CapScrew)  parts/machine_scale.py:45"
-    assert lines[1] == "  kind part  instance 2 of machine_scale.carriages[3].screws  placed at (-20, 15, 8)mm turn 0deg"
-    assert "  feature machine_scale.carriages[3].screws[2].shank (Cylinder)  parts/machine_scale.py:49" in lines
+    assert lines[0] == "part machine_scale.carriages[3].screws[2] (Screw)  parts/machine_scale.py:60"
+    assert lines[1] == "  kind part  instance 2 of machine_scale.carriages[3].screws  placed at (-20, 15, 24)mm axis -z turn 0deg"
+    assert "  feature machine_scale.carriages[3].screws[2].body (Revolve)  parts/machine_scale.py:60" in lines
 
 
 def test_depth_and_kinds_are_obeyed(capsys):
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--depth", "0")
     assert out.splitlines() == [
-        "part machine_scale (MachineScale)  parts/machine_scale.py:108  (+300 parts below: --depth 1)",
+        "part machine_scale (MachineScale)  parts/machine_scale.py:106  (+300 parts below: --depth 1)",
         "  kind assembly",
         "  process none (project default)  material aluminium_6061 2.7g/cm³ (project default)",
-        "parts 300 (12 classes, 250 in patterns)  features 602  ports 0"]
+        "parts 300 (12 classes, 250 in patterns)  features 1362  ports 384"]
     _, out = _run(capsys, "inspect", SCALE_FILE, "carriages[5]", "--root", str(SCALE), "--depth", "0",
                   "--kinds", "part")
     assert out.splitlines() == [
-        "part machine_scale.carriages[5] (Carriage)  parts/machine_scale.py:96  "
+        "part machine_scale.carriages[5] (Carriage)  parts/machine_scale.py:94  "
         "(+5 parts below: --depth 1)",
-        "parts 5 (2 classes, 5 in patterns)  features 10  ports 0"]
+        "parts 5 (2 classes, 5 in patterns)  features 30  ports 8"]
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--depth", "1", "--kinds", "part,feature")
     lines = out.splitlines()
     assert _bytes(lines) > TREE_BUDGET  # an explicit depth and kinds are obeyed, over budget too (collapsed)
     assert not any(" kind " in line or "process " in line for line in lines)  # no param lines
-    assert ("  part machine_scale.carriages[0-7] (Carriage x8)  parts/machine_scale.py:96  "
+    assert ("  part machine_scale.carriages[0-7] (Carriage x8)  parts/machine_scale.py:94  "
             "(+40 parts below: inspect machine_scale.carriages[0], one of 8)") in lines
-    assert "    feature machine_scale.base_screws[0-39].shank (Cylinder)  parts/machine_scale.py:49" in lines
+    assert "    feature machine_scale.base_screws[0-39].body (Revolve)  parts/machine_scale.py:60" in lines
     assert lines[-1].startswith("tree: 300 parts, patterns collapsed, kinds part,feature, depth 1 of 2 ")
 
 
@@ -141,7 +147,7 @@ def test_the_json_is_never_cut_and_marks_the_ranges(capsys):
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--json")
     node = json.loads(out)["node"]
     assert node["below"] == 300
-    assert node["classes"]["CapScrew"] == 152 and sum(node["classes"].values()) == 300 and len(node["classes"]) == 12
+    assert node["classes"]["Screw"] == 152 and sum(node["classes"].values()) == 300 and len(node["classes"]) == 12
     carriages = [c for c in node["children"] if c["path"].startswith("machine_scale.carriages[")]
     assert len(carriages) == 8 and {c["collapsed"] for c in carriages} == {"machine_scale.carriages[0-7]"}
     assert carriages[3]["below"] == 5
@@ -198,9 +204,9 @@ def test_the_fixtures_sixteen_cnc_stock_rows_print_once(scale_build):
     text = format_result(scale_build, root=str(SCALE))
     rows = [line for line in text.splitlines() if "cnc-stock" in line]
     assert len(rows) == 2  # the base's, and the brackets' once
-    assert re.match(r"parts/machine_scale.py:65  machine_scale.brackets\[0-15\]  info  cnc-stock  \(16 alike\)  "
+    assert re.match(r"parts/machine_scale.py:63  machine_scale.brackets\[0-15\]  info  cnc-stock  \(16 alike\)  "
                     r"machine_scale.brackets\[i\]: 40 x 40 x 40mm, ", rows[1])
-    assert text.splitlines()[0] == "ok — 7 checks passed, 17 info"  # the counts still count every one
+    assert text.splitlines()[0] == "ok — 7 checks passed at fast, 17 info"  # the counts still count every one
     assert sum(d.code == "cnc-stock" for d in scale_build.diagnostics) == 17  # and the JSON keeps them
 
 
@@ -413,7 +419,7 @@ def test_clash_text_letters_by_position_and_is_only_for_a_long_no_interference()
 
 def test_the_hints_name_a_call_that_shows_what_is_hidden(capsys):
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--kinds", "port", "--depth", "2")
-    assert out.splitlines()[0] == ("part machine_scale (MachineScale)  parts/machine_scale.py:108  "
+    assert out.splitlines()[0] == ("part machine_scale (MachineScale)  parts/machine_scale.py:106  "
                                    "(+300 parts below: --kinds part,port)")
     _, default = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE))
     _, every = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--kinds", "param,port,feature,part")

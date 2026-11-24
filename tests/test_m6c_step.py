@@ -92,8 +92,8 @@ def test_the_fixture_reads_back_through_occt_with_12_part_products_and_300_insta
     assert len({n.product for n in parts}) == CLASSES
     assert sum("[" in n.name for n in parts) == 250  # in patterns (the carriages' blocks and screws too)
     by = {n.name: n for n in tree.walk()}
-    assert by["machine_scale.base_screws[7]"].product == "CapScrew machine_scale.base_screws[0]"
-    assert by["machine_scale.carriages[3].screws[2]"].product == "CapScrew machine_scale.base_screws[0]"
+    assert by["machine_scale.base_screws[7]"].product == "Screw machine_scale.base_screws[0]"
+    assert by["machine_scale.carriages[3].screws[2]"].product == "Screw machine_scale.base_screws[0]"
     carriage = by["machine_scale.carriages[3]"]
     assert carriage.product == "Carriage machine_scale.carriages[0]" and carriage.assembly  # one, shared by all 8
     assert {by[f"machine_scale.carriages[{i}]"].product for i in range(8)} == {carriage.product}
@@ -109,7 +109,7 @@ def test_the_fixture_reads_back_through_the_pure_python_counter(written):
     assert c.entities["MANIFOLD_SOLID_BREP"] == CLASSES  # each class's solid written once
     assert c.entities["PRODUCT"] == CLASSES + 1 + 1  # the root and one carriage: the alike-class bound
     assert c.entities["NEXT_ASSEMBLY_USAGE_OCCURRENCE"] == 300 - 8 * 5 + 5 + 8  # a carriage's five written once
-    assert c.instances_of["CapScrew machine_scale.base_screws[0]"] == 40 + 20 + 32 + 12 + 16 + 32
+    assert c.instances_of["Screw machine_scale.base_screws[0]"] == 40 + 20 + 32 + 12 + 16 + 32
     assert c.instances_of["Carriage machine_scale.carriages[0]"] == 8
     assert c.assemblies == ("MachineScale machine_scale", "Carriage machine_scale.carriages[0]")
     assert c.instances.count(".screws[2]") == 1  # in the carriage product, named relative to it

@@ -6,6 +6,9 @@ import pytest
 
 from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, deg, mm, xyz
 from aicad.kits import mech
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Block(Part):

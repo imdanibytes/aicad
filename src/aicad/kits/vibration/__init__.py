@@ -19,8 +19,9 @@
   same checks() that writes `modulus`), so a hot modulus lowers the mode.
 - `vibration.mode_ok(at_least=)`: the lumped first mode over a floor, `mode-too-low` under it.
 
-Deferred, as every analysis: `aicad analyse FILE` or `aicad build --only vibration` runs it; a plain build never
-does. Pure Python here; the kernel side is `aicad.kits.vibration.kernel.modes_reader`."""
+Heavy alone, as every analysis: `aicad analyse FILE`, `aicad build --level heavy` or `aicad build --only vibration`
+runs it; a fast or medium build never does. Pure Python here; the kernel side is
+`aicad.kits.vibration.kernel.modes_reader`."""
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -29,7 +30,7 @@ from aicad.analysis.facets import Facet, Reader
 from aicad.analysis.kits import Code, Solver, Table, solver_for
 from aicad.kit import Kit, register
 from aicad.analysis.plugin import FacetValue
-from aicad.checks import Declaration, Input, Measured
+from aicad.checks import Declaration, Input, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
@@ -128,7 +129,7 @@ def _hz(value, where: str, source: str) -> float:
 class ModesAnalysis(Declaration):
     """`vibration.modes(of=)`'s declaration: `first_mode[structure]` of the checking assembly from the loop of `of` (a
     stiffness check's declaration of the same checks(), or its name; None: the only one), with `modulus`
-    from `modulus=` (the name of the analysis of the same checks() that writes it, where several do). Deferred and
+    from `modulus=` (the name of the analysis of the same checks() that writes it, where several do). Heavy alone and
     unkept by the check cache: its loop's key would have to see what the stiffness check's sees, and the facet
     store keys its solve on the loop's modes by value."""
 
@@ -136,7 +137,7 @@ class ModesAnalysis(Declaration):
 
     of: object = None
     modulus: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -211,7 +212,7 @@ class ModeOk(Declaration):
 
     at_least: float = 0.0
     modes: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -222,11 +223,11 @@ class ModeOk(Declaration):
         return [d for d in declared if isinstance(d, ModesAnalysis) and (self.modes is None or d.label == self.modes)]
 
 
-def modes(*, of=None, modulus: str | None = None, name: str | None = None) -> ModesAnalysis:
+def modes(*, of=None, modulus: str | None = None, name: str | None = None, runs_at: str | None = None) -> ModesAnalysis:
     """The first mode of this assembly, `first_mode[structure]`, from the loop of `of` (a `structure.stiffness_ok` or
     kit's check built on it, declared in the same checks(), or its name; left out: the only one), in `checks()`:
     `yield vibration.modes(of=arm)`. `modulus=` names the analysis of the same checks() that writes `modulus`
-    where several do. Deferred: `aicad analyse FILE` or `aicad build --only vibration` runs it."""
+    where several do. Heavy alone: `aicad analyse FILE`, `--level heavy` or `aicad build --only vibration` runs it."""
     line = caller_source()
     if of is not None and not isinstance(of, (str, Declaration)):
         raise ModelError(f"vibration.modes(of=) takes a stiffness check's declaration of the same checks() (arm = "
@@ -235,10 +236,10 @@ def modes(*, of=None, modulus: str | None = None, name: str | None = None) -> Mo
     if modulus is not None and not (isinstance(modulus, str) and modulus):
         raise ModelError(f"vibration.modes(modulus=) takes the name of an analysis of the same checks() that writes "
                          f"modulus, got {value_text(modulus)}", code="bad-check-args", source=line)
-    return ModesAnalysis(of=of, modulus=modulus, name=name, source=line, function="vibration.modes")
+    return moved(ModesAnalysis(of=of, modulus=modulus, name=name, source=line, function="vibration.modes"), runs_at)
 
 
-def mode_ok(*, at_least, modes: str | None = None, name: str | None = None) -> ModeOk:
+def mode_ok(*, at_least, modes: str | None = None, name: str | None = None, runs_at: str | None = None) -> ModeOk:
     """The checking assembly's lumped first mode at or over `at_least` (30 * Hz, or a plain number of Hz), read from
     this checks()' `vibration.modes` (`modes=`: the one of that name, where it declares several): fail
     `mode-too-low` under it, naming the direction and pose."""
@@ -246,8 +247,8 @@ def mode_ok(*, at_least, modes: str | None = None, name: str | None = None) -> M
     if modes is not None and not (isinstance(modes, str) and modes):
         raise ModelError(f"vibration.mode_ok(modes=) takes the name of a vibration.modes of the same checks(), got "
                          f"{value_text(modes)}", code="bad-check-args", source=line)
-    return ModeOk(at_least=_hz(at_least, "vibration.mode_ok(at_least=)", line), modes=modes, name=name, source=line,
-                  function="vibration.mode_ok")
+    return moved(ModeOk(at_least=_hz(at_least, "vibration.mode_ok(at_least=)", line), modes=modes, name=name,
+                        source=line, function="vibration.mode_ok"), runs_at)
 
 
 def _cell(value, band) -> str:

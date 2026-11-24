@@ -23,6 +23,9 @@ from aicad import Assembly, Box, Cylinder, Datum, N, Part, build, deg, mm
 from aicad.kits import mech
 from aicad.mechanism.member import MemberEnd, MemberKind, Hoop, Bar
 from aicad.traits import has
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 REPO = Path(__file__).resolve().parents[2]
 SPEC = mech.ExtensionSpec(1.6 * mm, 12 * mm, 30, initial_stress=80.0)

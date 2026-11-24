@@ -84,7 +84,7 @@ def test_a_tilted_spring_comes_off_along_its_own_axis_and_is_swept_as_its_tube()
 
     r_in, r_out, length = spring.part.sweep_tube()
     assert abs(volume_props(tube).Mass() - 3.141592653589793 * (r_out ** 2 - r_in ** 2) * length) < 1.0
-    r = build(Tilted(), deferred=True)
+    r = build(Tilted(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order") and c.path == r.built.part.path]
     assert c.passed, c.message
     from aicad.kernel.build_order import orders_of

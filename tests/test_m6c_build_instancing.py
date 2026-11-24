@@ -67,7 +67,7 @@ def machine():
 
 def test_the_fixtures_screws_share_one_tshape(machine):
     for result in machine:
-        screws = [n for n in _leaves(result.built) if type(n.part).__name__ == "CapScrew"]
+        screws = [n for n in _leaves(result.built) if type(n.part).__name__ == "Screw"]
         assert len(screws) > 120
         first = screws[0].local_body.shape
         assert all(n.local_body.shape.IsPartner(first) for n in screws)  # one TShape
@@ -79,7 +79,7 @@ def test_the_fixtures_screws_share_one_tshape(machine):
 
 def test_each_instance_keeps_its_own_tags(machine):
     cold, _ = machine
-    screws = [n for n in _leaves(cold.built) if type(n.part).__name__ == "CapScrew"]
+    screws = [n for n in _leaves(cold.built) if type(n.part).__name__ == "Screw"]
     for node in screws[:5] + screws[-5:]:
         features = {tag.feature for tags in node.local_body.table.faces.values() for tag in tags}
         assert features <= set(node.part.features), node.part.path  # its own features, not the first instance's
@@ -146,7 +146,7 @@ def test_the_fixture_reads_the_same_without_sharing(tmp_path, monkeypatch):
 
 
 def _fab(root: Path) -> dict:
-    result = build_file("parts/kit.py", root=root, deferred=True)
+    result = build_file("parts/kit.py", root=root, level="heavy")
     assert result.ok, str(result)
     reply = export(result, "fab", out_dir=root / "out")
     assert "error" not in reply, reply
@@ -168,7 +168,7 @@ def test_the_fixtures_fab_pack_is_byte_identical_without_sharing(tmp_path, monke
     for share in (False, True):
         monkeypatch.setattr(E, "SHARE_INSTANCES", share)
         root = Path(shutil.copytree(MACHINE, tmp_path / f"ms{share}"))
-        result = build_file(TARGET, root=root, deferred=True)
+        result = build_file(TARGET, root=root, level="heavy")
         assert result.ok, str(result)
         reply = export(result, "fab", out_dir=root / "out")
         assert "error" not in reply, reply

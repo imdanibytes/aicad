@@ -77,9 +77,10 @@ def analyses_text() -> str:
             f"; codes {', '.join(c.code for c in k.codes)}" if k.codes else "") + (
             f"; [materials.<name>] {', '.join(_keys(k))}" if _keys(k) else ""))
     asking = " ".join(k.asking for k in every if k.asking)
-    lines += [""] + _wrap(f"Asking for an analysis: {asking} Analyses are deferred: aicad analyse FILE [--facet "
-                          f"{','.join(tables())}] [--why PATH] runs them and prints each facet as a "
-                          f"table; aicad build --only <kind> runs their checks (the kind is the first word of the "
+    lines += [""] + _wrap(f"Asking for an analysis: {asking} Analyses are heavy checks (aicad help levels): "
+                          f"aicad analyse FILE [--facet {','.join(tables())}] [--why PATH] runs them and prints each "
+                          f"facet as a table; aicad build --level heavy runs their checks with the rest, and aicad "
+                          f"build --only <kind> alone (the kind is the first word of the "
                           f"function that declared them). Without one every check reads the numbers it always read: "
                           f"declare service_temp = 50 (°C) on a part's class, or cables_ok(self, ambient=40).", "")
     lines += [""] + _wrap(

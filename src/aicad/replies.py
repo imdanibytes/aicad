@@ -1148,7 +1148,8 @@ def test_text(out: dict, checks: bool = False) -> list[str]:
         lines.append(f"partial — {partial_text(partial)} in {_count(parts, 'part')}, all passed{skipped}: not a pass "
                      "of the project (aicad test without --only and --skip runs every check)")
     else:
-        lines.append(f"ok — {_count(parts, 'part')} passed{skipped}")
+        at = f" at {out['level']}" if out.get("level") else ""  # check levels: only heavy passes the design
+        lines.append(f"ok — {_count(parts, 'part')} passed{at}{skipped}")
     return lines
 
 
@@ -1168,7 +1169,8 @@ def build_summary(result: dict) -> dict:
     (allowed diagnostics are not counted), and `"checked": false` when the
     checks did not run (`inspect`, `measure`, `query` and `render` by default), so its `ok`
     never reads as the checks passing; a partial build's `"partial"` (`--only`, `--skip`: `{"only",
-    "skip", "run", "of", "passed"}`, its `ok` false)."""
+    "skip", "run", "of", "passed"}`, its `ok` false); a checked build's `"level"` (check levels: the level its checks
+    ran at)."""
     counted = [d for d in result["diagnostics"] if d.get("suppressed_reason") is None]
     out = {
         "ok": bool(result["ok"]),
@@ -1180,6 +1182,8 @@ def build_summary(result: dict) -> dict:
         out["checked"] = False
     if result.get("partial") is not None:  # --only, --skip: `ok` false, `partial.passed` whether what ran passed
         out["partial"] = dict(result["partial"])
+    if result.get("level") is not None:  # check levels: the level the checks ran at (only heavy passes the design)
+        out["level"] = result["level"]
     return out
 
 

@@ -397,7 +397,7 @@ def test_the_text_form_prints_the_failure_line():
         f"tests/cards/test_rules_run.py:{line_of('marker: plate follows')}", "plate", "FAIL", PAD_NAME,
         "measured 70mm, expected <= 60mm (Toy standard, table 1, the pad)",
     ]
-    assert text.splitlines()[0].startswith("FAILED — 2 checks passed, 1 failed")
+    assert text.splitlines()[0].startswith("FAILED — 2 checks passed at fast, 1 failed")
 
 
 def test_the_json_reply_carries_the_follows_rule_checks():

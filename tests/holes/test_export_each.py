@@ -143,7 +143,7 @@ def test_test_takes_root_as_its_dir_does(project, capsys):
     by_root = capsys.readouterr().out.splitlines()
     assert main(["test", str(project)]) == 0
     by_dir = capsys.readouterr().out.splitlines()
-    assert by_root[0].startswith("parts/kit.py  ok") and by_root[-1] == by_dir[-1] == "ok — 1 part passed"
+    assert by_root[0].startswith("parts/kit.py  ok") and by_root[-1] == by_dir[-1] == "ok — 1 part passed at fast"
 
 
 def test_test_refuses_two_different_projects(project, tmp_path, capsys):
@@ -224,7 +224,7 @@ def test_a_horizontal_print_direction_lands_the_right_way_up(tmp_path, direction
 
 def test_test_takes_a_dir_inside_the_root_it_names(project, capsys):
     assert main(["test", str(project / "parts"), "--root", str(project)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "ok — 1 part passed"
+    assert capsys.readouterr().out.splitlines()[-1] == "ok — 1 part passed at fast"
 
 
 @pytest.fixture(scope="module")
@@ -251,7 +251,7 @@ def test_the_mcp_export_takes_each(tools, project):
 
 def test_the_mcp_test_takes_root(tools, project, tmp_path):
     result = call(tools.test, root=str(project))
-    assert not result.is_error and result.content[0].text.splitlines()[-1] == "ok — 1 part passed"
+    assert not result.is_error and result.content[0].text.splitlines()[-1] == "ok — 1 part passed at fast"
     assert not call(tools.test, dir=str(project / "parts"), root=str(project)).is_error
     refused = call(tools.test, dir=str(project), root=str(tmp_path))
     assert refused.is_error and "give the project as dir or root, not both" in refused.content[0].text

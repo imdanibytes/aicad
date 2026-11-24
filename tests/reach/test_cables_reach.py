@@ -8,6 +8,9 @@ from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.parts import Cable
 from tests.reach.test_reach import Plate
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 class Post(Part):

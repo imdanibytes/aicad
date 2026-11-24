@@ -16,6 +16,9 @@ from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm, no_interfe
 from aicad.kits import mech
 from aicad.parts import Cable
 from aicad.kits.cnc import DragChain
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Block(Part):

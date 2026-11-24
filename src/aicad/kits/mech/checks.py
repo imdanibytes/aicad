@@ -420,7 +420,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
                       apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
                       apart_fix=TRAIN_APART, source=source, name=name, belts=belts, named=_named(extra),
-                      pressed=pressed, slide=slide)
+                      pressed=pressed, slide=slide, rest_t=0.0)  # a train's stroke starts where it is built
 
 
 def _is_actuator(part) -> bool:
@@ -1071,8 +1071,9 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
         at, ts, span = _line(slides[k], tuple(o for j, o in enumerate(slides) if j != k), n)
         #: the pass names as re-solved only the cables this slide bends
         bent = tuple(b for b in belts_here if not has(b, "cable") or k in deform[b][1])
+        rest = (slides[k].at - slides[k].lo) / span if span else None
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
-                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
+                                 rest_t=rest, fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
                                  pressed=pressed, slide=slides[k], straight=True))
         what.append(f"along {_slide_name(slides[k])}")
     if not sweeps:

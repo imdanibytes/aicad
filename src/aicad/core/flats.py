@@ -144,10 +144,10 @@ class WrenchFlats(Feature, SinglePlacement):
         return f"AF {self.af:g} " + ("hex" if self.flats == 6 else "(2 flats)")
 
 
-def spanner_fits(flats: WrenchFlats, name: str | None = None):
+def spanner_fits(flats: WrenchFlats, name: str | None = None, *, runs_at: str | None = None):
     """A check (in `checks()`): `flats` take their open-end spanner, its jaw (`spanner(af).h` thick, typical) wholly
     on them: the flats at least that long."""
-    from aicad.core.declaration import Check
+    from aicad.core.declaration import Check, moved
     from aicad.errors import caller_source
 
     if not isinstance(flats, WrenchFlats):
@@ -156,11 +156,13 @@ def spanner_fits(flats: WrenchFlats, name: str | None = None):
     tool = flats.spanner
     label = name or f"spanner on {flats.path}"
     if tool is None:
-        return Check(True, f"AF {flats.af:g}", None, name=label, source=caller_source(),
-                     note=f"passed: AF {flats.af:g} is past ISO 3318's open-end spanners (65mm): a ring spanner")
+        return moved(Check(True, f"AF {flats.af:g}", None, name=label, source=caller_source(),
+                           note=f"passed: AF {flats.af:g} is past ISO 3318's open-end spanners (65mm): a ring "
+                                f"spanner"), runs_at)
     ok = flats.length >= tool.h - 1e-9
     measured, expected = f"{flats.length:g}mm long", f">= {tool.h:g}mm (a {tool.s:g}mm spanner's jaw, typical)"
-    return Check(ok, measured, expected, name=label, source=caller_source(),
-                 note=f"passed: a {tool.s:g}mm open-end spanner (ISO 3318: head {tool.b1:g}mm wide), measured "
-                      f"{measured}, expected {expected}" if ok else None,
-                 fix=None if ok else f"make the flats at least {tool.h:g}mm long, or leave room for a thin spanner")
+    return moved(Check(ok, measured, expected, name=label, source=caller_source(),
+                       note=f"passed: a {tool.s:g}mm open-end spanner (ISO 3318: head {tool.b1:g}mm wide), measured "
+                            f"{measured}, expected {expected}" if ok else None,
+                       fix=None if ok else f"make the flats at least {tool.h:g}mm long, or leave room for a thin "
+                                           f"spanner"), runs_at)

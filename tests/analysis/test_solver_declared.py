@@ -37,7 +37,7 @@ class Count:
 @dataclass(frozen=True, eq=False)
 class CountAnalysis(Declaration):
     measured_by = Measured(f"{__name__}:measure")
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 

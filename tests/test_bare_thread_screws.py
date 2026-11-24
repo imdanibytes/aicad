@@ -53,7 +53,7 @@ class Kit(Assembly):
 
 
 def test_the_build_order_drives_the_clearance_holes_screw_into_a_bare_tap():
-    r = build(Kit(), deferred=True)
+    r = build(Kit(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert "failed to measure" not in c.message, c.message
     assert c.passed, c.message

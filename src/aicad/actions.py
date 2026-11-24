@@ -21,7 +21,7 @@ flat)`:
 
 | action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
 |---|---|---|
-| `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build) | none: the reply is the build |
+| `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build), `on?` (part paths: their checks and their parts' below, partial too), `level?` (`fast`, `medium`, `heavy`: check levels), `fail_fast?` | none: the reply is the build |
 | `inspect` | `path?`, `checks?`, `depth?`, `kinds?` (M6c: the levels of parts below, what each lists) | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}`; a part's carries `depth`/`kinds` when given, and when its text pages its node's parts gain `collapsed` (the range they print as) and `below` (leaf parts) |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
@@ -30,7 +30,7 @@ flat)`:
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?`, `origin?`, `show?`, `sources?`, `manage?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts": [entry]}` (`parts`: the parts catalog's entries, `aicad.library.Entry.to_dict`); a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], "sources": [...], ...}`; `show`, `{"entry"}`; `sources`, `{"sources": [{"name", "origin", "summary", "count"}]}`; `manage` (`{"op", ...}`: add_source, remove_source, refresh, install, install_locked, update, uninstall, publish), `{"manage": {"op", "done"}}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
-| `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1), `only?`, `skip?` | `run_tests()` |
+| `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1), `only?`, `skip?`, `level?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
@@ -43,12 +43,13 @@ unless `checks` is false. `export` runs them unless `checks` is false (W1:
 a STEP of the router waited six minutes on them): it reports the failed
 checks of what it writes; `format="cables"` reads `cables_ok`'s records, so
 it refuses `checks=false`, and `format="fab"` (F1) reads the checked build and
-runs the deferred `build_order` too (`runs_deferred`), so it refuses `checks=false`,
+runs it at the heavy level (`run_level`: `build_order` too), so it refuses `checks=false`,
 `part` and `each`. X1: `render` with `explode` (not 0) and a build that ran no
-`build_order` runs the deferred build orders alone after it, through the check
+`build_order` runs the build orders alone after it, at heavy, through the check
 cache (`_with_build_orders`, as `--only build_order` does); with `checks` true
-its build runs every check and the build orders; `checks=false` runs none, and
-every assembly is then reported not exploded.
+its build runs every check at the request's level first; `checks=false` runs none, and
+every assembly is then reported not exploded. The others' builds run at the
+request's `level` (check levels: `fast` by default).
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
 main part of every `parts/*.py` under `dir` (the project root), skips
@@ -112,6 +113,15 @@ def _strings(value) -> bool:
 
 
 REQUIRED_STRING = Param(_string, "string", required=True)
+# check levels (`aicad.levels`): the level a build's checks run at; null for fast
+LEVEL = Param(_optional(lambda v: isinstance(v, str) and v in ("fast", "medium", "heavy")),
+              "must be fast, medium, heavy or null", default="fast")
+# a read's (and export's) `level`: null when not given, so a read whose build runs no checks refuses one given
+# (`run`); its build runs at `run_level`'s fast by default
+READ_LEVEL = LEVEL._replace(default=None)
+# `--on`: the part paths whose checks (and their parts' below) run; null or [] for every part
+PATHS = Param(_optional(lambda v: isinstance(v, list) and all(isinstance(p, str) and p.strip() for p in v)),
+              "must be a list of part paths (non-empty strings) or null")
 STRING_OR_NULL = Param(_optional(_string), "must be a string or null")
 BOOL = Param(_bool, "must be true or false", default=False)
 CHECKS = Param(_optional(_bool), "must be true, false or null")  # null: the action's own default (`runs_checks`)
@@ -171,14 +181,14 @@ def runs_checks(name: str, params: dict) -> bool:
     return name == "render" and params.get("highlight") == ["diagnostics"]
 
 
-def runs_deferred(name: str, params: dict) -> bool:
-    """Whether the build behind action `name` runs the deferred checks (`build_order`, F1): the fab pack's export
-    does, which is the one place a plain `aicad build` does not; so does an exploded render's with `checks` true
-    (X1: every check, the build orders too). An exploded render without `checks` runs the build orders alone, after
-    the build (`_with_build_orders`)."""
-    if name == "render" and params.get("explode") is not None:
-        return params.get("checks") is True and params.get("explode") != 0  # at 0 nothing moves: no order read
-    return name == "export" and str(params.get("format", "")).lower() == "fab"
+def run_level(name: str, params: dict) -> str:
+    """The check level the build behind action `name` runs at (check levels, `aicad.levels`): the request's `level`
+    (`fast` by default); `heavy` for the fab pack's export, so a pack never ships on a coarse pass (it replays what is
+    current). An exploded render's build runs at the request's level too; the build orders it reads, heavy alone, run
+    by themselves after it, at heavy (`_with_build_orders`)."""
+    if name == "export" and str(params.get("format", "")).lower() == "fab":
+        return "heavy"
+    return params.get("level") or "fast"
 
 
 class ActionSpec(NamedTuple):
@@ -188,10 +198,18 @@ class ActionSpec(NamedTuple):
     flat: bool = False  # the output is the reply itself (`ping`), not its `action`
 
 
+LEVEL_NEEDS_CHECKS = ("{name}: --level (level=) is the level the checks run at, and this {name} runs none: give "
+                      "--checks too (checks=true), or drop --level")
+
+
 def run(action: ActionSpec, *args) -> dict | None:
-    """`action.fn(*args)`, normalised (see the module docstring)."""
+    """`action.fn(*args)`, normalised (see the module docstring). A read given a `level` whose build ran no checks
+    is refused (`bad-check-args`): the level would say nothing."""
+    name = action.fn.__name__.lstrip("_")
     try:
-        with span(f"action.{action.fn.__name__.lstrip('_')}"):
+        if name in READS and len(args) > 1 and args[1].get("level") is not None and not runs_checks(name, args[1]):
+            raise AicadError(LEVEL_NEEDS_CHECKS.format(name=name), code="bad-check-args")
+        with span(f"action.{name}"):
             out = action.fn(*args)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
@@ -542,9 +560,9 @@ def _ran_orders(result) -> bool:
 
 
 def _with_build_orders(result):
-    """`result` with its deferred `build_order` checks run (X1: an exploded render reads their plans), as `aicad
-    build --only build_order` runs them: a default order on every assembly that declares none, each through the
-    check cache (`ACTION_CACHE`), no other check run."""
+    """`result` with its `build_order` checks run at heavy (X1: an exploded render reads their plans), as `aicad
+    build --level heavy --only build_order` runs them: a default order on every assembly that declares none, each
+    through the check cache (`ACTION_CACHE`), no other check run."""
     from dataclasses import replace
 
     from aicad._build import _check_error, _check_store
@@ -553,12 +571,17 @@ def _with_build_orders(result):
 
     profile = result.profile or Profile()
     chosen = CheckFilter(("build_order",), (), False)
-    store = _check_store(ACTION_CACHE.get(), profile)
+    store = _check_store(ACTION_CACHE.get(), profile, result.built.part)
     # the worker runs a render under its progress hook (`on_stage`): each part's `checks` line, as a build sends
     with using(profile), span("action.build-orders"):
-        checks = run_checks(result.built, profile, on_error=_check_error,
-                            select=lambda names, functions=(): chosen.wants, store=store, named=chosen.names)
-    return replace(result, checks=[*result.checks, *checks])
+        checks = run_checks(result.built, profile, on_error=_check_error, level="heavy",
+                            select=lambda *chosen_from: chosen.wants, store=store,
+                            named=chosen.names)
+    if store is not None:
+        store.write_index()
+    # they ran: no longer listed above the build's level
+    return replace(result, checks=[*result.checks, *checks],
+                   above=[a for a in result.above if not a.name.startswith("build_order")])
 
 
 def _export(result, params) -> dict:
@@ -836,7 +859,7 @@ def _card(params, cache) -> dict:
 
 def _test(params, cache) -> dict:
     return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"],
-                     checks=params["checks"], only=params["only"], skip=params["skip"])
+                     checks=params["checks"], only=params["only"], skip=params["skip"], level=params["level"])
 
 
 def use_cache_of(cache, root: Path) -> None:
@@ -991,7 +1014,7 @@ def _ping(params, cache) -> dict:
 
 
 def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False,
-              checks: bool = False, only=None, skip=None) -> dict:
+              checks: bool = False, only=None, skip=None, level="fast") -> dict:
     """Build the main part of every `parts/*.py` under `directory` (the
     project root; `__init__.py` left out), in name order:
 
@@ -1014,7 +1037,10 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
     starts no check's name in this file is kept; one that starts none in any
     file is refused once every file is built (`unknown-check`, an error
     listing the prefixes their names start with), unless a file failed
-    before its checks were named."""
+    before its checks were named.
+
+    `level` (`aicad test --level`, check levels) builds each file at that
+    level; the reply's `"level"` says it."""
     from aicad.checks import CheckFilter
     from aicad.project import build_file
 
@@ -1030,7 +1056,7 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
         if hook is not None:
             hook(target)
         result = build_file(target, root=directory, cache=cache, debug=debug, only=only, skip=skip,
-                            refuse_unknown=False)
+                            refuse_unknown=False, level=level)
         if [d.code for d in result.diagnostics] == ["no-part"]:
             skipped.append(target)
             continue
@@ -1044,7 +1070,8 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
             entry["determinism"] = [d.to_dict() for d in found]
             entry["ok"] = entry["ok"] and not any(d.level == ERROR for d in found)
         entries.append(entry)
-    out = {"root": str(directory), "ok": all(e["ok"] for e in entries), "parts": entries, "skipped": skipped}
+    out = {"root": str(directory), "ok": all(e["ok"] for e in entries), "parts": entries, "skipped": skipped,
+           "level": str(level)}
     if chosen is None:
         return out
     if partials and all(p is not None for p in partials):  # every file's checks named: a prefix none has is refused
@@ -1070,22 +1097,23 @@ SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600
 
 ACTIONS: dict[str, ActionSpec] = {
     "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES,
-                                 "fail_fast": BOOL}, needs_build=True),
+                                 "fail_fast": BOOL, "on": PATHS, "level": LEVEL}, needs_build=True),
     "test": ActionSpec(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
-                           "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
+                           "only": PREFIXES, "skip": PREFIXES, "level": LEVEL}, needs_build=False),
     "inspect": ActionSpec(_inspect, {**BUILD_PARAMS, "path": Param(
         _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
-        "must be a string, a non-empty list of strings or null"), "checks": CHECKS,
+        "must be a string, a non-empty list of strings or null"), "checks": CHECKS, "level": READ_LEVEL,
         # M6c §2: the levels of parts below the path (0: the node alone), and what each part lists
         "depth": Param(_optional(lambda v: _int(v) and v >= 0), "must be a whole number >= 0 or null"),
         "kinds": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(k in INSPECT_KINDS for k in v)),
                        "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
     "measure": ActionSpec(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
-        "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings
+        "string", required=True), "checks": CHECKS, "level": READ_LEVEL}, needs_build=True),  # or a non-empty list of strings
     "query": ActionSpec(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,
+        "level": READ_LEVEL,
     }, needs_build=True),
     "render": ActionSpec(_render, {
         **BUILD_PARAMS, "part": STRING_OR_NULL,
@@ -1107,11 +1135,11 @@ ACTIONS: dict[str, ActionSpec] = {
         "field": Param(_optional(_string), "must be a field's name (stress, deflection) or null"),
         "format": Param(_optional(_string), "must be an animation format (gif, webp, mp4, webm) or null"),
         "camera": Param(_optional(_string), "must be \"orbit\", views to move between (iso,front,top), or null"),
-        "checks": CHECKS,
+        "checks": CHECKS, "level": READ_LEVEL,
     }, needs_build=True),
     "export": ActionSpec(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
-        "each": BOOL, "checks": CHECKS,
+        "each": BOOL, "checks": CHECKS, "level": READ_LEVEL,
     }, needs_build=True),
     "drawing": ActionSpec(_drawing, {
         **BUILD_PARAMS, "part": STRING_OR_NULL, "sheet": STRING_OR_NULL,
@@ -1131,7 +1159,7 @@ ACTIONS: dict[str, ActionSpec] = {
         "assembly": Param(_optional(lambda v: isinstance(v, bool) or _string(v)),
                           "must be true (the root's assembly drawing), a node's path, false or null"),
         "wiring": Param(_optional(lambda v: isinstance(v, bool)), "must be true (the wiring diagram), false or null"),
-        "checks": CHECKS,
+        "checks": CHECKS, "level": READ_LEVEL,
     }, needs_build=True),
     "catalog": ActionSpec(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL, "origin": STRING_OR_NULL,
                                      "show": STRING_OR_NULL, "sources": BOOL,

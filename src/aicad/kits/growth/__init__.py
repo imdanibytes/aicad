@@ -30,7 +30,7 @@ from aicad.materials import Property
 from aicad.kits.growth.growth_data import VALUES
 from aicad.analysis.kits import Code, Solver, Table, solver_for
 from aicad.kit import Kit, register
-from aicad.checks import Declaration, Measured, _face_name
+from aicad.checks import Declaration, Measured, _face_name, moved
 from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
 from aicad.core.part import Port
@@ -66,7 +66,7 @@ def temperature_writers(declared: list, network: str | None = None) -> list:
 @dataclass(frozen=True, eq=False)
 class FreeAnalysis(Declaration):
     """`growth.free(anchor=, t_ref=, network=)`: the free thermal expansion of the checking assembly's parts from
-    `anchor` at `t_ref` °C. Deferred and unkept by the check cache (the facet store keeps its solve); it reads
+    `anchor` at `t_ref` °C. Heavy alone and unkept by the check cache (the facet store keeps its solve); it reads
     `temperature` by name (`network=` names which of several analyses that write it)."""
 
     measured_by = Measured(f"{_KERNEL}:measure_free")
@@ -74,7 +74,7 @@ class FreeAnalysis(Declaration):
     anchor: object = None
     t_ref: float = T_REF
     network: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -85,12 +85,13 @@ class FreeAnalysis(Declaration):
         return temperature_writers(declared, self.network) if self.network is not None else []
 
 
-def free(*, anchor, t_ref=T_REF, network: str | None = None, name: str | None = None) -> FreeAnalysis:
+def free(*, anchor, t_ref=T_REF, network: str | None = None, name: str | None = None,
+         runs_at: str | None = None) -> FreeAnalysis:
     """The free thermal expansion of this assembly's parts, in `checks()`: `yield growth.free(anchor=self.frame)`.
     Each part's strain α·(T − t_ref) and each port's shift from `anchor` (a part: held at its middle; a port: held at
     its point) along the joints between parts, each part growing about the point its path enters it. T from this
     checks()' `thermal.network` (`network=` names one of several), else each part's service_temp. Free expansion only:
-    no thermal stress, no bowing. Deferred: `aicad analyse FILE` runs it."""
+    no thermal stress, no bowing. Heavy alone: `aicad analyse FILE` or `aicad build --level heavy` runs it."""
     line = caller_source()
     if isinstance(anchor, Port):
         if anchor.kind not in PLACED:
@@ -99,9 +100,9 @@ def free(*, anchor, t_ref=T_REF, network: str | None = None, name: str | None = 
         target = anchor
     else:
         target = check_part(anchor, "growth.free anchor", line)
-    return FreeAnalysis(anchor=target, t_ref=_temperature(t_ref, "growth.free(t_ref=)", line),
-                        network=_name(network, "growth.free(network=)", line), name=name, source=line,
-                        function="growth.free")
+    return moved(FreeAnalysis(anchor=target, t_ref=_temperature(t_ref, "growth.free(t_ref=)", line),
+                              network=_name(network, "growth.free(network=)", line), name=name, source=line,
+                              function="growth.free"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -116,7 +117,7 @@ class GapHotOk(Declaration):
     b: object = None
     at_least: Quantity | None = None
     growth: str | None = None
-    deferred = True
+    levels = ("heavy",)
     analysis = True
     keyed = False
 
@@ -128,7 +129,7 @@ class GapHotOk(Declaration):
 
 
 def gap_hot_ok(a, b, *, min=None, at_least=None, growth: str | None = None,  # noqa: A002 - the spec's spelling
-               name: str | None = None) -> GapHotOk:
+               name: str | None = None, runs_at: str | None = None) -> GapHotOk:
     """The gap between ports `a` and `b` (faces, or datum and frame ports' planes, as `gap()` takes them) stays at
     least `min` (a length; `at_least=` is the same) once the parts have grown: the cold gap and its normal from the
     model as drawn (no body is rebuilt hot), plus the difference of the two ends' free-expansion shifts along that
@@ -147,8 +148,8 @@ def gap_hot_ok(a, b, *, min=None, at_least=None, growth: str | None = None,  # n
         if not isinstance(end, Port) or end.kind not in ("face", "datum", "frame"):
             raise ModelError(f"growth.gap_hot_ok({what}) takes a port: a face port, or a datum or frame port's plane "
                              f"(self.lid.lip), got {value_text(end)}", code="bad-check-args", source=line)
-    return GapHotOk(a=a, b=b, at_least=bound, growth=_name(growth, "growth.gap_hot_ok(growth=)", line), name=name,
-                    source=line, function="growth.gap_hot_ok")
+    return moved(GapHotOk(a=a, b=b, at_least=bound, growth=_name(growth, "growth.gap_hot_ok(growth=)", line),
+                          name=name, source=line, function="growth.gap_hot_ok"), runs_at)
 
 
 def _micro(value, band) -> str:

@@ -11,6 +11,9 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.measure import _motion_trsf
 from aicad.kits import mech
 from aicad.kits.mech import Idler, Pulley
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 R = 20 * 2 / math.pi / 2
 PLANE = 10 * mm

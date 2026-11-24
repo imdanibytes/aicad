@@ -35,7 +35,7 @@ def _pack():
     tmp = tempfile.mkdtemp(prefix="f1-router-")
     atexit.register(shutil.rmtree, tmp, True)  # the copy and its pack go with the process
     root = Path(shutil.copytree(ROUTER, Path(tmp) / "router", ignore=IGNORE))
-    result = build_file("parts/router.py", root=root, deferred=True)
+    result = build_file("parts/router.py", root=root, level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=root / "out")
     assert "error" not in reply, reply

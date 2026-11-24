@@ -21,7 +21,7 @@ SEEK = {"seek_only": True, "accel": 1000 * mm / s**2}
 
 @pytest.fixture(scope="module")
 def seek_pack(tmp_path_factory):
-    result = build(Bay(trips_kw=SEEK), deferred=True)
+    result = build(Bay(trips_kw=SEEK), level="heavy")
     assert result.ok, [c.message for c in result.checks if not c.passed]
     out = tmp_path_factory.mktemp("seek")
     reply = export(result, "fab", out_dir=out)
@@ -70,7 +70,7 @@ def test_a_seek_only_switch_is_a_gap(seek_pack):
 
 
 def test_a_switch_checked_at_the_rapid_gets_neither(tmp_path):
-    result = build(Bay(), deferred=True)
+    result = build(Bay(), level="heavy")
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
     assert "commission" not in (tmp_path / "fab" / "build-order.md").read_text()
@@ -120,7 +120,7 @@ class Kit(Assembly):
 @pytest.fixture(scope="module")
 def own_pack(tmp_path_factory):
     out = tmp_path_factory.mktemp("own")
-    reply = export(build(Kit(), deferred=True), "fab", out_dir=out)
+    reply = export(build(Kit(), level="heavy"), "fab", out_dir=out)
     assert "error" not in reply, reply
     return out / "fab"
 

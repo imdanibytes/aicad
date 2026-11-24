@@ -222,7 +222,7 @@ def test_a_valve_open_at_top_dead_centre_meets_the_piston():
     class Late(R.Timed):
         timing = -180.0  # valve 0's nose at crank 360: top dead centre, the piston up under it
 
-    sweep = next(c for c in build(Late()).checks if c.name == "turns(cycle)")
+    sweep = next(c for c in build(Late(), level="heavy").checks if c.name == "turns(cycle)")
     assert not sweep.passed
     assert "piston" in sweep.message and "valves[0].valve" in sweep.message and "cycle at 3" in sweep.message
 
@@ -239,7 +239,7 @@ def test_two_drives_on_one_linkage_sweep_as_one():
     """Built with the exhaust valve fully open (crank 180), the crank swept with the exhaust left there meets the
     rising piston at top dead centre; the linkage's sweep moves both drives with it, every pair clear."""
     r = R.Pair()
-    result = build(r)
+    result = build(r, level="heavy", only=["turns"])
     assert not [d for d in result.diagnostics if d.level == "error"]
     (sweep,) = result.checks
     assert sweep.name == "turns(cycle)" and sweep.passed, sweep.message
@@ -281,7 +281,7 @@ def test_an_intake_opening_into_the_exhausts_tab_fails_where_they_meet():
         finger = True
 
     p = Clash(angle=0 * deg)
-    (sweep,) = build(p).checks
+    (sweep,) = build(p, level="heavy", only=["turns"]).checks
     assert not sweep.passed
     assert "intake_valve.retainer" in sweep.message and ".tab" in sweep.message, sweep.message
     a0 = 0.0
@@ -295,7 +295,7 @@ def test_an_intake_opening_into_the_exhausts_tab_fails_where_they_meet():
 
 def test_cycle_to_and_animate_move_the_timed_drives():
     r = R.Pair()
-    result = build(r)
+    result = build(r, level="heavy")
     moved = {id(p): m for p, m in r.cycle.to(360 * deg).moves}
     for drive, valve in ((r.intake_cams, r.intake_valve), (r.exhaust_cams, r.exhaust_valve)):
         want = drive._reach(drive.followers[0], 360.0) - drive._reach(drive.followers[0], 180.0)

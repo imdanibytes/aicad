@@ -112,7 +112,7 @@ class Valve(Assembly):
 
 
 def _order(cls):
-    r = build(cls(), deferred=True)
+    r = build(cls(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order") and c.path == r.built.part.path]
     return r, c
 

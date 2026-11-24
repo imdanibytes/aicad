@@ -7,6 +7,9 @@ import pytest
 from aicad import Assembly, build, mm, reach
 from aicad.kits import mech
 from tests.reach.test_g2b_reach import Block, Roof
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the whole approach
 
 
 class Carrier(Assembly):

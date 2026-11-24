@@ -192,7 +192,7 @@ def test_a_built_piston_stands_where_the_solve_puts_it():
 
 
 def test_turns_sweeps_two_turns_of_the_crank():
-    result = build(Engine())
+    result = build(Engine(), level="heavy")
     sweep = next(c for c in result.checks if c.name == "turns(crank)")
     assert sweep.passed, sweep.message
     assert "crank at 0deg to crank at 720deg" in sweep.message

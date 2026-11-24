@@ -3,7 +3,7 @@
 (`kernel.measure.records_of`). Pure Python."""
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, Measured
+from aicad.checks import Declaration, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 
@@ -92,15 +92,15 @@ class BuildOrder(Declaration):
     planned by greedy disassembly and verified (`kernel.build_order`). `order` the children an agent wants in that
     order (a partial build order); `at` the positions each step is verified in (`reach`'s `at=`; None: the union of
     the assembly's own `reach` positions); `default` True for the one the pack runs on an assembly that declares no
-    build_order. Deferred: a plain build declares it and does not run it; `aicad export --format fab` and `aicad build
-    --only build_order` do."""
+    build_order. Heavy alone (`aicad.levels`): a fast or medium build declares it and does not run it; `aicad build
+    --level heavy`, `aicad export --format fab` (which runs heavy) and `aicad build --only build_order` do."""
 
     measured_by = Measured("aicad.kernel.build_order:run_build_order")
 
     order: tuple = ()
     at: object = None
     default: bool = False
-    deferred = True  # a class attribute, not a field: `kernel.measure` runs it only in the pack or by --only
+    levels = ("heavy",)  # a class attribute, not a field: run at heavy (the pack's level) or by --only
 
     def default_name(self) -> str:
         return "build_order"
@@ -112,7 +112,7 @@ class BuildOrder(Declaration):
         return [d for d in declared if isinstance(d, Reach)]
 
 
-def build_order(self, *, order=None, at=None, name: str | None = None):
+def build_order(self, *, order=None, at=None, name: str | None = None, runs_at: str | None = None):
     """The order this assembly's direct children go on, planned and verified (F1 spec §5), in `checks()`:
     `yield build_order(self)`. It plans by greedy disassembly read backwards: each step's own screws reached (each
     with its tool), a straight way on (a carriage along its rail, until clear of the rail's end), the parts held by
@@ -124,9 +124,9 @@ def build_order(self, *, order=None, at=None, name: str | None = None):
     agent's `order=` first (a list of children in the order they go on), then a part others stand on first (one that
     holds them up: a part hung under another, screwed to it alone, goes on after it), then the larger, then by name.
     `at=` the positions each step is verified in, as `reach` takes them (`y.travel.to(150*mm)`, `any_of([...])`;
-    default: the union of this assembly's own `reach(at=)` positions). Deferred: `aicad build`
-    declares it and does not run it; `aicad export --format fab` and `aicad build --only build_order` do, and the check
-    cache keeps its result. A failure: `no-build-order` names each part no order frees and what blocks it;
+    default: the union of this assembly's own `reach(at=)` positions). Heavy alone: `aicad build` at fast or medium
+    declares it and does not run it; `aicad build --level heavy`, `aicad export --format fab` and `aicad build --only
+    build_order` do, and the check cache keeps its result. A failure: `no-build-order` names each part no order frees and what blocks it;
     `build-order-broken` the first step of `order=` that cannot be kept."""
     from aicad.checks import _CHECKING
     from aicad.core.part import Part
@@ -151,8 +151,8 @@ def build_order(self, *, order=None, at=None, name: str | None = None):
     at = _at(at, line)
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ModelError("build_order(name=) is a non-empty string", code="bad-check-args", source=line)
-    return BuildOrder(order=tuple(items), at=at, name=None if name is None else f"build_order({name.strip()})",
-                      source=line, function="build_order")
+    return moved(BuildOrder(order=tuple(items), at=at, name=None if name is None else f"build_order({name.strip()})",
+                            source=line, function="build_order"), runs_at)
 
 
 def _at(at, line):

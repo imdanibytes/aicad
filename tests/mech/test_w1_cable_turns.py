@@ -13,6 +13,9 @@ from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.kits.cnc import DragChain
 from aicad.cables.cable import Cable
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 LIFT = 20 * mm  # the chain's tray's top
 

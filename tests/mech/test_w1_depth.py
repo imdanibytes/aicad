@@ -19,6 +19,9 @@ from aicad.kits import mech
 from aicad.kits.mech.checks import _grid_step
 from aicad.parts import Cable, CableError
 from aicad.kits.cnc import DragChain
+from tests.helpers import swept_in_full
+
+build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
 
 class Block(Part):
@@ -169,6 +172,7 @@ def test_a_cables_ends_and_clips_are_used_ports():
     """A port a cable runs from, to or through is used, as a belt's are (the unused-port lint: the router's prototype
     reported its tray's terminals and the upright's clips as joined by nothing)."""
     from aicad import build
+    build = swept_in_full(build)  # check levels: the certified sweep
 
     result = build(Root())
     unused = {d.path for d in result.diagnostics if d.code == "unused-port"}

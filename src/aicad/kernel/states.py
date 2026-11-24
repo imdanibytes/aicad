@@ -65,9 +65,10 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrus
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Trsf, gp_Vec
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.checks import FAIL
 from aicad.core.graph import ModelError
+from aicad.core.part_fields import optional
 from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
@@ -396,7 +397,7 @@ class Off:
     empty: int = 0  # the screw places joining it to what remains that `empty=` leaves empty: not fastening
     guide: str = ""  # F1: the guide it slid along until clear of (its name), when it rides one
     lift: tuple | None = None  # a compound way out: `(world d1, mm)` it was lifted first, `direction` the second leg
-    press: object = None  # GitHub #73: a `Press`, a part held pressed into its spring while this one came off
+    press: object = None  # GitHub #73: a `press.Press`, a part held pressed into its spring while this one came off
 
 
 @dataclass(frozen=True)
@@ -605,13 +606,12 @@ def _envelope(unit, shape):
     from aicad.thread.kernel.thread_checks import _direction
     from aicad.thread.feature import Thread
 
-    tube = getattr(unit.part, "sweep_tube", None)
-    if callable(tube):
+    tube_of = optional(unit.part, "sweep_tube")
+    if callable(tube_of):
         found = unit.__dict__.get("_sweep_envelope")
         if found is None:
-            inner, outer, length = tube()
-            found = _tube(unit.to_world((0.0, 0.0, 0.0)), _turn((0.0, 0.0, 1.0), unit.placement), inner, outer,
-                          length)
+            inner, outer, length = tube_of()
+            found = _tube(unit.to_world((0.0, 0.0, 0.0)), _turn((0.0, 0.0, 1.0), unit.placement), inner, outer, length)
             unit.__dict__["_sweep_envelope"] = found
         return found
     threads = [f for f in getattr(unit.part, "features", ()) if isinstance(f, Thread)]
@@ -639,6 +639,20 @@ def _envelope(unit, shape):
             out = op.Shape()
     unit.__dict__["_sweep_envelope"] = out
     return out
+
+
+def _tube(origin, axis, inner: float, outer: float, length: float):
+    """A tube along `axis` from `origin` (world): the solid a coil spring is swept as (`_envelope`)."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    ax = gp_Ax2(gp_Pnt(*map(float, origin)), gp_Dir(*map(float, axis)))
+    found = BRepPrimAPI_MakeCylinder(ax, outer, length).Shape()
+    if inner > 0:
+        cut = nd_cut(found, BRepPrimAPI_MakeCylinder(ax, inner, length).Shape())
+        if cut.IsDone():
+            found = cut.Shape()
+    return found
 
 
 def _threaded(a, b) -> tuple | None:
@@ -901,6 +915,17 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
             if axis is not None:
                 add(axis)
                 add(tuple(-c for c in axis))
+        for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
+            # GitHub #73: a part on one side of a shaft it is held round (a split collet in a tilted valve's groove),
+            # out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that one
+            touch = g.link(ms[mi], rs[ri]).touch
+            if touch is not None and touch.axis is not None:
+                lo, hi = g.boxes[ms[mi]].CornerMin(), g.boxes[ms[mi]].CornerMax()
+                v = tuple((a + b) / 2 - p for a, b, p in zip((lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z()),
+                                                              touch.point))
+                v = tuple(c - _dot(v, touch.axis) * x for c, x in zip(v, touch.axis))
+                if _dot(v, v) > RADIAL ** 2:
+                    add(v)
     return found
 
 
@@ -910,7 +935,7 @@ def _own_axis(unit) -> tuple | None:
     if "_own_axis" in unit.__dict__:
         return unit.__dict__["_own_axis"]
     out = None
-    if callable(getattr(unit.part, "sweep_tube", None)):
+    if callable(optional(unit.part, "sweep_tube")):
         out = _turn((0.0, 0.0, 1.0), unit.placement)
     else:
         faces = list(_round_faces(unit.shape)) if unit.solids() else []
@@ -1031,6 +1056,7 @@ def _apart(mover: _Body, other: _Body, d, reach: float) -> bool:
 LIFT_MIN = 1.0  # mm: a first leg shorter than this lifts nothing past what it stands in
 LIFT_BACK = 0.1  # mm: a first leg stops this short of its last clear step (a sweep's hit is a `STEP` past it)
 ACROSS = 1e-6  # |cos| at most: a second leg square to the first
+RADIAL = 0.5  # mm: a part's middle this far off a shaft it is held round is on one side of it (`_candidates`)
 
 
 def _moved(body: _Body, d, t: float) -> _Body:
@@ -1060,118 +1086,6 @@ def _two_legs(mine: list, others: list, tried: list, ways: list):
             length = _extent(up, d2) + CLEAR
             if _sweep(up, others, d2, length) is None:
                 return d1, lift, d2, length
-    return None
-
-
-PRESS_TOUCH = 0.1  # mm: a part this close to a spring's tube rests on it (its seat on the spring's end)
-PRESS_MIN = 1.0  # mm: a press shorter than this frees nothing past what it stands in
-
-
-@dataclass(frozen=True)
-class Press:
-    """A part held pressed into a spring while another comes off past it (GitHub #73: a valve spring compressor holds
-    the retainer down while the collets come out): the pressed body's `key`, the spring's `spring`, the world way it
-    is pressed `along` (into the spring) and how far (`mm`)."""
-
-    key: str
-    spring: str
-    along: tuple
-    mm: float
-
-
-def _spring_ends(body: _Body) -> tuple | None:
-    """`(origin, axis, inner, outer, length, squeeze)` of a spring's body (a part that gives `sweep_tube()` and
-    `squeeze()`: `mech.CoilSpring`) where it stands (its scene move too), world; None for any other body."""
-    part = getattr(body.unit, "part", None)
-    tube, squeeze = getattr(part, "sweep_tube", None), getattr(part, "squeeze", None)
-    if not callable(tube) or not callable(squeeze):
-        return None
-    from OCP.gp import gp_Pnt
-
-    inner, outer, length = tube()
-    o = gp_Pnt(*map(float, body.unit.to_world((0.0, 0.0, 0.0))))
-    a = _turn((0.0, 0.0, 1.0), body.unit.placement)
-    if body.trsf is not None:
-        o = o.Transformed(body.trsf)
-        a = _turn(a, body.trsf)
-    return (o.X(), o.Y(), o.Z()), a, inner, outer, length, float(squeeze())
-
-
-def _tube(origin, axis, inner: float, outer: float, length: float):
-    """A tube along `axis` from `origin` (world): the solid a coil spring is swept as (`_envelope`)."""
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-
-    from aicad.kernel.nondestructive import nd_cut
-
-    ax = gp_Ax2(gp_Pnt(*map(float, origin)), gp_Dir(*map(float, axis)))
-    found = BRepPrimAPI_MakeCylinder(ax, outer, length).Shape()
-    if inner > 0:
-        cut = nd_cut(found, BRepPrimAPI_MakeCylinder(ax, inner, length).Shape())
-        if cut.IsDone():
-            found = cut.Shape()
-    return found
-
-
-def _rests_on_spring(body: _Body, spring: _Body, ends) -> tuple | None:
-    """The world way `body` presses into `spring` (`ends`, `_spring_ends`), when it rests on one end of it (its box
-    across that end, the rest of it beyond the spring's middle, and its shape within `PRESS_TOUCH` of the tube): a
-    retainer on a valve spring's top is pressed down it. None: it rests on neither end (a stem through the coils, the
-    pocket the spring stands in is no press: `_pressed` sweeps that and finds it held)."""
-    origin, a, _, _, length, _ = ends
-    s0 = _dot(origin, a)
-    s1 = s0 + length
-    lo, hi = _span([body], a)
-    if hi >= s1 - PRESS_TOUCH and lo < s1 and lo > s0 + length / 2:
-        way = tuple(-c for c in a)
-    elif lo <= s0 + PRESS_TOUCH and hi > s0 and hi < s0 + length / 2:
-        way = a
-    else:
-        return None
-    dist = _extrema(body.shape, spring.shape)
-    if not dist.IsDone() or dist.Value() > PRESS_TOUCH:
-        return None
-    return way
-
-
-def _pressed(mine: list, others: list, tried: list, plans: list):
-    """A way out where no straight one is clear, with one of the parts in its way pressed into the spring it rests on
-    (GitHub #73): `(Press, d, length)`, else None. Each obstacle the straight sweeps met (`tried`'s `(d, (where,
-    mover, obstacle))`) that rests on a spring's end (`_rests_on_spring`) is swept into the spring as far as the
-    spring squeezes (`squeeze()`, to its shortest working length) or until it meets anything but the spring, the
-    spring's tube shortened by as much; then each of `plans`' ways (`(d, length, past, along)`) is swept again past it
-    there. A valve's collets come out of its stem's groove with the retainer pressed down its spring, off their cone
-    (the bench's valve spring compressor); a pressed part that leaves the way no clearer frees nothing."""
-    springs = [(b, e) for b in others if (e := _spring_ends(b)) is not None]
-    if not springs:
-        return None
-    seen = set()
-    for _, (_, _, o) in tried:
-        if o.key is None or o.key in seen:
-            continue
-        seen.add(o.key)
-        for spring, ends in springs:
-            if spring is o or spring.box.IsOut(o.box):
-                continue
-            way = _rests_on_spring(o, spring, ends)
-            if way is None:
-                continue
-            origin, a, inner, outer, length, squeeze = ends
-            if squeeze < PRESS_MIN:
-                continue
-            rest = [b for b in others if b is not o and b is not spring]
-            hit = _sweep([o], [*rest, *mine], way, squeeze)
-            press = squeeze if hit is None else hit[0] - STEP - LIFT_BACK
-            if press < PRESS_MIN:
-                continue
-            down = _moved(o, way, press)
-            start = origin if _dot(way, a) < 0 else tuple(p + press * c for p, c in zip(origin, a))
-            shape = _tube(start, a, inner, outer, length - press)
-            short = _Body(spring.key, spring.unit, shape, _box(shape))
-            for d, run, past, _ in plans:
-                there = [down if b is o else short if b is spring else b for b in past]
-                if _sweep(mine, there, d, run) is None:
-                    return Press(o.key, spring.key, tuple(float(c) for c in way), float(press)), d, run
     return None
 
 
@@ -1331,7 +1245,9 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                     d1, h, d, length = two
                     clear, lift = (d, length, ""), (d1, h)
             if clear is None and compound and not ride and way is None:
-                got = _pressed(mine, others, here, plans)
+                from aicad.kernel.press import pressed
+
+                got = pressed(mine, others, here, plans)
                 if got is not None:
                     press, d, length = got
                     clear = (d, length, "")

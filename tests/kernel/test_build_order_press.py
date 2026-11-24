@@ -2,7 +2,9 @@
 sit in its stem's groove, wedged by the retainer's cone, the retainer on the spring: no part comes off alone (the
 collets locked round in the cone and along in the groove, the retainer on them and on the spring, the stem under
 them). A valve spring compressor holds the retainer down its spring, off the collets' cone, and they come out sideways
-(`states._pressed`); then the retainer and the spring lift off, and the stem drops out."""
+(`kernel.press`); then the retainer and the spring lift off, and the stem drops out."""
+import math
+
 from aicad import (
     Assembly,
     Box,
@@ -80,14 +82,19 @@ class Spring(mech.CoilSpring):
 class Valve(Assembly):
     drop = 0.0  # mm the spring is drawn shorter than installed, the retainer and the collets lower by as much
     collet = COLLET_L  # mm: the collets' length
+    tilt = 0.0  # deg: the whole set turned about x by this, as a head's valves lean
+
+    def _at(self, part, z, turn=0.0):
+        """`part` `z` up the set's axis, turned `turn` about it."""
+        s, c = math.sin(math.radians(self.tilt)), math.cos(math.radians(self.tilt))
+        return part.at(0 * mm, -z * s * mm, z * c * mm, turn=turn * deg, axis=(0.0, -s, c))
 
     def build(self):
-        self.plate = Plate()
-        self.stem = Stem(drop=self.drop * mm, groove=self.collet * mm)
-        self.spring = Spring(length=(INSTALLED - self.drop) * mm).at(0 * mm, 0 * mm, 10 * mm)
-        self.retainer = Retainer().at(0 * mm, 0 * mm, -self.drop * mm)
-        self.collets = [Collet(length=self.collet * mm).at(0 * mm, 0 * mm, -self.drop * mm, turn=t * deg)
-                        for t in (0, 180)]
+        self.plate = self._at(Plate(), 0.0)
+        self.stem = self._at(Stem(drop=self.drop * mm, groove=self.collet * mm), 0.0)
+        self.spring = self._at(Spring(length=(INSTALLED - self.drop) * mm), 10.0)
+        self.retainer = self._at(Retainer(), -self.drop)
+        self.collets = [self._at(Collet(length=self.collet * mm), -self.drop, t) for t in (0, 180)]
 
     def checks(self):
         yield build_order(self)
@@ -102,7 +109,7 @@ def _order(cls):
 def test_the_collets_go_in_with_the_retainer_held_down_its_spring():
     r, c = _order(Valve)
     assert c.passed, c.message
-    [plan] = [p for p in orders_of(r) if p.node == "valve"]
+    [plan] = [p for p in orders_of(r) if p.node == r.built.part.path]
     steps = [s.part for s in plan.steps]
     # the stem up through the plate and the spring over it, the retainer down on the spring, then the collets in
     assert max(steps.index("stem"), steps.index("spring")) < steps.index("retainer") == 3, steps
@@ -128,3 +135,19 @@ def test_a_spring_at_its_shortest_presses_no_further_and_frees_nothing():
     assert not c.passed and c.code == "no-build-order", c.message
     assert "collets[0]: no straight way out" in c.message, c.message
     assert not [x for x in r.diagnostics if x.code == "parts-overlap"], r.diagnostics
+
+
+def test_a_leaning_valve_s_collets_come_out_away_from_its_stem():
+    """The same set leant 20deg, as a head's valves are: with one collet out, the other is held round the stem's
+    groove on one side only, so it comes out straight away from the stem's axis through its own middle, a way no
+    face or axis of the set reads."""
+
+    class Leaning(Valve):
+        tilt = 20.0
+
+    r, c = _order(Leaning)
+    assert c.passed, c.message
+    [plan] = [p for p in orders_of(r) if p.node == r.built.part.path]
+    steps = [s.part for s in plan.steps]
+    assert {steps.index("collets[0]"), steps.index("collets[1]")} == {4, 5}, steps
+    assert plan.verified

@@ -18,7 +18,7 @@ children go on, planned by greedy disassembly read backwards and verified.
   one unit), until it must be opened (**Opening**). Cables and belts are fitted last, so off first, and left out of
   every sweep (Decision 23). Where no straight way is clear, once two-leg ways are tried, a part in the way that
   rests on a coil spring's end may be held pressed into it, to the spring's shortest working length (GitHub #73,
-  `states._pressed`): a valve's collets go in with its retainer held down its spring by a spring compressor, the
+  `kernel.press`): a valve's collets go in with its retainer held down its spring by a spring compressor, the
   step's note says so.
 - **Opening** (GitHub #48: a machine grouped by function, not by the order it goes together). Where no order frees
   every child with each sub-assembly whole (two-leg ways and glue-ups tried), the plan opens, automatically and only
@@ -59,6 +59,7 @@ from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
 from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.kernel.press import pressed
 from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
 
@@ -309,7 +310,7 @@ class _Off:
     at: object
     screws_at: tuple = ()
     lift: tuple | None = None  # a compound way: `(world d1, mm)` lifted first, then along `direction`
-    press: object = None  # GitHub #73: a `states.Press`, a part held pressed into its spring while this one goes on
+    press: object = None  # GitHub #73: a `press.Press`, a part held pressed into its spring while this one goes on
 
 
 class _Ctx:
@@ -413,7 +414,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
                 d1, h, d, length = two
                 clear, lift = (d, length, "", at), (d1, h)
         if clear is None and ctx.compound and not ride:
-            got = S._pressed(mine, others, here, plans)
+            got = pressed(mine, others, here, plans)
             if got is not None:
                 press, d, length = got
                 clear = (d, length, "", at)

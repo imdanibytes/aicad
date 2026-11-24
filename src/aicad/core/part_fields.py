@@ -38,7 +38,7 @@ OPTIONAL: dict[str, OptionalField] = {
     "cache_mates": OptionalField(None, "the mates a part's check cache keys on"),
     "solved_by_owner": OptionalField(False, "the kernel builds its body after its owner's members (a solved part)"),
     "sweep_tube": OptionalField(None, "a method giving `(inner radius, outer radius, length)` mm along the part's own +z: "
-                                "the tube a build order's sweep reads it as (a coil spring, `kernel.states._envelope`)"),
+                                "the tube a build order's sweep reads it as (a coil spring, `kernel.envelope._envelope`)"),
     "squeeze": OptionalField(None, "a method giving how far (mm) a spring's ends may be pressed together from as drawn "
                              "(`kernel.press`: a part on it held pressed while another goes on)"),
     "flexible": OptionalField(None, "how a sweep re-solves its body at each pose (`aicad.flexible.Flexible`): a "

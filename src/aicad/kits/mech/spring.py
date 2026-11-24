@@ -309,7 +309,7 @@ class CoilSpring(Part):
 
     def sweep_tube(self) -> tuple:
         """`(inner radius, outer radius, length)` mm along its own +z from its origin: the tube round every coil that
-        a build order's sweep reads for it (`kernel.states._envelope`, GitHub #68: a helix's sweep took seconds a
+        a build order's sweep reads for it (`kernel.envelope._envelope`, GitHub #68: a helix's sweep took seconds a
         step), never less than the wire."""
         s = self.spec
         return s.D.value / 2 - s.d.value / 2, s.D.value / 2 + s.d.value / 2, self.length.value

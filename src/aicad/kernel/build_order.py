@@ -57,6 +57,7 @@ from aicad.kernel import states as S
 from aicad.kernel.access import _cables, _name as _unit_name, _reach
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
+from aicad.kernel.envelope import _thread_pair
 from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.press import pressed
@@ -521,12 +522,12 @@ GUIDE_VERBS = {"thread": ("screwed into", "screwed onto"), "screw": ("screwed in
 
 def _male(unit, other, kind) -> bool:
     """Whether `unit` (a placed child) is the male one of its guide pair with `other`: the screw of a modelled
-    `Thread` in a tapped hole of the other's on the same thread, coaxial (`states._thread_pair`: a part may carry
+    `Thread` in a tapped hole of the other's on the same thread, coaxial (`envelope._thread_pair`: a part may carry
     threads of both kinds, as the valve's body does), a ball screw in its nut, a rail drawn into its carriage."""
     from aicad.traits import capable
 
     if kind == "thread":
-        pair = S._thread_pair(unit, other)
+        pair = _thread_pair(unit, other)
         return pair is not None and pair[1] is unit
     track = {"screw": "screw-track", "rail": "rail-track"}.get(kind)
     return track is not None and capable(unit.part, track)

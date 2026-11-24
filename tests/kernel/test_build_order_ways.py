@@ -5,6 +5,7 @@ from aicad import Assembly, Box, Cylinder, Part, build, build_order, mm, xyz
 from aicad.checks import Reach
 from aicad.core.features import Holes
 from aicad.kernel import states as S
+from aicad.kernel.envelope import _envelope
 from aicad.kits import mech
 
 
@@ -78,7 +79,7 @@ def test_a_tilted_spring_comes_off_along_its_own_axis_and_is_swept_as_its_tube()
     spring = g.kids["spring"]
     axis = S._own_axis(spring)
     assert axis is not None and abs(abs(axis[2]) - 0.9396926208) < 1e-6, axis
-    tube = S._envelope(spring, spring.shape)
+    tube = _envelope(spring, spring.shape)
     from aicad.kernel.faces import volume_props
 
     r_in, r_out, length = spring.part.sweep_tube()

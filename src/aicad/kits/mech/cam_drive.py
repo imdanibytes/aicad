@@ -55,6 +55,7 @@ import math
 
 from aicad.checks import Moved, Planar, short_name
 from aicad.core.declaration import mass
+from aicad.core.motions import Settles
 from aicad.core.part import Part
 from aicad.core.placement import AXIS_NAMES, axis_frame
 from aicad.core.sources import Source
@@ -150,7 +151,7 @@ class CamFollower:
         return carrying(self.part, self.carried)
 
 
-class CamDrive(Exported):
+class CamDrive(Exported, Settles):
     """`CamDrive(shaft, followers, *, axis, origin=(0, 0, 0), ratio=1.0, timing=0*deg, by=None, range=None, at=None,
     carried=(), rides=(), name="cams")`: the module docstring. `carried` parts turn with the shaft (its pulley);
     `rides` (its bearing caps, the head's bores) are never swept against it."""
@@ -333,6 +334,21 @@ class CamDrive(Exported):
         for f in self.followers:
             d = self._reach(f, angle) - self._reach(f, self.at)
             shift = tuple(round(d * c, 12) + 0.0 for c in f.vector)
+            out += [(p, Planar(0.0, shift, self.origin, self.n, frame=frame)) for p in f.moving]
+        return tuple(out)
+
+    def settled(self, off) -> tuple:
+        """`Settles`: with its shaft off (`off(self.shaft)`), each lifted follower's train back on its seat, its
+        travel at the build angle undone along its line, as its spring pushes it once no lobe holds it lifted (a
+        valve shut once its camshaft is out: its collets then come out with its spring pressed, GitHub #73)."""
+        if not off(self.shaft):
+            return ()
+        frame, out = self.frame, []
+        for f in self.followers:
+            back = self.travel(f)
+            if back <= 0.0:
+                continue
+            shift = tuple(round(-back * c, 12) + 0.0 for c in f.vector)
             out += [(p, Planar(0.0, shift, self.origin, self.n, frame=frame)) for p in f.moving]
         return tuple(out)
 

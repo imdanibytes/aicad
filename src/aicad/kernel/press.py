@@ -8,7 +8,8 @@ from aicad.core.vec import dot as _dot
 from aicad.kernel.access import _turn
 from aicad.kernel.common import bnd_box as _box
 from aicad.kernel.measure import _extrema
-from aicad.kernel.states import LIFT_BACK, STEP, _Body, _moved, _span, _sweep, _tube, _two_legs
+from aicad.kernel.envelope import _tube
+from aicad.kernel.states import LIFT_BACK, STEP, _Body, _moved, _span, _sweep, _two_legs
 
 PRESS_TOUCH = 0.1  # mm: a part this close to a spring's tube rests on it (its seat on the spring's end)
 PRESS_MIN = 1.0  # mm: a press shorter than this frees nothing past what it stands in

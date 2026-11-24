@@ -687,8 +687,18 @@ def partial_text(partial: dict) -> str:
 ABOVE_SHOWN = 6  # names listed per group on the line above a build's level, then "+N"
 
 
+NAME_SHOWN = 40  # characters of a check's label on the line above a build's level
+
+
+def _short(label: str) -> str:
+    """A check's label as the line above a build's level names it: up to its first `: ` (`oil circuit: sealed, the
+    strainer to ...` is `oil circuit`), at most `NAME_SHOWN` characters."""
+    head = label.split(": ", 1)[0]
+    return head if len(head) <= NAME_SHOWN else head[:NAME_SHOWN - 3] + "..."
+
+
 def _names(names) -> str:
-    names = list(dict.fromkeys(names))
+    names = list(dict.fromkeys(_short(n) for n in names))
     shown = ", ".join(names[:ABOVE_SHOWN])
     return shown + (f", +{len(names) - ABOVE_SHOWN}" if len(names) > ABOVE_SHOWN else "")
 

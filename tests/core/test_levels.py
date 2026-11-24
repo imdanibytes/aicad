@@ -601,3 +601,13 @@ def test_the_mcp_build_takes_level_and_on(tools, project):
 def test_the_mcp_test_takes_level(tools, project):
     result = _call(tools.test, root=str(project), level="heavy")
     assert result.structured_content["level"] == "heavy" and result.structured_content["ok"] is False
+
+
+def test_the_line_above_names_a_long_label_by_its_head():
+    """A check's label on the line above a build's level is cut at its first `: ` and capped, so a sealed circuit's
+    long label (`oil circuit: sealed, the strainer to every big end ...`) does not flood the line."""
+    from aicad.diagnostics import NAME_SHOWN, _names
+
+    assert _names(["oil circuit: sealed, the strainer to every big end", "turns(cycle)"]) == "oil circuit, turns(cycle)"
+    long = "x" * 80
+    assert len(_names([long])) == NAME_SHOWN and _names([long]).endswith("...")

@@ -38,9 +38,11 @@ def _imports_aicad(path: Path) -> list[str]:
 
 
 def test_no_module_under_evals_imports_aicad():
-    # the harness's modules and its tests; not the projects it runs (task `start/` parts, fixtures, sessions, scorer packets)
+    # the harness's modules and its tests; not the projects it runs (task `start/` parts, the layout pilot's object
+    # projects, fixtures, sessions, scorer packets)
     files = [p for p in sorted(EVALS.rglob("*.py"))
-             if p.relative_to(EVALS).parts[0] not in ("tasks", "runs", "blind") and "fixtures" not in p.parts]
+             if p.relative_to(EVALS).parts[0] not in ("tasks", "runs", "blind") and "fixtures" not in p.parts
+             and p.relative_to(EVALS).parts[:2] != ("layouts", "objects")]
     assert len(files) >= 10, "the scan found no modules"
     offenders = {str(p.relative_to(REPO)): _imports_aicad(p) for p in files if _imports_aicad(p)}
     assert offenders == {}

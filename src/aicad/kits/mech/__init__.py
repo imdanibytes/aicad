@@ -205,9 +205,10 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
                              bearings=[self.bearing_a, self.bearing_b]).checks()
 
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
-parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s into
-closed loops with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed
-from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
+parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
+`slides=[mech.LinkSlide(name, a, pa, b, pb, along=)]`: a piston in its bore, a slider-crank) into closed loops
+with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed from 0 so it keeps
+to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
 (`lk.place()`), and is one more motion: `mech.turns_ok(self, lk)` sweeps every pair of links over the range,
 `self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. A linkage grounded on a link of
 another (a lamp's upper arm on its elbow block) is placed on it as built (place the outer first) and rides it, and
@@ -237,6 +238,20 @@ each run through its motion and ranked by its least transmission angle, then cle
 (a stop with `normal=`, else a latch); `yield from mech.catches_ok(self, lk)` checks each seats there, sweeps clear
 elsewhere and holds its way; `mech.folds_ok(self, lk, at=, thickness=)` reads the folded bundle's thickness across the
 frame; `mech.transmission_ok(lk, "d", between=("c", "b"), least=30*deg)` the least transmission angle over the range.
+
+Cams (the engine, `aicad.kits.mech.cam_lift`, `camshaft`, `cam_drive`): `mech.LiftCurve(base, lift, duration,
+at=1*mm, ramp=(0.25*mm, 25*deg))` is a lift curve (sin² positive pulse, a long low negative region through the nose,
+constant-velocity ramps; lift, velocity, acceleration and jerk continuous but at the ramps' feet), `lift(θ)`,
+`velocity(θ)`, `acceleration(θ)` per cam degree; `mech.Lobe(curve, width=, z=, phase=, roller=None)` a lobe whose
+outline is the flat follower's envelope (or a roller's pitch curve offset), a concave flank refused; `mech.Camshaft(
+lobes, d=, length=, journals=)` and `mech.Cam(lobe, bore=)` the parts; `mech.CamDrive(shaft, [mech.CamFollower(part,
+lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=, by=linkage, ratio=0.5, timing=)` the motion
+(`place()`, `to(c)`, `turns_ok`, `render --animate`), timed to a linkage's drive and part of its motion (every drive
+timed to it swept and animated with it), and `cams.checks(speed=)` its followers' acceleration, no float, coil bind,
+Hertz contact and face width:
+
+    yield mech.turns_ok(self, self.cycle)                 # or [self.cycle, self.intake, self.exhaust]: one sweep
+    yield from self.cams.checks(speed=6500 * rpm)
 
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
@@ -270,11 +285,14 @@ from aicad.kits.mech.catalogue.servos import Servo, ServoHorn
 from aicad.kits.mech import belt_checks, mech_kinds, mech_materials, mech_traits
 from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
+from aicad.kits.mech.cam_drive import CamDrive, CamFollower
+from aicad.kits.mech.cam_lift import CamError, LiftCurve
+from aicad.kits.mech.camshaft import Cam, Camshaft, CamshaftSpec, Lobe
 from aicad.kits.mech.checks import meshes_ok, turns_ok
 from aicad.kits.mech.covers import covers_ok
 from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
 from aicad.kits.mech.help import belts_text, gears_text
-from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, LinkPin
+from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, LinkPin, LinkSlide
 from aicad.kits.mech.holding import Folds, folds_ok, catches_ok, transmission_ok
 from aicad.kits.mech.stands import Push, Sling, Stop, stands_ok
 from aicad.kits.mech.synthesis import Along, Avoid, FourBar, Synthesis, synthesise
@@ -289,6 +307,8 @@ from aicad.kits.mech.sizing import drives_ok, lifts_ok, sag_ok
 from aicad.kits.mech.balance import BalanceOk, DrivesAny, FanLaw, balance_ok
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
+from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, Oil, PlainBearing, PlainBearingError,
+                                           BearingShellSpec, ThrustSpec, ThrustWasher)
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
@@ -299,10 +319,11 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
+           "PlainBearing", "PlainBearingError", "BearingShellSpec", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
-           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
+           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",
            "SpurGear", "Spin", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
@@ -325,7 +346,8 @@ KIT = register(Kit(
     rows=("aicad.kits.mech.catalogue.data:ITEMS", "aicad.kits.mech.catalogue.drive_data:ITEMS",
           "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
     kinds=mech_kinds.KINDS,
-    materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities)
+    materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities), its bearing linings
+    properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure
     # its checks' warnings (`aicad.process_kits`): Gates' rules for quiet belt running (G2b), a clamp's span off its
     # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,
     # a servo holding a preload, a rod's sag over its judged limit; a screw drive's axis that falls when unpowered, a
@@ -338,5 +360,6 @@ KIT = register(Kit(
     # clamp off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps); a
     # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
     # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
-    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "gear-mesh-gap", "gear-interference",
+    # a plain bearing, shell, thrust washer or end float refused at its line; a lift curve, lobe, camshaft or cam drive
+    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
            "calibration-out-of-range")))

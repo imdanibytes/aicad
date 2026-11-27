@@ -26,19 +26,41 @@ far apart); the solve then corrects any rounding.
 
 **The drive.** `drive` names a pin; its second link turns about it relative to its first by the drive angle, 0 where
 the frames are. `range` (low, high) is how far it goes; `at` where the links are built (default low). A linkage
-must move with one degree of freedom: 3 unknowns per link but the ground, 2 equations per pin and 1 for the drive,
-so 3(links - 1) = 2 pins + 1 (else `bad-linkage`, saying how many it has); a pose where the loops will not close, or
-lock (two pins lined up: a toggle), is refused at the angle it happens.
+must move with one degree of freedom: 3 unknowns per link but the ground, 2 equations per pin and per slide and 1
+for the drive, so 3(links - 1) = 2 (pins + slides) + 1 (else `bad-linkage`, saying how many it has); a pose where the
+loops will not close, or lock (two pins lined up: a toggle), is refused at the angle it happens. The range may run
+past a turn, (0, 720deg) or (-360deg, 360deg): an engine's crank through its four strokes; it must take in 0.
 
 **Nested.** A linkage grounded on a link another linkage moves (a desk lamp's upper arm on the elbow block its lower
 arm carries): place the outer one first; the inner one's `place()` leaves its ground where it stands and places its
 other links on it, its plane moved with it, and `mech.turns_ok(self, [lower, upper])` sweeps the two together, the
 outer carrying the inner. Nothing else is needed: the inner's parts ride the outer's link through its ground.
 
-**Pins.** `Pin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: link `a`'s point `pa` turns on link `b`'s
+**Pins.** `LinkPin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: link `a`'s point `pa` turns on link `b`'s
 point `pb`. `bolt` the pin's own part, or a list (a direct child each: a shoulder bolt a side), moving with `a`; `turns` never sweeps it
-against `b` (their motion is a turn about the bolt's own axis), only against the other links. `d` the pin's
+against `b` (their motion is a turn about the bolt's own axis), only against the other links. A part of `a`'s own, at
+any depth, may be a bolt too: the bearing it turns in (a rod's big-end shells on the crank pin, a gudgeon pin in the
+rod's small end), which already moves with `a` and is only kept out of the sweep against `b`. `d` the pin's
 diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the pin's axis) is checked by `pinned`.
+
+**Slides.** `LinkSlide(name, a, pa, b, pb, *, along, guides=())`, in `Linkage(slides=[...])`: link `a`'s point `pa`
+runs on the line through link `b`'s point `pb` in direction `along` (a direction in `b`'s own frame), and `a` keeps
+the turn it has on `b` at drive 0 (a prismatic joint: a piston in its bore, a press ram, a pump plunger). A
+slider-crank is 4 links, 3 pins and 1 slide:
+
+    lk = mech.Linkage(self.block, slides=[mech.LinkSlide("bore", self.piston, (0, 0), self.block, (0, 0),
+                                                         along=(1, 0))],
+                      pins=[mech.LinkPin("main", self.block, (0, 0), self.crank, (0, 0)),
+                            mech.LinkPin("big end", self.rod, (0, 0), self.crank, (40, 0)),
+                            mech.LinkPin("gudgeon", self.piston, (0, 0), self.rod, (140, 0))],
+                      drive="main", range=(0 * deg, 720 * deg),
+                      guess={self.rod: (40, 0, 0 * deg), self.piston: (180, 0, 0 * deg)})
+    lk.travel("bore", 90 * deg)                 # how far the piston's point lies along the bore from pb (mm)
+
+`a`'s point must lie on the line at drive 0 (within `CLOSE`). `guides`: pairs `(x, y)` (x moving with `a`, y with
+`b`) that run on each other by design (a piston's skirt and its bore), which `turns` never sweeps against each other;
+every other pair of the two links' parts is swept. A slide does not drive (`drive` names a pin), and `stands` reads
+pins only: a linkage with slides is refused there.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -91,8 +113,26 @@ def _rot(phi: float, p: tuple) -> tuple:
     return (c * p[0] - s * p[1], s * p[0] + c * p[1])
 
 
+def _within(part, link) -> bool:
+    """Whether `part` is `link` or one of its parts at any depth (a part pattern's instance among them)."""
+    node = part
+    while node is not None:
+        if node is link or any(node is p for p in _link_parts(link)):
+            return True
+        node = _holder(node)
+    return False
+
+
 def _link_parts(link) -> tuple:
     return tuple(link.instances) if isinstance(link, PartPattern) else (link,)
+
+
+def _slide_frame(poses, slide) -> tuple:
+    """A slide at `poses`: a's point less b's (u, v), the line's direction (u, v), and a's turn on b (radians)."""
+    ax, ay, af = poses[id(slide.a)]
+    bx, by, bf = poses[id(slide.b)]
+    pa, pb, d = _rot(af, slide.pa), _rot(bf, slide.pb), _rot(bf, slide.along)
+    return (ax + pa[0] - bx - pb[0], ay + pa[1] - by - pb[1]), d, af - bf
 
 
 class LinkPin:
@@ -119,6 +159,43 @@ class LinkPin:
 
     def __repr__(self) -> str:
         return f"Pin({self.name}: {short_name(self.a)} on {short_name(self.b)})"
+
+
+class LinkSlide:
+    """`LinkSlide(name, a, pa, b, pb, *, along, guides=())`: the module docstring's slides (a prismatic joint)."""
+
+    def __init__(self, name, a, pa, b, pb, *, along, guides=()):
+        source = caller_source()
+        if not isinstance(name, str) or not name:
+            raise _bad(f"Slide name is a name (\"bore\"), got {value_text(name)}", source)
+        for what, link in (("a", a), ("b", b)):
+            if not isinstance(link, (Part, PartPattern)):
+                raise _bad(f"Slide {name}: {what} is a link, a child part or sub-assembly (self.piston), got "
+                           f"{value_text(link)}", source)
+        if a is b:
+            raise _bad(f"Slide {name} joins {short_name(a)} to itself: a slide joins two links (a piston to the "
+                       f"block it runs in)", source)
+        self.name, self.a, self.b, self.source = name, a, b, source
+        self.pa, self.pb = _point(pa, f"Slide {name} pa", source), _point(pb, f"Slide {name} pb", source)
+        if not isinstance(along, (tuple, list)) or len(along) != 2 or not all(
+                isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in along):
+            raise _bad(f"Slide {name} along is a direction (u, v) in {short_name(b)}'s own frame, two numbers "
+                       f"((1, 0): along its own x), got {value_text(along)}", source)
+        size = math.hypot(*along)
+        if size < 1e-9:
+            raise _bad(f"Slide {name} along has no direction: give the line's direction in {short_name(b)}'s own "
+                       f"frame ((1, 0): along its own x)", source)
+        self.along = (along[0] / size, along[1] / size)
+        pairs = []
+        for pair in guides if isinstance(guides, (list, tuple)) else [None]:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise _bad(f"Slide {name} guides are pairs (x, y), x moving with {short_name(a)} and y with "
+                           f"{short_name(b)}, got {value_text(pair)}", source)
+            pairs.append(tuple(pair))
+        self.guides = tuple(pairs)
+
+    def __repr__(self) -> str:
+        return f"Slide({self.name}: {short_name(self.a)} along {short_name(self.b)})"
 
 
 class Catch:
@@ -178,16 +255,17 @@ class Catch:
 
 class Linkage(Exported):
     """`Linkage(ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None, carried=None,
-    rides=(), catches=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move with it (a
-    strap's bushes; what rides on a link's parts, `Assembly.ride`, moves with it too); `rides` pairs `(x, y)` that
-    touch by design at one end of the range (a stop and the rail it bears on), swept against each other everywhere
-    but at that pose (where they touch at the range's end, and just before); `catches` the `Catch`es that hold it at
-    an end (a stop, a latch), whose parts `mech.catches_ok` checks. `name` labels its poses ("fold at 40deg")."""
+    rides=(), catches=(), slides=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move
+    with it (a strap's bushes; what rides on a link's parts, `Assembly.ride`, moves with it too); `rides` pairs
+    `(x, y)` that touch by design at one end of the range (a stop and the rail it bears on), swept against each other
+    everywhere but at that pose (where they touch at the range's end, and just before); `catches` the `Catch`es that
+    hold it at an end (a stop, a latch), whose parts `mech.catches_ok` checks; `slides` its `LinkSlide`s (a piston in
+    its bore). `name` labels its poses ("fold at 40deg")."""
 
     port_name = "linkage"
 
     def __init__(self, ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None,
-                 carried=None, rides=(), catches=(), name: str = "linkage"):
+                 carried=None, rides=(), catches=(), slides=(), name: str = "linkage"):
         source = caller_source()
         if not isinstance(ground, Part):
             raise _bad(f"Linkage ground is the link that stays, a child part or sub-assembly (self.front), got "
@@ -195,13 +273,18 @@ class Linkage(Exported):
         pins = list(pins) if isinstance(pins, (list, tuple)) else None
         if not pins or not all(isinstance(p, LinkPin) for p in pins):
             raise _bad("Linkage pins is a list of mech.LinkPin(name, a, pa, b, pb)", source)
+        slides = list(slides) if isinstance(slides, (list, tuple)) else None
+        if slides is None or not all(isinstance(s, LinkSlide) for s in slides):
+            raise _bad("Linkage slides is a list of mech.LinkSlide(name, a, pa, b, pb, along=)", source)
         names = [p.name for p in pins]
-        twice = next((n for n in names if names.count(n) > 1), None)
+        joints = names + [s.name for s in slides]
+        twice = next((n for n in joints if joints.count(n) > 1), None)
         if twice is not None:
-            raise _bad(f"Linkage: two pins are named {twice!r}", source)
+            raise _bad(f"Linkage: two joints (pins and slides) are named {twice!r}", source)
         self.part, self.ground, self.pins, self.source, self.name = ground, ground, tuple(pins), source, name
+        self.slides = tuple(slides)
         links = [ground]
-        for p in pins:
+        for p in (*pins, *slides):
             for link in (p.a, p.b):
                 if not any(link is k for k in links):
                     links.append(link)
@@ -209,13 +292,19 @@ class Linkage(Exported):
         owners = {id(k.owner) for k in links}
         if len(owners) != 1:
             raise _bad("Linkage: every link is a direct child of one assembly, the one whose build() makes it", source)
-        n, p = len(links), len(pins)
+        n, p = len(links), len(pins) + len(slides)
         if 3 * (n - 1) != 2 * p + 1:
-            raise _bad(f"Linkage: {n} links and {p} pins move with {3 * (n - 1) - 2 * p} degrees of freedom; a "
-                       f"linkage driven by one turn has 3(links - 1) = 2 pins + 1 (a four-bar: 4 links, 4 pins)",
-                       source)
+            had = f"{len(pins)} pin{'s' * (len(pins) != 1)}" + (
+                f" and {len(slides)} slide{'s' * (len(slides) != 1)}" if slides else "")
+            raise _bad(f"Linkage: {n} links, {had} move with {3 * (n - 1) - 2 * p} degrees of freedom; a "
+                       f"linkage driven by one turn has 3(links - 1) = 2 (pins + slides) + 1 (a four-bar: 4 links, 4 "
+                       f"pins; a slider-crank: 4 links, 3 pins and 1 slide)", source)
         self.drive = next((q for q in pins if q.name == drive), None) if isinstance(drive, str) else (
             drive if isinstance(drive, LinkPin) and drive in pins else None)
+        if self.drive is None and any(s is drive or s.name == drive for s in slides):
+            raise _bad(f"Linkage drive {value_text(drive if isinstance(drive, str) else drive.name)} is a slide: a "
+                       f"linkage is driven by a pin's turn (a slider-crank by its crank: drive the crank's pin on the "
+                       f"ground)", source)
         if self.drive is None:
             raise _bad(f"Linkage drive names one of its pins ({', '.join(names)}), got {value_text(drive)}", source)
         if not isinstance(range, (tuple, list)) or len(range) != 2:
@@ -248,11 +337,13 @@ class Linkage(Exported):
                 raise _bad(f"Linkage carried maps a link to the parts that move with it; {value_text(link)} is no "
                            f"link of it", source)
             carrying.append((link, expand(parts, "Linkage carried", source)))
-        for pin in pins:
-            if pin.bolts:
-                carrying.append((pin.a, pin.bolts))
+        for pin in pins:  # a bolt inside link a already moves with it (a rod's big-end shells): never carried twice
+            bolts = tuple(bolt for bolt in pin.bolts if not _within(bolt, pin.a))
+            if bolts:
+                carrying.append((pin.a, bolts))
         self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
+        self.timed: list = []  # the `CamDrive`s timed to it (by=), each adding itself: they move with its drive
         self.catches = tuple(catches)
         for c in self.catches:
             if not isinstance(c, Catch):
@@ -271,7 +362,13 @@ class Linkage(Exported):
                     if not self._on(part, link):
                         raise _bad(f"Catch {c.name}: {value_text(part)} does not move with {short_name(link)} (parts "
                                    f"are (x on a, y on b))", c.source)
-        self._size = max([1.0] + [math.hypot(*pt) for q in pins for pt in (q.pa, q.pb)])
+        for s in slides:
+            for x, y in s.guides:
+                for part, link in ((x, s.a), (y, s.b)):
+                    if not self._on(part, link):
+                        raise _bad(f"Slide {s.name}: {value_text(part)} does not move with {short_name(link)} "
+                                   f"(guides are (x on a, y on b))", s.source)
+        self._size = max([1.0] + [math.hypot(*pt) for q in (*pins, *slides) for pt in (q.pa, q.pb)])
         zero = self._close_at_zero(source)
         self._cache[0.0] = zero
         if not self.lo - 1e-9 <= 0.0 <= self.hi + 1e-9:
@@ -316,6 +413,10 @@ class Linkage(Exported):
             bx, by, bf = poses[id(pin.b)]
             pa, pb = _rot(af, pin.pa), _rot(bf, pin.pb)
             out += [ax + pa[0] - bx - pb[0], ay + pa[1] - by - pb[1]]
+        for slide, kept in zip(self.slides, self._kept):
+            rel, d, turn = _slide_frame(poses, slide)
+            # a's point on the line (its offset square to it), and a's turn on b kept (in mm, as the drive's)
+            out += [rel[0] * -d[1] + rel[1] * d[0], (turn - kept) * self._size]
         af, bf = poses[id(self.drive.a)][2], poses[id(self.drive.b)][2]
         # the drive's turn in mm at the pin's own scale, so its row weighs as the closure rows do
         out.append((bf - af - offset - math.radians(theta)) * self._size)
@@ -363,6 +464,16 @@ class Linkage(Exported):
                 raise _bad(f"Linkage: pin {pin.name}'s points on {short_name(pin.a)} and {short_name(pin.b)} lie "
                            f"{gap:.3g}mm apart where the links stand in their own frames (drive 0); give each link's "
                            f"frame there (guess=), or the pin's points in each link's own frame", source)
+        kept = []
+        for slide in self.slides:
+            rel, d, turn = _slide_frame(poses, slide)
+            off = rel[0] * -d[1] + rel[1] * d[0]
+            if abs(off) > CLOSE:
+                raise _bad(f"Linkage: slide {slide.name}'s point on {short_name(slide.a)} lies {abs(off):.3g}mm off its "
+                           f"line on {short_name(slide.b)} where the links stand in their own frames (drive 0); give "
+                           f"each link's frame there (guess=), or the slide's points in each link's own frame", source)
+            kept.append(turn)
+        self._kept = tuple(kept)
         self._offset = poses[id(self.drive.b)][2] - poses[id(self.drive.a)][2]
         q, ok, cond = self._newton(q0, 0.0, self._offset)
         if not ok or cond < SINGULAR:
@@ -421,6 +532,16 @@ class Linkage(Exported):
         x, y, f = self.solve(self.at if angle is None else angle)[id(link)]
         q = _rot(f, _point(p, "Linkage.point", caller_source()))
         return (x + q[0], y + q[1])
+
+    def travel(self, slide, angle=None) -> float:
+        """How far slide `slide`'s (its name or the LinkSlide) point on `a` lies along its line from `b`'s point
+        `pb`, in `along`'s direction, at drive `angle` (default `at`), mm: a piston's height in its bore."""
+        found = next((s for s in self.slides if s is slide or s.name == slide), None)
+        if found is None:
+            raise _bad(f"Linkage {self.name} has no slide {value_text(slide)}", caller_source())
+        poses = self.solve(self.at if angle is None else angle)
+        rel, d, _ = _slide_frame(poses, found)
+        return rel[0] * d[0] + rel[1] * d[1]
 
     def _pin(self, pin) -> LinkPin:
         found = next((p for p in self.pins if p is pin or p.name == pin), None)
@@ -562,10 +683,21 @@ class Linkage(Exported):
         return _link_parts(link) + self._carried(link)
 
     def ported_parts(self) -> tuple:
+        """`Exported.ported_parts`: every link's members; those carried with the ground (a pin's bolts there: the
+        engine's oil pump housing the crank turns in), which never move, as the child holding them, at any depth of
+        the assembly (#53)."""
+        frame = self.frame
+
+        def child(p):
+            node = p
+            while node is not None and node.owner is not frame:
+                node = node.owner
+            return p if node is None else node
+
         out = []
         for link in self.links:
-            out.extend(self.members(link))
-        return tuple(out)
+            out.extend(self.members(link) if link is not self.ground else (child(p) for p in self.members(link)))
+        return tuple(dict.fromkeys(out))
 
     @property
     def frame(self):
@@ -598,20 +730,22 @@ class Linkage(Exported):
         return tuple(out)
 
     def to(self, angle) -> Moved:
-        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose."""
+        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; the cam drives timed to it
+        (`timed`) turned and their followers lifted there too."""
         source = caller_source()
         a = _deg(angle, "Linkage.to angle", source)
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
-        return Moved(self.label(a), self.moves(a), (self,))
+        return Moved(self.label(a), (*self.moves(a), *(m for d in self.timed for m in d.moves(a))), (self,))
 
     def kinematics(self):
         """The linkage as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.LinkageKind`): its coordinates, bodies and
-        poses, and its `turns` sweep."""
+        poses, and its `turns` sweep; with cam drives timed to it (`timed`), `cam_drive.TimedKind`: it and they as one
+        motion of its drive."""
         # lazily: kinds imports mech.checks, which imports this module
         from aicad.kits.mech.kinds import LinkageKind
 
-        return LinkageKind(self)
+        return self.timed[0].timed_kind() if self.timed else LinkageKind(self)
 
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin

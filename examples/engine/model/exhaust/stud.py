@@ -1,0 +1,26 @@
+"""A stud: DIN 835 (the metal end 2d long, for aluminium), steel 8.8: its metal end screwed into a tapped hole, its
+nut end standing out. Its own axes: the face it stands from at z 0, the metal end down to -2d, the nut end up to
+`length` (the stud's length past the metal end, DIN 835's l). Bought. Ports `axis` (n +z)."""
+from aicad import Cylinder, Datum, Length, Part, mm
+from aicad.core.sources import Source
+
+DIN_835 = Source("DIN 835, studs with the metal end about 2d", "b1 (the metal end) 2d; l, the length past it, in "
+                 "steps of 5mm from 25 for M8", "standard", note="from memory of the standard's table")
+
+
+class Stud(Part):
+    process = "none"
+    material = "steel"
+    bought_source = DIN_835
+    d: Length = 8 * mm
+    length: Length = 25 * mm
+
+    def build(self):
+        e = 2 * self.d.value
+        self.rod = Cylinder(self.d / 2, (self.length.value + e) * mm).at(0 * mm, 0 * mm, -e * mm)
+        self.axis_at = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.port("axis", self.axis_at)
+
+    @property
+    def designation(self) -> str:
+        return f"DIN 835 M{self.d.value:g} x {self.length.value:g} stud, 8.8"

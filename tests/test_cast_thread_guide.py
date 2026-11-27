@@ -58,7 +58,7 @@ def _units(part):
 def test_the_guide_is_the_threads_axis_and_none_off_it():
     """Coaxial, the guide runs along the rod's axis (either way round); 2mm off the hole's axis (past threads_mate's
     coaxial 0.05mm) the rod is not in the nut's thread: no guide."""
-    from aicad.kernel.states import _threaded
+    from aicad.kernel.envelope import _threaded
 
     rod, nut = _units(Screwed())
     axis = _threaded(rod, nut)
@@ -68,7 +68,7 @@ def test_the_guide_is_the_threads_axis_and_none_off_it():
 
 
 def test_a_sweep_reads_a_thread_as_its_major_cylinder():
-    from aicad.kernel.states import _envelope
+    from aicad.kernel.envelope import _envelope
 
     rod, _ = _units(Screwed())
     shape = _envelope(rod, rod.shape)

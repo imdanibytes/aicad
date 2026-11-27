@@ -1,0 +1,4840 @@
+{
+ "checks": [
+  {
+   "code": null,
+   "expected": ">= 449.99mm and <= 450.01mm",
+   "location": [
+    225.0,
+    22.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 450.0
+   },
+   "message": "gap(shoulder.j2_plane, wrist.flange_face) is 450mm",
+   "name": "gap(shoulder.j2_plane, wrist.flange_face)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    10.0,
+    1.224647e-15,
+    102.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_pulley_large and arm.shoulder.turntable do not overlap",
+   "name": "no_interference(base.j1_pulley_large, shoulder.turntable)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    72.0,
+    -1.763491e-14,
+    102.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.base_housing and arm.shoulder.turntable do not overlap",
+   "name": "no_interference(base.base_housing, shoulder.turntable)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -95.0,
+    -1.5,
+    102.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_motor and arm.shoulder.turntable do not overlap",
+   "name": "no_interference(base.j1_motor, shoulder.turntable)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -93.5,
+    -1.592041e-15,
+    102.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_pulley_small and arm.shoulder.turntable do not overlap",
+   "name": "no_interference(base.j1_pulley_small, shoulder.turntable)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -11.05,
+    -28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[0] and arm.upper_arm.upper_link[0] do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[0], upper_arm.upper_link[0])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -11.05,
+    24.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[0] and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[0], upper_arm.upper_link[1])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    137.1395,
+    34.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[0] and arm.upper_arm.j3_pulley_large do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[0], upper_arm.j3_pulley_large)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    170.0,
+    -24.0,
+    235.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[0] and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[0], upper_arm.elbow_housing)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -10.1,
+    -24.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[1] and arm.upper_arm.upper_link[0] do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[1], upper_arm.upper_link[0])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -10.1,
+    28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[1] and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[1], upper_arm.upper_link[1])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    137.1395,
+    43.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[1] and arm.upper_arm.j3_pulley_large do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[1], upper_arm.j3_pulley_large)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    170.0,
+    24.0,
+    235.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.shoulder_cheek[1] and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(shoulder.shoulder_cheek[1], upper_arm.elbow_housing)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    4.0,
+    28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_pulley_large and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(shoulder.j2_pulley_large, upper_arm.upper_link[1])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -4.0,
+    -28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.upper_arm.upper_link[0] do not overlap",
+   "name": "no_interference(shoulder.j2_shaft, upper_arm.upper_link[0])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -4.0,
+    24.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(shoulder.j2_shaft, upper_arm.upper_link[1])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -15.0,
+    -24.0,
+    191.35
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_motor and arm.upper_arm.upper_link[0] do not overlap",
+   "name": "no_interference(shoulder.j2_motor, upper_arm.upper_link[0])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -15.0,
+    24.0,
+    191.35
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_motor and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(shoulder.j2_motor, upper_arm.upper_link[1])",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    210.1,
+    -13.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.elbow_housing and arm.forearm.forearm_tube do not overlap",
+   "name": "no_interference(upper_arm.elbow_housing, forearm.forearm_tube)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    204.05,
+    -13.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_shaft and arm.forearm.forearm_tube do not overlap",
+   "name": "no_interference(upper_arm.j3_shaft, forearm.forearm_tube)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    249.0,
+    22.0,
+    194.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_pulley_large and arm.forearm.forearm_tube do not overlap",
+   "name": "no_interference(upper_arm.j3_pulley_large, forearm.forearm_tube)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    195.5,
+    -13.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[0] and arm.forearm.forearm_tube do not overlap",
+   "name": "no_interference(upper_arm.upper_link[0], forearm.forearm_tube)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    195.5,
+    13.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[1] and arm.forearm.forearm_tube do not overlap",
+   "name": "no_interference(upper_arm.upper_link[1], forearm.forearm_tube)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    360.5,
+    33.0,
+    202.0
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.roll_housing and arm.wrist.wrist_body do not overlap",
+   "name": "no_interference(forearm.roll_housing, wrist.wrist_body)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    313.0,
+    22.0,
+    202.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.roll_housing and arm.wrist.j5_servo do not overlap",
+   "name": "no_interference(forearm.roll_housing, wrist.j5_servo)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    440.0,
+    22.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.roll_housing and arm.wrist.flange do not overlap",
+   "name": "no_interference(forearm.roll_housing, wrist.flange)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    330.0,
+    33.0,
+    190.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.forearm_tube and arm.wrist.wrist_body do not overlap",
+   "name": "no_interference(forearm.forearm_tube, wrist.wrist_body)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    450.0,
+    -10.2,
+    200.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.wrist.flange and arm.gripper.gripper_body do not overlap",
+   "name": "no_interference(wrist.flange, gripper.gripper_body)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    450.0,
+    -10.5,
+    201.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.wrist.wrist_body and arm.gripper.gripper_body do not overlap",
+   "name": "no_interference(wrist.wrist_body, gripper.gripper_body)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 4:1",
+   "location": null,
+   "measured": "5:1",
+   "message": "passed: measured 5:1, expected >= 4:1",
+   "name": "J1 belt reduction is 4:1 or more",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 4:1",
+   "location": null,
+   "measured": "19:1",
+   "message": "passed: measured 19:1, expected >= 4:1",
+   "name": "J2 belt reduction is 4:1 or more",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 4:1",
+   "location": null,
+   "measured": "12:1",
+   "message": "passed: measured 12:1, expected >= 4:1",
+   "name": "J3 belt reduction is 4:1 or more",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 180deg",
+   "location": null,
+   "measured": {
+    "unit": "deg",
+    "value": 270.0
+   },
+   "message": "passed: measured 270deg, expected >= 180deg",
+   "name": "J4 to J6 servos turn at least 180deg (+-90deg)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 1.2 x the load",
+   "location": null,
+   "measured": "holding 10.77N.m (1.23 x the 8.73N.m load)",
+   "message": "passed: measured holding 10.77N.m (1.23 x the 8.73N.m load), expected >= 1.2 x the load",
+   "name": "J2 holds the arm and 1kg at 450mm with a margin of 1.2",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 1.2 x the load",
+   "location": null,
+   "measured": "holding 5.18N.m (1.33 x the 3.89N.m load)",
+   "message": "passed: measured holding 5.18N.m (1.33 x the 3.89N.m load), expected >= 1.2 x the load",
+   "name": "J3 holds the forearm and 1kg at 450mm with a margin of 1.2",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 1.2 x the load",
+   "location": null,
+   "measured": "stall 1.96N.m (1.43 x the 1.37N.m load)",
+   "message": "passed: measured stall 1.96N.m (1.43 x the 1.37N.m load), expected >= 1.2 x the load",
+   "name": "J5 holds the wrist, gripper and 1kg with a margin of 1.2",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 1.2 x the load",
+   "location": null,
+   "measured": "stall 1.96N.m (49.8 x the 0.04N.m worst case, the centre of mass off the axis)",
+   "message": "passed: measured stall 1.96N.m (49.8 x the 0.04N.m worst case, the centre of mass off the axis), expected >= 1.2 x the load",
+   "name": "J4 rolls the wrist and gripper with a margin of 1.2",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 1.2 x the load",
+   "location": null,
+   "measured": "stall 1.96N.m (431.8 x the 0.00N.m worst case, the centre of mass off the axis)",
+   "message": "passed: measured stall 1.96N.m (431.8 x the 0.00N.m worst case, the centre of mass off the axis), expected >= 1.2 x the load",
+   "name": "J6 rolls the gripper with a margin of 1.2",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 10mm",
+   "location": null,
+   "measured": "11.3mm inside the feet's square at J1 = 355deg (CoM 101, 2), the whole 8.27kg; base 3285g at (2,0), turning 3987g at (93,23)",
+   "message": "passed: measured 11.3mm inside the feet's square at J1 = 355deg (CoM 101, 2), the whole 8.27kg; base 3285g at (2,0), turning 3987g at (93,23), expected >= 10mm",
+   "name": "it does not tip with 1kg at the flange, J1 at any angle (centre of mass 10mm inside the feet)",
+   "path": "arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    26.0,
+    -6.368163e-15,
+    86.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_bearing and arm.base.base_housing do not overlap",
+   "name": "no_interference(j1_bearing, base_housing)",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -12.5,
+    -3.061617e-15,
+    101.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_pulley_large and arm.base.j1_bearing do not overlap",
+   "name": "no_interference(j1_pulley_large, j1_bearing)",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    27.20979,
+    6.664477e-15,
+    84.0
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_pulley_large and arm.base.base_housing do not overlap",
+   "name": "no_interference(j1_pulley_large, base_housing)",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -121.15,
+    21.15,
+    62.0
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_motor and arm.base.base_housing do not overlap",
+   "name": "no_interference(j1_motor, base_housing)",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -86.4,
+    0.0,
+    68.0
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.j1_pulley_small and arm.base.base_housing do not overlap",
+   "name": "no_interference(j1_pulley_small, base_housing)",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -68.55655,
+    -22.0,
+    14.0
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.base.base_housing and arm.base.base_plate do not overlap",
+   "name": "no_interference(base_housing, base_plate)",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": 6,
+   "message": "arm.base.j1_pulley_small (16T pulley) 6 over 156.5deg; arm.base.j1_pulley_large (80T pulley) 45 over 203.5deg: at least 6 on each loaded pulley (Gates LP&P pp. 68, 104)",
+   "name": "belt_ok(j1_belt): teeth",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": {
+    "unit": "deg",
+    "value": 156.491
+   },
+   "message": "arm.base.j1_pulley_small (16T pulley) wrapped 156.5deg: at least 60deg (Gates LP&P p. 68)",
+   "name": "belt_ok(j1_belt): wrap",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": 16,
+   "message": "the smallest toothed wrap, arm.base.j1_pulley_small (16T pulley), has 16 teeth: at least 12 (Gates Table 9)",
+   "name": "belt_ok(j1_belt): smallest",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "no smooth idler",
+   "name": "belt_ok(j1_belt): idlers",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "every face holds the belt (Gates Table 23; an idler its width)",
+   "name": "belt_ok(j1_belt): faces",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "a closed loop has no clamps",
+   "name": "belt_ok(j1_belt): clamps",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "a closed loop's spans keep their length",
+   "name": "belt_ok(j1_belt): spans",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": {
+    "unit": "mm",
+    "value": 300.0
+   },
+   "message": "a 300mm stock loop (Gates 2MR), the path 300.2mm: with fixed centres: Gates holds them to 0.05-0.08mm, its Table 11 tolerance is wider: give it a tensioner",
+   "name": "belt_ok(j1_belt): length",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "no tensioner: a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=, or allow('belt-tensioner', reason=...)",
+   "name": "belt_ok(j1_belt): tensioner",
+   "path": "arm.base",
+   "status": "pass",
+   "warns": "belt-tensioner"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "inputs": [
+    {
+     "name": "T_min",
+     "provenance": "datasheet",
+     "value": {
+      "unit": "N",
+      "value": 9.341262
+     }
+    },
+    {
+     "name": "T_general",
+     "provenance": "datasheet",
+     "value": {
+      "unit": "N",
+      "value": 44.4822
+     }
+    },
+    {
+     "name": "mass",
+     "provenance": "typical",
+     "value": {
+      "unit": "g/m",
+      "value": 11.0
+     }
+    },
+    {
+     "name": "mass_alt",
+     "provenance": "typical",
+     "value": {
+      "unit": "g/m",
+      "value": 6.7
+     }
+    },
+    {
+     "name": "span",
+     "provenance": "measured",
+     "value": {
+      "unit": "mm",
+      "value": 97.90295
+     }
+    }
+   ],
+   "location": null,
+   "measured": null,
+   "message": "Gates per span: minimum 9.34N, general 44.5N (Tables 7, 8); hobby machines run near the minimum (Voron: 110Hz on 150mm, 'roughly 2lb'). Its longest span, 97.9mm: 44.5N plucks at 325Hz and 9.34N at 149Hz at 11 g/m (416Hz and 191Hz at 6.7 g/m: the sources disagree)",
+   "name": "belt_ok(j1_belt): tension",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "the frame between its wraps is not checked: the belt's pulls do not both reach the frame: holds_ok(...) on the parts between them checks it",
+   "name": "belt_ok(j1_belt): frame",
+   "path": "arm.base",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": "<= 250mm",
+   "location": null,
+   "measured": {
+    "unit": "mm",
+    "value": 240.0
+   },
+   "message": "passed: measured 240mm, expected <= 250mm",
+   "name": "fits the 250mm square",
+   "path": "arm.base.base_plate",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 2mm",
+   "location": null,
+   "measured": {
+    "unit": "mm",
+    "value": 2.5
+   },
+   "message": "passed: measured 2.5mm, expected >= 2mm",
+   "name": "the bearing's lip is under the seat",
+   "path": "arm.base.base_housing",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 1.2
+    }
+   },
+   "location": [
+    -23.35,
+    2.85955e-15,
+    86.499
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 1.5
+   },
+   "message": "under seat 1.5mm \u2265 1.2mm (the profile's [fdm] min_wall)",
+   "name": "seat: under seat",
+   "path": "arm.base.base_housing",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 2.0
+    }
+   },
+   "location": [
+    -38.0,
+    -31.2,
+    79.625
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 10.4
+   },
+   "message": "pilot wall 10.4mm \u2265 2mm (EJOT: a boss about 2\u00b7d) (in arm.base.base_housing.plate_pilots hole 0 at xyz(x=-38mm, y=-38mm))",
+   "name": "plate_pilots: pilot wall",
+   "path": "arm.base.base_housing",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -30.0,
+    -62.0,
+    108.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.turntable and arm.shoulder.shoulder_cheek[0] do not overlap",
+   "name": "no_interference(turntable, shoulder_cheek[0])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    38.0,
+    52.0,
+    108.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.turntable and arm.shoulder.shoulder_cheek[1] do not overlap",
+   "name": "no_interference(turntable, shoulder_cheek[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -4.0,
+    -52.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.shoulder.j2_bearing[0] do not overlap",
+   "name": "no_interference(j2_shaft, j2_bearing[0])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -4.0,
+    62.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.shoulder.j2_bearing[1] do not overlap",
+   "name": "no_interference(j2_shaft, j2_bearing[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -10.1,
+    -62.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.shoulder.shoulder_cheek[0] do not overlap",
+   "name": "no_interference(j2_shaft, shoulder_cheek[0])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -10.1,
+    52.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.shoulder.shoulder_cheek[1] do not overlap",
+   "name": "no_interference(j2_shaft, shoulder_cheek[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "mm3",
+     "value": 0.0
+    }
+   },
+   "location": [
+    4.0,
+    77.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_shaft and arm.shoulder.j2_pulley_large do not overlap (allowed 0mm\u00b3)",
+   "name": "no_interference(j2_shaft, j2_pulley_large)",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    11.0,
+    -59.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_bearing[0] and arm.shoulder.shoulder_cheek[0] do not overlap",
+   "name": "no_interference(j2_bearing[0], shoulder_cheek[0])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    11.0,
+    55.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_bearing[1] and arm.shoulder.shoulder_cheek[1] do not overlap",
+   "name": "no_interference(j2_bearing[1], shoulder_cheek[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -159.65,
+    52.0,
+    191.35
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_motor and arm.shoulder.shoulder_cheek[1] do not overlap",
+   "name": "no_interference(j2_motor, shoulder_cheek[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -30.0,
+    -52.0,
+    191.35
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_motor and arm.shoulder.shoulder_cheek[0] do not overlap",
+   "name": "no_interference(j2_motor, shoulder_cheek[0])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -124.9,
+    62.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_pulley_small and arm.shoulder.shoulder_cheek[1] do not overlap",
+   "name": "no_interference(j2_pulley_small, shoulder_cheek[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    11.05,
+    62.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_pulley_large and arm.shoulder.shoulder_cheek[1] do not overlap",
+   "name": "no_interference(j2_pulley_large, shoulder_cheek[1])",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    0.0,
+    76.0,
+    108.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_pulley_large and arm.shoulder.turntable do not overlap",
+   "name": "no_interference(j2_pulley_large, turntable)",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    -95.0,
+    52.0,
+    108.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.shoulder.j2_motor and arm.shoulder.turntable do not overlap",
+   "name": "no_interference(j2_motor, turntable)",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": 4,
+   "message": "arm.shoulder.j2_pulley_small (16T pulley) has 4 teeth in mesh over its 97.11deg of wrap: Gates derates it x0.6 under 6 (Gates LP&P pp. 68, 104); six need 135deg on a 16T: wrap it further, or allow('belt-mesh', reason=...)",
+   "name": "belt_ok(j2_belt): teeth",
+   "path": "arm.shoulder",
+   "status": "pass",
+   "warns": "belt-mesh"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": {
+    "unit": "deg",
+    "value": 97.11001
+   },
+   "message": "arm.shoulder.j2_pulley_small (16T pulley) wrapped 97.11deg: at least 60deg (Gates LP&P p. 68)",
+   "name": "belt_ok(j2_belt): wrap",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": 16,
+   "message": "the smallest toothed wrap, arm.shoulder.j2_pulley_small (16T pulley), has 16 teeth: at least 12 (Gates Table 9)",
+   "name": "belt_ok(j2_belt): smallest",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "no smooth idler",
+   "name": "belt_ok(j2_belt): idlers",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "every face holds the belt (Gates Table 23; an idler its width)",
+   "name": "belt_ok(j2_belt): faces",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "a closed loop has no clamps",
+   "name": "belt_ok(j2_belt): clamps",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "a closed loop's spans keep their length",
+   "name": "belt_ok(j2_belt): spans",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": {
+    "unit": "mm",
+    "value": 660.0
+   },
+   "message": "a 660mm stock loop (Gates 2MR), the path 660.3mm: with fixed centres: Gates holds them to 0.05-0.08mm, its Table 11 tolerance is wider: give it a tensioner",
+   "name": "belt_ok(j2_belt): length",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "no tensioner: a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=, or allow('belt-tensioner', reason=...)",
+   "name": "belt_ok(j2_belt): tensioner",
+   "path": "arm.shoulder",
+   "status": "pass",
+   "warns": "belt-tensioner"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "inputs": [
+    {
+     "name": "T_min",
+     "provenance": "datasheet",
+     "value": {
+      "unit": "N",
+      "value": 9.341262
+     }
+    },
+    {
+     "name": "T_general",
+     "provenance": "datasheet",
+     "value": {
+      "unit": "N",
+      "value": 44.4822
+     }
+    },
+    {
+     "name": "mass",
+     "provenance": "typical",
+     "value": {
+      "unit": "g/m",
+      "value": 11.0
+     }
+    },
+    {
+     "name": "mass_alt",
+     "provenance": "typical",
+     "value": {
+      "unit": "g/m",
+      "value": 6.7
+     }
+    },
+    {
+     "name": "span",
+     "provenance": "measured",
+     "value": {
+      "unit": "mm",
+      "value": 103.8184
+     }
+    }
+   ],
+   "location": null,
+   "measured": null,
+   "message": "Gates per span: minimum 9.34N, general 44.5N (Tables 7, 8); hobby machines run near the minimum (Voron: 110Hz on 150mm, 'roughly 2lb'). Its longest span, 103.8mm: 44.5N plucks at 306Hz and 9.34N at 140Hz at 11 g/m (392Hz and 180Hz at 6.7 g/m: the sources disagree)",
+   "name": "belt_ok(j2_belt): tension",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "the frame between its wraps is not checked: j2_shaft joins none of the rest: holds_ok(...) on the parts between them checks it",
+   "name": "belt_ok(j2_belt): frame",
+   "path": "arm.shoulder",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 1.2
+    }
+   },
+   "location": [
+    -10.15,
+    -59.001,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 3.0
+   },
+   "message": "under seat 3mm \u2265 1.2mm (the profile's [fdm] min_wall)",
+   "name": "seat: under seat",
+   "path": "arm.shoulder.shoulder_cheek[0]",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 1.2
+    }
+   },
+   "location": [
+    -10.15,
+    54.999,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 3.0
+   },
+   "message": "under seat 3mm \u2265 1.2mm (the profile's [fdm] min_wall)",
+   "name": "seat: under seat",
+   "path": "arm.shoulder.shoulder_cheek[1]",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    215.0,
+    -24.0,
+    235.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[0] and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(upper_link[0], elbow_housing)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    33.14,
+    -16.0,
+    198.7
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[0] and arm.upper_arm.j3_motor do not overlap",
+   "name": "no_interference(upper_link[0], j3_motor)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    196.0,
+    -28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[0] and arm.upper_arm.j3_shaft do not overlap",
+   "name": "no_interference(upper_link[0], j3_shaft)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    4.0,
+    -24.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[0] and arm.upper_arm.upper_spacer[0] do not overlap",
+   "name": "no_interference(upper_link[0], upper_spacer[0])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    130.0,
+    -24.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[0] and arm.upper_arm.upper_spacer[1] do not overlap",
+   "name": "no_interference(upper_link[0], upper_spacer[1])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    215.0,
+    24.0,
+    189.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[1] and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(upper_link[1], elbow_housing)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    33.14,
+    24.0,
+    195.3
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[1] and arm.upper_arm.j3_motor do not overlap",
+   "name": "no_interference(upper_link[1], j3_motor)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    196.0,
+    24.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[1] and arm.upper_arm.j3_shaft do not overlap",
+   "name": "no_interference(upper_link[1], j3_shaft)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    4.0,
+    24.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[1] and arm.upper_arm.upper_spacer[0] do not overlap",
+   "name": "no_interference(upper_link[1], upper_spacer[0])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    130.0,
+    24.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.upper_link[1] and arm.upper_arm.upper_spacer[1] do not overlap",
+   "name": "no_interference(upper_link[1], upper_spacer[1])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    24.0,
+    24.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_motor and arm.upper_arm.upper_spacer[0] do not overlap",
+   "name": "no_interference(j3_motor, upper_spacer[0])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    130.0,
+    24.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_motor and arm.upper_arm.upper_spacer[1] do not overlap",
+   "name": "no_interference(j3_motor, upper_spacer[1])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    170.0,
+    24.0,
+    191.35
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_motor and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(j3_motor, elbow_housing)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    204.0,
+    -14.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.elbow_housing and arm.upper_arm.j3_shaft do not overlap",
+   "name": "no_interference(elbow_housing, j3_shaft)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    211.0,
+    -17.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_bearing[0] and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(j3_bearing[0], elbow_housing)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    211.0,
+    17.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_bearing[1] and arm.upper_arm.elbow_housing do not overlap",
+   "name": "no_interference(j3_bearing[1], elbow_housing)",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    196.0,
+    -17.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_shaft and arm.upper_arm.j3_bearing[0] do not overlap",
+   "name": "no_interference(j3_shaft, j3_bearing[0])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    196.0,
+    24.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_shaft and arm.upper_arm.j3_bearing[1] do not overlap",
+   "name": "no_interference(j3_shaft, j3_bearing[1])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    208.0,
+    28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_pulley_large and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(j3_pulley_large, upper_link[1])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    64.14,
+    28.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.upper_arm.j3_pulley_small and arm.upper_arm.upper_link[1] do not overlap",
+   "name": "no_interference(j3_pulley_small, upper_link[1])",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": 6,
+   "message": "arm.upper_arm.j3_pulley_small (16T pulley) 6 over 135.9deg; arm.upper_arm.j3_pulley_large (192T pulley) 119 over 224.1deg: at least 6 on each loaded pulley (Gates LP&P pp. 68, 104)",
+   "name": "belt_ok(j3_belt): teeth",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": {
+    "unit": "deg",
+    "value": 135.941
+   },
+   "message": "arm.upper_arm.j3_pulley_small (16T pulley) wrapped 135.9deg: at least 60deg (Gates LP&P p. 68)",
+   "name": "belt_ok(j3_belt): wrap",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": 16,
+   "message": "the smallest toothed wrap, arm.upper_arm.j3_pulley_small (16T pulley), has 16 teeth: at least 12 (Gates Table 9)",
+   "name": "belt_ok(j3_belt): smallest",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "no smooth idler",
+   "name": "belt_ok(j3_belt): idlers",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "every face holds the belt (Gates Table 23; an idler its width)",
+   "name": "belt_ok(j3_belt): faces",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "a closed loop has no clamps",
+   "name": "belt_ok(j3_belt): clamps",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "a closed loop's spans keep their length",
+   "name": "belt_ok(j3_belt): spans",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": {
+    "unit": "mm",
+    "value": 528.0
+   },
+   "message": "a 528mm stock loop (Gates 2MR), the path 528mm: with fixed centres: Gates holds them to 0.05-0.08mm, its Table 11 tolerance is wider: give it a tensioner",
+   "name": "belt_ok(j3_belt): length",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "no tensioner: a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=, or allow('belt-tensioner', reason=...)",
+   "name": "belt_ok(j3_belt): tensioner",
+   "path": "arm.upper_arm",
+   "status": "pass",
+   "warns": "belt-tensioner"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "inputs": [
+    {
+     "name": "T_min",
+     "provenance": "datasheet",
+     "value": {
+      "unit": "N",
+      "value": 9.341262
+     }
+    },
+    {
+     "name": "T_general",
+     "provenance": "datasheet",
+     "value": {
+      "unit": "N",
+      "value": 44.4822
+     }
+    },
+    {
+     "name": "mass",
+     "provenance": "typical",
+     "value": {
+      "unit": "g/m",
+      "value": 11.0
+     }
+    },
+    {
+     "name": "mass_alt",
+     "provenance": "typical",
+     "value": {
+      "unit": "g/m",
+      "value": 6.7
+     }
+    },
+    {
+     "name": "span",
+     "provenance": "measured",
+     "value": {
+      "unit": "mm",
+      "value": 138.4554
+     }
+    }
+   ],
+   "location": null,
+   "measured": null,
+   "message": "Gates per span: minimum 9.34N, general 44.5N (Tables 7, 8); hobby machines run near the minimum (Voron: 110Hz on 150mm, 'roughly 2lb'). Its longest span, 138.5mm: 44.5N plucks at 230Hz and 9.34N at 105Hz at 11 g/m (294Hz and 135Hz at 6.7 g/m: the sources disagree)",
+   "name": "belt_ok(j3_belt): tension",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": null,
+   "location": null,
+   "measured": null,
+   "message": "the frame between its wraps is not checked: the belt's pulls do not both reach the frame: holds_ok(...) on the parts between them checks it",
+   "name": "belt_ok(j3_belt): frame",
+   "path": "arm.upper_arm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 1.2
+    }
+   },
+   "location": [
+    189.85,
+    16.999,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 3.0
+   },
+   "message": "under seat 3mm \u2265 1.2mm (the profile's [fdm] min_wall)",
+   "name": "seat_right: under seat",
+   "path": "arm.upper_arm.elbow_housing",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 1.2
+    }
+   },
+   "location": [
+    210.15,
+    -16.999,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 3.0
+   },
+   "message": "under seat 3mm \u2265 1.2mm (the profile's [fdm] min_wall)",
+   "name": "seat_left: under seat",
+   "path": "arm.upper_arm.elbow_housing",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    280.0,
+    10.0,
+    195.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.forearm_tube and arm.forearm.j4_servo do not overlap",
+   "name": "no_interference(forearm_tube, j4_servo)",
+   "path": "arm.forearm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    300.0,
+    15.5,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.forearm_tube and arm.forearm.j4_bearing do not overlap",
+   "name": "no_interference(forearm_tube, j4_bearing)",
+   "path": "arm.forearm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    311.0,
+    -7.5,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.roll_housing and arm.forearm.j4_bearing do not overlap",
+   "name": "no_interference(roll_housing, j4_bearing)",
+   "path": "arm.forearm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    311.0,
+    -22.0,
+    242.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.roll_housing and arm.forearm.forearm_tube do not overlap",
+   "name": "no_interference(roll_housing, forearm_tube)",
+   "path": "arm.forearm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    290.5,
+    7.5,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.roll_housing and arm.forearm.j4_servo do not overlap",
+   "name": "no_interference(roll_housing, j4_servo)",
+   "path": "arm.forearm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    300.0,
+    2.871427e-15,
+    220.0
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.forearm.j4_servo and arm.forearm.j4_bearing do not overlap",
+   "name": "no_interference(j4_servo, j4_bearing)",
+   "path": "arm.forearm",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "op": ">=",
+    "value": {
+     "unit": "mm",
+     "value": 1.2
+    }
+   },
+   "location": [
+    299.999,
+    15.55,
+    212.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 3.0
+   },
+   "message": "under seat 3mm \u2265 1.2mm (the profile's [fdm] min_wall)",
+   "name": "seat: under seat",
+   "path": "arm.forearm.forearm_tube",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    347.8787,
+    33.0,
+    214.6213
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.wrist.wrist_body and arm.wrist.j5_servo do not overlap",
+   "name": "no_interference(wrist_body, j5_servo)",
+   "path": "arm.wrist",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    439.0,
+    10.0,
+    242.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.wrist.wrist_body and arm.wrist.j6_servo do not overlap",
+   "name": "no_interference(wrist_body, j6_servo)",
+   "path": "arm.wrist",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    440.0,
+    10.5,
+    201.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.wrist.wrist_body and arm.wrist.flange do not overlap",
+   "name": "no_interference(wrist_body, flange)",
+   "path": "arm.wrist",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    443.0,
+    5.602759e-16,
+    215.55
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.wrist.j6_servo and arm.wrist.flange do not overlap",
+   "name": "no_interference(j6_servo, flange)",
+   "path": "arm.wrist",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": ">= 40mm and <= 44.1mm",
+   "location": [
+    487.0,
+    0.0,
+    194.5
+   ],
+   "measured": {
+    "unit": "mm",
+    "value": 44.0
+   },
+   "message": "gap(jaw[0].face_neg, jaw[1].face_pos) is 44mm",
+   "name": "gap(jaw[0].face_neg, jaw[1].face_pos)",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    479.1213,
+    -50.0,
+    224.6213
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.gripper_body and arm.gripper.guide_rod[0] do not overlap",
+   "name": "no_interference(gripper_body, guide_rod[0])",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    479.1213,
+    -50.0,
+    204.6213
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.gripper_body and arm.gripper.guide_rod[1] do not overlap",
+   "name": "no_interference(gripper_body, guide_rod[1])",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    487.0,
+    38.0,
+    202.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[0] and arm.gripper.gripper_body do not overlap",
+   "name": "no_interference(jaw[0], gripper_body)",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    474.0,
+    22.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[0] and arm.gripper.guide_rod[0] do not overlap",
+   "name": "no_interference(jaw[0], guide_rod[0])",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    474.0,
+    22.0,
+    202.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[0] and arm.gripper.guide_rod[1] do not overlap",
+   "name": "no_interference(jaw[0], guide_rod[1])",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    467.0,
+    6.2,
+    232.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[0] and arm.gripper.gripper_servo do not overlap",
+   "name": "no_interference(jaw[0], gripper_servo)",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    487.0,
+    -38.0,
+    202.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[1] and arm.gripper.gripper_body do not overlap",
+   "name": "no_interference(jaw[1], gripper_body)",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    474.0,
+    -36.0,
+    222.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[1] and arm.gripper.guide_rod[0] do not overlap",
+   "name": "no_interference(jaw[1], guide_rod[0])",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    474.0,
+    -36.0,
+    202.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[1] and arm.gripper.guide_rod[1] do not overlap",
+   "name": "no_interference(jaw[1], guide_rod[1])",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    467.0,
+    -6.2,
+    232.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.jaw[1] and arm.gripper.gripper_servo do not overlap",
+   "name": "no_interference(jaw[1], gripper_servo)",
+   "path": "arm.gripper",
+   "status": "pass"
+  },
+  {
+   "code": null,
+   "expected": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "location": [
+    464.0,
+    -6.2,
+    232.5
+   ],
+   "measured": {
+    "unit": "mm3",
+    "value": 0.0
+   },
+   "message": "arm.gripper.gripper_servo and arm.gripper.gripper_body do not overlap",
+   "name": "no_interference(gripper_servo, gripper_body)",
+   "path": "arm.gripper",
+   "status": "pass"
+  }
+ ],
+ "diagnostics": [
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    -97.09288,
+    -1.190763e-14,
+    62.0
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.base.base_housing.wing.bottom overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.base.base_housing",
+   "suppressed_reason": "the wing's underside bridges the 44mm between its two walls (a printable bridge)"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    -45.71897,
+    7.027689e-16,
+    85.0
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.base.base_housing.window.side[+v] overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.base.base_housing",
+   "suppressed_reason": "the belt window's lintel is 52mm wide, bridged"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    8.065137,
+    7.230098e-15,
+    84.0
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.base.base_housing.cavity.start overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.base.base_housing",
+   "suppressed_reason": "the cavity's roof (57mm across, the ceiling 17mm thick over it) is bridged; no support needed"
+  },
+  {
+   "code": "exceeds-build-volume",
+   "expected": {
+    "op": "<=",
+    "value": [
+     {
+      "unit": "mm",
+      "value": 220.0
+     },
+     {
+      "unit": "mm",
+      "value": 220.0
+     },
+     {
+      "unit": "mm",
+      "value": 250.0
+     }
+    ]
+   },
+   "level": "warning",
+   "location": [
+    10.0,
+    0.0,
+    57.75
+   ],
+   "measured": [
+    {
+     "unit": "mm",
+     "value": 270.0
+    },
+    {
+     "unit": "mm",
+     "value": 144.0
+    },
+    {
+     "unit": "mm",
+     "value": 87.5
+    }
+   ],
+   "message": "body is 270mm x 144mm x 87.5mm, larger than the build volume 220mm x 220mm x 250mm along x",
+   "path": "arm.base.base_housing",
+   "suppressed_reason": "the housing is 270mm long (the tower, the motor wing and the counterweight lobe, along x): it prints on a 300mm bed, or is cut in two along x at the tower's middle and screwed through the plate (open point: the user's printer is not given)"
+  },
+  {
+   "code": "hole-edge",
+   "expected": ">= 0.1mm",
+   "level": "warning",
+   "location": [
+    -21.52639,
+    8.916524,
+    84.625
+   ],
+   "measured": "0.00mm",
+   "message": "arm.base.base_housing.seat: its hole (hole.bore(6205, fit=\"press\", shoulder=True) (\u00d846.6mm)) breaks out of the body's edge (its bore, \u00d846.6mm, leaves 0.00mm of material at its side, under 0.1mm): the hole shows through the side; fix: move it in from that edge, by at least its radius plus a wall, or check the hole's position against the part's outline (a pattern placed for another outline); or allow('hole-edge', on=self.seat, reason=...)",
+   "path": "arm.base.base_housing",
+   "suppressed_reason": "the seat's lip opening is meant to open into the cavity below: the pulley's hub passes through it"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    200.0,
+    -20.5,
+    223.55
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.upper_arm.elbow_housing.seat_left.seat overhangs 90deg from vertical over a round top 22.1mm across; use a teardrop or pointed top (max 45deg, or a round up to 5mm across; heuristic: ignores bridges/supports)",
+   "path": "arm.upper_arm.elbow_housing",
+   "suppressed_reason": "a 608 seat printed with its axis horizontal (the housing stands as built, the slot open upward): its 22mm round roof is reamed round after printing, the usual way for a bearing seat; printed y-up one seat would face the bed"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    200.0,
+    20.5,
+    223.55
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.upper_arm.elbow_housing.seat_right.seat overhangs 90deg from vertical over a round top 22.1mm across; use a teardrop or pointed top (max 45deg, or a round up to 5mm across; heuristic: ignores bridges/supports)",
+   "path": "arm.upper_arm.elbow_housing",
+   "suppressed_reason": "a 608 seat printed with its axis horizontal (the housing stands as built, the slot open upward): its 22mm round roof is reamed round after printing, the usual way for a bearing seat; printed y-up one seat would face the bed"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    200.0,
+    15.5,
+    222.6
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.upper_arm.elbow_housing.seat_right.wall overhangs 90deg from vertical over a round top 20.2mm across; use a teardrop or pointed top (max 45deg, or a round up to 5mm across; heuristic: ignores bridges/supports)",
+   "path": "arm.upper_arm.elbow_housing",
+   "suppressed_reason": "a 608 seat printed with its axis horizontal (the housing stands as built, the slot open upward): its 22mm round roof is reamed round after printing, the usual way for a bearing seat; printed y-up one seat would face the bed"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    200.0,
+    -15.5,
+    222.6
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.upper_arm.elbow_housing.seat_left.wall overhangs 90deg from vertical over a round top 20.2mm across; use a teardrop or pointed top (max 45deg, or a round up to 5mm across; heuristic: ignores bridges/supports)",
+   "path": "arm.upper_arm.elbow_housing",
+   "suppressed_reason": "a 608 seat printed with its axis horizontal (the housing stands as built, the slot open upward): its 22mm round roof is reamed round after printing, the usual way for a bearing seat; printed y-up one seat would face the bed"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    216.5695,
+    -13.0,
+    212.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.forearm.forearm_tube.hub.bottom (+1) overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.forearm.forearm_tube",
+   "suppressed_reason": "the 26mm root hub and its neck are narrower than the 44mm channel, so their flat sides stand over the bed: printed with support there (a small, flat, unloaded face)"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    305.5,
+    17.55,
+    212.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.forearm.forearm_tube.seat.seat overhangs 90deg from vertical over a round top 35.1mm across; use a teardrop or pointed top (max 45deg, or a round up to 5mm across; heuristic: ignores bridges/supports)",
+   "path": "arm.forearm.forearm_tube",
+   "suppressed_reason": "the J4 bearing's 35mm seat has its axis horizontal when printed y-up: its round roof is reamed after printing, the usual way for a bearing seat"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    298.5,
+    15.5,
+    212.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.forearm.forearm_tube.seat.wall overhangs 90deg from vertical over a round top 31mm across; use a teardrop or pointed top (max 45deg, or a round up to 5mm across; heuristic: ignores bridges/supports)",
+   "path": "arm.forearm.forearm_tube",
+   "suppressed_reason": "the J4 bearing's 35mm seat has its axis horizontal when printed y-up: its round roof is reamed after printing, the usual way for a bearing seat"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    319.5,
+    8.5,
+    212.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.forearm.roll_housing.pocket.side[+u] overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.forearm.roll_housing",
+   "suppressed_reason": "the servo pocket's inner end wall stands over the pocket as printed (x-up): a 21mm lintel, bridged"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    435.25,
+    7.632783e-17,
+    243.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.wrist.wrist_body.pocket.side[+v] overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.wrist.wrist_body",
+   "suppressed_reason": "the J6 servo's pocket roof (21mm wide) is bridged as printed (z-up)"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    429.75,
+    7.632783e-17,
+    250.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.wrist.wrist_body.slot.side[+v] overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.wrist.wrist_body",
+   "suppressed_reason": "the tab slot's roof (21mm wide) is bridged as printed (z-up)"
+  },
+  {
+   "code": "potential-overhang",
+   "expected": {
+    "op": "<=",
+    "value": {
+     "unit": "deg",
+     "value": 45.0
+    }
+   },
+   "level": "warning",
+   "location": [
+    415.0,
+    7.632783e-17,
+    243.5
+   ],
+   "measured": {
+    "unit": "deg",
+    "value": 90.0
+   },
+   "message": "arm.wrist.wrist_body.pocket.side[+v] overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports)",
+   "path": "arm.wrist.wrist_body",
+   "suppressed_reason": "the J6 servo's pocket roof (21mm wide) is bridged as printed (z-up)"
+  },
+  {
+   "code": "belt-tensioner",
+   "expected": null,
+   "level": "warning",
+   "location": null,
+   "measured": null,
+   "message": "belt_ok(j1_belt): tensioner: no tensioner: a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=, or allow('belt-tensioner', reason=...)",
+   "path": "arm.base",
+   "suppressed_reason": "the J1 belt is tensioned by sliding the motor in the wing's slotted screw holes (4mm of travel, round pilot hole 4mm oversize): an adjustable centre; aicad's tensioner= takes only an idler's slide"
+  },
+  {
+   "code": "belt-mesh",
+   "expected": null,
+   "level": "warning",
+   "location": null,
+   "measured": null,
+   "message": "belt_ok(j2_belt): teeth: arm.shoulder.j2_pulley_small (16T pulley) has 4 teeth in mesh over its 97.11deg of wrap: Gates derates it x0.6 under 6 (Gates LP&P pp. 68, 104); six need 135deg on a 16T: wrap it further, or allow('belt-mesh', reason=...)",
+   "path": "arm.shoulder",
+   "suppressed_reason": "four teeth in mesh (98deg of wrap, Gates' x0.6 derating) because a 19:1 belt on cheeks that fit the 220mm bed cannot wrap its 16T pinion further; at the motor's full 0.63N.m holding torque the belt carries about 124N, 22% of the 6mm GT2's 556N breaking strength (less with the derating, still fine for a slow joint); a 9mm belt would be the upgrade (open point)"
+  },
+  {
+   "code": "belt-tensioner",
+   "expected": null,
+   "level": "warning",
+   "location": null,
+   "measured": null,
+   "message": "belt_ok(j2_belt): tensioner: no tensioner: a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=, or allow('belt-tensioner', reason=...)",
+   "path": "arm.shoulder",
+   "suppressed_reason": "the J2 belt is tensioned by sliding the motor in the cheek's slotted screw holes (4mm of travel, round pilot hole 4mm oversize): an adjustable centre; aicad's tensioner= takes only an idler's slide"
+  },
+  {
+   "code": "belt-tensioner",
+   "expected": null,
+   "level": "warning",
+   "location": null,
+   "measured": null,
+   "message": "belt_ok(j3_belt): tensioner: no tensioner: a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=, or allow('belt-tensioner', reason=...)",
+   "path": "arm.upper_arm",
+   "suppressed_reason": "the J3 belt is tensioned by sliding the motor in the link's slotted screw holes (4mm of travel, round pilot hole 4mm oversize): an adjustable centre; aicad's tensioner= takes only an idler's slide"
+  },
+  {
+   "code": "cut-stock",
+   "expected": "240.0 x 240.0mm",
+   "level": "info",
+   "location": null,
+   "measured": "6mm",
+   "message": "arm.base.base_plate: 6mm aluminium_6061 plate, waterjet cut (kerf 0.9mm); profile 240mm x 240mm, cut 1073mm round, 9 pierces; 931g (cut.md)",
+   "path": "arm.base.base_plate",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-edge",
+   "expected": ">= 32.64mm",
+   "level": "info",
+   "location": [
+    -90.38335,
+    -9.616652,
+    66.5
+   ],
+   "measured": "19.37mm",
+   "message": "arm.base.base_housing.motor_pilot: its hole (hole.clearance(M3, d=27*mm) (\u00d827.2mm)) has its centre 19.37mm from the body's edge (5.77mm of wall), under 1.2\u00b7d = 32.64mm (EN 1993-1-8 Table 3.3 (minimum end and edge distance e1, e2 = 1.2\u00b7d0), for steel plate: a pointer here, not a rule); fix: move it 13.27mm further in, or widen the part there, where it carries load; or allow('hole-edge', on=self.motor_pilot, reason=...)",
+   "path": "arm.base.base_housing",
+   "suppressed_reason": null
+  },
+  {
+   "code": "cut-stock",
+   "expected": "190.0 x 190.0mm",
+   "level": "info",
+   "location": null,
+   "measured": "6mm",
+   "message": "arm.shoulder.turntable: 6mm aluminium_6061 plate, waterjet cut (kerf 0.9mm); profile 190mm x 190mm, cut 823mm round, 2 pierces; 580g (cut.md)",
+   "path": "arm.shoulder.turntable",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-edge",
+   "expected": ">= 32.64mm",
+   "level": "info",
+   "location": [
+    -128.8833,
+    54.5,
+    202.8833
+   ],
+   "measured": "19.37mm",
+   "message": "arm.shoulder.shoulder_cheek[1].motor_pilot: its hole (hole.clearance(M3, d=27*mm) (\u00d827.2mm)) has its centre 19.37mm from the body's edge (5.77mm of wall), under 1.2\u00b7d = 32.64mm (EN 1993-1-8 Table 3.3 (minimum end and edge distance e1, e2 = 1.2\u00b7d0), for steel plate: a pointer here, not a rule); fix: move it 13.27mm further in, or widen the part there, where it carries load; or allow('hole-edge', on=self.motor_pilot, reason=...)",
+   "path": "arm.shoulder.shoulder_cheek[1]",
+   "suppressed_reason": null
+  },
+  {
+   "code": "cut-stock",
+   "expected": "230.0 x 46.0mm",
+   "level": "info",
+   "location": null,
+   "measured": "4mm",
+   "message": "arm.upper_arm.upper_link[0]: 4mm aluminium_6061 plate, waterjet cut (kerf 0.9mm); profile 230mm x 46mm, cut 765mm round, 8 pierces; 106g (cut.md)",
+   "path": "arm.upper_arm.upper_link[0]",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-edge",
+   "expected": ">= 32.4mm",
+   "level": "info",
+   "location": [
+    41.09406,
+    -25.0,
+    202.9541
+   ],
+   "measured": "19.52mm",
+   "message": "arm.upper_arm.upper_link[0].motor_pilot: its hole (hole.clearance(M3, d=27*mm) (\u00d827mm)) has its centre 19.52mm from the body's edge (6.02mm of wall), under 1.2\u00b7d = 32.4mm (EN 1993-1-8 Table 3.3 (minimum end and edge distance e1, e2 = 1.2\u00b7d0), for steel plate: a pointer here, not a rule); fix: move it 12.88mm further in, or widen the part there, where it carries load; or allow('hole-edge', on=self.motor_pilot, reason=...)",
+   "path": "arm.upper_arm.upper_link[0]",
+   "suppressed_reason": null
+  },
+  {
+   "code": "cut-stock",
+   "expected": "230.0 x 46.0mm",
+   "level": "info",
+   "location": null,
+   "measured": "4mm",
+   "message": "arm.upper_arm.upper_link[1]: 4mm aluminium_6061 plate, waterjet cut (kerf 0.9mm); profile 230mm x 46mm, cut 765mm round, 8 pierces; 106g (cut.md)",
+   "path": "arm.upper_arm.upper_link[1]",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-edge",
+   "expected": ">= 32.4mm",
+   "level": "info",
+   "location": [
+    41.09406,
+    27.0,
+    202.9541
+   ],
+   "measured": "19.52mm",
+   "message": "arm.upper_arm.upper_link[1].motor_pilot: its hole (hole.clearance(M3, d=27*mm) (\u00d827mm)) has its centre 19.52mm from the body's edge (6.02mm of wall), under 1.2\u00b7d = 32.4mm (EN 1993-1-8 Table 3.3 (minimum end and edge distance e1, e2 = 1.2\u00b7d0), for steel plate: a pointer here, not a rule); fix: move it 12.88mm further in, or widen the part there, where it carries load; or allow('hole-edge', on=self.motor_pilot, reason=...)",
+   "path": "arm.upper_arm.upper_link[1]",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    -5.995204e-15,
+    7.042034e-16,
+    14.0
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.base.base_plate.top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    -112.0,
+    -112.0,
+    8.0
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.base.foot[0].top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    -112.0,
+    112.0,
+    8.0
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.base.foot[1].top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    112.0,
+    -112.0,
+    8.0
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.base.foot[2].top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    112.0,
+    112.0,
+    8.0
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.base.foot[3].top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    -1.24345e-14,
+    -5.02912e-15,
+    101.5
+   ],
+   "measured": null,
+   "message": "port 'bearing_face' is not used by any joint",
+   "path": "arm.base.base_housing.bearing_face",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    1.332268e-15,
+    1.237263e-16,
+    108.5
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.shoulder.turntable.top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    4.0,
+    -57.0,
+    108.5
+   ],
+   "measured": null,
+   "message": "port 'foot' is not used by any joint",
+   "path": "arm.shoulder.shoulder_cheek[0].foot",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    -65.25,
+    57.0,
+    108.5
+   ],
+   "measured": null,
+   "message": "port 'foot' is not used by any joint",
+   "path": "arm.shoulder.shoulder_cheek[1].foot",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    372.0,
+    2.368476e-16,
+    212.5
+   ],
+   "measured": null,
+   "message": "port 'front' is not used by any joint",
+   "path": "arm.forearm.roll_housing.front",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    495.8023,
+    22.0,
+    212.5
+   ],
+   "measured": null,
+   "message": "port 'opening_a' is not used by any joint",
+   "path": "arm.gripper.opening_a",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    495.8023,
+    -22.0,
+    212.5
+   ],
+   "measured": null,
+   "message": "port 'opening_b' is not used by any joint",
+   "path": "arm.gripper.opening_b",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    450.0,
+    -8.881784e-16,
+    212.5
+   ],
+   "measured": null,
+   "message": "port 'seat_face' is not used by any joint",
+   "path": "arm.gripper.gripper_body.seat_face",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    463.166,
+    1.79742e-15,
+    232.5
+   ],
+   "measured": null,
+   "message": "port 'top' is not used by any joint",
+   "path": "arm.gripper.gripper_body.top",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    495.8023,
+    36.0,
+    212.5
+   ],
+   "measured": null,
+   "message": "port 'face_pos' is not used by any joint",
+   "path": "arm.gripper.jaw[0].face_pos",
+   "suppressed_reason": null
+  },
+  {
+   "code": "unused-port",
+   "expected": null,
+   "level": "info",
+   "location": [
+    495.8023,
+    -36.0,
+    212.5
+   ],
+   "measured": null,
+   "message": "port 'face_neg' is not used by any joint",
+   "path": "arm.gripper.jaw[1].face_neg",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-stops-at-wall",
+   "expected": null,
+   "level": "info",
+   "location": null,
+   "measured": null,
+   "message": "hole.bore(6205, fit=\"press\", shoulder=True) stops where it first comes out, 17.5mm in; the part has more material 64mm further on its axis (arm.base.base_housing.cavity.end): give until=\"all\" (the full span is 87.5mm) to go through it all, or drill each wall from its own face",
+   "path": "arm.base.base_housing.seat",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-stops-at-wall",
+   "expected": null,
+   "level": "info",
+   "location": null,
+   "measured": null,
+   "message": "hole.bore(608, fit=\"press\", shoulder=True) stops where it first comes out, 10mm in; the part has more material 28mm further on its axis (arm.upper_arm.elbow_housing.slot.side[-v]): give until=\"all\" (the full span is 48mm) to go through it all, or drill each wall from its own face",
+   "path": "arm.upper_arm.elbow_housing.seat_right",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-stops-at-wall",
+   "expected": null,
+   "level": "info",
+   "location": null,
+   "measured": null,
+   "message": "hole.bore(6202, fit=\"press\", shoulder=True) stops where it first comes out, 14mm in; the part has more material 48mm further on its axis (arm.forearm.forearm_tube.bay.side[+u]): give until=\"all\" (the full span is 127mm) to go through it all, or drill each wall from its own face",
+   "path": "arm.forearm.forearm_tube.seat",
+   "suppressed_reason": null
+  },
+  {
+   "code": "hole-stops-at-wall",
+   "expected": null,
+   "level": "info",
+   "location": null,
+   "measured": null,
+   "message": "hole.bore(6*mm, fit='press') stops where it first comes out, 12mm in; the part has more material 76mm further on its axis (arm.gripper.gripper_body.window.side[-u]): give until=\"all\" (the full span is 100mm) to go through it all, or drill each wall from its own face",
+   "path": "arm.gripper.gripper_body.rod_seats_right",
+   "suppressed_reason": null
+  },
+  {
+   "code": "card-available",
+   "expected": null,
+   "level": "info",
+   "location": null,
+   "measured": null,
+   "message": "parts/arm.py:10 names NEMA 17: aicad has the card 'nema_motor' (aicad card nema_motor); follow it with self.follows(nema_motor.face(...), ...) so the build checks it",
+   "path": "arm",
+   "suppressed_reason": null
+  }
+ ],
+ "ok": true,
+ "parts": {
+  "arm": {},
+  "arm.base": {},
+  "arm.base.base_housing": {
+   "bbox": [
+    -125.0,
+    -72.0,
+    14.0,
+    145.0,
+    72.0,
+    101.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 1883.949
+  },
+  "arm.base.base_plate": {
+   "bbox": [
+    -120.0,
+    -120.0,
+    8.0,
+    120.0,
+    120.0,
+    14.0
+   ],
+   "colour": "#6F8FAF",
+   "mass_g": 931.0588
+  },
+  "arm.base.foot[0]": {
+   "bbox": [
+    -122.0,
+    -122.0,
+    0.0,
+    -102.0,
+    -102.0,
+    8.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 2.764602
+  },
+  "arm.base.foot[1]": {
+   "bbox": [
+    -122.0,
+    102.0,
+    0.0,
+    -102.0,
+    122.0,
+    8.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 2.764602
+  },
+  "arm.base.foot[2]": {
+   "bbox": [
+    102.0,
+    -122.0,
+    0.0,
+    122.0,
+    -102.0,
+    8.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 2.764602
+  },
+  "arm.base.foot[3]": {
+   "bbox": [
+    102.0,
+    102.0,
+    0.0,
+    122.0,
+    122.0,
+    8.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 2.764602
+  },
+  "arm.base.j1_bearing": {
+   "bbox": [
+    -26.0,
+    -26.0,
+    86.5,
+    26.0,
+    26.0,
+    101.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 120.0139
+  },
+  "arm.base.j1_belt": {
+   "bbox": [
+    -105.469,
+    -25.84079,
+    74.5,
+    25.84079,
+    25.84079,
+    80.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 3.283807
+  },
+  "arm.base.j1_motor": {
+   "bbox": [
+    -128.15,
+    -21.15,
+    22.0,
+    -78.85,
+    21.15,
+    88.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 280.2001
+  },
+  "arm.base.j1_pulley_large": {
+   "bbox": [
+    -27.20979,
+    -27.20979,
+    73.5,
+    27.20979,
+    27.20979,
+    102.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 52.20415
+  },
+  "arm.base.j1_pulley_small": {
+   "bbox": [
+    -106.5,
+    -6.5,
+    68.0,
+    -93.5,
+    6.5,
+    82.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 3.15736
+  },
+  "arm.forearm": {},
+  "arm.forearm.forearm_tube": {
+   "bbox": [
+    184.0,
+    -22.0,
+    190.5,
+    311.0,
+    22.0,
+    254.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 142.2188
+  },
+  "arm.forearm.j4_bearing": {
+   "bbox": [
+    300.0,
+    -17.5,
+    195.0,
+    311.0,
+    17.5,
+    230.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 42.33296
+  },
+  "arm.forearm.j4_servo": {
+   "bbox": [
+    254.0,
+    -10.0,
+    195.5,
+    294.5,
+    10.0,
+    249.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 34.44281
+  },
+  "arm.forearm.roll_housing": {
+   "bbox": [
+    290.5,
+    -22.0,
+    182.5,
+    372.0,
+    22.0,
+    242.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 176.2468
+  },
+  "arm.gripper": {},
+  "arm.gripper.gripper_body": {
+   "bbox": [
+    450.0,
+    -50.0,
+    192.5,
+    490.0,
+    50.0,
+    232.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 100.2181
+  },
+  "arm.gripper.gripper_servo": {
+   "bbox": [
+    459.45,
+    -6.2,
+    232.5,
+    491.55,
+    6.2,
+    265.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 13.40165
+  },
+  "arm.gripper.guide_rod[0]": {
+   "bbox": [
+    474.0,
+    -50.0,
+    219.5,
+    480.0,
+    50.0,
+    225.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 22.19535
+  },
+  "arm.gripper.guide_rod[1]": {
+   "bbox": [
+    474.0,
+    -50.0,
+    199.5,
+    480.0,
+    50.0,
+    205.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 22.19535
+  },
+  "arm.gripper.jaw[0]": {
+   "bbox": [
+    467.0,
+    22.0,
+    194.5,
+    532.0,
+    36.0,
+    230.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 27.65964
+  },
+  "arm.gripper.jaw[1]": {
+   "bbox": [
+    467.0,
+    -36.0,
+    194.5,
+    532.0,
+    -22.0,
+    230.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 27.65964
+  },
+  "arm.shoulder": {},
+  "arm.shoulder.j2_bearing[0]": {
+   "bbox": [
+    -11.0,
+    -59.0,
+    201.5,
+    11.0,
+    -52.0,
+    223.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 11.31445
+  },
+  "arm.shoulder.j2_bearing[1]": {
+   "bbox": [
+    -11.0,
+    55.0,
+    201.5,
+    11.0,
+    62.0,
+    223.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 11.31445
+  },
+  "arm.shoulder.j2_belt": {
+   "bbox": [
+    -143.969,
+    69.0,
+    115.3578,
+    97.14221,
+    75.0,
+    309.6422
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 7.24933
+  },
+  "arm.shoulder.j2_motor": {
+   "bbox": [
+    -159.65,
+    4.0,
+    191.35,
+    -117.35,
+    78.0,
+    240.65
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 334.4514
+  },
+  "arm.shoulder.j2_pulley_large": {
+   "bbox": [
+    -98.51121,
+    62.5,
+    113.9888,
+    98.51121,
+    77.0,
+    311.0112
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 718.7036
+  },
+  "arm.shoulder.j2_pulley_small": {
+   "bbox": [
+    -145.0,
+    62.5,
+    206.0,
+    -132.0,
+    76.5,
+    219.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 3.15736
+  },
+  "arm.shoulder.j2_shaft": {
+   "bbox": [
+    -4.0,
+    -66.0,
+    208.5,
+    4.0,
+    80.0,
+    216.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 57.60927
+  },
+  "arm.shoulder.shoulder_cheek[0]": {
+   "bbox": [
+    -30.0,
+    -62.0,
+    108.5,
+    38.0,
+    -52.0,
+    242.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 111.0912
+  },
+  "arm.shoulder.shoulder_cheek[1]": {
+   "bbox": [
+    -168.5,
+    52.0,
+    108.5,
+    38.0,
+    62.0,
+    242.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 338.1623
+  },
+  "arm.shoulder.turntable": {
+   "bbox": [
+    -95.0,
+    -95.0,
+    102.5,
+    95.0,
+    95.0,
+    108.5
+   ],
+   "colour": "#6F8FAF",
+   "mass_g": 579.7306
+  },
+  "arm.upper_arm": {},
+  "arm.upper_arm.elbow_housing": {
+   "bbox": [
+    170.0,
+    -24.0,
+    189.5,
+    230.0,
+    24.0,
+    235.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 80.47077
+  },
+  "arm.upper_arm.j3_bearing[0]": {
+   "bbox": [
+    189.0,
+    -24.0,
+    201.5,
+    211.0,
+    -17.0,
+    223.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 11.31445
+  },
+  "arm.upper_arm.j3_bearing[1]": {
+   "bbox": [
+    189.0,
+    17.0,
+    201.5,
+    211.0,
+    24.0,
+    223.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 11.31445
+  },
+  "arm.upper_arm.j3_belt": {
+   "bbox": [
+    45.17104,
+    35.0,
+    151.0085,
+    261.4915,
+    41.0,
+    273.9915
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 5.792717
+  },
+  "arm.upper_arm.j3_motor": {
+   "bbox": [
+    29.49,
+    -16.0,
+    191.35,
+    71.79,
+    50.0,
+    240.65
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 280.2001
+  },
+  "arm.upper_arm.j3_pulley_large": {
+   "bbox": [
+    137.1395,
+    28.5,
+    149.6395,
+    262.8605,
+    43.0,
+    275.3605
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 287.9816
+  },
+  "arm.upper_arm.j3_pulley_small": {
+   "bbox": [
+    44.14,
+    28.5,
+    206.0,
+    57.14,
+    42.5,
+    219.0
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 3.15736
+  },
+  "arm.upper_arm.j3_shaft": {
+   "bbox": [
+    196.0,
+    -29.0,
+    208.5,
+    204.0,
+    44.0,
+    216.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 28.80463
+  },
+  "arm.upper_arm.upper_link[0]": {
+   "bbox": [
+    -15.0,
+    -28.0,
+    189.5,
+    215.0,
+    -24.0,
+    235.5
+   ],
+   "colour": "#6F8FAF",
+   "mass_g": 105.8707
+  },
+  "arm.upper_arm.upper_link[1]": {
+   "bbox": [
+    -15.0,
+    24.0,
+    189.5,
+    215.0,
+    28.0,
+    235.5
+   ],
+   "colour": "#6F8FAF",
+   "mass_g": 105.8707
+  },
+  "arm.upper_arm.upper_spacer[0]": {
+   "bbox": [
+    4.0,
+    -24.0,
+    202.5,
+    24.0,
+    24.0,
+    222.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 24.384
+  },
+  "arm.upper_arm.upper_spacer[1]": {
+   "bbox": [
+    130.0,
+    -24.0,
+    202.5,
+    150.0,
+    24.0,
+    222.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 24.384
+  },
+  "arm.wrist": {},
+  "arm.wrist.flange": {
+   "bbox": [
+    440.0,
+    -22.0,
+    190.5,
+    450.0,
+    22.0,
+    234.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 18.60808
+  },
+  "arm.wrist.j5_servo": {
+   "bbox": [
+    313.0,
+    -4.0,
+    202.5,
+    367.0,
+    36.5,
+    222.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 34.44281
+  },
+  "arm.wrist.j6_servo": {
+   "bbox": [
+    402.5,
+    -10.0,
+    195.5,
+    443.0,
+    10.0,
+    249.5
+   ],
+   "colour": "#9A9A9A",
+   "mass_g": 34.44281
+  },
+  "arm.wrist.wrist_body": {
+   "bbox": [
+    330.0,
+    -14.0,
+    190.5,
+    439.0,
+    39.0,
+    254.5
+   ],
+   "colour": "#E8892B",
+   "mass_g": 148.5669
+  }
+ },
+ "tree": {
+  "arm": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.base": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.base.base_housing": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.base.base_plate": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "cut"
+   }
+  },
+  "arm.base.foot[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.1
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rubber"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.foot[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.1
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rubber"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.foot[2]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.1
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rubber"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.foot[3]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.1
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rubber"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.j1_bearing": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 4.9
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rolling_bearing"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.j1_belt": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.33
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "gt2_belt"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.j1_motor": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 3.79
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "stepper_motor"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.j1_pulley_large": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.base.j1_pulley_small": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.forearm": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.forearm.forearm_tube": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.forearm.j4_bearing": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 4.9
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rolling_bearing"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.forearm.j4_servo": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.15
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "servo"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.forearm.roll_housing": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.gripper": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.gripper.gripper_body": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.gripper.gripper_servo": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.6
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "servo_mg90s"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.gripper.guide_rod[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 7.85
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "steel"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.gripper.guide_rod[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 7.85
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "steel"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.gripper.jaw[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.gripper.jaw[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.shoulder": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.shoulder.j2_bearing[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 4.9
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rolling_bearing"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.j2_bearing[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 4.9
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rolling_bearing"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.j2_belt": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.33
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "gt2_belt"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.j2_motor": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 3.79
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "stepper_motor"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.j2_pulley_large": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.j2_pulley_small": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.j2_shaft": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 7.85
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "steel"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.shoulder.shoulder_cheek[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.shoulder.shoulder_cheek[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.shoulder.turntable": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "cut"
+   }
+  },
+  "arm.upper_arm": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.upper_arm.elbow_housing": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.upper_arm.j3_bearing[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 4.9
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rolling_bearing"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.j3_bearing[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 4.9
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "rolling_bearing"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.j3_belt": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.33
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "gt2_belt"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.j3_motor": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 3.79
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "stepper_motor"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.j3_pulley_large": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.j3_pulley_small": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.j3_shaft": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 7.85
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "steel"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.upper_arm.upper_link[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "cut"
+   }
+  },
+  "arm.upper_arm.upper_link[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 2.7
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "aluminium_6061"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "cut"
+   }
+  },
+  "arm.upper_arm.upper_spacer[0]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.upper_arm.upper_spacer[1]": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.wrist": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "project",
+    "inherited": true,
+    "value": "petg"
+   },
+   "process": {
+    "from": "project",
+    "inherited": true,
+    "value": "fdm"
+   }
+  },
+  "arm.wrist.flange": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  },
+  "arm.wrist.j5_servo": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.15
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "servo"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.wrist.j6_servo": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.15
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "servo"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "none"
+   }
+  },
+  "arm.wrist.wrist_body": {
+   "material": {
+    "density": {
+     "unit": "g/cm3",
+     "value": 1.27
+    },
+    "from": "own",
+    "inherited": false,
+    "value": "petg"
+   },
+   "process": {
+    "from": "own",
+    "inherited": false,
+    "value": "fdm"
+   }
+  }
+ }
+}

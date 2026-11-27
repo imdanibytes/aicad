@@ -116,7 +116,11 @@ def build_order(self, *, order=None, at=None, name: str | None = None, runs_at: 
     """The order this assembly's direct children go on, planned and verified (F1 spec §5), in `checks()`:
     `yield build_order(self)`. It plans by greedy disassembly read backwards: each step's own screws reached (each
     with its tool), a straight way on (a carriage along its rail, until clear of the rail's end), the parts held by
-    `joint()` alone coming with it, a sub-assembly as one unit; the order found is verified once more. Ties go the
+    `joint()` alone coming with it, a sub-assembly as one unit, unless no order frees the children so: then it opens
+    the sub-assemblies in the way, by itself (GitHub #48), their parts going on in this order's steps between their
+    siblings' ("block opened: block.cap goes on after crank"), what remains of each still one unit where it can, and
+    two parts locked in each other's way (a piston and its pinned rod in the bore) go on together, put together on
+    the bench first (`kernel.build_order`'s **Opening**); the order found is verified once more. Ties go the
     agent's `order=` first (a list of children in the order they go on), then a part others stand on first (one that
     holds them up: a part hung under another, screwed to it alone, goes on after it), then the larger, then by name.
     `at=` the positions each step is verified in, as `reach` takes them (`y.travel.to(150*mm)`, `any_of([...])`;

@@ -237,7 +237,7 @@ def _riders(assembly, kind) -> tuple:
     for value in vars(assembly).values():
         for m in value if isinstance(value, (list, tuple)) else (value,):
             k = m.kinematics() if hasattr(m, "kinematics") and callable(m.kinematics) else None
-            if k is not None and k.word in ("slide", "swing", "linkage") and m is not kind.motion:
+            if k is not None and k.word in ("slide", "swing", "linkage") and k.motion is not kind.motion:
                 found.setdefault(id(m), k)
     if not found:
         return ()

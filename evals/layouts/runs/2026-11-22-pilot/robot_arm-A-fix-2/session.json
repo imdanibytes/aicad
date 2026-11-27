@@ -1,0 +1,7 @@
+{
+ "object": "robot_arm",
+ "layout": "A",
+ "task": "fix",
+ "rep": 2,
+ "commit": "6ce0c245eec82461b885cfa43806bfc764df888a"
+}

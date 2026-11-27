@@ -19,6 +19,8 @@ _LINES = (
     "tap drill 59/64in 23.416mm (without a taper reamer); 1/16 to 2",
     '  NH34 = thread.nh("3/4")   ASME B1.20.7, "3/4-11.5 NH", the US garden hose thread: parallel, ISO 68-1\'s 60deg '
     "basic profile, class 2A/2B (2A's allowance 0.254mm), modelled and printed like a metric thread",
+    '  UNF34 = thread.unified("3/4-16 UNF")   ASME B1.1 Unified fine, 1/4-28 to 1-12: the 60deg Unified form, '
+    "classes 2A/2B, its 75% tap drill (11/16in, 17.46mm): a spin-on oil filter's thread, modelled like a metric one",
     "  M10.pitch_d 9.026mm, M10.minor_d 8.376mm (D1), M10.flank_angle 30deg (half the 60deg thread angle), "
     "M10.depth 0.812mm",
     "  NUT = thread.nut_hex(M10)   ISO 4032 (M3 to M20): 16mm across flats, 8.4mm thick: "

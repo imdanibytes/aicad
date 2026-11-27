@@ -50,8 +50,13 @@ def _figure(f) -> list | None:
     return [nominal, low, high, str(f.source), f.source.kind, f.source.url, f.source.note]
 
 
+# materials kits declared after the recording: the mech kit's bearing linings and its HTD belt (the engine)
+ADDED = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt"}
+
+
 def test_every_name_was_recorded_and_every_registered_material_is_among_them():
-    assert set(registry.names()) <= set(NAMES)
+    assert set(registry.names()) <= set(NAMES) | ADDED
+    assert not ADDED & set(NAMES)
     assert {"pc", "birch_plywood", "steel_c45", "extrusion_foo", "x_compound", "None"} <= set(NAMES)
 
 

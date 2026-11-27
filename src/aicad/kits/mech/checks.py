@@ -1171,6 +1171,12 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     `turns_ok(self, spin)` (a `mech.Spin`, alone): the whole turn by the rotor's revolved envelope, one period swept
     only for a pair that reaches inside it (`aicad.kits.mech.spin`).
 
+    `turns_ok(self, cams)` (a `mech.CamDrive`): the shaft turned and its followers lifted over the drive's range.
+    Drives timed to a linkage (`by=`) are that linkage's motion: `turns_ok(self, linkage)`,
+    `turns_ok(self, [linkage, intake, exhaust])` and `turns_ok(self, intake)` are one sweep, the linkage and every
+    drive timed to it moving on its one coordinate, each cam at its own ratio and timing, every pair of their parts
+    swept (`aicad.kits.mech.cam_drive`): no follower is left where it is built.
+
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""
     source = caller_source()
@@ -1190,9 +1196,13 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
              "allow": allow, "also": also}
     kind = None if listed else kinds[0]
     sweep = {"steps": steps, "over": over, "also": also, "allow": allow, "name": name}
-    if _is(kind, "slide", "swing", "linkage", "spin"):  # swept alone; their refusals come before a planetary's sun=
+    if _is(kind, "slide", "swing", "linkage", "spin", "cam"):  # swept alone; their refusals come before a planetary's sun=
         kind.check_args(given, source)
         return Mech(first, (kind,), source=source).sweep(**sweep)
+    if listed and any(_is(k, "cam") for k in kinds):  # an untimed cam drive in a list: its sweep refuses the others
+        kinds = tuple(sorted(kinds, key=lambda k: not _is(k, "cam")))
+        kinds[0].check_args(given, source)
+        return Mech(first, kinds, source=source).sweep(**sweep)
     if listed and any(_is(k, "spin") for k in kinds):
         raise _bad(f"turns: a Spin is proved alone, by its revolved envelope: mech.turns_ok(self, spin), and the "
                    f"other motions in their own turns_ok, got {value_text(second)}", source)

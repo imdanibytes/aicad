@@ -306,6 +306,8 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root
         if plan.default:
             lines += ["Default order: no build_order is declared in this model." if every_default else
                       "Default order: no build_order is declared on this assembly.", ""]
+        if plan.opened:  # GitHub #48: sub-assemblies whose parts go on between their siblings'
+            lines += [f"Opened: {'; '.join(plan.opened)}.", ""]
         on: list = []  # the parts the section's steps so far fitted
         rows = []  # each step's (number, BOM id or None, part, bits, notes)
         for i, s in enumerate(plan.steps, 1):

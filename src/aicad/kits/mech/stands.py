@@ -916,6 +916,10 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
                    f"against floor stops, got {value_text(friction)}", source)
     if not isinstance(linkage, Linkage):
         raise _bad(f"stands takes a mech.Linkage, got {value_text(linkage)}", source)
+    if linkage.slides:
+        raise _bad(f"stands reads a linkage held by its pins: {linkage.name}'s slides "
+                   f"({', '.join(s.name for s in linkage.slides)}) are not modelled yet (a slide holds square to its line, "
+                   f"and against a turn); check its statics another way", source)
     loads = list(loads) if isinstance(loads, (list, tuple)) else [loads]
     if not loads or not all(isinstance(x, (Push, Sling)) for x in loads):
         raise _bad("stands loads is a list of mech.Push(link, at, force) and mech.Sling(a, rail_a, b, rail_b, load=, "

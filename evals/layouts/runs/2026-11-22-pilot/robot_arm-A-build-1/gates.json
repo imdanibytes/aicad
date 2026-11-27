@@ -1,0 +1,15 @@
+{
+ "build": {
+  "ok": true,
+  "exit": 0,
+  "checks": 59,
+  "failed": [],
+  "errors": []
+ },
+ "test": {
+  "ok": true,
+  "exit": 0
+ },
+ "lint": [],
+ "passed": true
+}

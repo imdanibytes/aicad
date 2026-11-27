@@ -1,0 +1,41 @@
+# A 1.6 litre inline-4 petrol engine (78.5 x 82mm, 1,587cc), built to full depth: the bottom end first (the block,
+# the crank, the pistons and rods); the head, valvetrain, timing, oil and coolant, intake, exhaust and ignition follow.
+[project]
+process = "none"
+material = "steel"
+
+# grey iron for the block and caps: EN-GJL-250 (the built-in grey_iron). The rest are declared here.
+[materials.steel_42crmo4]
+density = "7.85g/cm3"      # the forged crankshaft and connecting rods (EN 10083-3 42CrMo4, quenched and tempered)
+
+[materials.steel_16mncr5]
+density = "7.85g/cm3"      # the case-hardened gudgeon pins (EN 10084 16MnCr5)
+
+[materials.aluminium_4032]
+density = "2.68g/cm3"      # the pistons: a hypereutectic-near Al-Si12CuMgNi forging alloy (AA 4032)
+
+[materials.cast_iron_piston_ring]
+density = "7.3g/cm3"       # the rings: grey cast iron, the top ring nitrided steel in practice (unread)
+
+# the head and the valvetrain
+[materials.aluminium_a356]
+density = "2.68g/cm3"      # the head and the cam caps: EN AC-42100 (AlSi7Mg0.3, A356), sand cast, T6
+
+[materials.steel_c45]
+density = "7.85g/cm3"      # the camshafts: EN 10083-2 C45, forged, the lobes induction hardened
+
+[materials.steel_x45crsi9_3]
+density = "7.7g/cm3"       # the intake valves: EN 10090 X45CrSi9-3, martensitic valve steel
+
+[materials.steel_x53crmnnin21_9]
+density = "7.8g/cm3"       # the exhaust valves: EN 10090 X53CrMnNiN21-9 ("21-4N"), austenitic valve steel
+
+[materials.sintered_iron]
+density = "7.0g/cm3"       # the valve guides and seat inserts: sintered steel, Cu infiltrated (the makers' grades)
+
+[materials.fkm]
+density = "1.9g/cm3"       # the valve stem seals' lips: fluoroelastomer
+
+# the intake, exhaust, ignition and top
+[materials.gasket_fibre]
+density = "1.7g/cm3"       # the intake manifold's gasket: elastomer-bonded aramid fibre on a perforated steel core

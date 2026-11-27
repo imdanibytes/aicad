@@ -307,6 +307,19 @@ class CoilSpring(Part):
                               f"coil to coil: draw it over {self.spec.d.value * self.spec.total:g}mm (its solid "
                               f"length)", source=source)
 
+    def sweep_tube(self) -> tuple:
+        """`(inner radius, outer radius, length)` mm along its own +z from its origin: the tube round every coil that
+        a build order's sweep reads for it (`kernel.envelope._envelope`, GitHub #68: a helix's sweep took seconds a
+        step), never less than the wire."""
+        s = self.spec
+        return s.D.value / 2 - s.d.value / 2, s.D.value / 2 + s.d.value / 2, self.length.value
+
+    def squeeze(self) -> float:
+        """How far (mm) its ends may be pressed together from as drawn, to its shortest working length
+        (`spec.shortest`): a build order may press a part resting on either end that far into it while another part
+        goes on (a valve spring compressor holding a retainer down while its collets go in: `kernel.states._pressed`)."""
+        return max(self.length.value - self.spec.shortest.value, 0.0)
+
     def build(self):
         s, L = self.spec, self.length.value
         d, r = s.d.value, s.D.value / 2

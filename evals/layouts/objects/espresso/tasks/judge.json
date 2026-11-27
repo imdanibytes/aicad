@@ -1,0 +1,16 @@
+{
+ "ripple": {
+  "by": [0, 0, 20],
+  "moved": ["espresso.group.group_body", "espresso.group.gasket", "espresso.group.shower_screen",
+            "espresso.group.dispersion_block", "espresso.portafilter.portafilter_body", "espresso.portafilter.basket",
+            "espresso.portafilter.handle"],
+  "fixed": ["espresso.case.chassis", "espresso.case.side_left", "espresso.case.side_right", "espresso.case.back_panel",
+            "espresso.case.drip_tray", "espresso.case.drip_grate", "espresso.case.feet[0]", "espresso.hydraulics.tank",
+            "espresso.hydraulics.tank_lid", "espresso.hydraulics.pump", "espresso.electrics.mains_inlet",
+            "espresso.electrics.power_switch", "espresso.electrics.earth_stud"],
+  "boxed": ["espresso.case.front_fascia", "espresso.case.top_cover", "espresso.electrics.pressure_gauge"]
+ },
+ "fix": {
+  "only": ["espresso.hydraulics.boiler"]
+ }
+}

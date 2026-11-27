@@ -414,6 +414,12 @@ _BELT_LINES = (
     "          belt leaves toward its first wrap; its length to cut is the path and both clamps' teeth, to an even mm;",
     "          open belt is sold by the 100mm",
     "  closed  closed=True: a loop between shafts, snapped to a Gates 2MR or hobby stock length its tensioner reaches",
+    "  profile profile=\"HTD 8M\": an 8mm-pitch curvilinear belt (a car's cam belt, an industrial drive), width 20, 25,",
+    "          30, 40, 50 or 85mm (Misumi H8M); its sprockets Pulley(spec=mech.htd8m_pulley(21, belt=25*mm)) (18 teeth",
+    "          up, unflanged by default; subclass Pulley to draw your own), its rollers Idler(spec=mech.htd8m_idler(",
+    "          60*mm)); belt_ok reads its own rules: 18 grooves least, idlers 50mm on the teeth and 120mm on the back",
+    "          (Elatech), the closed lengths sold (Misumi H8M, 288 to 2400mm), an 8mm tooth; SDP/SI's stiffness",
+    "          and working tension, its installed tension assumed (an automotive cam belt's)",
     "  plane   every wrap's belt port on one plane (its axis square to it) within 0.5mm and 0.25deg, the clamps' exits",
     "          on it: a belt that changes height or crosses (CoreXY) is bad-belt",
     "  bad-belt (at your line, with the fix): ends swapped (the belt doubles back on itself), a span that runs through",
@@ -587,3 +593,89 @@ _SCREWS = (
 def screws_text() -> str:
     """`aicad help screws` (no trailing newline)."""
     return "\n".join(_SCREWS)
+
+
+_PLAIN_BEARINGS = (
+    "Plain bearings (mech, aicad.kits.mech.plain_bearing): a journal in a pair of half shells in a housing bore.",
+    "",
+    "  shell = mech.BearingShellSpec(50*mm, 25*mm, 2*mm, wall_tol=(-0.013*mm, -0.015*mm), crush=0.05*mm, lining=\"alsn20\",",
+    "                         groove=4*mm, oil_hole=5*mm, tang=True)",
+    "    d the journal's nominal (the shell's bore as modelled), its width and wall; the wall made under nominal",
+    "    (wall_tol, upper and lower) leaves the oil clearance; crush is ISO 6524's crush height; lining a material",
+    "    with a bearing_pressure (alsn20 35MPa, cupb24sn4 60MPa, snsb8cu4 15MPa); shell.plain() the lower shell.",
+    "  self.upper = mech.BearingShell(shell)                    half a ring on +y round z, from z = 0 to width",
+    "  self.lower = mech.BearingShell(shell.plain()).at(0*mm, 0*mm, 0*mm, turn=180*deg)",
+    "    ports bore, back, bottom, top, split_a (+x), split_b (-x); bought, one BOM row each.",
+    "",
+    "  In checks():",
+    "  yield from mech.PlainBearing((self.upper, self.lower), journal=(self.crank, self.crank.main_1),",
+    "                               housing=(self.block, self.block.main_1), load=18*kN, speed=4000*rpm,",
+    "                               oil=\"SAE 10W-30\", oil_temp=100, min_film=1.5*um).checks()",
+    "    journal and housing: (part, feature) whose class the part declares (self.fit(self.main_1, \"g5\")), an",
+    "    ISO 286 class (\"g5\", \"H6\") or deviations (upper, lower), at the shells' d and d + 2 wall.",
+    "    oil clearance  the lined bore on the journal at their limits (fits.pair), against clearance=(0.0005, 0.001) of d.",
+    "    crush          the shell's crush less pi/2 x the bore's deviation, against crush=(0.0004, 0.0015) of the bore.",
+    "    specific load  F / (d b) against the lining's bearing_pressure (allowable= overrides).",
+    "    oil film       Sommerfeld's S = (R/c)^2 mu N / P and the short bearing's (Ocvirk) eccentricity at the least",
+    "                   and the most clearance: h_min = c (1 - e), against min_film (Trumpler's 0.00508 + 0.00004 d",
+    "                   mm unless given). Good to L/D about 1; one steady load at one speed (give the peak).",
+    "    oil= a mech.Oil or a name in mech.OILS (SAE 30, SAE 40, SAE 5W-30, SAE 10W-30, SAE 15W-40, ISO VG 32, 46,",
+    "    68: ASTM D341's Walther line through nu40 and nu100) with oil_temp= C; or viscosity= Pa s.",
+    "",
+    "  End float: mech.ThrustSpec(inner, outer, thickness, thickness_tol=(0*mm, -0.05*mm)), mech.ThrustWasher(spec)",
+    "    (half a flat ring on +y, ports bottom and face);",
+    "  yield from mech.EndFloat((30*mm, (0.05*mm, 0*mm)), [(24.95*mm, (0*mm, -0.05*mm)), WASHER, WASHER],",
+    "                           band=(0.05*mm, 0.25*mm)).checks()",
+    "    the space between the shaft's thrust faces over the stack between them (the web, the washers), worst case.",
+)
+
+
+def plain_bearings_text() -> str:
+    """`aicad help journals` (no trailing newline)."""
+    return "\n".join(_PLAIN_BEARINGS)
+
+
+_CAMS = (
+    "Cams (mech, aicad.kits.mech.cam_lift, camshaft, cam_drive): a lobe made from a lift curve, timed to a shaft's",
+    "turn, lifting followers.",
+    "",
+    "  curve = mech.LiftCurve(17*mm, 8*mm, 110*deg, at=1*mm, ramp=(0.25*mm, 25*deg), closing=1.0, positive=0.25)",
+    "    base circle radius, lift (ramps included), duration in CAM degrees at lift at= (0: seat to seat), a",
+    "    constant-velocity ramp each side (or None), the closing flank's length over the opening's, the flank's share",
+    "    under positive acceleration. Each flank a sin² positive pulse, then a sin² onset to a constant negative",
+    "    acceleration through the nose (built from acceleration, as Norton's SCCA family): lift, velocity,",
+    "    acceleration and jerk continuous but at the ramps' feet (a velocity step: the lash taken up).",
+    "    curve.lift(θ), velocity(θ), acceleration(θ), jerk(θ): mm, per cam degree, θ from the nose;",
+    "    duration_at(1*mm), event, opening, closing_length, peaks, min_radius, follower_acceleration(θ, speed).",
+    "  lobe = mech.Lobe(curve, width=14*mm, z=20*mm, phase=90*deg, roller=None)",
+    "    the outline: a flat follower's envelope (x = p cos ψ - p' sin ψ, y = p sin ψ + p' cos ψ, p = base + lift),",
+    "    a concave flank refused (bad-cam); roller=r: the pitch curve offset by r, an undercut refused.",
+    "  self.camshaft = mech.Camshaft([lobe, ...], d=20*mm, length=100*mm, journals=[(z, d, width)])",
+    "  self.cam = mech.Cam(lobe, bore=10*mm)              one disc lobe (a pump's cam)",
+    "    along its own +z; ports axis, front, back, face_<i> (a Cam: axis, face, bottom, top).",
+    "",
+    "  The motion, in build():",
+    "  self.cams = mech.CamDrive(self.camshaft, [mech.CamFollower(self.valves[i], i, along=\"-z\", lash=0.2*mm,",
+    "                            face=30*mm, spring=SPRING, installed=37*mm, rides=[self.head]) for i in ...],",
+    "                            axis=\"+x\", origin=(0, 0, 80), by=self.cycle, ratio=0.5, timing=-20*deg)",
+    "  self.cams.place()                                   the shaft turned, each follower at its lift",
+    "    a follower's own origin where it meets the base circle, its own +z toward the cam; lift(θ - phase) on the",
+    "    first follower's line, θ = ratio x drive + timing; by= a mech.Linkage: its drive's angle and range",
+    "    (range=, at= otherwise: the cam's own turn). cams.lift(i, a), travel(i, a), cam_turn(a), to(a*deg).",
+    "",
+    "  In checks():",
+    "  yield mech.turns_ok(self, self.cycle)               pistons and every drive timed to the crank swept",
+    "    together (one coordinate, each cam at its own ratio and timing); [cycle, intake, exhaust] is the same",
+    "  yield from self.cams.checks(speed=6500*rpm, margin=1.2, allowable=1200*MPa, bind=0.5*mm, edge=1*mm)",
+    "    follower acceleration  the peaks at the drive's speed (max_accel= a limit)",
+    "    no float               the spring at every lift >= margin x the train's mass x its deceleration",
+    "    coil bind              installed - (lift - lash) >= the spring's solid length + bind",
+    "    contact stress         Hertz line contact at the nose and on the flanks, at rest and at speed",
+    "    follower face          max |p'| within the flat face's radius less edge (a roller: its pressure angle)",
+    "  self.port(\"cycle\", self.cycle); aicad render --animate cycle   the crank and every drive timed to it",
+)
+
+
+def cams_text() -> str:
+    """`aicad help cams` (no trailing newline)."""
+    return "\n".join(_CAMS)

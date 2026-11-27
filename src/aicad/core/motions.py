@@ -122,6 +122,17 @@ def sum_shifts(shifts) -> tuple:
     return tuple(frames.values())
 
 
+class Settles:
+    """A motion whose parts settle back once a part holding them off is taken off (GitHub #73: a cam's followers
+    drop onto their seats with its shaft out, their springs pushing them there). `settled(off)`: the moves that seat
+    them, `((part, motion), ...)` as a `Moved`'s, with `off(part)` telling whether a part is off; `()` while nothing
+    has let them go. A build order reads them under each state it tries (`kernel.settle`), from the motions its
+    assembly holds as attributes."""
+
+    def settled(self, off) -> tuple:
+        return ()
+
+
 @dataclass(frozen=True, eq=False)
 class Moved:
     """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a

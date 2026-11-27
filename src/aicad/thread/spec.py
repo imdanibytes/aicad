@@ -86,6 +86,12 @@ NPT = {"1/16": (27, 0.3125, 0.27118, 0.160, 0.2611, 0.246, "D"),
        "2": (11.5, 2.375, 2.26902, 0.436, 0.7565, 2 + 7 / 32, "2 7/32")}
 # ASME B1.20.7: size -> (threads per inch, basic major in, class 2A's allowance in, 2B's least minor in)
 NH = {"3/4": (11.5, 1.0725, 0.010, 0.9595)}
+# ASME B1.1 UNF: size -> (threads per inch, class 2A's allowance in, tap drill in (a 75% thread), the drill's name),
+# from memory of the standard's table and the tap charts (Machinery's Handbook): no table was read
+UNF = {"1/4": (28, 0.0008, 0.213, "#3"), "5/16": (24, 0.0009, 0.272, "I"), "3/8": (24, 0.0010, 0.332, "Q"),
+       "7/16": (20, 0.0011, 25 / 64, "25/64"), "1/2": (20, 0.0011, 29 / 64, "29/64"),
+       "9/16": (18, 0.0012, 33 / 64, "33/64"), "5/8": (18, 0.0012, 37 / 64, "37/64"),
+       "3/4": (16, 0.0014, 11 / 16, "11/16"), "7/8": (14, 0.0015, 13 / 16, "13/16"), "1": (12, 0.0018, 59 / 64, "59/64")}
 TAPER = 1 / 16  # ISO 7-1 and ASME B1.20.1: the taper on diameter
 INCH = 25.4  # mm
 NPT_DEPTH = 0.8  # h/P, ASME B1.20.1's thread height
@@ -672,12 +678,24 @@ def nut_hex(t: ThreadSpec) -> NutHex:
     return NutHex(spec.s.value * mm, spec.m.value * mm, f"{spec.standard} hex nuts: s and m ({spec.source})")
 
 
+def unified_allowance(d: float, p: float) -> float:
+    """ASME B1.1's class 2A allowance (in) on the pitch diameter of a d-inch thread at pitch p in: 0.300 of class 2A's
+    pitch diameter tolerance, Td2 = 0.0015 d^(1/3) + 0.0015 sqrt(LE) + 0.015 p^(2/3) at the length of engagement
+    LE = 9p (from memory of the standard's formulas: within 0.00025in of the UNF table's rows, 0.0015in at 3/4-16
+    against its 0.0014)."""
+    return 0.300 * (0.0015 * d ** (1 / 3) + 0.0015 * math.sqrt(9 * p) + 0.015 * p ** (2 / 3))
+
+
 def unified(name: str, hand: str = "right") -> ThreadSpec:
     """A unified inch thread (ASME B1.1): `"1/4-20"` (UNC), `"1/4-28"` (UNF), `"#10-32"`, `"1-1/2-6 UNC"`: ISO 68-1's
-    60deg basic profile at 25.4/tpi, modelled and printed like a metric thread; class 2A on the drawing."""
+    60deg basic profile at 25.4/tpi, modelled and printed like a metric thread; class 2A on the drawing. A UNF size
+    alone (`"3/4"`, 1/4 to 1) is its fine thread (`UNF`'s rows: 3/4-16 UNF, a spin-on oil filter's), whose tap drill
+    is the table's 75% thread (11/16in); another size's is d - P."""
 
     source = caller_source()
     _hand(hand, source)
+    if isinstance(name, str) and name.strip() in UNF:
+        name = f"{name.strip()}-{UNF[name.strip()][0]} UNF"
     m = _UNIFIED.fullmatch(name.strip()) if isinstance(name, str) else None
     if m is None:
         raise ThreadError(f'a unified thread is named like "1/4-20", "#10-32" or "1-1/2-6 UNC", got '
@@ -693,8 +711,10 @@ def unified(name: str, hand: str = "right") -> ThreadSpec:
         listed = ", ".join(f"{x:g}" for x in (coarse, *fines) if x)
         raise ThreadError(f"{name}: ASME B1.1 gives {size} {listed} threads per inch", source=source)
     d = fastener_threads.d_of(size)
+    row = UNF.get(size) if series == "UNF" else None
+    drill = None if row is None else round(row[2] * INCH, 6) * mm
     spec = ThreadSpec(f"{raw}-{tpi} {series}", "unified", round(d, 6) * mm, round(INCH / tpi, 6) * mm, hand,
-                      f"{ISO_68_1}; {ASME_B1_1}", size=size)
+                      f"{ISO_68_1}; {ASME_B1_1}", drill=drill, size=size)
     spec.check_foot(source)
     return spec
 

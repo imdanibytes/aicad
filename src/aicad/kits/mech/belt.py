@@ -45,6 +45,7 @@ class WrapSpec:
     flange_h: float | None
     loaded: bool
     label: str
+    profile: str | None = None  # a pulley's or idler's belt profile ("GT2", "HTD 8M"); a bearing's None
 
 
 @dataclass(frozen=True, eq=False)
@@ -94,14 +95,16 @@ def wrap_spec(item, source) -> tuple[tuple, WrapSpec]:
 
     if isinstance(item, Pulley):
         s = item.spec
-        return (item,), WrapSpec("pulley", s.teeth, s.od.value, s.pd.value, s.face.value, True,
-                                 (s.flange_d.value - s.od.value) / 2, True, f"{item.path} ({s.teeth}T pulley)")
+        flange_h = (s.flange_d.value - s.od.value) / 2 if s.flanged else None
+        return (item,), WrapSpec("pulley", s.teeth, s.od.value, s.pd.value, s.face.value, s.flanged, flange_h, True,
+                                 f"{item.path} ({s.teeth}T pulley)", s.profile)
     if isinstance(item, IdlerPart):
         s = item.spec
         teeth = f"{s.teeth}T" if s.teeth else f"smooth Ø{s.od.value:g}"
-        pd = s.teeth * 2 / 3.141592653589793 if s.teeth else None
-        return (item,), WrapSpec("idler", s.teeth, s.od.value, pd, s.face.value, True,
-                                 (s.flange_d.value - s.od.value) / 2, False, f"{item.path} ({teeth} idler)")
+        pd = s.teeth * s.pitch.value / 3.141592653589793 if s.teeth else None
+        flange_h = (s.flange_d.value - s.od.value) / 2 if s.flanged else None
+        return (item,), WrapSpec("idler", s.teeth, s.od.value, pd, s.face.value, s.flanged, flange_h, False,
+                                 f"{item.path} ({teeth} idler)", s.profile)
     parts = item.parts if isinstance(item, IdlerStack) else _bearings(item, source)
     if parts is None:
         raise BeltError(f"a belt wraps a Pulley, an Idler, a BallBearing or a stack of them (mech.IdlerStack([...])), got "
@@ -133,8 +136,9 @@ def _end(port, what: str, source) -> Port:
 
 
 class Belt(Part):
-    """`mech.Belt(wraps, *, ends=None, closed=False, width=6*mm, tensioner=None, lockable=True, tension=None)` (G2b
-    spec §2): a GT2 belt round `wraps` (`[(wrap, "ccw" | "cw"), ...]`, in order along the belt), either open, from
+    """`mech.Belt(wraps, *, ends=None, closed=False, width=6*mm, tensioner=None, lockable=True, tension=None,
+    profile="GT2")` (G2b spec §2): a GT2 belt (or `profile="HTD 8M"`, an 8mm-pitch curvilinear belt 20 to 85mm wide:
+    a cam belt; its pulleys `htd8m_pulley` specs, its idlers `htd8m_idler`) round `wraps` (`[(wrap, "ccw" | "cw"), ...]`, in order along the belt), either open, from
     `ends[0]` to `ends[1]` (its clamps' ports, the carriage's), or `closed` (a loop). `width` 6 or 9mm. `tensioner`
     the `Slide` that moves one of its idlers (the travel `belt_ok` checks), `lockable=False` when it is a free spring.
     Assign it in an Assembly's `build()`: it is a child part, its body the band the kernel builds along its path; never
@@ -150,9 +154,9 @@ class Belt(Part):
     flexible = Flexible("aicad.kernel.belts:BeltBody")  # a sweep re-solves its band at each pose (`aicad.flexible`)
 
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
-                 tension=None):
+                 tension=None, profile="GT2"):
         from aicad.kits.mech.slide import Slide
-        from aicad.kits.mech.catalogue.drive_data import gt2_belt
+        from aicad.kits.mech.catalogue.drive_data import PITCH, belt_spec
 
         source = caller_source()
         super().__init__()
@@ -178,7 +182,16 @@ class Belt(Part):
             if not isinstance(ends, (list, tuple)) or len(ends) != 2:
                 raise BeltError(f"ends is (clamp_a, clamp_b), two ports, got {value_text(ends)}", source=source)
             ends = tuple(_end(p, f"end {i}", source) for i, p in enumerate(ends))
-        spec = gt2_belt(require(width, "length", "Belt width", source))
+        if profile not in PITCH:
+            raise BeltError(f"profile is one of {', '.join(map(repr, PITCH))}, got {value_text(profile)}",
+                            source=source)
+        spec = belt_spec(profile, require(width, "length", "Belt width", source))
+        for w in made:
+            if w.spec.teeth and w.spec.profile != profile:
+                raise BeltError(f"{w.spec.label} is a {w.spec.profile} wrap on a {profile} belt: a toothed wrap meshes "
+                                f"with its own profile's belt (its spec's profile=)", source=source)
+        if profile != "GT2":
+            object.__setattr__(self, "material", "htd_belt")
         if tensioner is not None:
             if not isinstance(tensioner, Slide) or not any(p in tensioner.moving for w in made for p in w.parts):
                 raise BeltError(f"tensioner is the mech.Slide that moves one of this belt's idlers (its part or a "
@@ -187,7 +200,7 @@ class Belt(Part):
             tension = require(tension, "force", "Belt tension", source)
             if not tension.value > 0:
                 raise BeltError(f"tension is the belt's span tension, a force over 0 (Gates' general for a "
-                                f"{spec.width.value:g}mm GT2 is {spec.t_general}), got {tension}", source=source)
+                                f"{spec.width.value:g}mm {spec.profile} is {spec.t_general}), got {tension}", source=source)
         for name, value in (("_wraps", tuple(made)), ("_ends", ends), ("_closed", bool(closed)), ("_spec", spec),
                             ("_tensioner", tensioner), ("_lockable", bool(lockable)), ("_tension", tension),
                             ("_belt_source", source)):

@@ -1,0 +1,74 @@
+"""The cooling's parts: the water pump (housing, back plate, shaft, impeller, bearing, seal, pulley; the pulley a wrap
+of the cam belt), the outlet's O-ring, the thermostat and its housing on the head's rear face, and the plug in the
+head's intake water gallery's front mouth. In the engine's axes. Its ports: `inlet` (the pump's spigot's mouth) and
+`outlet` (the thermostat housing's), what the engine's coolant check (`model/coolant.py`) opens the circuit at."""
+from aicad import Assembly, mm
+from aicad.kits import fluid, mech
+from aicad.parts import LipSeal, Screw
+from model.cooling.dims import (
+    BOSS_FRONT,
+    CAVITY_FRONT,
+    OUTLET,
+    PUMP_BOLTS,
+    PUMP_Y,
+    PUMP_Z,
+    SHAFT_FRONT,
+    STAT_BACK,
+    STAT_BODY,
+    STAT_BOLTS,
+    STAT_Y,
+    STAT_Z,
+    WALL_FRONT,
+)
+from model.cooling.pump import (
+    OUTLET_GLAND,
+    SEAL,
+    Impeller,
+    PumpPulley,
+    PumpShaft,
+    WaterPumpHousing,
+    WaterPumpPlate,
+)
+from model.cooling.thermostat import STAT_GLAND, Thermostat, ThermostatHousing
+from model.dims import BLOCK_FRONT
+from model.head.dims import WATER_Y, WATER_Z
+from model.lubrication.assembly import plug
+
+PUMP_BOLT = 35.0        # ISO 4017 M6 x 35: the housing's 20 and the plate's 4, 11 into the block
+STAT_BOLT = 45.0        # ISO 4017 M6 x 45: the housing's 34, 11 into the head
+GALLERY_PLUG = "DIN 908 M14x1.5"
+
+
+class Cooling(Assembly):
+    def build(self):
+        self.pump_housing = WaterPumpHousing()
+        self.pump_plate = WaterPumpPlate()
+        self.pump_shaft = PumpShaft().at(SHAFT_FRONT * mm, PUMP_Y * mm, PUMP_Z * mm, axis="+x")
+        self.impeller = Impeller()
+        self.pump_bearing = mech.BallBearing("6202").at(BOSS_FRONT * mm, PUMP_Y * mm, PUMP_Z * mm, axis="+x")
+        self.pump_seal = LipSeal(SEAL).at(CAVITY_FRONT * mm, PUMP_Y * mm, PUMP_Z * mm, axis="-x")
+        self.pump_pulley = PumpPulley().at(SHAFT_FRONT * mm, PUMP_Y * mm, PUMP_Z * mm, axis="+x")
+        oy, oz = OUTLET
+        self.outlet_ring = fluid.ORing(OUTLET_GLAND, 0 * mm).at(BLOCK_FRONT * mm, oy * mm, oz * mm, axis="+x")
+        self.pump_bolts = [Screw("ISO 4017 M6", length=PUMP_BOLT * mm).at(WALL_FRONT * mm, y * mm, z * mm, axis="+x")
+                           for y, z in PUMP_BOLTS]
+        # the thermostat on the head's rear face; the intake gallery's front mouth plugged
+        self.stat_housing = ThermostatHousing()
+        self.thermostat = Thermostat()
+        self.ride(self.thermostat, on=self.stat_housing)  # dropped into its housing's recess, then bolted on with it
+        self.stat_ring = fluid.ORing(STAT_GLAND, 0 * mm).at(STAT_BACK * mm, STAT_Y * mm, STAT_Z * mm, axis="-x")
+        end = STAT_BACK + STAT_BODY
+        self.stat_bolts = [Screw("ISO 4017 M6", length=STAT_BOLT * mm).at(end * mm, y * mm, z * mm, axis="-x")
+                           for y, z in STAT_BOLTS]
+        self.gallery_ring, self.gallery_plug = plug(GALLERY_PLUG, (BLOCK_FRONT, WATER_Y, WATER_Z), "+x", (-1, 0, 0))
+        for part in (*self.pump_bolts, *self.stat_bolts, self.gallery_plug):
+            self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
+                       "tap drill's bore): its engagement is screw_fits'")
+        for ring in (self.outlet_ring, self.stat_ring):
+            self.allow("parts-overlap", on=ring, reason="an O-ring drawn squeezed: it overlaps both faces it seals by "
+                       "its squeeze")
+        self.port("inlet", self.pump_housing.mouth)
+        self.port("outlet", self.stat_housing.mouth)
+
+    def checks(self):
+        yield mech.fits_ok(self)

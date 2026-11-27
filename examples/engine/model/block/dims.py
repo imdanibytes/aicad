@@ -1,0 +1,79 @@
+"""Dimensions the block's parts share (mm), in the engine's axes (the block is placed at the engine's origin)."""
+
+from model.dims import BLOCK_FRONT, BLOCK_REAR, BORE, BULKHEAD_W, DECK_Z, MAIN_X, SUMP_Z
+
+# the outside, a section across x: (y, z) on the +y side, mirrored; every cast wall drafted 1.2deg or more away from
+# its parting lines (the crank's axis, z 0, for the skirt; the shoulder, z 85, for the barrel)
+OUTLINE = ((90.5, SUMP_Z), (92.5, 0.0), (91.5, 45.0), (60.0, 85.0), (57.5, DECK_Z))
+
+# the crankcase bays between the bulkheads, a section across x: (y, z) on the +y side (cored)
+BAY = ((84.0, SUMP_Z), (84.0, 40.0), (62.0, 75.0), (45.0, 88.0))
+BAY_TOP = 88.0          # the bays' roof: the bores open into it
+BORE_BOTTOM = 64.0      # the bores run on down through the bulkheads' tops to here (the skirts at BDC reach 68)
+BAYS = tuple((MAIN_X[i] + BULKHEAD_W / 2, MAIN_X[i + 1] - BULKHEAD_W / 2) for i in range(len(MAIN_X) - 1))
+END_BULKHEADS = ((BLOCK_FRONT, MAIN_X[0] + BULKHEAD_W / 2), (MAIN_X[-1] - BULKHEAD_W / 2, BLOCK_REAR))
+
+# the bores' barrels and the water jacket round them (cored: closed deck)
+BORE_WALL = 5.5         # the barrel's wall round each bore
+JACKET = 6.5            # the jacket's width round the barrels
+BARREL_R = BORE / 2 + BORE_WALL          # 44.75: siamese (the barrels overlap between cylinders)
+JACKET_R = BARREL_R + JACKET             # 51.25
+DECK_T = 8.3            # the deck's thickness over the jacket
+JACKET_TOP = DECK_Z - DECK_T             # 190
+JACKET_BOTTOM = 110.0
+TRANSFER = 10.0         # the coolant transfer holes through the deck (to the head's jacket)
+TRANSFER_Y = (BARREL_R + JACKET_R) / 2   # 48: in the jacket's middle
+CORE_PLUG_D = 32.0      # the core plug holes (the jacket core's prints), on the exhaust side
+CORE_PLUG_X = (-86.0, 0.0, 86.0)
+CORE_PLUG_Z = 150.0
+
+# the main caps and their bolts
+CAP_SEAT_Y = 48.0       # the cap's register, each side of the middle
+CAP_H = 40.0            # the cap's depth under the joint (z 0)
+CAP_BOLT_Y = 38.0       # the cap bolts each side of the middle
+CAP_BOLT = 60.0         # ISO 4017 M10 x 60: 40 through the cap, 20 (2d in grey iron) into the bulkhead's tap
+CAP_TAP_DEPTH = 26.0
+CAP_TAP_THREAD = 21.0
+
+
+def cap_x(i: int) -> float:
+    """Main cap i's middle along x: on its main, but the end caps on their wider end bulkheads."""
+    if i == 0:
+        return (END_BULKHEADS[0][0] + END_BULKHEADS[0][1]) / 2
+    if i == len(MAIN_X) - 1:
+        return (END_BULKHEADS[1][0] + END_BULKHEADS[1][1]) / 2
+    return MAIN_X[i]
+
+
+def cap_width(i: int) -> float:
+    return END_BULKHEADS[0][1] - END_BULKHEADS[0][0] if i in (0, len(MAIN_X) - 1) else BULKHEAD_W
+
+
+# the oil gallery: a boss cast along the exhaust side's shoulder, drilled from the front, plugged at both ends; high
+# enough that each feed, radial from its main bore, passes over the cap bolts' taps. The boss stands on the skirt's
+# corner (z 45) and goes straight up from it (its outside milled flat for the switch's seat), its top sloping up into
+# the barrel's wall, so a mould drawn up along +z leaves it with nothing overhanging
+GALLERY_Y = -77.0
+GALLERY_Z = 76.0
+GALLERY_D = 11.0
+SWITCH_FACE = -91.5     # the boss's outside (its side 3): over the skirt's corner, milled flat for the switch's seat
+GALLERY_BOSS = ((SWITCH_FACE, 45.0), (-58.0, 85.0), (-57.0, 115.0), (SWITCH_FACE, 92.0))
+GALLERY_BOSS_TOP = 2    # the boss's side sloping up into the barrel
+GALLERY_BOSS_FACE = 3   # its outside
+GALLERY_PLUG = "DIN 908 M14x1.5"
+FEED_D = 7.0            # the feeds from the gallery to each main bore's crown (the upper shell's oil hole)
+# the head's oil: from the gallery a cross drilling at each end of the block (in from the boss's face, plugged there,
+# through the gallery) to a riser up through the deck under the gasket's hole and the head's riser
+RISERS = ((-180.0, -48.0), (180.0, 48.0))  # (x, y): model/head/dims.py OIL_RISER
+RISER_Z = 80.0          # the cross drillings' height (through the gallery's 70.5 to 81.5)
+RISER_D = 8.0
+RISER_PLUG = "DIN 908 M10x1"
+JACKET_INLET = (-34.0, 150.0, 14.0, 24.0)  # the water pump's outlet into the jacket: (y, z), diameter, depth
+SWITCH_X = 150.0        # the oil pressure switch, into the gallery boss
+SWITCH_THREAD = "M12x1.5"
+
+# the head's dowels in the deck (ISO 2338 10 m6), outside the jacket
+DOWEL = "ISO 2338 10 m6"
+DOWEL_LEN = 20.0
+DOWEL_HOLE = 12.0       # how deep each goes into the deck
+DOWELS = ((-168.0, -50.0), (168.0, 50.0))

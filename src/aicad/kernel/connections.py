@@ -24,6 +24,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.catalog import Bolt
 from aicad.kernel.common import moved_xyz
 from aicad.kernel.nondestructive import nd_common
 from aicad.errors import AicadError
@@ -32,6 +33,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
 from aicad.structure.kernel.sections_solved import _boundary, props
 from aicad.kernel.units import uname, unit_of
+from aicad.thread.spec import ThreadSpec
 from aicad.traits import capable, has
 
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
@@ -268,10 +270,20 @@ def _apart(w: np.ndarray, *bores: _Bore) -> float:
     return float(np.linalg.norm(w))
 
 
+def _same_size(bolt: Bolt, bare: ThreadSpec) -> bool:
+    """Whether catalog screw `bolt` fits the bare thread `bare` (its nominal diameter and pitch): the screw a
+    clearance hole names, driven into a tap of that thread."""
+    return abs(bolt.d.value - bare.d.value) <= 1e-9 and abs(bolt.pitch.value - bare.pitch.value) <= 1e-9
+
+
 def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> ScrewConnection:
     """A screw from `head`'s part into `into`'s, along `e`, entering `into`'s bore at `at` along `e`."""
     spec = into.holes.spec
     item = spec.item.bolt if spec.purpose in ("insert", "clinch_thread") else spec.item
+    if isinstance(item, ThreadSpec) and head.holes.spec is not None:  # a tap of a bare thread (hole.tapped(
+        given = head.holes.spec.item  # thread.metric("M6"))): the screw is the clearance hole's, where it is that size
+        if isinstance(given, Bolt) and _same_size(given, item):
+            item = given
     point = into.mouth + (at - float(into.mouth @ e)) * e
     return ScrewConnection(head.kid, into.kid, tuple(float(x) for x in point), tuple(float(x) for x in e), item, kind,
                  bool(getattr(spec, "slot", None)), head.holes, into.holes)

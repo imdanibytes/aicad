@@ -1,0 +1,386 @@
+"""A grown body (grown bodies spec §3): a part's body laid out from what it must do, then drawn in a form.
+
+    self.plane = Datum.frame(normal="+x")
+    self.body = Grow(self.plane, thickness=20 * mm,
+                     space=Sketch.rect(96 * mm, 40 * mm).at(0 * mm, -20 * mm),
+                     keep=[Grow.boss((38 * mm, -20 * mm), Sketch.rect(14 * mm, 40 * mm)), ...],
+                     avoid=[Sketch.circle(27 * mm)],
+                     loads=[Grow.bearing((0 * mm, 0 * mm), 27 * mm, 20.3 * kN, toward=(0, -1))],
+                     supports=[Grow.fixed((38 * mm, -2 * mm)), Grow.guided((48 * mm, -20 * mm), "v"), ...],
+                     form="soft", margin=3)
+
+Everything lies in the plane's (u, v): a point is `(u, v)` (two lengths) or a port of the part (its frame's origin,
+projected onto the plane), a sketch is placed in the plane by `.at(u, v)` (or `.at(u, v, turn=)`), a force is
+`(fu, fv)`. The kernel lays the members out (`aicad.kernel.grow.layout`), draws the region in the form
+(`aicad.kernel.grow.form`) and sweeps it `thickness` along the plane's normal, drafted by the process's taper
+(narrower away from the plane). The process's rules (`aicad.kernel.grow.rules.grow_rules_of`) set the thinnest member,
+the corner radii, the taper and the allowables; `min_member=` and `round=` override its thinnest member and its corner
+radii.
+
+Faces: `start` (on the plane), `end` (the far face), `side` (every grown side face) and `keep[i]` (the side faces
+lying on keep i's outline: a boss's flanks, a ring's bore). Each `Grow` brings its own check, `grown_ok`
+(`GrownOk`, `grown_checks`): the drawn region re-read as a frame and every member's stress held within the allowable
+over the margin.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+from dataclasses import dataclass, field
+from numbers import Real
+
+from aicad.core.declaration import Declaration, Measured
+from aicad.core.directions import DIRECTIONS
+from aicad.core.features import _face_refs
+from aicad.core.graph import Feature, ModelError, Ref, bad_feature_args as _args
+from aicad.core.part import Port
+from aicad.core.sketch import Sketch
+from aicad.core.sketch_path import SketchPath
+from aicad.core.units import Quantity, require, to_mm, value_text
+from aicad.errors import UnknownRoleError, caller_source
+
+OBJECTIVES = ("mass", "cost")
+BEARING_NODES = 9  # the least nodes a bearing's load is spread over (cosine over its loaded half)
+_PLANE_AXES = {"+u": (1.0, 0.0), "-u": (-1.0, 0.0), "+v": (0.0, 1.0), "-v": (0.0, -1.0), "u": (1.0, 0.0),
+               "v": (0.0, 1.0)}
+
+
+def _number(x) -> bool:
+    return isinstance(x, Real) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _at(value, what: str, source: str | None):
+    """A point in the plane: `(u, v)` in mm, or a `Port` of the part (resolved by the kernel)."""
+    if isinstance(value, Port):
+        return value
+    if isinstance(value, (tuple, list)) and len(value) == 2 and all(isinstance(c, Quantity) for c in value):
+        return tuple(to_mm(c, f"{what} {axis}", source) + 0.0 for c, axis in zip(value, "uv"))
+    raise _args(f"{what} is a point in the plane, (u, v) as two lengths like (10*mm, -5*mm), or a port of the part; "
+                f"got {value_text(value)}", source)
+
+
+def _direction(value, what: str, source: str | None) -> tuple:
+    """A direction: `("plane", (du, dv))` for a unit (u, v) or `"+u"` ... `"-v"`, or `("part", (x, y, z))` for a
+    direction in the part's axes (`"+x"` ... `"-z"`, or a 3-tuple), which the kernel projects onto the plane."""
+    if isinstance(value, str) and value in _PLANE_AXES:
+        return ("plane", _PLANE_AXES[value])
+    if isinstance(value, str) and value in DIRECTIONS:
+        return ("part", DIRECTIONS[value])
+    if isinstance(value, str) and value in ("x", "y", "z"):
+        return ("part", DIRECTIONS["+" + value])
+    if isinstance(value, (tuple, list)) and len(value) in (2, 3) and all(_number(c) for c in value):
+        n = math.sqrt(sum(float(c) ** 2 for c in value))
+        if n > 0:
+            unit = tuple(float(c) / n for c in value)
+            return ("plane", unit) if len(value) == 2 else ("part", unit)
+    raise _args(f"{what} is a direction in the plane, (du, dv) like (0, -1) or \"+u\" ... \"-v\", or one in the part's "
+                f"axes, \"+x\" ... \"-z\" (it must lie in the plane); got {value_text(value)}", source)
+
+
+def _length(value, what: str, source: str | None, *, positive: bool = True) -> float:
+    x = to_mm(value, what, source)
+    if positive and not x > 0:
+        raise _args(f"{what} is more than 0mm, got {value_text(value)}", source)
+    return x + 0.0
+
+
+def _sketch(value, what: str, source: str | None) -> Sketch:
+    """A closed sketch placed in the plane by `.at(u, v[, turn=])` or not at all."""
+    if isinstance(value, SketchPath):
+        raise value.not_closed(source)
+    if not isinstance(value, Sketch):
+        raise _args(f"{what} is a closed Sketch, like Sketch.rect(96*mm, 40*mm).at(0*mm, -20*mm), got "
+                    f"{value_text(value)}", source)
+    if value.kind == "text":
+        raise _args(f"{what} is a closed outline, not lettering", source)
+    p = value.placement
+    if p is not None and (p.ref is not None or p.poses is not None or p.targets is not None or p.point is not None
+                          or p.axes is not None or p.lift):
+        raise _args(f"{what} is placed in the grown body's plane with .at(u, v) (and turn=) only, not .on(), "
+                    f".at_each(), a lift or an axis", source)
+    return value
+
+
+@dataclass(frozen=True)
+class GrowKeep:
+    """A region a grown body keeps solid: `kind` "boss" (`sketch` at `at`), "ring" (`centre`, `inner` radius, `wall`,
+    `span` (from, to) in degrees counter-clockwise from +u, None all round) or "sketch" (`sketch` as placed)."""
+
+    kind: str
+    at: object = None
+    sketch: Sketch | None = None
+    inner: float = 0.0
+    wall: float = 0.0
+    span: tuple | None = None
+
+
+@dataclass(frozen=True)
+class GrowLoad:
+    """A load on a grown body: `kind` "force" (`force` (fu, fv) N at `at`), "bearing" (`total` N over the half of
+    the circle radius `r` about `at` facing `toward`, cosine spread over at least `BEARING_NODES` nodes) or
+    "pressure" (`p` MPa on the edge through `points`, the body on their left)."""
+
+    kind: str
+    at: object = None
+    force: tuple = (0.0, 0.0)
+    r: float = 0.0
+    total: float = 0.0
+    toward: tuple = ("plane", (0.0, -1.0))
+    nodes: int = BEARING_NODES
+    points: tuple = ()
+    p: float = 0.0
+    source: str | None = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class GrowSupport:
+    """Where a grown body is held: `kind` "fixed" (held both ways in the plane at `at`) or "guided" (free along
+    `along`, held across it: a register face)."""
+
+    kind: str
+    at: object = None
+    along: tuple | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class KeepRef(Ref):
+    """`grow.keep`: the side faces of every keep; `grow.keep[i]` those lying on keep i's outline."""
+
+    def __getitem__(self, i) -> Ref:
+        n = len(self.node.keeps)
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
+            raise UnknownRoleError(f"{self.node.path}.keep has {n} keep{'s' if n != 1 else ''}: keep[0] to "
+                                   f"keep[{n - 1}], got {value_text(i)}" if n else
+                                   f"{self.node.path} keeps nothing (keep=[]), so it has no keep[{value_text(i)}]",
+                                   source=caller_source())
+        return Ref(self.node, "keep", key=i, index=self.index)
+
+
+class Grow(Feature):
+    """A body grown in a plane from a brief (the module): `plane` (a datum, an origin or a flat face ref) whose (u,
+    v) the brief is drawn in; `thickness` swept along its normal; `space` the closed sketch it may fill (hard);
+    `keep` regions kept solid (`Grow.boss`, `Grow.ring`, or a placed sketch); `avoid` sketches kept empty; `loads`
+    (`Grow.force`, `Grow.bearing`, `Grow.pressure`): a list (one case) or a list of lists (cases); `supports`
+    (`Grow.fixed`, `Grow.guided`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
+    the safety factor on the allowables; `objective` "mass" or "cost" (one material: the same layout); `min_member`
+    and `round` override the process's thinnest member and its corner radii. Faces: `start`, `end`, `side`,
+    `keep[i]`. Never a pattern: pattern a part holding it."""
+
+    ROLES = ("start", "end", "side", "keep")
+
+    def __init__(self, plane, *, thickness: Quantity, space: Sketch, keep: list = (), avoid: list = (),
+                 loads: list, supports: list, form: str | None = None, margin: float = 3,
+                 objective: str = "mass", min_member: Quantity | None = None, round: Quantity | None = None):
+        super().__init__()
+        src = self._source
+        from aicad.core.datums import frame_refs  # datums imports this module's neighbours (features)
+
+        refs = frame_refs(plane, "Grow plane", self)
+        if len(refs) != 1:
+            raise _args(f"Grow plane is one frame (a datum, an origin or a flat face), got {len(refs)}", src)
+        self.plane = refs[0]
+        self.thickness = _length(thickness, "Grow thickness", src)
+        self.space = _sketch(space, "Grow space", src)
+        if not isinstance(keep, (list, tuple)):
+            raise _args(f"Grow keep is a list of Grow.boss(...), Grow.ring(...) or sketches, got {value_text(keep)}",
+                        src)
+        self.keeps = tuple(k if isinstance(k, GrowKeep) else GrowKeep("sketch", sketch=_sketch(k, f"Grow keep[{i}]",
+                                                                                              src))
+                           for i, k in enumerate(keep))
+        if not isinstance(avoid, (list, tuple)):
+            raise _args(f"Grow avoid is a list of sketches, got {value_text(avoid)}", src)
+        self.avoid = tuple(_sketch(a, f"Grow avoid[{i}]", src) for i, a in enumerate(avoid))
+        self.cases = _cases(loads, src)
+        if not isinstance(supports, (list, tuple)) or not supports or not all(isinstance(s, GrowSupport)
+                                                                              for s in supports):
+            raise _args(f"Grow supports is a non-empty list of Grow.fixed(at) and Grow.guided(at, along), got "
+                        f"{value_text(supports)}", src)
+        self.supports = tuple(supports)
+        if form is not None and not isinstance(form, str):
+            raise _args(f"Grow form is a form's name (\"soft\", \"boxy\", \"smooth\") or None, got {value_text(form)}",
+                        src)
+        self.form = form
+        if not _number(margin) or not margin >= 1:
+            raise _args(f"Grow margin is the safety factor on the allowables, a number of at least 1, got "
+                        f"{value_text(margin)}", src)
+        self.margin = float(margin)
+        if objective not in OBJECTIVES:
+            raise _args(f"Grow objective is \"mass\" or \"cost\", got {value_text(objective)}", src)
+        self.objective = objective
+        self.min_member = None if min_member is None else _length(min_member, "Grow min_member", src)
+        self.round = None if round is None else _length(round, "Grow round", src, positive=False)
+        if self.round is not None and self.round < 0:
+            raise _args(f"Grow round is 0mm or more, got {value_text(round)}", src)
+
+    # --- the brief's helpers ---------------------------------------------------------------------------------
+
+    @staticmethod
+    def boss(at, sketch: Sketch) -> GrowKeep:
+        """A region kept solid: `sketch` (unplaced) centred at `at` ((u, v) or a port): a bolt's column, a pad."""
+        src = caller_source()
+        made = _sketch(sketch, "Grow.boss sketch", src)
+        if made.placement is not None:
+            raise _args("Grow.boss sketch is placed by the boss's at: leave .at() off it", src)
+        return GrowKeep("boss", at=_at(at, "Grow.boss at", src), sketch=made)
+
+    @staticmethod
+    def ring(centre, inner: Quantity, wall: Quantity, span: tuple | None = None) -> GrowKeep:
+        """A ring kept solid round a bore: from radius `inner` to `inner + wall` about `centre`, over `span` (from,
+        to) angles counter-clockwise from +u (None: all round, which joins its keep's ends at +u)."""
+        src = caller_source()
+        r = _length(inner, "Grow.ring inner", src)
+        w = _length(wall, "Grow.ring wall", src)
+        arc = None
+        if span is not None:
+            if not (isinstance(span, (tuple, list)) and len(span) == 2):
+                raise _args(f"Grow.ring span is (from, to), two angles like (180*deg, 360*deg), got "
+                            f"{value_text(span)}", src)
+            a0, a1 = (float(require(a, "angle", "Grow.ring span", src).value) for a in span)
+            if not 0 < a1 - a0 < 360:
+                raise _args(f"Grow.ring span runs counter-clockwise from its first angle to its second, less than a "
+                            f"full turn; got {a0:g}deg to {a1:g}deg", src)
+            arc = (a0, a1)
+        return GrowKeep("ring", at=_at(centre, "Grow.ring centre", src), inner=r, wall=w, span=arc)
+
+    @staticmethod
+    def force(at, force: tuple) -> GrowLoad:
+        """A point load `force` = (fu, fv), two forces (N), at `at`."""
+        src = caller_source()
+        if not (isinstance(force, (tuple, list)) and len(force) == 2):
+            raise _args(f"Grow.force force is (fu, fv), two forces like (0*N, -500*N), got {value_text(force)}", src)
+        f = tuple(float(require(c, "force", f"Grow.force f{axis}", src).value) for c, axis in zip(force, "uv"))
+        if not math.hypot(*f) > 0:
+            raise _args("Grow.force force is not zero", src)
+        return GrowLoad("force", at=_at(at, "Grow.force at", src), force=f, source=src)
+
+    @staticmethod
+    def bearing(centre, r: Quantity, total: Quantity, *, toward, nodes: int = BEARING_NODES) -> GrowLoad:
+        """A bearing's load: `total` (a force) pressed on the half of the circle radius `r` about `centre` that
+        faces `toward`, spread as the cosine of the angle from `toward` over `nodes` points (at least 9), each
+        pressing outward from the centre."""
+        src = caller_source()
+        radius = _length(r, "Grow.bearing r", src)
+        f = float(require(total, "force", "Grow.bearing total", src).value)
+        if not f > 0:
+            raise _args(f"Grow.bearing total is more than 0N, got {value_text(total)}", src)
+        if isinstance(nodes, bool) or not isinstance(nodes, int) or nodes < BEARING_NODES:
+            raise _args(f"Grow.bearing nodes is a whole number, at least {BEARING_NODES}, got {value_text(nodes)}",
+                        src)
+        return GrowLoad("bearing", at=_at(centre, "Grow.bearing centre", src), r=radius, total=f,
+                        toward=_direction(toward, "Grow.bearing toward", src), nodes=nodes, source=src)
+
+    @staticmethod
+    def pressure(edge_points: list, p: Quantity) -> GrowLoad:
+        """A pressure `p` on the edge through `edge_points` ((u, v) each, at least 2), listed with the body on their
+        left: it presses into the body, `p` times the thickness per length, shared to the points."""
+        src = caller_source()
+        if not isinstance(edge_points, (list, tuple)) or len(edge_points) < 2:
+            raise _args(f"Grow.pressure edge_points is a list of at least 2 points (u, v), got "
+                        f"{value_text(edge_points)}", src)
+        pts = tuple(_at(q, f"Grow.pressure point {i}", src) for i, q in enumerate(edge_points))
+        if any(isinstance(q, Port) for q in pts):
+            raise _args("Grow.pressure edge_points are (u, v) points, not ports", src)
+        if any(math.dist(a, b) <= 1e-9 for a, b in zip(pts, pts[1:])):
+            raise _args("Grow.pressure edge_points has two points in a row at one place", src)
+        value = float(require(p, "stress", "Grow.pressure p", src).value)
+        if not value > 0:
+            raise _args(f"Grow.pressure p is more than 0MPa, got {value_text(p)}", src)
+        return GrowLoad("pressure", points=pts, p=value, source=src)
+
+    @staticmethod
+    def fixed(at) -> GrowSupport:
+        """Held both ways in the plane at `at` (a bolt)."""
+        return GrowSupport("fixed", at=_at(at, "Grow.fixed at", caller_source()))
+
+    @staticmethod
+    def guided(at, along) -> GrowSupport:
+        """Held across `along` at `at`, free along it (a register face takes load across it only): `along` is the
+        plane's "u" or "v", or a part axis lying along one of them."""
+        src = caller_source()
+        return GrowSupport("guided", at=_at(at, "Grow.guided at", src),
+                           along=_direction(along, "Grow.guided along", src))
+
+    # --- roles, inputs --------------------------------------------------------------------------------------
+
+    def __getattr__(self, name: str):
+        if name == "keep":
+            return KeepRef(self, "keep")
+        return super().__getattr__(name)
+
+    def role_names(self) -> list[str]:
+        return ["start", "end", "side", *(f"keep[{i}]" for i in range(len(self.keeps)))]
+
+    def ports(self) -> list:
+        """Every port the brief names, in order."""
+        points = [k.at for k in self.keeps] + [x.at for case in self.cases for x in case] + \
+                 [s.at for s in self.supports]
+        out = []
+        for p in points:
+            if isinstance(p, Port) and p not in out:
+                out.append(p)
+        return out
+
+    def inputs(self) -> list:
+        from aicad.core.datums import frame_refs
+
+        out = []
+        refs = [self.plane]
+        for port in self.ports():
+            if port.kind not in ("face", "datum", "frame"):
+                raise ModelError(f"{port} is a {port.kind} port: a grown body's point is a face, datum or frame "
+                                 "port", path=self.path, code="bad-feature-args", source=self._source)
+            refs += frame_refs(port.ref, "port", self)
+        for ref in refs:
+            out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
+        return out
+
+    def _misplaced(self, method: str):
+        raise ModelError(f"a Grow has no .{method}(): its plane places it; to repeat one, pattern a part holding it",
+                         path=self.path, code="bad-feature-args", source=caller_source())
+
+    def on(self, *args, **kwargs):
+        """Not for a Grow: its plane places it."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for a Grow: its plane places it."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for a Grow: pattern a part holding it."""
+        self._misplaced("at_each")
+
+
+def _cases(loads, src) -> tuple:
+    """`loads` as load cases: a list of loads is one case, a list of lists several."""
+    if not isinstance(loads, (list, tuple)) or not loads:
+        raise _args(f"Grow loads is a non-empty list of Grow.force/bearing/pressure (one case), or a list of such "
+                    f"lists (cases), got {value_text(loads)}", src)
+    cases = [loads] if all(isinstance(x, GrowLoad) for x in loads) else loads
+    out = []
+    for i, case in enumerate(cases):
+        if not isinstance(case, (list, tuple)) or not case or not all(isinstance(x, GrowLoad) for x in case):
+            raise _args(f"Grow loads case {i} is a non-empty list of Grow.force(...), Grow.bearing(...) and "
+                        f"Grow.pressure(...), got {value_text(case)}", src)
+        out.append(tuple(case))
+    return tuple(out)
+
+
+@dataclass(frozen=True, eq=False)
+class GrownOk(Declaration):
+    """A `Grow`'s own check (grown bodies spec §6), added to its part's checks automatically (`grown_checks`): the
+    drawn region's members re-read (each one's width measured across the region along its line, times the
+    thickness) and re-solved as a frame for each load case; every member's axial stress within the allowable over
+    the margin. Measured by `aicad.kernel.grow.check`."""
+
+    measured_by = Measured("aicad.kernel.grow.check:run_grown_ok")
+
+    grow: object = None
+
+    def default_name(self) -> str:
+        return f"grown_ok({self.grow.name})"
+
+
+def grown_checks(part) -> list:
+    """A `GrownOk` for each `Grow` among `part`'s own features, in timeline order, sourced at its line: what the
+    check run appends to the part's own `checks()`."""
+    return [GrownOk(grow=f, source=f._source) for f in part.features if isinstance(f, Grow)]
+

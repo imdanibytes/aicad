@@ -344,6 +344,10 @@ def _geometry(built, found) -> dict:
         if resolved:  # L1: each xyz the feature took, and the (u, v) it resolved to
             out["points"] = [{"xyz": list(p.coords), "uv": [round(u, 6) + 0.0, round(v, 6) + 0.0]}
                              for p, u, v in resolved]
+        from aicad.core.grow import Grow
+
+        if isinstance(found, Grow) and owner is not None:  # grown bodies: how it was grown
+            out["grown"] = _grown_how(owner, found)
         return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)
@@ -355,6 +359,19 @@ def _geometry(built, found) -> dict:
     if isinstance(found, Port):
         return port_detail(built, found)
     return {}
+
+
+def _grown_how(node, feature) -> dict:
+    """A `Grow`'s `how` (`kernel.grow.apply.grown_how`): its form, members and mass against its envelope's."""
+    from aicad.kernel.feature_apply import local_frame
+    from aicad.kernel.grow.apply import grown, grown_how
+    from aicad.process import material_of
+    from aicad.profile import active_profile
+
+    profile = active_profile()
+    g = grown(feature, lambda ref: local_frame(node.local_body, node.datums, ref, feature, node.roles), profile)
+    density = material_of(node.part, profile, strict=False).density
+    return grown_how(g, density.value if density is not None else None)
 
 
 def _tree_index(tree: dict) -> dict:

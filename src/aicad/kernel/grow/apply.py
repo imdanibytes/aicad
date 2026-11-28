@@ -1,0 +1,511 @@
+"""A `Grow` built (grown bodies spec §3, plan T3): its brief read in the plane, laid out and drawn (cached), and the
+drawn region swept into a solid with its roles.
+
+- **The brief** (`brief_of`): each sketch's outline sampled in the plane's (u, v) to `CHORD` (so a keep's arc and an
+  avoid's circle on one radius stay within the form's tolerance of each other), a ring's sector likewise, each port
+  read where its frame's origin falls on the plane; a bearing's load spread over its loaded half as the cosine of the
+  angle from `toward`, a pressure shared to the points of its edge. A part direction (`"-z"`) is projected onto the
+  plane and must lie in it (to `IN_PLANE`). A port's stated `load=` must agree with the load put at it to
+  `LOAD_AGREES`, else `grow-load-direction`.
+- **The solve** (`grown`): the layout (`aicad.kernel.grow.layout`) and the region (`aicad.kernel.grow.form`), kept by
+  the digest of the brief, the rules, the form and the solver's own source (`VERSION`): in-process, and in the solve
+  store's `grown/` (`aicad.kernel.solve_store`), so a rebuild of the part does not lay it out again.
+- **The solid** (`grown_solid`): the region's loops as one planar face, its segments as exact edges (lines, three-point
+  arcs, and each spline the very cubic `segment_points` samples: the not-a-knot or natural B-spline of its points
+  open, the periodic one closed, both chord-length), swept `thickness` along the plane's normal by `ops.extrude`
+  with the rules' taper (narrower away from the plane). `side[k]` is region segment k's face (outer loop first, then
+  the holes, in order); `keep[i]` the side faces whose segment lies on keep i's outline (to `ON_KEEP`).
+
+`grown_how` is what `aicad inspect` shows of it: the members, their forces and widths, the mass against the solid
+envelope's."""
+import dataclasses
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.Geom import Geom_BSplineCurve
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
+from OCP.TopAbs import TopAbs_REVERSED
+from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
+from OCP.gp import gp_Pln, gp_Pnt
+from shapely.geometry import Polygon
+
+from aicad.core.graph import ModelError
+from aicad.core.grow import Grow, GrowKeep, GrowLoad
+from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowRules, Layout, Region
+from aicad.core.part import Port
+from aicad.errors import AicadError
+from aicad.kernel import solve_store
+from aicad.kernel.frames import Frame
+from aicad.kernel.grow import form as grow_form
+from aicad.kernel.grow import layout as grow_layout
+from aicad.kernel.grow.draft import drafted
+from aicad.kernel.grow.rules import grow_rules_of
+from aicad.kernel.sketch import SketchFace, sketch_face
+from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.refs.tags import Tag, TagTable
+
+CHORD = 0.001        # mm: a sketch's curves sampled this close (under the form's TOL/2, 0.005mm)
+IN_PLANE = math.radians(1.0)    # a part direction given for the plane lies within this of it
+LOAD_AGREES = math.radians(10.0)  # a port's stated load and the load put at it agree within this
+ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
+DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
+STORE_KIND = "grown"
+_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(__file__))
+VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
+_memo: dict = {}  # digest -> (Layout, Region): this process's solves
+
+
+@dataclasses.dataclass(frozen=True)
+class Grown:
+    """A `Grow` solved: its `brief`, `rules`, `form`, `layout`, drawn `region`, the `plane` frame it lies in, and the
+    solve's `digest`."""
+
+    brief: Brief2D
+    rules: GrowRules
+    form: str
+    layout: Layout
+    region: Region
+    plane: Frame
+    digest: str
+
+
+def _error(feature: Grow, message: str, code: str = "bad-feature-args") -> ModelError:
+    return ModelError(message, path=feature.path, code=code, source=feature._source)
+
+
+# --- the brief ---------------------------------------------------------------------------------------------------
+
+
+def _flat_frame(offset=(0.0, 0.0), turn: float = 0.0) -> Frame:
+    """A frame in the plane's own (u, v) as x and y: a sketch drawn in it reads its (u, v) as (x, y)."""
+    a = math.radians(turn)
+    c, s = math.cos(a), math.sin(a)
+    return Frame((offset[0], offset[1], 0.0), (c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0))
+
+
+def _outline(sketch, offset=(0.0, 0.0)) -> list:
+    """The sketch's outline as (u, v) points, `CHORD` apart at most off its curves, placed by its own `.at()` and
+    moved by `offset`. A circular edge is sampled on its radius's grid of angles (`_arc_points`)."""
+    p = sketch.placement
+    at = (offset[0] + (p.offset[0] if p else 0.0), offset[1] + (p.offset[1] if p else 0.0))
+    sf = sketch_face(sketch.kind, sketch.dims, _flat_frame(at, p.turn if p else 0.0))
+    wire = BRepTools.OuterWire_s(sf.face)
+    explorer = BRepTools_WireExplorer(wire, sf.face)
+    out: list = []
+    while explorer.More():
+        edge = explorer.Current()
+        curve = BRepAdaptor_Curve(edge)
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        reverse = edge.Orientation() == TopAbs_REVERSED
+        if curve.GetType() == GeomAbs_Circle:
+            circ = curve.Circle()
+            c = (circ.Location().X(), circ.Location().Y())
+            q0, q1 = curve.Value(first), curve.Value(last)
+            ends = [(q0.X(), q0.Y()), (q1.X(), q1.Y())]
+            ccw = circ.Axis().Direction().Z() > 0
+            if reverse:
+                ends.reverse()
+                ccw = not ccw
+            a0 = math.atan2(ends[0][1] - c[1], ends[0][0] - c[0])
+            a1 = math.atan2(ends[1][1] - c[1], ends[1][0] - c[0])
+            sweep = (a1 - a0) % (2 * math.pi) if ccw else -((a0 - a1) % (2 * math.pi))
+            if abs(sweep) < 1e-12:
+                sweep = 2 * math.pi if ccw else -2 * math.pi
+            pts = _arc_points(c, circ.Radius(), a0, a0 + sweep)
+        else:
+            if curve.GetType() == GeomAbs_Line:
+                params = [first, last]
+            else:
+                sampler = GCPnts_QuasiUniformDeflection(curve, CHORD, first, last)
+                params = [sampler.Parameter(i) for i in range(1, sampler.NbPoints() + 1)]
+            if reverse:
+                params.reverse()
+            pts = [(curve.Value(t).X(), curve.Value(t).Y()) for t in params]
+        for pt in pts[:-1]:
+            if not out or math.dist(out[-1], pt) > 1e-9:
+                out.append(pt)
+        explorer.Next()
+    if len(out) > 1 and math.dist(out[0], out[-1]) <= 1e-9:
+        out.pop()
+    return out
+
+
+def _arc_points(c, r: float, a0: float, a1: float) -> list:
+    """Points on the arc radius `r` about `c` from angle `a0` to `a1` (radians, either way), ends included: between
+    them the angles of the radius's own grid (a whole number of steps round, each `CHORD` off the arc at most, from
+    +u), so two arcs on one circle (a ring keep's bore and the avoid's) share their vertices and the booleans meet
+    no crossing chords."""
+    n = math.ceil(2 * math.pi / (2 * math.acos(max(-1.0, 1 - CHORD / r))))
+    step = 2 * math.pi / n
+    lo, hi = min(a0, a1), max(a0, a1)
+    grid = [k * step for k in range(math.floor(lo / step) + 1, math.ceil(hi / step))]
+    grid = [a for a in grid if lo + 1e-9 < a < hi - 1e-9]
+    angles = [a0, *(grid if a1 >= a0 else grid[::-1]), a1]
+    return [(c[0] + r * math.cos(a), c[1] + r * math.sin(a)) for a in angles]
+
+
+def _ring(c, keep: GrowKeep) -> list:
+    """A ring keep's outline: its outer arc counter-clockwise, then its inner arc back (a full ring joined at +u)."""
+    a0, a1 = (math.radians(a) for a in keep.span) if keep.span is not None else (0.0, 2 * math.pi)
+    outer = _arc_points(c, keep.inner + keep.wall, a0, a1)
+    inner = _arc_points(c, keep.inner, a1, a0)
+    return outer + inner
+
+
+class _Plane:
+    """The plane's frame, and points and directions of the part read in its (u, v)."""
+
+    def __init__(self, feature: Grow, frame_of):
+        self.feature, self.frame_of = feature, frame_of
+        self.frame = frame_of(feature.plane)
+
+    def point(self, at):
+        if not isinstance(at, Port):
+            return at
+        o = self.frame_of(at.ref).origin
+        d = [a - b for a, b in zip(o, self.frame.origin)]
+        return (sum(x * y for x, y in zip(d, self.frame.u)), sum(x * y for x, y in zip(d, self.frame.v)))
+
+    def direction(self, given, what: str) -> tuple:
+        kind, d = given
+        if kind == "plane":
+            return d
+        u = sum(a * b for a, b in zip(d, self.frame.u))
+        v = sum(a * b for a, b in zip(d, self.frame.v))
+        n = sum(a * b for a, b in zip(d, self.frame.n))
+        if abs(n) > math.sin(IN_PLANE) or math.hypot(u, v) == 0:
+            raise _error(self.feature, f"{what} {_shown(d)} does not lie in the grown body's plane (normal "
+                                       f"{_shown(self.frame.n)}): give it as (du, dv) in the plane")
+        h = math.hypot(u, v)
+        return (u / h, v / h)
+
+    def agrees(self, port, along: tuple, what: str) -> None:
+        """A port's stated load against the load put at it (`along`, a unit (u, v))."""
+        if not isinstance(port, Port) or port.load is None:
+            return
+        f = [along[0] * a + along[1] * b for a, b in zip(self.frame.u, self.frame.v)]
+        cos = sum(a * b for a, b in zip(f, port.load)) / math.sqrt(sum(c * c for c in port.load))
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+        if angle > math.degrees(LOAD_AGREES):
+            raise _error(self.feature, f"{what} at port {port} pushes {angle:.0f}deg off the load that port states "
+                                       f"({_shown(port.load)}): the two must agree within "
+                                       f"{math.degrees(LOAD_AGREES):g}deg", code="grow-load-direction")
+
+
+def _shown(v) -> str:
+    return "(" + ", ".join(f"{round(c, 4):g}" for c in v) + ")"
+
+
+def _loads(plane: _Plane, load: GrowLoad, thickness: float) -> list:
+    """`[((u, v), (fu, fv)), ...]`: one load as point forces."""
+    if load.kind == "force":
+        h = math.hypot(*load.force)
+        plane.agrees(load.at, (load.force[0] / h, load.force[1] / h), "Grow.force")
+        return [(plane.point(load.at), load.force)]
+    if load.kind == "bearing":
+        c = plane.point(load.at)
+        t = plane.direction(load.toward, "Grow.bearing toward")
+        plane.agrees(load.at, t, "Grow.bearing")
+        angles = [math.radians(-90 + 180 * (k + 0.5) / load.nodes) for k in range(load.nodes)]
+        weights = [math.cos(a) for a in angles]
+        scale = load.total / sum(w * math.cos(a) for w, a in zip(weights, angles))
+        out = []
+        for a, w in zip(angles, weights):
+            d = (t[0] * math.cos(a) - t[1] * math.sin(a), t[0] * math.sin(a) + t[1] * math.cos(a))
+            out.append(((c[0] + load.r * d[0], c[1] + load.r * d[1]), (scale * w * d[0], scale * w * d[1])))
+        return out
+    pts = load.points
+    shares = {p: [0.0, 0.0] for p in pts}
+    for a, b in zip(pts, pts[1:]):
+        length = math.dist(a, b)
+        left = (-(b[1] - a[1]) / length, (b[0] - a[0]) / length)
+        f = load.p * thickness * length / 2
+        for q in (a, b):
+            shares[q][0] += f * left[0]
+            shares[q][1] += f * left[1]
+    return [(p, tuple(f)) for p, f in shares.items()]
+
+
+def _merged(forces: list) -> tuple:
+    """Point forces at one point (to 1e-9mm) summed, in first-seen order."""
+    out: list = []
+    for p, f in forces:
+        for i, (q, g) in enumerate(out):
+            if math.dist(p, q) <= 1e-9:
+                out[i] = (q, (g[0] + f[0], g[1] + f[1]))
+                break
+        else:
+            out.append((tuple(map(float, p)), tuple(map(float, f))))
+    return tuple(out)
+
+
+def brief_of(feature: Grow, frame_of) -> tuple[Brief2D, Frame]:
+    """`(brief, plane frame)`: the feature's brief in its plane's (u, v); `frame_of(ref)` gives a frame ref's frame in
+    the part's own axes as the feature applies."""
+    plane = _Plane(feature, frame_of)
+    keeps = []
+    for k in feature.keeps:
+        if k.kind == "ring":
+            keeps.append(_ring(plane.point(k.at), k))
+        elif k.kind == "boss":
+            keeps.append(_outline(k.sketch, plane.point(k.at)))
+        else:
+            keeps.append(_outline(k.sketch))
+    supports = []
+    for s in feature.supports:
+        fixes = "uv"
+        if s.kind == "guided":
+            d = plane.direction(s.along, "Grow.guided along")
+            if abs(abs(d[0]) - 1) <= 1 - math.cos(IN_PLANE):
+                fixes = "v"
+            elif abs(abs(d[1]) - 1) <= 1 - math.cos(IN_PLANE):
+                fixes = "u"
+            else:
+                raise _error(feature, f"Grow.guided along {_shown(d)}: a guide runs along the plane's u or v")
+        supports.append((tuple(map(float, plane.point(s.at))), fixes))
+    cases = tuple(_merged([f for load in case for f in _loads(plane, load, feature.thickness)])
+                  for case in feature.cases)
+    brief = Brief2D(space=(tuple(_outline(feature.space)),), keep=tuple(tuple(k) for k in keeps),
+                    avoid=tuple(tuple(_outline(a)) for a in feature.avoid), cases=cases, supports=tuple(supports),
+                    thickness=feature.thickness, margin=feature.margin)
+    return brief, plane.frame
+
+
+def rules_of(feature: Grow, profile) -> GrowRules:
+    """The process's rules for the feature's part, with the feature's `min_member` and `round` laid over them."""
+    rules = grow_rules_of(feature.owner, profile)
+    if feature.min_member is not None:
+        rules = dataclasses.replace(rules, min_member=feature.min_member)
+    if feature.round is not None:
+        rules = dataclasses.replace(rules, inside_r=feature.round, outside_r=feature.round)
+    return rules
+
+
+# --- the solve and its store ------------------------------------------------------------------------------------
+
+
+def _plain(x):
+    if isinstance(x, (tuple, list)):
+        return [_plain(c) for c in x]
+    if isinstance(x, (float, int, np.floating, np.integer)) and not isinstance(x, bool):
+        return float(x)
+    return x
+
+
+def digest(brief: Brief2D, rules: GrowRules, form: str) -> str:
+    """The solve's key: the brief, the rules, the form and `VERSION`."""
+    body = json.dumps([_plain(dataclasses.astuple(brief)), _plain(dataclasses.astuple(rules)), form],
+                      separators=(",", ":"))
+    return solve_store.digest("grow", VERSION, body)
+
+
+def _tupled(x):
+    return tuple(_tupled(c) for c in x) if isinstance(x, list) else x
+
+
+def _dumped(lay: Layout, region: Region) -> str:
+    members = [[list(m.a), list(m.b), m.force, list(m.forces), m.width] for m in lay.members]
+    loops = [[[_plain(s) for s in loop.segments] for loop in group] for group in (region.outer, region.holes)]
+    return json.dumps({"members": members, "volume": lay.volume, "envelope": lay.envelope_volume,
+                       "residual": lay.residual, "loops": loops})
+
+
+def _loaded(text: str) -> tuple[Layout, Region]:
+    got = json.loads(text)
+    members = tuple(GrownMember(a=tuple(a), b=tuple(b), force=f, forces=tuple(fs), width=w)
+                    for a, b, f, fs, w in got["members"])
+    lay = Layout(members=members, volume=got["volume"], envelope_volume=got["envelope"], residual=got["residual"])
+    outer, holes = (tuple(GrownLoop(tuple(_segment(s) for s in loop)) for loop in group) for group in got["loops"])
+    return lay, Region(outer=outer, holes=holes)
+
+
+def _segment(s: list) -> tuple:
+    if s[0] == "spline":
+        return ("spline", _tupled(s[1]), bool(s[2]))
+    if s[0] == "arc":
+        return ("arc", tuple(s[1]), tuple(s[2]), tuple(s[3]), bool(s[4]))
+    return ("line", tuple(s[1]), tuple(s[2]))
+
+
+def grown(feature: Grow, frame_of, profile) -> Grown:
+    """The feature solved (see the module): from this process's memo, else the solve store, else laid out, drawn and
+    stored. A brief no layout can meet is the layout's `GrowError` (its code), a form that cannot be drawn its
+    `GrowFormError`, each as the feature's error."""
+    brief, plane = brief_of(feature, frame_of)
+    rules = rules_of(feature, profile)
+    form = feature.form if feature.form is not None else DEFAULT_FORM
+    if form not in grow_form.FORMS:
+        raise _error(feature, f"Grow form {form!r} is not a form; the forms are {', '.join(sorted(grow_form.FORMS))}")
+    key = digest(brief, rules, form)
+    hit = _memo.get(key)
+    if hit is None:
+        stored = solve_store.get(STORE_KIND, key)
+        if stored is not None and "json" in stored:
+            try:
+                hit = _loaded(str(stored["json"]))
+            except (ValueError, KeyError, TypeError, IndexError):
+                hit = None
+    if hit is None:
+        try:
+            lay = grow_layout.layout(brief, rules)
+            region = grow_form.draw(lay, brief, rules, form)
+        except AicadError as err:
+            raise _error(feature, err.message, code=err.code) from None
+        hit = (lay, region)
+        solve_store.put(STORE_KIND, key, {"json": _dumped(lay, region)})
+    _memo[key] = hit
+    return Grown(brief, rules, form, hit[0], hit[1], plane, key)
+
+
+# --- the solid ---------------------------------------------------------------------------------------------------
+
+
+def _pnt(frame: Frame, p) -> gp_Pnt:
+    return gp_Pnt(*frame.point(p[0], p[1]))
+
+
+def _bspline(frame: Frame, points, periodic: bool):
+    """The cubic `segment_points` samples through `points`, chord-length: periodic closed, else not-a-knot (natural
+    with 3 points), as an exact `Geom_BSplineCurve`."""
+    from scipy.interpolate import make_interp_spline
+
+    p = np.asarray(points, float)
+    if periodic:
+        p = np.vstack([p, p[:1]])
+    t = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    bc = "periodic" if periodic else ("not-a-knot" if len(p) >= 4 else "natural")
+    b = make_interp_spline(t, p, k=3, bc_type=bc)
+    if periodic:
+        n = len(points)
+        poles, knots, mults = b.c[:n], t, [1] * len(t)
+    else:
+        poles = b.c
+        knots, counts = np.unique(b.t, return_counts=True)
+        mults = [int(c) for c in counts]
+    pa = Array1_gp_Pnt(1, len(poles))
+    for i, c in enumerate(poles):
+        pa.SetValue(i + 1, _pnt(frame, c))
+    ka, ma = Array1_double(1, len(knots)), Array1_int(1, len(knots))
+    for i, (k, m) in enumerate(zip(knots, mults)):
+        ka.SetValue(i + 1, float(k))
+        ma.SetValue(i + 1, m)
+    return Geom_BSplineCurve(pa, ka, ma, 3, periodic)
+
+
+def _edge(frame: Frame, seg):
+    kind = seg[0]
+    if kind == "line":
+        return BRepBuilderAPI_MakeEdge(_pnt(frame, seg[1]), _pnt(frame, seg[2])).Edge()
+    if kind == "arc":
+        p0, p1, c, ccw = seg[1:]
+        a0, sweep = grow_form._arc_sweep(p0, p1, c, ccw)
+        r = math.dist(p0, c)
+        mid = (c[0] + r * math.cos(a0 + sweep / 2), c[1] + r * math.sin(a0 + sweep / 2))
+        return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, p0), _pnt(frame, mid), _pnt(frame, p1))
+                                       .Value()).Edge()
+    points, periodic = seg[1], seg[2]
+    if not periodic and len(points) == 2:
+        return BRepBuilderAPI_MakeEdge(_pnt(frame, points[0]), _pnt(frame, points[1])).Edge()
+    return BRepBuilderAPI_MakeEdge(_bspline(frame, points, periodic)).Edge()
+
+
+def region_face(feature: Grow, region: Region, frame: Frame) -> SketchFace:
+    """The region as one planar face in `frame` (its (u, v) the plane's), each segment's edge keyed by its index
+    (the outer loop's first, then the holes', in order)."""
+    edges: dict = {}
+    wires = []
+    for loop in (*region.outer, *region.holes):
+        maker = BRepBuilderAPI_MakeWire()
+        for seg in loop.segments:
+            maker.Add(_edge(frame, seg))
+            if not maker.IsDone():
+                raise KernelOpError(feature, f"grow failed: the region's segment {len(edges)} does not join its "
+                                             "loop")
+            edges[len(edges)] = maker.Edge()
+        wires.append(maker.Wire())
+    face = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), wires[0], True)
+    for w in wires[1:]:
+        face.Add(w)
+    if not face.IsDone():
+        raise KernelOpError(feature, "grow failed: the region's loops do not bound a face")
+    return SketchFace(face.Face(), edges, frame)
+
+
+def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
+    """`{segment index: (keep index, ...)}`: each segment lying on a keep's outline (every sample within
+    `ON_KEEP`)."""
+    from shapely import distance, points
+
+    outlines = [Polygon(k).exterior for k in brief.keep]
+    out: dict = {}
+    segments = [s for loop in (*region.outer, *region.holes) for s in loop.segments]
+    for i, seg in enumerate(segments):
+        samples = points(grow_form.segment_points(seg, 0.25))
+        on = tuple(j for j, ring in enumerate(outlines) if float(np.max(distance(samples, ring))) <= ON_KEEP)
+        if on:
+            out[i] = on
+    return out
+
+
+def grown_solid(feature: Grow, frame_of, profile) -> TaggedShape:
+    """The feature's solid in the part's own axes (see the module), its faces tagged `start`, `end`, `side[k]` and
+    `keep[i]`; `start` and `end` framed on the plane (as an Extrude's are on its sketch's frame)."""
+    from aicad.kernel.feature_apply import _placed_frames
+    from aicad.kernel.op_guards import _kernel_errors
+    from aicad.kernel.ops import extrude
+
+    g = grown(feature, frame_of, profile)
+    head = f"grow thickness={feature.thickness:g}mm taper={g.rules.taper_deg:g}deg failed"
+    with _kernel_errors(feature, head):
+        sf = region_face(feature, g.region, g.plane)
+        if g.rules.taper_deg:
+            new = drafted(feature, g.region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg, head)
+        else:
+            new = extrude(feature, sf, feature.thickness)
+    new = _placed_frames(new, feature, g.plane, feature.thickness, "start", "end")
+    on = keeps_of_segments(g.region, g.brief)
+    faces = {}
+    frames = dict(new.frames)
+    for key, tags in new.table.faces.items():
+        side = next((t for t in tags if t.role == "side"), None)
+        more = {Tag(feature, "keep", key=i) for i in on.get(side.key, ())} if side is not None else set()
+        faces[key] = frozenset(tags | more)
+    for i in {i for keeps in on.values() for i in keeps}:
+        keyed = [k for k, tags in faces.items() if Tag(feature, "keep", key=i) in tags]
+        if len(keyed) == 1:
+            side = next(t for t in faces[keyed[0]] if t.role == "side")
+            if side in frames:
+                frames[Tag(feature, "keep", key=i)] = frames[side]
+    table = TagTable(faces, new.table.last_change, new.table.history)
+    return TaggedShape(new.shape, table, frames)
+
+
+
+def volumes(g: Grown) -> tuple[float, float]:
+    """`(body, envelope)` in mm^3: the drawn region's area and the space's less the avoids', times the thickness (the
+    taper left out)."""
+    body = grow_form.region_polygon(g.region).area
+    envelope = grow_form._allowed(g.brief).area
+    return body * g.brief.thickness, envelope * g.brief.thickness
+
+
+def grown_how(g: Grown, density: float | None) -> dict:
+    """What inspect shows of a grown body: its form, its members (each one's ends, governing force in N, tension +,
+    and width in mm), and its volume and mass against the solid envelope's (`density` g/cm3; None: no mass)."""
+    body, envelope = volumes(g)
+    out = {"form": g.form, "members": [{"from": [round(c, 3) for c in m.a], "to": [round(c, 3) for c in m.b],
+                                        "force": round(m.force, 1), "width": round(m.width, 3)}
+                                       for m in g.layout.members],
+           "volume": round(body, 1), "envelope_volume": round(envelope, 1)}
+    if density is not None:
+        out["mass"] = f"{body * density / 1000:.4g}g"
+        out["envelope_mass"] = f"{envelope * density / 1000:.4g}g"
+    return out

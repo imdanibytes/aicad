@@ -18,7 +18,6 @@ An outer loop runs counter-clockwise, a hole clockwise (the region always on the
 the next starts."""
 import itertools
 import math
-from dataclasses import dataclass
 
 import numpy as np
 import shapely
@@ -28,7 +27,6 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrownLoop, GrowFormError, GrowRules, Layout, Region
-from aicad.errors import AicadError
 
 TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps contained)
 FIT = 0.004     # mm: a rebuilt loop's largest distance from the boolean outline
@@ -37,6 +35,8 @@ QUAD = 64       # polygon segments per quarter circle in the booleans
 _HAIR = 1e-5    # mm: pieces made to touch are grown this much, so the booleans fuse them
 _CRUMB = 2e-3   # mm: an outline's vertices nearer than this are one
 _ON = 1e-4      # mm: a vertex this near the space, avoid or a keep's outline lies on it (a forced edge)
+SHORT = 0.1     # mm: a fitted segment shorter than this between two lines or arcs is a crumb, dropped (`_tidy`)
+_SPLIT = 1e-7   # mm: a vertex this near the straight line through its neighbours is partway along one edge
 
 
 # --- sampling (for checks, renders and later measuring) ---------------------------------------------------------
@@ -377,12 +377,16 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
     step = min(max(rules.min_member / 2, 0.5), 3.0)
     deviation = max(0.25 * rules.min_member, 4 * FIT)
     p = orient(x, 1.0)
-    outer = _smooth_loop(p.exterior, forced, allowed, keep, step, deviation)
-    holes = tuple(_smooth_loop(r, forced, allowed, keep, step, deviation) for r in p.interiors)
+    outer = _tidied(_smooth_loop(p.exterior, forced, allowed, keep, step, deviation))
+    holes = tuple(_tidied(_smooth_loop(r, forced, allowed, keep, step, deviation)) for r in p.interiors)
     region = Region((outer,), holes)
     # each spline was checked against its own run; the whole region once more (a spline may round a keep's corner
     # a run's check cannot see), else the smooth shape's exact outline
     return region if _keeps_promise(region, allowed, keeps) else _exact(x)
+
+
+def _tidied(loop: GrownLoop) -> GrownLoop:
+    return loop if len(loop.segments) < 2 else GrownLoop(tuple(_tidy(loop.segments)))
 
 
 def _keeps_promise(region: Region, allowed, keeps) -> bool:
@@ -425,12 +429,23 @@ def _ring(coords) -> np.ndarray:
         if math.dist(p[k], p[(k + 1) % n]) < _CRUMB:
             del p[k if _bend(p, k) < _bend(p, (k + 1) % n) else (k + 1) % n]
             k = max(k - 1, 0)
-        elif _bend(p, k) > math.pi - 0.05:
+        elif _bend(p, k) > math.pi - 0.05 or _between(p, k):
             del p[k]
             k = max(k - 1, 0)
         else:
             k += 1
     return np.array(p)
+
+
+def _between(p, k) -> bool:
+    """Whether vertex k lies on the straight run from its neighbours (within `_SPLIT`): a vertex the booleans left
+    partway along an edge (a closing's on a keep's chord), which would hide the arc the chords follow."""
+    a, b, c = p[k - 1], p[k], p[(k + 1) % len(p)]
+    d = c - a
+    n = float(np.linalg.norm(d))
+    if n < 1e-12 or not 0 < (b - a) @ d < n * n:
+        return False
+    return abs(float(d[0] * (b - a)[1] - d[1] * (b - a)[0])) / n < _SPLIT
 
 
 def _line_fit(p):
@@ -652,9 +667,67 @@ def _lines(w) -> list:
 
 def _exact(x: Polygon) -> Region:
     p = orient(x, 1.0)
-    outer = GrownLoop(tuple(_fit_closed(_ring(p.exterior.coords))))
-    holes = tuple(GrownLoop(tuple(_fit_closed(_ring(r.coords)))) for r in p.interiors)
+    outer = GrownLoop(tuple(_tidy(_fit_closed(_ring(p.exterior.coords)))))
+    holes = tuple(GrownLoop(tuple(_tidy(_fit_closed(_ring(r.coords))))) for r in p.interiors)
     return Region((outer,), holes)
+
+
+def _primitive(seg):
+    """A line or arc segment's line or circle (`_join`'s), None for a spline."""
+    if seg[0] == "line":
+        a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
+        n = float(np.linalg.norm(b - a))
+        return ("L", a, (b - a) / n) if n > 1e-12 else None
+    if seg[0] == "arc":
+        return ("C", np.asarray(seg[3], float), math.dist(seg[1], seg[3]))
+    return None
+
+
+def _moved(seg, start=None, end=None):
+    """The segment with its start or end moved (an arc keeps its centre)."""
+    if seg[0] == "line":
+        return ("line", start or seg[1], end or seg[2])
+    return ("arc", start or seg[1], end or seg[2], seg[3], seg[4])
+
+
+def _tidy(segs: list) -> list:
+    """The loop with each segment under `SHORT` long between two lines or arcs dropped, its neighbours run on to
+    where they meet near it (`_join`), and each line or arc under `TOL` beside a spline dropped, the spline run on to
+    its far end: a fit's crumb (a 0.04mm arc at a keep's corner) is no face the body needs, and a draft or a fillet
+    trips on it."""
+    segs = list(segs)
+    k = 0
+    while len(segs) > 3 and k < len(segs):
+        seg = segs[k]
+        before, after = segs[k - 1], segs[(k + 1) % len(segs)]
+        pa, pb = _primitive(before), _primitive(after)
+        if seg[0] != "spline" and (pa is None or pb is None) and _length(seg) < TOL:
+            # beside a spline, a crumb under TOL: the spline's end moved onto its far end (the outline moves under TOL)
+            if pa is None:
+                segs[k - 1] = ("spline", (*before[1][:-1], seg[2]), before[2])
+            else:
+                segs[(k + 1) % len(segs)] = ("spline", (seg[1], *after[1][1:]), after[2])
+            del segs[k]
+            k = max(k - 1, 0)
+            continue
+        if seg[0] == "spline" or pa is None or pb is None or _length(seg) >= SHORT:
+            k += 1
+            continue
+        v = (np.asarray(seg[1], float) + np.asarray(seg[2], float)) / 2
+        x = _pt(_join(pa, pb, v))
+        if max(_dist_to(pa, np.asarray(x)), _dist_to(pb, np.asarray(x))) > FIT or math.dist(x, v) > SHORT:
+            k += 1
+            continue
+        segs[k - 1] = _moved(before, end=x)
+        segs[(k + 1) % len(segs)] = _moved(after, start=x)
+        del segs[k]
+        k = max(k - 1, 0)
+    return segs
+
+
+def _length(seg) -> float:
+    pts = segment_points(seg, 0.01)
+    return float(np.hypot(*np.diff(pts, axis=0).T).sum())
 
 
 # --- splines for the smooth form ---------------------------------------------------------------------------------

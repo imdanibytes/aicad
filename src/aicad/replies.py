@@ -443,6 +443,20 @@ def _q_text(values: list) -> str:
     return "(" + ", ".join(_num(v["value"]) for v in values) + f"){unit}"
 
 
+def _grown_lines(grown: dict | None) -> list[str]:
+    """A grown body's lines (`actions._grown_how`): its form and size against its envelope, then each member."""
+    if not grown:
+        return []
+    size = (f"{grown['mass']} against the envelope's {grown['envelope_mass']}" if "mass" in grown
+            else f"{grown['volume']:g}mm3 against the envelope's {grown['envelope_volume']:g}mm3")
+    lines = [f"  grown  {grown['form']}, {len(grown['members'])} members, {size}"]
+    for k, m in enumerate(grown["members"]):
+        kind = "tension" if m["force"] > 0 else "compression"
+        lines.append(f"    member {k}  ({m['from'][0]:g}, {m['from'][1]:g}) to ({m['to'][0]:g}, {m['to'][1]:g})  "
+                     f"{kind} {abs(m['force']):g}N  {m['width']:g}mm wide")
+    return lines
+
+
 def _point_text(point: dict) -> str:
     """`xyz(x=6.2mm, y=-11.55mm) at (u, v) (6.2, -11.55)mm`: an xyz a feature took and where it resolved (L1;
     `actions._geometry` rounds the (u, v))."""
@@ -699,7 +713,7 @@ def inspect_text(out: dict, root) -> list[str]:
                  f"build() (drill())"] if drilled else []
         return [_feature_line(node, root), f"  roles  {_roles_text(node)}",
                 *[f"  point {_point_text(p)}" for p in node.get("points", [])], *_args_lines(node), *cuts,
-                *_face_lines(node)]
+                *_grown_lines(node.get("grown")), *_face_lines(node)]
     if kind == "instance":
         count = node["count"]
         head = (f"instance {node['path']} ({node['type']}, {node['index']} of 0-{count - 1})  "

@@ -651,6 +651,9 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
     from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
 
     declared += seam_checks(part)
+    from aicad.core.grow import grown_checks  # grown bodies T5: each Grow brings its grown_ok
+
+    declared += grown_checks(part)
     declared += _default_order(node, declared)
     return declared, error
 

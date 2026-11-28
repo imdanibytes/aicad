@@ -1,0 +1,175 @@
+"""The `Grow` feature (grown bodies spec §5, plan T3) and its `grown_ok` (§6, T5): the main bearing cap's brief grown
+into a cast body, its roles, what composes after it, and the frame read back from the drawn region."""
+import dataclasses
+import math
+
+import pytest
+
+from aicad import Datum, Extrude, Fillet, Grow, Holes, Length, Part, Sketch, deg, kN, mm, xyz
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import volume
+from aicad.kernel.feature_apply import local_frame
+from aicad.kernel.grow import form
+from aicad.kernel.grow.apply import grown
+from aicad.kernel.grow.check import read
+from aicad.kernel.measure import run_checks
+from aicad.profile import Profile
+
+
+class Cap(Part):
+    """The main bearing cap's brief: two bolt bosses, a half ring round the journal, the bearing load down."""
+
+    process = "cast"
+    material = "grey_iron"
+    pull_direction = (1, 0, 0)
+    width: Length = 20 * mm
+    form = "soft"
+    margin = 3
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.g = Grow(
+            self.plane, thickness=self.width,
+            space=Sketch.rect(96 * mm, 40 * mm).at(0 * mm, -20 * mm),
+            keep=[Grow.boss((40 * mm, -20 * mm), Sketch.rect(14 * mm, 40 * mm)),
+                  Grow.boss((-40 * mm, -20 * mm), Sketch.rect(14 * mm, 40 * mm)),
+                  Grow.ring((0 * mm, 0 * mm), inner=27 * mm, wall=5 * mm, span=(210 * deg, 330 * deg))],
+            avoid=[Sketch.circle(27 * mm)],
+            loads=[Grow.bearing((0 * mm, 0 * mm), 27 * mm, 20.3 * kN, toward=(0, -1))],
+            supports=[Grow.fixed((40 * mm, -2 * mm)), Grow.fixed((-40 * mm, -2 * mm)),
+                      Grow.guided((47 * mm, -20 * mm), "v"), Grow.guided((-47 * mm, -20 * mm), "v")],
+            form=self.form, margin=self.margin)
+
+
+class Bolted(Cap):
+    """The cap with its two bolt holes through the bosses and a 3mm relief cut in its far face after."""
+
+    def build(self):
+        super().build()
+        self.bolts = Holes(10 * mm, depth=self.width, at=[(40 * mm, -20 * mm), (-40 * mm, -20 * mm)]).through(
+            self.g.start)
+        self.relief = Extrude(Sketch.rect(6 * mm, 10 * mm).on(self.g.end, offset=xyz(y=40 * mm, z=-30 * mm)), 3 * mm, cut=True)
+
+
+class Finished(Cap):
+    """The cap's far edges on its first boss rounded, and that boss's faces machined."""
+
+    def build(self):
+        super().build()
+        self.round = Fillet(1 * mm, edges_between=(self.g.end, self.g.keep[0]))
+        self.machined(self.g.keep[0])
+
+
+class Demanding(Cap):
+    margin = 40
+
+
+def _grown(built):
+    f = built.part.g
+    return grown(f, lambda ref: local_frame(built.local_body, built.datums, ref, f, built.roles), Profile())
+
+
+@pytest.fixture(scope="module")
+def cap():
+    return evaluate(Cap())
+
+
+def test_the_cap_grows_into_one_solid_inside_its_space(cap):
+    v = volume(cap.local_body.shape)
+    envelope = 96 * 40 * 20
+    assert 0.3 * envelope < v < envelope
+    assert evaluate(Cap()).local_body is not None
+    assert math.isclose(volume(evaluate(Cap()).local_body.shape), v, rel_tol=1e-9)
+
+
+def test_the_roles_resolve(cap):
+    names = cap.part.g.role_names()
+    assert {"start", "end", "side", "keep[0]", "keep[1]", "keep[2]"} <= set(names)
+    for role in (cap.part.g.start, cap.part.g.end, cap.part.g.side, cap.part.g.keep[0], cap.part.g.keep[2]):
+        assert cap.faces(role), role
+
+
+def test_holes_through_start_and_a_cut_after_it_compose(cap):
+    bolted = evaluate(Bolted())
+    removed = volume(cap.local_body.shape) - volume(bolted.local_body.shape)
+    holes = 2 * math.pi * 5 ** 2 * 20
+    assert holes < removed < holes + 10 * 6 * 3 + 1
+
+
+def test_a_fillet_and_machining_on_a_keep_compose(cap):
+    finished = evaluate(Finished())
+    assert volume(finished.local_body.shape) < volume(cap.local_body.shape)
+    assert finished.faces(finished.part.g.keep[0])
+
+
+def test_inspect_how_shows_the_members(cap):
+    from aicad.kernel.grow.apply import grown_how
+
+    how = grown_how(_grown(cap), 7.2)
+    assert how["form"] == "soft" and how["members"]
+    assert how["volume"] < how["envelope_volume"]
+
+
+def test_grown_ok_is_added_and_passes(cap):
+    results = [r for r in run_checks(cap, Profile()) if r.name.startswith("grown_ok")]
+    assert len(results) == 1
+    r = results[0]
+    assert r.status == "pass", r.message
+    assert "least margin" in r.message and "against the envelope's" in r.message
+
+
+def test_grown_ok_fails_naming_the_member_when_the_margin_asked_is_out_of_reach():
+    r = next(r for r in run_checks(evaluate(Demanding()), Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "fail"
+    assert "member " in r.message and "under 40" in r.message and "it needs" in r.message
+
+
+def test_a_thinned_copy_fails_its_margin(cap):
+    """Every member drawn at a quarter of its width (the form's sizes with it): the frame read back from the thinner
+    region carries the same forces on less section, under the brief's margin."""
+    g = _grown(cap)
+    whole = read(g.layout, g.region, g.brief, g.rules)
+    assert min(whole.least) >= g.brief.margin
+    k = 0.25
+    rules = dataclasses.replace(g.rules, min_member=g.rules.min_member * k, min_gap=g.rules.min_gap * k,
+                                inside_r=g.rules.inside_r * k, outside_r=g.rules.outside_r * k)
+    thin = dataclasses.replace(g.layout, members=tuple(dataclasses.replace(m, width=m.width * k)
+                                                       for m in g.layout.members))
+    reading = read(thin, form.draw(thin, g.brief, rules, "soft"), g.brief, rules)
+    assert min(reading.least) < g.brief.margin
+    worst = reading.worst[0]
+    assert reading.members[worst].width < whole.members[worst].width
+
+
+@pytest.mark.parametrize("kwargs, code", [
+    (dict(thickness=-1 * mm), "bad-feature-args"),
+    (dict(margin=0.5), "bad-feature-args"),
+    (dict(objective="speed"), "bad-feature-args"),
+    (dict(supports=[]), "bad-feature-args"),
+])
+def test_bad_arguments_are_refused(kwargs, code):
+    base = dict(thickness=10 * mm, space=Sketch.rect(40 * mm, 20 * mm), loads=[Grow.force((0 * mm, 0 * mm),
+                (0 * kN, -1 * kN))], supports=[Grow.fixed((-15 * mm, 0 * mm)), Grow.fixed((15 * mm, 0 * mm))])
+    base.update(kwargs)
+
+    class Bad(Part):
+        process = "cast"
+        material = "grey_iron"
+
+        def build(self):
+            self.g = Grow(Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z"), **base)
+
+    with pytest.raises(AicadError) as err:
+        evaluate(Bad())
+    assert err.value.code == code
+
+
+def test_a_process_without_casting_rules_is_refused():
+    class Printed(Cap):
+        process = "fdm"
+        material = "pla"
+
+    with pytest.raises(AicadError) as err:
+        evaluate(Printed())
+    assert err.value.code in ("grow-process", "grow-material")

@@ -536,6 +536,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a minimal repro exists).
 - **Repro test:** `tests/occt/test_occt_200.py`: the "C" of DejaVu Sans Bold at 10mm, its outer wire drafted 2deg up to z = 1, raises `Standard_OutOfRange`; "I", "O", "S" and "D" are done.
 
+### OCCT-780: `DraftAngle` of a grown outline's sides (lines and tangent arcs) is done but invalid
+
+- **Operation / API:** `BRepOffsetAPI_DraftAngle` (`Add` on every side, `Build`) on a prism whose outline is a chain of lines and arcs, tangent at most joins and sharp at a few corners: the Extrude taper's route (`sweeps.tapered_prism`).
+- **Class:** wrong geometry (detected): every `Add` done, `Build` done, `BRepCheck_Analyzer` finds the result invalid.
+- **Symptom:** the soft form of a grown main bearing cap, 21 segments (12 arcs, 9 lines), extruded 20mm and drafted 1deg about its base: invalid. Its boxy form (33 segments) is not done at all. Every form of the cap failed the same way.
+- **Trigger:** grown bodies T3 (`Grow` under a cast's 1deg draft), 2026-11-28.
+- **Cause:** unknown: the drafted faces do not close at some tangent line/arc joins.
+- **aicad's handling:** a `Grow` does not use DraftAngle. `kernel/grow/draft.py` `drafted` builds each side as the ruled face from its segment to that segment's offset in the plane at the far end (exact for lines and arcs, a moved-point spline for splines), joins the offsets where they meet, and sews the solid. A taper that closes the outline is refused naming the side.
+- **Status:** worked around.
+- **Found:** grown bodies T3, 2026-11-28.
+- **Upstream:** candidate (the outline is in the repro, not minimal).
+- **Repro test:** `tests/occt/test_occt_780.py`: the cap's soft outline drafted 1deg on every side, done and invalid; the undrafted prism is valid.
+
 ## F. Split and merge
 
 ### OCCT-027: `BRepAlgoAPI_Splitter` maps a face to a compound, can return a compound, and breaks the solid on a coplanar plane
@@ -578,6 +591,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** M2b Task 2 fix rounds 1-4 (`4c3d5ba`), `e05d85d`, `b772477`.
 - **Upstream:** the fact (a default-accuracy integral off by 8e-4 with no error flag) is worth a note; no minimal OCCT-only repro committed.
 - **Repro test:** `tests/occt/test_occt_029.py`: an r5 x 10 cylinder made B-spline by `BRepBuilderAPI_NurbsConvert` reads 792.165 at default accuracy against 785.398 (1e-10 is exact); an r20/r19.5 pipe tee's default volume and area are 5e-5 off.
+
+### OCCT-781: `BRepGProp` volume of a prism on clamped cubic B-splines swings with the accuracy asked
+
+- **Operation / API:** `BRepGProp.VolumeProperties_s(shape, props, eps)` on a straight prism (`BRepPrimAPI_MakePrism`) whose face is bounded by lines and interpolating cubic B-splines (`Geom_BSplineCurve`, 18 poles, chord-length knots, clamped ends).
+- **Class:** precision (silently wrong numbers), worse than OCCT-029: the requested accuracy is not met at any setting.
+- **Symptom:** a 180mm2 face extruded 12mm (2157.79mm3) reads 2160.5 at 1e-6, 2180.8 at 1e-8, 2162.5 at 1e-10 (aicad's `EXACT_EPS`) and 2149.4 at 1e-12: never within 1e-3, and 1.5% apart. The face's own area at 1e-9 is right (it agrees with the polygon the outline was drawn from); the solid and face are `BRepCheck` valid.
+- **Trigger:** grown bodies T3's fuzz (`tests/grow/test_fuzz_grow_feature.py`), a smooth-form region, 2026-11-28.
+- **Cause:** unknown: the side faces (surfaces of linear extrusion of the splines) integrated adaptively.
+- **aicad's handling:** a grown body's volume and mass (`kernel/grow/apply.py` `volumes`, `grown_ok`'s message, inspect's `grown`) are its region's area times its thickness, read from the outline, not OCCT's integral; the grow fuzz reads the caps' areas. **Silent residual:** `kernel/mass.py` and `measure`'s volume of a smooth-form grown body (or any prism on such splines) go through `volume_props` and can be off by about 1%.
+- **Status:** partially handled.
+- **Found:** grown bodies T3, 2026-11-28.
+- **Upstream:** candidate (a saved face, a prism and four accuracies).
+- **Repro test:** `tests/occt/test_occt_781.py` (the face in `tests/occt/data/occt_781_face.brep.gz`): the prism's volume at four accuracies is never within 1e-3 of the face's area times its height.
 
 ### OCCT-030: `BRepAlgoAPI_Common` of a thin slab with a body returns empty
 
@@ -1361,3 +1387,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-472 | `IntCurvesFace_ShapeIntersector.Perform` raises `Standard_NullObject` for some lines through a trimmed B-spline face (the mouse's inner wall) | misleading error | handled | `test_occt_472.py` (aicad's fallback: `kernel/faces.py` `Rays`) |
 | OCCT-473 | `BRepFill.Face_s` to an edge on a `Geom_OffsetCurve` converts the offset loosely (0.067mm, 0.19deg of draft at a tight nose) | wrong geometry (silent) | handled | `test_occt_473.py` (aicad's guard: `kernel/ruled_draft.py` `_offset_edge`) |
 | OCCT-474 | `MakeFillet` of a widening boss's root across a shell's inner flat/G2 seam is done but invalid (the drill's boss under its nose round) | wrong geometry (detected) | open | `test_occt_474.py` |
+| OCCT-780 | `DraftAngle` of every side of a prism on a chain of lines and tangent arcs (a grown cap's outline) is done but invalid | wrong geometry (detected) | worked around | `test_occt_780.py` (aicad's way round: `kernel/grow/draft.py` `drafted`) |
+| OCCT-781 | `BRepGProp` volume of a prism on clamped cubic B-splines swings 1.5% with the accuracy asked, never within 1e-3 (a smooth grown region) | precision | partially handled | `test_occt_781.py` (aicad's way round: `kernel/grow/apply.py` `volumes` reads the region's area) |

@@ -175,7 +175,7 @@ def stiffness_text() -> str:
         "equivalent rectangle, the open wall's ½∮t³/3, Bredt for a closed cell) is only the fallback where the solve "
         "fails, and the term's record says why.",
         "  Solves are kept in the solve store, outside the project: $AICAD_CACHE_DIR, else the user cache "
-        "(~/.cache/aicad, ~/Library/Caches/aicad on macOS), sections/ and plates/ (the plates' condensed stiffness), "
+        "(~/.cache/aicad, ~/Library/Caches/aicad on macOS), sections/ and plates/ (the plates' condensed stiffness; grown/ holds grown bodies' layouts), "
         "keyed by the normalised outline (moved or mirrored, the same key) and the solver's version. A design's "
         "sections are solved once per machine, shared across projects; the store only saves time, never decides a "
         "result, and may be deleted.",

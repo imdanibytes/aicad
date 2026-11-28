@@ -6,7 +6,7 @@ section on this machine re-solved").
 
 One directory: `$AICAD_CACHE_DIR` when set (the test suite sets it, tests/conftest.py), else the platform's user cache
 (`~/Library/Caches/aicad` on macOS, `$XDG_CACHE_HOME/aicad` or `~/.cache/aicad` elsewhere), with a folder per kind
-(`sections/`, `plates/`) and one file per key. A key is a sha256 hex digest (`digest`) of the normalised input and
+(`sections/`, `plates/`, `grown/`: a grown body's layout and drawn region) and one file per key. A key is a sha256 hex digest (`digest`) of the normalised input and
 the solver's version string, so a new solver or mesh rule never reads an old answer. A value is plain data, a dict of
 numbers, strings and numpy arrays, stored as an `.npz` and read with `allow_pickle=False` (a store file is never
 code). It is written atomically, a temp file beside it renamed over it (two builds writing one key each land whole),
@@ -28,7 +28,7 @@ from aicad import npz_store, store_gc
 from aicad.errors import AicadError
 from aicad.npz_store import StoreValueType  # noqa: F401 - its name here too
 
-KINDS = ("sections", "plates")
+KINDS = ("sections", "plates", "grown")
 _KEY = re.compile(r"[0-9a-f]{64}")
 SUFFIX = ".npz"
 _stores = store_gc.Tracker()  # this process's writes since the last after_build()

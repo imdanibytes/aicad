@@ -107,7 +107,8 @@ def test_help_features_lists_the_m2b_features(capsys):
     text = capsys.readouterr().out
     assert reference.FEATURES == (aicad.Extrude, aicad.Box, aicad.Cylinder, aicad.Revolve, aicad.Loft,
                                   aicad.Sweep, aicad.Skin, aicad.HelicalSweep, aicad.Thread, aicad.Holes, aicad.Fillet,
-                                  aicad.Chamfer, aicad.Shell, aicad.Split, aicad.Draft, aicad.Wrap, aicad.WrenchFlats)
+                                  aicad.Chamfer, aicad.Shell, aicad.Split, aicad.Draft, aicad.Wrap, aicad.WrenchFlats,
+                                  aicad.Grow)
     assert reference.kit_features() == (("mould.Rib", mould.Rib), *((f"sheet.{c.__name__}", c) for c in (
         sheet.Flange, sheet.Louvres, sheet.Corner, sheet.Hem, sheet.Jog, sheet.Embosses, sheet.ExtrudedHoles,
         sheet.Perforation)))

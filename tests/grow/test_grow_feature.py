@@ -233,3 +233,29 @@ def test_grown_ok_reads_the_plane_the_build_read():
     assert built.drilled[(built.part.g, None)].origin == pytest.approx((0.0, 0.0, 5.0))
     r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
     assert r.status == "pass", r.message
+
+
+class Drilled(Cap):
+    """The cap with a 9mm hole drilled through the middle of its most loaded member (the strut from the ring to the
+    first boss, (27.71, -16) to (33, -22), 13kN in compression), after the Grow."""
+
+    def build(self):
+        super().build()
+        self.hole = Holes(9 * mm, depth=self.width, at=[(30.355 * mm, -19.0 * mm)]).through(self.g.end)
+
+
+def test_grown_ok_reads_the_built_body_so_a_hole_after_the_grow_fails_it(cap):
+    """The check sections the body as built, every feature after the Grow included: a hole through the most loaded
+    member's middle fails it, naming that member."""
+    from aicad.kernel.grow.check import body_sections
+
+    built = evaluate(Drilled())
+    g = _grown(built)
+    whole = read(g.layout, g.region, g.brief, g.rules, sections=body_sections(cap.local_body.shape, g.plane, 20.0))
+    worst = max(range(len(g.layout.members)), key=lambda k: abs(g.layout.members[k].force))
+    m = g.layout.members[worst]
+    assert m.a == pytest.approx((27.71, -16.0), abs=0.01) and m.b == pytest.approx((33.0, -22.0), abs=0.01)
+    assert min(whole.least) >= 3
+    r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "fail", r.message
+    assert f"member {worst} " in r.message and "(27.7, -16.0) to (33.0, -22.0)" in r.message

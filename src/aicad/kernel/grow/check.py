@@ -1,30 +1,48 @@
-"""`grown_ok` (grown bodies spec §6, plan T5): a `Grow`'s drawn body read back as a frame and held to its brief.
+"""`grown_ok` (grown bodies spec §6, plan T5): a `Grow`'s built body read back as a frame and held to its brief.
 
-Each laid-out member's section is read from the drawn region, not from the layout: its width is the least chord of
-the region square to the member's line, over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where
-fillets widen it), times the thickness. The frame (`aicad.structure.frame`): a Timoshenko beam per member at the
-material's modulus, rigid joints where members meet, each keep a rigid body (its nodes held to one by arms), the
-supports held as the brief holds them (in the plane; out of it every node is held, a planar body's frame), each case's
-loads at their nodes. Each member's axial stress against the allowable over the margin (tension's or compression's
-by its sign) gives its margin, allowable over stress; the check passes when every case's least margin is at least the
-brief's. A form or an edit that thins a member below what its force needs fails, naming it. Bending is not read: the
-layout is a truss, and its joints' moments are the form's fillets' concern. `read` is plain geometry and the
-frame (shapely, numpy); the measurer solves the `Grow` through the kernel."""
+Each laid-out member's section is read from the part's body as evaluated (every feature after the `Grow` included: a
+hole through a member, a pocket, a fillet), not from the layout or the drawn region: the body sectioned by planes
+parallel to the `Grow`'s at `LEVELS` depths through its thickness (`body_sections`), each section in the plane's
+(u, v). A member's width at a point of its line is the mean over the depths of the section's chord square to the
+line there (so a drafted side's taper is counted); its width is the least over `SAMPLES` points along its middle
+(`MIDDLE`, clear of the joins, where fillets widen it); its area that times the thickness. The frame
+(`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus, rigid joints where members meet,
+each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (in the plane; out of
+it every node is held, a planar body's frame), each case's loads at their nodes. Each member's axial stress against
+the allowable over the margin (tension's or compression's by its sign) gives its margin, allowable over stress; the
+check passes when every case's least margin is at least the brief's. A form or an edit that thins a member below what
+its force needs fails, naming it. Bending is not read: the layout is a truss, and its joints' moments are the form's
+fillets' concern. `read` is plain geometry and the frame (shapely, numpy); `body_sections` sections the body with
+OCCT, and the measurer solves the `Grow` through the kernel."""
 import math
 from dataclasses import dataclass
 
 import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
+from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+from OCP.TopAbs import TopAbs_REVERSED, TopAbs_WIRE
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
+from aicad.kernel.faces import bounds, faces_of
+from aicad.kernel.frames import Frame
 from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, recorded, volumes
 from aicad.kernel.grow.form import region_polygon
 from aicad.kernel.measure import _result
+from aicad.kernel.nondestructive import nd_common
 from aicad.process import material_of
 from aicad.profile import active_profile
 from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, solve
 
 SAMPLES = 9          # chords read along each member's middle
+LEVELS = 4           # depths the body is sectioned at: the middles of this many equal slices of its thickness
+DEFLECTION = 0.005   # mm: a section's edges sampled this close
 MIDDLE = (0.25, 0.75)  # the stretch of a member read, as fractions of its length (clear of the joins)
 AT_NODE = 1e-6       # mm: two members' ends this near are one node
 IN_KEEP = 0.05       # mm: a node this near a keep's region is held by it
@@ -34,7 +52,8 @@ NU = 0.3             # the shear modulus as E / (2 (1 + NU)): a metal's (the she
 @dataclass(frozen=True)
 class MemberReading:
     """One member read back: its `index` in the layout, ends `a`, `b`, measured `width` (mm), each case's axial
-    `forces` (N, tension +) and `margins` (allowable over stress; inf when it carries nothing)."""
+    `forces` (N, tension +) and `margins` (allowable over stress; inf when it carries nothing). A member the body has
+    cut through (width 0) that the layout loads reads the layout's forces at a margin of 0."""
 
     index: int
     a: tuple
@@ -69,14 +88,68 @@ def chord(poly, a, b, s: float) -> float:
     return max((g.length for g in pieces if g.length > 0 and g.distance(here) < 1e-6), default=0.0)
 
 
-def width_of(poly, a, b) -> float:
-    """A member's measured width: its least chord over `SAMPLES` points along `MIDDLE`."""
-    return min(chord(poly, a, b, s) for s in np.linspace(*MIDDLE, SAMPLES))
+def width_of(sections, a, b) -> float:
+    """A member's measured width: over `SAMPLES` points along `MIDDLE`, the least of the mean chord over the
+    `sections` (the body's at its depths)."""
+    return min(float(np.mean([chord(poly, a, b, s) for poly in sections])) for s in np.linspace(*MIDDLE, SAMPLES))
 
 
-def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules) -> GrownReading:
-    """The drawn region read back as a frame and each case solved (see the module)."""
-    poly = region_polygon(region, 0.05)
+def body_sections(shape, plane: Frame, thickness: float, levels: int = LEVELS) -> list:
+    """`shape` (a solid in the part's own axes) cut by planes parallel to `plane` at the middles of `levels` equal
+    slices of `thickness` along its normal, each section a shapely (Multi)Polygon in the plane's (u, v) (empty where
+    the plane misses the body)."""
+    box = bounds(shape)
+    big = 2 * math.dist(box[:3], box[3:]) + 1
+    out = []
+    for k in range(levels):
+        at = plane.point(0.0, 0.0, (k + 0.5) / levels * thickness)
+        face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*at), gp_Dir(*plane.n)), -big, big, -big, big).Face()
+        polys = [_face_polygon(f, plane) for f in faces_of(nd_common(shape, face).Shape())]
+        out.append(unary_union([q for q in polys if not q.is_empty]) if polys else Polygon())
+    return out
+
+
+def _face_polygon(face, plane: Frame):
+    """A planar face (parallel to `plane`) as a shapely polygon in the plane's (u, v): its outer wire less its
+    inner ones, each edge sampled to `DEFLECTION`."""
+    outer = BRepTools.OuterWire_s(face)
+    loops = []
+    explorer = TopExp_Explorer(face, TopAbs_WIRE)
+    while explorer.More():
+        wire = TopoDS.Wire(explorer.Current())
+        loops.append((wire.IsSame(outer), Polygon(_wire_points(wire, face, plane)).buffer(0)))
+        explorer.Next()
+    shell = unary_union([q for is_outer, q in loops if is_outer])
+    holes = [q for is_outer, q in loops if not is_outer]
+    return shell.difference(unary_union(holes)) if holes else shell
+
+
+def _wire_points(wire, face, plane: Frame) -> list:
+    o, u, v = (np.asarray(x, float) for x in (plane.origin, plane.u, plane.v))
+    out = []
+    explorer = BRepTools_WireExplorer(wire, face)
+    while explorer.More():
+        edge = explorer.Current()
+        curve = BRepAdaptor_Curve(edge)
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        sampler = GCPnts_QuasiUniformDeflection(curve, DEFLECTION, first, last)
+        params = [sampler.Parameter(i) for i in range(1, sampler.NbPoints() + 1)] if sampler.IsDone() else [first,
+                                                                                                           last]
+        if edge.Orientation() == TopAbs_REVERSED:
+            params.reverse()
+        for t in params[:-1]:
+            q = curve.Value(t)
+            d = np.array([q.X(), q.Y(), q.Z()]) - o
+            out.append((float(d @ u), float(d @ v)))
+        explorer.Next()
+    return out
+
+
+def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
+         sections: list | None = None) -> GrownReading:
+    """The body read back as a frame and each case solved (see the module): its `sections` at its depths
+    (`body_sections`); None reads the drawn `region` itself, as a square sweep of it is at every depth."""
+    sections = [region_polygon(region, 0.05)] if sections is None else sections
     t = brief.thickness
     e = rules.modulus
     g = e / (2 * (1 + NU))
@@ -92,7 +165,7 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules) -> Gr
 
     widths = []
     for m in layout.members:
-        w = width_of(poly, m.a, m.b)
+        w = width_of(sections, m.a, m.b)
         widths.append(w)
         i, j = node(m.a), node(m.b)
         area, wz = w * t, max(w, 1e-9)
@@ -138,8 +211,13 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules) -> Gr
             forces[k].append(float(-ends[0]))
     readings = []
     for k, m in enumerate(layout.members):
-        margins = tuple(_margin(f, widths[k], t, rules, brief.margin) for f in forces[k])
-        readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], tuple(forces[k]), margins))
+        if widths[k] <= 0:  # cut through: it carries nothing in the frame, but the layout needs it
+            got = tuple(float(f) if abs(f) > 0 else g for f, g in zip(m.forces, forces[k]))
+            margins = tuple(0.0 if abs(f) > 0 else math.inf for f in m.forces)
+        else:
+            got = tuple(forces[k])
+            margins = tuple(_margin(f, widths[k], t, rules, brief.margin) for f in forces[k])
+        readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], got, margins))
     for c in range(len(brief.cases)):
         if unread[c] is not None:
             continue
@@ -178,7 +256,11 @@ def run_grown_ok(node, decl, call):
     its cache), read back (`read`), and judged against its margin."""
     feature = decl.grow
     g = built_grown(node, feature, call.profile)
-    reading = read(g.layout, g.region, g.brief, g.rules)
+    if node.local_body is None:
+        return _result(node, decl, "fail", f"{node.part.path} has no body to read", measured=None,
+                       expected=f">= {g.brief.margin:g}")
+    sections = body_sections(node.local_body.shape, g.plane, g.brief.thickness)
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=sections)
     body, envelope = volumes(g)
     density = density_of(node, call.profile)
     mass = (f"mass {body * density / 1000:.4g}g against the envelope's {envelope * density / 1000:.4g}g"
@@ -199,8 +281,12 @@ def run_grown_ok(node, decl, call):
                 f"{'tension' if r.forces[c] > 0 else 'compression'} {abs(r.forces[c]):.0f}N)")
         cases.append(f"{name}: least margin {low:.2f} at {what}")
         if low < need:
-            failed.append(f"{name}: {what} is at a margin of {low:.2f}, under {need:g}: it needs "
-                          f"{r.width * need / low:.2f}mm")
+            if r.width <= 0:
+                failed.append(f"{name}: {what} is cut through (the layout gives it "
+                              f"{g.layout.members[worst].width:.2f}mm)")
+            else:
+                failed.append(f"{name}: {what} is at a margin of {low:.2f}, under {need:g}: it needs "
+                              f"{r.width * need / low:.2f}mm")
     least = min((x for x in reading.least), default=math.inf)
     shown = round(least, 3) if math.isfinite(least) else "unloaded"
     if failed:

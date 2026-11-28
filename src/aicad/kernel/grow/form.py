@@ -172,8 +172,13 @@ def _complement(x, allowed, g):
 
 
 def _narrow(c, g):
-    """What of the region `c` a disk of radius `g` cannot reach (c minus its opening by g)."""
-    return c.difference(c.buffer(-g, quad_segs=QUAD).buffer(g, quad_segs=QUAD))
+    """What of the region `c` a disk of radius `g` cannot reach (c minus its opening by g). The erosion is its box's,
+    less the rest of the box (the body) grown by g: GEOS's inward buffer of a box with the body as its hole leaves
+    specks where a notch's offsets cusp (a swallowtail), and the outward buffer back over them covers the notch, so
+    a slot under min_gap read as open and stayed (the fuzz's two stacked keeps)."""
+    box = shapely.box(*c.bounds)
+    eroded = box.buffer(-g, join_style="mitre").difference(box.difference(c).buffer(g, quad_segs=QUAD))
+    return c.difference(eroded.buffer(g, quad_segs=QUAD))
 
 
 def _fill_holes(x, rules: GrowRules, allowed):

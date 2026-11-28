@@ -515,3 +515,19 @@ def test_a_spline_crumb_is_tidied_away():
     assert all(s[0] != "spline" for s in out) and len(out) == 4
     assert all(math.dist(start(b), end(a)) < 1e-9 for a, b in zip(out, out[1:] + out[:1]))
     assert min(math.dist(start(s), end(s)) for s in out if s[0] == "line") >= SHORT
+
+
+def test_a_notch_between_stacked_keeps_is_filled_to_min_gap():
+    """Two keeps stacked 4.1mm apart on one member (found by the fuzz): smooth's closing left a 0.8mm dip in the
+    notch at each side, under min_gap 10 across; GEOS's inward buffer of the complement left specks at the dip's
+    offset cusp, the buffer back over them covered the dip, and it stayed. The erosion is now the box's less the
+    body grown, so the dip is filled to what a min_gap disk reaches."""
+    lay = layout_of(member((19.0, 54.3828125), (19.0, 71.3001141023657), 5.342824542181228))
+    lo, hi = 12.588610549382526, 25.411389450617474
+    keeps = [[(lo, 47.97142304938252), (hi, 47.97142304938252), (hi, 60.79420195061748), (lo, 60.79420195061748)],
+             [(lo, 64.88872465174822), (hi, 64.88872465174822), (hi, 77.71150355298317), (lo, 77.71150355298317)]]
+    brief = brief_of([[(0, 0), (90.0, 0), (90.0, 90.0), (0, 90.0)]], keeps)
+    rules = rules_of(min_member=5.342824542181228, min_gap=10.0, inside_r=0.0, outside_r=0.0,
+                     directions=(0.0, 45.0, 90.0, 135.0))
+    for form in FORMS:
+        check_region(draw(lay, brief, rules, form), lay, brief, rules)

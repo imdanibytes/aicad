@@ -315,7 +315,8 @@ def test_the_far_face_holds_the_sized_widths_under_the_taper(cap):
 
 
 def test_the_volume_counts_the_taper(cap):
-    """`volumes` counts the draft (Simpson's rule over the near, middle and far sections): within 0.2% of the solid's."""
+    """`volumes` counts the draft (Simpson's rule over the near, middle and far sections): within 0.2% of the
+    solid's."""
     from aicad.kernel.grow.apply import volumes
 
     body, envelope = volumes(_grown(cap))

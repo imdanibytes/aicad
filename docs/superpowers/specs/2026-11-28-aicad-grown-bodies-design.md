@@ -171,6 +171,22 @@ wall) in the layout's sizing, the form and `grown_ok`, then the weldment's hook 
 - Process lints run on the grown body as on any body: a grown cast part needs no inside-corner allow.
 - Step B replaces `grown_ok`'s frame reading with the solid FEA kit's at heavy.
 
+**As landed (T5 review fixes).** `grown_ok` reads the part's body as evaluated, never the cached region: the body is
+sectioned parallel to the plane at the middles of four slices of its thickness (`check.body_sections`), so a hole, a
+cut or a fillet after the `Grow` counts, and a drafted side's taper with it; each member's chord is the mean over those
+sections, clipped to 1.5x its sized width each side of its line (`BAND`: a neighbouring member or a keep is not its
+section; a hole through it leaves its two sides), its width the least over its middle. A member whose middle lies in a
+keep is a tie inside that rigid body, not judged; a member cut through that the layout loads fails at a margin of 0.
+Allowables, E and G are read along each member's line (`GrowRules.at`: wood across its grain, a print across its
+layers); a compression member's margin is the lesser of strength and Euler buckling of the pin-ended strip about its
+weaker axis, as the layout sizes it. Signed contacts ("u+" ...) are one-way ties that only push; a case they cannot
+hold fails naming them. The plane's and the ports' frames are those the build read (`Built.drilled`, recorded by
+`_apply_grow`). Under a taper the form draws every member and `min_member` `2 t tan(taper)` wider, so the far face holds
+the sized widths (an opening only widens away from the plane, so `min_gap` holds at the near face as drawn); the body's
+volume counts the taper (Simpson's rule over the near, middle and far sections), the envelope's is a square block. The
+solve store keeps the layout whole (its reactions, which the layout's tests read) and its key covers
+`core/grow_types.py`.
+
 ## 7. Proofs (the engine)
 
 1. **The main bearing caps** (`model/block/main_cap.py`): grown from the bearing's peak load share, two bolts, the

@@ -32,14 +32,21 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
-from OCP.TopAbs import TopAbs_REVERSED
 from OCP.gp import gp_Pln
+from OCP.TopAbs import TopAbs_REVERSED
 from shapely.geometry import Polygon
 
+from aicad.core import grow_types
 from aicad.core.graph import ModelError
 from aicad.core.grow import Grow, GrowKeep, GrowLoad
-from aicad.core import grow_types
-from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowRules, Layout, Region
+from aicad.core.grow_types import (
+    Brief2D,
+    GrownLoop,
+    GrownMember,
+    GrowRules,
+    Layout,
+    Region,
+)
 from aicad.core.part import Port
 from aicad.errors import AicadError
 from aicad.kernel import solve_store

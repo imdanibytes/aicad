@@ -3,23 +3,24 @@
 Each laid-out member's section is read from the part's body as evaluated (every feature after the `Grow` included: a
 hole through a member, a pocket, a fillet), not from the layout or the drawn region: the body sectioned by planes
 parallel to the `Grow`'s at `LEVELS` depths through its thickness (`body_sections`), each section in the plane's
-(u, v). A member's width at a point of its line is the mean over the depths of the section's chord square to the
-line there (so a drafted side's taper is counted), the chord clipped to `BAND` times its sized width (and half the taper's allowance) each side of its
-line (so a neighbouring member, a keep or the body beyond is not counted as its section; a hole through it leaves its
-two sides); its width is the least over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where fillets
-widen it); its area that times the thickness. A member whose middle lies in a keep is a tie inside that rigid body:
-in the frame, never judged. The frame
-(`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus along its line (`GrowRules.at`:
-an orthotropic material's, wood's across its grain or a print's across its layers, read at the member's angle), rigid joints where members meet,
-each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (a signed contact, "u+" and the like, by a one-way tie to the ground that
-only pushes the body its way: let go where it would pull, and a case its contacts cannot hold then fails, as does one
-whose solve ends with a contact pulling; in the plane; out of
-it every node is held, a planar body's frame), each case's loads at their nodes. Each member's margin is
-the lesser of its strength's (the allowable along its line, tension's or compression's by its sign, over its axial
-stress) and, in compression, its buckling's (Euler's critical load of the pin-ended strip at the modulus along its
-line, about the weaker of its two bending axes, over its force, as the layout sizes it); the check passes when every
-case's least margin is at least the brief's. A form or an edit that thins a member below what
-its force needs fails, naming it. Bending is not read: the layout is a truss, and its joints' moments are the form's
+(u, v), the plane's frame the one the build read (`apply.recorded`). A member's width at a point of its line is the
+mean over the depths of the section's chord square to the line there (so a drafted side's taper is counted), the chord
+clipped to `BAND` times its sized width (and half the taper's allowance) each side of its line (so a neighbouring
+member, a keep or the body beyond is not counted as its section; a hole through it leaves its two sides); its width is
+the least over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where fillets widen it); its area that
+times the thickness. A member whose middle lies in a keep is a tie inside that rigid body: in the frame, never judged.
+
+The frame (`aicad.structure.frame`): a Timoshenko beam per member at the modulus along its line (`GrowRules.at`: an
+orthotropic material's, wood's across its grain or a print's across its layers, read at the member's angle), rigid
+joints where members meet, each keep a rigid body (its nodes held to one by arms), the supports held as the brief
+holds them in the plane (out of it every node is held, a planar body's frame): a signed contact ("u+" and the like)
+by a one-way tie to the ground that only pushes the body its way, let go where it would pull; a case its contacts
+cannot hold fails, as does one whose solve ends with a contact pulling. Each case's loads at their nodes. Each
+member's margin is the lesser of its strength's (the allowable along its line, tension's or compression's by its
+sign, over its axial stress) and, in compression, its buckling's (Euler's critical load of the pin-ended strip at the
+modulus along its line, about the weaker of its two bending axes, over its force, as the layout sizes it); the check
+passes when every case's least margin is at least the brief's. A form or an edit that thins a member below what its
+force needs fails, naming it. Bending is not read: the layout is a truss, and its joints' moments are the form's
 fillets' concern. `read` is plain geometry and the frame (shapely, numpy); `body_sections` sections the body with
 OCCT, and the measurer solves the `Grow` through the kernel."""
 import math

@@ -1,4 +1,4 @@
-"""The grown body's layout (grown bodies plan T1, `aicad.core.grow_layout`): least-volume trusses against closed forms,
+"""The grown body's layout (grown bodies plan T1, `aicad.kernel.grow.layout`): least-volume trusses against closed forms,
 the main bearing cap probe, keeps, sizing, member adding and the errors."""
 import math
 
@@ -6,9 +6,9 @@ import pytest
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
-from aicad.core import grow_layout
-from aicad.core.grow_layout import Brief2D, layout
-from aicad.core.grow_rules import GrowRules
+from aicad.kernel.grow import layout as grow_layout
+from aicad.core.grow_types import Brief2D, GrowRules
+from aicad.kernel.grow.layout import layout
 
 
 def rules(**kw) -> GrowRules:

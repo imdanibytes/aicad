@@ -1,4 +1,4 @@
-"""The grown body's forms (`aicad.core.grow_form`, plan T2) on hand-made layouts: a two-member V and a five-member
+"""The grown body's forms (`aicad.kernel.grow.form`, plan T2) on hand-made layouts: a two-member V and a five-member
 cap-like arch, drawn soft, boxy and smooth. The shared cases and the region's checks live here; the fuzz tests in
 `test_fuzz_grow_form.py` use them."""
 import math
@@ -9,13 +9,12 @@ import shapely
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-from aicad.core.grow_form import FORMS, TOL, GrowFormError, Loop, Region, draw, loop_points, region_polygon
-from aicad.core.grow_layout import Brief2D, Layout, Member
-from aicad.core.grow_rules import GrowRules
+from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowFormError, GrowRules, Layout, Region
+from aicad.kernel.grow.form import FORMS, TOL, draw, loop_points, region_polygon
 
 
-def member(a, b, width, force=1000.0) -> Member:
-    return Member(a=tuple(a), b=tuple(b), force=force, forces=(force,), width=width)
+def member(a, b, width, force=1000.0) -> GrownMember:
+    return GrownMember(a=tuple(a), b=tuple(b), force=force, forces=(force,), width=width)
 
 
 def layout_of(*members) -> Layout:
@@ -146,7 +145,7 @@ def inside_corners(region: Region, brief: Brief2D):
     for loop in (*region.outer, *region.holes):
         for s in loop.segments:
             if s[0] == "arc" and not s[4]:
-                pts = loop_points(Loop((s,)), 0.02)
+                pts = loop_points(GrownLoop((s,)), 0.02)
                 if len(pts) * 0.02 < 1.0:
                     continue
                 mid = pts[len(pts) // 2]

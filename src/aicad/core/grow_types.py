@@ -1,0 +1,100 @@
+"""A grown body's plain data (grown bodies spec): the rules a process lays on it (`GrowRules`, read from the
+part's process and settings, `Process.grow`), its brief, its layout and its drawn region. The solving and drawing are
+the kernel's (`aicad.kernel.grow`). Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.errors import AicadError
+
+
+@dataclass(frozen=True)
+class GrowRules:
+    """A process's shape rules for a grown body, in millimetres, degrees and MPa.
+
+    `min_member`: the thinnest member width in the plane; `min_gap`: the narrowest opening; `inside_r`, `outside_r`:
+    the least radius at an inside and an outside corner (0 allows sharp); `taper_deg`: the draft on the extruded side
+    (0 for none); `directions`: the member angles allowed, in degrees mod 180 to the plane's u axis (None: any),
+    matched to 1deg; `hollows`: a closed opening is "free", "cost" (adds `hollow_cost` mm^2 to the objective) or
+    "refused" (filled); `sizes`: discrete widths members snap up to (None: any); `tension`, `compression`: the
+    allowable stresses before the brief's margin; `modulus` (MPa) the material's Young's modulus, for the compression
+    members' buckling check (default 200 GPa, a steel's: a process hook sets its material's)."""
+
+    min_member: float
+    min_gap: float
+    inside_r: float
+    outside_r: float
+    taper_deg: float = 0.0
+    directions: tuple | None = None
+    hollows: str = "free"
+    hollow_cost: float = 0.0
+    sizes: tuple | None = None
+    tension: float = 100.0
+    compression: float = 100.0
+    modulus: float = 200_000.0
+
+
+class GrowError(AicadError, ValueError):
+    """A brief no layout can meet: a load outside the space, or one no member inside it can carry (named by its
+    point). Also a `ValueError`."""
+
+
+@dataclass(frozen=True)
+class Brief2D:
+    """What a planar grown body must do. `space`: the outer loop then hole loops, each a list of (u, v) (closed
+    implicitly); `keep`, `avoid`: tuples of loops; `cases`: load cases, each a tuple of ((u, v), (fu, fv));
+    `supports`: ((u, v), fixes) with fixes "uv", "u" or "v"; `thickness` (mm) the extrusion's; `margin` the safety
+    factor on the allowables."""
+
+    space: tuple
+    keep: tuple
+    avoid: tuple
+    cases: tuple
+    supports: tuple
+    thickness: float
+    margin: float = 3.0
+
+
+@dataclass(frozen=True)
+class GrownMember:
+    """A laid-out member from `a` to `b` (u, v): `forces` per load case (N, tension +), `force` the governing one
+    (largest magnitude), `width` its sized width in the plane (mm)."""
+
+    a: tuple
+    b: tuple
+    force: float
+    forces: tuple
+    width: float
+
+
+
+@dataclass(frozen=True)
+class Layout:
+    """The members, their total `volume` (mm^3), the `envelope_volume` (the space minus avoid, times the thickness)
+    and the worst equilibrium `residual` over the cases (N)."""
+
+    members: tuple
+    volume: float
+    envelope_volume: float
+    residual: float
+
+
+class GrowFormError(AicadError, ValueError):
+    """A grown body's form that cannot be drawn: a keep outside the space (`grow-keep`), nothing inside it
+    (`grow-empty`), a region in several pieces (`grow-pieces`) or an unknown form (`grow-form`)."""
+
+    code = "grow-form"
+
+
+@dataclass(frozen=True)
+class GrownLoop:
+    """One closed loop of segments (see the module's docstring), each ending where the next starts."""
+
+    segments: tuple
+
+
+
+@dataclass(frozen=True)
+class Region:
+    """A drawn region: its outer loops (one piece expected) and its holes' loops."""
+
+    outer: tuple
+    holes: tuple

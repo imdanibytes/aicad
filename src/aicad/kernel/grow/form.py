@@ -27,8 +27,7 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_layout import Brief2D, Layout
-from aicad.core.grow_rules import GrowRules
+from aicad.core.grow_types import Brief2D, GrownLoop, GrowFormError, GrowRules, Layout, Region
 from aicad.errors import AicadError
 
 TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps contained)
@@ -38,31 +37,6 @@ QUAD = 64       # polygon segments per quarter circle in the booleans
 _HAIR = 1e-5    # mm: pieces made to touch are grown this much, so the booleans fuse them
 _CRUMB = 2e-3   # mm: an outline's vertices nearer than this are one
 _ON = 1e-4      # mm: a vertex this near the space, avoid or a keep's outline lies on it (a forced edge)
-
-
-class GrowFormError(AicadError, ValueError):
-    """A grown body's form that cannot be drawn: a keep outside the space (`grow-keep`), nothing inside it
-    (`grow-empty`), a region in several pieces (`grow-pieces`) or an unknown form (`grow-form`)."""
-
-    code = "grow-form"
-
-
-@dataclass(frozen=True)
-class GrownLoop:
-    """One closed loop of segments (see the module's docstring), each ending where the next starts."""
-
-    segments: tuple
-
-
-Loop = GrownLoop  # the plan's name; class names are unique across aicad (a structure module has a Loop)
-
-
-@dataclass(frozen=True)
-class Region:
-    """A drawn region: its outer loops (one piece expected) and its holes' loops."""
-
-    outer: tuple
-    holes: tuple
 
 
 # --- sampling (for checks, renders and later measuring) ---------------------------------------------------------

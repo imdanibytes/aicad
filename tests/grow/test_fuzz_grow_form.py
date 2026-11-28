@@ -1,4 +1,4 @@
-"""Fuzz the grown body's forms (`aicad.core.grow_form`, plan T2): random lattice layouts (members at 0, 45, 90 and
+"""Fuzz the grown body's forms (`aicad.kernel.grow.form`, plan T2): random lattice layouts (members at 0, 45, 90 and
 135deg, keeps at their ends, now and then an avoid beside them) drawn in every form keep the region's promises: inside
 the space and out of the avoid, every keep contained, one piece, openings ruled by the hollow rule and `min_gap`,
 loops closed and oriented; soft and boxy have no inside corner under `inside_r`, boxy's straight edges keep to the
@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from shapely.geometry import LineString, Polygon
 
-from aicad.core.grow_form import TOL, draw
+from aicad.kernel.grow.form import TOL, draw
 from tests.grow.test_grow_form import (
     brief_of,
     check_region,

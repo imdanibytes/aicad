@@ -180,7 +180,7 @@ STOPPING = frozenset({
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
     # a part's `process` or `material` names none aicad or the project knows (`aicad.process`)
     "unknown-process", "unknown-material",
-    # a grown body's form that cannot be drawn (`aicad.core.grow_form`): a keep outside the space, nothing in it,
+    # a grown body's form that cannot be drawn (`aicad.kernel.grow.form`): a keep outside the space, nothing in it,
     # a region in several pieces, an unknown form
     "grow-keep", "grow-empty", "grow-pieces", "grow-form",
     # a Wrap's sketch or anchor that runs off the face it is laid on (freeform round two, `kernel.wrap`)

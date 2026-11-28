@@ -215,7 +215,7 @@ from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS, export_hooks
 from aicad.profile import PROJECT_FILE, cache_max_size, find_root
-from aicad.settings import ProfileError
+from aicad.settings import ProfileError, split_override
 from aicad.analysis.kits import tables as analysis_tables
 from aicad.help_pages import TOPICS, help_index_text, load_project_kits, topic_names, topic_text
 from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, catalog_text, compare_files,
@@ -239,26 +239,18 @@ MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip 
 # --- argument types ---------------------------------------------------------------------------------
 
 
-SEVERAL_OVERRIDES = ("several overrides in one argument, {text!r}: give each as its own word, -o KEY=VALUE -o "
-                     "KEY=VALUE (zsh does not split an unquoted $var into words: write ${{=var}}, or keep them in an "
-                     "array)")
-
-
 def parse_override(text: str) -> tuple[str, str]:
-    """`"wall=3mm"` -> `("wall", "3mm")`; the value may hold `=`. A value
-    with another override after a space (`" wall=3mm -o bolt=M4"`, which
-    argparse hands `-o` when `"-o wall=3mm -o bolt=M4"` arrives as one word,
-    as zsh passes an unquoted `$o`; or `"wall=3mm bolt=M4"`) is refused,
+    """`"wall=3mm"` -> `("wall", "3mm")`; the value may hold `=`. Held to
+    `aicad.settings.split_override`'s rule, as `[tasks] overrides` are: a
+    value with another override after a space (`" wall=3mm -o bolt=M4"`,
+    which argparse hands `-o` when `"-o wall=3mm -o bolt=M4"` arrives as one
+    word, as zsh passes an unquoted `$o`; or `"wall=3mm bolt=M4"`) is refused,
     naming the fix: read as one value it failed the build as `bad-override`,
     a row a grep of the output can drop (router probe stuck point 10)."""
-    key, sep, value = text.partition("=")
-    key, value = key.strip(), value.strip()
-    if not sep or not key or not value:
-        raise argparse.ArgumentTypeError(f"expected KEY=VALUE (e.g. wall=3mm), got {text!r}")
-    if any(word in ("-o", "--override") or word.startswith(("-o", "--override=")) or "=" in word
-           for word in value.split()[1:]):
-        raise argparse.ArgumentTypeError(SEVERAL_OVERRIDES.format(text=text.strip()))
-    return key, value
+    try:
+        return split_override(text)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
 
 
 def parse_prefixes(text: str) -> list[str]:

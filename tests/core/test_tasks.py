@@ -76,6 +76,56 @@ def test_a_kit_export_format_is_taken(tmp_path):
     assert read_tasks(_project(tmp_path, '[tasks.flat]\nexport = "flat"\n'))["flat"].export == "flat"
 
 
+def test_overrides_stripped_as_o_strips_them(tmp_path):
+    tasks = read_tasks(_project(tmp_path, '[tasks.t]\noverrides = { " x_pos " = " 150mm ", n = 3, f = 1.5 }\n'))
+    assert tasks["t"].overrides == {"x_pos": "150mm", "n": "3", "f": "1.5"}
+
+
+def test_a_tasks_overrides_table_is_the_shared_overrides(tmp_path):
+    tasks = read_tasks(_project(tmp_path, '[tasks.overrides]\nx_pos = "150mm"\n[tasks.t]\nlevel = "fast"\n'))
+    assert "overrides" not in tasks
+    assert tasks["t"].overrides == {"x_pos": "150mm"}
+
+
+_KILN = """from aicad import kit as registry
+from aicad.process import Process
+
+KIT = registry.register(registry.Kit(name="kiln_tk", module=__name__, processes=(
+    Process("slipcast_tk", "slip casting, a test kit's", None, exports=(("glaze_tk", "kiln_tk:export"),)),)))
+
+
+def export(*args, **kwargs):
+    pass
+"""
+
+
+@pytest.fixture
+def kiln_project(tmp_path):
+    """A project whose own kit, `kiln_tk.py`, adds the export format `glaze_tk`; its module dropped and the kit
+    unregistered after the test."""
+    import sys
+
+    from aicad import kit as registry
+
+    (tmp_path / "kiln_tk.py").write_text(_KILN)
+    _project(tmp_path, '[project]\nkits = ["kiln_tk"]\n\n[tasks.release]\nexport = "glaze_tk"\n')
+    yield tmp_path
+    sys.modules.pop("kiln_tk", None)
+    if "kiln_tk" in registry.KITS:
+        registry.unregister("kiln_tk")
+
+
+def test_a_project_kits_export_format_is_taken(kiln_project):
+    """`read_tasks` imports the project's own kits first, as `load_profile` does, so the two agree on a format only a
+    project kit adds (the review's finding: `read_tasks` refused what `load_profile` took)."""
+    load_profile(kiln_project / "project.toml")
+    assert read_tasks(kiln_project)["release"].export == "glaze_tk"
+
+
+def test_read_tasks_alone_imports_the_project_kits(kiln_project):
+    assert read_tasks(kiln_project)["release"].export == "glaze_tk"
+
+
 def test_a_builtin_changed(tmp_path):
     tasks = read_tasks(_project(tmp_path, '[tasks.build]\nskip = ["reach"]\n[tasks.verify]\nfail_fast = true\n'))
     assert tasks["build"] == Task("build", BUILTIN["build"].description, skip=("reach",), builtin=True)
@@ -143,6 +193,18 @@ def test_fab_export_forces_heavy(tmp_path):
     ('[tasks.release]\ndepends = ["verify"]\n[tasks.verify]\ndepends = ["release"]\n', "tasks.release.depends",
      "a cycle of depends: release -> verify -> release"),
     ('[tasks.t]\ndepends = ["t"]\n', "tasks.t.depends", "a cycle of depends: t -> t"),
+    ('[tasks.t]\noverrides = { " " = "1" }\n', "tasks.t.overrides", "a param's name is empty"),
+    ('[tasks.t]\noverrides = { "" = "1" }\n', "tasks.t.overrides", "a param's name is empty"),
+    ('[tasks.t]\noverrides = { x = "" }\n', "tasks.t.overrides", "x: an empty value"),
+    ('[tasks.t]\noverrides = { x = "  " }\n', "tasks.t.overrides", "x: an empty value"),
+    ('[tasks.t]\noverrides = { x = nan }\n', "tasks.t.overrides", "x = nan: expected a finite number"),
+    ('[tasks.t]\noverrides = { x = inf }\n', "tasks.t.overrides", "x = inf: expected a finite number"),
+    ('[tasks]\noverrides = { x = -inf }\n', "tasks.overrides", "x = -inf: expected a finite number"),
+    ('[tasks.t]\noverrides = { x = "3mm -o y=2mm" }\n', "tasks.t.overrides", "several overrides in one value"),
+    ('[tasks.t]\noverrides = { "a=b" = "1" }\n', "tasks.t.overrides", "a param's name holds no ="),
+    *((f'[tasks.{key}]\nlevel = "heavy"\n', f"tasks.{key}",
+       f"'{key}' is a key of [tasks], not a task name (reserved: target, level, timeout, fail_fast; "
+       "[tasks.overrides] is the shared overrides)") for key in ("target", "level", "timeout", "fail_fast")),
 ])
 def test_refused(tmp_path, text, key, words):
     _refused(tmp_path, text, key, words)

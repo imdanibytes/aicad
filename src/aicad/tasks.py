@@ -8,8 +8,12 @@ written once in `project.toml`'s `[tasks]` and run by name (`aicad run`).
 - `read_tasks(root)`: `<root>/project.toml`'s `[tasks]` as a `Tasks` (name -> `Task`, the built-ins first, then the
   project's in the file's order). Each field is the task's own, else the built-in's of that name, else `[tasks]`'s own
   key (`target`, `level`, `timeout`, `fail_fast`, `overrides`: a task's own params laid over these), else the field's
-  default; an `export = "fab"` task runs heavy whatever it sets. Refused as `bad-profile` (`aicad.settings.refused`, the key `tasks.<name>.<key>`): an
-  unknown key, a wrong type, an unknown level or export format, a bad timeout, a name not `[a-z0-9_-]+`, a `depends`
+  default; an `export = "fab"` task runs heavy whatever it sets. `[tasks.overrides]` is `[tasks]`'s shared
+  overrides; a table under `[tasks]`'s other keys (`[tasks.level]`: `target`, `level`, `timeout`, `fail_fast` are
+  reserved) is refused, no task. The project's own kits (`[project] kits`) are imported first, so a kit's export
+  format is one. Refused as `bad-profile` (`aicad.settings.refused`, the key `tasks.<name>.<key>`): an
+  unknown key, a wrong type, an unknown level or export format, a bad timeout, an override `-o` refuses (an empty
+  key or value, several in one, a number not finite), a name not `[a-z0-9_-]+` or reserved, a `depends`
   naming no task, a cycle of `depends` (named: `release -> verify -> release`). `tasks_from(table, filename)` reads a
   table already parsed (`aicad.profile.load_profile` checks the section with it, and keeps none of it).
 - `plan(tasks, name)`: the tasks a run of `name` runs, in order: its `depends` depth first, each task once, `name`
@@ -25,6 +29,7 @@ written once in `project.toml`'s `[tasks]` and run by name (`aicad run`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
+import math
 import re
 import shlex
 from collections.abc import Iterator, Mapping
@@ -34,12 +39,13 @@ from pathlib import Path
 from aicad.errors import AicadError
 from aicad.levels import NAMES as LEVELS
 from aicad.process import EXPORT_FORMATS, export_hooks
-from aicad.settings import PROJECT_FILE, read_toml, refused
+from aicad.settings import PROJECT_FILE, import_project_kits, read_toml, refused, split_override
 from aicad.supervise import TimeoutSettingError, parse_timeout
 
 SECTION = "tasks"
 NAME = re.compile(r"[a-z0-9_-]+")
 DEFAULT_KEYS = ("target", "level", "timeout", "fail_fast", "overrides")  # `[tasks]`'s own keys
+RESERVED = tuple(k for k in DEFAULT_KEYS if k != "overrides")  # a table under these is no task: refused
 FAB = "fab"
 
 
@@ -116,6 +122,9 @@ def read_tasks(root) -> Tasks:
     if not path.is_file():
         return tasks_from({}, PROJECT_FILE)
     data = read_toml(path, PROJECT_FILE)
+    project = data.get("project")
+    if isinstance(project, dict):  # its own kits first, as `load_profile` does: their export formats are formats
+        import_project_kits(project.get("kits"), path.parent, PROJECT_FILE)
     table = data.get(SECTION, {})
     if not isinstance(table, dict):
         raise refused(PROJECT_FILE, SECTION, f"expected a table like [{SECTION}], got {table!r}")
@@ -126,6 +135,9 @@ def tasks_from(table: dict, filename: str) -> Tasks:
     """A parsed `[tasks]` table (`{}` for none) as a `Tasks`, refused as `bad-profile` against `filename`."""
     defaults, own = {}, {}
     for key, raw in table.items():
+        if key in RESERVED and isinstance(raw, dict):
+            raise refused(filename, f"{SECTION}.{key}", f"{key!r} is a key of [{SECTION}], not a task name (reserved: "
+                          f"{', '.join(RESERVED)}; [{SECTION}.overrides] is the shared overrides)")
         if key in DEFAULT_KEYS:
             defaults[key] = _value(key, raw, filename, f"{SECTION}.{key}")
         elif isinstance(raw, dict):
@@ -345,7 +357,21 @@ def _value(key: str, raw, filename: str, where: str):
                                                 for v in raw.values()):
             raise refused(filename, where, 'expected a table of params, like overrides = { x_pos = "150mm" }, got '
                           f"{raw!r}")
-        return {str(k): str(v) for k, v in raw.items()}
+        out = {}
+        for k, v in raw.items():  # held to -o's rule (`aicad.settings.split_override`)
+            if isinstance(v, float) and not math.isfinite(v):
+                raise refused(filename, where, f"{k} = {v!r}: expected a finite number or a string, like "
+                              'x_pos = "150mm"')
+            if "=" in str(k):
+                raise refused(filename, where, f"a param's name holds no =, got {str(k)!r}")
+            try:
+                key, value = split_override(f"{k}={v}")
+            except ValueError:
+                why = ("a param's name is empty" if not str(k).strip() else f"{k}: an empty value"
+                       if not str(v).strip() else f"{k} = {v!r}: several overrides in one value, give each its own key")
+                raise refused(filename, where, f'{why} (like overrides = {{ x_pos = "150mm" }})') from None
+            out[key] = value
+        return out
     raise AssertionError(key)  # KEYS and DEFAULT_KEYS are the keys above
 
 
@@ -390,9 +416,12 @@ A task's fields, each optional (the flag it stands for):
   overrides     params, as -o takes them                                                  -o
   depends       tasks run first, in order; the first that fails stops the run
   export        after the build passes, an export format (fab, step, ...); fab runs heavy aicad export --format
-[tasks]'s own keys (target, level, timeout, fail_fast, overrides) are defaults under every task's own. A name is
-lower-case letters, digits, _ and -. Refused as bad-profile, naming the key: an unknown key, a wrong type, an unknown
-level or export format, a bad timeout, a bad name, a depends naming no task, a cycle (release -> verify -> release).
+[tasks]'s own keys (target, level, timeout, fail_fast, overrides) are defaults under every task's own; a table
+[tasks.overrides] is the shared overrides, and target, level, timeout and fail_fast are reserved: no task takes their
+name. A name is lower-case letters, digits, _ and -. The project's own kits ([project] kits) load first, so a kit's
+export format is one. Refused as bad-profile, naming the key: an unknown key, a wrong type, an unknown level or export
+format, a bad timeout, an override -o refuses (an empty key or value, nan or inf), a bad or reserved name, a depends
+naming no task, a cycle (release -> verify -> release).
 
 The built-in tasks, there with no [tasks] at all, each changed by a [tasks.<name>] of its name:
   build    level fast: the quick look, what aicad build does

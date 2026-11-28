@@ -76,8 +76,8 @@ from aicad.core.units import Quantity, mm
 from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
 from aicad.settings import PROJECT_FILE, ProfileError as _ProfileError, read_toml, section_names as _section_names
-from aicad.settings import (Settings, declared, defaults, read_quantity, refused, sections, unchecked, unknown_section,
-                            unnoted)
+from aicad.settings import (Settings, declared, defaults, import_project_kits, read_quantity, refused, sections,
+                            unchecked, unknown_section, unnoted)
 from aicad.store_gc import SizeError, parse_size
 from aicad.tasks import tasks_from
 from aicad.run_context import profile_reads as _reads, active_profile as _active
@@ -403,32 +403,6 @@ _FITS_ALLOWANCES = {"gear_backlash": ("gear_backlash", _bad_gear_backlash),
                     "nut": ("nut_allowance", _bad_nut_allowance)}
 
 
-def _project_kits(raw, root: Path, filename: str) -> None:
-    """`[project] kits = ["noise_kit"]`: the project's own kits (spec §2.8), modules found from the project's
-    folder, each registering its `Kit` on import (its requirements loaded with it); imported before the sections are
-    read, so their settings sections and material properties read as the built-in kits' do."""
-    if raw is None:
-        return
-    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
-        raise refused(filename, "project.kits", f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
-    import importlib
-    import sys
-
-    where = str(root.resolve())
-    added = where not in sys.path
-    if added:
-        sys.path.insert(0, where)
-    try:
-        for module in raw:
-            try:
-                importlib.import_module(module)
-            except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
-                raise refused(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
-    finally:
-        if added:
-            sys.path.remove(where)
-
-
 def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
@@ -444,7 +418,7 @@ def load_profile(path: Path | None) -> Profile:
     data = read_toml(Path(path), filename)
     project = data.get("project")
     if isinstance(project, dict):  # its kits first: their sections are sections
-        _project_kits(project.get("kits"), Path(path).parent, filename)
+        import_project_kits(project.get("kits"), Path(path).parent, filename)
 
     names = _section_names()
     for section in data:

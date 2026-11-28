@@ -33,7 +33,9 @@ section's object, its defaults where the project has no table (`aicad.profile`).
 `"cnc.cutter"` while a part records (`aicad.profile.recording_reads`), as a `Profile` field's name is.
 
 The core's own sections (`CORE`: `[project]`, `[drawing]`, `[fits]`, `[materials]`, `[material]`, `[cache]`,
-`[catalog]`, `[tasks]`) are `aicad.profile`'s and refused to a kit. Pure Python: never imports OCP or
+`[catalog]`, `[tasks]`) are `aicad.profile`'s and refused to a kit. `import_project_kits` imports a project's own kits
+(`[project] kits`) before any of its sections is read; `split_override` is the rule an override (`-o`, `[tasks]
+overrides`) is held to. Pure Python: never imports OCP or
 `aicad.kernel`; the quantity parsing every section shares lives here too."""
 import math
 import re
@@ -41,6 +43,7 @@ import tomllib
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import MISSING, dataclass, field, fields
+from pathlib import Path
 from typing import ClassVar
 
 from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, psi, um
@@ -96,6 +99,53 @@ def read_toml(path, filename: str) -> dict:
             where = f" at line {line}, column {column}" if line is not None else ""
             source = f"{filename}:{line}" if line is not None else filename
             raise ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
+
+
+def import_project_kits(raw, root, filename: str) -> None:
+    """`[project] kits = ["noise_kit"]`: the project's own kits (spec §2.8), modules found from the project's
+    folder, each registering its `Kit` on import (its requirements loaded with it); imported before the sections are
+    read, so their settings sections, material properties and export formats read as the built-in kits' do
+    (`aicad.profile.load_profile`, `aicad.tasks.read_tasks`)."""
+    if raw is None:
+        return
+    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
+        raise refused(filename, "project.kits", f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
+    import importlib
+    import sys
+
+    where = str(Path(root).resolve())
+    added = where not in sys.path
+    if added:
+        sys.path.insert(0, where)
+    try:
+        for module in raw:
+            try:
+                importlib.import_module(module)
+            except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
+                raise refused(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
+    finally:
+        if added:
+            sys.path.remove(where)
+
+
+SEVERAL_OVERRIDES = ("several overrides in one argument, {text!r}: give each as its own word, -o KEY=VALUE -o "
+                     "KEY=VALUE (zsh does not split an unquoted $var into words: write ${{=var}}, or keep them in an "
+                     "array)")
+
+
+def split_override(text: str) -> tuple[str, str]:
+    """`"wall=3mm"` -> `("wall", "3mm")`, both stripped; the value may hold `=`. The rule an override is held to,
+    `-o` (`aicad.cli.parse_override`) and `[tasks] overrides` (`aicad.tasks`) alike: `ValueError` for no `=`, an empty
+    key or value, or a value holding another override after a space (`" wall=3mm -o bolt=M4"`, or `"wall=3mm
+    bolt=M4"`), its message naming the fix."""
+    key, sep, value = text.partition("=")
+    key, value = key.strip(), value.strip()
+    if not sep or not key or not value:
+        raise ValueError(f"expected KEY=VALUE (e.g. wall=3mm), got {text!r}")
+    if any(word in ("-o", "--override") or word.startswith(("-o", "--override=")) or "=" in word
+           for word in value.split()[1:]):
+        raise ValueError(SEVERAL_OVERRIDES.format(text=text.strip()))
+    return key, value
 
 
 def parse_quantity(text: str) -> Quantity | None:

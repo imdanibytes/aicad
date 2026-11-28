@@ -7,12 +7,17 @@ Properties:
 - a random `[tasks]` table either reads or is refused as `bad-profile` naming a `tasks...` key, never anything else;
   read, every `depends` names a task and a plan of each task stands;
 - a run's flags laid over a task (`with_flags`, `aicad run`): each flag given wins, each not given keeps the task's
-  field, `-o` adds to and replaces the task's overrides key by key, and a fab export stays heavy."""
+  field, `-o` adds to and replaces the task's overrides key by key, and a fab export stays heavy;
+- a task's `overrides` read exactly when `-o KEY=VALUE` takes each pair (`aicad.cli.parse_override`), a float
+  finite, to the pairs `-o` reads; else refused as `bad-profile` at `tasks.t.overrides`."""
+import argparse
+import math
 from itertools import pairwise
 
 from hypothesis import given
 from hypothesis import strategies as st
 
+from aicad.cli import parse_override
 from aicad.settings import ProfileError
 from aicad.tasks import FAB, Task, plan, tasks_from, with_flags
 
@@ -128,3 +133,26 @@ def test_fuzz_the_line_s_flags_win_over_a_task_s_fields(task, level, only, skip,
     assert run.timeout == (timeout if timeout is not None else task.timeout)
     assert run.overrides == {**task.overrides, **overrides}
     assert (run.name, run.depends, run.export, run.target) == (task.name, task.depends, task.export, task.target)
+
+
+_WORDS = st.sampled_from(["", " ", "x", " x_pos ", "a=b", "3mm", " 150mm ", "3mm -o y=2", "3mm y=2", "-o", "a b"])
+
+
+@given(st.dictionaries(_WORDS, st.one_of(_WORDS, st.integers(-5, 5), st.floats(allow_nan=True)), max_size=4))
+def test_fuzz_a_tasks_overrides_are_what_o_takes(overrides):
+    expected = {}
+    for k, v in overrides.items():
+        try:
+            if "=" in k or (isinstance(v, float) and not math.isfinite(v)):
+                raise argparse.ArgumentTypeError(k)
+            key, value = parse_override(f"{k}={v}")
+            expected[key] = value
+        except argparse.ArgumentTypeError:
+            expected = None
+            break
+    try:
+        got = tasks_from({"t": {"overrides": overrides}}, "project.toml")["t"].overrides
+    except ProfileError as err:
+        assert expected is None and err.path == "tasks.t.overrides"
+    else:
+        assert got == expected

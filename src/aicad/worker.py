@@ -37,8 +37,9 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   action other than `build`, `{"stage": "act", "action": name, "part":
   <root path>, "source": null}`. The reply is `{"schema": 1,
   "id": n, "result": BuildResult.to_dict(), "text": format_result(result,
-  root=root), "cache": {"dir", "entries", "memory_bytes"}, "action":
-  <output>}`, with no `action` for `build`. A relative target is relative
+  root=root), "cache": {"dir", "entries", "memory_bytes", "up_to_date"},
+  "action": <output>}`, with no `action` for `build` (`up_to_date`:
+  `aicad.tasks.up_to_date`, the build measured nothing: `aicad run`). A relative target is relative
   to `root`, else to `cwd` (above or below the root alike;
   `aicad.project.resolve_target`); `debug` is passed to `build_file` (error
   diagnostics carry `detail`); `root` defaults to `find_root()` of the
@@ -89,6 +90,7 @@ from pathlib import Path
 
 from aicad.client import QUIET_SIGNALS, WorkerError
 from aicad.diagnostics import SCHEMA
+from aicad.tasks import up_to_date
 
 
 def _protocol_streams():
@@ -224,6 +226,7 @@ class Worker:
                 "dir": str(self.cache.dir) if self.cache.dir is not None else None,
                 "entries": self.cache.memory_entries,
                 "memory_bytes": self.cache.memory_bytes,
+                "up_to_date": up_to_date(result),  # build tasks: nothing measured (the MCP `run` tool's)
             },
         }
         if name != "build":

@@ -6,3 +6,11 @@ material = "aluminium_6061"
 # path through both; assumed between steel's 10.8 and aluminium's 23.6 (no maker gives one)
 [materials.spindle_dc52_500w]
 expansion = 17e-6
+
+# the router's runs (aicad help tasks): aicad run lists them, aicad run verify is the done gate
+[tasks]
+target = "parts/router.py"
+
+[tasks.probe-pose]
+description = "the router at the probe pose: the gantry out to x 150, y -150 and the spindle down 40"
+overrides = { x_pos = "150mm", y_pos = "-150mm", z_pos = "-40mm" }

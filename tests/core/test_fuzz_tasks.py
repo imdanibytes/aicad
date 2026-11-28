@@ -5,14 +5,16 @@ Properties:
   named task and holds exactly the tasks reachable from it; it is refused (`bad-profile`, the loop named) exactly when
   a cycle is reachable from the named task;
 - a random `[tasks]` table either reads or is refused as `bad-profile` naming a `tasks...` key, never anything else;
-  read, every `depends` names a task and a plan of each task stands."""
+  read, every `depends` names a task and a plan of each task stands;
+- a run's flags laid over a task (`with_flags`, `aicad run`): each flag given wins, each not given keeps the task's
+  field, `-o` adds to and replaces the task's overrides key by key, and a fab export stays heavy."""
 from itertools import pairwise
 
 from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.settings import ProfileError
-from aicad.tasks import Task, plan, tasks_from
+from aicad.tasks import FAB, Task, plan, tasks_from, with_flags
 
 NAMES = ("a", "b", "c", "d", "e", "f")
 
@@ -105,3 +107,24 @@ def test_fuzz_a_tasks_table_reads_or_is_refused_as_bad_profile(table):
         assert plan(tasks, name)[-1] is task
         assert task.level in ("fast", "medium", "heavy")
         assert task.export != "fab" or task.level == "heavy"
+
+
+PREFIXES = st.none() | st.lists(st.sampled_from(["min_wall", "turns", "oil", "kit.a"]), max_size=3)
+PARAMS = st.dictionaries(st.sampled_from(["x_pos", "y_pos", "wall"]), st.sampled_from(["1mm", "2mm", "3"]), max_size=3)
+
+
+@given(st.builds(Task, st.just("t"), level=st.sampled_from(["fast", "medium", "heavy"]),
+                 only=st.tuples(st.sampled_from(["a", "b"])), fail_fast=st.booleans(),
+                 timeout=st.none() | st.floats(0, 1e4), overrides=PARAMS, export=st.sampled_from([None, FAB, "step"])),
+       st.none() | st.sampled_from(["fast", "medium", "heavy"]), PREFIXES, PREFIXES, PREFIXES,
+       st.none() | st.just(True), st.none() | st.floats(0, 1e4), PARAMS)
+def test_fuzz_the_line_s_flags_win_over_a_task_s_fields(task, level, only, skip, on, fail_fast, timeout, overrides):
+    run = with_flags(task, level=level, only=only, skip=skip, on=on, fail_fast=fail_fast, timeout=timeout,
+                     overrides=overrides)
+    assert run.level == ("heavy" if task.export == FAB else level or task.level)
+    for name, given in (("only", only), ("skip", skip), ("on", on)):
+        assert getattr(run, name) == (tuple(given) if given is not None else getattr(task, name))
+    assert run.fail_fast == (fail_fast if fail_fast is not None else task.fail_fast)
+    assert run.timeout == (timeout if timeout is not None else task.timeout)
+    assert run.overrides == {**task.overrides, **overrides}
+    assert (run.name, run.depends, run.export, run.target) == (task.name, task.depends, task.export, task.target)

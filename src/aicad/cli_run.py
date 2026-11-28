@@ -1,0 +1,243 @@
+"""`aicad run` (build tasks, spec `2026-11-28-aicad-build-tasks-design.md` §3): a project's task by name, its steps
+(`aicad.tasks.plan`) each a build, and an export step's export after it, through `aicad.cli`'s own build and text form.
+
+- `add_arguments(cmd, parse_override, parse_prefixes)`: the subcommand's arguments (`aicad.cli.parser` adds it).
+- `run_tasks(args, build)`: the command. `build` is `aicad.cli._build` (validate, build through the project's cache,
+  run the action: `(result, output, root, params)` or an exit code), passed in so this module never imports
+  `aicad.cli`.
+- `show_build(args, result, root)`: a build's text as `aicad build` prints it (`aicad.cli.cmd_build`'s too), and
+  `project_cache(root)` the project's build cache (None outside a project).
+
+No task lists the tasks (`aicad.tasks.listing`); `--dry-run` prints the build lines. A task runs its plan in order,
+each step's fields under the line's flags (`aicad.tasks.with_flags`): a header per step (`> verify: parts/engine.py at
+heavy`), `up to date` when it measured nothing (`aicad.tasks.up_to_date`), then what `aicad build` prints (`--brief`,
+`--checks` and `--no-skills` pass through) and an export step's `aicad export` text. The first step that fails stops
+the run, the rest listed as not run. In the `aicad` script (`args.supervise`, set by `aicad.cli.main`) each step runs
+in a child of its own under its own limit (`aicad.supervise.supervised`: the task's timeout, else `--timeout`, else
+`AICAD_TIMEOUT`, else 600s), so the run's own process never loads the kernel; from `main(argv)` in-process, unlimited.
+Exit codes: the last step's, as `aicad build`'s (0, 1, 3 partial and passed); 2 for bad usage (a bad `[tasks]`, an
+unknown task, no target, a bad timeout). `--json`: `{"task", "target", "steps": [{"task", "target", "level",
+"up_to_date", "build": <build_summary>, "export"?: <export reply>}], "not_run", "ok"}`."""
+import argparse
+import contextlib
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from aicad.cli_help import BRIEF_HELP, NO_SKILLS_HELP
+from aicad.diagnostics import format_result
+from aicad.levels import NAMES as LEVEL_NAMES
+from aicad.profile import PROJECT_FILE, find_root
+from aicad.replies import (
+    build_summary,
+    cards_lines,
+    error_text,
+    export_text,
+    short_tree,
+    skills_lines,
+)
+from aicad.settings import ProfileError
+from aicad.supervise import (
+    MAX_TIMEOUT,
+    TimeoutSettingError,
+    resolve_timeout,
+    supervised,
+)
+from aicad.tasks import (
+    NoTargetError,
+    UnknownTaskError,
+    build_line,
+    header,
+    listing,
+    listing_lines,
+    plan,
+    read_tasks,
+    step_exit,
+    step_target,
+    up_to_date,
+    with_flags,
+)
+
+HELP = ("run a project's task by name (its [tasks] in project.toml, and the built-in build, check, verify and fab): its "
+        "depends first, then its build, and its export; no task lists them (aicad help tasks)")
+PARTIAL_EXIT = 3  # `aicad.cli`'s: a partial build whose checks that ran passed
+
+
+def add_arguments(cmd: argparse.ArgumentParser, parse_override, parse_prefixes) -> None:
+    """`aicad run`'s arguments (its `--json` and `--timeout` come from the parser's shared parents)."""
+    cmd.add_argument("task", nargs="?", help="the task to run (aicad run lists them)")
+    cmd.add_argument("target", nargs="?", help="the part file every step builds, relative to the root (default: the "
+                     "task's target, else [tasks] target, else the one parts/*.py)")
+    cmd.add_argument("-o", "--override", action="append", default=[], type=parse_override, metavar="KEY=VALUE",
+                     help="override a parameter in every step (repeatable), laid over the task's overrides key by key")
+    cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
+    cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
+    cmd.add_argument("--checks", action="store_true", help="also list the passing checks of each step")
+    cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
+    cmd.add_argument("--brief", action="store_true", help=BRIEF_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, help="the check level, over the task's (a fab export stays heavy)")
+    cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...",
+                     help="check-name prefixes to run, over the task's only")
+    cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...",
+                     help="check-name prefixes to leave out, over the task's skip")
+    cmd.add_argument("--on", action="append", default=[], type=parse_prefixes, metavar="PATH,...",
+                     help="part paths whose checks run, over the task's on")
+    cmd.add_argument("--fail-fast", action="store_true", help="stop each step at its first failing check")
+    cmd.add_argument("--dry-run", action="store_true", help="print the build lines the task stands for; run nothing")
+
+
+def joined(groups: list[list[str]]) -> list[str] | None:
+    """The prefixes of a repeated `--only` (`--skip`, `--on`), in order, or None when not given (`aicad.cli`'s
+    too)."""
+    return [p for group in groups for p in group] or None
+
+
+def print_json(value) -> None:
+    """`value` as one line of JSON (each command's `--json`)."""
+    print(json.dumps(value, ensure_ascii=False))
+
+
+def project_cache(root: Path):
+    """`root`'s build cache (`aicad.cache.BuildCache.for_root`) when it holds `project.toml`, else None."""
+    from aicad.cache import BuildCache
+
+    return BuildCache.for_root(root) if (root / PROJECT_FILE).is_file() else None
+
+
+def show_build(args, result, root) -> None:
+    """`aicad build`'s text form of `result` (each `aicad run` step's too): with `--brief` the counts line, the
+    failures and the warnings; else the short tree, the text form, `--only`'s analysis tables and the skills and
+    cards blocks (unless `--no-skills`)."""
+    if args.brief:  # the counts line, the failures and the warnings, each in full: no tree, info or skills blocks
+        print(format_result(result, root=root, passed=args.checks, brief=True))
+        return
+    lines = [*(short_tree(result.tree) if result.tree else []), format_result(result, root=root, passed=args.checks)]
+    if args.only:  # P4: `--only <kind>` prints `aicad analyse`'s tables, replayed from the facet store
+        from aicad.analyse import scoped_tables
+
+        lines += scoped_tables(result, project_cache(root))
+    reply = result.to_dict()
+    if not args.no_skills:  # D1: the cards block goes with it
+        lines += [*skills_lines(reply["skills"]), *cards_lines(reply["cards"])]
+    for line in lines:
+        print(line)
+
+
+def run_tasks(args, build) -> int:
+    """`aicad run [TASK [TARGET]]` (see the module docstring)."""
+    root = Path(args.root).resolve() if args.root else find_root(Path.cwd())
+    try:
+        tasks = read_tasks(root)
+    except ProfileError as err:
+        print(f"aicad run: {err}", file=sys.stderr)
+        return 2
+    if args.task is None:
+        rows = listing(root, tasks)
+        print_json({"tasks": rows}) if args.json else print("\n".join(listing_lines(rows)))
+        return 0
+    try:
+        steps = [with_flags(task, level=args.level, only=joined(args.only), skip=joined(args.skip),
+                            on=joined(args.on), fail_fast=True if args.fail_fast else None, timeout=args.timeout,
+                            overrides=dict(args.override)) for task in plan(tasks, args.task)]
+        targets = [step_target(root, tasks, task, args.target) for task in steps]
+        limits = [resolve_timeout(task.timeout) for task in steps]
+    except (UnknownTaskError, NoTargetError, ProfileError, TimeoutSettingError) as err:
+        print(f"aicad run: {err}", file=sys.stderr)
+        return 2
+    target = args.target or targets[-1]
+    if args.dry_run:
+        rows = [{"task": t.name, "target": tg, "level": t.level, "line": build_line(t, tg)}
+                for t, tg in zip(steps, targets)]
+        print_json({"task": args.task, "target": target, "steps": rows}) if args.json else print(
+            "\n".join(row["line"] for row in rows))
+        return 0
+    records, code, not_run, failed = [], 0, [], None
+    for i, (task, step_on, limit) in enumerate(zip(steps, targets, limits)):
+        if not args.json:
+            print(header(task, step_on))
+        if getattr(args, "supervise", False):
+            code, record = _supervised_step(args, task, step_on, root, limit, build)
+        else:
+            code, record = _run_step(args, task, step_on, root, build)
+        if record is not None:
+            records.append(record)
+        if code not in (0, PARTIAL_EXIT):
+            not_run, failed = [t.name for t in steps[i + 1:]], task.name
+            break
+    if args.json:
+        print_json({"task": args.task, "target": target, "steps": records, "not_run": not_run,
+                     "ok": code == 0 and not not_run})
+    elif not_run:
+        print(f"not run: {', '.join(not_run)} ({failed} failed)")
+    return code
+
+
+def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict | None]:
+    """One step: `task`'s build of `target` (its text printed as `aicad build`'s, under `up to date` when it measured
+    nothing), then its export when it has one and the build passed what ran (`aicad export`'s text). `(exit code, the
+    step's --json record)`; `(2, None)` for a request the build refuses."""
+    step = argparse.Namespace(target=target, root=str(root), override=list(task.overrides.items()), debug=args.debug,
+                              level=task.level, trace=None, json=False, checks=args.checks, brief=args.brief,
+                              no_skills=args.no_skills, only=[list(task.only)] if task.only else [])
+    built = build(step, "build", checks=args.checks, only=list(task.only) or None, skip=list(task.skip) or None,
+                  on=list(task.on) or None, fail_fast=task.fail_fast)
+    if isinstance(built, int):
+        return built, None
+    result, _, built_root, _ = built
+    summary = build_summary(result.to_dict())
+    fresh = up_to_date(result)
+    record = {"task": task.name, "target": target, "level": task.level, "up_to_date": fresh, "build": summary}
+    if not args.json:
+        if fresh:
+            print("up to date")
+        show_build(step, result, built_root)
+    code = step_exit(summary)
+    if task.export is None or code == 1:
+        return code, record
+    built = build(step, "export", format=task.export, part=None, out_dir=None, each=False, checks=None)
+    if isinstance(built, int):
+        return built, record
+    result, out, built_root, _ = built
+    record["export"] = {**out, "build": build_summary(result.to_dict())}
+    if not args.json:
+        print("\n".join(error_text(out["error"]) if "error" in out else export_text(out)))
+        if not result.ok:
+            print(format_result(result, root=built_root))
+    return (1 if ("error" in out or not result.ok) else 0), record
+
+
+def _supervised_step(args, task, target: str, root: Path, limit: float | None, build) -> tuple[int, dict | None]:
+    """`_run_step` in a child of its own under `limit` (`supervise.supervised`; None: no limit, still forked, so the
+    kernel never loads in this process and every later step forks too). The child hands its record back through a
+    file; a step the parent stopped (`kernel-timeout`) or saw crash is a record made from the parent's report, its
+    text form printed as `aicad build`'s (with `--json`, read back from its JSON)."""
+    with tempfile.NamedTemporaryFile(prefix="aicad-run-", suffix=".json", delete=False) as handle:
+        path = Path(handle.name)
+
+    def child() -> int:
+        code, record = _run_step(args, task, target, root, build)
+        if record is not None:
+            path.write_text(json.dumps(record), encoding="utf-8")
+        return code
+
+    report = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(report) if args.json else contextlib.nullcontext():
+            code = supervised(child, timeout=MAX_TIMEOUT if limit is None else limit, command="run", target=target,
+                              root=str(root), json_out=args.json, debug=args.debug)
+        written = path.read_text(encoding="utf-8")
+    finally:
+        path.unlink(missing_ok=True)
+    if written:
+        return code, json.loads(written)
+    record = {"task": task.name, "target": target, "level": task.level, "up_to_date": False, "build": None}
+    lines = report.getvalue().strip().splitlines()
+    if lines:  # --json: the parent's report, `{"schema", "error", "build"}`
+        reply = json.loads(lines[-1])
+        record["build"], record["error"] = reply.get("build"), reply.get("error")
+    return code, record
+
+
+__all__ = ["HELP", "add_arguments", "joined", "print_json", "project_cache", "run_tasks", "show_build"]

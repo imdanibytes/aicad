@@ -224,7 +224,7 @@ def test_every_worker_message_carries_the_schema_and_its_keys(rig):
     [result] = [m for m in rest if "result" in m]
     assert set(result) == {"schema", "id", "result", "text", "cache"}
     assert set(result["result"]) == RESULT_KEYS and result["result"]["schema"] == 1
-    assert set(result["cache"]) == {"dir", "entries", "memory_bytes"}
+    assert set(result["cache"]) == {"dir", "entries", "memory_bytes", "up_to_date"}  # build tasks: nothing measured
     assert isinstance(result["text"], str)
     [pong] = [m for m in rest if "pong" in m]
     assert set(pong) == {"schema", "id", "pong", "pid"}

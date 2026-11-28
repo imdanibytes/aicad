@@ -82,7 +82,7 @@ class BuildResult:
     check cache (`aicad.check_cache`: its whole verdicts missed), `{"hits",
     "misses", "uncached"}`: the checks replayed, measured and stored, and
     measured but not stored (with why), each `"<part>: <label>"`; else None.
-    `to_dict()` leaves it out.
+    `to_dict()` leaves it out; `replayed`: the whole verdicts replayed.
     `root` is the project root (`build_file()` sets it): the text form shows
     sources relative to it, or to the working directory when it is None.
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
@@ -128,6 +128,7 @@ class BuildResult:
     check_cache: dict | None = field(default=None, repr=False)
     level: str | None = None
     above: list = field(default_factory=list)
+    replayed: bool = field(default=False, repr=False)
 
     @property
     def slowest(self) -> dict | None:
@@ -425,6 +426,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
                                     check_cache=check_stats, level=str(level) if checked else None,
+                                    replayed=stored is not None,
                                     above=resolved_above(cache, part, above) if checked else []), part)
 
 

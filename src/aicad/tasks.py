@@ -16,6 +16,10 @@ written once in `project.toml`'s `[tasks]` and run by name (`aicad run`).
   last. An unknown name is `UnknownTaskError` (`unknown-task`) naming near matches.
 - `default_target(root, tasks, task=None)`: what a task builds when the run names no target.
 - `build_line(task, target=None)`: the `aicad build ...` (or `aicad export ... --format X`) command it stands for.
+- Running (`aicad run`, the MCP `run` tool, spec §3): `with_flags(task, ...)` lays the run's flags over a task's
+  fields, `step_target(root, tasks, task, given)` is the file a step builds (else `NoTargetError`, `no-target`),
+  `header(task, target)` a step's first line, `up_to_date(result)` whether its build measured nothing, `listing(root, tasks)` the tasks listed, `step_exit(build)` a step's
+  exit code from its build summary, and `tasks_text()` is `aicad help tasks`.
 
 `[tasks]` decides what runs, never a result: it is in no `Profile` field and no cache key.
 
@@ -24,7 +28,7 @@ import difflib
 import re
 import shlex
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 from aicad.errors import AicadError
@@ -43,6 +47,13 @@ class UnknownTaskError(AicadError):
     """`aicad run` named a task the project has not (nor a built-in): its message names the near matches."""
 
     code = "unknown-task"
+
+
+class NoTargetError(AicadError):
+    """A run names no target, nor does its task or `[tasks] target`, and `parts/` holds no single part file: its
+    message names the part files there and `[tasks] target`."""
+
+    code = "no-target"
 
 
 @dataclass(frozen=True)
@@ -217,6 +228,87 @@ def build_line(task: Task, target: str | None = None) -> str:
     return f"{build} && {export}" if filters else export
 
 
+def with_flags(task: Task, *, level: str | None = None, only=None, skip=None, on=None, fail_fast: bool | None = None,
+               timeout: float | None = None, overrides: Mapping | None = None) -> Task:
+    """`task` with a run's flags laid over its fields (`aicad run sealing --level medium`): each flag given (not None)
+    wins over the field; `overrides` adds to and replaces the task's own key by key. An `export = "fab"` task stays
+    heavy whatever `level` says (a pack never ships on a coarse pass)."""
+    changes = {key: value for key, value in (("level", level), ("fail_fast", fail_fast), ("timeout", timeout))
+               if value is not None}
+    changes |= {key: tuple(value) for key, value in (("only", only), ("skip", skip), ("on", on)) if value is not None}
+    if overrides:
+        changes["overrides"] = {**task.overrides, **{str(k): str(v) for k, v in overrides.items()}}
+    if task.export == FAB:
+        changes["level"] = "heavy"
+    return replace(task, **changes)
+
+
+def step_target(root, tasks: Tasks, task: Task, given: str | None = None) -> str:
+    """The file a run of `task` builds: `given` (the run's `TARGET`), else `default_target`'s; else `NoTargetError`
+    naming the part files under `<root>/parts` and `[tasks] target`."""
+    target = given or default_target(root, tasks, task)
+    if target:
+        return target
+    parts = Path(root) / "parts"
+    files = sorted(f"parts/{p.name}" for p in parts.glob("*.py") if p.name != "__init__.py") if parts.is_dir() else []
+    found = f"parts/ holds {', '.join(files)}" if files else "there is no parts/*.py"
+    raise NoTargetError(f"no target for task {task.name!r}: {found}. Name one (aicad run {task.name} parts/x.py), or "
+                        f"set the project's in {PROJECT_FILE}: [tasks] target = \"parts/x.py\"")
+
+
+def header(task: Task, target: str) -> str:
+    """A step's first line: `> verify: parts/engine.py at heavy` (`, then the fab export` for an export task)."""
+    then = f", then the {task.export} export" if task.export else ""
+    return f"> {task.name}: {target} at {task.level}{then}"
+
+
+def up_to_date(result) -> bool:
+    """Whether a build (`aicad.BuildResult`) measured nothing, a step's `up to date` (as Gradle's `UP-TO-DATE`): it
+    built through a cache and ran its checks, and its whole verdicts replayed (`result.replayed`), or every check it
+    ran replayed from the check cache (`result.check_cache` with no miss and none uncached; a build with no check to
+    run too). False for a build without a cache, one that failed before its checks, or one that ran none."""
+    if result.built is None or not result.checked or result.cache is None:
+        return False
+    if result.replayed:
+        return True
+    stats = result.check_cache
+    return stats is not None and not stats["misses"] and not stats["uncached"]
+
+
+def step_exit(build: Mapping) -> int:
+    """A step's exit code from its build summary (`aicad.replies.build_summary`), as `aicad build` exits: 0 ok, 3 a
+    partial build that passed what ran, else 1."""
+    if build.get("ok"):
+        return 0
+    return 3 if (build.get("partial") or {}).get("passed") else 1
+
+
+def listing(root, tasks: Tasks) -> list[dict]:
+    """Every task, as `aicad run` lists it: `{"name", "builtin", "description", "depends", "target", "line"}`, the
+    target the one a run without `TARGET` builds (None when there is none) and `line` its build line."""
+    out = []
+    for task in tasks.values():
+        target = default_target(root, tasks, task)
+        out.append({"name": task.name, "builtin": task.builtin, "description": task.description,
+                    "depends": list(task.depends), "target": target, "line": build_line(task, target)})
+    return out
+
+
+def listing_lines(rows: list[dict]) -> list[str]:
+    """`listing`'s rows as text: a line per task (name, `built-in` where it is one, its description, what runs first),
+    its build line under it."""
+    width = max((len(r["name"]) for r in rows), default=0)
+    lines = ["tasks (aicad run TASK [TARGET]; aicad help tasks):"]
+    for row in rows:
+        what = [row["description"]] if row["description"] else []
+        if row["depends"]:
+            what.append(f"after {', '.join(row['depends'])}")
+        mark = "built-in" if row["builtin"] else "        "
+        lines.append(f"  {row['name']:<{width}}  {mark}  {'; '.join(what)}".rstrip())
+        lines.append(f"  {'':<{width}}            {row['line']}")
+    return lines
+
+
 def _value(key: str, raw, filename: str, where: str):
     """`raw`, a `[tasks]` or `[tasks.<name>]` value of `key`, as the `Task` field holds it, or refused at `where`."""
     if key in ("description", "target", "export"):
@@ -257,6 +349,83 @@ def _value(key: str, raw, filename: str, where: str):
     raise AssertionError(key)  # KEYS and DEFAULT_KEYS are the keys above
 
 
+def tasks_text() -> str:
+    """`aicad help tasks`."""
+    return """build tasks: a project's named builds, in project.toml's [tasks] (aicad run TASK)
+
+A task is a build's flags written once under a name, so the line an agent retypes (aicad build parts/engine.py
+--level heavy --only coolant,oil --fail-fast --timeout 1h) is aicad run sealing, and the project says which runs
+matter, which target is its own and what done means for it. Step 2 of the build file (1: check levels, aicad help
+levels; 3: jobs).
+
+  [tasks]
+  target = "parts/engine.py"        # the project's main target: every task that names none builds it
+
+  [tasks.sealing]
+  description = "the coolant and oil passages, exactly"
+  level = "heavy"
+  only = ["coolant", "oil"]
+  fail_fast = true
+  timeout = "60min"
+
+  [tasks.probe-pose]
+  description = "the gantry out at the probe pose"
+  overrides = { x_pos = "150mm", y_pos = "-150mm", z_pos = "-40mm" }
+
+  [tasks.release]
+  depends = ["verify"]
+  export = "fab"
+
+  [tasks.build]                     # a built-in task, changed
+  skip = ["reach"]
+
+A task's fields, each optional (the flag it stands for):
+  description   one line, shown by aicad run
+  target        the file, parts/x.py[:Class], relative to the root                       TARGET
+  level         fast, medium or heavy (default fast)                                      --level
+  only, skip    check-name prefixes, lists                                                --only, --skip
+  on            part paths: the checks declared on them and below                        --on
+  fail_fast     stop at the first failing check                                           --fail-fast
+  timeout       "90s", "20min", "2h" or seconds; 0 for no limit (default: the build's)   --timeout
+  overrides     params, as -o takes them                                                  -o
+  depends       tasks run first, in order; the first that fails stops the run
+  export        after the build passes, an export format (fab, step, ...); fab runs heavy aicad export --format
+[tasks]'s own keys (target, level, timeout, fail_fast, overrides) are defaults under every task's own. A name is
+lower-case letters, digits, _ and -. Refused as bad-profile, naming the key: an unknown key, a wrong type, an unknown
+level or export format, a bad timeout, a bad name, a depends naming no task, a cycle (release -> verify -> release).
+
+The built-in tasks, there with no [tasks] at all, each changed by a [tasks.<name>] of its name:
+  build    level fast: the quick look, what aicad build does
+  check    level medium
+  verify   level heavy: a pass of the design, the done gate
+  fab      depends on verify, then export fab (heavy)
+
+Running
+  aicad run                         every task: name, built-in or not, description, and the build line it stands for
+  aicad run TASK [TARGET]           its depends first (each once, depth first), then TASK; each step prints a header
+                                    (> verify: parts/engine.py at heavy), then what aicad build prints (--brief,
+                                    --checks and --no-skills pass through), and an export step what aicad export
+                                    prints. The first step that fails stops the run; the rest are listed as not run
+  aicad run TASK --dry-run          the build lines it stands for, nothing run
+  aicad run TASK --json             {"task", "target", "steps": [{"task", "target", "level", "up_to_date", "build",
+                                    "export"?}], "not_run", "ok"}
+The target: TARGET, else the task's target, else [tasks] target, else the one parts/*.py; else refused (no-target).
+Flags on the line win over the task's fields, for every step of the run: --level, --only, --skip, --on, --fail-fast
+and --timeout replace them (aicad run sealing --level medium); -o adds to and replaces the task's overrides key by
+key. A fab export stays heavy whatever --level says.
+up to date: a step that measured nothing (its whole verdicts, or every check it ran, replayed from the check cache)
+says so under its header, as Gradle's UP-TO-DATE. An export step always writes.
+Timeout: each step under its own limit: --timeout, else the task's timeout, else $AICAD_TIMEOUT, else 600s.
+Exit codes: as aicad build for the last step run (0 ok, 1 a failure, 3 partial and passed: --only, --skip, --on,
+--fail-fast); 2 for bad usage (an unknown task names the near ones; no target). The MCP run tool takes {task?,
+target?, root?, level?, only?, skip?, on?, fail_fast?, overrides?} and replies as --json; no task lists them.
+
+A task picks which checks run, when and how, never what passes: tolerances stay in the parts' checks(), and a check
+still moves its own level with runs_at=. [tasks] is in no cache key: editing it misses no cache entry.
+Working: aicad run build while editing, a task of your own (aicad run sealing) after a change it covers, aicad run
+verify before calling the design done, aicad run fab to ship."""
+
+
 def export_formats() -> tuple:
     """The formats `export` takes: the core's (`aicad.process.EXPORT_FORMATS`) and each kit's process's
     (`aicad.process.export_hooks`, read when called: the registry loads the kits, none of which imports the kernel)."""
@@ -265,13 +434,22 @@ def export_formats() -> tuple:
 
 __all__ = [
     "BUILTIN",
+    "NoTargetError",
     "Task",
     "Tasks",
     "UnknownTaskError",
     "build_line",
     "default_target",
     "export_formats",
+    "header",
+    "listing",
+    "listing_lines",
     "plan",
     "read_tasks",
+    "step_exit",
+    "step_target",
     "tasks_from",
+    "tasks_text",
+    "up_to_date",
+    "with_flags",
 ]

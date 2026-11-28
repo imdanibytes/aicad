@@ -464,3 +464,18 @@ def test_hollows_cost_fills_the_small_openings():
     check_region(costed, lay, brief, rules)
     kept = sorted(Polygon(loop_points(h, 0.05)).area for h in costed.holes)
     assert kept == pytest.approx(areas[2:], rel=1e-4)
+
+
+def test_smooth_keeps_a_small_opening_its_tapers_would_close():
+    """A one-panel truss with fat members: the tapers (1.5x a member's width at its joints) closed the small
+    triangle soft keeps (found by the fuzz); smooth then draws plain strips there and keeps both openings."""
+    lay = layout_of(member((0.0, 0.0), (22.0, 0.0), 4.75), member((0.0, 37.0), (22.0, 37.0), 4.75),
+                    member((0.0, 0.0), (0.0, 37.0), 4.75), member((22.0, 0.0), (22.0, 37.0), 7.71875),
+                    member((22.0, 0.0), (0.0, 37.0), 8.3125))
+    keeps = [[(5.7, 5.7), (5.7, 0.0), (0.0, 0.0), (0.0, 5.7)], [(16.3, 5.7), (22.0, 5.7), (22.0, 0.0), (16.3, 0.0)]]
+    brief = brief_of([[(0, 0), (22.0, 0), (22.0, 37.0), (0, 37.0)]], keeps,
+                     cases=((((0.0, 37.0), (0.0, -1000.0)),),), supports=(((0.0, 0.0), "uv"), ((22.0, 0.0), "v")))
+    rules = rules_of(min_member=4.75, min_gap=2.0, inside_r=0.0, outside_r=0.0)
+    region = draw(lay, brief, rules, "smooth")
+    assert len(region.holes) == len(draw(lay, brief, rules, "soft").holes) == 2
+    check_region(region, lay, brief, rules)

@@ -33,15 +33,15 @@ TWO_BAR = Brief2D(space=(rect(-20, -5, 20, 15),), keep=(), avoid=(), cases=((((0
 
 def test_the_two_bar_truss_is_exact():
     """A load hung from two pins at 45deg: both bars in tension. By Maxwell's theorem an all-tension truss is the least
-    volume one (sum T L - sum C L is fixed by the loads, so V sigma >= sum T L), here 2 P L / sigma = 200 mm^3."""
+    volume one (sum T L - sum C L is fixed by the loads, so V sigma >= sum T L), here 2 P L / sigma = 200 mm^3. Exact to the forces' rounding step (`DIGITS` digits of the load: 1e-5 N here)."""
     out = layout(TWO_BAR, rules(), spacing=2.5)
-    assert out.volume == pytest.approx(200.0, rel=1e-9)
+    assert out.volume == pytest.approx(200.0, rel=1e-8)
     assert len(out.members) == 2
     for m in out.members:
-        assert m.force == pytest.approx(1000 / math.sqrt(2), rel=1e-9)
-        assert m.width == pytest.approx(1000 / math.sqrt(2) / 100, rel=1e-9)
+        assert m.force == pytest.approx(1000 / math.sqrt(2), rel=1e-8)
+        assert m.width == pytest.approx(1000 / math.sqrt(2) / 100, rel=1e-8)
         assert (0.0, 0.0) in (m.a, m.b)
-    assert out.residual < 1e-9 * 1000
+    assert out.residual < 1e-8 * 1000
     assert out.envelope_volume == pytest.approx(40 * 20)
 
 
@@ -253,7 +253,7 @@ def test_one_sided_supports_only_push():
     (+v): seats that push +v carry it as the pins do (200 mm^3, the reactions +500 N each); seats that push -v
     cannot, and the brief is refused naming the load."""
     pins, seats = layout(hung("uv"), rules(), spacing=2.5), layout(hung("uv+"), rules(), spacing=2.5)
-    assert seats.volume == pytest.approx(pins.volume, rel=1e-9) == pytest.approx(200.0, rel=1e-9)
+    assert seats.volume == pytest.approx(pins.volume, rel=1e-9) == pytest.approx(200.0, rel=1e-8)
     for (ru, rv), in seats.reactions:
         assert rv == pytest.approx(500.0, rel=1e-9)
     assert pins.reactions[0][0][0] == pytest.approx(-500.0, rel=1e-9)   # the left pin pulls the body left
@@ -359,9 +359,45 @@ def test_a_solver_stop_is_not_called_infeasible(monkeypatch, status, words):
     assert "no member" not in str(err.value)
 
 
-def test_forces_are_rounded_to_nine_digits():
-    """Forces and reactions carry DIGITS significant digits, so a layout is the same across BLAS builds."""
-    out = layout(bearing_cap(), IRON)
+def test_forces_are_rounded_to_one_step():
+    """Forces and reactions are whole multiples of one step, DIGITS digits of the largest load (the cap's largest
+    point load is about 2.6kN: a step of 1e-5 N), so a layout is the same across BLAS builds and its equilibrium
+    still holds to far under 1e-6 of the load."""
+    brief = bearing_cap()
+    out = layout(brief, IRON)
+    largest = max(math.hypot(*f) for _, f in brief.cases[0])
+    step = 10.0 ** (math.floor(math.log10(largest)) - grow_layout.DIGITS + 1)
     values = [f for m in out.members for f in (m.force, *m.forces)]
     values += [x for r in out.reactions for case in r for x in case]
-    assert all(float(f"{x:.{grow_layout.DIGITS}g}") == x for x in values)
+    assert all(abs(x / step - round(x / step)) < 1e-6 for x in values)
+    assert out.residual < 1e-6 * 20300
+
+
+def test_rounding_keeps_a_near_mechanism_in_equilibrium():
+    """A 10 N load at a corner whose members carry over 1000 times it (a near-mechanism through the avoid's corner):
+    rounded each to its own digits the forces left a residual of 7e-5 N; on the load's step, under 1e-6 of it."""
+    directions = (0.0, 45.0, 90.0, 135.0)
+    brief = Brief2D(space=(rect(0, 0, 22.25, 25.0),), keep=(),
+                    avoid=(((4.8671875, 8.59375), (11.125, 8.59375), (11.125, 16.40625), (4.8671875, 16.40625)),),
+                    cases=((((0.0, 0.0), (10.0, 0.0)),),),
+                    supports=(((9.734375, 4.6875), "uv"), ((11.125, 0.0), "v")), thickness=1.0, margin=1.0)
+    rule = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, directions=directions, tension=50.0,
+                     compression=50.0, modulus=5000.0)
+    out = layout(brief, rule, spacing=25.0 / 6)
+    assert max(abs(m.force) for m in out.members) > 1000 * 10
+    assert out.residual < 1e-6 * 10
+
+
+def test_a_solver_stop_is_retried_by_the_other_method(monkeypatch):
+    """Numerical trouble in the dual simplex (as a badly scaled member set gave in the fuzz) is retried once by the
+    interior point method, which solves it."""
+    real = grow_layout.linprog
+
+    class Trouble:
+        status, message = 4, "scripted"
+
+    def flaky(*a, method=None, **k):
+        return Trouble() if method == grow_layout.METHOD else real(*a, method=method, **k)
+
+    monkeypatch.setattr(grow_layout, "linprog", flaky)
+    assert layout(TWO_BAR, rules(), spacing=2.5).volume == pytest.approx(200.0, rel=1e-6)

@@ -439,14 +439,20 @@ def boxy(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
 
 
 def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
-    """Compound curves: members tapered with the forces they gather, the region closed as soft's (so it has soft's
-    openings) and each joint blended wide within a disk round it (`_blend`), each free run of the outline one cubic
+    """Compound curves: members tapered with the forces they gather (plain strips where the tapers would close an
+    opening), the region closed as soft's (so it has soft's openings) and each joint blended wide within a disk round it (`_blend`), each free run of the outline one cubic
     spline (one periodic spline per loop when nothing on it is forced), deviating from the exact outline outward
     only; the runs lying on the space's, an avoid's or a keep's outline stay exact lines and arcs, so the machined
     faces stay crisp."""
     close_r = max(2 * rules.inside_r, 0.5 * rules.min_member)   # soft's
     open_r = min(max(rules.outside_r, 0.25 * rules.min_member), 0.45 * rules.min_member)
     x, allowed, keeps = _region(_tapered(layout), layout, brief, rules, close_r=close_r, open_r=open_r)
+    target = len(_soft_shape(layout, brief, rules)[0].interiors)
+    if len(x.interiors) != target:
+        # the tapers (up to 1.5x a member's width at its joints) closed a small opening soft keeps: plain strips
+        x = _region(_strips(layout), layout, brief, rules, close_r=close_r, open_r=open_r)[0]
+        if len(x.interiors) != target:
+            x = _soft_shape(layout, brief, rules)[0]
     x = _blend(x, layout, rules, allowed, keeps)
     forced = unary_union([allowed.boundary, *[k.boundary for k in keeps]])
     keep = unary_union(keeps) if keeps else Polygon()
@@ -491,7 +497,7 @@ def _blend(x, layout, rules, allowed, keeps):
     blends = _node_blends(layout, rules)
     if not blends:
         return x
-    openings = [(o, _inradius(o)) for o in _polys(allowed.difference(x)) if o.area > 1e-9]
+    openings = [(o, _inradius(o)) for o in _polys(allowed.difference(x)) if o.area > 1e-6]
     holes = sum(len(p.interiors) for p in _polys(x))
     for scale in (1.0, 0.5, 0.25):
         adds = []

@@ -20,16 +20,15 @@ The method, in order:
    tension and compression parts, equilibrium holds at every node (or keep) with the supports' reactions free, a
    support's reaction column per fixed direction: `fixes` "u", "v" or "uv" take either sign, a signed contact "u+",
    "u-", "v+", "v-" (combinable: "u+v", "u-v+") only a push the way its sign names (a register face, a seat: its
-   reaction column bounded to that sign). One
-   case: minimise sum L (t / sigma_t + c / sigma_c). Several: an area a_i per member with each case's
-   t / sigma_t + c / sigma_c within it, minimise sum L_i a_i. The allowables are the rules' over the brief's margin,
-   each member's at its own angle (`GrowRules.at`: the same for every member unless the rules are orthotropic, wood
-   along its grain or a print across its layers).
-   scipy's HiGHS (dual simplex for one case, interior point with crossover for several). Above `DIRECT_LIMIT`
-   candidates, member adding (Gilbert and Tyas 2003): solve on the short members (several cases: on the union of each
-   case's own optimum: only the members carrying force in it), read each candidate's virtual strain from the equilibrium duals, add those that break the
-   optimality criterion by more than `ADD_TOL` (largest first), until none does or `ADD_STALL` rounds in a row gain
-   nothing (degenerate duals can keep naming members that do not lower the volume).
+   reaction column bounded to that sign). One case: minimise sum L (t / sigma_t + c / sigma_c). Several: an area
+   a_i per member with each case's t / sigma_t + c / sigma_c within it, minimise sum L_i a_i. The allowables are the
+   rules' over the brief's margin, each member's at its own angle (`GrowRules.at`: the same for every member unless
+   the rules are orthotropic, wood along its grain or a print across its layers). scipy's HiGHS (dual simplex for
+   one case, interior point with crossover for several). Above `DIRECT_LIMIT` candidates, member adding (Gilbert and
+   Tyas 2003): solve on the short members (several cases: on them and the members carrying force in each case's own
+   optimum), read each candidate's virtual strain from the equilibrium duals, add those that break the optimality
+   criterion by more than `ADD_TOL` (largest first), until none does or `ADD_STALL` rounds in a row gain nothing
+   (degenerate duals can keep naming members that do not lower the volume).
 3. **Fewer members** where `min_member` binds: a member thinner than it costs its least area, so the sized volume is
    not linear; reweighted re-solves (`_fewer`) trade many thin members for fewer, keeping the set with the least sized
    volume. A heuristic: the result is a good layout, not a proven optimum, once min_member binds.
@@ -44,8 +43,9 @@ The method, in order:
    every size raises GrowError naming the member and the largest size). Sized after merging: a merged chain buckles
    over its whole length.
 
-Forces (and the reactions) are rounded to `DIGITS` significant digits, so the layout is the same across BLAS
-builds; `Layout.residual` is the equilibrium residual of the rounded forces. A programme HiGHS stops on for any
+Forces (and the reactions) are rounded to one step for all of them, `DIGITS` digits of the largest load (1e-8 N for
+a load of 1-10 N), so the layout is the same across BLAS builds; `Layout.residual` is the equilibrium residual of
+the rounded forces. A programme HiGHS stops on for any
 reason but infeasibility (an iteration or time limit, numerical trouble) raises GrowError saying so, never
 "infeasible".
 
@@ -81,7 +81,7 @@ METHOD_CASES = "highs-ipm"  # several: HiGHS interior point then crossover, fast
 HIGHS = {"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10}  # equilibrium held tight
 ADD_TOL = 1e-4          # member adding stops when no candidate beats the criterion by this (volume within it)
 ADD_STALL = 3           # or when this many rounds in a row gain less than ADD_TOL
-DIGITS = 9              # forces and reactions are rounded to this many significant digits
+DIGITS = 9              # forces and reactions are rounded to this many digits of the largest load
 _FIXES = re.compile(r"(u[+-]?)?(v[+-]?)?")
 
 
@@ -422,6 +422,18 @@ class _Trouble(GrowError):
     """HiGHS stopped for a reason other than infeasibility: a limit or numerical trouble."""
 
 
+def _linprog(cost, problem, method):
+    """HiGHS on the programme by `method`; where it stops for a reason other than solved or infeasible (numerical
+    trouble on a badly scaled set), once more by the other method (dual simplex <-> interior point)."""
+    res = linprog(cost, method=method, options=HIGHS, **problem)
+    if res.status not in (0, 2):
+        other = METHOD_CASES if method == METHOD else METHOD
+        again = linprog(cost, method=other, options=HIGHS, **problem)
+        if again.status in (0, 2):
+            return again
+    return res
+
+
 def _solved(res) -> bool:
     """True when solved, False when infeasible (status 2); any other status (1 a limit, 3 unbounded, 4 numerical
     trouble) raises `_Trouble` naming it: the brief is not shown infeasible."""
@@ -460,7 +472,7 @@ class _Programme:
             A_eq = sp.hstack([B, -B, g.R]).tocsr()
             cost = np.concatenate([L / st, L / sc, np.zeros(nr)])
             bounds = [(0, None)] * (2 * n) + g.rbounds
-            res = linprog(cost, A_eq=A_eq, b_eq=self.F[0], bounds=bounds, method=METHOD, options=HIGHS)
+            res = _linprog(cost, dict(A_eq=A_eq, b_eq=self.F[0], bounds=bounds), METHOD)
             if not _solved(res):
                 return None
             t, c = res.x[:n], res.x[n:2 * n]
@@ -481,8 +493,8 @@ class _Programme:
         bounds = [(0, None)] * n
         for _ in range(C):
             bounds += [(0, None)] * (2 * n) + g.rbounds
-        res = linprog(cost, A_ub=sp.vstack(ub).tocsr(), b_ub=np.zeros(C * n), A_eq=sp.vstack(eq).tocsr(),
-                      b_eq=self.F.reshape(-1), bounds=bounds, method=METHOD_CASES, options=HIGHS)
+        res = _linprog(cost, dict(A_ub=sp.vstack(ub).tocsr(), b_ub=np.zeros(C * n), A_eq=sp.vstack(eq).tocsr(),
+                                  b_eq=self.F.reshape(-1), bounds=bounds), METHOD_CASES)
         if not _solved(res):
             return None
         x = res.x
@@ -705,15 +717,16 @@ def _merge(g: _Ground, pairs):
     return pairs
 
 
-def _sig(x: float, noise: float) -> float:
-    """`x` to `DIGITS` significant digits, 0 when under `noise` (the solvers' round-off, which differs by build)."""
-    return float(f"{x:.{DIGITS}g}") if abs(x) > noise else 0.0
+def _quantised(x: float, exp: int) -> float:
+    """`x` rounded to a multiple of 10^exp (an exact decimal, the same however the solvers' round-off fell)."""
+    n = round(x * 10.0 ** -exp)
+    return float(f"{n}e{exp}") if n else 0.0
 
 
 def _equilibrium(g: _Ground, pairs):
     """The members' forces polished to equilibrium (the reactions first fitted to the forces, then each case's
     least-squares correction, the smallest that closes it: the programme's tolerance matters where near-collinear
-    members carry large forces) and rounded to `DIGITS` significant digits; per case the reactions on the body,
+    members carry large forces) and rounded to `DIGITS` digits of the largest load; per case the reactions on the body,
     {(node, axis): N}, rounded too; and the worst residual of the rounded forces over the cases (N)."""
     nn = len(g.xy)
     rows, cols, vals = [], [], []
@@ -729,6 +742,9 @@ def _equilibrium(g: _Ground, pairs):
     forces = np.array([p[2] for p in pairs]).reshape(n, len(g.F)) / g.fscale
     Rd = g.R.toarray()
     out = np.empty_like(forces)
+    # one step for every force: DIGITS digits of the largest load (a near-mechanism's forces, far above the load,
+    # rounded to their own digits would leave a residual far above the load's)
+    exp = math.floor(math.log10(g.fscale)) - DIGITS + 1
     worst, reactions = 0.0, []
     for c in range(len(g.F)):
         r = np.zeros(Rd.shape[1])
@@ -738,7 +754,7 @@ def _equilibrium(g: _Ground, pairs):
         for _ in range(2):
             fix, *_ = np.linalg.lstsq(A, g.F[c] - A @ x, rcond=None)
             x = x + fix
-        newtons = np.array([_sig(v * g.fscale, 1e-12 * g.fscale) for v in x])
+        newtons = np.array([_quantised(v * g.fscale, exp) for v in x])
         out[:, c] = newtons[:n]
         reactions.append({key: -float(v) for key, v in zip(g.rkey, newtons[n:])})
         worst = max(worst, float(np.abs(g.F[c] - A @ (newtons / g.fscale)).max(initial=0.0)) * g.fscale)

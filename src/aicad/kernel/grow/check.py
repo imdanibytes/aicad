@@ -12,9 +12,11 @@ in the frame, never judged. The frame
 (`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus along its line (`GrowRules.at`:
 an orthotropic material's, wood's across its grain or a print's across its layers, read at the member's angle), rigid joints where members meet,
 each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (in the plane; out of
-it every node is held, a planar body's frame), each case's loads at their nodes. Each member's axial stress against
-the allowable along its line over the margin (tension's or compression's by its sign) gives its margin, allowable over stress; the
-check passes when every case's least margin is at least the brief's. A form or an edit that thins a member below what
+it every node is held, a planar body's frame), each case's loads at their nodes. Each member's margin is
+the lesser of its strength's (the allowable along its line, tension's or compression's by its sign, over its axial
+stress) and, in compression, its buckling's (Euler's critical load of the pin-ended strip at the modulus along its
+line, about the weaker of its two bending axes, over its force, as the layout sizes it); the check passes when every
+case's least margin is at least the brief's. A form or an edit that thins a member below what
 its force needs fails, naming it. Bending is not read: the layout is a truss, and its joints' moments are the form's
 fillets' concern. `read` is plain geometry and the frame (shapely, numpy); `body_sections` sections the body with
 OCCT, and the measurer solves the `Grow` through the kernel."""
@@ -60,7 +62,8 @@ class MemberReading:
     """One member read back: its `index` in the layout, ends `a`, `b`, measured `width` (mm), each case's axial
     `forces` (N, tension +) and `margins` (allowable over stress; inf when it carries nothing). A member the body has
     cut through (width 0) that the layout loads reads the layout's forces at a margin of 0. `kept`: its middle lies
-    in a keep (a tie inside a rigid body: its margins inf)."""
+    in a keep (a tie inside a rigid body: its margins inf). Each case's margin is the lesser of its strength's and, in
+    compression, its buckling's (critical load over force); `buckles` per case whether buckling is the lesser."""
 
     index: int
     a: tuple
@@ -69,6 +72,7 @@ class MemberReading:
     forces: tuple
     margins: tuple
     kept: bool = False
+    buckles: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -228,8 +232,13 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
             margins = tuple(0.0 if abs(f) > 0 else math.inf for f in m.forces)
         else:
             got = tuple(forces[k])
-            margins = tuple(_margin(f, widths[k], t, allows[k]) for f in forces[k])
-        readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], got, margins, kept[k]))
+            length = math.dist(m.a, m.b)
+            margins = tuple(min(_margin(f, widths[k], t, allows[k]), _buckling(f, widths[k], t, length, allows[k]))
+                            for f in forces[k])
+            buckles = tuple(_buckling(f, widths[k], t, length, allows[k]) < _margin(f, widths[k], t, allows[k])
+                            for f in forces[k])
+        readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], got, margins, kept[k],
+                                      buckles if not kept[k] and widths[k] > 0 else tuple(False for _ in got)))
     for c in range(len(brief.cases)):
         if unread[c] is not None:
             continue
@@ -248,6 +257,30 @@ def _torsion(w: float, t: float) -> float:
     """A w x t rectangle's torsion constant (Roark's, the thin-side series' first terms)."""
     a, b = max(w, t), min(w, t)
     return a * b ** 3 * (1 / 3 - 0.21 * b / a * (1 - b ** 4 / (12 * a ** 4)))
+
+
+def _buckling(force: float, width: float, t: float, length: float, allow: tuple) -> float:
+    """A compression member's critical load over its `force` (N, tension +): Euler's for a pin-ended strip `width` x
+    `t` and `length` long at the modulus along it (`allow[2]`), about the weaker of its two bending axes (in the plane
+    and out of it), as the layout sizes it; inf in tension or unloaded, nan unread, 0 for no section."""
+    if math.isnan(force):
+        return math.nan
+    if force > -1e-9:
+        return math.inf
+    if width <= 0:
+        return 0.0
+    least = min(t * width ** 3, width * t ** 3) / 12
+    return math.pi ** 2 * allow[2] * least / length ** 2 / abs(force)
+
+
+def _needs(width: float, t: float, low: float, need: float, buckles: bool) -> float:
+    """The width (mm) that lifts a member at margin `low` to `need`: its area in proportion for strength; for
+    buckling the least second moment in proportion (in-plane, w^3, while the width is under `t`; then w)."""
+    if not buckles:
+        return width * need / low
+    inertia = min(t * width ** 3, width * t ** 3) * need / low
+    w = (inertia / t) ** (1 / 3)
+    return w if w <= t else inertia / t ** 3
 
 
 def _margin(force: float, width: float, t: float, allow: tuple) -> float:
@@ -298,8 +331,9 @@ def run_grown_ok(node, decl, call):
                 failed.append(f"{name}: {what} is cut through (the layout gives it "
                               f"{g.layout.members[worst].width:.2f}mm)")
             else:
-                failed.append(f"{name}: {what} is at a margin of {low:.2f}, under {need:g}: it needs "
-                              f"{r.width * need / low:.2f}mm")
+                how = " in buckling" if r.buckles[c] else ""
+                failed.append(f"{name}: {what} is at a margin of {low:.2f}{how}, under {need:g}: it needs "
+                              f"{_needs(r.width, g.brief.thickness, low, need, r.buckles[c]):.2f}mm")
     least = min((x for x in reading.least), default=math.inf)
     shown = round(least, 3) if math.isfinite(least) else "unloaded"
     if failed:

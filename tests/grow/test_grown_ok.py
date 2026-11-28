@@ -45,3 +45,22 @@ def test_an_across_grain_member_is_held_to_the_across_grain_allowables():
     along, brief = _bar((0.0, 0.0), (100.0, 0.0), force, sized)
     reading = read(along, None, brief, rules, sections=[_strip((0.0, 0.0), (100.0, 0.0), sized / 2)])
     assert reading.least[0] == pytest.approx(1.5 * 18.0 / 0.6, rel=1e-3)
+
+
+def test_a_slender_strut_thinned_below_its_buckling_width_fails_in_buckling():
+    """A 200mm steel strut in compression, 2kN: strength needs 1.2mm at a margin of 3, buckling (in the plane, Euler,
+    pin-ended) 4.18mm. Drawn 3mm wide it is strong enough (7.5) but buckles at 1.11 of its load: it fails, the
+    buckling's margin the lesser."""
+    from aicad.core.grow_types import GrowRules
+
+    rules = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=250.0, compression=250.0,
+                      modulus=200_000.0)
+    strut, brief = _bar((0.0, 0.0), (200.0, 0.0), -2000.0, 4.2)
+    reading = read(strut, None, brief, rules, sections=[_strip((0.0, 0.0), (200.0, 0.0), 3.0)])
+    r = reading.members[0]
+    euler = math.pi ** 2 * 200_000.0 * (T * 3.0 ** 3 / 12) / 200.0 ** 2
+    assert r.margins[0] == pytest.approx(euler / 2000.0, rel=1e-6) and r.buckles == (True,)
+    assert reading.least[0] < 3 < 250.0 * 3.0 * T / 2000.0
+    held, brief = _bar((0.0, 0.0), (200.0, 0.0), 2000.0, 4.2)  # the same strip in tension: strength alone
+    assert read(held, None, brief, rules, sections=[_strip((0.0, 0.0), (200.0, 0.0), 3.0)]).least[0] == \
+        pytest.approx(7.5, rel=1e-6)

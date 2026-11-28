@@ -56,6 +56,7 @@ from aicad.core.grow_rules import GrowRules
 TARGET_NODES = 300      # about this many grid nodes fill the space, unless min_member asks for fewer
 DIRECT_LIMIT = 4000     # above this many candidates, member adding
 DROP = 0.01             # members under this fraction of their case's largest force are dropped
+DROP_COST = 0.02        # unless the rest then needs this much more plastic volume
 MERGE = 0.35            # nodes closer than this times the spacing merge into the earlier one
 SAGITTA = 0.05          # a member may stray this times the spacing out of the space or into avoid: a chord of a bore
 FEWER_STEPS = (4.0, 2.0, 1.0, 0.5, 0.25, 0.1)  # toward fewer members: the continuation's widths
@@ -63,6 +64,7 @@ FEWER_FIXED = (10.0, 0.05, 8)                 # and the fixed reweighting's K, E
 CORNER_DEG = 30.0       # a boundary vertex turning more than this is sampled as a node
 METHOD = "highs-ds"     # one case: HiGHS dual simplex (its vertex duals steer member adding well)
 METHOD_CASES = "highs-ipm"  # several: HiGHS interior point then crossover, faster on the area form; both deterministic
+HIGHS = {"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10}  # equilibrium held tight
 ADD_TOL = 1e-4          # member adding stops when no candidate beats the criterion by this (volume within it)
 ADD_STALL = 3           # or when this many rounds in a row gain less than ADD_TOL
 
@@ -130,7 +132,7 @@ def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) ->
     # forces back to newtons; members as node pairs
     pairs = [(int(g.mi[m]), int(g.mj[m]), forces[:, k] * g.fscale) for k, m in enumerate(chosen)]
     pairs = _merge(g, pairs)
-    residual = _residual(g, pairs)
+    pairs, residual = _equilibrium(g, pairs)
     members, volume = [], 0.0
     for i, j, f in pairs:
         a, b = tuple(map(float, g.xy[i])), tuple(map(float, g.xy[j]))
@@ -431,7 +433,7 @@ class _Programme:
             A_eq = sp.hstack([B, -B, g.R]).tocsr()
             cost = np.concatenate([L, L / self.rc, np.zeros(nr)])
             bounds = [(0, None)] * (2 * n) + [(None, None)] * nr
-            res = linprog(cost, A_eq=A_eq, b_eq=self.F[0], bounds=bounds, method=METHOD)
+            res = linprog(cost, A_eq=A_eq, b_eq=self.F[0], bounds=bounds, method=METHOD, options=HIGHS)
             if res.status != 0:
                 return None
             t, c = res.x[:n], res.x[n:2 * n]
@@ -452,7 +454,7 @@ class _Programme:
         for _ in range(C):
             bounds += [(0, None)] * (2 * n) + [(None, None)] * nr
         res = linprog(cost, A_ub=sp.vstack(ub).tocsr(), b_ub=np.zeros(C * n), A_eq=sp.vstack(eq).tocsr(),
-                      b_eq=self.F.reshape(-1), bounds=bounds, method=METHOD_CASES)
+                      b_eq=self.F.reshape(-1), bounds=bounds, method=METHOD_CASES, options=HIGHS)
         if res.status != 0:
             return None
         x = res.x
@@ -586,26 +588,30 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
             vol = sized(pool[now], out[1][:, now])
             if vol < best[0] * (1 - 1e-9):
                 best = (vol, pool[now], out[1][:, now])
-    _, chosen, forces = best
-    out = lp.solve(chosen)   # the plain least volume on the set found: forces in equilibrium, unweighted
-    return (chosen, out[1]) if out is not None else (chosen, forces)
+    # the plain least volume on the set found: forces in equilibrium, unweighted; where dropping the members that
+    # carried next to nothing left it unable to hold the loads, the plain optimum stands
+    out = lp.solve(best[1])
+    return (best[1], out[1]) if out is not None else (chosen, forces)
 
 
 def _clean(lp: _Programme, chosen, forces):
     """Drop members under `DROP` of their case's largest force in every case, re-solving until none drops. Where the
     re-solve cannot hold equilibrium (a small load needs its small member), a smaller fraction is tried, down to the
-    members carrying nothing."""
+    members carrying nothing. A re-solve that needs more than `DROP_COST` more plastic volume (the rest can hold the
+    loads only as a near-mechanism, with large forces) is refused the same way."""
+    g = lp.g
     for _ in range(20):
         mag = np.abs(forces)
         if not mag.size:
             return chosen, forces
         top = np.maximum(mag.max(axis=1, keepdims=True), 1e-300)
+        volume = float(g.length[chosen] @ _areas(lp, forces))
         for frac in (DROP, 1e-3, 1e-4, 1e-6, 1e-9):
             big = (mag >= frac * top).any(axis=0)
             if big.all():
                 continue
             out = lp.solve(chosen[big])
-            if out is not None:
+            if out is not None and float(g.length[chosen[big]] @ _areas(lp, out[1])) <= volume * (1 + DROP_COST):
                 chosen, forces = chosen[big], out[1]
                 break
         else:
@@ -642,8 +648,10 @@ def _merge(g: _Ground, pairs):
     return pairs
 
 
-def _residual(g: _Ground, pairs) -> float:
-    """The worst equilibrium residual (N) over the cases, the supports' reactions fitted by least squares."""
+def _equilibrium(g: _Ground, pairs):
+    """The members' forces polished to equilibrium (each case's least-squares correction, the smallest that closes it
+    with the supports' reactions: the programme's tolerance matters where near-collinear members carry large forces),
+    and the worst residual left over the cases (N)."""
     nn = len(g.xy)
     rows, cols, vals = [], [], []
     for k, (i, j, _) in enumerate(pairs):
@@ -653,17 +661,18 @@ def _residual(g: _Ground, pairs) -> float:
         cols += [k] * 4
         vals += [-u[0], -u[1], u[0], u[1]]
     D = sp.csr_matrix((vals, (rows, cols)), shape=(2 * nn, len(pairs)))
-    B = (g.N.T @ D).toarray()
-    R = g.R.toarray()
+    A = np.hstack([(g.N.T @ D).toarray(), g.R.toarray()])
+    n = len(pairs)
+    forces = np.array([p[2] for p in pairs]).reshape(n, len(g.F)) / g.fscale
     worst = 0.0
     for c in range(len(g.F)):
-        f = np.array([p[2][c] for p in pairs]) / g.fscale if pairs else np.zeros(0)
-        rest = g.F[c] - B @ f
-        if R.shape[1]:
-            r, *_ = np.linalg.lstsq(R, rest, rcond=None)
-            rest = rest - R @ r
-        worst = max(worst, float(np.abs(rest).max(initial=0.0)) * g.fscale)
-    return worst
+        x = np.concatenate([forces[:, c], np.zeros(A.shape[1] - n)])
+        for _ in range(2):
+            fix, *_ = np.linalg.lstsq(A, g.F[c] - A @ x, rcond=None)
+            x = x + fix
+        forces[:, c] = x[:n]
+        worst = max(worst, float(np.abs(g.F[c] - A @ x).max(initial=0.0)) * g.fscale)
+    return [(i, j, forces[k] * g.fscale) for k, (i, j, _) in enumerate(pairs)], worst
 
 
 def _width(f, length, t, sig_t, sig_c, margin, rules: GrowRules) -> float:

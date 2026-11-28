@@ -1094,6 +1094,8 @@ class AicadTools:
         """`run(async_=true)`: each step's build request checked as the worker will (a bad one refused, nothing
         started), then `aicad run TASK --async`'s job started (`aicad.jobs.start`, the CLI's line and key:
         `jobs.run_flags`), or the running job of the same run returned (unless `new`)."""
+        if not jobs.SUPPORTED:
+            return self._refused(jobs.UNSUPPORTED)
         for step, step_on in zip(steps, targets):
             params = {**self._params(step_on, step.overrides, str(project), debug, only=list(step.only) or None,
                                      skip=list(step.skip) or None, on=list(step.on) or None),
@@ -1105,8 +1107,8 @@ class AicadTools:
         flags = jobs.run_flags(level=level, only=_prefix_list(only), skip=_prefix_list(skip), on=_prefix_list(on),
                                overrides=overrides, fail_fast=bool(fail_fast))
         argv = jobs.run_argv(task, target, project, flags, ["--debug"] if debug else [])
-        job, started = jobs.start(project, argv, task=task, target=target or targets[-1],
-                                  key=jobs.run_key(task, targets, flags), reuse=not new)
+        job, started = jobs.start(project, argv, task=task, target=jobs.job_target(target or targets[-1], project),
+                                  key=jobs.run_key(task, targets, flags, project), reuse=not new)
         if started:
             line = (f"job {job.id} started: {task} on {job.record['target']} at {steps[-1].level} (the jobs tool: "
                     f"action=\"wait\", id={job.id})")

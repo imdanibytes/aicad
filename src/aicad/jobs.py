@@ -15,13 +15,17 @@ its record under the project's cache, read by `aicad jobs` (`aicad.cli_jobs`) an
   `prune`, at each start).
 - States (`STATES`): `running`, `passed` (exit 0), `partial` (exit 3), `failed` (any other exit), `cancelled`, and
   `died`: the record says running but its process is gone (a crash past `aicad run`'s own handling, a kill, the
-  machine restarted). Never stored stale: `read` checks a running job's pid each time (`state_of`, `alive`).
+  machine restarted). Never stored stale: `read` checks a running job's process group each time (`state_of`,
+  `alive`: running while any process of it is left, a step's child outliving its leader too); a record whose starter
+  died before writing its pid reads `died` after `START_GRACE` seconds.
 - `Recorder`: the run's side (`aicad run --job DIR`): the step running (`step`/`of`), each step's record as it ends,
   and the end state and exit; SIGTERM between steps records `cancelled` and ends the run (during a step, the step's
   supervisor ends the run by the signal itself, and `cancel` records it).
 - `cancel(job)`: SIGTERM to the job's process group, SIGKILL after `GRACE` seconds, then `cancelled`. `wait(job,
   timeout)`: polls the record every `POLL` seconds until it ends (or the limit). `clear(root)`: removes the finished
   jobs, never a running one. `exit_code(job)`: `aicad jobs wait`'s exit.
+- `job_target(target, root)`: a target as the job's run (working in the root) names it; `run_argv` and `run_key` use
+  it. Where there are no process groups (`SUPPORTED` false: Windows) no job starts and nothing is signalled.
 
 Pure Python: never imports the kernel (nor `aicad.cli`)."""
 import contextlib
@@ -51,6 +55,10 @@ KILL_WAIT = 10.0  # the longest `cancel` waits for the process to go after SIGKI
 POLL = 0.25  # seconds between `wait`'s reads of the record
 PARTIAL_EXIT = 3
 SCRIPT = "import sys; from aicad.cli import main; sys.exit(main())"  # the `aicad` script's entry, as `-c`
+START_GRACE = 60.0  # seconds a record may go without its pid (its starter died first) before it reads died
+SUPPORTED = hasattr(os, "fork") and hasattr(os, "killpg")  # process groups: no jobs without them (Windows)
+UNSUPPORTED = "jobs need process groups (os.fork and os.killpg), which this platform lacks: run without --async"
+PROC = "/proc"  # where processes are read (a path; none on macOS: `ps` is read instead)
 
 _children: dict[int, subprocess.Popen] = {}  # the jobs this process started, polled (so reaped) as they are read
 
@@ -107,49 +115,97 @@ def exit_code(job: Job) -> int | None:
 
 
 def alive(pid, folder: Path | None = None) -> bool:
-    """Whether process `pid` is running: a child this process started is polled (so reaped once it ends); another
-    is sent signal 0, and on Linux its `/proc` entry must not be a zombie and, with `folder`, its command line must
-    name the job's folder (a pid the system handed out again is not the job)."""
+    """Whether the job whose process is `pid` is running: any live process left in its process group (the job runs
+    in a session of its own, so the group's id is `pid`; a step's forked child outlives a leader killed outright, and
+    the job is running while it does). A child this process started is polled first (so reaped once it ends). With
+    `folder`, a leader that is there must be the job's run (its command line names the job's folder: a pid the system
+    handed out again is not the job); a group whose leader is gone is still the job's, as no new process takes a pid
+    a live group still holds. Read from `/proc` where there is one (`PROC`), else from `ps`; never signals a process
+    (where there is no process group, Windows: only a child of ours is known running)."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
     child = _children.get(pid)
-    if child is not None:
-        if child.poll() is None:
-            return True
+    if child is not None and child.poll() is not None:
         del _children[pid]
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    proc = Path("/proc") / str(pid)
-    if not proc.is_dir():  # no /proc (macOS): a zombie of ours reaps here; another's is the system's to reap
+    if not SUPPORTED:
+        return child is not None and child.poll() is None
+    members = _group(pid)
+    if members is None:  # neither /proc nor ps: signal 0 to the group (a zombie or a reused pid reads alive)
         try:
-            done, _ = os.waitpid(pid, os.WNOHANG)
-        except ChildProcessError:
-            return True
-        return done == 0
-    try:
-        status = (proc / "stat").read_text().rpartition(")")[2].split()
-        if not status or status[0] in ("Z", "X"):
+            os.killpg(pid, 0)
+        except ProcessLookupError:
             return False
-        if folder is not None:
-            return _runs_job((proc / "cmdline").read_bytes().split(b"\0"), Path(folder))
-    except OSError:
+        except PermissionError:
+            return True
+        return True
+    if not members:
         return False
+    if pid in members and folder is not None:
+        return _runs_job(members[pid](), Path(folder))
     return True
 
 
+def _group(pgid: int) -> dict | None:
+    """The live (not zombie) processes of process group `pgid`: `{pid: a call giving its command line's words}`, from
+    `/proc` (`PROC`) or, without it, `ps`; None when neither can be read."""
+    proc = Path(PROC)
+    if proc.is_dir():
+        members = {}
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                fields = (entry / "stat").read_text().rpartition(")")[2].split()
+            except OSError:
+                continue  # gone since the listing
+            if len(fields) > 2 and fields[2] == str(pgid) and fields[0] not in ("Z", "X"):
+                members[int(entry.name)] = lambda entry=entry: _cmdline(entry)
+        return members
+    rows = _ps("-A", "-o", "pid=,pgid=,stat=")
+    if rows is None:
+        return None
+    members = {}
+    for row in rows.splitlines():
+        words = row.split()
+        if len(words) >= 3 and words[1] == str(pgid) and not words[2].startswith("Z") and words[0].isdigit():
+            members[int(words[0])] = lambda pid=int(words[0]): _ps_command(pid)
+    return members
+
+
 def _runs_job(argv: list[bytes], folder: Path) -> bool:
-    """Whether a command line (`/proc/<pid>/cmdline`'s words) is the run of the job in `folder`: its `--job DIR` names
-    that folder, however either is spelled."""
+    """Whether a command line (its words) is the run of the job in `folder`: its `--job DIR` names that folder,
+    however either is spelled."""
     named = [argv[i + 1] for i, word in enumerate(argv[:-1]) if word == b"--job"]
     try:
         return any(os.path.samefile(os.fsdecode(name), folder) for name in named)
     except OSError:
         return False
+
+
+def _cmdline(entry: Path) -> list[bytes]:
+    try:
+        return (entry / "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return []
+
+
+def _ps(*args: str) -> str | None:
+    """`ps ARGS`'s output, or None when `ps` cannot run."""
+    try:
+        done = subprocess.run(["ps", *args], capture_output=True, text=True, timeout=KILL_WAIT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout
+
+
+def _ps_command(pid: int) -> list[bytes]:
+    """Process `pid`'s command line as `_runs_job` reads it, from `ps` (no `/proc`): the words up to the last `--job`,
+    then the rest whole (a job's folder is its last word, and may hold spaces)."""
+    line = (_ps("-ww", "-o", "command=", "-p", str(pid)) or "").strip()
+    head, sep, folder = line.rpartition(" --job ")
+    if not sep:
+        return [os.fsencode(word) for word in line.split()]
+    return [*(os.fsencode(word) for word in head.split()), b"--job", os.fsencode(folder)]
 
 
 # --- the record ---------------------------------------------------------------------------------------
@@ -210,11 +266,20 @@ def read(folder: Path) -> Job | None:
     if isinstance(pid, int) and pid in _children:
         alive(pid)  # reap an ended child of ours, whatever its record says
     if record.get("state") == RUNNING:
-        live = None if pid is None else alive(pid, Path(folder))
+        live = alive(pid, Path(folder)) if pid is not None else _starting(record)
     else:
         live = False
     record["state"] = state_of(record.get("state"), live, "cancel" in record)
     return Job(Path(folder), record)
+
+
+def _starting(record: dict) -> bool | None:
+    """A running record with no pid yet: None (its process may be starting) for `START_GRACE` seconds after its
+    `started`, then False (its starter died before writing the pid)."""
+    started = record.get("started")
+    if isinstance(started, (int, float)) and not isinstance(started, bool) and time.time() - started < START_GRACE:
+        return None
+    return False
 
 
 def listing(root) -> list[Job]:
@@ -256,16 +321,36 @@ def run_flags(*, level: str | None = None, only=None, skip=None, on=None, overri
     return flags
 
 
-def run_key(task: str, targets: list[str], flags: list[str]) -> dict:
-    """A run's key (`same`'s): its task, each step's target and the flags that change what runs (`run_flags`)."""
-    return {"task": task, "targets": list(targets), "flags": list(flags)}
+def job_target(target: str, root) -> str:
+    """`target` as a job's own run names it, relative to `root` (the job runs with the root as its working directory):
+    a relative file is the root's, else (with the root holding no such file) the working directory's when that one
+    exists, as `aicad.project.resolve_target` reads it, so `aicad run build local.py --async` from a folder below the
+    root names the same file; kept absolute when it lies outside the root; `:Class` kept."""
+    file, sep, name = target.rpartition(":")
+    if not (sep and name.isidentifier()):
+        file, name = target, ""
+    path = Path(file)
+    if not path.is_absolute():
+        path = Path.cwd() / path if not (Path(root) / path).is_file() and path.is_file() else Path(root) / path
+    path = path.resolve()
+    try:
+        file = path.relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        file = str(path)
+    return file + (f":{name}" if name else "")
+
+
+def run_key(task: str, targets: list[str], flags: list[str], root) -> dict:
+    """A run's key (`same`'s): its task, each step's target (relative to `root`: `job_target`) and the flags that
+    change what runs (`run_flags`)."""
+    return {"task": task, "targets": [job_target(target, root) for target in targets], "flags": list(flags)}
 
 
 def run_argv(task: str, target: str | None, root, flags: list[str], looks=()) -> list[str]:
-    """A job's own `aicad run` line: the task, the target as given (None: the task's own), `--root`, the flags that
-    change what runs, then `looks` (those that change only its log: `--checks`, `--brief`, `--no-skills`,
-    `--debug`)."""
-    return ["run", task, *([target] if target else []), "--root", str(root), *flags, *looks]
+    """A job's own `aicad run` line: the task, the target given relative to `root` (`job_target`; None: the task's
+    own), `--root`, the flags that change what runs, then `looks` (those that change only its log: `--checks`,
+    `--brief`, `--no-skills`, `--debug`)."""
+    return ["run", task, *([job_target(target, root)] if target else []), "--root", str(root), *flags, *looks]
 
 
 def _next_folder(base: Path) -> tuple[int, Path]:
@@ -385,6 +470,8 @@ def cancel(job: Job, grace: float = GRACE) -> Job:
 
 
 def _signal_group(pid: int, signum: int) -> None:
+    if not SUPPORTED:
+        return
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signum)  # its own session: its group's id is its pid
 
@@ -442,11 +529,16 @@ class Recorder:
         self._update(state=state_for_exit(code), exit=code, finished=time.time(), step=None)
 
     def _terminated(self, signum, frame) -> None:
-        """SIGTERM between steps: `cancelled`, and the run ends as the signal ends a process (143). A signal that
-        lands while the record is being written leaves it to `cancel` (the lock is held)."""
+        """SIGTERM between steps: `cancelled` (only while the record still says running: after `end` the end state
+        stands), and the run ends as the signal ends a process (143). A signal that lands while the record is being
+        written leaves it to `cancel` (the lock is held)."""
         if not self.busy:
-            with contextlib.suppress(OSError):
-                update(self.folder, state=CANCELLED, finished=time.time(), step=None)
+            with contextlib.suppress(OSError), _locked(self.folder / LOCK):
+                record = _load(self.folder)
+                if record is not None and record.get("state") == RUNNING:  # a late signal never undoes `end`
+                    now = time.time()
+                    record.update(state=CANCELLED, finished=now, updated=now, step=None)
+                    write(self.folder, record)
         sys.stdout.flush()
         os._exit(128 + signum)
 
@@ -462,6 +554,8 @@ __all__ = [
     "PASSED",
     "RUNNING",
     "STATES",
+    "SUPPORTED",
+    "UNSUPPORTED",
     "Job",
     "Recorder",
     "alive",
@@ -470,6 +564,7 @@ __all__ = [
     "clear",
     "exit_code",
     "find",
+    "job_target",
     "jobs_dir",
     "listing",
     "prune",

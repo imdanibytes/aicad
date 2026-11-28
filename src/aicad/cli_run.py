@@ -221,14 +221,18 @@ def _flags(args) -> tuple[list[str], list[str]]:
 
 def start_job(args, root: Path, steps: list, targets: list[str]) -> int:
     """`aicad run TASK --async`, once `run_tasks` has checked the task, target and flags: the job's own `aicad run`
-    line (the task, the target as given, `--root`, every flag) started (`aicad.jobs.start`), or the running job whose
+    line (the task, the target relative to the root, `--root`, every flag) started (`aicad.jobs.start`), or the running job whose
     key is this run's (the task, each step's target and the flags that change what runs: not `--checks`, `--brief`,
     `--no-skills` or `--debug`, which change only its log) returned (`--new` starts another anyway). Prints `job N
-    started: ...` or `job N already running: ...` (`--json`: the job's record); exit 0."""
+    started: ...` or `job N already running: ...` (`--json`: the job's record); exit 0. Exit 2 where there are no
+    process groups (Windows: `aicad.jobs.SUPPORTED`)."""
+    if not jobs.SUPPORTED:
+        print(f"aicad run: {jobs.UNSUPPORTED}", file=sys.stderr)
+        return 2
     runs, looks = _flags(args)
     argv = jobs.run_argv(args.task, args.target, root, runs, looks)
-    key = jobs.run_key(args.task, targets, runs)
-    target = args.target or targets[-1]
+    key = jobs.run_key(args.task, targets, runs, root)
+    target = jobs.job_target(args.target or targets[-1], root)
     job, started = jobs.start(root, argv, task=args.task, target=target, key=key, reuse=not args.new)
     if args.json:
         print_json(job.record)
@@ -334,8 +338,9 @@ def clear_stale(folder: Path) -> None:
 
 
 def _alive(pid: int) -> bool:
-    """Whether process `pid` is running (one of another user's counts)."""
-    if pid == os.getpid():
+    """Whether process `pid` is running (one of another user's counts). Where signal 0 is no probe (Windows, whose
+    `os.kill` ends the process), every pid counts as running."""
+    if pid == os.getpid() or not hasattr(os, "killpg"):
         return True
     try:
         os.kill(pid, 0)

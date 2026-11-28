@@ -76,6 +76,9 @@ def project(tmp_path, monkeypatch):
     jobs.reap()
 
 
+KILL = 120  # seconds the tests wait for a process they started to end
+
+
 def _cli(capsys, *argv) -> tuple[int, str]:
     code = main(list(argv))
     return code, capsys.readouterr().out
@@ -253,6 +256,123 @@ def test_the_state_of_a_record_and_the_exit_of_a_job(tmp_path):
                                                     ("died", None), ("running", None)]] == [0, 3, 1, 1, 1, None]
     assert [jobs.state_for_exit(c) for c in (0, 3, 1, 2, 137)] == ["passed", "partial", "failed", "failed", "failed"]
     assert not jobs.alive(None) and not jobs.alive(0)
+
+
+def test_a_target_relative_to_a_folder_below_the_root_names_the_same_file(project, capsys, monkeypatch):
+    (project / "sub").mkdir()
+    (project / "sub" / "local.py").write_text(HOLD.format(root=str(project)))
+    _hold(project)
+    monkeypatch.chdir(project / "sub")
+    code, out = _cli(capsys, "run", "build", "local.py", "--async")
+    assert code == 0 and out.startswith("job 1 started: build on sub/local.py")
+    job = jobs.find(project, 1)
+    assert job.record["argv"][:3] == ["run", "build", "sub/local.py"] and job.record["target"] == "sub/local.py"
+    assert job.record["key"]["targets"] == ["sub/local.py"]
+    monkeypatch.chdir(project)
+    assert _cli(capsys, "run", "build", "./sub/local.py", "--async")[1].startswith("job 1 already running")
+    monkeypatch.chdir(project / "sub")
+    tools = _mcp()
+    again = _call(tools.run, task="build", target="local.py", root=str(project), async_=True)
+    assert again.structured_content["started"] is False and again.structured_content["job"]["id"] == 1
+    (project / "hold").unlink()
+    job = _wait(project, 1)
+    assert job.state == jobs.PASSED, (job.dir / jobs.LOG).read_text()
+    assert jobs.job_target("sub/local.py:Hold", project) == "sub/local.py:Hold"
+    assert jobs.job_target(str(project.parent / "x.py"), project) == str(project.parent / "x.py")
+
+
+@pytest.mark.parametrize("proc", ["/proc", "no /proc"])
+def test_a_job_whose_leader_is_killed_runs_while_its_step_does(project, capsys, monkeypatch, tmp_path, proc):
+    if proc != "/proc":
+        monkeypatch.setattr(jobs, "PROC", str(tmp_path / "no-proc"))  # macOS's way: ps
+    _hold(project)
+    main(["run", "build", "parts/hold.py", "--async"])
+    _held(project)
+    pid = jobs.find(project, 1).record["pid"]
+    os.kill(pid, signal.SIGKILL)  # the leader alone: the step's forked child carries on
+    for _ in range(1200):
+        if not jobs.alive(pid) or pid not in jobs._group(pid):
+            break
+        time.sleep(0.1)
+    assert pid not in jobs._group(pid) and jobs._group(pid)  # the leader gone, its step's child still there
+    assert jobs.find(project, 1).state == jobs.RUNNING
+    capsys.readouterr()
+    assert _cli(capsys, "jobs", "clear")[1].strip() == "cleared 0 finished job(s); kept 1 running"
+    assert _cli(capsys, "cache", "--clear")[0] == 0 and (project / ".aicad" / "jobs" / "1" / "job.json").is_file()
+    code, out = _cli(capsys, "jobs", "cancel", "1")
+    assert code == 0 and out.strip() == "job 1 cancelled"
+    assert jobs._group(pid) == {} and jobs.find(project, 1).state == jobs.CANCELLED
+
+
+@pytest.mark.parametrize("proc", ["/proc", "no /proc"])
+def test_a_pid_handed_out_again_is_not_the_job(project, monkeypatch, tmp_path, proc):
+    if proc != "/proc":
+        monkeypatch.setattr(jobs, "PROC", str(tmp_path / "no-proc"))
+    other = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                             start_new_session=True)  # a process in a group of its own, as a job's would be
+    try:
+        job_id, folder = jobs.allocate(project)
+        jobs.write(folder, {"id": job_id, "task": "build", "target": "parts/kit.py", "pid": other.pid,
+                            "started": time.time(), "state": "running", "exit": None, "steps": []})
+        assert jobs.alive(other.pid) and not jobs.alive(other.pid, folder)
+        job = jobs.read(folder)
+        assert job.state == jobs.DIED
+        assert jobs.cancel(job).state == jobs.DIED and other.poll() is None  # never signalled
+    finally:
+        other.stdin.close()
+        other.wait(KILL)
+
+
+def test_a_record_whose_starter_died_before_its_pid_reads_died_after_a_grace(project):
+    job_id, folder = jobs.allocate(project)
+    record = {"id": job_id, "task": "build", "target": "parts/kit.py", "pid": None, "state": "running", "exit": None,
+              "steps": []}
+    jobs.write(folder, {**record, "started": time.time()})
+    assert jobs.read(folder).state == jobs.RUNNING  # its process may still be starting
+    jobs.write(folder, {**record, "started": time.time() - 2 * jobs.START_GRACE})
+    assert jobs.read(folder).state == jobs.DIED
+    jobs.write(folder, {**record, "started": None})
+    assert jobs.read(folder).state == jobs.DIED
+    assert jobs.clear(project) == [job_id]
+
+
+def test_a_late_sigterm_never_undoes_the_end_state(project):
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "task": "build", "state": "running", "pid": None, "started": 0, "steps": []})
+    code = ("import os, signal, sys; from aicad.jobs import Recorder; r = Recorder(sys.argv[1]); r.begin(1); "
+            "r.end(0); os.kill(os.getpid(), signal.SIGTERM)")
+    done = subprocess.run([sys.executable, "-c", code, str(folder)], timeout=120, check=False)
+    assert done.returncode == 128 + signal.SIGTERM
+    record = json.loads((folder / "job.json").read_text())
+    assert record["state"] == "passed" and record["exit"] == 0
+    code = ("import os, signal, sys; from aicad.jobs import Recorder; r = Recorder(sys.argv[1]); r.begin(1); "
+            "os.kill(os.getpid(), signal.SIGTERM)")
+    jobs.write(folder, {"id": job_id, "task": "build", "state": "running", "pid": None, "started": 0, "steps": []})
+    assert subprocess.run([sys.executable, "-c", code, str(folder)], timeout=120, check=False).returncode == 143
+    assert json.loads((folder / "job.json").read_text())["state"] == "cancelled"
+
+
+def test_without_process_groups_async_is_refused_and_nothing_is_signalled(project, capsys, monkeypatch):
+    from aicad import cli_run
+
+    monkeypatch.setattr(jobs, "SUPPORTED", False)
+    assert main(["run", "build", "--async"]) == 2 and "process groups" in capsys.readouterr().err
+    refused = _call(_mcp().run, task="build", root=str(project), async_=True)
+    assert refused.is_error and "process groups" in refused.content[0].text
+    assert not jobs.jobs_dir(project).exists()
+
+    def kill(*_):
+        raise AssertionError("signalled")
+
+    monkeypatch.setattr(os, "kill", kill)
+    monkeypatch.setattr(os, "killpg", kill)
+    assert not jobs.alive(os.getppid())
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "task": "build", "pid": os.getppid(), "started": 0, "state": "running",
+                        "steps": []})
+    assert jobs.cancel(jobs.read(folder)).state == jobs.DIED
+    monkeypatch.delattr(os, "killpg")
+    assert cli_run._alive(os.getppid())
 
 
 # --- the MCP run tool's async_ and the jobs tool -------------------------------------------------------------------

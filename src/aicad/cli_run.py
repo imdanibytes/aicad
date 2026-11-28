@@ -19,8 +19,14 @@ in a child of its own under its own limit (`aicad.supervise.supervised`: `--time
 Exit codes: the last step's, as `aicad build`'s (0, 1, 3 partial and passed); 2 for bad usage (a bad `[tasks]`, an
 unknown task, no target, a bad timeout). `--json`: `{"task", "target", "steps": [{"task", "target", "level",
 "up_to_date", "build": <build_summary>, "export"?: <export reply> or None (not run), "error"?}], "not_run", "ok"}`
-(`"build": None` and an `"error"` for a step refused, stopped or crashed, forked or not). A forked step's record comes
-back through a file under `<root>/.aicad/run/`, those of a run that died cleared at the next run's start."""
+(`"build": None` and an `"error"` for a step refused, stopped or crashed, forked or not; a failed build's step
+also its `"failure"`, the first failure in one line). A forked step's record comes
+back through a file under `<root>/.aicad/run/`, those of a run that died cleared at the next run's start.
+
+`--async` (jobs, spec `2026-11-28-aicad-jobs-design.md`): the task, target and flags checked as above, then the run
+started as a job of its own (`start_job`, `aicad.jobs`), or a running job of the same run returned (`--new` starts
+another anyway); exit 0. The hidden `--job DIR` is the job's own run: it writes its record as it goes
+(`aicad.jobs.Recorder`)."""
 import argparse
 import contextlib
 import io
@@ -30,8 +36,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from aicad import jobs
 from aicad.cli_help import BRIEF_HELP, NO_SKILLS_HELP
-from aicad.diagnostics import format_result
+from aicad.diagnostics import ERROR, format_result
+from aicad.jobs import Recorder
 from aicad.levels import NAMES as LEVEL_NAMES
 from aicad.profile import PROJECT_FILE, find_root
 from aicad.replies import (
@@ -90,6 +98,12 @@ def add_arguments(cmd: argparse.ArgumentParser, parse_override, parse_prefixes) 
                      help="part paths whose checks run, over the task's on")
     cmd.add_argument("--fail-fast", action="store_true", help="stop each step at its first failing check")
     cmd.add_argument("--dry-run", action="store_true", help="print the build lines the task stands for; run nothing")
+    cmd.add_argument("--async", dest="run_async", action="store_true", help="start the run as a job of its own, "
+                     "detached, and return at once (a running job of the same task, target and flags is returned "
+                     "instead); aicad jobs reads it (aicad help jobs)")
+    cmd.add_argument("--new", action="store_true", help="with --async: start a new job even when the same run is "
+                     "running")
+    cmd.add_argument("--job", metavar="DIR", help=argparse.SUPPRESS)  # the job's folder: the run writes its record
 
 
 def joined(groups: list[list[str]]) -> list[str] | None:
@@ -151,6 +165,11 @@ def run_tasks(args, build) -> int:
         print(f"aicad run: {err}", file=sys.stderr)
         return 2
     target = args.target or targets[-1]
+    if args.new and not args.run_async or args.run_async and (args.dry_run or args.job):
+        print("aicad run: --new goes with --async, and --async with neither --dry-run nor --job", file=sys.stderr)
+        return 2
+    if args.run_async:
+        return start_job(args, root, steps, targets)
     if args.dry_run:
         rows = [{"task": t.name, "target": tg, "level": t.level, "line": build_line(t, tg)}
                 for t, tg in zip(steps, targets)]
@@ -161,14 +180,21 @@ def run_tasks(args, build) -> int:
     forked = getattr(args, "supervise", False)
     if forked:
         clear_stale(records_dir(root))  # a run killed by a signal leaves its step's record file behind
+    job = Recorder(args.job) if args.job else None
+    if job:
+        job.begin(len(steps))
     for i, (task, step_on, limit) in enumerate(zip(steps, targets, limits)):
+        if job:
+            job.step(i)
         if not args.json:
-            print(header(task, step_on))
+            print(header(task, step_on), flush=True)
         if forked:
             code, record = _supervised_step(args, task, step_on, root, limit, build)
         else:
             code, record = _run_step(args, task, step_on, root, build)
         records.append(record)
+        if job:
+            job.steps(records)
         if code not in (0, PARTIAL_EXIT):
             not_run, failed = [t.name for t in steps[i + 1:]], task.name
             break
@@ -177,7 +203,45 @@ def run_tasks(args, build) -> int:
                      "ok": code == 0 and not not_run})
     elif not_run:
         print(f"not run: {', '.join(not_run)} ({failed} failed)")
+    if job:
+        sys.stdout.flush()
+        job.end(code)
     return code
+
+
+def _flags(args) -> tuple[list[str], list[str]]:
+    """`(the flags that change what runs, those that change only the log)` of a parsed `aicad run`, as its line."""
+    runs = ["--level", args.level] if args.level else []
+    for flag, groups in (("--only", args.only), ("--skip", args.skip), ("--on", args.on)):
+        runs += [part for group in groups for part in (flag, ",".join(group))]
+    runs += [part for key, value in args.override for part in ("-o", f"{key}={value}")]
+    runs += ["--fail-fast"] if args.fail_fast else []
+    runs += ["--timeout", repr(args.timeout)] if args.timeout is not None else []
+    looks = [flag for flag, on in (("--checks", args.checks), ("--brief", args.brief), ("--no-skills", args.no_skills),
+                                   ("--debug", args.debug)) if on]
+    return runs, looks
+
+
+def start_job(args, root: Path, steps: list, targets: list[str]) -> int:
+    """`aicad run TASK --async`, once `run_tasks` has checked the task, target and flags: the job's own `aicad run`
+    line (the task, the target as given, `--root`, every flag) started (`aicad.jobs.start`), or the running job whose
+    key is this run's (the task, each step's target and the flags that change what runs: not `--checks`, `--brief`,
+    `--no-skills` or `--debug`, which change only its log) returned (`--new` starts another anyway). Prints `job N
+    started: ...` or `job N already running: ...` (`--json`: the job's record); exit 0."""
+    runs, looks = _flags(args)
+    argv = ["run", args.task, *([args.target] if args.target else []), "--root", str(root), *runs, *looks]
+    key = {"task": args.task, "targets": list(targets), "flags": runs}
+    target = args.target or targets[-1]
+    job, started = jobs.start(root, argv, task=args.task, target=target, key=key, reuse=not args.new)
+    if args.json:
+        print_json(job.record)
+    elif started:
+        print(f"job {job.id} started: {args.task} on {target} at {steps[-1].level} (aicad jobs show {job.id}; "
+              f"aicad jobs wait {job.id})")
+    else:
+        print(f"job {job.id} already running: {job.record['task']} on {job.record['target']} (aicad jobs show "
+              f"{job.id}; --new starts another)")
+    return 0
 
 
 REFUSED = "bad-request"  # a step's build the request validation refuses (the MCP server's `BAD_REQUEST_CODE`)
@@ -202,7 +266,8 @@ def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict]:
     if isinstance(built, int):
         return built, _refused(task, target, step)
     result, _, built_root, _ = built
-    summary = build_summary(result.to_dict())
+    reply = result.to_dict()
+    summary = build_summary(reply)
     fresh = up_to_date(result)
     record = _record(task, target, up_to_date=fresh, build=summary)
     if not args.json:
@@ -210,6 +275,8 @@ def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict]:
             print("up to date")
         show_build(step, result, built_root)
     code = step_exit(summary)
+    if code == 1:  # a job's list names the first failure (`aicad jobs`)
+        record["failure"] = first_failure(reply)
     if task.export is None or code == 1:
         return code, record
     if code != 0:  # a partial build (exit 3): an export runs only after a full pass, as `build_line`'s `&&`
@@ -228,6 +295,16 @@ def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict]:
         if not result.ok:
             print(format_result(result, root=built_root))
     return (1 if ("error" in out or not result.ok) else 0), record
+
+
+def first_failure(reply: dict) -> str | None:
+    """A failed build's first failure in one line (a `result.to_dict()`): its first error diagnostic, `code:
+    message`, else its first failing check, `name: message`; None when it has neither."""
+    error = next((d for d in reply["diagnostics"] if d["level"] == ERROR and d.get("suppressed_reason") is None), None)
+    if error is not None:
+        return f"{error['code']}: {error['message']}".splitlines()[0]
+    check = next((c for c in reply["checks"] if c["status"] != "pass"), None)
+    return None if check is None else f"{check['name']}: {check['message']}".splitlines()[0]
 
 
 def _refused(task, target: str, step) -> dict:
@@ -305,4 +382,5 @@ def _supervised_step(args, task, target: str, root: Path, limit: float | None, b
     return code, record
 
 
-__all__ = ["HELP", "add_arguments", "joined", "print_json", "project_cache", "run_tasks", "show_build"]
+__all__ = ["HELP", "add_arguments", "first_failure", "joined", "print_json", "project_cache", "run_tasks",
+           "show_build", "start_job"]

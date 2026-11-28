@@ -1,0 +1,458 @@
+"""Jobs (spec `2026-11-28-aicad-jobs-design.md`): an `aicad run` in a process of its own, detached from the terminal,
+its record under the project's cache, read by `aicad jobs` (`aicad.cli_jobs`) and the MCP `jobs` tool.
+
+- `jobs_dir(root)`: `<root>/.aicad/jobs/`, a folder per job (`<id>/`) holding `job.json` (`{"id", "task", "target",
+  "argv", "key", "pid", "started", "updated", "finished", "state", "exit", "steps", "step", "of"}`, plus `"cancel"`
+  once a cancel was asked) and `log.txt` (the run's stdout and stderr). A record is always written whole, through a
+  temp file and `os.replace`, so a reader never sees half of one; a change to it (`update`) is made under an `flock`
+  of the job's `lock` file, so two writers never lose each other's fields. Ids count up per project (`last`, under the
+  jobs folder's own lock, and the folder made with `os.mkdir`): a cleared job's id is never handed out again.
+- `start(root, argv, task=, target=, key=)`: the next id and its folder, then `aicad run ... --job <folder>` started
+  as the `aicad` script runs it (`aicad.cli.main()` reading `sys.argv`, so each step is supervised under its own
+  limit) in a new session (`start_new_session`: closing the shell or ending the caller doesn't end it), stdin from
+  `/dev/null`, its output in the log. With `reuse`, a running job of equal `key` (`same`) is returned instead (checked
+  under the same lock as the id, so two starters never both start it). The 50 newest finished jobs are kept (`KEEP`;
+  `prune`, at each start).
+- States (`STATES`): `running`, `passed` (exit 0), `partial` (exit 3), `failed` (any other exit), `cancelled`, and
+  `died`: the record says running but its process is gone (a crash past `aicad run`'s own handling, a kill, the
+  machine restarted). Never stored stale: `read` checks a running job's pid each time (`state_of`, `alive`).
+- `Recorder`: the run's side (`aicad run --job DIR`): the step running (`step`/`of`), each step's record as it ends,
+  and the end state and exit; SIGTERM between steps records `cancelled` and ends the run (during a step, the step's
+  supervisor ends the run by the signal itself, and `cancel` records it).
+- `cancel(job)`: SIGTERM to the job's process group, SIGKILL after `GRACE` seconds, then `cancelled`. `wait(job,
+  timeout)`: polls the record every `POLL` seconds until it ends (or the limit). `clear(root)`: removes the finished
+  jobs, never a running one. `exit_code(job)`: `aicad jobs wait`'s exit.
+
+Pure Python: never imports the kernel (nor `aicad.cli`)."""
+import contextlib
+import json
+import os
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: no flock (and no fork: jobs there run unlocked)
+    fcntl = None
+
+RUNNING, PASSED, PARTIAL, FAILED, CANCELLED, DIED = "running", "passed", "partial", "failed", "cancelled", "died"
+STATES = (RUNNING, PASSED, PARTIAL, FAILED, CANCELLED, DIED)
+FINISHED = STATES[1:]
+RECORD, LOG, LOCK, LAST = "job.json", "log.txt", "lock", "last"
+KEEP = 50  # the newest finished jobs kept; older ones are cleared when a job starts
+GRACE = 5.0  # seconds between `cancel`'s SIGTERM and its SIGKILL
+KILL_WAIT = 10.0  # the longest `cancel` waits for the process to go after SIGKILL
+POLL = 0.25  # seconds between `wait`'s reads of the record
+PARTIAL_EXIT = 3
+SCRIPT = "import sys; from aicad.cli import main; sys.exit(main())"  # the `aicad` script's entry, as `-c`
+
+_children: dict[int, subprocess.Popen] = {}  # the jobs this process started, polled (so reaped) as they are read
+
+
+@dataclass(frozen=True)
+class Job:
+    """A job's folder and its record as read (its `state` the live one: `state_of`)."""
+
+    dir: Path
+    record: dict
+
+    @property
+    def id(self) -> int:
+        return self.record["id"]
+
+    @property
+    def state(self) -> str:
+        return self.record["state"]
+
+
+def jobs_dir(root) -> Path:
+    """`<root>/.aicad/jobs`: the project's jobs, a folder each."""
+    return Path(root) / ".aicad" / "jobs"
+
+
+def state_of(stored, alive: bool | None, cancel_asked: bool) -> str:
+    """The live state of a record whose stored state is `stored`, its process `alive` (None: not known yet, as before
+    its pid is written), and a cancel asked or not: an end state as stored; `running` while the process is (or may be)
+    alive; once it is gone, `cancelled` when a cancel was asked, else `died`. A stored state that is none of
+    `STATES` (a record from elsewhere) reads `died`. Total: one of `STATES` for any input."""
+    if stored in FINISHED:
+        return stored
+    if stored != RUNNING:
+        return DIED
+    if alive is not False:
+        return RUNNING
+    return CANCELLED if cancel_asked else DIED
+
+
+def state_for_exit(code: int) -> str:
+    """The end state of a run that exited `code`: 0 passed, 3 partial, anything else failed."""
+    return PASSED if code == 0 else PARTIAL if code == PARTIAL_EXIT else FAILED
+
+
+def exit_code(job: Job) -> int | None:
+    """`aicad jobs wait`'s exit for `job`: the run's own exit (0, 3, 1, ...), 1 for a job cancelled or died, None
+    while it runs."""
+    if job.state == RUNNING:
+        return None
+    if job.state in (CANCELLED, DIED):
+        return 1
+    code = job.record.get("exit")
+    return code if isinstance(code, int) else 1
+
+
+def alive(pid, folder: Path | None = None) -> bool:
+    """Whether process `pid` is running: a child this process started is polled (so reaped once it ends); another
+    is sent signal 0, and on Linux its `/proc` entry must not be a zombie and, with `folder`, its command line must
+    name the job's folder (a pid the system handed out again is not the job)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    child = _children.get(pid)
+    if child is not None:
+        if child.poll() is None:
+            return True
+        del _children[pid]
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    proc = Path("/proc") / str(pid)
+    if not proc.is_dir():  # no /proc (macOS): a zombie of ours reaps here; another's is the system's to reap
+        try:
+            done, _ = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            return True
+        return done == 0
+    try:
+        status = (proc / "stat").read_text().rpartition(")")[2].split()
+        if not status or status[0] in ("Z", "X"):
+            return False
+        if folder is not None:
+            return _runs_job((proc / "cmdline").read_bytes().split(b"\0"), Path(folder))
+    except OSError:
+        return False
+    return True
+
+
+def _runs_job(argv: list[bytes], folder: Path) -> bool:
+    """Whether a command line (`/proc/<pid>/cmdline`'s words) is the run of the job in `folder`: its `--job DIR` names
+    that folder, however either is spelled."""
+    named = [argv[i + 1] for i, word in enumerate(argv[:-1]) if word == b"--job"]
+    try:
+        return any(os.path.samefile(os.fsdecode(name), folder) for name in named)
+    except OSError:
+        return False
+
+
+# --- the record ---------------------------------------------------------------------------------------
+
+
+def _load(folder: Path) -> dict | None:
+    try:
+        record = json.loads((Path(folder) / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) and isinstance(record.get("id"), int) else None
+
+
+def write(folder: Path, record: dict) -> None:
+    """`record` as `folder`'s `job.json`, whole: written to a temp file of its own beside it, then renamed over it."""
+    folder = Path(folder)
+    temp = folder / f".{RECORD}.{os.getpid()}-{secrets.token_hex(6)}.tmp"
+    try:
+        temp.write_text(json.dumps(record), encoding="utf-8")
+        os.replace(temp, folder / RECORD)
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink()
+
+
+@contextlib.contextmanager
+def _locked(path: Path):
+    """An exclusive `flock` of `path` (made when missing) for the block; no lock without `fcntl`."""
+    with open(path, "a") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def update(folder: Path, **fields) -> dict | None:
+    """Lay `fields` over `folder`'s record (and `updated` now), under the job's lock: the record written, or None when
+    there is none to change."""
+    folder = Path(folder)
+    with _locked(folder / LOCK):
+        record = _load(folder)
+        if record is None:
+            return None
+        record.update(fields, updated=time.time())
+        write(folder, record)
+        return record
+
+
+def read(folder: Path) -> Job | None:
+    """The job in `folder` with its live state (`state_of`), or None when it holds no readable record."""
+    record = _load(folder)
+    if record is None:
+        return None
+    pid = record.get("pid")
+    if isinstance(pid, int) and pid in _children:
+        alive(pid)  # reap an ended child of ours, whatever its record says
+    if record.get("state") == RUNNING:
+        live = None if pid is None else alive(pid, Path(folder))
+    else:
+        live = False
+    record["state"] = state_of(record.get("state"), live, "cancel" in record)
+    return Job(Path(folder), record)
+
+
+def listing(root) -> list[Job]:
+    """The project's jobs, newest (highest id) first."""
+    base = jobs_dir(root)
+    try:
+        folders = [f for f in base.iterdir() if f.name.isdigit() and f.is_dir()]
+    except OSError:
+        return []
+    jobs = [job for job in (read(f) for f in folders) if job is not None]
+    return sorted(jobs, key=lambda job: job.id, reverse=True)
+
+
+def find(root, job_id: int) -> Job | None:
+    """Job `job_id` of the project, or None."""
+    return read(jobs_dir(root) / str(job_id))
+
+
+def same(root, key) -> Job | None:
+    """The newest running job whose `key` (a run's task, targets and flags) equals `key`, or None."""
+    return next((job for job in listing(root) if job.state == RUNNING and job.record.get("key") == key), None)
+
+
+# --- starting -----------------------------------------------------------------------------------------
+
+
+def _next_folder(base: Path) -> tuple[int, Path]:
+    """The next id and its new folder (under the jobs folder's lock): one past the highest ever handed out."""
+    try:
+        last = int((base / LAST).read_text().strip() or 0)
+    except (OSError, ValueError):
+        last = 0
+    taken = [int(f.name) for f in base.iterdir() if f.name.isdigit()]
+    job_id = max([last, *taken]) + 1
+    while True:
+        try:
+            (base / str(job_id)).mkdir()
+            break
+        except FileExistsError:
+            job_id += 1
+    (base / LAST).write_text(str(job_id))
+    return job_id, base / str(job_id)
+
+
+def allocate(root) -> tuple[int, Path]:
+    """The next id of the project's jobs and its new, empty folder, safe across processes (`start`'s own)."""
+    base = jobs_dir(root)
+    base.mkdir(parents=True, exist_ok=True)
+    with _locked(base / LOCK):
+        return _next_folder(base)
+
+
+def start(root, argv: list[str], *, task: str, target: str, key=None, reuse: bool = False,
+          env: dict | None = None) -> tuple[Job, bool]:
+    """Start `aicad <argv> --job <folder>` as a job of the project at `root` (see the module docstring): `(the job,
+    True)`; with `reuse`, `(the running job of equal key, False)` when there is one. The finished jobs past the newest
+    `KEEP` are cleared first. A process that cannot start leaves its job `failed`, the reason in its log."""
+    root = Path(root)
+    base = jobs_dir(root)
+    base.mkdir(parents=True, exist_ok=True)
+    prune(root)
+    with _locked(base / LOCK):
+        running = same(root, key) if reuse else None
+        if running is not None:
+            return running, False
+        job_id, folder = _next_folder(base)
+        now = time.time()
+        write(folder, {"id": job_id, "task": task, "target": target, "argv": list(argv), "key": key, "pid": None,
+                       "started": now, "updated": now, "finished": None, "state": RUNNING, "exit": None,
+                       "steps": [], "step": None, "of": None})
+    command = [sys.executable, "-c", SCRIPT, *argv, "--job", str(folder)]
+    with open(folder / LOG, "ab") as log:
+        try:
+            proc = subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as err:
+            log.write(f"aicad jobs: the job could not start: {err}\n".encode())
+            update(folder, state=FAILED, exit=1, finished=time.time())
+            return read(folder), True
+    _children[proc.pid] = proc
+    update(folder, pid=proc.pid)
+    return read(folder), True
+
+
+def prune(root, keep: int = KEEP) -> list[int]:
+    """Clear the finished jobs past the newest `keep`: the ids removed."""
+    finished = [job for job in listing(root) if job.state != RUNNING]
+    return _remove(finished[keep:])
+
+
+def clear(root) -> list[int]:
+    """Remove every finished job's folder (never a running job's): the ids removed."""
+    return _remove([job for job in listing(root) if job.state != RUNNING])
+
+
+def _remove(jobs: list[Job]) -> list[int]:
+    gone = []
+    for job in jobs:
+        shutil.rmtree(job.dir, ignore_errors=True)
+        if not job.dir.exists():
+            gone.append(job.id)
+    return gone
+
+
+# --- waiting and cancelling ---------------------------------------------------------------------------
+
+
+def wait(job: Job, timeout: float | None = None, poll: float = POLL) -> Job:
+    """`job` once it has ended, or as it stands when `timeout` seconds (None: no limit) have passed: its record read
+    every `poll` seconds."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        now = read(job.dir) or job
+        if now.state != RUNNING:
+            return now
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            return now
+        time.sleep(poll if left is None else min(poll, left))
+
+
+def cancel(job: Job, grace: float = GRACE) -> Job:
+    """Stop a running `job`: the cancel noted in its record, SIGTERM to its process group, SIGKILL after `grace`
+    seconds, then its state `cancelled` (unless it ended first). A job that has ended is returned as it is."""
+    now = read(job.dir) or job
+    if now.state != RUNNING:
+        return now
+    update(job.dir, cancel=time.time())
+    pid = now.record.get("pid")
+    if isinstance(pid, int) and alive(pid, job.dir):
+        _signal_group(pid, signal.SIGTERM)
+        if not _gone(pid, job.dir, grace):
+            _signal_group(pid, signal.SIGKILL)
+            _gone(pid, job.dir, KILL_WAIT)
+    with _locked(job.dir / LOCK):
+        record = _load(job.dir)
+        if record is not None and record.get("state") == RUNNING:
+            record.update(state=CANCELLED, finished=time.time(), updated=time.time())
+            write(job.dir, record)
+    return read(job.dir) or now
+
+
+def _signal_group(pid: int, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, signum)  # its own session: its group's id is its pid
+
+
+def _gone(pid: int, folder: Path, within: float) -> bool:
+    deadline = time.monotonic() + within
+    while alive(pid, folder):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def reap(timeout: float = KILL_WAIT) -> None:
+    """Wait for every job this process started to end (killing the group of one still running after `timeout`
+    seconds), so none is left a zombie (the tests' fixtures)."""
+    for pid, proc in list(_children.items()):
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            _signal_group(pid, signal.SIGKILL)
+            proc.wait(KILL_WAIT)
+        _children.pop(pid, None)
+
+
+# --- the run's side -----------------------------------------------------------------------------------
+
+
+class Recorder:
+    """`aicad run --job DIR`'s record writer: `begin(of)` (its pid, the steps' count, SIGTERM handled), `step(i)`
+    before each step, `steps(records)` after each, `end(code)` at the end."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.busy = False
+
+    def _update(self, **fields) -> None:
+        self.busy = True
+        try:
+            update(self.folder, **fields)
+        finally:
+            self.busy = False
+
+    def begin(self, of: int) -> None:
+        self._update(pid=os.getpid(), of=of, step=None)
+        signal.signal(signal.SIGTERM, self._terminated)
+
+    def step(self, index: int) -> None:
+        self._update(step=index + 1)
+
+    def steps(self, records: list[dict]) -> None:
+        self._update(steps=list(records))
+
+    def end(self, code: int) -> None:
+        self._update(state=state_for_exit(code), exit=code, finished=time.time(), step=None)
+
+    def _terminated(self, signum, frame) -> None:
+        """SIGTERM between steps: `cancelled`, and the run ends as the signal ends a process (143). A signal that
+        lands while the record is being written leaves it to `cancel` (the lock is held)."""
+        if not self.busy:
+            with contextlib.suppress(OSError):
+                update(self.folder, state=CANCELLED, finished=time.time(), step=None)
+        sys.stdout.flush()
+        os._exit(128 + signum)
+
+
+__all__ = [
+    "CANCELLED",
+    "DIED",
+    "FAILED",
+    "FINISHED",
+    "GRACE",
+    "KEEP",
+    "PARTIAL",
+    "PASSED",
+    "RUNNING",
+    "STATES",
+    "Job",
+    "Recorder",
+    "alive",
+    "allocate",
+    "cancel",
+    "clear",
+    "exit_code",
+    "find",
+    "jobs_dir",
+    "listing",
+    "prune",
+    "read",
+    "reap",
+    "same",
+    "start",
+    "state_for_exit",
+    "state_of",
+    "update",
+    "wait",
+    "write",
+]

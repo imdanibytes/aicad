@@ -5,7 +5,8 @@
                   [--skip PREFIX,...] [--on PATH,...] [--fail-fast]
                                               the build: a short part tree, then the text form
     aicad run     [TASK [TARGET]] [--dry-run] [build's flags]   a project's task by name, its steps each a build
-                                              (aicad.cli_run; aicad help tasks); no task lists them
+                                              (aicad.cli_run; aicad help tasks); no task lists them;
+                                              --async runs it as a job: aicad jobs [show|wait|cancel|clear] [ID]
     aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
                                               the part tree, or the node at each PATH (one build); a
                                               tree over 9 KB pages (patterns collapsed, then depth-limited)
@@ -231,6 +232,10 @@ from aicad.cli_run import joined as _prefixes
 from aicad.cli_run import print_json as _print_json
 from aicad.cli_run import project_cache as _cache
 from aicad.cli_run import run_tasks, show_build
+from aicad.cli_jobs import HELP as JOBS_HELP
+from aicad.cli_jobs import add_arguments as add_jobs_arguments
+from aicad.cli_jobs import cmd_jobs
+from aicad.jobs import clear as clear_jobs
 
 PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
@@ -876,7 +881,8 @@ def cmd_cache(args) -> int:
     (`<root>/.aicad/facets`, the analyses solved: analysis layer P4) and the solve store, a line each: entries, size
     and cap (the facet store shares the build cache's: one collection covers both). `--gc` collects them now (the
     least recently used, down to 80% of the cap, when over it, and stale `*.tmp` files); `--clear` empties the
-    project's cache and facet store and keeps the solve store, which every project shares. A bad
+    project's cache and facet store (and the finished jobs' records, `aicad.jobs`) and keeps the solve store, which
+    every project shares. A bad
     `$AICAD_CACHE_MAX` or `[cache] max_size` is bad usage (2)."""
     from aicad.cache import SUFFIX, BuildCache
     from aicad.kernel import solve_store
@@ -904,6 +910,8 @@ def cmd_cache(args) -> int:
         if args.clear:
             done = cache.clear()
             lines.append(_done_text(".aicad/cache", done, "cleared"))
+            out["jobs_cleared"] = clear_jobs(root)  # the finished jobs' records (`aicad.jobs`), never a running one
+            lines += [f".aicad/jobs: cleared {len(out['jobs_cleared'])} finished job(s)"] if out["jobs_cleared"] else []
         elif args.gc:  # the cache and its facet store, under their one cap (`BuildCache.gc_scope`)
             done = cache.collect()
             lines.append(_done_text(".aicad/cache and .aicad/facets", done, "collected"))
@@ -1391,7 +1399,9 @@ def parser() -> argparse.ArgumentParser:
     action.add_argument("--gc", action="store_true", help="collect both stores now: the least recently used entries, "
                         "down to 80%% of the cap, when over it")
     action.add_argument("--clear", action="store_true", help="empty the project's build cache (the next build is "
-                        "cold); the solve store, shared by every project, is kept")
+                        "cold) and remove the finished jobs; the solve store, shared by every project, is kept")
+
+    add_jobs_arguments(add("jobs", cmd_jobs, JOBS_HELP, [output]))
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

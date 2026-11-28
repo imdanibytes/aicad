@@ -526,3 +526,18 @@ def test_wait_timeout_0_is_no_limit(project, capsys):
     main(["run", "build", "--async", "--new"])
     done = _call(_mcp().jobs, action="wait", id=2, root=str(project), timeout=0, tail=0)
     assert done.structured_content["state"] == "passed" and not done.structured_content["waited_out"]
+
+
+def test_a_job_that_ends_while_its_state_is_read_reads_its_end_not_died(project, monkeypatch):
+    """The race seen under load: `read` loads the record (running), then the job writes its end and exits before
+    `alive` looks, so the process is gone; the end it wrote is the state, never `died`."""
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "task": "build", "state": "running", "pid": 999999, "started": 0, "steps": []})
+
+    def ends_then_gone(pid, where=None):
+        jobs.update(folder, state="failed", exit=1, finished=1.0)
+        return False
+
+    monkeypatch.setattr(jobs, "alive", ends_then_gone)
+    job = jobs.read(folder)
+    assert job.state == "failed" and job.record["exit"] == 1

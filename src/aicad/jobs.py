@@ -268,6 +268,10 @@ def read(folder: Path) -> Job | None:
         alive(pid)  # reap an ended child of ours, whatever its record says
     if record.get("state") == RUNNING:
         live = alive(pid, Path(folder)) if pid is not None else _starting(record)
+        if live is False:  # it may have written its end and exited since the record was read: read it again
+            again = _load(folder)
+            if again is not None and again.get("state") != RUNNING:
+                record, live = again, False
     else:
         live = False
     record["state"] = state_of(record.get("state"), live, "cancel" in record)

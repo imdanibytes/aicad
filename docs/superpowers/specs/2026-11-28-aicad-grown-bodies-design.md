@@ -147,6 +147,17 @@ The core ships rules for its own processes; the kits supply theirs:
 So the same brief grown as a casting, a milled plate and a print gives three different, each right, bodies; the proofs
 render all three for the engine mount.
 
+**As landed (T4).** `Process.grow` is a `"module:function"` called as `(part, profile, plane)`, `plane` an
+`aicad.process.GrowPlane` (its `u`, `v`, `n` in the part's own axes and the body's `thickness` where known); the one
+reader is `aicad.process.grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness=None)` (u by
+`Datum.frame`'s face-frame rule when not given; sheet and cut need the thickness). A process with no hook (`none`,
+`turn`, `gear`, `wound`, `sewn`, `timber`, `board`, `sls`), or a material with no strength (`mechanical_of` None), is
+`grow-process`. `GrowRules` gained `along` and `across`: an orthotropic material's strong direction in the plane and its
+figures at right angles, a member between read by Hankinson's formula (`GrowRules.at`); the layout sizes each member
+at its own angle. Wood (EN 338 classes along and across its declared grain) and a print with its direction in the
+plane (across-layer strength along it) use them. Hooks: cast (`cast_rules`), mould (`mould_rules`), fdm (`fdm_grow`),
+cnc (`cnc_rules`), sheet (`sheet_rules`), cut (`cut_rules`), tube (`tube_rules`), wood (`wood_rules`).
+
 ## 6. Checks
 
 - **`grown_ok`** (yielded by `Grow` itself, fast): the drawn body re-solved as a frame, each member's section measured

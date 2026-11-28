@@ -69,6 +69,7 @@ from dataclasses import dataclass
 from aicad import materials as registry
 from aicad.materials import Material, Value
 from aicad.core.units import Quantity
+from aicad.core.vec import cross as _cross, dot as _dot, unit as _unit
 from aicad.errors import AicadError, _plain
 from aicad.kit import KitError, load_builtin, loading
 from aicad.core.part_fields import optional
@@ -221,7 +222,12 @@ class Process:
       machine taps a host of any other process: the machining kit's cnc, Hubs' 0.5·D and 1.5mm).
     - `families`: `"module:function"` called as `(material)` (lower case), giving the material family a maker of this
       process may list in place of its every grade ("aluminium" for 6061, "wood" for pine), or None
-      (`aicad.supply.family_of`: the machining kit's metals and woods)."""
+      (`aicad.supply.family_of`: the machining kit's metals and woods).
+    - `grow`: `"module:function"` called as `(part, profile, plane)` with a `GrowPlane` (its axes in the part's own,
+      and the body's thickness where known), giving the `aicad.core.grow_types.GrowRules` a grown body of its parts
+      is laid out and drawn under (grown bodies spec §5a: the least member and gap, corner radii, taper, directions,
+      hollows, sizes and allowables, from its own settings and the part's material; `grow_rules_of`); None: its parts
+      cannot be grown (`grow-process`)."""
 
     kind: str
     description: str
@@ -261,6 +267,7 @@ class Process:
     default_when_given: bool = False
     tapping: str | None = None
     families: str | None = None
+    grow: str | None = None
 
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
@@ -647,6 +654,102 @@ def reach_of(part, profile) -> CutterReach:
                        f"its setups cannot be read: register a kit whose process has one (the machining kit)",
                        path=part.path)
     return found
+
+
+ANGLE_TOL = 1.0  # deg: a direction this near the plane lies in it; this near its normal, along it (as the layout's 1deg)
+
+
+@dataclass(frozen=True)
+class GrowPlane:
+    """A grown body's plane as a process's `grow` hook reads it: `u`, `v`, `n` unit vectors in the part's own axes
+    (right-handed, `n` the normal the body is extruded along), and `thickness` (mm), the extrusion's, None where the
+    caller does not know it. `GrowRules.directions` and `along` are angles to `u`."""
+
+    u: tuple
+    v: tuple
+    n: tuple
+    thickness: float | None = None
+
+    def angle(self, direction) -> float | None:
+        """`direction`'s angle in the plane (degrees mod 180 to `u`), None unless it lies in the plane (within
+        `ANGLE_TOL`)."""
+        d = _unit(direction)
+        if abs(_dot(d, self.n)) > math.sin(math.radians(ANGLE_TOL)):
+            return None
+        return math.degrees(math.atan2(_dot(d, self.v), _dot(d, self.u))) % 180.0
+
+    def along_normal(self, direction) -> bool:
+        """Whether `direction` lies along the normal (either way, within `ANGLE_TOL`)."""
+        return abs(_dot(_unit(direction), self.n)) >= math.cos(math.radians(ANGLE_TOL))
+
+
+def grow_plane(plane_normal, plane_u=None, thickness: float | None = None) -> GrowPlane:
+    """The `GrowPlane` of a body grown in the plane of normal `plane_normal` (three numbers in the part's own axes),
+    `u` along `plane_u` projected onto the plane, else by the face-frame rule `Datum.frame` uses with no turn (v is +z
+    projected onto the plane, or +y when n is along z; u = v x n). A normal that is not three numbers, not all zero,
+    or a `plane_u` along it, is `bad-feature-args`."""
+    if not _direction_ok(plane_normal) or (plane_u is not None and not _direction_ok(plane_u)):
+        raise AicadError(f"a grown body's plane needs a normal (and u) of three numbers, not all zero, in the part's "
+                         f"own axes, got {_shown_direction(plane_normal)}", code="bad-feature-args")
+    n = _unit(plane_normal)
+    if plane_u is None:
+        z = (0.0, 0.0, 1.0)
+        v = tuple(a - _dot(z, n) * b for a, b in zip(z, n))
+        v = (0.0, 1.0, 0.0) if math.sqrt(_dot(v, v)) < 1e-9 else _unit(v)
+        u = _cross(v, n)
+    else:
+        given = _unit(plane_u)
+        u = tuple(a - _dot(given, n) * b for a, b in zip(given, n))
+        if math.sqrt(_dot(u, u)) < 1e-6:
+            raise AicadError(f"a grown body's plane u {_shown_direction(plane_u)} lies along its normal "
+                             f"{_shown_direction(plane_normal)}", code="bad-feature-args")
+        u = _unit(u)
+        v = _cross(n, u)
+    return GrowPlane(_unit(u), _unit(v), n, None if thickness is None else float(thickness))
+
+
+def _grow_refused(message: str, part, source: str | None = None):
+    """The `grow-process` refusal: a part whose process gives no rules for a grown body, or whose material has no
+    strength to lay one out with."""
+    return AicadError(message, code="grow-process", path=part.path, source=source)
+
+
+def strengths_of(part, profile) -> tuple:
+    """`(tension, compression, modulus)` (MPa) a grown body of `part` is laid out with, before its margin: its
+    material's (`mechanical_of`): a metal's yield both ways, a print's in-plane tensile strength and its compressive
+    one; a material's own `compressive_strength`, where given (the project's `[materials.<name>]`), is its compression.
+    A material with no strength data is `grow-process`, naming the keys that give it."""
+    name, data = mechanical_of(part, profile)
+    if data is None:
+        raise _grow_refused(
+            f"{part.path} is grown, but its material {_shown(name)} has no stiffness or strength to lay it out with: "
+            f"give modulus and yield_strength in project.toml's [materials.{name}] (MPa)", part)
+    if not hasattr(data, "yield_"):  # a print: its own compressive strength, else its tensile (`Printed.compressive`)
+        return float(data.s_xy.value), float(data.compressive.value), float(data.e.value)
+    own = material_value(part, profile, "compressive_strength")
+    tension = float(data.yield_.value)
+    return tension, tension if own is None else float(own.number), float(data.e.value)
+
+
+def grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness: float | None = None):
+    """The `aicad.core.grow_types.GrowRules` a body grown on `part` in the plane of normal `plane_normal` (in the
+    part's own axes; `plane_u` its u axis, else the face-frame rule's: `grow_plane`) is laid out and drawn under: its
+    effective process's `grow` hook's (`Process.grow`), given the plane and the body's `thickness` (mm) where known.
+    A process with no hook (`none`, a turned part) is `grow-process`, naming it."""
+    kind = process_of(part, profile).value
+    hook = processes()[kind].grow
+    if hook is None:
+        able = ", ".join(k for k, p in processes().items() if p.grow is not None)
+        raise _grow_refused(
+            f"{part.path} is grown, but its process {kind!r} gives no rules for a grown body (Process.grow): make it "
+            f"by one that does ({able})", part, _setter_source(*_where_process(part)))
+    return named(hook)(part, profile, grow_plane(plane_normal, plane_u, thickness))
+
+
+def _where_process(part) -> tuple:
+    """`(node, "process")`: the part whose class set the effective process (`part` itself where none did)."""
+    _, where = _declared(part, "process")
+    return (where if where is not None else part), "process"
 
 
 def drawing_hooks() -> list:

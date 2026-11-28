@@ -6,6 +6,8 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.cards._core import Source
+from aicad.core.grow_types import GrowRules
+from aicad.process import material_of, strengths_of
 
 INCH = 25.4  # mm
 
@@ -156,3 +158,29 @@ def inch_text(mm_value: float) -> str:
     g = gcd(eighths, 8)
     frac = f"{eighths // g}/{8 // g}"
     return f"{whole}-{frac}in" if whole else f"{frac}in"
+
+
+# --- a grown weldment's rules (grown bodies spec §5a: `Process.grow`) ------------------------------------------------
+
+AICAD_WELD_GAP = Source("aicad's least gap between a grown weldment's tubes", "the smallest stocked OD", "typical",
+                        note="a design choice: two tubes closer than a tube's width leave no room for a torch at the "
+                             "root of either weld; no source gives a figure")
+
+
+def stock_ods(material: str | None) -> tuple:
+    """The round tube ODs (mm) a stockist carries in `material`: 4130 chromoly's inch sizes (`ODS`, `CHROMOLY_TUBE`)
+    for a 4130 steel, else EN 10210-2's structural circular hollow sections (`CHS`, `STRUCTURAL_CHS`)."""
+    if isinstance(material, str) and "4130" in material:
+        return ODS
+    return tuple(sorted(CHS))
+
+
+def grow_rules(part, profile, plane):
+    """The tube process's `Process.grow`: a grown weldment's `GrowRules`, its members straight round tube welded at the
+    nodes. Each member's width snaps up to a stocked OD (`sizes`, `stock_ods`); members no thinner than the smallest,
+    and no closer (`AICAD_WELD_GAP`); sharp corners (coped ends meet at the nodes); no taper; closed openings free (a
+    frame is all openings). Allowables from the material (`aicad.process.strengths_of`)."""
+    sizes = stock_ods(material_of(part, profile).value)
+    tension, compression, modulus = strengths_of(part, profile)
+    return GrowRules(min_member=sizes[0], min_gap=sizes[0], inside_r=0.0, outside_r=0.0, taper_deg=0.0,
+                     hollows="free", sizes=sizes, tension=tension, compression=compression, modulus=modulus)

@@ -9,7 +9,8 @@ Wood and MDF read the plastics column (labelled assumed: the research gives meta
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kits.machining.kernel.cnc_lints`)."""
 from aicad.cards._core import Source, sourced
 from aicad.core.units import mm
-from aicad.process import CutterReach
+from aicad.core.grow_types import GrowRules
+from aicad.process import CutterReach, material_of, reach_of, strengths_of
 from aicad.structure.data import Factor
 
 HUBS = Source("Hubs (Protolabs Network), CNC machining design guide",
@@ -182,3 +183,29 @@ def stock_for(thickness: float) -> tuple[str, float]:
         if t.value >= need - 1e-9:
             return "faced from cast plate", t.value
     return "a block past Gleich's cast plate (80mm), faced to", need
+
+
+# --- a grown milled part's rules (grown bodies spec §5a: `Process.grow`) ---------------------------------------------
+
+AICAD_GROW_CUTTER = Source("aicad's cutter for a grown milled part when [cnc] cutter is unset", "a 6mm cutter",
+                           "typical", note="assumed: [cnc] cutter's own example; a job shop's common roughing size "
+                                           "for pockets in plate. [cnc] cutter = \"...\" names the shop's own")
+GROW_CUTTER = sourced(6 * mm, AICAD_GROW_CUTTER)
+
+
+def grow_rules(part, profile, plane):
+    """The cnc process's `Process.grow`: a grown milled plate's `GrowRules`, its openings milled through. Members no
+    thinner than Hubs' recommended wall (`WALLS`: metal 0.8mm, plastic and wood 1.5mm); openings no narrower than the
+    cutter (`[cnc] cutter`, else `GROW_CUTTER`) nor than the body's thickness over the reach's ratio (`reach_of`: Hubs'
+    cavity at most 4 x as deep as it is wide); inside corners at `corner_need` (1.25 x the cutter's radius, and a
+    third of the thickness where known), outside corners sharp; no taper; closed openings free. Allowables from the
+    material (`aicad.process.strengths_of`)."""
+    cnc = profile.settings("cnc")
+    cutter = float(cnc.cutter.value) if cnc.cutter is not None else GROW_CUTTER.value
+    depth = plane.thickness or 0.0
+    column, _ = material_column(material_of(part, profile).value)
+    gap = max(cutter, depth / reach_of(part, profile).ratio)
+    tension, compression, modulus = strengths_of(part, profile)
+    return GrowRules(min_member=WALLS[column][0].value, min_gap=gap, inside_r=corner_need(depth, cutter),
+                     outside_r=0.0, taper_deg=0.0, hollows="free", tension=tension, compression=compression,
+                     modulus=modulus)

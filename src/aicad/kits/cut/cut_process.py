@@ -48,6 +48,6 @@ CUT = Process("cut", "profile cut from plate (laser, waterjet or plasma): a 2D o
               pack="aicad.kits.cut.kernel.fab_cut",
               colour="#6F8FAF", scopable=("cut-profile", "cut-small-hole", "hole-edge"),
               errors=("cut-profile",),  # a face off its profile: machined after
-              blank="aicad.kits.cut.kernel.cut_lints:blank", places=1)
+              blank="aicad.kits.cut.kernel.cut_lints:blank", places=1, grow="aicad.kits.cut.cut_rules:grow_rules")
 
 PROCESSES = (CUT,)  # the kit's `processes`, in this order

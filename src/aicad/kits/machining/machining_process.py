@@ -172,7 +172,8 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
               blank="aicad.kits.machining.kernel.cnc_lints:blank",
               # a blind tapped hole's drill past its thread and the wall under it (a clip's tapped hole, on any host
               # the shop taps); a maker's material families (aicad.supply)
-              tapping="aicad.kits.machining.cnc_rules:tapping", families="aicad.kits.machining.cnc_rules:material_family")
+              tapping="aicad.kits.machining.cnc_rules:tapping", families="aicad.kits.machining.cnc_rules:material_family",
+              grow="aicad.kits.machining.cnc_rules:grow_rules")
 
 # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled part's
 # (`aicad.kits.machining.kernel.turn_lints`)

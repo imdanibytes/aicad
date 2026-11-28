@@ -279,6 +279,7 @@ def _no_relief(d):
     ({"places": 1.5}, "places is a whole number of decimals"),
     ({"blank": "notes"}, "blank is a 'module:function' or None"),
     ({"part_check": "x"}, "part_check is a 'module:function' or None"),
+    ({"grow": "rules"}, "grow is a 'module:function' or None"),
     ({"colour": None}, "colour is a string"),
     ({"reach": (4.0, 16.0)}, "reach is an aicad.process.CutterReach or None"),
     ({"in_house": True}, "in_house needs its reach"),  # reach_of would raise for a part of shop "self"

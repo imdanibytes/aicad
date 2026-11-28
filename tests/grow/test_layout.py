@@ -295,14 +295,14 @@ def test_a_width_over_every_size_is_named():
 
 class _FakeGround:
     def __init__(self, n):
-        self.length = np.ones(n)
+        self.length, self.st, self.sc = np.ones(n), np.ones(n), np.ones(n)
 
 
 class _FakeLP:
     """A programme whose re-solves are scripted: `solve(idx, weight)` returns `script(idx, weight)`'s forces."""
 
     def __init__(self, n, script):
-        self.g, self.rc, self.cases, self.script = _FakeGround(n), 1.0, 1, script
+        self.g, self.cases, self.script = _FakeGround(n), 1, script
 
     def solve(self, idx, weight=None):
         f = np.asarray(self.script(np.asarray(idx), weight), float)[None, :]

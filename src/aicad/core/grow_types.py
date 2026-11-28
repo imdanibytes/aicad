@@ -1,6 +1,7 @@
 """A grown body's plain data (grown bodies spec): the rules a process lays on it (`GrowRules`, read from the
 part's process and settings, `Process.grow`), its brief, its layout and its drawn region. The solving and drawing are
 the kernel's (`aicad.kernel.grow`). Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.errors import AicadError
@@ -18,7 +19,12 @@ class GrowRules:
     rule, the objective's own cost of a core is a carry-over); `sizes`: discrete widths members snap up to (None:
     any; a member needing more than the largest raises GrowError); `tension`, `compression`: the allowable stresses
     before the brief's margin; `modulus` (MPa) the material's Young's modulus, for the compression members' buckling
-    check (default 200 GPa, a steel's: a process hook sets its material's)."""
+    check (default 200 GPa, a steel's: a process hook sets its material's).
+
+    An orthotropic material (wood along its grain, a print across its layers) gives `along`, the direction in the plane
+    (degrees mod 180 to the u axis) that `tension`, `compression` and `modulus` hold along, and `across`, the
+    `(tension, compression, modulus)` at right angles to it; a member between reads Hankinson's formula (`at`). None
+    (the default): the same in every direction."""
 
     min_member: float
     min_gap: float
@@ -32,6 +38,20 @@ class GrowRules:
     tension: float = 100.0
     compression: float = 100.0
     modulus: float = 200_000.0
+    along: float | None = None
+    across: tuple | None = None
+
+    def at(self, angle: float) -> tuple:
+        """`(tension, compression, modulus)` of a member at `angle` (degrees to the u axis): the rules' own where
+        `along` is None; else Hankinson's formula between them (along `along`) and `across` (at right angles), N = P Q
+        / (P sin^2 t + Q cos^2 t), t the member's angle to `along` (the Wood Handbook, FPL-GTR-282 (2021) ch. 5,
+        exponent 2; it serves a print's layers as well)."""
+        if self.along is None or self.across is None:
+            return self.tension, self.compression, self.modulus
+        t = math.radians(angle - self.along)
+        s2, c2 = math.sin(t) ** 2, math.cos(t) ** 2
+        return tuple(p * q / (p * s2 + q * c2) for p, q in zip((self.tension, self.compression, self.modulus),
+                                                                self.across))
 
 
 class GrowError(AicadError, ValueError):

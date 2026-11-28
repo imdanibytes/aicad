@@ -64,3 +64,22 @@ def test_a_slender_strut_thinned_below_its_buckling_width_fails_in_buckling():
     held, brief = _bar((0.0, 0.0), (200.0, 0.0), 2000.0, 4.2)  # the same strip in tension: strength alone
     assert read(held, None, brief, rules, sections=[_strip((0.0, 0.0), (200.0, 0.0), 3.0)]).least[0] == \
         pytest.approx(7.5, rel=1e-6)
+
+
+@pytest.mark.parametrize("push, holds", [(1000.0, True), (-1000.0, False)])
+def test_a_signed_contact_only_pushes(push, holds):
+    """A bar held at its root by a contact that pushes it +u ("u+v": two-way along v): a load pushing it back onto the
+    contact (-u) is held; one pulling it off (+u) is not, and the case fails, naming the contact."""
+    from aicad.core.grow_types import GrowRules
+
+    rules = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=250.0, compression=250.0,
+                      modulus=200_000.0)
+    bar, brief = _bar((0.0, 0.0), (100.0, 0.0), -push, 10.0)
+    brief = Brief2D(space=SPACE, keep=(), avoid=(), cases=((((100.0, 0.0), (-push, 0.0)),),),
+                    supports=(((0.0, 0.0), "u+v"),), thickness=T)
+    reading = read(bar, None, brief, rules, sections=[_strip((0.0, 0.0), (100.0, 0.0), 10.0)])
+    if holds:
+        assert reading.unread == (None,) and reading.least[0] == pytest.approx(250.0 * 10.0 * T / 1000.0)
+    else:
+        assert reading.unread[0] is not None and "(0.0, 0.0) u+v" in reading.unread[0]
+        assert reading.least == (0.0,)

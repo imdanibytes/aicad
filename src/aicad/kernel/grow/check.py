@@ -11,7 +11,9 @@ widen it); its area that times the thickness. A member whose middle lies in a ke
 in the frame, never judged. The frame
 (`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus along its line (`GrowRules.at`:
 an orthotropic material's, wood's across its grain or a print's across its layers, read at the member's angle), rigid joints where members meet,
-each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (in the plane; out of
+each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (a signed contact, "u+" and the like, by a one-way tie to the ground that
+only pushes the body its way: let go where it would pull, and a case its contacts cannot hold then fails, as does one
+whose solve ends with a contact pulling; in the plane; out of
 it every node is held, a planar body's frame), each case's loads at their nodes. Each member's margin is
 the lesser of its strength's (the allowable along its line, tension's or compression's by its sign, over its axial
 stress) and, in compression, its buckling's (Euler's critical load of the pin-ended strip at the modulus along its
@@ -40,6 +42,7 @@ from aicad.kernel.faces import bounds, faces_of
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, recorded, volumes
 from aicad.kernel.grow.form import region_polygon
+from aicad.kernel.grow.layout import _parse_fixes
 from aicad.kernel.measure import _result
 from aicad.kernel.nondestructive import nd_common
 from aicad.process import material_of
@@ -54,6 +57,7 @@ AT_NODE = 1e-6       # mm: two members' ends this near are one node
 IN_KEEP = 0.05       # mm: a node this near a keep's region is held by it
 BAND = 1.5           # a member's chords are read within this times its sized width of its line, each side: a
 #                      neighbouring member, a keep or the body beyond is not its section
+PULL = 1e-6         # of a case's largest load: a contact's force under minus this pulls
 NU = 0.3             # the shear modulus as E / (2 (1 + NU)): a metal's (the shear terms barely matter here)
 
 
@@ -166,7 +170,7 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
 
     def node(p) -> int:
         for i, q in enumerate(nodes):
-            if math.dist(p, q) <= AT_NODE:
+            if q is not None and math.dist(p, q) <= AT_NODE:
                 return i
         nodes.append(tuple(map(float, p)))
         return frame.node((p[0], p[1], 0.0))
@@ -200,9 +204,23 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
             for i in held:
                 frame.ties.append(Tie(master, i, arm=True))
     fixed = {i: [2, 3, 4] for i in range(len(nodes))}
+    contacts = []  # (tie index, the support's point, its fixes)
     for p, fixes in brief.supports:
         i = node(p)
-        fixed[i] = sorted(set(fixed[i]) | {0 if "u" in fixes else 2, 1 if "v" in fixes else 2})
+        for axis, sign in _parse_fixes(fixes, p):
+            if sign == 0:
+                fixed[i].append(axis)
+                continue
+            # a contact: a grounded node at the point, a one-way tie whose row 0 is the way it pushes the body
+            ground = frame.node((p[0], p[1], 0.0))
+            nodes.append(None)  # never a load's or a support's node
+            fixed[ground] = [0, 1, 2, 3, 4, 5]
+            push = [0.0, 0.0, 0.0]
+            push[axis] = float(sign)
+            across = [-push[1], push[0], 0.0]
+            contacts.append((len(frame.ties), p, fixes))
+            frame.ties.append(Tie(ground, i, frame=(tuple(push), tuple(across), (0.0, 0.0, 1.0)), held=(0,),
+                                  one_way=True))
     fixed = {i: tuple(sorted(set(d))) for i, d in fixed.items()}
     forces = [[] for _ in layout.members]
     least, worst, unread = [], [], []
@@ -211,10 +229,22 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         for p, f in case:
             i = node(p)
             loads[i] = loads.get(i, np.zeros(6)) + np.array([f[0], f[1], 0.0, 0.0, 0.0, 0.0])
+        why = None
         try:
             sol = solve(frame, fixed, loads)
         except Unsolved:
-            unread.append("the frame read from the region moves freely under this case's loads (a mechanism)")
+            why = "the frame read from the body moves freely under this case's loads (a mechanism)"
+            if contacts:
+                why += (", its contacts that would pull let go (a contact only pushes: "
+                        + ", ".join(f"{_pt(p)} {fixes}" for _, p, fixes in contacts) + ")")
+        else:
+            pulls = [(p, fixes, float(sol.tie_forces[k][0])) for k, p, fixes in contacts
+                     if k not in sol.released and sol.tie_forces[k][0] < -PULL * _largest(case)]
+            if pulls:
+                why = "; ".join(f"the contact at {_pt(p)} ({fixes}) pulls the body {-f:.0f}N: a contact only pushes"
+                                for p, fixes, f in pulls)
+        if why is not None:
+            unread.append(why)
             for k in range(len(layout.members)):
                 forces[k].append(math.nan)
             least.append(0.0)
@@ -257,6 +287,11 @@ def _torsion(w: float, t: float) -> float:
     """A w x t rectangle's torsion constant (Roark's, the thin-side series' first terms)."""
     a, b = max(w, t), min(w, t)
     return a * b ** 3 * (1 / 3 - 0.21 * b / a * (1 - b ** 4 / (12 * a ** 4)))
+
+
+def _largest(case) -> float:
+    """The largest load of a case (N)."""
+    return max((math.hypot(*f) for _, f in case), default=0.0)
 
 
 def _buckling(force: float, width: float, t: float, length: float, allow: tuple) -> float:

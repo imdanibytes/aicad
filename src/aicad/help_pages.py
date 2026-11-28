@@ -461,6 +461,11 @@ _CORE_TOPICS = (
      ("build tasks: a project's named builds in project.toml's [tasks] (each a build's flags under a name), aicad run "
       "TASK and its steps, the built-in build, check, verify and fab, up to date, the flags-win rule (the text of "
       "aicad help tasks)")),
+    ("jobs", "aicad.jobs_help:jobs_text",
+     "jobs: a run in a process of its own, aicad run TASK --async, aicad jobs show, wait and cancel",
+     ("jobs: a run in a process of its own that outlasts the call (aicad run TASK --async), aicad jobs, show, wait, "
+      "cancel and clear, the states, the record, the same run twice, the MCP jobs tool (the text of aicad help "
+      "jobs)")),
     ("fab", "aicad.fab_help:fab_text",
      "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps",
      ("the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, build order, buy, "

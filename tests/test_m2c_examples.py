@@ -410,8 +410,11 @@ def test_each_project_points_to_its_guide(tmp_path, name, uri):
     assert json.loads(out)["guides"] == [uri]
     block = skills_lines(json.loads(out)["skills"])  # M2d: the skills block replaces the guides line
     assert lines[len(lines) - len(block):] == block
-    # the counts line, then (check levels) what heavy would still check: the assembly's default build_order
-    assert lines[-3 - len(block)].startswith("ok — ") and lines[-1 - len(block)] == "  aicad build --level heavy"
+    # the counts line, then (check levels) what heavy would still check: the assembly's default build_order, and the
+    # command: the project's verify task where it builds this file (its one part file), else aicad build --level heavy
+    one = len([p for p in (Path(root) / "parts").glob("*.py") if p.name != "__init__.py"]) == 1
+    command = "aicad run verify --async" if one else "aicad build --level heavy"
+    assert lines[-3 - len(block)].startswith("ok — ") and lines[-1 - len(block)] == f"  {command}"
 
 
 def test_the_projects_docstrings_point_to_their_guides():

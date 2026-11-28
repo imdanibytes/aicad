@@ -380,6 +380,55 @@ def _value(key: str, raw, filename: str, where: str):
     raise AssertionError(key)  # builtin-ok: unreachable, KEYS and DEFAULT_KEYS are the keys above
 
 
+LEVEL_TASKS = {"heavy": ("verify", " --async"), "medium": ("check", "")}  # the line under a build's command at a level
+
+
+def level_run(level: str, root, target: str | None = None, overrides=None) -> str | None:
+    """The `aicad run` line that runs a build's checks at `level` (the line under a build, `aicad.diagnostics`):
+    `aicad run verify --async` for heavy (a job: aicad help jobs), `aicad run check` for medium, where the project's
+    task of that name is that build at that level and nothing more: at that level, with no only, skip, on,
+    overrides, fail_fast, depends or export (the built-in, unless the project changed it), its default target the
+    build's own `target` (`BuildResult.target`: the file built, relative to the root, and its `:Class` when one was
+    named; the same file and the same class, or both none), and the build itself given no `overrides` (`-o`). Else
+    None (the caller names `aicad build --level`), as for no root, no target, or a `[tasks]` that does not read: a
+    bad `[tasks]` never breaks a build's output."""
+    named = LEVEL_TASKS.get(level)
+    if named is None or root is None or not target or overrides:
+        return None
+    name, then = named
+    try:
+        tasks = read_tasks(root)
+        task = tasks.get(name)
+        if task is None or task.level != level or task.only or task.skip or task.on or task.overrides or \
+                task.fail_fast or task.depends or task.export:
+            return None
+        own = default_target(root, tasks, task)
+        if own is None or not _same_target(Path(root), own, target):
+            return None
+    except Exception:  # builtin-ok: a bad [tasks] or project.toml is aicad run's to report, never a build's text's
+        return None
+    return f"aicad run {name}{then}"
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
+
+
+def _split_target(target: str) -> tuple[str, str | None]:
+    """`"parts/a.py:Cls"` -> `("parts/a.py", "Cls")` (as `aicad.project` splits one)."""
+    file, sep, name = target.rpartition(":")
+    return (file, name) if sep and name.isidentifier() else (target, None)
+
+
+def _same_target(root: Path, a: str, b: str) -> bool:
+    """Whether targets `a` and `b` (each relative to `root`, or absolute) name the same file and the same class."""
+    (file_a, class_a), (file_b, class_b) = _split_target(a), _split_target(b)
+    return class_a == class_b and _same_file(root / file_a, root / file_b)
+
+
 def tasks_text() -> str:
     """`aicad help tasks`."""
     return """build tasks: a project's named builds, in project.toml's [tasks] (aicad run TASK)
@@ -387,7 +436,7 @@ def tasks_text() -> str:
 A task is a build's flags written once under a name, so the line an agent retypes (aicad build parts/engine.py
 --level heavy --only coolant,oil --fail-fast --timeout 1h) is aicad run sealing, and the project says which runs
 matter, which target is its own and what done means for it. Step 2 of the build file (1: check levels, aicad help
-levels; 3: jobs).
+levels; 3: jobs, aicad help jobs).
 
   [tasks]
   target = "parts/engine.py"        # the project's main target: every task that names none builds it
@@ -459,7 +508,9 @@ target?, root?, level?, only?, skip?, on?, fail_fast?, overrides?} and replies a
 A task picks which checks run, when and how, never what passes: tolerances stay in the parts' checks(), and a check
 still moves its own level with runs_at=. [tasks] is in no cache key: editing it misses no cache entry.
 Working: aicad run build while editing, a task of your own (aicad run sealing) after a change it covers, aicad run
-verify before calling the design done, aicad run fab to ship."""
+verify before calling the design done, aicad run fab to ship.
+Jobs (aicad help jobs): a long run outlasts a tool call, so start it as a job, aicad run verify --async, carry on at
+fast, and read it with aicad jobs wait ID; the MCP run tool takes async_=true and the jobs tool reads it."""
 
 
 def export_formats() -> tuple:
@@ -470,6 +521,7 @@ def export_formats() -> tuple:
 
 __all__ = [
     "BUILTIN",
+    "LEVEL_TASKS",
     "NoTargetError",
     "Task",
     "Tasks",
@@ -478,6 +530,7 @@ __all__ = [
     "default_target",
     "export_formats",
     "header",
+    "level_run",
     "listing",
     "listing_lines",
     "plan",

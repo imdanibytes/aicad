@@ -167,7 +167,9 @@ Build the whole machine:
 - before `aicad export` or `aicad compare` (both build and check anyway);
 - at the end, for the Check's `checks-pass`: `aicad run verify`, the
   project's target at `--level heavy` (never a partial build: no `--only`,
-  `--skip` or `--on`; `aicad help tasks`).
+  `--skip` or `--on`; `aicad help tasks`). It is long, so start it as a
+  job when the design is ready, `aicad run verify --async`, carry on at
+  fast, and read it with `aicad jobs wait` (`aicad help jobs`).
 
 Between checkpoints, settle each edit with `measure` or `render`: whether
 a moved clip clears its neighbour is a `measure` (about 4s), not a build

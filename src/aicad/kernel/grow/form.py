@@ -156,11 +156,14 @@ def _close(x, r, quad=QUAD):
 def _open(x, r, *, lines, bevel=False):
     """Morphological opening (outside corners rounded to `r`, or chamfered when `bevel`), putting back any part it
     erased across a member's centreline (a member the space's edge or an avoid clipped to under 2r wide), so only
-    corners go."""
+    corners go. The edges are cut into pieces r/2 long first: GEOS's buffer drops an input vertex a hundredth of the
+    distance off the line through its neighbours (a fillet's last vertex at a long side's end), and the long side,
+    run on to the vertex before, tilts along its whole length (a member's side 0.008mm in at mid-span); pieces keep
+    the tilt to the one beside the dropped vertex."""
     if r <= 0:
         return x
     grow = {"join_style": "bevel"} if bevel else {"join_style": "round", "quad_segs": QUAD}
-    opened = x.buffer(-r, join_style="mitre", mitre_limit=10.0).buffer(r, **grow)
+    opened = shapely.segmentize(x, r / 2).buffer(-r, join_style="mitre", mitre_limit=10.0).buffer(r, **grow)
     back = [p.buffer(_HAIR, join_style="mitre") for p in _polys(x.difference(opened))
             if lines.intersection(p).length > 0.25 * r]
     return unary_union([opened, *back]) if back else opened

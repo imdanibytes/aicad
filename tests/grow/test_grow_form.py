@@ -588,3 +588,14 @@ def test_boxy_draws_two_arcs_meeting_through_a_booleans_stub():
     region = draw(lay, brief, rules, "boxy")
     check_region(region, lay, brief, rules)
     assert straight_off_directions(region, brief, rules.directions) == []
+
+
+def test_boxy_keeps_a_member_s_width_beside_a_keep_s_step():
+    """A 10mm member on a 9.6mm keep (found by the fuzz): the closing's fillet over the 0.2mm step ends 8um off the
+    member's side, GEOS's erosion dropped that vertex and tilted the whole side 0.008mm in at mid-span."""
+    lay = layout_of(member((14.0, 14.0), (29.0, 14.0), 10.0), member((29.0, 14.0), (44.0, 14.0), 8.0),
+                    member((44.0, 14.0), (59.0, 14.0), 4.0), member((59.0, 14.0), (74.0, 14.0), 4.0))
+    brief = brief_of([[(0, 0), (90.0, 0), (90.0, 60.0), (0, 60.0)]], [square(14.0, 14.0, 4.8), square(74.0, 14.0, 4.8)])
+    rules = rules_of(min_member=4.0, min_gap=2.0, inside_r=1.0, outside_r=2.5, directions=(0.0, 45.0, 90.0, 135.0))
+    for form in FORMS:
+        check_region(draw(lay, brief, rules, form), lay, brief, rules)

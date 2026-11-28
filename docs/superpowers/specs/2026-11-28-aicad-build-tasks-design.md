@@ -103,12 +103,13 @@ aicad run TASK --dry-run        # the build lines it stands for, nothing run
   cache, or whose verdicts did, says `up to date` after its header, as Gradle's `UP-TO-DATE`: nothing measured (a
   check never keyed, a plain `check(...)` or an analysis kit's, is measured, so counts against it). An export step
   always writes, and only after a full pass of its build (exit 0): a partial one's export is not run.
-- **Timeout.** A step runs under its own `timeout` (else the command's, else `AICAD_TIMEOUT`, else 600s), as `aicad
+- **Timeout.** A step runs under `--timeout` when given, else its task's `timeout`, else `AICAD_TIMEOUT`, else 600s), as `aicad
   build` does.
 - **Exit codes**: as `aicad build` for the last step run (0 ok, 1 a failure, 3 partial and passed), 2 for bad usage
   (an unknown task names the near ones).
 - `--json`: `{"task", "target", "steps": [{"task", "target", "level", "up_to_date", "build": <build_summary>,
-  "export"?: <export reply>}], "not_run": [names], "ok"}`.
+  "export"?: <export reply> or null (not run after a partial pass), "error"?: {"code", "message"} (a step refused,
+  stopped or crashed, with `"build": null`)}], "not_run": [names], "ok"}`.
 - `aicad run` lists every task, the built-in ones marked, with the build line each stands for (`--dry-run`'s).
 
 **MCP.** A `run` tool: `{task, target?, root?, level?, only?, skip?, on?, fail_fast?, overrides?}`, the same reply as
@@ -147,7 +148,8 @@ of them into a job (`aicad run verify --async`).
   runs each task once, and refuses exactly the graphs with a cycle; random `[tasks]` tables either read or are refused
   as `bad-profile`, never another error.
 - The router and the engine get a `[tasks]` table (`examples/router/project.toml`, `examples/engine/project.toml`),
-  with their tests run through `aicad run`.
+  each listed and dry-run by the tests; the after-probe runs the router's `build` and `probe-pose` through `aicad run`
+  (a real router build is ~90s, too slow for the quick tests).
 
 ## 7. Out of scope
 

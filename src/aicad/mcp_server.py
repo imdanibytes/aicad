@@ -1021,8 +1021,12 @@ class AicadTools:
                       "checks": False, "level": step.level, "fail_fast": step.fail_fast}
             try:
                 _validate("build", params)
-            except WorkerError as err:
-                return self._refused(str(err))
+            except WorkerError as err:  # refused mid-run: the steps before it kept, as the CLI keeps them
+                records.append({"task": step.name, "target": step_on, "level": step.level, "up_to_date": False,
+                                "build": None, "error": {"code": "bad-request", "message": str(err)}})
+                lines.append(f"aicad run: {err}")
+                code, flagged, not_run = 2, True, [t.name for t in steps[i + 1:]]
+                break
             reply, internal = await self._reply("build", params, step_on, str(project), timeout_scale=scale)
             result = reply["result"]
             summary = build_summary(result)

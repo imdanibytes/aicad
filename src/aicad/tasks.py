@@ -442,7 +442,7 @@ Running
                                     prints. The first step that fails stops the run; the rest are listed as not run
   aicad run TASK --dry-run          the build lines it stands for, nothing run
   aicad run TASK --json             {"task", "target", "steps": [{"task", "target", "level", "up_to_date", "build",
-                                    "export"?}], "not_run", "ok"}
+                                    "export"?, "error"?}], "not_run", "ok"}
 The target: TARGET, else the task's target, else [tasks] target, else the one parts/*.py; else refused (no-target).
 Flags on the line win over the task's fields, for every step of the run: --level, --only, --skip, --on, --fail-fast
 and --timeout replace them (aicad run sealing --level medium); -o adds to and replaces the task's overrides key by

@@ -49,7 +49,7 @@ timeout = "3h"                     # a cold heavy build is tens of minutes (the 
 [tasks.sealing]
 description = "the oil and coolant circuits sealed and their O-rings, exactly (their passages_ok and glands)"
 level = "heavy"
-only = ["oil", "coolant"]
+only = ["oil", "coolant", "water pump", "thermostat", "pickup"]  # the glands named by their parts too
 fail_fast = true
 
 [tasks.valvetrain]

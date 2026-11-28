@@ -14,7 +14,7 @@ heavy`), `up to date` when it measured nothing (`aicad.tasks.up_to_date`), then 
 `--checks` and `--no-skills` pass through) and an export step's `aicad export` text (only after a full pass: a partial
 build's export is not run). The first step that fails stops
 the run, the rest listed as not run. In the `aicad` script (`args.supervise`, set by `aicad.cli.main`) each step runs
-in a child of its own under its own limit (`aicad.supervise.supervised`: the task's timeout, else `--timeout`, else
+in a child of its own under its own limit (`aicad.supervise.supervised`: `--timeout`, else the task's timeout, else
 `AICAD_TIMEOUT`, else 600s), so the run's own process never loads the kernel; from `main(argv)` in-process, unlimited.
 Exit codes: the last step's, as `aicad build`'s (0, 1, 3 partial and passed); 2 for bad usage (a bad `[tasks]`, an
 unknown task, no target, a bad timeout). `--json`: `{"task", "target", "steps": [{"task", "target", "level",

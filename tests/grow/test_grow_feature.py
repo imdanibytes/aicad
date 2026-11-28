@@ -196,3 +196,17 @@ def test_a_process_with_no_rules_for_a_grown_body_is_refused():
     with pytest.raises(AicadError) as err:
         evaluate(Turned())
     assert err.value.code == "grow-process"
+
+
+def test_the_store_keeps_the_whole_layout_and_its_key_covers_the_plain_types(cap):
+    """What the solve store gives back is what a fresh solve gives (the reactions too), and `VERSION` reads the plain
+    types' source, so a change to them is a new key."""
+    from pathlib import Path
+
+    from aicad.core import grow_types
+    from aicad.kernel.grow import apply
+
+    g = _grown(cap)
+    lay, region = apply._loaded(apply._dumped(g.layout, g.region))
+    assert g.layout.reactions and lay == g.layout and region == g.region
+    assert Path(grow_types.__file__) in apply._SOURCES

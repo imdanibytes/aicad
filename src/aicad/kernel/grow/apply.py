@@ -8,8 +8,10 @@ drawn region swept into a solid with its roles.
   plane and must lie in it (to `IN_PLANE`). A port's stated `load=` must agree with the load put at it to
   `LOAD_AGREES`, else `grow-load-direction`.
 - **The solve** (`grown`): the layout (`aicad.kernel.grow.layout`) and the region (`aicad.kernel.grow.form`), kept by
-  the digest of the brief, the rules, the form and the solver's own source (`VERSION`): in-process, and in the solve
-  store's `grown/` (`aicad.kernel.solve_store`), so a rebuild of the part does not lay it out again.
+  the digest of the brief, the rules, the form and the solver's own source (`VERSION`: the layout's, the form's, the
+  plain types' and this module's): in-process, and in the solve store's `grown/` (`aicad.kernel.solve_store`), the
+  layout whole (its reactions too), so a rebuild of the part does not lay it out again and reads what a fresh solve
+  would.
 - **The solid** (`grown_solid`): the region's loops as one planar face, its segments as exact edges (lines, three-point
   arcs, and each spline the very cubic `segment_points` samples: the not-a-knot or natural B-spline of its points
   open, the periodic one closed, both chord-length), swept `thickness` along the plane's normal by `ops.extrude`
@@ -36,6 +38,7 @@ from shapely.geometry import Polygon
 
 from aicad.core.graph import ModelError
 from aicad.core.grow import Grow, GrowKeep, GrowLoad
+from aicad.core import grow_types
 from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowRules, Layout, Region
 from aicad.core.part import Port
 from aicad.errors import AicadError
@@ -57,7 +60,7 @@ LOAD_AGREES = math.radians(10.0)  # a port's stated load and the load put at it 
 ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
-_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(__file__))
+_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__))
 VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
@@ -318,14 +321,15 @@ def _dumped(lay: Layout, region: Region) -> str:
     members = [[list(m.a), list(m.b), m.force, list(m.forces), m.width] for m in lay.members]
     loops = [[[_plain(s) for s in loop.segments] for loop in group] for group in (region.outer, region.holes)]
     return json.dumps({"members": members, "volume": lay.volume, "envelope": lay.envelope_volume,
-                       "residual": lay.residual, "loops": loops})
+                       "residual": lay.residual, "reactions": _plain(lay.reactions), "loops": loops})
 
 
 def _loaded(text: str) -> tuple[Layout, Region]:
     got = json.loads(text)
     members = tuple(GrownMember(a=tuple(a), b=tuple(b), force=f, forces=tuple(fs), width=w)
                     for a, b, f, fs, w in got["members"])
-    lay = Layout(members=members, volume=got["volume"], envelope_volume=got["envelope"], residual=got["residual"])
+    lay = Layout(members=members, volume=got["volume"], envelope_volume=got["envelope"], residual=got["residual"],
+                 reactions=_tupled(got["reactions"]))
     outer, holes = (tuple(GrownLoop(tuple(_segment(s) for s in loop)) for loop in group) for group in got["loops"])
     return lay, Region(outer=outer, holes=holes)
 

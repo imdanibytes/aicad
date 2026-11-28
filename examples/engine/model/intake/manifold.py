@@ -7,6 +7,8 @@ and the fuel rail's two posts standing on the plenum. In the engine's axes.
 Machined: the flange's face and its bolts' spot faces, the pad's face, the injector bosses' bores and faces, the
 posts' tops; drilled and tapped: the flange's bolt holes, the pad's and the posts' taps. Cored: the plenum, the
 runners, the chambers and the tunnels (one core, printed through the pad's bore and the flange's windows)."""
+import math
+
 from aicad import (
     M6,
     M8,
@@ -16,6 +18,7 @@ from aicad import (
     Holes,
     Part,
     Sketch,
+    Skin,
     Spine,
     Sweep,
     deg,
@@ -70,6 +73,42 @@ LUG_T = 8.0
 POST_DY = 34.0      # the posts (and the lugs' bolts) out from the rail's axis (y): past the bolts' sockets' reach
 
 
+FLANGE_CORNER = 12.0  # the flange's corners, seen face on
+THROTTLE_PAD = 84.0  # the throttle body's square flange pad on the plenum's front end
+PAD_CORNER = 10.0
+PAD_ROOT = 6.0
+REAR_ROUND = 14.0   # the plenum's closed rear end's round
+POST_SINK = 12.0    # the rail's posts start this far under the plenum's roof line (its shoulder falls away)
+SQUARENESS = 4.0    # the plenum's sections: |u|^n + |v|^n = 1 (2 an ellipse, higher squarer)
+AROUND_N = 48
+DRAWN_IN = 0.78     # the rear section's height against the throttle end's (the roof stays level)
+
+
+def plenum_rings(xa: float, xb: float, inset: float, n: int = 7) -> list:
+    """The plenum's sections from x `xa` to `xb`, each a rounded square in (y, z) (a superellipse), `inset` in from
+    the outside all round (0 the outside, PLENUM_WALL its core); the height drawn in toward the rear, its roof level."""
+    _, _, y0, y1, z0, z1 = PLENUM
+    cy = PLENUM_Y if inset else (y0 + y1) / 2
+    hy = (y1 - y0) / 2 - inset - (2.5 if inset else 0.0)
+    rings = []
+    for j in range(n):
+        s = j / (n - 1)
+        x = xa + (xb - xa) * s
+        hz_out = (z1 - z0) / 2 * (1 - (1 - DRAWN_IN) * s * s)
+        top = z1 - inset
+        hz = hz_out - inset
+        cz = top - hz
+        ring = []
+        for i in range(AROUND_N):
+            t = 2 * math.pi * i / AROUND_N
+            c, d = math.cos(t), math.sin(t)
+            u = math.copysign(abs(c) ** (2 / SQUARENESS), c)
+            v = math.copysign(abs(d) ** (2 / SQUARENESS), d)
+            ring.append(((x) * mm, (cy + hy * u) * mm, (cz + hz * v) * mm))
+        rings.append(ring)
+    return rings
+
+
 def post_top() -> float:
     return rail_axis_yz()[1] - LUG_DROP - LUG_T
 
@@ -106,44 +145,49 @@ class IntakeManifold(Part):
             setattr(self, f"boss_{n}", Extrude(Sketch.circle(BOSS_D / 2 * mm).on(
                 frame(self, f"boss_at_{n}", *along(t, a, -6.0), a)), (BOSS_FACE + 6.0) * mm))
         x0, x1, y0, y1, pz0, pz1 = PLENUM
-        self.plenum = Extrude(Sketch.rect((x1 - x0 + ALLOWANCE) * mm, (y1 - y0) * mm).on(
-            frame(self, "plenum_at", 0, 0, pz0, "+z"), offset=((x0 - ALLOWANCE + x1) / 2 * mm, (y0 + y1) / 2 * mm)),
-            (pz1 - pz0) * mm, taper=DRAFT * deg)
+        # the plenum: a skin through rounded-square sections along x, full at the throttle's end and drawn in toward
+        # the closed rear (its roof level under the runners), rather than a box
+        self.plenum = Skin(plenum_rings(x0 - ALLOWANCE, x1, 0.0))
+        self.plenum_rear = Fillet(REAR_ROUND * mm, edges_of=self.plenum.end)
+        # the throttle body's flange: a square pad on the plenum's front end, its corners and its root rounded
+        self.throttle_flange = Extrude(Sketch.rect(THROTTLE_PAD * mm, THROTTLE_PAD * mm).on(
+            frame(self, "throttle_flange_at", x0 - ALLOWANCE, 0, 0, "+x"), offset=(PLENUM_Y * mm, THROTTLE_Z * mm)),
+            PAD_T * mm)
+        for u in ("-u", "+u"):
+            for v in ("-v", "+v"):
+                setattr(self, f"throttle_corner{u[0]}{v[0]}".replace("-", "m").replace("+", "p"),
+                        Fillet(PAD_CORNER * mm, edges_between=(self.throttle_flange.side[u], self.throttle_flange.side[v])))
+        self.throttle_root = Fillet(PAD_ROOT * mm, edges_between=(self.throttle_flange.side, self.plenum.side))
         for k, x in enumerate(POST_X):
             setattr(self, f"post_{k + 1}", Extrude(Sketch.circle(POST_D / 2 * mm).on(
-                frame(self, f"post_at_{k + 1}", x, post_y(), pz1, "+z")), (post_top() - pz1) * mm,
+                frame(self, f"post_at_{k + 1}", x, post_y(), pz1 - POST_SINK, "+z")), (post_top() - pz1 + POST_SINK) * mm,
                 taper=DRAFT * deg))
         # the pattern's drafts and its inside corners' fillets
         self.flange_draft = Draft([self.flange.side["-u"], self.flange.side["+u"]], DRAFT * deg,
                                   neutral=self.flange.side["-v"])
         self.block_draft = Draft([getattr(self, f"block_{i + 1}").end for i in range(len(CYL_X))], DRAFT * deg,
                                  neutral=self.flange.side["-v"])
+        # the flange's corners rounded
+        for u in ("-u", "+u"):
+            for v in ("-v", "+v"):
+                setattr(self, f"flange_corner{u[0]}{v[0]}".replace("-", "m").replace("+", "p"),
+                        Fillet(FLANGE_CORNER * mm, edges_between=(self.flange.side[u], self.flange.side[v])))
         rounds = []
         for i in range(len(CYL_X)):
             n = i + 1
             block, runner, wall, boss = (getattr(self, f"{k}_{n}") for k in ("block", "runner", "tunnel_wall", "boss"))
-            for name, pair in (("runner_root", (runner.side, self.plenum.end)), ("runner_neck", (runner.side, block.end)),
+            for name, pair in (("runner_root", (runner.side, self.plenum.side)), ("runner_neck", (runner.side, block.end)),
                                ("boss_root", (boss.side, wall.side["+u"])), ("boss_heel", (boss.side, wall.side["-u"]))):
                 setattr(self, f"{name}_{n}", Fillet(FILLET * mm, edges_between=pair))
                 rounds.append(getattr(self, f"{name}_{n}"))
         for k in range(len(POST_X)):
             setattr(self, f"post_root_{k + 1}", Fillet(FILLET * mm, edges_between=(
-                getattr(self, f"post_{k + 1}").side, self.plenum.end)))
+                getattr(self, f"post_{k + 1}").side, self.plenum.side)))
         # --- the cores: the plenum, the runners' bores, the chambers, the tunnels ---------------------------------
         cx0 = x0 + PAD_T
-        core_w = 2 * (PLENUM_Y - y0 - PLENUM_WALL) - 4  # about the throttle's axis, the outer wall the thicker
-        self.plenum_core = Extrude(Sketch.rect((x1 - cx0 - PLENUM_WALL) * mm, core_w * mm).on(
-            frame(self, "plenum_core_at", 0, 0, pz1 - PLENUM_WALL, "+z"),
-            offset=((cx0 + x1 - PLENUM_WALL) / 2 * mm, PLENUM_Y * mm)), (pz1 - pz0 - 2 * PLENUM_WALL) * mm, cut=True)
-        c = self.plenum_core
-        for u in ("-u", "+u"):
-            for v in ("-v", "+v"):
-                setattr(self, f"plenum_core_upright{u[0]}{v[0]}".replace("-", "m").replace("+", "p"),
-                        Fillet(PLENUM_FILLET * mm, edges_between=(c.side[u], c.side[v])))
-        self.plenum_core_floor = Fillet(FILLET * mm, edges_of=c.end)
-        self.plenum_core_roof = Fillet(FILLET * mm, edges_of=c.start)
-        cores = [self.plenum_core, self.plenum_core_floor, self.plenum_core_roof,
-                 *(getattr(self, f"plenum_core_upright{u}{v}") for u in "mp" for v in "mp")]
+        self.plenum_core = Skin(plenum_rings(cx0, x1 - PLENUM_WALL, PLENUM_WALL), cut=True)
+        self.plenum_core_rear = Fillet((REAR_ROUND - PLENUM_WALL) * mm, edges_of=self.plenum_core.end)
+        cores = [self.plenum_core, self.plenum_core_rear]
         for i, x in enumerate(CYL_X):
             n = i + 1
             spine = Spine.lines([(x * mm, RUNNER_START * mm, WINDOW_Z * mm), (x * mm, RUNNER_Y * mm, WINDOW_Z * mm),

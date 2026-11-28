@@ -1,13 +1,15 @@
 """The grown body's layout (grown bodies plan T1, `aicad.kernel.grow.layout`): least-volume trusses against closed forms,
 the main bearing cap probe, keeps, sizing, member adding and the errors."""
 import math
+import re
 
+import numpy as np
 import pytest
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 from aicad.kernel.grow import layout as grow_layout
-from aicad.core.grow_types import Brief2D, GrowRules
+from aicad.core.grow_types import Brief2D, GrowError, GrowRules
 from aicad.kernel.grow.layout import layout
 
 
@@ -58,7 +60,7 @@ def test_every_case_is_carried_by_one_set_of_areas():
         assert max(abs(f) for f in m.forces) == pytest.approx(1000 / math.sqrt(2), rel=1e-6)
 
 
-def test_michell_s_cantilever_on_a_straight_support():
+def test_a_load_parallel_to_a_straight_support():
     """A load P parallel to a fixed wall at distance L (equal allowables): Michell's optimum is the two-bar at 45deg,
     V = 2 P L / sigma. The bound: the virtual displacement w = (0, 2u / sigma) has principal strains +-1/sigma at
     45deg, vanishes on the wall and does work 2 P L / sigma (Michell 1904; Hemp, Optimum Structures, 1973, ch. 4)."""
@@ -67,6 +69,28 @@ def test_michell_s_cantilever_on_a_straight_support():
                     supports=wall, thickness=2.0, margin=1.0)
     out = layout(brief, rules(), spacing=5.0)
     assert out.volume == pytest.approx(2 * 500 * 20 / 100, rel=1e-6)
+
+
+def test_michell_s_cantilever_on_a_circle_converges():
+    """Michell's cantilever: a load P square to the radius at distance L from the centre of a fixed circle of radius
+    r (equal allowables sigma). The virtual rotation field of the torque wheel below, w_theta = 2 rho ln(rho / r) /
+    sigma, has principal strains +-1/sigma along the 45deg log-spirals and vanishes on the circle, so every truss
+    carrying the load needs V >= P w_theta(L) = 2 P L ln(L / r) / sigma (the virtual work bound, Michell 1904;
+    Hemp, Optimum Structures, 1973, ch. 4). Michell's cantilever on a circle is a net of those spirals, so the bound
+    should be its volume; the test does not rest on that closed form (its derivation is not repeated here) but is a
+    refinement study, as the review asked where no exact form is proved: the space a disk of radius 36 round the
+    r = 10 circle (room for the spiral fan, which spans +-ln 3 rad), the layout above the bound at every spacing, the
+    gap closing as the ground structure refines (measured: 4.0%, 2.5%, 1.6% at 4, 3 and 2mm; 1.3% at 1.5mm, not run
+    here) and within the spec's 2% at 2mm."""
+    r, L, P = 10.0, 30.0, 100.0
+    inner = circle(r, 48)
+    brief = Brief2D(space=(circle(36.0, 96), inner), keep=(), avoid=(), cases=((((L, 0.0), (0.0, -P)),),),
+                    supports=tuple((p, "uv") for p in inner), thickness=1.0, margin=1.0)
+    bound = 2 * P * L * math.log(L / r)
+    gaps = [layout(brief, rules(tension=1.0, compression=1.0), spacing=h).volume / bound - 1 for h in (4.0, 3.0, 2.0)]
+    assert all(g >= -1e-9 for g in gaps)
+    assert gaps[0] > gaps[1] > gaps[2]
+    assert gaps[2] < 0.02
 
 
 def test_michell_s_torque_wheel_within_a_few_percent():
@@ -88,16 +112,20 @@ def test_michell_s_torque_wheel_within_a_few_percent():
     assert out.residual < 1e-6 * F
 
 
-def bearing_cap(sign=1.0) -> Brief2D:
-    """The main bearing cap probe: a 96 x 40 section below the joint face, the R30 bore avoided, bolts fixed at
-    (+-38, -2), the register sides guided in u, 20.3kN spread cosine-wise over the lower half of the bore (13 points),
-    downward (pressing the cap away from the block) for sign 1."""
+def bearing_cap(sign=1.0, bolts="uv", registers=("u", "u")) -> Brief2D:
+    """The main bearing cap probe: a 96 x 40 section below the joint face, the R30 bore avoided, 20.3kN spread
+    cosine-wise over the lower half of the bore (13 points), downward (pressing the cap away from the block) for
+    sign 1. Held by default as a simplification: the bolts at (+-38, -2) fixed both ways ("uv", as if fitted bolts
+    or dowels took shear) and the register sides at (+-48, -20) held both ways along u (as if they could pull as well
+    as push). `bolts` and `registers` override that; the honest cap (bolts in clearance holes "v", registers contacts
+    pushing inward "u+" and "u-") is `test_the_cap_held_honestly`'s."""
     phis = [math.radians(-90 + 15 * k) for k in range(13)]
     k = 20300 / sum(math.cos(p) ** 2 for p in phis)
     loads = tuple(((30 * math.sin(p), -30 * math.cos(p)),
                    (sign * k * math.cos(p) * math.sin(p), -sign * k * math.cos(p) ** 2)) for p in phis)
     return Brief2D(space=(rect(-48, -40, 48, 0),), keep=(), avoid=(circle(30, 96),), cases=(loads,),
-                   supports=(((-38, -2), "uv"), ((38, -2), "uv"), ((-48, -20), "u"), ((48, -20), "u")),
+                   supports=(((-38, -2), bolts), ((38, -2), bolts), ((-48, -20), registers[0]),
+                             ((48, -20), registers[1])),
                    thickness=20.0, margin=3.0)
 
 
@@ -115,7 +143,7 @@ def drawn_volume(out, brief) -> float:
 def bolt_lift(out, brief) -> float:
     """The vertical force the members bring to the two bolts."""
     total = 0.0
-    bolts = [p for p, fixes in brief.supports if fixes == "uv"]
+    bolts = [p for p, _ in brief.supports[:2]]
     for m in out.members:
         for end, other in ((m.a, m.b), (m.b, m.a)):
             if end in bolts:
@@ -209,3 +237,131 @@ def test_a_load_nothing_can_carry_is_named():
 
 def test_the_same_brief_gives_the_same_layout():
     assert layout(bearing_cap(), IRON) == layout(bearing_cap(), IRON)
+
+
+# --- review fixes -------------------------------------------------------------------------------------------------
+
+
+def hung(fixes) -> Brief2D:
+    """The two-bar's load hung from two supports both held as `fixes`."""
+    return Brief2D(space=TWO_BAR.space, keep=(), avoid=(), cases=TWO_BAR.cases,
+                   supports=(((-10, 10), fixes), ((10, 10), fixes)), thickness=1.0, margin=1.0)
+
+
+def test_one_sided_supports_only_push():
+    """A signed contact takes a reaction only the way its sign names. Hung from above, the supports pull the body up
+    (+v): seats that push +v carry it as the pins do (200 mm^3, the reactions +500 N each); seats that push -v
+    cannot, and the brief is refused naming the load."""
+    pins, seats = layout(hung("uv"), rules(), spacing=2.5), layout(hung("uv+"), rules(), spacing=2.5)
+    assert seats.volume == pytest.approx(pins.volume, rel=1e-9) == pytest.approx(200.0, rel=1e-9)
+    for (ru, rv), in seats.reactions:
+        assert rv == pytest.approx(500.0, rel=1e-9)
+    assert pins.reactions[0][0][0] == pytest.approx(-500.0, rel=1e-9)   # the left pin pulls the body left
+    with pytest.raises(GrowError, match=r"\(0, 0\).*one-sided"):
+        layout(hung("uv-"), rules(), spacing=2.5)
+
+
+@pytest.mark.parametrize("fixes", ["x", "vu", "u+-", "", "uu", "U"])
+def test_an_unknown_fixes_string_is_named(fixes):
+    with pytest.raises(GrowError, match=re.escape(repr(fixes))):
+        layout(hung(fixes), rules(), spacing=2.5)
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_the_cap_held_honestly(sign):
+    """The cap as it is held: the bolts pass through clearance holes, so they take only their axial load ("v": a
+    clearance hole takes no shear), and the register sides are faces of the block's register that can only push the
+    cap inward (the left one +u, the right one -u). Pressed away from the block (sign 1) or toward it, the layout
+    holds equilibrium, the registers only push, and the bolts take no u."""
+    brief = bearing_cap(sign, bolts="v", registers=("u+", "u-"))
+    out = layout(brief, IRON)
+    assert out.residual < 1e-6 * 20300
+    (bl,), (br,), (rl,), (rr,) = out.reactions
+    assert bl[0] == br[0] == 0.0
+    assert rl[1] == rr[1] == 0.0
+    assert rl[0] >= -1e-6 * 20300 and rr[0] <= 1e-6 * 20300   # pushes, inward
+    for axis in (0, 1):
+        load = sum(f[axis] for _, f in brief.cases[0])
+        assert sum(r[0][axis] for r in out.reactions) == pytest.approx(-load, abs=1e-6 * 20300)
+
+
+def test_a_width_over_every_size_is_named():
+    """The strut needs about 25mm (buckling): with sizes up to 20 it is refused, naming the member and the size."""
+    brief = Brief2D(space=(rect(0, -2, 100, 2),), keep=(), avoid=(), cases=((((100, 0), (-4000, 0)),),),
+                    supports=(((0, 0), "uv"), ((100, 0), "v")), thickness=4.0, margin=2.0)
+    with pytest.raises(GrowError, match=r"\(0, 0\)-\(100, 0\).*largest size 20mm"):
+        layout(brief, rules(compression=200.0, modulus=70_000.0, sizes=(10.0, 20.0)), spacing=25.0)
+
+
+class _FakeGround:
+    def __init__(self, n):
+        self.length = np.ones(n)
+
+
+class _FakeLP:
+    """A programme whose re-solves are scripted: `solve(idx, weight)` returns `script(idx, weight)`'s forces."""
+
+    def __init__(self, n, script):
+        self.g, self.rc, self.cases, self.script = _FakeGround(n), 1.0, 1, script
+
+    def solve(self, idx, weight=None):
+        f = np.asarray(self.script(np.asarray(idx), weight), float)[None, :]
+        return np.abs(f[0]), f, None
+
+
+def test_clean_up_does_not_compound_its_allowance():
+    """Each round drops one member under DROP and its re-solve costs 1.5% more volume than the last: within DROP_COST
+    (2%) per round, but compounding past it. Clean-up compares with the volume before it began, so it stops once the
+    total passes 2%."""
+    n = 12
+
+    def forces(idx, weight=None):
+        k = len(idx)
+        volume = 100.0 * 1.015 ** (n - k)
+        rest = 0.1 + 5.0 * (k - 3)
+        return [(volume - rest) / 2, (volume - rest) / 2, 0.1] + [5.0] * (k - 3)
+
+    lp = _FakeLP(n, forces)
+    chosen = np.arange(n)
+    start = forces(chosen)
+    kept, f = grow_layout._clean(lp, chosen, np.asarray(start, float)[None, :])
+    assert float(np.abs(f).sum()) <= 100.0 * (1 + grow_layout.DROP_COST) + 1e-9
+    assert len(kept) == n - 1   # one drop (1.5%) is allowed, a second (3.0%) is not
+
+
+def test_fewer_keeps_the_plain_start_when_its_last_solve_is_worse():
+    """The reweighted solves find one member carrying the load; the final unweighted re-solve on that set (scripted
+    here to come back heavier) would be worse than the plain start, so the plain start stands."""
+    n = 6
+    start = np.array([[10.0, 0.1, 0.1, 0.1, 0.1, 0.1]])
+
+    def forces(idx, weight=None):
+        if weight is not None:
+            return [10.5] + [0.0] * (len(idx) - 1)
+        return [50.0] * len(idx)
+
+    lp = _FakeLP(n, forces)
+    chosen, f = grow_layout._fewer(lp, np.arange(n), start, least=1.0)
+    sized = float(np.maximum(np.abs(f[0]), 1.0).sum())
+    assert sized <= float(np.maximum(np.abs(start[0]), 1.0).sum())
+    assert list(chosen) == list(range(n))
+
+
+@pytest.mark.parametrize("status,words", [(1, "limit"), (4, "numerical trouble"), (3, "unbounded")])
+def test_a_solver_stop_is_not_called_infeasible(monkeypatch, status, words):
+    """HiGHS stopping for a limit or numerical trouble is reported as that, not as a load no member can carry."""
+    class Result:
+        message = "scripted"
+    Result.status = status
+    monkeypatch.setattr(grow_layout, "linprog", lambda *a, **k: Result())
+    with pytest.raises(GrowError, match=words) as err:
+        layout(TWO_BAR, rules(), spacing=2.5)
+    assert "no member" not in str(err.value)
+
+
+def test_forces_are_rounded_to_nine_digits():
+    """Forces and reactions carry DIGITS significant digits, so a layout is the same across BLAS builds."""
+    out = layout(bearing_cap(), IRON)
+    values = [f for m in out.members for f in (m.force, *m.forces)]
+    values += [x for r in out.reactions for case in r for x in case]
+    assert all(float(f"{x:.{grow_layout.DIGITS}g}") == x for x in values)

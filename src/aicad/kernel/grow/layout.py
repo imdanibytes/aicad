@@ -10,18 +10,22 @@ The method, in order:
    `rules.min_member` and what gives about `TARGET_NODES` grid nodes (`layout(spacing=)` overrides it). Nodes closer
    than `MERGE` x spacing to one already kept are dropped (loads and supports never). A keep acts rigid: its nodes
    (its boundary samples, and the load and support points on or in it) share one rigid body's three freedoms, so
-   force passes through a keep at no cost. Candidates join every node pair whose straight segment lies in the space
+   force passes through a keep at no cost (unconservative for a thin keep, which would bend: the solid FEA step,
+   step B, checks the drawn body with the keep's real stiffness; a carry-over). Candidates join every node pair whose straight segment lies in the space
    and out of avoid, lies along an allowed direction (`rules.directions`, to 1deg), passes through no other node (the
    shorter pieces stand for it) and does not join two nodes of one keep. "In the space and out of avoid" is to
    `SAGITTA` x the spacing: a chord between two samples of a curved boundary (a bore) strays across it by its
    sagitta, and without that allowance no member could follow a bore.
 2. **Least volume** (Dorn, Gomory and Greenberg 1964), every case at once: per case each member's force splits into
-   tension and compression parts, equilibrium holds at every node (or keep) with the supports' reactions free. One
+   tension and compression parts, equilibrium holds at every node (or keep) with the supports' reactions free, a
+   support's reaction column per fixed direction: `fixes` "u", "v" or "uv" take either sign, a signed contact "u+",
+   "u-", "v+", "v-" (combinable: "u+v", "u-v+") only a push the way its sign names (a register face, a seat: its
+   reaction column bounded to that sign). One
    case: minimise sum L (t / sigma_t + c / sigma_c). Several: an area a_i per member with each case's
    t / sigma_t + c / sigma_c within it, minimise sum L_i a_i. The allowables are the rules' over the brief's margin.
    scipy's HiGHS (dual simplex for one case, interior point with crossover for several). Above `DIRECT_LIMIT`
    candidates, member adding (Gilbert and Tyas 2003): solve on the short members (several cases: on the union of each
-   case's own optimum), read each candidate's virtual strain from the equilibrium duals, add those that break the
+   case's own optimum: only the members carrying force in it), read each candidate's virtual strain from the equilibrium duals, add those that break the
    optimality criterion by more than `ADD_TOL` (largest first), until none does or `ADD_STALL` rounds in a row gain
    nothing (degenerate duals can keep naming members that do not lower the volume).
 3. **Fewer members** where `min_member` binds: a member thinner than it costs its least area, so the sized volume is
@@ -34,15 +38,22 @@ The method, in order:
 5. **Sizing.** Area: the governing force over its allowable / margin; width = area / thickness, at least
    `rules.min_member`. A member in compression is checked for buckling as a pin-ended strip (length L, width w,
    thickness t, Euler with `rules.modulus`, the weaker of its two bending axes) and widened until its critical load
-   is the margin times its compression. Widths snap up to `rules.sizes` when given (a width over every size keeps its
-   own). Sized after merging: a merged chain buckles over its whole length.
+   is the margin times its compression. Widths snap up to `rules.sizes` when given (a width over every size raises
+   GrowError naming the member and the largest size). Sized after merging: a merged chain buckles over its whole
+   length.
+
+Forces (and the reactions) are rounded to `DIGITS` significant digits, so the layout is the same across BLAS
+builds; `Layout.residual` is the equilibrium residual of the rounded forces. A programme HiGHS stops on for any
+reason but infeasibility (an iteration or time limit, numerical trouble) raises GrowError saying so, never
+"infeasible".
 
 `Layout.volume` sums each member's L x width x thickness: where members are at their least width and cross near a
 node, that counts the shared material more than once (the drawn region, T2's, is the body's real volume).
-`rules.hollows == "cost"` is not in the objective: a closed opening is not linear in the member areas (deferred; the
-form's step fills openings where "refused"). The same brief gives the same layout, bit for bit."""
+`rules.hollows == "cost"` is not in the objective: a closed opening is not linear in the member areas. The form
+applies an interim rule instead (`form._fill_holes`: an opening under `hollow_cost` mm^2 is filled); the objective's
+own version is a carry-over. The same brief gives the same layout, bit for bit."""
 import math
-from dataclasses import dataclass
+import re
 
 import numpy as np
 import scipy.sparse as sp
@@ -68,6 +79,8 @@ METHOD_CASES = "highs-ipm"  # several: HiGHS interior point then crossover, fast
 HIGHS = {"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10}  # equilibrium held tight
 ADD_TOL = 1e-4          # member adding stops when no candidate beats the criterion by this (volume within it)
 ADD_STALL = 3           # or when this many rounds in a row gain less than ADD_TOL
+DIGITS = 9              # forces and reactions are rounded to this many significant digits
+_FIXES = re.compile(r"(u[+-]?)?(v[+-]?)?")
 
 
 def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) -> Layout:
@@ -89,20 +102,27 @@ def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) ->
     # forces back to newtons; members as node pairs
     pairs = [(int(g.mi[m]), int(g.mj[m]), forces[:, k] * g.fscale) for k, m in enumerate(chosen)]
     pairs = _merge(g, pairs)
-    pairs, residual = _equilibrium(g, pairs)
+    pairs, reaction, residual = _equilibrium(g, pairs)
     members, volume = [], 0.0
     for i, j, f in pairs:
         a, b = tuple(map(float, g.xy[i])), tuple(map(float, g.xy[j]))
         if b < a:
             a, b = b, a
         length = math.dist(a, b)
-        w = _width(f, length, brief.thickness, sig_t, sig_c, brief.margin, rules)
+        name = f"({a[0]:g}, {a[1]:g})-({b[0]:g}, {b[1]:g})"
+        w = _width(f, length, brief.thickness, sig_t, sig_c, brief.margin, rules, name)
         k = int(np.argmax(np.abs(f)))
         members.append(GrownMember(a=a, b=b, force=float(f[k]), forces=tuple(float(x) for x in f), width=w))
         volume += length * w * brief.thickness
     members.sort(key=lambda m: (m.a, m.b))
+    reactions = []
+    for p, _ in brief.supports:
+        n = g.point_index[(float(p[0]), float(p[1]))]
+        reactions.append(tuple((reaction[c].get((n, 0), 0.0), reaction[c].get((n, 1), 0.0))
+                               for c in range(len(g.F))))
     return Layout(members=tuple(members), volume=float(volume),
-                  envelope_volume=float(domain.area * brief.thickness), residual=float(residual))
+                  envelope_volume=float(domain.area * brief.thickness), residual=float(residual),
+                  reactions=tuple(reactions))
 
 
 # --- geometry ---------------------------------------------------------------------------------------------------
@@ -156,6 +176,16 @@ def _ring_samples(ring, h: float) -> list:
         p = ring.interpolate(k * length / count)
         out.append((float(p.x), float(p.y)))
     return out
+
+
+def _parse_fixes(fixes, at) -> list:
+    """A support's `fixes` as [(axis, sign)]: axis 0 u, 1 v; sign 0 either way, +1 or -1 a contact pushing only
+    that way. Raises GrowError naming a string it cannot read."""
+    m = _FIXES.fullmatch(fixes) if isinstance(fixes, str) and fixes else None
+    if m is None:
+        raise GrowError(f"grow: the support at ({float(at[0]):g}, {float(at[1]):g}) fixes {fixes!r}, which is none "
+                        "of 'u', 'v', 'uv' or a signed contact 'u+', 'u-', 'v+', 'v-' (combinable, e.g. 'u+v')")
+    return [(axis, {"": 0, "+": 1, "-": -1}[token[1:]]) for axis, token in enumerate(m.groups()) if token]
 
 
 class _Ground:
@@ -271,16 +301,24 @@ class _Ground:
                 node[2 * n] += f[0] / fmax
                 node[2 * n + 1] += f[1] / fmax
             self.F[c] = self.N.T @ node
-        # reactions: one free column per fixed direction of a support's node
-        seen, rcols = set(), []
+        # reactions: one column per fixed direction of a support's node, free or bounded to a contact's push
+        signs = {}   # (node, axis) -> the signs its supports allow (0: either)
         for p, fixes in brief.supports:
             n = index[(float(p[0]), float(p[1]))]
-            for axis, name in ((0, "u"), (1, "v")):
-                if name in fixes and (n, axis) not in seen:
-                    seen.add((n, axis))
-                    e = np.zeros(2 * nn)
-                    e[2 * n + axis] = 1.0
-                    rcols.append(self.N.T @ e)
+            for axis, sign in _parse_fixes(fixes, p):
+                signs.setdefault((n, axis), set()).add(sign)
+        rcols, self.rbounds, self.rkey = [], [], []
+        for (n, axis), allowed in sorted(signs.items()):
+            e = np.zeros(2 * nn)
+            e[2 * n + axis] = 1.0
+            rcols.append(self.N.T @ e)
+            # the column's r enters as B f + R r = F, so the reaction on the body is -r
+            if 0 in allowed or allowed == {1, -1}:
+                self.rbounds.append((None, None))
+            else:
+                self.rbounds.append((None, 0.0) if allowed == {1} else (0.0, None))
+            self.rkey.append((n, axis))
+        self.one_sided = any(b != (None, None) for b in self.rbounds)
         self.R = sp.csc_matrix(np.column_stack(rcols)) if rcols else sp.csc_matrix((dof, 0))
         chord = domain.buffer(SAGITTA * h)
         shapely.prepare(chord)
@@ -367,6 +405,23 @@ class _Hash:
 # --- the linear programme ---------------------------------------------------------------------------------------
 
 
+class _Trouble(GrowError):
+    """HiGHS stopped for a reason other than infeasibility: a limit or numerical trouble."""
+
+
+def _solved(res) -> bool:
+    """True when solved, False when infeasible (status 2); any other status (1 a limit, 3 unbounded, 4 numerical
+    trouble) raises `_Trouble` naming it: the brief is not shown infeasible."""
+    if res.status == 0:
+        return True
+    if res.status == 2:
+        return False
+    what = {1: "hit an iteration or time limit", 3: "found the programme unbounded",
+            4: "ran into numerical trouble"}.get(res.status, "stopped")
+    raise _Trouble(f"grow: the layout's linear programme {what} (HiGHS status {res.status}: {res.message}); this "
+                   "does not show the brief infeasible: try another spacing")
+
+
 class _Programme:
     """Least volume over the ground structure, all cases at once, in scaled units (tension allowable 1)."""
 
@@ -389,9 +444,9 @@ class _Programme:
         if C == 1:
             A_eq = sp.hstack([B, -B, g.R]).tocsr()
             cost = np.concatenate([L, L / self.rc, np.zeros(nr)])
-            bounds = [(0, None)] * (2 * n) + [(None, None)] * nr
+            bounds = [(0, None)] * (2 * n) + g.rbounds
             res = linprog(cost, A_eq=A_eq, b_eq=self.F[0], bounds=bounds, method=METHOD, options=HIGHS)
-            if res.status != 0:
+            if not _solved(res):
                 return None
             t, c = res.x[:n], res.x[n:2 * n]
             return t + c / self.rc, (t - c)[None, :], np.asarray(res.eqlin.marginals)[None, :]
@@ -409,10 +464,10 @@ class _Programme:
         cost = np.concatenate([L, np.zeros(width - n)])
         bounds = [(0, None)] * n
         for _ in range(C):
-            bounds += [(0, None)] * (2 * n) + [(None, None)] * nr
+            bounds += [(0, None)] * (2 * n) + g.rbounds
         res = linprog(cost, A_ub=sp.vstack(ub).tocsr(), b_ub=np.zeros(C * n), A_eq=sp.vstack(eq).tocsr(),
                       b_eq=self.F.reshape(-1), bounds=bounds, method=METHOD_CASES, options=HIGHS)
-        if res.status != 0:
+        if not _solved(res):
             return None
         x = res.x
         forces = np.empty((C, n))
@@ -432,13 +487,20 @@ class _Programme:
                 self._name_unreachable()
             return everything, out[1]
         out = None
+        short = 1.5 * math.sqrt(2) * g.h / g.scale * (1 + 1e-9)   # a node's grid neighbours, diagonals included
         if self.cases > 1:
-            # start from every case's own optimum (each found fast by its own member adding): the cases' members
-            # together carry every case, and the joint optimum mostly reuses them
-            seed = [_Programme(g, self.rc, (c,)).solve_adding()[0] for c in range(self.cases)]
+            # start from the members carrying force in each case's own optimum (each found fast by its own member
+            # adding) and the short members round every node: together they carry every case, the short ones give
+            # the duals a connected ground to read, and the joint optimum mostly reuses the cases' members. (Each
+            # case's whole working set, as before, made a joint programme twice the size for the same optimum.)
+            seed = [everything[g.length <= short]]
+            for c in range(self.cases):
+                idx, f = _Programme(g, self.rc, (c,)).solve_adding()
+                mag = np.abs(f[0])
+                seed.append(idx[mag > 1e-9 * max(float(mag.max(initial=0.0)), 1e-300)])
             chosen = np.unique(np.concatenate(seed))
             out = self.solve(chosen)
-        radius = 1.5 * math.sqrt(2) * g.h / g.scale * (1 + 1e-9)
+        radius = short
         while out is None:
             chosen = everything[g.length <= radius]
             out = self.solve(chosen) if len(chosen) else None
@@ -492,6 +554,9 @@ class _Programme:
                 if np.linalg.norm(null.T @ load) > 1e-6 * np.linalg.norm(load):
                     raise GrowError(f"grow: no member inside the space can carry the load at ({p[0]:g}, {p[1]:g})")
         points = ", ".join(f"({p[0]:g}, {p[1]:g})" for loads in g.case_loads for p, _ in loads)
+        if g.one_sided:
+            raise GrowError(f"grow: no member inside the space can carry the loads at {points} with the supports' "
+                            "one-sided contacts only pushing")
         raise GrowError(f"grow: no member inside the space can carry the loads at {points} together")
 
 
@@ -520,7 +585,8 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
 
     a0 = _areas(lp, forces)
     used = a0 > 1e-6 * a0.max()
-    best = (sized(chosen[used], forces[:, used]), chosen[used], forces[:, used])
+    start = sized(chosen[used], forces[:, used])
+    best = (start, chosen[used], forces[:, used])
     if best[0] <= 1.01 * float((g.length[chosen] * a0).sum()):
         return chosen, forces
     pool = chosen
@@ -537,7 +603,10 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
     for schedule in schedules:
         a = a0
         for weight in schedule:
-            out = lp.solve(pool, weight(a))
+            try:
+                out = lp.solve(pool, weight(a))
+            except _Trouble:
+                out = None
             if out is None:
                 break
             a = _areas(lp, out[1])
@@ -545,10 +614,19 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
             vol = sized(pool[now], out[1][:, now])
             if vol < best[0] * (1 - 1e-9):
                 best = (vol, pool[now], out[1][:, now])
-    # the plain least volume on the set found: forces in equilibrium, unweighted; where dropping the members that
-    # carried next to nothing left it unable to hold the loads, the plain optimum stands
-    out = lp.solve(best[1])
-    return (best[1], out[1]) if out is not None else (chosen, forces)
+    # the plain least volume on the set found: forces in equilibrium, unweighted; kept only where its own sized
+    # volume beats the plain start's (the unweighted re-solve may spread force back onto members at their least
+    # width), else (or where it cannot hold the loads) the plain optimum stands
+    try:
+        out = lp.solve(best[1])
+    except _Trouble:
+        out = None
+    if out is None:
+        return chosen, forces
+    now = _areas(lp, out[1]) > 0
+    if sized(best[1][now], out[1][:, now]) < start * (1 - 1e-9):
+        return best[1], out[1]
+    return chosen, forces
 
 
 def _clean(lp: _Programme, chosen, forces):
@@ -557,17 +635,21 @@ def _clean(lp: _Programme, chosen, forces):
     members carrying nothing. A re-solve that needs more than `DROP_COST` more plastic volume (the rest can hold the
     loads only as a near-mechanism, with large forces) is refused the same way."""
     g = lp.g
+    # against the volume before clean-up began, so rounds cannot compound DROP_COST
+    volume = float(g.length[chosen] @ _areas(lp, forces)) if len(chosen) else 0.0
     for _ in range(20):
         mag = np.abs(forces)
         if not mag.size:
             return chosen, forces
         top = np.maximum(mag.max(axis=1, keepdims=True), 1e-300)
-        volume = float(g.length[chosen] @ _areas(lp, forces))
         for frac in (DROP, 1e-3, 1e-4, 1e-6, 1e-9):
             big = (mag >= frac * top).any(axis=0)
             if big.all():
                 continue
-            out = lp.solve(chosen[big])
+            try:
+                out = lp.solve(chosen[big])
+            except _Trouble:
+                out = None
             if out is not None and float(g.length[chosen[big]] @ _areas(lp, out[1])) <= volume * (1 + DROP_COST):
                 chosen, forces = chosen[big], out[1]
                 break
@@ -605,10 +687,16 @@ def _merge(g: _Ground, pairs):
     return pairs
 
 
+def _sig(x: float, noise: float) -> float:
+    """`x` to `DIGITS` significant digits, 0 when under `noise` (the solvers' round-off, which differs by build)."""
+    return float(f"{x:.{DIGITS}g}") if abs(x) > noise else 0.0
+
+
 def _equilibrium(g: _Ground, pairs):
-    """The members' forces polished to equilibrium (each case's least-squares correction, the smallest that closes it
-    with the supports' reactions: the programme's tolerance matters where near-collinear members carry large forces),
-    and the worst residual left over the cases (N)."""
+    """The members' forces polished to equilibrium (the reactions first fitted to the forces, then each case's
+    least-squares correction, the smallest that closes it: the programme's tolerance matters where near-collinear
+    members carry large forces) and rounded to `DIGITS` significant digits; per case the reactions on the body,
+    {(node, axis): N}, rounded too; and the worst residual of the rounded forces over the cases (N)."""
     nn = len(g.xy)
     rows, cols, vals = [], [], []
     for k, (i, j, _) in enumerate(pairs):
@@ -621,18 +709,25 @@ def _equilibrium(g: _Ground, pairs):
     A = np.hstack([(g.N.T @ D).toarray(), g.R.toarray()])
     n = len(pairs)
     forces = np.array([p[2] for p in pairs]).reshape(n, len(g.F)) / g.fscale
-    worst = 0.0
+    Rd = g.R.toarray()
+    out = np.empty_like(forces)
+    worst, reactions = 0.0, []
     for c in range(len(g.F)):
-        x = np.concatenate([forces[:, c], np.zeros(A.shape[1] - n)])
+        r = np.zeros(Rd.shape[1])
+        if Rd.shape[1]:
+            r, *_ = np.linalg.lstsq(Rd, g.F[c] - A[:, :n] @ forces[:, c], rcond=None)
+        x = np.concatenate([forces[:, c], r])
         for _ in range(2):
             fix, *_ = np.linalg.lstsq(A, g.F[c] - A @ x, rcond=None)
             x = x + fix
-        forces[:, c] = x[:n]
-        worst = max(worst, float(np.abs(g.F[c] - A @ x).max(initial=0.0)) * g.fscale)
-    return [(i, j, forces[k] * g.fscale) for k, (i, j, _) in enumerate(pairs)], worst
+        newtons = np.array([_sig(v * g.fscale, 1e-12 * g.fscale) for v in x])
+        out[:, c] = newtons[:n]
+        reactions.append({key: -float(v) for key, v in zip(g.rkey, newtons[n:])})
+        worst = max(worst, float(np.abs(g.F[c] - A @ (newtons / g.fscale)).max(initial=0.0)) * g.fscale)
+    return [(i, j, out[k]) for k, (i, j, _) in enumerate(pairs)], reactions, worst
 
 
-def _width(f, length, t, sig_t, sig_c, margin, rules: GrowRules) -> float:
+def _width(f, length, t, sig_t, sig_c, margin, rules: GrowRules, name: str = "") -> float:
     tension = float(np.maximum(f, 0.0).max(initial=0.0))
     compression = float(np.maximum(-f, 0.0).max(initial=0.0))
     area = max(tension / sig_t, compression / sig_c)
@@ -644,6 +739,8 @@ def _width(f, length, t, sig_t, sig_c, margin, rules: GrowRules) -> float:
         w = max(w, thin if thin <= t else need / t ** 3)
     if rules.sizes:
         bigger = sorted(s for s in rules.sizes if s >= w - 1e-12)
-        if bigger:
-            w = float(bigger[0])
+        if not bigger:
+            raise GrowError(f"grow: the member {name} needs a width of {w:.4g}mm, over the largest size "
+                            f"{max(rules.sizes):g}mm; add a larger size, thicken the body or ease the loads")
+        w = float(bigger[0])
     return float(w)

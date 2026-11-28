@@ -2,10 +2,14 @@
 135deg, keeps at their ends, now and then an avoid beside them) drawn in every form keep the region's promises: inside
 the space and out of the avoid, every keep contained, one piece, openings ruled by the hollow rule and `min_gap`,
 loops closed and oriented; soft and boxy have no inside corner under `inside_r`, boxy's straight edges keep to the
-allowed directions."""
+allowed directions. Random trusses (panels with diagonals, so closed openings; their chords now and then on the
+space's edge; an avoid now and then grazing a member) keep the same promises and these: every member at least its
+width at mid-span, every opening and open slot at least `min_gap` across, every load and support point in the
+body; smooth has soft's openings."""
 import math
 
 import pytest
+import shapely
 from hypothesis import given
 from hypothesis import strategies as st
 from shapely.geometry import LineString, Polygon
@@ -97,3 +101,65 @@ def test_boxy_straight_edges_keep_to_the_directions(case):
     region = draw(lay, brief, rules, "boxy")
     chamfer = min(rules.outside_r, 0.45 * rules.min_member)
     assert straight_off_directions(region, brief, rules.directions, chamfer) == []
+
+
+@st.composite
+def trusses(draw_):
+    """(layout, brief, rules): a truss of nx x ny panels, each with one diagonal, its outer chords on the space's
+    edge or inside it, supports at two bottom nodes (in keeps), a load at a top node, now and then an avoid grazing a
+    member's side."""
+    nx, ny = draw_(st.integers(1, 3)), draw_(st.integers(1, 2))
+    px, py = draw_(st.floats(22, 40)), draw_(st.floats(22, 40))
+    least = draw_(st.floats(3.0, 5.0))
+    on_edge = draw_(st.booleans())
+    pad = 0.0 if on_edge else draw_(st.floats(2 * least, 12))
+    x0 = y0 = pad
+    node = {(i, j): (x0 + i * px, y0 + j * py) for i in range(nx + 1) for j in range(ny + 1)}
+    pairs = [((i, j), (i + 1, j)) for i in range(nx) for j in range(ny + 1)]
+    pairs += [((i, j), (i, j + 1)) for i in range(nx + 1) for j in range(ny)]
+    for i in range(nx):
+        for j in range(ny):
+            pairs.append(((i, j), (i + 1, j + 1)) if draw_(st.booleans()) else ((i + 1, j), (i, j + 1)))
+    members = [member(node[a], node[b], least * draw_(st.floats(1.0, 1.8)), draw_(st.floats(-3000, 3000)))
+               for a, b in pairs]
+    width, height = 2 * pad + nx * px, 2 * pad + ny * py
+    space = [[(0, 0), (width, 0), (width, height), (0, height)]]
+    left, right = node[(0, 0)], node[(nx, 0)]
+    keeps = [list(Polygon(square(*q, 1.2 * least)).intersection(Polygon(space[0])).exterior.coords)[:-1]
+             for q in (left, right)]
+    top = node[(draw_(st.integers(0, nx)), ny)]
+    avoid = []
+    if draw_(st.booleans()):
+        m = members[draw_(st.integers(0, len(members) - 1))]
+        a, b = (complex(*m.a), complex(*m.b))
+        d = (b - a) / abs(b - a)
+        side = 1j * d * (1 if draw_(st.booleans()) else -1)
+        r = draw_(st.floats(3, 8))
+        centre = (a + b) / 2 + side * (r + m.width / 2 * draw_(st.floats(0.2, 0.9)))
+        hole = Polygon(circle(centre.real, centre.imag, r))
+        lines = [LineString([p.a, p.b]) for p in members]
+        if (all(hole.distance(ln) > 0.2 for ln in lines) and all(hole.distance(Polygon(k)) > 1.0 for k in keeps)
+                and Polygon(space[0]).buffer(-(2 * least + 1)).contains(hole)
+                and hole.distance(shapely.Point(top)) > 2 * least):
+            avoid.append(circle(centre.real, centre.imag, r))
+    hollows = draw_(st.sampled_from(["free", "refused", "cost"]))
+    rules = rules_of(min_member=least, min_gap=draw_(st.floats(2.0, 8.0)), inside_r=draw_(st.sampled_from([0.0, 1.0])),
+                     outside_r=draw_(st.sampled_from([0.0, 1.0])), hollows=hollows,
+                     hollow_cost=draw_(st.floats(0, 600)) if hollows == "cost" else 0.0)
+    brief = brief_of(space, keeps, avoid, cases=(((top, (0.0, -1000.0)),),),
+                     supports=((left, "uv"), (right, "v")))
+    return layout_of(*members), brief, rules
+
+
+@pytest.mark.parametrize("form", ["soft", "boxy", "smooth"])
+@given(case=trusses())
+def test_truss_promises(form, case):
+    lay, brief, rules = case
+    region = draw(lay, brief, rules, form)
+    check_region(region, lay, brief, rules)
+
+
+@given(case=trusses())
+def test_smooth_has_soft_s_openings(case):
+    lay, brief, rules = case
+    assert len(draw(lay, brief, rules, "smooth").holes) == len(draw(lay, brief, rules, "soft").holes)

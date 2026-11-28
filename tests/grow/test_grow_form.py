@@ -21,8 +21,9 @@ def layout_of(*members) -> Layout:
     return Layout(members=tuple(members), volume=0.0, envelope_volume=0.0, residual=0.0)
 
 
-def brief_of(space, keep=(), avoid=()) -> Brief2D:
-    return Brief2D(space=tuple(space), keep=tuple(keep), avoid=tuple(avoid), cases=(), supports=(), thickness=10.0)
+def brief_of(space, keep=(), avoid=(), cases=(), supports=()) -> Brief2D:
+    return Brief2D(space=tuple(space), keep=tuple(keep), avoid=tuple(avoid), cases=tuple(cases),
+                   supports=tuple(supports), thickness=10.0)
 
 
 def square(cx, cy, h):
@@ -101,8 +102,31 @@ def end(seg):
     return seg[1][-1] if seg[0] == "spline" else seg[2]
 
 
+def mid_width(poly, m) -> float:
+    """The region's width square to member m through its mid-span: the piece of the normal line there holding the
+    mid-point (or the nearest piece), looked for within 2 widths either side."""
+    a, b = np.array(m.a, float), np.array(m.b, float)
+    d = (b - a) / np.linalg.norm(b - a)
+    n, mid, w = np.array([-d[1], d[0]]), (a + b) / 2, m.width
+    cut = shapely.LineString([mid - 2 * w * n, mid + 2 * w * n]).intersection(poly)
+    pieces = [g for g in shapely.get_parts(cut) if g.geom_type == "LineString"]
+    if not pieces:
+        return 0.0
+    return min(pieces, key=lambda g: g.distance(shapely.Point(mid))).length
+
+
+def narrow_left(poly, allowed, gap) -> float:
+    """The area of the body's complement (its holes and the outside: the space's edge and an avoid are no walls) a
+    disk of `gap` across cannot reach, inside the allowed region: an opening or an open slot under `gap`."""
+    minx, miny, maxx, maxy = poly.bounds
+    comp = shapely.box(minx - 50, miny - 50, maxx + 50, maxy + 50).difference(poly)
+    g = gap / 2
+    return comp.difference(comp.buffer(-g).buffer(g)).intersection(allowed.buffer(-0.05)).area
+
+
 def check_region(region: Region, lay: Layout, brief: Brief2D, rules: GrowRules):
-    """Inside the space and out of every avoid, every keep contained (to TOL), one piece, openings ruled."""
+    """Inside the space and out of every avoid, every keep contained (to TOL), one piece, openings and open slots at
+    least min_gap across, every member at least its width at mid-span, every load and support point in the body."""
     check_loops(region)
     assert len(region.outer) == 1
     poly = region_polygon(region, 0.02)
@@ -115,12 +139,17 @@ def check_region(region: Region, lay: Layout, brief: Brief2D, rules: GrowRules):
     for h in region.holes:
         hole = Polygon(loop_points(h, 0.02))
         assert rules.hollows != "refused" or hole.distance(forced) < 0.05, "a closed opening left when refused"
-        if hole.distance(forced) < 0.05:
-            continue  # the space's or an avoid's own opening
-        g = rules.min_gap / 2 - 0.02
-        if g > 0:
-            left = hole.difference(hole.buffer(-g).buffer(g))
-            assert left.area <= 0.02 * hole.length, f"an opening under min_gap {rules.min_gap} across"
+        if rules.hollows == "cost" and hole.distance(forced) >= 0.05:
+            assert hole.area >= rules.hollow_cost - 0.05 * hole.length, "a closed opening under hollow_cost left"
+    if rules.min_gap - 0.04 > 0:
+        assert narrow_left(poly, allowed, rules.min_gap - 0.04) <= 0.02 * poly.length, \
+            f"an opening or slot under min_gap {rules.min_gap} across"
+    for m in lay.members:
+        if math.dist(m.a, m.b) > 1e-6:
+            assert mid_width(poly, m) >= m.width - TOL, f"member {m.a}-{m.b} drawn {mid_width(poly, m):.4f} wide"
+    loose = poly.buffer(TOL)
+    for p in [q for case in brief.cases for q, _ in case] + [q for q, _ in brief.supports]:
+        assert loose.contains(shapely.Point(p)), f"the point {p} lies outside the drawn body"
 
 
 def tangent(seg, at_end: bool) -> np.ndarray:
@@ -299,12 +328,16 @@ def test_two_pieces_are_named():
 
 
 def test_avoid_is_cut_out_and_keeps_must_clear_it():
+    """An avoid grazing a member: the body clears it, and the member keeps its width by moving off it (a band of its
+    full width shifted away from the avoid), not by being cut to under its width."""
     lay, brief = v_case()
+    avoid = Polygon(circle(36, 22, 6.5))
     cut = brief_of(brief.space, brief.keep, [circle(36, 22, 6.5)])
     for form in FORMS:
         region = draw(lay, cut, rules_of(), form)
         check_region(region, lay, cut, rules_of())
-        assert region_polygon(region).area < region_polygon(draw(lay, brief, rules_of(), form)).area
+        assert region_polygon(region).intersection(avoid).area < 0.01
+        assert region_polygon(draw(lay, brief, rules_of(), form)).intersection(avoid).area > 1.0
     bad = brief_of(brief.space, brief.keep, [circle(10, 10, 3)])
     with pytest.raises(GrowFormError, match="keep\\[0\\]"):
         draw(lay, bad, rules_of(), "soft")
@@ -320,3 +353,114 @@ def test_deterministic():
     lay, brief = arch_case()
     for form in FORMS:
         assert draw(lay, brief, rules_of(), form) == draw(lay, brief, rules_of(), form)
+
+
+# --- review fixes: members at their width on a boundary, openings, smooth's topology ------------------------------
+
+
+def edge_case():
+    """A member laid along the space's bottom edge between two bosses, a strut up to a loaded boss, and a chord
+    across a bore (an avoid) straying into it by its sagitta, as the layout lays them."""
+    space = [[(0, 0), (120, 0), (120, 60), (0, 60)]]
+    keeps = [square(10, 6, 6), square(110, 6, 6), square(60, 50, 6)]
+    bore = circle(60, 22, 10, 48)
+    a, b = bore[40], bore[44]   # a chord of the bore's lower right
+    lay = layout_of(member((10, 0), (110, 0), 8, 2000), member((10, 6), (60, 50), 8, -1500),
+                    member((110, 6), (60, 50), 8, -1500), member(a, b, 6, 300), member((110, 6), a, 6, 300),
+                    member(b, (60, 50), 6, -300))
+    brief = brief_of(space, keeps, [bore], cases=((((60, 50), (0, -3000)),),),
+                     supports=(((10, 0), "uv"), ((110, 0), "v")))
+    return lay, brief
+
+
+@pytest.mark.parametrize("form", sorted(FORMS))
+def test_a_member_on_a_boundary_keeps_its_width(form):
+    """A member on the space's edge, or a chord straying into a bore, drawn at its full width at mid-span (it used to
+    be clipped to about half): the strip moves inward, one-sided."""
+    lay, brief = edge_case()
+    rules = rules_of()
+    region = draw(lay, brief, rules, form)
+    check_region(region, lay, brief, rules)
+    poly = region_polygon(region, 0.02)
+    assert mid_width(poly, lay.members[0]) >= 8 - TOL
+    assert mid_width(poly, lay.members[3]) >= 6 - TOL
+
+
+def slot_case():
+    """Two parallel members 10mm apart edge to edge, joined at one end only: a slot open to the outside."""
+    lay = layout_of(member((10, 20), (90, 20), 6), member((10, 36), (90, 36), 6), member((10, 20), (10, 36), 6))
+    return lay, brief_of([[(0, 0), (100, 0), (100, 60), (0, 60)]], [square(10, 28, 9)])
+
+
+@pytest.mark.parametrize("form", sorted(FORMS))
+def test_min_gap_rules_an_open_slot(form):
+    """min_gap holds for a slot open to the outside, not only for a closed opening: the 10mm slot is filled under a
+    12mm min_gap and left under a 6mm one."""
+    lay, brief = slot_case()
+    for gap, shut in ((12.0, True), (6.0, False)):
+        rules = rules_of(min_gap=gap, inside_r=1.0)
+        region = draw(lay, brief, rules, form)
+        check_region(region, lay, brief, rules)
+        assert region_polygon(region).contains(shapely.Point(60, 28)) == shut
+
+
+def truss13():
+    """A 13-member Pratt-like truss: a bottom chord of four panels, a top chord of two, three posts, four diagonals;
+    six triangular openings."""
+    bottom = [(0, 0), (40, 0), (80, 0), (120, 0), (160, 0)]
+    top = [(40, 40), (80, 40), (120, 40)]
+    pairs = list(zip(bottom, bottom[1:])) + list(zip(top, top[1:])) + list(zip(bottom[1:4], top))
+    pairs += [((0, 0), (40, 40)), ((40, 0), (80, 40)), ((80, 40), (120, 0)), ((120, 40), (160, 0))]
+    lay = layout_of(*(member(a, b, 6) for a, b in pairs))
+    brief = brief_of([[(-10, -10), (170, -10), (170, 50), (-10, 50)]], [square(0, 0, 5), square(160, 0, 5)],
+                     cases=((((80, 40), (0, -2000)),),), supports=(((0, 0), "uv"), ((160, 0), "v")))
+    return lay, brief
+
+
+def cantilever160():
+    """The reviewers' 160 x 80 cantilever: a tip load carried to two wall supports, laid out by the layout."""
+    from aicad.kernel.grow.layout import layout
+    brief = Brief2D(space=([(0, 0), (160, 0), (160, 80), (0, 80)],), keep=([(150, 30), (160, 30), (160, 50),
+                    (150, 50)],), avoid=(), cases=((((160, 40), (0, -5000)),),),
+                    supports=(((0, 10), "uv"), ((0, 70), "uv")), thickness=10.0, margin=2.0)
+    rules = GrowRules(min_member=4.0, min_gap=4.0, inside_r=1.0, outside_r=1.0, tension=150.0, compression=150.0,
+                      modulus=70_000.0)
+    return layout(brief, rules, spacing=10.0), brief, rules
+
+
+@pytest.mark.parametrize("case", ["truss13", "cantilever160"])
+def test_smooth_keeps_soft_s_openings(case):
+    """Smooth used to close the whole region by max(2 inside_r, min_member, half the widest member), filling a
+    truss's openings; it now closes as soft does and blends each joint within a disk, so it has soft's openings."""
+    if case == "truss13":
+        (lay, brief), rules = truss13(), rules_of(min_member=6.0, min_gap=4.0, inside_r=1.0)
+    else:
+        lay, brief, rules = cantilever160()
+    soft_ = draw(lay, brief, rules, "soft")
+    smooth_ = draw(lay, brief, rules, "smooth")
+    assert len(soft_.holes) >= (6 if case == "truss13" else 2)
+    assert len(smooth_.holes) == len(soft_.holes)
+    check_region(smooth_, lay, brief, rules)
+    check_region(soft_, lay, brief, rules)
+    # the joints are blended wider than soft's
+    assert region_polygon(smooth_).area > region_polygon(soft_).area
+
+
+def test_hollows_cost_fills_the_small_openings():
+    """hollows="cost" (the form's interim rule): a closed opening whose area is under hollow_cost (mm^2) is filled,
+    a larger one left. The truss's end panels are a third smaller than its middle ones."""
+    bottom = [(0, 0), (30, 0), (80, 0), (130, 0), (160, 0)]
+    top = [(30, 40), (80, 40), (130, 40)]
+    pairs = list(zip(bottom, bottom[1:])) + list(zip(top, top[1:])) + list(zip(bottom[1:4], top))
+    pairs += [((0, 0), (30, 40)), ((30, 0), (80, 40)), ((80, 40), (130, 0)), ((130, 40), (160, 0))]
+    lay = layout_of(*(member(a, b, 6) for a, b in pairs))
+    brief = brief_of([[(-10, -10), (170, -10), (170, 50), (-10, 50)]], [square(0, 0, 5), square(160, 0, 5)])
+    free = draw(lay, brief, rules_of(min_member=6.0, min_gap=4.0, inside_r=1.0), "soft")
+    areas = sorted(Polygon(loop_points(h, 0.05)).area for h in free.holes)
+    assert len(areas) == 6 and areas[1] < 0.8 * areas[2]
+    cut = (areas[1] + areas[2]) / 2
+    rules = rules_of(min_member=6.0, min_gap=4.0, inside_r=1.0, hollows="cost", hollow_cost=cut)
+    costed = draw(lay, brief, rules, "soft")
+    check_region(costed, lay, brief, rules)
+    kept = sorted(Polygon(loop_points(h, 0.05)).area for h in costed.holes)
+    assert kept == pytest.approx(areas[2:], rel=1e-4)

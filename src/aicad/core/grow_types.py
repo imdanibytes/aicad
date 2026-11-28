@@ -13,10 +13,12 @@ class GrowRules:
     `min_member`: the thinnest member width in the plane; `min_gap`: the narrowest opening; `inside_r`, `outside_r`:
     the least radius at an inside and an outside corner (0 allows sharp); `taper_deg`: the draft on the extruded side
     (0 for none); `directions`: the member angles allowed, in degrees mod 180 to the plane's u axis (None: any),
-    matched to 1deg; `hollows`: a closed opening is "free", "cost" (adds `hollow_cost` mm^2 to the objective) or
-    "refused" (filled); `sizes`: discrete widths members snap up to (None: any); `tension`, `compression`: the
-    allowable stresses before the brief's margin; `modulus` (MPa) the material's Young's modulus, for the compression
-    members' buckling check (default 200 GPa, a steel's: a process hook sets its material's)."""
+    matched to 1deg; `hollows`: a closed opening is "free", "cost" or "refused" (filled); under "cost" the form fills
+    a closed opening whose area is under `hollow_cost` (mm^2: a core is not worth so small an opening; an interim
+    rule, the objective's own cost of a core is a carry-over); `sizes`: discrete widths members snap up to (None:
+    any; a member needing more than the largest raises GrowError); `tension`, `compression`: the allowable stresses
+    before the brief's margin; `modulus` (MPa) the material's Young's modulus, for the compression members' buckling
+    check (default 200 GPa, a steel's: a process hook sets its material's)."""
 
     min_member: float
     min_gap: float
@@ -41,7 +43,9 @@ class GrowError(AicadError, ValueError):
 class Brief2D:
     """What a planar grown body must do. `space`: the outer loop then hole loops, each a list of (u, v) (closed
     implicitly); `keep`, `avoid`: tuples of loops; `cases`: load cases, each a tuple of ((u, v), (fu, fv));
-    `supports`: ((u, v), fixes) with fixes "uv", "u" or "v"; `thickness` (mm) the extrusion's; `margin` the safety
+    `supports`: ((u, v), fixes) with fixes "uv", "u" or "v" (held both ways along those axes) or a signed contact
+    "u+", "u-", "v+", "v-", combinable ("u+v", "u-v+"): a face that can only push the body the way its sign names
+    (a register, a seat; it never pulls); any other string raises GrowError; `thickness` (mm) the extrusion's; `margin` the safety
     factor on the allowables."""
 
     space: tuple
@@ -69,12 +73,15 @@ class GrownMember:
 @dataclass(frozen=True)
 class Layout:
     """The members, their total `volume` (mm^3), the `envelope_volume` (the space minus avoid, times the thickness)
-    and the worst equilibrium `residual` over the cases (N)."""
+    and the worst equilibrium `residual` over the cases (N). `reactions`: per support, in the brief's order, per case,
+    the (u, v) reaction the support puts on the body (N; a support sharing its point with another reports their sum;
+    a direction it does not fix 0)."""
 
     members: tuple
     volume: float
     envelope_volume: float
     residual: float
+    reactions: tuple = ()
 
 
 class GrowFormError(AicadError, ValueError):

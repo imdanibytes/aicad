@@ -15,7 +15,21 @@ Segments, in plane coordinates (u, v), mm:
   `points[-1]`, not-a-knot ends).
 
 An outer loop runs counter-clockwise, a hole clockwise (the region always on the left), and each segment ends where
-the next starts."""
+the next starts.
+
+What every form keeps:
+
+- **Members at their width.** A member whose centred strip the space's edge or an avoid would clip at mid-span (one
+  laid along the edge, a chord of a bore) gets a band of its full width shifted to the inside (`_bands`), so its
+  drawn width at mid-span is at least its sized width (to `TOL`).
+- **Openings.** Every opening, closed or a slot open to the outside, is at least `min_gap` across: what of the
+  body's complement a disk of `min_gap` cannot reach is filled. A closed opening is then filled when the process
+  refuses hollows, or under `hollows="cost"` when its area is under `hollow_cost` (mm^2; an interim rule: the
+  objective-level cost of a core, priced from the material, is a carry-over).
+- **Smooth keeps soft's topology.** Smooth closes the region as soft does and blends each joint locally (a wider
+  closing within a disk round the node, its radius capped below the inradius of the openings near it), so it has
+  soft's openings; its splines only deviate outward from the exact outline (to `TOL` / 4 inward), so no member is
+  thinned, and a region that then breaks a promise falls back to the exact outline."""
 import itertools
 import math
 from dataclasses import dataclass
@@ -34,6 +48,7 @@ TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps
 FIT = 0.004     # mm: a rebuilt loop's largest distance from the boolean outline
 STRAIGHT = 2e-4  # mm: the vertices of a straight run lie this near its line (the booleans' noise, under an arc's sag)
 QUAD = 64       # polygon segments per quarter circle in the booleans
+BLEND_QUAD = 12  # and in smooth's joint blends (the splines smooth them after)
 _HAIR = 1e-5    # mm: pieces made to touch are grown this much, so the booleans fuse them
 _CRUMB = 2e-3   # mm: an outline's vertices nearer than this are one
 _ON = 1e-4      # mm: a vertex this near the space, avoid or a keep's outline lies on it (a forced edge)
@@ -127,11 +142,11 @@ def _polys(geom) -> list:
     return [g for g in shapely.get_parts(geom) if isinstance(g, Polygon) and not g.is_empty]
 
 
-def _close(x, r):
+def _close(x, r, quad=QUAD):
     """Morphological closing: inside corners rounded to `r`, gaps under 2r filled, outside corners kept."""
     if r <= 0:
         return x
-    return x.buffer(r, quad_segs=QUAD).buffer(-r, quad_segs=QUAD)
+    return x.buffer(r, quad_segs=quad).buffer(-r, quad_segs=quad)
 
 
 def _open(x, r, *, lines, bevel=False):
@@ -147,21 +162,35 @@ def _open(x, r, *, lines, bevel=False):
     return unary_union([opened, *back]) if back else opened
 
 
+def _complement(x):
+    """Everything round `x` that is not `x` (its holes and the outside, to a margin past its bounds): the space's
+    edge and an avoid are not walls, so a gap between the body and them is open, not a slot."""
+    minx, miny, maxx, maxy = x.bounds
+    pad = max(maxx - minx, maxy - miny) + 1.0
+    return shapely.box(minx - pad, miny - pad, maxx + pad, maxy + pad).difference(x)
+
+
+def _narrow(c, g):
+    """What of the region `c` a disk of radius `g` cannot reach (c minus its opening by g)."""
+    return c.difference(c.buffer(-g, quad_segs=QUAD).buffer(g, quad_segs=QUAD))
+
+
 def _fill_holes(x, rules: GrowRules, allowed):
-    """Closed openings filled when the process refuses them, else narrowed to at least `min_gap` across."""
+    """Every opening, closed or open to the outside, made at least `min_gap` across (what of the complement a disk of
+    `min_gap` cannot reach is filled); then each closed opening filled when the process refuses hollows, or under
+    "cost" when its area (in the allowed region) is under `hollow_cost` mm^2."""
+    if rules.min_gap > 0 and not x.is_empty:
+        fill = _narrow(_complement(x), rules.min_gap / 2).intersection(allowed)
+        if not fill.is_empty:  # grown a hair, so it fuses with the region round it rather than abut it
+            x = unary_union([x, fill.buffer(_HAIR, join_style="mitre").intersection(allowed)])
+    if rules.hollows not in ("refused", "cost"):
+        return x
     fills = []
     for p in _polys(x):
         for ring in p.interiors:
             h = Polygon(ring)
-            if rules.hollows == "refused":
-                fill = h
-            elif rules.min_gap > 0:
-                g = rules.min_gap / 2
-                fill = h.difference(h.buffer(-g, quad_segs=QUAD).buffer(g, quad_segs=QUAD))
-            else:
-                continue
-            if not fill.is_empty:  # grown a hair, so it fuses with the region round it rather than abut it
-                fills.append(fill.buffer(_HAIR, join_style="mitre").intersection(allowed))
+            if rules.hollows == "refused" or h.intersection(allowed).difference(x).area < rules.hollow_cost:
+                fills.append(h.buffer(_HAIR, join_style="mitre").intersection(allowed))
     return unary_union([x, *fills]) if fills else x
 
 
@@ -321,6 +350,49 @@ def _tapered(layout: Layout):
     return unary_union(shapes or [Polygon()])
 
 
+def _room(p, n, w, allowed):
+    """Along the line through p in direction n, the allowed interval (s_lo, s_hi) holding p, or the nearest one,
+    looked for within 2w either side (an end at the search's reach is open: +-inf); None when there is none."""
+    reach = 2 * w
+    cut = LineString([p - reach * n, p + reach * n]).intersection(allowed)
+    best = None
+    for piece in shapely.get_parts(cut):
+        if piece.geom_type != "LineString" or piece.length <= 0:
+            continue
+        s = (np.asarray(piece.coords) - p) @ n
+        lo, hi = float(s.min()), float(s.max())
+        far = 0.0 if lo <= 1e-9 <= hi + 2e-9 else min(abs(lo), abs(hi))
+        if best is None or far < best[0]:
+            best = (far, -math.inf if lo <= -reach + 1e-9 else lo, math.inf if hi >= reach - 1e-9 else hi)
+    return best[1:] if best else None
+
+
+def _bands(layout: Layout, allowed) -> list:
+    """For each member the space's edge or an avoid would clip in its middle half (a member laid along the edge, a
+    chord of a bore straying across it), a band of its full width, flat-ended at its nodes, shifted square to it
+    into the allowed side (a one-sided strip): the centred strip clipped there would leave it about half wide."""
+    out = []
+    for m in layout.members:
+        a, b = np.array(m.a, float), np.array(m.b, float)
+        length = float(np.linalg.norm(b - a))
+        if length < 1e-9:
+            continue
+        d = (b - a) / length
+        n, w = _left(d), m.width
+        lo, hi = -math.inf, math.inf
+        for t in (0.25, 0.375, 0.5, 0.625, 0.75):
+            room = _room(a + t * (b - a), n, w, allowed)
+            if room is None:
+                break
+            lo, hi = max(lo, room[0]), min(hi, room[1])
+        else:
+            if lo <= -w / 2 + 1e-9 and hi >= w / 2 - 1e-9:
+                continue   # the centred strip fits
+            s0 = min(max(-w / 2, lo), hi - w) if hi - lo >= w else lo
+            out.append(Polygon([a + s0 * n, b + s0 * n, b + (s0 + w) * n, a + (s0 + w) * n]))
+    return out
+
+
 # --- the region per form ----------------------------------------------------------------------------------------
 
 
@@ -330,7 +402,7 @@ def _region(members, layout, brief, rules, *, close_r, open_r, bevel=False):
     allowed = _allowed(brief)
     keeps = _keeps(brief, allowed)
     lines = _centrelines(layout, allowed)
-    x = unary_union([members, *keeps])
+    x = unary_union([members, *_bands(layout, allowed), *keeps])
     x = _close(x, close_r).intersection(allowed)
     if open_r > 0:
         x = unary_union([_open(x, open_r, lines=lines, bevel=bevel), *keeps])  # the keeps' corners put back
@@ -365,27 +437,90 @@ def boxy(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
 
 
 def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
-    """Compound curves: members tapered with the forces they gather, joins closed wide, each free run of the outline
-    one cubic spline (one periodic spline per loop when nothing on it is forced); the runs lying on the space's,
-    an avoid's or a keep's outline stay exact lines and arcs, so the machined faces stay crisp."""
-    widest = max((m.width for m in layout.members), default=rules.min_member)
-    close_r = max(2 * rules.inside_r, rules.min_member, 0.5 * widest)
+    """Compound curves: members tapered with the forces they gather, the region closed as soft's (so it has soft's
+    openings) and each joint blended wide within a disk round it (`_blend`), each free run of the outline one cubic
+    spline (one periodic spline per loop when nothing on it is forced), deviating from the exact outline outward
+    only; the runs lying on the space's, an avoid's or a keep's outline stay exact lines and arcs, so the machined
+    faces stay crisp."""
+    close_r = max(2 * rules.inside_r, 0.5 * rules.min_member)   # soft's
     open_r = min(max(rules.outside_r, 0.25 * rules.min_member), 0.45 * rules.min_member)
     x, allowed, keeps = _region(_tapered(layout), layout, brief, rules, close_r=close_r, open_r=open_r)
+    x = _blend(x, layout, rules, allowed, keeps)
     forced = unary_union([allowed.boundary, *[k.boundary for k in keeps]])
     keep = unary_union(keeps) if keeps else Polygon()
     step = min(max(rules.min_member / 2, 0.5), 3.0)
     deviation = max(0.25 * rules.min_member, 4 * FIT)
+    body = x.buffer(-TOL / 4)   # a spline may not reach in past this: it deviates outward only
     p = orient(x, 1.0)
-    outer = _smooth_loop(p.exterior, forced, allowed, keep, step, deviation)
-    holes = tuple(_smooth_loop(r, forced, allowed, keep, step, deviation) for r in p.interiors)
+    outer = _smooth_loop(p.exterior, forced, allowed, keep, body, step, deviation)
+    holes = tuple(_smooth_loop(r, forced, allowed, keep, body, step, deviation) for r in p.interiors)
     region = Region((outer,), holes)
     # each spline was checked against its own run; the whole region once more (a spline may round a keep's corner
-    # a run's check cannot see), else the smooth shape's exact outline
-    return region if _keeps_promise(region, allowed, keeps) else _exact(x)
+    # or narrow an opening a run's check cannot see), else the smooth shape's exact outline
+    return region if _promises(region, x, allowed, keeps, rules) else _exact(x)
 
 
-def _keeps_promise(region: Region, allowed, keeps) -> bool:
+def _node_blends(layout: Layout, rules: GrowRules) -> list:
+    """Per joint of two or more members not in line: (node, closing radius, disk radius). The radius is the old
+    global one, local: at least the min member and half the widest member there; the disk reaches past where a
+    fillet of that radius between the joint's narrowest pair of members ends (or half the shortest member)."""
+    out = []
+    lengths = [math.dist(m.a, m.b) for m in layout.members]
+    for node, ends in sorted(_ends(layout).items()):
+        if len(ends) < 2:
+            continue
+        angles = sorted(math.atan2(d[1], d[0]) for _, d, _ in ends)
+        gaps = [(b - a) % (2 * math.pi) for a, b in zip(angles, angles[1:] + angles[:1])]
+        tight = min(gaps)
+        if tight > math.pi - 1e-6:
+            continue   # two members in line: nothing to blend
+        h = max(hw for _, _, hw in ends)
+        r = max(2 * rules.inside_r, rules.min_member, h)
+        reach = (r + h) / math.tan(max(tight, math.radians(10)) / 2)
+        shortest = min(lengths[i] for i, _, _ in ends)
+        out.append((np.array(node), r, r + h + min(reach, 0.5 * shortest)))
+    return out
+
+
+def _blend(x, layout, rules, allowed, keeps):
+    """Soft's region `x` with each joint blended: a closing of `x` by the joint's radius kept within its disk. The
+    radius is capped at 0.9 of the inradius of each opening (in the allowed region) near the disk, so no opening is
+    filled; where blending still changed the openings' count (a neck pinched), the radii are halved, then dropped."""
+    blends = _node_blends(layout, rules)
+    if not blends:
+        return x
+    openings = [(o, _inradius(o)) for o in _polys(allowed.difference(x)) if o.area > 1e-9]
+    holes = sum(len(p.interiors) for p in _polys(x))
+    for scale in (1.0, 0.5, 0.25):
+        adds = []
+        for o, r, reach in blends:
+            disk = Point(o).buffer(reach, quad_segs=BLEND_QUAD)
+            cap = min([0.9 * rho for poly, rho in openings if poly.distance(disk) <= 2 * r] or [math.inf])
+            rr = min(r * scale, cap)
+            if rr <= 1e-6:
+                continue
+            near = x.intersection(Point(o).buffer(reach + 2 * rr, quad_segs=BLEND_QUAD)).simplify(0.01)
+            adds.append(_close(near, rr, BLEND_QUAD).intersection(disk))
+        y = unary_union([x, *adds]).intersection(allowed)
+        y = _fill_holes(unary_union([y, *keeps]), rules, allowed)
+        try:
+            y = _one_piece(y, layout, keeps)
+        except GrowFormError:
+            continue
+        if len(y.interiors) == holes:
+            return y
+    return x
+
+
+def _inradius(poly) -> float:
+    """The radius of the largest disk inside `poly`."""
+    line = shapely.maximum_inscribed_circle(poly, tolerance=max(1e-3, 1e-4 * math.sqrt(poly.area)))
+    return float(line.length)
+
+
+def _promises(region: Region, x, allowed, keeps, rules: GrowRules) -> bool:
+    """The drawn region inside the space and out of avoid, every keep in it (to TOL), and its openings no narrower
+    under min_gap than the exact outline `x` left them."""
     try:
         drawn = region_polygon(region, 0.05)
     except ValueError:
@@ -393,7 +528,16 @@ def _keeps_promise(region: Region, allowed, keeps) -> bool:
     if not drawn.is_valid or not allowed.buffer(TOL / 2).contains(drawn):
         return False
     loose = drawn.buffer(TOL / 2)
-    return all(loose.contains(k) for k in keeps)
+    if not all(loose.contains(k) for k in keeps):
+        return False
+    if rules.min_gap > 2 * TOL:
+        # slivers a spline's sag leaves at the ends of its run (where it meets a crisp face) are let through: the
+        # narrow area may grow by a 5um-wide strip along the outline at most
+        g = rules.min_gap / 2 - TOL
+        before = _narrow(_complement(x), g).intersection(allowed).area
+        if _narrow(_complement(drawn), g).intersection(allowed).area > before + 0.005 * drawn.length:
+            return False
+    return True
 
 
 FORMS = {"soft": soft, "boxy": boxy, "smooth": smooth}
@@ -684,34 +828,70 @@ def _taubin(p, closed, rounds=4):
     return q
 
 
-def _spline_run(w, closed, allowed, keep, outline, step, deviation):
-    """One spline through a free run of the outline, smoothed, staying in the space, out of every avoid and keep
-    and within `deviation` of the outline; None when no spacing tried keeps to that."""
+def _spline_run(w, closed, allowed, keep, body, outline, step, deviation):
+    """One spline through a free run of the outline, smoothed, staying in the space, out of every avoid and keep,
+    out of `body` (the exact region shrunk by TOL / 4: it deviates outward only, so it thins no member) and within
+    `deviation` of the outline; None when no spacing tried keeps to that."""
     inside = allowed.buffer(-TOL / 4)
-    for spacing, rounds in ((step, 4), (step / 2, 2), (step / 4, 0)):
+    loose = allowed.buffer(TOL / 2)
+    hard = keep.buffer(-TOL / 2) if not keep.is_empty else keep
+    for spacing, rounds in ((step, 4), (step / 2, 2), (step / 2, 0), (step / 4, 0)):
         p = _resample(w, spacing, closed)
-        q = _taubin(p, closed, rounds) if rounds else p
-        bad = ~shapely.contains_xy(inside, q[:, 0], q[:, 1]) | shapely.contains_xy(keep, q[:, 0], q[:, 1])
+        # the points pushed out a hair (the region is on the loop's left), so the spline's sag between them stays
+        # outside the body; an open run's ends stay where the forced runs meet them
+        e = (np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)) if closed else np.gradient(p, axis=0)
+        out = np.column_stack([e[:, 1], -e[:, 0]]) / np.maximum(np.hypot(*e.T), 1e-12)[:, None]
+        if not closed:
+            out[0] = out[-1] = 0
+        p = p + (TOL / 4) * out
+        q = _taubin(p, closed, rounds) if rounds else p.copy()
+        bad = (~shapely.contains_xy(inside, q[:, 0], q[:, 1]) | shapely.contains_xy(keep, q[:, 0], q[:, 1])
+               | shapely.contains_xy(body, q[:, 0], q[:, 1]))
         q[bad] = p[bad]
+        q = _outward(q, out, closed, body, min(0.05, spacing / 8))
         seg = ("spline", tuple(_pt(v) for v in q), closed)
         s = segment_points(seg, min(0.05, spacing / 8))
-        loose = allowed.buffer(TOL / 2)
-        hard = keep.buffer(-TOL / 2) if not keep.is_empty else keep
         if (shapely.contains_xy(loose, s[:, 0], s[:, 1]).all()
                 and not (not hard.is_empty and shapely.contains_xy(hard, s[:, 0], s[:, 1]).any())
+                and not shapely.contains_xy(body, s[:, 0], s[:, 1]).any()
                 and shapely.distance(shapely.points(s), outline).max() <= deviation):
             return seg
     return None
 
 
-def _smooth_loop(ring, forced, allowed, keep, step, deviation) -> GrownLoop:
+def _outward(q, out, closed, body, step, rounds=8):
+    """The spline's points `q` pushed out along `out` (their outward normals) where the spline between them dips
+    into `body`, each by its deepest dip near it, until it dips nowhere (or `rounds` pass)."""
+    edge = body.boundary
+    shapely.prepare(edge)
+    for _ in range(rounds):
+        cs, length = _spline(q, closed)
+        knots = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(np.vstack([q, q[:1]]) if closed else q,
+                                                                  axis=0).T))])
+        t = np.linspace(0, length, max(3, math.ceil(length / step)) + 1)
+        s = cs(t)
+        bad = shapely.contains_xy(body, s[:, 0], s[:, 1])
+        if not bad.any():
+            break
+        depth = shapely.distance(shapely.points(s[bad]), edge) + TOL / 8
+        k = np.searchsorted(knots, t[bad])
+        nearer = np.where(np.abs(knots[np.clip(k - 1, 0, len(knots) - 1)] - t[bad])
+                          <= np.abs(knots[np.clip(k, 0, len(knots) - 1)] - t[bad]), k - 1, k)
+        nearer = np.clip(nearer, 0, len(knots) - 1) % len(q) if closed else np.clip(nearer, 0, len(q) - 1)
+        push = np.zeros(len(q))
+        np.maximum.at(push, nearer, depth)
+        q = q + 1.5 * push[:, None] * out
+    return q
+
+
+def _smooth_loop(ring, forced, allowed, keep, body, step, deviation) -> GrownLoop:
     p = _ring(ring.coords)
     outline = LineString(np.vstack([p, p[:1]]))
     on = shapely.distance(shapely.points(p), forced) <= _ON
     mids = (p + np.roll(p, -1, axis=0)) / 2
     edge = on & np.roll(on, -1) & (shapely.distance(shapely.points(mids), forced) <= _ON)  # edge k: p[k] -> p[k+1]
     if not edge.any():
-        seg = _spline_run(p, True, allowed, keep, outline, step, deviation)
+        seg = _spline_run(p, True, allowed, keep, body, outline, step, deviation)
         return GrownLoop((seg,) if seg else tuple(_fit_closed(p)))
     if edge.all():
         return GrownLoop(tuple(_fit_closed(p)))
@@ -727,7 +907,7 @@ def _smooth_loop(ring, forced, allowed, keep, step, deviation) -> GrownLoop:
         if e[k]:
             segs += _fit_open(w)
         else:
-            seg = _spline_run(w, False, allowed, keep, outline, step, deviation) if len(w) > 2 else None
+            seg = _spline_run(w, False, allowed, keep, body, outline, step, deviation) if len(w) > 2 else None
             segs += [seg] if seg else _fit_open(w)
         k = j
     return GrownLoop(tuple(segs))

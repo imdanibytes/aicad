@@ -33,6 +33,7 @@ TUBE = Process("tube", "cut from round tube stock, its ends coped to the tubes i
                lints_module="aicad.kits.weld.kernel.tube_lints", lint_infos=TUBE_LINTS, machined=True,
                pack="aicad.kits.weld.kernel.fab_welds", drawing="aicad.kits.weld.kernel.fab_welds:drawing_notes",
                scopable=("hole-edge",), blank="aicad.kits.weld.kernel.tube_lints:blank",
-               unlisted_holes=False)  # its bore and vents: welds.md lists them
+               unlisted_holes=False,  # its bore and vents: welds.md lists them
+               grow="aicad.kits.weld.tube_rules:grow_rules")
 
 PROCESSES = (TUBE,)  # the kit's `processes`, in this order

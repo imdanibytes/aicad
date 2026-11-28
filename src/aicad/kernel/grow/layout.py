@@ -18,7 +18,9 @@ The method, in order:
 2. **Least volume** (Dorn, Gomory and Greenberg 1964), every case at once: per case each member's force splits into
    tension and compression parts, equilibrium holds at every node (or keep) with the supports' reactions free. One
    case: minimise sum L (t / sigma_t + c / sigma_c). Several: an area a_i per member with each case's
-   t / sigma_t + c / sigma_c within it, minimise sum L_i a_i. The allowables are the rules' over the brief's margin.
+   t / sigma_t + c / sigma_c within it, minimise sum L_i a_i. The allowables are the rules' over the brief's margin,
+   each member's at its own angle (`GrowRules.at`: the same for every member unless the rules are orthotropic, wood
+   along its grain or a print across its layers).
    scipy's HiGHS (dual simplex for one case, interior point with crossover for several). Above `DIRECT_LIMIT`
    candidates, member adding (Gilbert and Tyas 2003): solve on the short members (several cases: on the union of each
    case's own optimum), read each candidate's virtual strain from the equilibrium duals, add those that break the
@@ -33,7 +35,7 @@ The method, in order:
    load, support or keep there) merge into one member.
 5. **Sizing.** Area: the governing force over its allowable / margin; width = area / thickness, at least
    `rules.min_member`. A member in compression is checked for buckling as a pin-ended strip (length L, width w,
-   thickness t, Euler with `rules.modulus`, the weaker of its two bending axes) and widened until its critical load
+   thickness t, Euler with the rules' modulus at its angle, the weaker of its two bending axes) and widened until its critical load
    is the margin times its compression. Widths snap up to `rules.sizes` when given (a width over every size keeps its
    own). Sized after merging: a merged chain buckles over its whole length.
 
@@ -80,8 +82,8 @@ def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) ->
     tol = 1e-7 * scale
     h = spacing if spacing else max(rules.min_member, math.sqrt(domain.area / TARGET_NODES))
     g = _Ground(brief, rules, domain, keeps, h, scale, tol)
-    sig_t, sig_c = rules.tension / brief.margin, rules.compression / brief.margin
-    lp = _Programme(g, sig_c / sig_t)
+    sig_t = rules.tension / brief.margin
+    lp = _Programme(g)
     chosen, forces = lp.solve_adding()
     least = rules.min_member * brief.thickness * sig_t / g.fscale   # min_member's area, scaled
     chosen, forces = _fewer(lp, chosen, forces, least)
@@ -96,7 +98,9 @@ def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) ->
         if b < a:
             a, b = b, a
         length = math.dist(a, b)
-        w = _width(f, length, brief.thickness, sig_t, sig_c, brief.margin, rules)
+        tension, compression, modulus = rules.at(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])))
+        w = _width(f, length, brief.thickness, tension / brief.margin, compression / brief.margin, brief.margin,
+                   modulus, rules)
         k = int(np.argmax(np.abs(f)))
         members.append(GrownMember(a=a, b=b, force=float(f[k]), forces=tuple(float(x) for x in f), width=w))
         volume += length * w * brief.thickness
@@ -324,6 +328,15 @@ class _Ground:
         self.unit = d / length[:, None]
         self.length = length / self.scale   # scaled
         self.full_length_mm = length
+        # each member's allowables over the margin-free tension allowable along u (`GrowRules.at`): 1 and
+        # compression / tension for every member of isotropic rules
+        if rules.along is None or rules.across is None:
+            self.st = np.ones(len(self.mi))
+            self.sc = np.full(len(self.mi), rules.compression / rules.tension)
+        else:
+            ang = np.degrees(np.arctan2(self.unit[:, 1], self.unit[:, 0]))
+            at = np.array([rules.at(float(a))[:2] for a in ang]).reshape(-1, 2)
+            self.st, self.sc = at[:, 0] / rules.tension, at[:, 1] / rules.tension
 
     def bmat(self, idx) -> sp.csr_matrix:
         """Equilibrium columns of members `idx`: freedoms x members (B f = load, tension +)."""
@@ -368,10 +381,11 @@ class _Hash:
 
 
 class _Programme:
-    """Least volume over the ground structure, all cases at once, in scaled units (tension allowable 1)."""
+    """Least volume over the ground structure, all cases at once, in scaled units (the rules' tension allowable 1;
+    each member's own allowables `g.st`, `g.sc` in those units)."""
 
-    def __init__(self, g: _Ground, ratio_c: float, cases=None):
-        self.g, self.rc = g, ratio_c
+    def __init__(self, g: _Ground, cases=None):
+        self.g = g
         self.F = g.F if cases is None else g.F[list(cases)]
         self.cases = len(self.F)
 
@@ -380,30 +394,32 @@ class _Programme:
         member's cost is its length times `weight` (1 by default).
 
         Per case each force splits into tension t >= 0 and compression c >= 0 (f = t - c). One case: minimise
-        sum L (t + c / ratio) with B (t - c) + R r = F. Several: an area a per member with t + c / ratio <= a in
-        every case, minimise sum L a. The duals of equilibrium are the virtual displacements member adding reads."""
+        sum L (t / st + c / sc) with B (t - c) + R r = F. Several: an area a per member with t / st + c / sc <= a in
+        every case, minimise sum L a (st, sc each member's allowables). The duals of equilibrium are the virtual displacements member adding reads."""
         g, C, n = self.g, self.cases, len(idx)
         nr = g.R.shape[1]
         B = g.bmat(idx)
         L = g.length[idx] if weight is None else g.length[idx] * weight
+        st, sc = g.st[idx], g.sc[idx]
         if C == 1:
             A_eq = sp.hstack([B, -B, g.R]).tocsr()
-            cost = np.concatenate([L, L / self.rc, np.zeros(nr)])
+            cost = np.concatenate([L / st, L / sc, np.zeros(nr)])
             bounds = [(0, None)] * (2 * n) + [(None, None)] * nr
             res = linprog(cost, A_eq=A_eq, b_eq=self.F[0], bounds=bounds, method=METHOD, options=HIGHS)
             if res.status != 0:
                 return None
             t, c = res.x[:n], res.x[n:2 * n]
-            return t + c / self.rc, (t - c)[None, :], np.asarray(res.eqlin.marginals)[None, :]
+            return t / st + c / sc, (t - c)[None, :], np.asarray(res.eqlin.marginals)[None, :]
         # variables: a (n), then per case t (n), c (n), r (nr)
         width = n + C * (2 * n + nr)
         eq, ub = [], []
-        eye = sp.identity(n, format="csr")
+        eye, over_t, over_c = sp.identity(n, format="csr"), sp.diags(1.0 / st, format="csr"), sp.diags(1.0 / sc,
+                                                                                                      format="csr")
         for k in range(C):
             col = n + k * (2 * n + nr)
             blocks = [sp.csr_matrix((g.ndof, col)), B, -B, g.R, sp.csr_matrix((g.ndof, width - col - 2 * n - nr))]
             eq.append(sp.hstack(blocks))
-            blocks = [-eye, sp.csr_matrix((n, col - n)), eye, eye / self.rc,
+            blocks = [-eye, sp.csr_matrix((n, col - n)), over_t, over_c,
                       sp.csr_matrix((n, width - col - 2 * n))]
             ub.append(sp.hstack(blocks))
         cost = np.concatenate([L, np.zeros(width - n)])
@@ -435,7 +451,7 @@ class _Programme:
         if self.cases > 1:
             # start from every case's own optimum (each found fast by its own member adding): the cases' members
             # together carry every case, and the joint optimum mostly reuses them
-            seed = [_Programme(g, self.rc, (c,)).solve_adding()[0] for c in range(self.cases)]
+            seed = [_Programme(g, (c,)).solve_adding()[0] for c in range(self.cases)]
             chosen = np.unique(np.concatenate(seed))
             out = self.solve(chosen)
         radius = 1.5 * math.sqrt(2) * g.h / g.scale * (1 + 1e-9)
@@ -461,7 +477,7 @@ class _Programme:
             crit = np.zeros(total)
             for c in range(self.cases):
                 e = g.elongation(duals[c])
-                crit += np.maximum(e, 0.0) + self.rc * np.maximum(-e, 0.0)
+                crit += g.st * np.maximum(e, 0.0) + g.sc * np.maximum(-e, 0.0)
             crit /= g.length
             member = np.zeros(total, bool)
             member[chosen] = True
@@ -498,9 +514,10 @@ class _Programme:
 # --- clean-up, merging, sizing ----------------------------------------------------------------------------------
 
 
-def _areas(lp: _Programme, forces) -> np.ndarray:
-    """Each member's area in scaled units (tension allowable 1): its worst case's."""
-    return (np.maximum(forces, 0.0) + np.maximum(-forces, 0.0) / lp.rc).max(axis=0)
+def _areas(lp: _Programme, idx, forces) -> np.ndarray:
+    """Each of members `idx`'s area in scaled units (tension allowable 1): its worst case's."""
+    g = lp.g
+    return (np.maximum(forces, 0.0) / g.st[idx] + np.maximum(-forces, 0.0) / g.sc[idx]).max(axis=0)
 
 
 def _fewer(lp: _Programme, chosen, forces, least: float):
@@ -516,9 +533,9 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
     g = lp.g
 
     def sized(idx, f):
-        return float((g.length[idx] * np.maximum(_areas(lp, f), least)).sum())
+        return float((g.length[idx] * np.maximum(_areas(lp, idx, f), least)).sum())
 
-    a0 = _areas(lp, forces)
+    a0 = _areas(lp, chosen, forces)
     used = a0 > 1e-6 * a0.max()
     best = (sized(chosen[used], forces[:, used]), chosen[used], forces[:, used])
     if best[0] <= 1.01 * float((g.length[chosen] * a0).sum()):
@@ -540,7 +557,7 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
             out = lp.solve(pool, weight(a))
             if out is None:
                 break
-            a = _areas(lp, out[1])
+            a = _areas(lp, pool, out[1])
             now = a > 1e-6 * a.max()
             vol = sized(pool[now], out[1][:, now])
             if vol < best[0] * (1 - 1e-9):
@@ -562,13 +579,14 @@ def _clean(lp: _Programme, chosen, forces):
         if not mag.size:
             return chosen, forces
         top = np.maximum(mag.max(axis=1, keepdims=True), 1e-300)
-        volume = float(g.length[chosen] @ _areas(lp, forces))
+        volume = float(g.length[chosen] @ _areas(lp, chosen, forces))
         for frac in (DROP, 1e-3, 1e-4, 1e-6, 1e-9):
             big = (mag >= frac * top).any(axis=0)
             if big.all():
                 continue
             out = lp.solve(chosen[big])
-            if out is not None and float(g.length[chosen[big]] @ _areas(lp, out[1])) <= volume * (1 + DROP_COST):
+            if out is not None and float(g.length[chosen[big]] @ _areas(lp, chosen[big], out[1])) <= \
+                    volume * (1 + DROP_COST):
                 chosen, forces = chosen[big], out[1]
                 break
         else:
@@ -632,14 +650,14 @@ def _equilibrium(g: _Ground, pairs):
     return [(i, j, forces[k] * g.fscale) for k, (i, j, _) in enumerate(pairs)], worst
 
 
-def _width(f, length, t, sig_t, sig_c, margin, rules: GrowRules) -> float:
+def _width(f, length, t, sig_t, sig_c, margin, modulus, rules: GrowRules) -> float:
     tension = float(np.maximum(f, 0.0).max(initial=0.0))
     compression = float(np.maximum(-f, 0.0).max(initial=0.0))
     area = max(tension / sig_t, compression / sig_c)
     w = max(area / t, rules.min_member)
     if compression > 0:
         # pin-ended strip, Euler: P = pi^2 E I / L^2 with I = min(w t^3, t w^3) / 12, at margin x compression
-        need = 12 * margin * compression * length ** 2 / (math.pi ** 2 * rules.modulus)
+        need = 12 * margin * compression * length ** 2 / (math.pi ** 2 * modulus)
         thin = (need / t) ** (1 / 3)       # in-plane bending governs while w < t
         w = max(w, thin if thin <= t else need / t ** 3)
     if rules.sizes:

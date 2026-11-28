@@ -183,6 +183,9 @@ STOPPING = frozenset({
     # a grown body's form that cannot be drawn (`aicad.kernel.grow.form`): a keep outside the space, nothing in it,
     # a region in several pieces, an unknown form
     "grow-keep", "grow-empty", "grow-pieces", "grow-form",
+    # a grown body on a part whose process gives no rules for one (`Process.grow`), or whose material no strength
+    # (`aicad.process.grow_rules_of`)
+    "grow-process",
     # a Wrap's sketch or anchor that runs off the face it is laid on (freeform round two, `kernel.wrap`)
     "off-face",
     # a part's `colour` that is none of `aicad.colour`'s forms (the small gaps, 2026-10-27)

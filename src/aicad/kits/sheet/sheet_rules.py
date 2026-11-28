@@ -12,6 +12,9 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.cards._core import Source
+from aicad.core.grow_types import GrowRules
+from aicad.errors import AicadError
+from aicad.process import strengths_of
 
 _MACHINE_DESIGN = "https://www.machinedesign.com/mechanical/tips-making-sheet-metal-parts"
 _FICTIV = "https://blog.fictiv.com/specifications/sheet-metal"
@@ -173,3 +176,22 @@ PUNCH_HEIGHT = 100.0  # mm, the punches' (the ram's face over the tip)
 RAM_WIDTH = 60.0
 DIE = (60.0, 60.0)  # mm: the die block's width and height
 BED_WIDTH = 120.0
+
+
+# --- a grown sheet part's rules (grown bodies spec §5a: `Process.grow`) ----------------------------------------------
+
+
+def grow_rules(part, profile, plane):
+    """The sheet process's `Process.grow`: a grown sheet part's `GrowRules`, its outline cut flat (the bends come
+    later). The plane is the sheet's and the body's thickness the sheet's (needed: `bad-feature-args` without it).
+    Members no narrower than `HOLE_EDGE` thicknesses (a cut-out's least distance from an edge, `HOLE_TO_EDGE`: the web
+    between two cut-outs, or a cut-out and the edge); openings no narrower than `HOLE_MIN` (a hole's least size); sharp
+    corners (a laser's or punch's corner is the kerf's, under a tenth of a millimetre); no taper; closed openings free.
+    Allowables from the material (`aicad.process.strengths_of`)."""
+    t = plane.thickness
+    if not t or t <= 0:
+        raise AicadError(f"{part.path} is a sheet part grown with no thickness: its rules are in thicknesses (a web "
+                         f"{HOLE_EDGE:g}t, an opening {HOLE_MIN:g}t)", code="bad-feature-args", path=part.path)
+    tension, compression, modulus = strengths_of(part, profile)
+    return GrowRules(min_member=HOLE_EDGE * t, min_gap=HOLE_MIN * t, inside_r=0.0, outside_r=0.0, taper_deg=0.0,
+                     hollows="free", tension=tension, compression=compression, modulus=modulus)

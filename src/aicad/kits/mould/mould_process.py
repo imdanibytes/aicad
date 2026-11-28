@@ -76,6 +76,6 @@ MOULD = Process("mould", "moulding in rubber or another elastomer (compression, 
                 scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
                           "mould-core-pin", "mould-sink", "mould-rib", "mould-boss-sink", "hole-edge"),
                 unframed="moulded", part_check="aicad.kits.mould.mould:mould_of",
-                pack="aicad.kits.mould.kernel.fab_mould")
+                pack="aicad.kits.mould.kernel.fab_mould", grow="aicad.kits.mould.mould_rules:grow_rules")
 
 PROCESSES = (MOULD,)  # the kit's `processes`, in this order

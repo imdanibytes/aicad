@@ -55,6 +55,7 @@ WOOD = Process("wood", "solid wood: sawn from rough stock, planed and joined in 
                lints_module="aicad.kits.wood.kernel.wood_lints", lint_infos=WOOD_LINTS, part_file="step",
                pack="aicad.kits.wood.kernel.fab_wood",
                colour="#B5835A", scopable=("hole-edge",), blank="aicad.kits.wood.kernel.wood_lints:blank",
-               part_check="aicad.kits.wood.wood_rules:check_part", build="aicad.kits.wood.kernel.wood_lints:building", places=0)
+               part_check="aicad.kits.wood.wood_rules:check_part", build="aicad.kits.wood.kernel.wood_lints:building", places=0,
+               grow="aicad.kits.wood.wood_rules:grow_rules")
 
 PROCESSES = (WOOD,)  # the kit's `processes`, in this order

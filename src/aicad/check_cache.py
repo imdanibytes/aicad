@@ -769,7 +769,8 @@ class CheckStore:
     """One `run_checks` run's view of the check cache: `key()` for each declaration, `load()` of a stored result
     and `measure()` of the rest, in `cache` (an `aicad.cache.BuildCache`: its memory and disk hold the entries
     beside the bodies). `hits` and `misses` list the replayed and the measured-and-stored checks (`label_of`);
-    `uncached` the checks measured but not stored, with why."""
+    `uncached` the checks measured but not stored, with why, and `unkeyed` those measured that are never keyed (a
+    plain check, an analysis kit's declarations): with `uncached`, what a build measured beside its misses."""
 
     def __init__(self, cache, profile: Profile, root: str | None = None):
         self.cache = cache
@@ -777,6 +778,8 @@ class CheckStore:
         self.hits: list[str] = []
         self.misses: list[str] = []
         self.uncached: list[tuple[str, str]] = []
+        self.unkeyed: list[str] = []
+        self._noted: set[str] = set()  # the labels `key` added to `uncached` (`record` leaves them out of `unkeyed`)
         self._base = [FORMAT, verdicts.CHECK_FORMAT, _versions(), str(_PACKAGE), check_dump(profile, materials=False)]
         # the facet store's (`analysis.kernel.stored.facet_store_for`): the kits' material properties too, which the
         # analyses read
@@ -813,6 +816,7 @@ class CheckStore:
         if base is None:
             if note:
                 self.uncached.append((label, why))
+                self._noted.add(label)
             return None
         key = _form_key(base, form)
         self._forms[key] = (decl, base, form)
@@ -981,6 +985,8 @@ class CheckStore:
         self.measured.append((path, name, self._label_forms.get(label, str(result.level or "fast")), key,
                               result.status, result.seconds))
         if key is None:
+            if label not in self._noted:  # never keyed: measured every build all the same
+                self.unkeyed.append(label)
             return result
         data = verdicts.dump_check(result, reads) if clean else None
         if data is None:

@@ -99,8 +99,10 @@ aicad run TASK --dry-run        # the build lines it stands for, nothing run
   else refused (`no-target`, naming the files and `[tasks] target`).
 - A flag given on the line wins over the task's field (`aicad run sealing --level medium`): `--level`, `--only`,
   `--skip`, `--on`, `--fail-fast`, `--timeout`; `-o` adds to and replaces the task's `overrides` key by key.
-- **Up to date.** A step whose every check replayed from the check cache, and whose verdicts did, says `up to date`
-  after its header, as Gradle's `UP-TO-DATE`: nothing measured. An export step always writes.
+- **Up to date.** A step whose parts all came from the build cache and whose every check replayed from the check
+  cache, or whose verdicts did, says `up to date` after its header, as Gradle's `UP-TO-DATE`: nothing measured (a
+  check never keyed, a plain `check(...)` or an analysis kit's, is measured, so counts against it). An export step
+  always writes, and only after a full pass of its build (exit 0): a partial one's export is not run.
 - **Timeout.** A step runs under its own `timeout` (else the command's, else `AICAD_TIMEOUT`, else 600s), as `aicad
   build` does.
 - **Exit codes**: as `aicad build` for the last step run (0 ok, 1 a failure, 3 partial and passed), 2 for bad usage

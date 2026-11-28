@@ -988,13 +988,13 @@ class AicadTools:
                 description="true stops each step at its first failing check, over the task's")] = None,
             overrides: Overrides = None, debug: Debug = False) -> CallToolResult:
         """Run a project's task by name (aicad://reference/tasks): its `depends` first, each once, then its build at
-        the task's level with its only, skip, on, fail_fast and overrides, then its export (`fab`: the pack). The
-        project says what its runs are: `verify` (heavy) is the done gate, `build` the quick look, and its own tasks
-        in project.toml's [tasks]. A param given wins over the task's field; `overrides` adds to the task's key by key.
+        the task's level with its only, skip, on, fail_fast and overrides, then its export (`fab`: the pack) when
+        the build passed in full (a partial one's is not run). The project says what its runs are: `verify` (heavy)
+        is the done gate, `build` the quick look, and its own tasks in project.toml's [tasks]. A param given wins over the task's field; `overrides` adds to the task's key by key.
         The first step that fails stops the run. Each step's limit is the task's timeout, else the server's.
 
         Returns a header per step (`> verify: parts/engine.py at heavy`), `up to date` when it measured nothing (every
-        check replayed from the check cache), its build's text, an export's lines, and the steps not run.
+        part from the build cache, every check replayed), its build's text, an export's lines, and the steps not run.
         Structured: `{"task", "target", "steps": [{"task", "target", "level", "up_to_date", "build": {"ok",
         "errors", "warnings", "failed_checks", ...}, "export"?}], "not_run", "ok"}`; with no task, `{"tasks":
         [{"name", "builtin", "description", "depends", "target", "line"}]}`."""
@@ -1033,7 +1033,12 @@ class AicadTools:
             lines += [*(["up to date"] if up_to_date else []), reply["text"]]
             flagged = flagged or internal or _request_error(None, result, params)
             code = step_exit(summary)
-            if step.export is not None and code != 1:
+            if step.export is not None and code != 0:  # a partial build (exit 3): an export runs after a full pass
+                if code != 1:
+                    record["export"] = None
+                    lines.append(f"{step.export} export not run: a partial build (an export runs only after a full "
+                                 "pass)")
+            elif step.export is not None:
                 params = self._params(step_on, step.overrides, str(project), debug, format=step.export, part=None,
                                       out_dir=None, each=False, checks=None, level=step.level)
                 reply, internal = await self._reply("export", params, step_on, str(project), timeout_scale=scale)

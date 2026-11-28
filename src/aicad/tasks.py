@@ -276,15 +276,20 @@ def header(task: Task, target: str) -> str:
 
 def up_to_date(result) -> bool:
     """Whether a build (`aicad.BuildResult`) measured nothing, a step's `up to date` (as Gradle's `UP-TO-DATE`): it
-    built through a cache and ran its checks, and its whole verdicts replayed (`result.replayed`), or every check it
-    ran replayed from the check cache (`result.check_cache` with no miss and none uncached; a build with no check to
-    run too). False for a build without a cache, one that failed before its checks, or one that ran none."""
+    built through a cache and ran its checks, every part's body came from the build cache (`result.cache` with no
+    miss), and its whole verdicts replayed (`result.replayed`), or every check it ran replayed from the check cache
+    (`result.check_cache` with no miss, none measured unstored and none measured that is never keyed: a plain
+    `check(...)`, an analysis kit's declarations; a build with no check to run too). False for a build without a
+    cache, one that failed before its checks, one that ran none, or one that evaluated or measured anything."""
     if result.built is None or not result.checked or result.cache is None:
+        return False
+    if result.cache.get("misses"):  # a part re-evaluated (an edit, an `-o` change, a cold cache)
         return False
     if result.replayed:
         return True
     stats = result.check_cache
-    return stats is not None and not stats["misses"] and not stats["uncached"]
+    return (stats is not None and not stats["misses"] and not stats["uncached"]
+            and not stats.get("unkeyed"))
 
 
 def step_exit(build: Mapping) -> int:
@@ -415,7 +420,7 @@ A task's fields, each optional (the flag it stands for):
   timeout       "90s", "20min", "2h" or seconds; 0 for no limit (default: the build's)   --timeout
   overrides     params, as -o takes them                                                  -o
   depends       tasks run first, in order; the first that fails stops the run
-  export        after the build passes, an export format (fab, step, ...); fab runs heavy aicad export --format
+  export        after the build passes in full, an export format (fab, step, ...); fab runs heavy aicad export --format
 [tasks]'s own keys (target, level, timeout, fail_fast, overrides) are defaults under every task's own; a table
 [tasks.overrides] is the shared overrides, and target, level, timeout and fail_fast are reserved: no task takes their
 name. A name is lower-case letters, digits, _ and -. The project's own kits ([project] kits) load first, so a kit's
@@ -442,8 +447,10 @@ The target: TARGET, else the task's target, else [tasks] target, else the one pa
 Flags on the line win over the task's fields, for every step of the run: --level, --only, --skip, --on, --fail-fast
 and --timeout replace them (aicad run sealing --level medium); -o adds to and replaces the task's overrides key by
 key. A fab export stays heavy whatever --level says.
-up to date: a step that measured nothing (its whole verdicts, or every check it ran, replayed from the check cache)
-says so under its header, as Gradle's UP-TO-DATE. An export step always writes.
+up to date: a step that measured nothing (every part from the build cache, and its whole verdicts, or every check it
+ran, replayed from the check cache; a check never keyed, check(...) or an analysis kit's, measures every build) says
+so under its header, as Gradle's UP-TO-DATE. An export step always writes. An export runs only after a full pass of
+its step's build (exit 0): a partial one (exit 3: only, skip, on, fail_fast) leaves it not run ("export": null).
 Timeout: each step under its own limit: --timeout, else the task's timeout, else $AICAD_TIMEOUT, else 600s.
 Exit codes: as aicad build for the last step run (0 ok, 1 a failure, 3 partial and passed: --only, --skip, --on,
 --fail-fast); 2 for bad usage (an unknown task names the near ones; no target). The MCP run tool takes {task?,

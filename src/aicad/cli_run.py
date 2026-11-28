@@ -11,17 +11,21 @@
 No task lists the tasks (`aicad.tasks.listing`); `--dry-run` prints the build lines. A task runs its plan in order,
 each step's fields under the line's flags (`aicad.tasks.with_flags`): a header per step (`> verify: parts/engine.py at
 heavy`), `up to date` when it measured nothing (`aicad.tasks.up_to_date`), then what `aicad build` prints (`--brief`,
-`--checks` and `--no-skills` pass through) and an export step's `aicad export` text. The first step that fails stops
+`--checks` and `--no-skills` pass through) and an export step's `aicad export` text (only after a full pass: a partial
+build's export is not run). The first step that fails stops
 the run, the rest listed as not run. In the `aicad` script (`args.supervise`, set by `aicad.cli.main`) each step runs
 in a child of its own under its own limit (`aicad.supervise.supervised`: the task's timeout, else `--timeout`, else
 `AICAD_TIMEOUT`, else 600s), so the run's own process never loads the kernel; from `main(argv)` in-process, unlimited.
 Exit codes: the last step's, as `aicad build`'s (0, 1, 3 partial and passed); 2 for bad usage (a bad `[tasks]`, an
 unknown task, no target, a bad timeout). `--json`: `{"task", "target", "steps": [{"task", "target", "level",
-"up_to_date", "build": <build_summary>, "export"?: <export reply>}], "not_run", "ok"}`."""
+"up_to_date", "build": <build_summary>, "export"?: <export reply> or None (not run), "error"?}], "not_run", "ok"}`
+(`"build": None` and an `"error"` for a step refused, stopped or crashed, forked or not). A forked step's record comes
+back through a file under `<root>/.aicad/run/`, those of a run that died cleared at the next run's start."""
 import argparse
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -154,15 +158,17 @@ def run_tasks(args, build) -> int:
             "\n".join(row["line"] for row in rows))
         return 0
     records, code, not_run, failed = [], 0, [], None
+    forked = getattr(args, "supervise", False)
+    if forked:
+        clear_stale(records_dir(root))  # a run killed by a signal leaves its step's record file behind
     for i, (task, step_on, limit) in enumerate(zip(steps, targets, limits)):
         if not args.json:
             print(header(task, step_on))
-        if getattr(args, "supervise", False):
+        if forked:
             code, record = _supervised_step(args, task, step_on, root, limit, build)
         else:
             code, record = _run_step(args, task, step_on, root, build)
-        if record is not None:
-            records.append(record)
+        records.append(record)
         if code not in (0, PARTIAL_EXIT):
             not_run, failed = [t.name for t in steps[i + 1:]], task.name
             break
@@ -174,21 +180,31 @@ def run_tasks(args, build) -> int:
     return code
 
 
-def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict | None]:
+REFUSED = "bad-request"  # a step's build the request validation refuses (the MCP server's `BAD_REQUEST_CODE`)
+
+
+def _record(task, target: str, **fields) -> dict:
+    """A step's `--json` record: `{"task", "target", "level", "up_to_date", "build"}` and `fields` over them."""
+    return {"task": task.name, "target": target, "level": task.level, "up_to_date": False, "build": None, **fields}
+
+
+def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict]:
     """One step: `task`'s build of `target` (its text printed as `aicad build`'s, under `up to date` when it measured
-    nothing), then its export when it has one and the build passed what ran (`aicad export`'s text). `(exit code, the
-    step's --json record)`; `(2, None)` for a request the build refuses."""
+    nothing), then its export when it has one and the build passed in full (exit 0: a partial build's export is not
+    run, `"export": None` and a line saying so; `aicad export`'s text). `(exit code, the step's --json record)`; a
+    request the build refuses exits 2, its record `"build": None` with the refusal as `"error"` (as the forked
+    path's, which hands this record back)."""
     step = argparse.Namespace(target=target, root=str(root), override=list(task.overrides.items()), debug=args.debug,
                               level=task.level, trace=None, json=False, checks=args.checks, brief=args.brief,
-                              no_skills=args.no_skills, only=[list(task.only)] if task.only else [])
+                              no_skills=args.no_skills, only=[list(task.only)] if task.only else [], refusal=None)
     built = build(step, "build", checks=args.checks, only=list(task.only) or None, skip=list(task.skip) or None,
                   on=list(task.on) or None, fail_fast=task.fail_fast)
     if isinstance(built, int):
-        return built, None
+        return built, _refused(task, target, step)
     result, _, built_root, _ = built
     summary = build_summary(result.to_dict())
     fresh = up_to_date(result)
-    record = {"task": task.name, "target": target, "level": task.level, "up_to_date": fresh, "build": summary}
+    record = _record(task, target, up_to_date=fresh, build=summary)
     if not args.json:
         if fresh:
             print("up to date")
@@ -196,9 +212,15 @@ def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict | N
     code = step_exit(summary)
     if task.export is None or code == 1:
         return code, record
+    if code != 0:  # a partial build (exit 3): an export runs only after a full pass, as `build_line`'s `&&`
+        record["export"] = None
+        if not args.json:
+            print(f"{task.export} export not run: a partial build (an export runs only after a full pass)")
+        return code, record
     built = build(step, "export", format=task.export, part=None, out_dir=None, each=False, checks=None)
     if isinstance(built, int):
-        return built, record
+        record["export"] = None
+        return built, {**record, "error": _refused(task, target, step)["error"]}
     result, out, built_root, _ = built
     record["export"] = {**out, "build": build_summary(result.to_dict())}
     if not args.json:
@@ -208,18 +230,61 @@ def _run_step(args, task, target: str, root: Path, build) -> tuple[int, dict | N
     return (1 if ("error" in out or not result.ok) else 0), record
 
 
-def _supervised_step(args, task, target: str, root: Path, limit: float | None, build) -> tuple[int, dict | None]:
+def _refused(task, target: str, step) -> dict:
+    """The record of a step whose build (or export) request was refused: `"build": None`, its `"error"`."""
+    message = step.refusal or "the build refused the request"
+    return _record(task, target, error={"code": REFUSED, "message": message})
+
+
+def records_dir(root: Path) -> Path:
+    """Where a forked step's child hands its record back: `<root>/.aicad/run/` in a project (the build cache's
+    folder), else `aicad-run/` in the system temp folder. Each file is `<run's pid>-<random>.json`."""
+    if (root / PROJECT_FILE).is_file():
+        return root / ".aicad" / "run"
+    return Path(tempfile.gettempdir()) / "aicad-run"
+
+
+def clear_stale(folder: Path) -> None:
+    """Remove the records left in `folder` by a run that died (by a signal, before its `finally`): each file whose
+    run's process is gone. Never raises."""
+    try:
+        files = list(folder.glob("*.json"))
+    except OSError:
+        return
+    for file in files:
+        pid = file.name.partition("-")[0]
+        if pid.isdigit() and _alive(int(pid)):
+            continue
+        with contextlib.suppress(OSError):
+            file.unlink()
+
+
+def _alive(pid: int) -> bool:
+    """Whether process `pid` is running (one of another user's counts)."""
+    if pid == os.getpid():
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _supervised_step(args, task, target: str, root: Path, limit: float | None, build) -> tuple[int, dict]:
     """`_run_step` in a child of its own under `limit` (`supervise.supervised`; None: no limit, still forked, so the
     kernel never loads in this process and every later step forks too). The child hands its record back through a
-    file; a step the parent stopped (`kernel-timeout`) or saw crash is a record made from the parent's report, its
-    text form printed as `aicad build`'s (with `--json`, read back from its JSON)."""
-    with tempfile.NamedTemporaryFile(prefix="aicad-run-", suffix=".json", delete=False) as handle:
+    file in `records_dir(root)`; a step the parent stopped (`kernel-timeout`) or saw crash is a record made from the
+    parent's report, its text form printed as `aicad build`'s (with `--json`, read back from its JSON)."""
+    folder = records_dir(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=folder, prefix=f"{os.getpid()}-", suffix=".json", delete=False) as handle:
         path = Path(handle.name)
 
     def child() -> int:
         code, record = _run_step(args, task, target, root, build)
-        if record is not None:
-            path.write_text(json.dumps(record), encoding="utf-8")
+        path.write_text(json.dumps(record), encoding="utf-8")
         return code
 
     report = io.StringIO()
@@ -232,7 +297,7 @@ def _supervised_step(args, task, target: str, root: Path, limit: float | None, b
         path.unlink(missing_ok=True)
     if written:
         return code, json.loads(written)
-    record = {"task": task.name, "target": target, "level": task.level, "up_to_date": False, "build": None}
+    record = _record(task, target)
     lines = report.getvalue().strip().splitlines()
     if lines:  # --json: the parent's report, `{"schema", "error", "build"}`
         reply = json.loads(lines[-1])

@@ -322,7 +322,8 @@ def _print(lines) -> None:
 def _build(args, name: str, **extra):
     """Validate the request, build its target and run the action on the
     result: `(result, output, root, params)`, or an exit code for a request
-    `validate` refuses."""
+    `validate` refuses (its message on stderr, and in `args.refusal` when
+    `args` has one: `aicad run`'s step)."""
     from aicad.project import build_file, resolve_target
 
     target, root = resolve_target(args.target, args.root)
@@ -335,6 +336,8 @@ def _build(args, name: str, **extra):
         params = validate(name, action, request)
     except WorkerError as err:
         print(f"aicad {name}: {err}", file=sys.stderr)
+        if hasattr(args, "refusal"):  # `aicad run`'s step: the refusal goes in its --json record
+            args.refusal = str(err)
         return 2
     cache = _cache(root)
     result = build_file(target, overrides=params["overrides"], root=root, cache=cache, debug=args.debug,

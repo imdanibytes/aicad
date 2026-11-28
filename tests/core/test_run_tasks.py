@@ -292,3 +292,90 @@ def test_the_examples_name_their_tasks(example, tasks, capsys):
     assert {t["target"] for t in rows.values()} == {f"parts/{example}.py"}
     for name in tasks:
         assert _json(capsys, "run", name, "--root", str(root), "--dry-run")[0] == 0
+
+
+PLAIN = '''
+from aicad import Box, Length, Part, check, mm
+
+
+class Kit(Part):
+    wall: Length = 10 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, self.wall)
+
+    def checks(self):
+        yield check("wall thick enough", self.wall > 5 * mm)
+
+
+__main_part__ = Kit
+'''
+
+
+def test_a_plain_check_measured_is_never_up_to_date(project, capsys):
+    """A plain `check(...)` is never keyed (`CheckStore.unkeyed`): a build that measured one, or evaluated a part,
+    measured something, so it is not up to date; only the whole verdicts replayed are."""
+    (project / "parts" / "kit.py").write_text(PLAIN)
+    code, reply = _json(capsys, "run", "build")  # cold: the part evaluated, the check measured
+    assert code == 0 and reply["steps"][0]["up_to_date"] is False
+    assert _json(capsys, "run", "build")[1]["steps"][0]["up_to_date"] is True  # the whole verdicts replayed
+    (project / "parts" / "kit.py").write_text(PLAIN.replace("> 5 * mm", "> 4 * mm"))
+    assert _json(capsys, "run", "build")[1]["steps"][0]["up_to_date"] is False  # an edit
+    assert _json(capsys, "run", "build", "-o", "wall=12mm")[1]["steps"][0]["up_to_date"] is False  # an -o change
+    from aicad.cli_run import project_cache
+    from aicad.project import build_file
+
+    result = build_file(str(project / "parts" / "kit.py"), overrides={"wall": "13mm"}, root=project,
+                        cache=project_cache(project))
+    assert result.check_cache["unkeyed"] == ["kit: wall thick enough"] and not result.check_cache["misses"]
+
+
+def test_an_export_runs_only_after_a_full_pass(project, capsys):
+    (project / "project.toml").write_text(TASKS + '\n[tasks.walls-out]\nonly = ["min_wall"]\nexport = "step"\n')
+    code, out = _run(capsys, "run", "walls-out", "--no-skills")
+    assert code == 3 and "step export not run: a partial build (an export runs only after a full pass)" in out
+    code, reply = _json(capsys, "run", "walls-out")
+    assert code == 3 and reply["steps"][0]["export"] is None and reply["ok"] is False
+    assert not (project / "out").exists()
+
+
+def test_a_refused_step_is_the_same_record_forked_or_not(project, monkeypatch):
+    """A step whose build the request validation refuses (exit 2): its record carries the refusal, in this process
+    and handed back by a forked child through its record file alike (the child run here: no fork, no backstop)."""
+    import argparse
+
+    import aicad.cli_run
+    from aicad.cli_run import _run_step, _supervised_step
+    from aicad.tasks import plan, read_tasks
+
+    def refuse(step, name, **extra):
+        step.refusal = "build takes no 'nope'"
+        return 2
+
+    args = argparse.Namespace(json=True, debug=False, checks=False, brief=False, no_skills=True)
+    task = plan(read_tasks(project), "walls")[-1]
+    monkeypatch.setattr(aicad.cli_run, "supervised", lambda child, **_: child())
+    code, record = _run_step(args, task, "parts/kit.py", project, refuse)
+    forked = _supervised_step(args, task, "parts/kit.py", project, 60.0, refuse)
+    assert code == forked[0] == 2 and record == forked[1] == {
+        "task": "walls", "target": "parts/kit.py", "level": "fast", "up_to_date": False, "build": None,
+        "error": {"code": "bad-request", "message": "build takes no 'nope'"}}
+    assert list((project / ".aicad" / "run").glob("*.json")) == []
+
+
+def test_a_forked_step_s_record_file_lives_in_the_project_and_a_dead_run_s_is_cleared(project):
+    from aicad.cli_run import clear_stale, records_dir
+
+    folder = records_dir(project)
+    assert folder == project / ".aicad" / "run"
+    folder.mkdir(parents=True)
+    dead, live = folder / "999999999-abc.json", folder / f"{os.getpid()}-def.json"
+    dead.write_text("{}")
+    live.write_text("{}")
+    clear_stale(folder)
+    assert not dead.exists() and live.exists()
+    live.unlink()
+    dead.write_text("{}")
+    proc = _script(project, "build", "--json")
+    assert proc.returncode == 0, proc.stderr
+    assert list(folder.glob("*")) == []  # the dead run's cleared, the step's own removed

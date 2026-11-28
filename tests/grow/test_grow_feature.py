@@ -134,7 +134,7 @@ def test_grown_ok_fails_naming_the_member_when_the_body_reads_thinner(cap, monke
     from aicad.kernel.grow import check
 
     whole = check.width_of
-    monkeypatch.setattr(check, "width_of", lambda poly, a, b: whole(poly, a, b) / 10)
+    monkeypatch.setattr(check, "width_of", lambda *args: whole(*args) / 10)
     r = next(r for r in run_checks(cap, Profile()) if r.name.startswith("grown_ok"))
     assert r.status == "fail"
     assert "member " in r.message and "under 3" in r.message and "it needs" in r.message
@@ -259,3 +259,34 @@ def test_grown_ok_reads_the_built_body_so_a_hole_after_the_grow_fails_it(cap):
     r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
     assert r.status == "fail", r.message
     assert f"member {worst} " in r.message and "(27.7, -16.0) to (33.0, -22.0)" in r.message
+
+
+def test_a_members_section_is_its_own_not_its_neighbours(cap):
+    """Each chord is clipped to BAND times the member's sized width each side of its line: the cap's short ties
+    between the ring and the bosses read their own strip, not the keeps and the members beside them."""
+    from aicad.kernel.grow.check import BAND, body_sections
+
+    g = _grown(cap)
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=body_sections(cap.local_body.shape, g.plane, 20.0))
+    for m, r in zip(g.layout.members, reading.members):
+        assert m.width * 0.9 <= r.width <= 2 * BAND * m.width + 1e-9, (m, r)
+
+
+def test_a_member_whose_middle_lies_in_a_keep_is_a_tie_not_judged():
+    """A bar through a kept block: its middle member lies in the keep (a rigid body), so it is not judged however its
+    strip reads; the members outside it are."""
+    from shapely.geometry import box
+
+    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+
+    members = tuple(GrownMember(a=a, b=b, force=1000.0, forces=(1000.0,), width=4.0)
+                    for a, b in (((0.0, 0.0), (40.0, 0.0)), ((40.0, 0.0), (60.0, 0.0)), ((60.0, 0.0), (100.0, 0.0))))
+    keep = ((35.0, -10.0), (65.0, -10.0), (65.0, 10.0), (35.0, 10.0))
+    brief = Brief2D(space=(((-5.0, -20.0), (105.0, -20.0), (105.0, 20.0), (-5.0, 20.0)),), keep=(keep,), avoid=(),
+                    cases=((((100.0, 0.0), (1000.0, 0.0)),),), supports=(((0.0, 0.0), "uv"),), thickness=10.0)
+    rules = GrowRules(min_member=4.0, min_gap=4.0, inside_r=0.0, outside_r=0.0)
+    section = box(0, -2, 100, 2).union(box(35, -10, 65, 10))
+    reading = read(Layout(members, 0.0, 0.0, 0.0), None, brief, rules, sections=[section])
+    assert [r.kept for r in reading.members] == [False, True, False]
+    assert reading.members[1].margins == (math.inf,)
+    assert reading.members[0].margins[0] == pytest.approx(100 * 4 * 10 / 1000, rel=1e-3)

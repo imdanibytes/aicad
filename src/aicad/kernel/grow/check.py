@@ -4,8 +4,11 @@ Each laid-out member's section is read from the part's body as evaluated (every 
 hole through a member, a pocket, a fillet), not from the layout or the drawn region: the body sectioned by planes
 parallel to the `Grow`'s at `LEVELS` depths through its thickness (`body_sections`), each section in the plane's
 (u, v). A member's width at a point of its line is the mean over the depths of the section's chord square to the
-line there (so a drafted side's taper is counted); its width is the least over `SAMPLES` points along its middle
-(`MIDDLE`, clear of the joins, where fillets widen it); its area that times the thickness. The frame
+line there (so a drafted side's taper is counted), the chord clipped to `BAND` times its sized width each side of its
+line (so a neighbouring member, a keep or the body beyond is not counted as its section; a hole through it leaves its
+two sides); its width is the least over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where fillets
+widen it); its area that times the thickness. A member whose middle lies in a keep is a tie inside that rigid body:
+in the frame, never judged. The frame
 (`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus, rigid joints where members meet,
 each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (in the plane; out of
 it every node is held, a planar body's frame), each case's loads at their nodes. Each member's axial stress against
@@ -46,6 +49,8 @@ DEFLECTION = 0.005   # mm: a section's edges sampled this close
 MIDDLE = (0.25, 0.75)  # the stretch of a member read, as fractions of its length (clear of the joins)
 AT_NODE = 1e-6       # mm: two members' ends this near are one node
 IN_KEEP = 0.05       # mm: a node this near a keep's region is held by it
+BAND = 1.5           # a member's chords are read within this times its sized width of its line, each side: a
+#                      neighbouring member, a keep or the body beyond is not its section
 NU = 0.3             # the shear modulus as E / (2 (1 + NU)): a metal's (the shear terms barely matter here)
 
 
@@ -53,7 +58,8 @@ NU = 0.3             # the shear modulus as E / (2 (1 + NU)): a metal's (the she
 class MemberReading:
     """One member read back: its `index` in the layout, ends `a`, `b`, measured `width` (mm), each case's axial
     `forces` (N, tension +) and `margins` (allowable over stress; inf when it carries nothing). A member the body has
-    cut through (width 0) that the layout loads reads the layout's forces at a margin of 0."""
+    cut through (width 0) that the layout loads reads the layout's forces at a margin of 0. `kept`: its middle lies
+    in a keep (a tie inside a rigid body: its margins inf)."""
 
     index: int
     a: tuple
@@ -61,6 +67,7 @@ class MemberReading:
     width: float
     forces: tuple
     margins: tuple
+    kept: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,24 +81,22 @@ class GrownReading:
     unread: tuple
 
 
-def chord(poly, a, b, s: float) -> float:
-    """The region's chord square to the line a→b at fraction `s` along it: the length of the piece of that square line
-    inside `poly` holding the point (0 when the point lies outside it)."""
+def chord(poly, a, b, s: float, band: float) -> float:
+    """The section's chord square to the line a→b at fraction `s` along it, within `band` of the line: the length of
+    the square line from `band` on one side to `band` on the other lying inside `poly` (every piece of it: a hole in a
+    member leaves its two sides)."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     d = (b - a) / np.linalg.norm(b - a)
     p = a + s * (b - a)
     n = np.array([-d[1], d[0]])
-    reach = 2 * max(poly.bounds[2] - poly.bounds[0], poly.bounds[3] - poly.bounds[1]) + 1
-    cut = LineString([tuple(p - reach * n), tuple(p + reach * n)]).intersection(poly)
-    here = Point(tuple(p))
-    pieces = getattr(cut, "geoms", [cut])
-    return max((g.length for g in pieces if g.length > 0 and g.distance(here) < 1e-6), default=0.0)
+    return float(LineString([tuple(p - band * n), tuple(p + band * n)]).intersection(poly).length)
 
 
-def width_of(sections, a, b) -> float:
-    """A member's measured width: over `SAMPLES` points along `MIDDLE`, the least of the mean chord over the
-    `sections` (the body's at its depths)."""
-    return min(float(np.mean([chord(poly, a, b, s) for poly in sections])) for s in np.linspace(*MIDDLE, SAMPLES))
+def width_of(sections, a, b, band: float) -> float:
+    """A member's measured width: over `SAMPLES` points along `MIDDLE`, the least of the mean chord (within `band` of
+    its line) over the `sections` (the body's at its depths)."""
+    return min(float(np.mean([chord(poly, a, b, s, band) for poly in sections]))
+               for s in np.linspace(*MIDDLE, SAMPLES))
 
 
 def body_sections(shape, plane: Frame, thickness: float, levels: int = LEVELS) -> list:
@@ -163,9 +168,12 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         nodes.append(tuple(map(float, p)))
         return frame.node((p[0], p[1], 0.0))
 
-    widths = []
+    keeps = [Polygon(k).buffer(0).buffer(IN_KEEP) for k in brief.keep]
+    widths, kept = [], []
     for m in layout.members:
-        w = width_of(sections, m.a, m.b)
+        middle = Point((m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2)
+        kept.append(any(keep.contains(middle) for keep in keeps))  # a tie inside a keep: rigid, not judged
+        w = width_of(sections, m.a, m.b, BAND * m.width)
         widths.append(w)
         i, j = node(m.a), node(m.b)
         area, wz = w * t, max(w, 1e-9)
@@ -176,7 +184,6 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         node(p)
     for p in load_points:
         node(p)
-    keeps = [Polygon(k).buffer(0).buffer(IN_KEEP) for k in brief.keep]
     for keep in keeps:
         held = [i for i, q in enumerate(nodes) if keep.contains(Point(q))]
         if len(held) > 1:
@@ -211,13 +218,15 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
             forces[k].append(float(-ends[0]))
     readings = []
     for k, m in enumerate(layout.members):
-        if widths[k] <= 0:  # cut through: it carries nothing in the frame, but the layout needs it
+        if kept[k]:
+            got, margins = tuple(forces[k]), tuple(math.inf for _ in forces[k])
+        elif widths[k] <= 0:  # cut through: it carries nothing in the frame, but the layout needs it
             got = tuple(float(f) if abs(f) > 0 else g for f, g in zip(m.forces, forces[k]))
             margins = tuple(0.0 if abs(f) > 0 else math.inf for f in m.forces)
         else:
             got = tuple(forces[k])
             margins = tuple(_margin(f, widths[k], t, rules, brief.margin) for f in forces[k])
-        readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], got, margins))
+        readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], got, margins, kept[k]))
     for c in range(len(brief.cases)):
         if unread[c] is not None:
             continue

@@ -40,13 +40,15 @@ reprints of the Handbook's chapters on 2026-10-28: the two oaks were the 1999 ta
 table's species rows; longleaf pine keeps the 1999 row.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad import materials as registry
 from aicad.cards._core import Source
 from aicad.materials import Value
 from aicad.errors import AicadError
-from aicad.process import _declared
+from aicad.core.grow_types import GrowRules
+from aicad.process import _declared, material_of
 
 INCH = 25.4  # mm
 
@@ -547,3 +549,77 @@ def dovetail_slope(material: str | None) -> float:
     """The default slope of dovetails in `material` (run per unit rise, `DOVETAIL_SLOPE`): 1:6 in a softwood, 1:8
     otherwise (a hardwood, or a material aicad has no species for)."""
     return DOVETAIL_SLOPE["softwood" if material in SOFTWOODS else "hardwood"]
+
+
+# --- a grown wooden part's rules (grown bodies spec §5a: `Process.grow`) ---------------------------------------------
+
+EN_338 = Source("EN 338:2016, structural timber, strength classes (tables 1 and 2)", "characteristic values: C16 "
+                "f_t,0 8.5, f_t,90 0.4, f_c,0 17, f_c,90 2.2MPa, E0,mean 8.0, E90,mean 0.27GPa; C24 f_t,0 14.5, f_t,90 "
+                "0.4, f_c,0 21, f_c,90 2.5MPa, E0,mean 11.0, E90,mean 0.37GPa; D30 f_t,0 18, f_t,90 0.6, f_c,0 24, "
+                "f_c,90 5.3MPa, E0,mean 11.0, E90,mean 0.73GPa", "standard",
+                note="from memory, unread: the standard is sold. A species of the wood kit is read as a strength "
+                     "class it typically grades to (a softwood C24, a hardwood D30), an assumption: graded stock is "
+                     "the framing kit's; a project's own figures replace them")
+AICAD_ROUTER = Source("aicad's tool for a grown wooden part's outline", "a 1/4in (6.35mm) router bit or a narrow "
+                      "bandsaw blade: openings no narrower than it, inside corners at its radius, members no thinner",
+                      "typical", note="a design choice: the commonest small bit a woodshop's router takes; no source "
+                                      "gives a least member for solid wood")
+# strength class -> (f_t,0, f_c,0, E0,mean, f_t,90, f_c,90, E90,mean), MPa (`EN_338`)
+STRENGTH_CLASSES = {
+    "C16": (8.5, 17.0, 8000.0, 0.4, 2.2, 270.0),
+    "C24": (14.5, 21.0, 11000.0, 0.4, 2.5, 370.0),
+    "D30": (18.0, 24.0, 11000.0, 0.6, 5.3, 730.0),
+}
+SOFTWOODS = ("pine", "douglas_fir", "white_pine", "spf")  # read as C24; every other wood kit species as D30
+ROUTER = 6.35  # mm, `AICAD_ROUTER`
+
+
+def strength_class(material: str | None) -> str | None:
+    """The EN 338 class a grown part of `material` is read as (`EN_338`): the framing kit's c16 and c24 their own, a
+    softwood C24, another of the wood kit's species D30; None for a material that is no wood."""
+    if not isinstance(material, str):
+        return None
+    if material.upper() in STRENGTH_CLASSES:
+        return material.upper()
+    if material in SOFTWOODS:
+        return "C24"
+    return "D30" if registry.material(material) is not None and registry.material(material).family == "wood" else None
+
+
+def _hankinson(p: float, q: float, angle: float) -> float:
+    if angle == 0.0:
+        return p
+    s, c = math.sin(math.radians(angle)) ** 2, math.cos(math.radians(angle)) ** 2
+    return p * q / (p * s + q * c)
+
+
+def grow_rules(part, profile, plane):
+    """The wood process's `Process.grow`: a grown wooden part's `GrowRules`, its outline sawn or routed from a board.
+    The grain is the part's declared `grain` (needed: an undeclared grain runs along the body's longest extent, which
+    a body not yet grown does not have, so it is `grow-process`). Along the grain the strength class's tension,
+    compression and modulus, across it theirs at right angles (`STRENGTH_CLASSES`: about 35 times weaker in tension),
+    a member between them read by Hankinson's formula (`GrowRules.at`); a grain along the plane's normal (end grain)
+    puts every member across it; a grain oblique to the plane holds along its projection with Hankinson's figures at
+    its tilt. Members, openings and inside corners by the router's bit (`AICAD_ROUTER`); outside corners sharp; no
+    taper; closed openings free; any direction (the allowables, not a rule, steer members along the grain)."""
+    name = material_of(part, profile).value
+    klass = strength_class(name)
+    if klass is None:
+        raise AicadError(f"{part.path} is a wood part grown in {name!r}, which is no wood the wood kit reads strength "
+                         f"for (a species of its own, c16 or c24)", code="grow-process", path=part.path)
+    axis, declared = grain_axis(part, (1.0, 1.0, 1.0))
+    if not declared:
+        raise AicadError(f"{part.path} is a wood part grown with no grain declared: give its class grain = \"x\" (the "
+                         f"own axis the grain runs along) so the rules know which members run with it",
+                         code="grow-process", path=part.path)
+    t0, c0, e0, t90, c90, e90 = STRENGTH_CLASSES[klass]
+    grain = tuple(1.0 if i == axis else 0.0 for i in range(3))
+    if plane.along_normal(grain):
+        return GrowRules(min_member=ROUTER, min_gap=ROUTER, inside_r=ROUTER / 2, outside_r=0.0, taper_deg=0.0,
+                         hollows="free", tension=t90, compression=c90, modulus=e90)
+    tilt = math.degrees(math.asin(min(1.0, abs(sum(a * b for a, b in zip(grain, plane.n))))))
+    projected = tuple(a - grain[axis] * plane.n[axis] * b for a, b in zip(grain, plane.n))
+    along = plane.angle(projected)
+    t, c, e = (_hankinson(p, q, tilt) for p, q in ((t0, t90), (c0, c90), (e0, e90)))
+    return GrowRules(min_member=ROUTER, min_gap=ROUTER, inside_r=ROUTER / 2, outside_r=0.0, taper_deg=0.0,
+                     hollows="free", tension=t, compression=c, modulus=e, along=along, across=(t90, c90, e90))

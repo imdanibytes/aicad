@@ -3,7 +3,10 @@
 project's `[cast]` section is where they go.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad import materials
 from aicad.cards._core import Source
+from aicad.core.grow_types import GrowRules
+from aicad.process import material_value, mechanical_of, project_materials, pull_direction_of, strengths_of
 
 ENGINEERS_EDGE = Source("Engineers Edge, Design for Sand Casting",
                         "standard draft for sand casting is 2 degrees with a minimum of about 1 degree for external "
@@ -28,3 +31,49 @@ AICAD_SHRINKAGE = Source("the pattern maker's contraction rule for grey iron", "
 # the [cast] defaults (`aicad.profile.Profile.cast_*`) and the source each is read from
 DEFAULTS = {"min_wall": BOWMANVILLE, "draft": ENGINEERS_EDGE, "fillet": AICAD_FILLET, "allowance": BOWMANVILLE,
             "shrinkage": AICAD_SHRINKAGE}
+
+
+# --- a grown casting's rules (grown bodies spec §5a: `Process.grow`) -------------------------------------------------
+
+EN_1561 = Source("EN 1561:2011, grey cast iron, informative annex (mechanical and physical properties)",
+                 "compressive strength: EN-GJL-150 600MPa, -200 720, -250 840, -300 960, -350 1080 (about 3.4 x the "
+                 "tensile strength)", "standard",
+                 note="from memory, unread: the annex's typical figures; grey iron is brittle and its graphite flakes "
+                      "open in tension, so it is several times stronger in compression")
+AICAD_CORE = Source("aicad's cost of a cored opening in a grown casting", "a closed opening the pattern cannot draw "
+                    "(its axis across the pull) needs a sand core: counted as 2500mm2 of section (a 50mm square) added "
+                    "to the layout's objective", "typical",
+                    note="a design choice: a core costs its core box, its making and its setting, none of which a "
+                         "section's area measures; an opening along the pull is drawn by the pattern itself (a green "
+                         "sand core), so it is free")
+# a cast metal's compressive strength over its tensile, by material (its `extends` chain read too): the compression
+# allowable is the tension one (its proof stress) times it, where the material gives no `compressive_strength` of its own
+COMPRESSION = {"grey_iron": (840.0 / 250.0, EN_1561)}
+CORE_COST = 2500.0  # mm2, `AICAD_CORE`
+
+
+def compression_ratio(material: str | None, project: tuple = ()) -> float:
+    """A cast metal's compressive strength over its tensile (`COMPRESSION`, along its `extends` chain), else 1."""
+    for name in materials.chain(material, project):
+        if name in COMPRESSION:
+            return COMPRESSION[name][0]
+    return 1.0
+
+
+def grow_rules(part, profile, plane):
+    """The cast process's `Process.grow`: a grown casting's `GrowRules` from `[cast]` and the part's material. Members
+    and openings no thinner than `min_wall`; inside corners at `fillet`, outside at half of it; drafted by `draft` where
+    the plane's normal lies along the pull (`pull_direction_of`: the sides are drawn from the sand), else square (the
+    caller drafts the faces the mould forms); a closed opening free along the pull, a core across it (`CORE_COST`).
+    Tension at the material's yield (grey iron's 0.1% proof stress), compression its own `compressive_strength` where
+    given, else that times `COMPRESSION`'s ratio (grey iron 3.36, EN 1561)."""
+    s = profile.settings("cast")
+    wall, fillet = float(s.min_wall.value), float(s.fillet.value)
+    along = plane.along_normal(pull_direction_of(part, profile).value)
+    tension, compression, modulus = strengths_of(part, profile)
+    if material_value(part, profile, "compressive_strength") is None:
+        compression = tension * compression_ratio(mechanical_of(part, profile)[0], project_materials(profile))
+    return GrowRules(min_member=wall, min_gap=wall, inside_r=fillet, outside_r=fillet / 2,
+                     taper_deg=float(s.draft.value) if along else 0.0, hollows="free" if along else "cost",
+                     hollow_cost=0.0 if along else CORE_COST, tension=tension, compression=compression,
+                     modulus=modulus)

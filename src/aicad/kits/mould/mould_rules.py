@@ -5,6 +5,9 @@ the project's `[mould]` section is where they go.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.cards._core import Source
+from aicad.core.grow_types import GrowRules
+from aicad.kits.mould.mould import mould_of
+from aicad.process import strengths_of
 from aicad.structure.data import Factor
 
 PROTOLABS_LSR = Source("Protolabs, Liquid Silicone Rubber Molding design guidelines",
@@ -87,3 +90,32 @@ def cited(material: str | None) -> dict:
 # the [mould] defaults (`aicad.profile.Profile.mould_*`) and the source each is read from
 DEFAULTS = {"min_wall": AICAD_WALL, "draft": PROTOLABS_LSR, "fillet": AICAD_FILLET, "shrinkage": SIMTEC_LSR,
             "sink": FABCON_RULES, "shutoff": PROTOLABS_SHUTOFF}
+
+
+# --- a grown moulding's rules (grown bodies spec §5a: `Process.grow`) ------------------------------------------------
+
+AICAD_SLIDE = Source("aicad's cost of a closed opening across a grown moulding's pull", "an opening whose axis lies "
+                     "across the mould's opening needs a side action (a slide or a lifter): counted as 2500mm2 of "
+                     "section added to the layout's objective", "typical",
+                     note="a design choice, as the cast kit's core: a slide costs its tooling, not a section's area; an "
+                          "opening along the pull is a shut-off of the two plates, free")
+SLIDE_COST = 2500.0  # mm2, `AICAD_SLIDE`
+
+
+def grow_rules(part, profile, plane):
+    """The mould process's `Process.grow`: a grown moulding's `GrowRules` from `[mould]` and the part's material, shaped
+    as a casting's: members and openings no thinner than `min_wall` (a uniform wall: a rib over `[mould] sink` x it is
+    the `mould-sink` lint's, read on the drawn body), inside corners at `fillet`, outside at half of it; drafted by
+    `draft` where the plane's normal lies along a two-plate mould's pull (`aicad.kits.mould.mould.mould_of`), else
+    square; a closed opening along the pull a shut-off (free), across it a side action (`SLIDE_COST`). A segmented mould
+    opens radially: no taper, openings cost. Allowables from the material (`aicad.process.strengths_of`)."""
+
+    s = profile.settings("mould")
+    wall, fillet = float(s.min_wall.value), float(s.fillet.value)
+    mould = mould_of(part, profile).value
+    along = mould.kind == "two_plate" and plane.along_normal(mould.pull)
+    tension, compression, modulus = strengths_of(part, profile)
+    return GrowRules(min_member=wall, min_gap=wall, inside_r=fillet, outside_r=fillet / 2,
+                     taper_deg=float(s.draft.value) if along else 0.0, hollows="free" if along else "cost",
+                     hollow_cost=0.0 if along else SLIDE_COST, tension=tension, compression=compression,
+                     modulus=modulus)

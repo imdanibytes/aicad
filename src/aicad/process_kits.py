@@ -52,7 +52,7 @@ _TEXT = ("kind", "description", "colour", "unframed")  # a string
 _FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes",
           "extruded", "default_when_given")  # a bool
 _NAMES = ("settings", "lints_module", "pack", "part_file")  # a string or None
-_HOOKS = ("blank", "part_check", "drawing", "view", "bom", "build", "tapping", "families")  # a "module:function" or None
+_HOOKS = ("blank", "part_check", "drawing", "view", "bom", "build", "tapping", "families", "grow")  # a "module:function" or None
 _CODES = ("lints", "scopable", "errors")  # a tuple of codes
 
 

@@ -38,10 +38,12 @@ def test_a_small_models_build_and_inspect_text_is_as_on_master(capsys, example):
     code, out = _run(capsys, "build", target, "--root", str(root))
     assert code == 0
     # check levels: the line under the counts says what heavy would still check (the default build_order); its state
-    # (never run, out of date, current) is the project's own last-result index, so it is read apart from the golden
+    # (never run, out of date, current) is the project's own last-result index, so it is read apart from the golden;
+    # its command is the project's verify task where that builds this file (jobs: the bookshelf's one part file)
     text = out.split("\nskills: ")[0]
-    above = re.search(r"\nheavy: 1 (never run|out of date|current)[^\n]*\(build_order[^\n]*\n  aicad build --level "
-                      r"heavy(?=\n|$)", text)
+    command = "aicad run verify --async" if example == "bookshelf" else "aicad build --level heavy"
+    above = re.search(r"\nheavy: 1 (never run|out of date|current)[^\n]*\(build_order[^\n]*\n  "
+                      + re.escape(command) + r"(?=\n|$)", text)
     assert above is not None, text
     assert text[:above.start()] + text[above.end():] + "\n" == (GOLDEN / f"{example}.build.txt").read_text()
     code, out = _run(capsys, "inspect", target, "--root", str(root))

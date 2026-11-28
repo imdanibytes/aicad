@@ -210,13 +210,10 @@ def run_tasks(args, build) -> int:
 
 
 def _flags(args) -> tuple[list[str], list[str]]:
-    """`(the flags that change what runs, those that change only the log)` of a parsed `aicad run`, as its line."""
-    runs = ["--level", args.level] if args.level else []
-    for flag, groups in (("--only", args.only), ("--skip", args.skip), ("--on", args.on)):
-        runs += [part for group in groups for part in (flag, ",".join(group))]
-    runs += [part for key, value in args.override for part in ("-o", f"{key}={value}")]
-    runs += ["--fail-fast"] if args.fail_fast else []
-    runs += ["--timeout", repr(args.timeout)] if args.timeout is not None else []
+    """`(the flags that change what runs, those that change only the log)` of a parsed `aicad run`, as its line
+    (`aicad.jobs.run_flags`: the MCP `run` tool's in the same order)."""
+    runs = jobs.run_flags(level=args.level, only=joined(args.only), skip=joined(args.skip), on=joined(args.on),
+                          overrides=args.override, fail_fast=args.fail_fast, timeout=args.timeout)
     looks = [flag for flag, on in (("--checks", args.checks), ("--brief", args.brief), ("--no-skills", args.no_skills),
                                    ("--debug", args.debug)) if on]
     return runs, looks
@@ -229,8 +226,8 @@ def start_job(args, root: Path, steps: list, targets: list[str]) -> int:
     `--no-skills` or `--debug`, which change only its log) returned (`--new` starts another anyway). Prints `job N
     started: ...` or `job N already running: ...` (`--json`: the job's record); exit 0."""
     runs, looks = _flags(args)
-    argv = ["run", args.task, *([args.target] if args.target else []), "--root", str(root), *runs, *looks]
-    key = {"task": args.task, "targets": list(targets), "flags": runs}
+    argv = jobs.run_argv(args.task, args.target, root, runs, looks)
+    key = jobs.run_key(args.task, targets, runs)
     target = args.target or targets[-1]
     job, started = jobs.start(root, argv, task=args.task, target=target, key=key, reuse=not args.new)
     if args.json:

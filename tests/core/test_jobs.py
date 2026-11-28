@@ -253,3 +253,93 @@ def test_the_state_of_a_record_and_the_exit_of_a_job(tmp_path):
                                                     ("died", None), ("running", None)]] == [0, 3, 1, 1, 1, None]
     assert [jobs.state_for_exit(c) for c in (0, 3, 1, 2, 137)] == ["passed", "partial", "failed", "failed", "failed"]
     assert not jobs.alive(None) and not jobs.alive(0)
+
+
+# --- the MCP run tool's async_ and the jobs tool -------------------------------------------------------------------
+
+
+def _mcp(limit: float = 120):
+    pytest.importorskip("mcp")
+    from aicad.client import WorkerClient
+    from aicad.mcp_server import AicadTools
+
+    return AicadTools(WorkerClient(timeout=limit))  # never started: neither tool calls the worker
+
+
+def _call(tool, **params):
+    import anyio
+
+    return anyio.run(lambda: tool(**params))
+
+
+def test_the_mcp_run_tool_starts_a_job_and_shares_it_with_the_cli(project, capsys):
+    tools = _mcp()
+    _hold(project)
+    result = _call(tools.run, task="build", target="parts/hold.py", root=str(project), async_=True)
+    reply = result.structured_content
+    assert not result.is_error and reply["started"] and reply["job"]["id"] == 1 and reply["job"]["state"] == "running"
+    assert result.content[0].text.startswith("job 1 started: build on parts/hold.py at fast")
+    # the same run from the CLI (its key is the tool's): the running job, not a second one
+    code, out = _cli(capsys, "run", "build", "parts/hold.py", "--async")
+    assert code == 0 and out.startswith("job 1 already running")
+    again = _call(tools.run, task="build", target="parts/hold.py", root=str(project), async_=True, debug=True)
+    assert again.structured_content["started"] is False and again.structured_content["job"]["id"] == 1
+    other = _call(tools.run, task="build", target="parts/hold.py", root=str(project), async_=True, new=True,
+                  only="min_wall", overrides={"size": "11mm"})
+    assert other.structured_content["started"] and other.structured_content["job"]["id"] == 2
+    assert other.structured_content["job"]["argv"][5:] == ["--only", "min_wall", "-o", "size=11mm"]
+    code, out = _cli(capsys, "run", "build", "parts/hold.py", "--only", "min_wall", "-o", "size=11mm", "--async")
+    assert out.startswith("job 2 already running")
+    listed = _call(tools.jobs, root=str(project))
+    assert [j["id"] for j in listed.structured_content["jobs"]] == [2, 1]
+    assert listed.content[0].text.splitlines()[0].split()[:4] == ["2", "build", "parts/hold.py", "running"]
+    cancelled = _call(tools.jobs, action="cancel", id=2, root=str(project))
+    assert not cancelled.is_error and cancelled.structured_content["state"] == "cancelled"
+    (project / "hold").unlink()
+    done = _call(tools.jobs, action="wait", id=1, root=str(project), tail=3)
+    reply = done.structured_content
+    assert reply["state"] == "passed" and reply["exit"] == 0 and not reply["waited_out"] and len(reply["log"]) <= 3
+    assert done.content[0].text.startswith("job 1: build on parts/hold.py: passed")
+    assert reply["steps"][0]["task"] == "build" and reply["steps"][0]["build"]["ok"]
+
+
+def test_the_mcp_jobs_wait_returns_at_its_own_limit_and_refuses_bad_requests(project):
+    _hold(project)
+    tools = _mcp(limit=0.3)  # the server's limit per call: a wait returns the job as it stands
+    _call(tools.run, task="build", target="parts/hold.py", root=str(project), async_=True)
+    _held(project)
+    waited = _call(tools.jobs, action="wait", id=1, root=str(project), timeout="1h", tail=0)
+    assert not waited.is_error and waited.structured_content["state"] == "running"
+    assert waited.structured_content["waited_out"] and waited.structured_content["log"] == []
+    waited = _call(tools.jobs, action="wait", id=1, root=str(project), timeout=0.1)
+    assert waited.structured_content["waited_out"]
+    for params in ({"action": "show"}, {"action": "show", "id": 9}, {"action": "wait", "id": 1, "timeout": "soon"}):
+        refused = _call(tools.jobs, root=str(project), **params)
+        assert refused.is_error and refused.structured_content["error"]["code"] == "bad-request", params
+    refused = _call(tools.run, task="build", root=str(project), new=True)  # new goes with async_
+    assert refused.is_error
+    refused = _call(tools.run, task="build", root=str(project), async_=True, only=[""])  # refused as the worker would
+    assert refused.is_error and refused.structured_content["error"]["code"] == "bad-request"
+    refused = _call(tools.run, task="verfy", root=str(project), async_=True)
+    assert refused.is_error and refused.structured_content["error"]["code"] == "unknown-task"
+    assert [job.id for job in jobs.listing(project)] == [1]  # none of them started a job
+    empty = _call(tools.jobs, root=str(project / "parts"))
+    assert empty.structured_content == {"jobs": []}
+
+
+def test_aicad_help_jobs_and_the_pages_that_point_to_it(capsys):
+    code = main(["help", "jobs"])
+    out = capsys.readouterr().out
+    assert code == 0 and out.startswith("jobs:")
+    for words in ("aicad run TASK [TARGET] --async", "aicad jobs wait ID", "aicad jobs cancel ID", "aicad jobs clear",
+                  "died", "<root>/.aicad/jobs/<id>/", "already running", "4 when --timeout ran out", "async_=true",
+                  "action: list|show|wait|cancel", "aicad run verify --async"):
+        assert words in out, words
+    for topic in ("tasks", "levels"):
+        main(["help", topic])
+        assert "aicad help jobs" in capsys.readouterr().out, topic
+    from aicad.skills import skill_text
+
+    text = skill_text("designing-an-object")
+    item = next(line for line in text.splitlines() if "checks-pass" in line)
+    assert "aicad run verify --async" in item and "aicad jobs wait" in item

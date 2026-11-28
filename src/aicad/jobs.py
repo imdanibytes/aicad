@@ -241,6 +241,33 @@ def same(root, key) -> Job | None:
 # --- starting -----------------------------------------------------------------------------------------
 
 
+def run_flags(*, level: str | None = None, only=None, skip=None, on=None, overrides=None, fail_fast: bool = False,
+              timeout: float | None = None) -> list[str]:
+    """The flags of an `aicad run` line that change what it runs, in one order whoever starts it (`aicad run --async`,
+    the MCP `run` tool), so the same run has the same `run_key`: `--level`, `--only`/`--skip`/`--on` each once with
+    its prefixes joined by commas, `-o KEY=VALUE` per override, `--fail-fast`, `--timeout`."""
+    flags = ["--level", level] if level else []
+    for flag, prefixes in (("--only", only), ("--skip", skip), ("--on", on)):
+        flags += [flag, ",".join(prefixes)] if prefixes else []
+    items = overrides.items() if isinstance(overrides, dict) else overrides or ()
+    flags += [part for key, value in items for part in ("-o", f"{key}={value}")]
+    flags += ["--fail-fast"] if fail_fast else []
+    flags += ["--timeout", repr(timeout)] if timeout is not None else []
+    return flags
+
+
+def run_key(task: str, targets: list[str], flags: list[str]) -> dict:
+    """A run's key (`same`'s): its task, each step's target and the flags that change what runs (`run_flags`)."""
+    return {"task": task, "targets": list(targets), "flags": list(flags)}
+
+
+def run_argv(task: str, target: str | None, root, flags: list[str], looks=()) -> list[str]:
+    """A job's own `aicad run` line: the task, the target as given (None: the task's own), `--root`, the flags that
+    change what runs, then `looks` (those that change only its log: `--checks`, `--brief`, `--no-skills`,
+    `--debug`)."""
+    return ["run", task, *([target] if target else []), "--root", str(root), *flags, *looks]
+
+
 def _next_folder(base: Path) -> tuple[int, Path]:
     """The next id and its new folder (under the jobs folder's lock): one past the highest ever handed out."""
     try:
@@ -448,6 +475,9 @@ __all__ = [
     "prune",
     "read",
     "reap",
+    "run_argv",
+    "run_flags",
+    "run_key",
     "same",
     "start",
     "state_for_exit",

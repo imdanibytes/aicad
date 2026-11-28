@@ -611,3 +611,64 @@ def test_the_line_above_names_a_long_label_by_its_head():
     assert _names(["oil circuit: sealed, the strainer to every big end", "turns(cycle)"]) == "oil circuit, turns(cycle)"
     long = "x" * 80
     assert len(_names([long])) == NAME_SHOWN and _names([long]).endswith("...")
+
+
+# --- the line under a build names the project's task at that level -------------------------------------------------
+
+LEVELLED = '''
+from aicad import Box, Length, Part, min_wall, mm
+
+
+class Kit(Part):
+    wall: Length = 10 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, self.wall)
+
+    def checks(self):
+        yield min_wall(5 * mm, runs_at={level!r})
+
+
+__main_part__ = Kit
+'''
+
+
+def _last_line(capsys, *argv) -> str:
+    assert main([*argv, "--no-skills"]) == 0
+    return capsys.readouterr().out.strip().splitlines()[-1]
+
+
+@pytest.mark.parametrize("level, command", [("heavy", "aicad run verify --async"), ("medium", "aicad run check")])
+def test_the_line_under_a_build_names_the_project_s_task_at_that_level(tmp_path, monkeypatch, capsys, level,
+                                                                       command):
+    root = tmp_path / "proj"
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    (root / "parts" / "kit.py").write_text(LEVELLED.format(level=level))
+    monkeypatch.chdir(root)
+    assert _last_line(capsys, "build", "parts/kit.py") == f"  {command}"  # the built-in task of that level
+    (root / "project.toml").write_text(f'[tasks.{"verify" if level == "heavy" else "check"}]\nskip = ["min"]\n')
+    assert _last_line(capsys, "build", "parts/kit.py") == f"  aicad build --level {level}"  # changed: not that run
+    (root / "project.toml").write_text('[tasks]\ntarget = "parts/other.py"\n')
+    (root / "parts" / "other.py").write_text(LEVELLED.format(level=level))
+    assert _last_line(capsys, "build", "parts/kit.py") == f"  aicad build --level {level}"  # it builds another file
+    assert _last_line(capsys, "build", "parts/other.py") == f"  {command}"
+
+
+def test_a_bad_tasks_table_never_breaks_the_line_under_a_build(tmp_path):
+    from aicad.build_levels import AboveCheck
+    from aicad.diagnostics import above_text
+    from aicad.tasks import level_run
+
+    root = tmp_path / "proj"
+    (root / "parts").mkdir(parents=True)
+    (root / "parts" / "kit.py").write_text("")
+    source = f"{root / 'parts' / 'kit.py'}:3"
+    assert level_run("heavy", root, source) == "aicad run verify --async"  # no project.toml: the built-ins
+    assert level_run("fast", root, source) is None and level_run("heavy", None, source) is None
+    assert level_run("heavy", root, None) is None
+    for bad in ("[tasks.verify]\nlevel = 'slow'\n", "not toml [", "tasks = 3\n", "[tasks.verify]\nlevel = 'medium'\n"):
+        (root / "project.toml").write_text(bad)
+        assert level_run("heavy", root, source) is None, bad
+    above = [AboveCheck(level="heavy", form="heavy", path="kit", name="min_wall", state="never")]
+    assert above_text(above, root, source).splitlines()[-1] == "  aicad build --level heavy"

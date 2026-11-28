@@ -118,17 +118,79 @@ def _ends(seg) -> tuple:
     return np.asarray(a), np.asarray(b), t0 / np.linalg.norm(t0), t1 / np.linalg.norm(t1)
 
 
-def _offset(seg, d: float):
+def _offset(seg, d: float, far=None):
     """The segment's offset `d` to its left as a primitive for joining: `("L", point, direction)` or `("C", centre,
-    radius)`; a spline's is None (its ends' tangent lines stand for it)."""
+    radius)` (an arc's own far circle `far` where given: `_centres`); a spline's is None (its ends' tangent lines
+    stand for it)."""
     kind = seg[0]
     if kind == "line":
         a, _, t, _ = _ends(seg)
         return ("L", a + d * _left(t), t)
     if kind == "arc":
+        if far is not None:
+            return ("C", np.asarray(far[0], float), far[1])
         c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
         return ("C", c, r - d if seg[4] else r + d)
     return None
+
+
+def _centres(segments, ds: list) -> dict:
+    """`{k: (centre, radius)}`: the far circle of each arc a square side (`ds` 0) runs into tangentially, so the far
+    outline stays smooth where the machined face meets the cast one: the circle touching the square side's line and
+    the arc's other neighbour's far offset (a line or a circle, as the arc touched it), of the radius the taper gives
+    it (less for a rounding, more for a fillet), its centre the nearest such to the arc's. Its draft runs from none
+    at the square side to about the taper's at its other end. Where no such circle is found (a spline beside it), the
+    arc keeps its own offset."""
+    out = {}
+    n = len(segments)
+    for k, seg in enumerate(segments):
+        if seg[0] != "arc" or ds[k] == 0:
+            continue
+        for j, o, at_start in ((k - 1, (k + 1) % n, True), ((k + 1) % n, k - 1, False)):
+            side = segments[j]
+            if side[0] != "line" or ds[j] != 0:
+                continue
+            t_side = _ends(side)[2]
+            t_arc = _ends(seg)[2] if at_start else _ends(seg)[3]
+            if float(t_side @ t_arc) < math.cos(math.radians(NEAR_TANGENT)):
+                continue
+            c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
+            rho = r - ds[k] if seg[4] else r + ds[k]
+            line = _offset(side, 0.0)
+            other = _offset(segments[o], ds[o])
+            if other is None or rho <= 0:
+                continue
+            loci = [_locus(line, c, r, rho), _locus(other, c, r, rho)]
+            if any(x is None for x in loci):
+                continue
+            found = [x for x in _crossings(*loci)
+                     if _off(loci[0], x) < 1e-6 * (1 + r) and _off(loci[1], x) < 1e-6 * (1 + r)]
+            if found:
+                out[k] = (min(found, key=lambda x: float(np.linalg.norm(x - c))), rho)
+            break
+    return out
+
+
+def _off(prim, x) -> float:
+    if prim[0] == "L":
+        e = x - prim[1]
+        return abs(float(prim[2][0] * e[1] - prim[2][1] * e[0]))
+    return abs(float(np.linalg.norm(x - prim[1])) - prim[2])
+
+
+def _locus(prim, c, r: float, rho: float):
+    """The centres of the circles of radius `rho` touching `prim` as the circle (c, r) touches its base: a line
+    `rho` from it on c's side, or a circle about the other's centre (outside: the radii summed; inside: their
+    difference)."""
+    if prim[0] == "L":
+        e = c - prim[1]
+        side = 1.0 if float(prim[2][0] * e[1] - prim[2][1] * e[0]) >= 0 else -1.0
+        return ("L", prim[1] + side * rho * _left(prim[2]), prim[2])
+    o, big = prim[1], prim[2]
+    dist = float(np.linalg.norm(c - o))
+    if abs(dist - (big + r)) < abs(dist - abs(big - r)):
+        return ("C", o, big + rho)
+    return ("C", o, abs(big - rho)) if abs(big - rho) > 0 else None
 
 
 def _crossings(pa, pb) -> list:
@@ -159,37 +221,67 @@ def _crossings(pa, pb) -> list:
     return [base + math.sqrt(h2) * n, base - math.sqrt(h2) * n]
 
 
-def _joins(segments, d: float) -> list:
-    """`joins[k]`: where segment k's far curve starts (segment k-1's ends), round a closed loop."""
+def _joins(segments, ds: list, centres: dict) -> list:
+    """`joins[k]`: where segment k's far curve starts (segment k-1's ends), round a closed loop; `ds[k]` segment k's
+    offset (the taper's, or 0 for a square side). Where a square side meets a tapered one tangentially, the far
+    curves join where their offsets cross, or where an arc's own far circle (`centres`) touches its neighbour; where
+    they miss (a square line running on as a drafted one), `joins[k]` is the pair (the square side's far end, the
+    drafted one's far start): a step the machining leaves."""
     out = []
     n = len(segments)
     for k in range(n):
         before, after = segments[k - 1], segments[k]
+        d0, d1 = ds[k - 1], ds[k]
         _, end, _, t_end = _ends(before)
         start, _, t_start, _ = _ends(after)
-        a, b = end + d * _left(t_end), start + d * _left(t_start)
-        if np.linalg.norm(a - b) <= TANGENT or float(t_end @ t_start) >= math.cos(math.radians(NEAR_TANGENT)):
+        a, b = end + d0 * _left(t_end), start + d1 * _left(t_start)
+        tangent = np.linalg.norm(a - b) <= TANGENT or float(t_end @ t_start) >= math.cos(math.radians(NEAR_TANGENT))
+        pa = _offset(before, d0, centres.get((k - 1) % n)) or ("L", a, t_end)
+        pb = _offset(after, d1, centres.get(k)) or ("L", b, t_start)
+        if tangent and ((k - 1) % n in centres or k in centres):  # a far circle made to touch its neighbours
+            out.append(_touch(pa, pb))
+            continue
+        if tangent and d0 == d1:
             out.append((a + b) / 2)  # tangent, or a hair off (a fit's): offsets that graze cross far off or never
             continue
-        pa = _offset(before, d) or ("L", a, t_end)
-        pb = _offset(after, d) or ("L", b, t_start)
         found = _crossings(pa, pb)
+        vertex = (end + start) / 2
+        if found and tangent:  # a square side and a tapered one: their crossing only near the join
+            found = [x for x in found if float(np.linalg.norm(x - vertex)) <= 20 * abs(d0 - d1) + 1e-9]
+        if not found and tangent:  # what offsets graze and miss (a square line running on drafted): a step
+            out.append((a, b))  # from the square side's far end to the drafted one's, `drafted`'s machined step
+            continue
         if not found:
             out.append(None)
             continue
-        vertex = (end + start) / 2
         out.append(min(found, key=lambda x: float(np.linalg.norm(x - vertex))))
     return out
 
 
-def _far(seg, d: float, p0, p1) -> tuple:
+def _touch(pa, pb) -> np.ndarray:
+    """Where two primitives that touch meet: a circle's point toward the line or the other circle (the one of its
+    two along the centres' line nearer the other primitive)."""
+    if pa[0] == "L" and pb[0] == "L":
+        return pa[1]
+    circle, other = (pa, pb) if pa[0] == "C" else (pb, pa)
+    c, r = circle[1], circle[2]
+    if other[0] == "L":
+        foot = other[1] + ((c - other[1]) @ other[2]) * other[2]
+        u = foot - c
+    else:
+        u = other[1] - c
+    u = u / float(np.linalg.norm(u))
+    return min((c + r * u, c - r * u), key=lambda x: _off(other, x))
+
+
+def _far(seg, d: float, p0, p1, centre=None) -> tuple:
     """The segment's far curve in the plane, from join `p0` to join `p1`: a ("line", ...), ("arc", ...) or
     ("spline", ...) segment."""
     kind = seg[0]
     if kind == "line":
         return ("line", tuple(p0), tuple(p1))
     if kind == "arc":
-        return ("arc", tuple(p0), tuple(p1), tuple(seg[3]), seg[4])
+        return ("arc", tuple(p0), tuple(p1), tuple(seg[3] if centre is None else centre[0]), seg[4])
     pts = np.asarray(seg[1], float)
     cs, _ = grow_form._spline(seg[1], seg[2])
     p = np.vstack([pts, pts[:1]]) if seg[2] else pts
@@ -220,7 +312,7 @@ def _turned_back(seg, far, d: float) -> bool:
     return float((fb - fa) @ (b - a)) <= 0
 
 
-def _collapsed(segments, joins: list, d: float) -> set:
+def _collapsed(segments, joins: list, ds: list) -> set:
     """The short lines the taper closes before the far face (a flat between a sharp outside corner and a tangent
     join, shorter than the corner's offset): each one's far end shrunk to the apex where its neighbours' offsets meet,
     so its side is a triangle up to that point and the far outline runs from one neighbour straight to the other.
@@ -229,38 +321,60 @@ def _collapsed(segments, joins: list, d: float) -> set:
     n = len(segments)
     for k, seg in enumerate(segments):
         before, after = segments[k - 1], segments[(k + 1) % n]
-        if seg[0] != "line" or n < 4 or (k - 1) % n in out or joins[k] is None or joins[(k + 1) % n] is None:
+        d0, d, d1 = ds[k - 1], ds[k], ds[(k + 1) % n]
+        if seg[0] != "line" or n < 4 or (k - 1) % n in out or joins[k] is None or joins[(k + 1) % n] is None \
+                or isinstance(joins[k], tuple) or isinstance(joins[(k + 1) % n], tuple):
             continue
         if not _turned_back(seg, _far(seg, d, joins[k], joins[(k + 1) % n]), d):
             continue
         a, b = _ends(before)[1], _ends(after)[0]
-        pa = _offset(before, d) or ("L", a + d * _left(_ends(before)[3]), _ends(before)[3])
-        pb = _offset(after, d) or ("L", b + d * _left(_ends(after)[2]), _ends(after)[2])
+        pa = _offset(before, d0) or ("L", a + d0 * _left(_ends(before)[3]), _ends(before)[3])
+        pb = _offset(after, d1) or ("L", b + d1 * _left(_ends(after)[2]), _ends(after)[2])
         found = _crossings(pa, pb)
         if not found:
             continue
         mid = (a + b) / 2
         apex = min(found, key=lambda x: float(np.linalg.norm(x - mid)))
-        if float(np.linalg.norm(apex - mid)) > 4 * d + float(np.linalg.norm(b - a)):
+        if float(np.linalg.norm(apex - mid)) > 4 * max(d0, d, d1) + float(np.linalg.norm(b - a)):
             continue
         joins[k] = joins[(k + 1) % n] = apex
         out.add(k)
     return out
 
 
+def _step(feature, head: str, frame: Frame, lift: Frame, vertex, pair, maker, key: int):
+    """The machined step's triangle where a square side runs on drafted: from the base's `vertex` up to the square
+    side's far end and the drafted one's (`pair`); its far edge added to the far outline's `maker`."""
+    lo = gp_Pnt(*frame.point(*vertex))
+    a, b = gp_Pnt(*lift.point(*pair[0])), gp_Pnt(*lift.point(*pair[1]))
+    far = BRepBuilderAPI_MakeEdge(a, b).Edge()
+    maker.Add(far)
+    tri = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(lo, a).Edge(), far, BRepBuilderAPI_MakeEdge(b, lo).Edge())
+    face = BRepBuilderAPI_MakeFace(tri.Wire(), True) if tri.IsDone() else None
+    if face is None or not face.IsDone() or not maker.IsDone():
+        raise KernelOpError(feature, f"{head}: the machined step at side[{key}] failed")
+    return face.Face()
+
+
 def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, depth: float, taper: float,
-            head: str) -> TaggedShape:
+            head: str, square: frozenset = frozenset()) -> TaggedShape:
     """The region (its start face `start_face` in `frame`, its segment edges `edges` by index) swept `depth` along
-    `frame.n` with each side `taper` degrees toward the inside (see the module). Tags: `start`, `end`, `side[k]`."""
-    d = depth * math.tan(math.radians(taper))
+    `frame.n` with each side `taper` degrees toward the inside (see the module), but the sides `square` names (region
+    segment indices, as `side[k]`: a machined keep's, cut square after casting) swept straight. Tags: `start`, `end`,
+    `side[k]`."""
+    d_taper = depth * math.tan(math.radians(taper))
     lift = Frame(frame.point(0.0, 0.0, depth), frame.u, frame.v, frame.n)
     sides, wires, key = {}, [], 0
     for loop in (*region.outer, *region.holes):
         segments = loop.segments
-        joins = _joins(segments, d) if len(segments) > 1 else [None]
-        closed = _collapsed(segments, joins, d) if len(segments) > 1 else set()
+        base = key
+        ds = [0.0 if key + k in square else d_taper for k in range(len(segments))]
+        centres = _centres(segments, ds) if len(segments) > 1 else {}
+        joins = _joins(segments, ds, centres) if len(segments) > 1 else [None]
+        closed = _collapsed(segments, joins, ds) if len(segments) > 1 else set()
         maker = BRepBuilderAPI_MakeWire()
         for k, seg in enumerate(segments):
+            d = ds[k]
             if k in closed:  # a triangle from the segment up to its apex
                 a, b = _ends(seg)[:2]
                 apex = gp_Pnt(*lift.point(*joins[k]))
@@ -279,7 +393,13 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
                 p0, p1 = joins[k], joins[(k + 1) % len(segments)]
                 if p0 is None or p1 is None:
                     raise KernelOpError(feature, f"{head}: the drafted sides at side[{key}]'s end do not meet")
-                far = _far(seg, d, p0, p1)
+                if isinstance(p0, tuple):  # the machined step: a triangle up from the base's vertex, the square side's
+                    step_key = base + (k - 1) % len(segments) if ds[k - 1] == 0 else key
+                    sides[FaceKey(_step(feature, head, frame, lift, _ends(seg)[0], p0, maker, step_key))] = step_key
+                    p0 = p0[1]
+                if isinstance(p1, tuple):
+                    p1 = p1[0]
+                far = _far(seg, d, p0, p1, centres.get(k))
                 if _turned_back(seg, far, d):
                     where = np.round(_ends(seg)[0], 2)
                     raise KernelOpError(feature, f"{head}: a {taper:g}deg taper over {depth:g}mm closes the outline at "

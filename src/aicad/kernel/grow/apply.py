@@ -34,7 +34,7 @@ from OCP.TopAbs import TopAbs_REVERSED
 from OCP.gp import gp_Pln
 from shapely.geometry import Polygon
 
-from aicad.core.graph import ModelError
+from aicad.core.graph import ModelError, Ref
 from aicad.core.grow import Grow, GrowKeep, GrowLoad
 from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowRules, Layout, Region
 from aicad.core.part import Port
@@ -401,6 +401,53 @@ def region_face(feature: Grow, region: Region, frame: Frame) -> SketchFace:
     return SketchFace(face.Face(), edges, frame)
 
 
+def split_at_keeps(region: Region, brief: Brief2D) -> Region:
+    """The region with each line or arc split where a keep's corner lies on it (to `ON_KEEP`, inside it by more than
+    that): a side running on past a keep (a bolt column's seat along the space's edge, on to a member) is then two
+    faces, the keep's own one machinable square (`drafted`'s `square`) and the rest drafted."""
+    corners = [np.asarray(p, float) for k in brief.keep for p in k]
+
+    def cuts(seg) -> list:
+        if seg[0] == "line":
+            a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
+            length = float(np.linalg.norm(b - a))
+            t = (b - a) / length
+            out = []
+            for p in corners:
+                s_ = float((p - a) @ t)
+                if ON_KEEP < s_ < length - ON_KEEP and abs(float(t[0] * (p - a)[1] - t[1] * (p - a)[0])) <= ON_KEEP:
+                    out.append((s_, tuple(map(float, a + s_ * t))))
+            return out
+        if seg[0] == "arc":
+            c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
+            a0, sweep = grow_form._arc_sweep(seg[1], seg[2], seg[3], seg[4])
+            out = []
+            for p in corners:
+                if abs(float(np.linalg.norm(p - c)) - r) > ON_KEEP:
+                    continue
+                turn = (math.atan2(p[1] - c[1], p[0] - c[0]) - a0) * (1 if sweep >= 0 else -1) % (2 * math.pi)
+                if ON_KEEP / r < turn < abs(sweep) - ON_KEEP / r:
+                    at = a0 + math.copysign(turn, sweep)
+                    out.append((turn, (float(c[0] + r * math.cos(at)), float(c[1] + r * math.sin(at)))))
+            return out
+        return []
+
+    def split(loop: GrownLoop) -> GrownLoop:
+        out = []
+        for seg in loop.segments:
+            points = [p for _, p in sorted(set(cuts(seg)))]
+            start = seg[1]
+            for p in points:
+                out.append((seg[0], start, p, *seg[3:]))
+                start = p
+            out.append((seg[0], start, *seg[2:]) if points else seg)
+        return GrownLoop(tuple(out))
+
+    if not corners:
+        return region
+    return Region(tuple(split(x) for x in region.outer), tuple(split(x) for x in region.holes))
+
+
 def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
     """`{segment index: (keep index, ...)}`: each segment lying on a keep's outline (every sample within
     `ON_KEEP`)."""
@@ -417,6 +464,19 @@ def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
     return out
 
 
+def _machined_keeps(feature: Grow) -> set:
+    """The keeps whose faces the part marks machined (`machined(self.g.keep[i])`, `self.g.keep` or the feature
+    itself): cut square after casting, so drawn without the taper."""
+    every = set(range(len(feature.keeps)))
+    out = set()
+    for target, _ in feature.owner.machined_faces:
+        if target is feature:
+            return every
+        if isinstance(target, Ref) and target.node is feature and target.role == "keep":
+            out |= every if target.key is None else {target.key}
+    return out
+
+
 def grown_solid(feature: Grow, frame_of, profile, place) -> TaggedShape:
     """The feature's solid in the part's own axes (see the module), its faces tagged `start`, `end`, `side[k]` and
     `keep[i]`; `start` and `end` framed on the plane by `place(solid, plane)` (the caller's, as an Extrude's are on its
@@ -424,13 +484,17 @@ sketch's frame)."""
     g = grown(feature, frame_of, profile)
     head = f"grow thickness={feature.thickness:g}mm taper={g.rules.taper_deg:g}deg failed"
     with _kernel_errors(feature, head):
-        sf = region_face(feature, g.region, g.plane)
+        machined = _machined_keeps(feature) if g.rules.taper_deg else set()
+        region = split_at_keeps(g.region, g.brief) if machined else g.region
+        sf = region_face(feature, region, g.plane)
+        on = keeps_of_segments(region, g.brief)
         if g.rules.taper_deg:
-            new = drafted(feature, g.region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg, head)
+            square = frozenset(k for k, keeps in on.items() if set(keeps) & machined)
+            new = drafted(feature, region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg, head,
+                          square)
         else:
             new = extrude(feature, sf, feature.thickness)
     new = place(new, g.plane)
-    on = keeps_of_segments(g.region, g.brief)
     faces = {}
     frames = dict(new.frames)
     for key, tags in new.table.faces.items():

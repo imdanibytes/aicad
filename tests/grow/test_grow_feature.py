@@ -107,9 +107,19 @@ def test_holes_through_start_and_a_cut_after_it_compose(cap):
     assert holes < removed < holes + 10 * 6 * 3 + 1
 
 
+class Machined(Cap):
+    """The cap with its first boss's faces machined (square: no draft), nothing rounded."""
+
+    def build(self):
+        super().build()
+        self.machined(self.g.keep[0])
+
+
 def test_a_fillet_and_machining_on_a_keep_compose(cap):
-    finished = evaluate(Finished())
-    assert volume(finished.local_body.shape) < volume(cap.local_body.shape)
+    """The machined boss is drawn square (a little more than the drafted cap's); the fillet then takes off its edge."""
+    finished, machined = evaluate(Finished()), evaluate(Machined())
+    assert volume(cap.local_body.shape) < volume(machined.local_body.shape)
+    assert volume(finished.local_body.shape) < volume(machined.local_body.shape)
     assert finished.faces(finished.part.g.keep[0])
 
 
@@ -236,3 +246,76 @@ def test_a_contact_pushes_along_u_or_v():
 
         evaluate(Skew())
     assert err.value.code == "bad-feature-args" and "Grow.contact push" in str(err.value)
+
+
+def test_a_machined_keep_is_drawn_square_and_the_rest_drafted(cap):
+    """A keep the part machines (`Finished`: `machined(self.g.keep[0])`) is cut square after casting: its flat faces
+    stand along the pull, while an unmachined keep's lean the [cast] draft in."""
+    from OCP.BRepTools import BRepTools
+
+    from aicad.kernel.surfaces import normal
+
+    def leans(built, role):
+        """How far each of the role's faces leans off the pull (x), read at its middle: a straight side's face is
+        ruled (BRepFill), not a plane, so read its normal."""
+        out = []
+        for f in built.faces(role):
+            u0, u1, v0, v1 = BRepTools.UVBounds_s(f.face)
+            out.append(abs(normal(f.face, (u0 + u1) / 2, (v0 + v1) / 2)[1][0]))
+        return out
+
+    finished = evaluate(Finished())
+    square = leans(finished, finished.part.g.keep[0])
+    assert square and max(square) < 1e-9
+    drafted = leans(cap, cap.part.g.keep[0])
+    assert drafted and min(drafted) == pytest.approx(math.sin(math.radians(1.0)), rel=1e-6)
+    assert max(leans(finished, finished.part.g.keep[1])) == pytest.approx(math.sin(math.radians(1.0)), rel=1e-6)
+
+
+class Columns(Part):
+    """The engine's main cap's brief: two bolt columns kept, the bore avoided, held by contacts; the columns machined.
+    The body's underside runs on along the space's edge past each column's seat."""
+
+    process = "cast"
+    material = "grey_iron"
+    pull_direction = (1, 0, 0)
+
+    def build(self):
+        self.plane = Datum.frame(at=(-10 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.g = Grow(
+            self.plane, thickness=20 * mm, space=Sketch.rect(96 * mm, 40 * mm).at(0 * mm, -20 * mm),
+            keep=[Grow.boss((s * 38.25 * mm, -20 * mm), Sketch.rect(19.5 * mm, 40 * mm)) for s in (1, -1)],
+            avoid=[Sketch.circle(26 * mm)],
+            loads=[Grow.bearing((0 * mm, 0 * mm), 27 * mm, 33.9 * kN, toward="-v")],
+            supports=[*(Grow.contact((s * 38 * mm, -40 * mm), "+v") for s in (1, -1)),
+                      *(Grow.contact((s * 48 * mm, -20 * mm), "-u" if s > 0 else "+u") for s in (1, -1)),
+                      *(Grow.contact((s * x * mm, 0 * mm), "-v") for s in (1, -1) for x in (28.5, 48))],
+            form="soft", margin=3)
+        self.machined(self.g.keep[0], self.g.keep[1])
+
+
+def test_a_side_running_on_past_a_machined_keep_is_split_and_stepped():
+    """Each column's seat (z -40) is one line with the underside running on inward: split at the column's corner
+    (`split_at_keeps`), the seat drawn square and the rest drafted, a machined step between them at the far face."""
+    from OCP.BRepTools import BRepTools
+
+    from aicad.kernel.faces import is_valid
+    from aicad.kernel.grow.apply import split_at_keeps
+    from aicad.kernel.surfaces import normal
+
+    built = evaluate(Columns())
+    assert is_valid(built.local_body.shape)
+    g = _grown(built)
+    split = split_at_keeps(g.region, g.brief)
+    assert len(split.outer[0].segments) > len(g.region.outer[0].segments)
+    for i in (0, 1):
+        faces = built.faces(built.part.g.keep[i])
+        seats = []
+        for f in faces:
+            u0, u1, v0, v1 = BRepTools.UVBounds_s(f.face)
+            p, n = normal(f.face, (u0 + u1) / 2, (v0 + v1) / 2)
+            assert abs(n[0]) < 1e-9, (p, n)
+            seats += [p] if n[2] < -0.999 else []
+        assert seats and all(abs(p[2] + 40) < 1e-6 for p in seats)
+    result = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert result.status == "pass", result.message

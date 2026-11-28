@@ -720,13 +720,16 @@ def strengths_of(part, profile) -> tuple:
     one; a material's own `compressive_strength`, where given (the project's `[materials.<name>]`), is its compression.
     A material with no strength data is `grow-process`, naming the keys that give it."""
     name, data = mechanical_of(part, profile)
-    if data is None:
+    own = material_value(part, profile, "compressive_strength")
+    if data is None:  # a project's own material (family `project`, no metal it extends): its own E and yield
+        e, y = material_value(part, profile, "modulus"), material_value(part, profile, "yield_strength")
+        if e is not None and y is not None:
+            return float(y.number), float(y.number if own is None else own.number), float(e.number)
         raise _grow_refused(
             f"{part.path} is grown, but its material {_shown(name)} has no stiffness or strength to lay it out with: "
             f"give modulus and yield_strength in project.toml's [materials.{name}] (MPa)", part)
     if not hasattr(data, "yield_"):  # a print: its own compressive strength, else its tensile (`Printed.compressive`)
         return float(data.s_xy.value), float(data.compressive.value), float(data.e.value)
-    own = material_value(part, profile, "compressive_strength")
     tension = float(data.yield_.value)
     return tension, tension if own is None else float(own.number), float(data.e.value)
 

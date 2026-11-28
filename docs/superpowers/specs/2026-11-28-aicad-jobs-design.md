@@ -1,6 +1,6 @@
 # Jobs: `aicad run TASK --async` and `aicad jobs` (step 3 of the build file)
 
-**Date:** 2026-11-28. **Status:** approved (Daniel, 2026-11-28: "dont need to ask me unless its destructive").
+**Date:** 2026-11-28. **Status:** landed 2026-11-28 (approved by Daniel, 2026-11-28: "dont need to ask me unless its destructive").
 **OCCT IDs:** none needed.
 
 Step 3 of three agreed on 2026-11-22 (write-up: https://claude.ai/artifact/EFe8mdPfjWvq23XxXbTQNC): (1) check levels,
@@ -96,3 +96,31 @@ run verify --async` when a design is ready, carry on, and read it with `aicad jo
   five. A limit (`[tasks] jobs = 2`, queueing the rest) can follow on need.
 - Jobs on another machine (theaiserver): a job is local to the project's machine.
 - Notifications when a job ends (an agent waits or polls with `jobs wait`).
+
+## Outcome
+
+Landed 2026-11-28 on `claude/project-thread-mppy9l`, merged straight to master. The build file's three steps are done.
+
+**What landed.** `aicad.jobs` (the record under `.aicad/jobs/<id>/`, written whole under a lock; ids that never repeat;
+states read live from the job's whole process group; cancel by process group; the 50 newest kept), `aicad run
+--async`/`--new`, `aicad jobs [show|wait|cancel|clear]` (`aicad.cli_jobs`), `aicad cache --clear` taking finished jobs,
+the MCP `run(async_=)` and `jobs` tools, `aicad help jobs`, and the line under a build naming `aicad run verify --async`
+(or `aicad run check`) when the project's task of that level runs the same checks on the same file and params.
+
+**After-probe** (the engine, 4-CPU cloud box): `aicad run sealing --async` returned in 1 s; `aicad run build` at fast
+ran beside it in 437 s; `aicad jobs` showed `running 7m (step 1 of 1)`; the job ended `partial` (its `only` list,
+passed) after 7 min at heavy, and `aicad jobs wait` read it back with its log.
+
+**Deliberate deviations.** Dedupe keys on the task, the resolved targets and the flags that change what runs (not the
+argv as typed; `--brief`, `--checks` and `--debug` left out). A step record that failed carries `"failure"`, its first
+error in one line, in plain `aicad run --json` too. `BuildResult` carries the build's `target` and `overrides` (not in
+`to_dict`) so the line under a build can tell whether a task would build the same thing. A hidden `aicad run
+--no-fail-fast` carries an explicit `fail_fast=False` from the MCP tool into a job. A job's state reads `died` only when
+no process of its group is left, and a cancel noted before the signal reads `cancelled`. `jobs wait --timeout 0` waits
+with no limit, as 0 does everywhere else. Jobs need `os.fork` and `os.killpg`: on Windows `--async` is refused.
+
+**Carry-overs.**
+- A limit on jobs running at once (`[tasks] jobs = 2`, queueing the rest).
+- Notifications when a job ends; jobs on another machine.
+- `tests/test_m2c_examples.py::test_each_project_tests_clean[plotter]` fails on master already (structure-unsolved,
+  GitHub #70).

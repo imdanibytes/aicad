@@ -12,7 +12,8 @@ class GrowRules:
     (0 for none); `directions`: the member angles allowed, in degrees mod 180 to the plane's u axis (None: any),
     matched to 1deg; `hollows`: a closed opening is "free", "cost" (adds `hollow_cost` mm^2 to the objective) or
     "refused" (filled); `sizes`: discrete widths members snap up to (None: any); `tension`, `compression`: the
-    allowable stresses before the brief's margin."""
+    allowable stresses before the brief's margin; `modulus` (MPa) the material's Young's modulus, for the compression
+    members' buckling check (default 200 GPa, a steel's: a process hook sets its material's)."""
 
     min_member: float
     min_gap: float
@@ -25,3 +26,4 @@ class GrowRules:
     sizes: tuple | None = None
     tension: float = 100.0
     compression: float = 100.0
+    modulus: float = 200_000.0

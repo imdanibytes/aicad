@@ -4,7 +4,7 @@ Each laid-out member's section is read from the part's body as evaluated (every 
 hole through a member, a pocket, a fillet), not from the layout or the drawn region: the body sectioned by planes
 parallel to the `Grow`'s at `LEVELS` depths through its thickness (`body_sections`), each section in the plane's
 (u, v). A member's width at a point of its line is the mean over the depths of the section's chord square to the
-line there (so a drafted side's taper is counted), the chord clipped to `BAND` times its sized width each side of its
+line there (so a drafted side's taper is counted), the chord clipped to `BAND` times its sized width (and half the taper's allowance) each side of its
 line (so a neighbouring member, a keep or the body beyond is not counted as its section; a hole through it leaves its
 two sides); its width is the least over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where fillets
 widen it); its area that times the thickness. A member whose middle lies in a keep is a tie inside that rigid body:
@@ -41,7 +41,7 @@ from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.kernel.faces import bounds, faces_of
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, recorded, volumes
-from aicad.kernel.grow.form import region_polygon
+from aicad.kernel.grow.form import region_polygon, taper_allowance
 from aicad.kernel.grow.layout import _parse_fixes
 from aicad.kernel.measure import _result
 from aicad.kernel.nondestructive import nd_common
@@ -176,6 +176,7 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         return frame.node((p[0], p[1], 0.0))
 
     keeps = [Polygon(k).buffer(0).buffer(IN_KEEP) for k in brief.keep]
+    extra = taper_allowance(brief, rules)  # a tapered member is drawn this much wider at the near face
     widths, kept, allows = [], [], []
     for m in layout.members:
         allow = rules.at(math.degrees(math.atan2(m.b[1] - m.a[1], m.b[0] - m.a[0])))  # along its own line
@@ -184,7 +185,7 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         g = e / (2 * (1 + NU))
         middle = Point((m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2)
         kept.append(any(keep.contains(middle) for keep in keeps))  # a tie inside a keep: rigid, not judged
-        w = width_of(sections, m.a, m.b, BAND * m.width)
+        w = width_of(sections, m.a, m.b, BAND * m.width + extra / 2)
         widths.append(w)
         i, j = node(m.a), node(m.b)
         area, wz = w * t, max(w, 1e-9)

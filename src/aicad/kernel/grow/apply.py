@@ -484,11 +484,17 @@ sketch's frame)."""
 
 
 def volumes(g: Grown) -> tuple[float, float]:
-    """`(body, envelope)` in mm^3: the drawn region's area and the space's less the avoids', times the thickness (the
-    taper left out)."""
-    body = grow_form.region_polygon(g.region).area
-    envelope = grow_form._allowed(g.brief).area
-    return body * g.brief.thickness, envelope * g.brief.thickness
+    """`(body, envelope)` in mm^3. The body: the drawn region swept, the taper counted: Simpson's rule over its near
+    section (the region), its middle and its far one (the region eroded by half and all of `thickness · tan(taper)`,
+    mitred, as `draft` offsets it), exact while the offset's area is quadratic in its distance (no feature closing).
+    The envelope: the space less the avoids', times the thickness, a square block (no taper)."""
+    region = grow_form.region_polygon(g.region)
+    t = g.brief.thickness
+    d = t * math.tan(math.radians(g.rules.taper_deg))
+    areas = [region.buffer(-k * d / 2, join_style="mitre", mitre_limit=1e3).area if k else region.area
+             for k in range(3)]
+    body = t * (areas[0] + 4 * areas[1] + areas[2]) / 6
+    return body, grow_form._allowed(g.brief).area * t
 
 
 def grown_how(g: Grown, density: float | None) -> dict:

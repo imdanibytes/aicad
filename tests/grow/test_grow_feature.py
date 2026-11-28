@@ -265,11 +265,13 @@ def test_a_members_section_is_its_own_not_its_neighbours(cap):
     """Each chord is clipped to BAND times the member's sized width each side of its line: the cap's short ties
     between the ring and the bosses read their own strip, not the keeps and the members beside them."""
     from aicad.kernel.grow.check import BAND, body_sections
+    from aicad.kernel.grow.form import taper_allowance
 
     g = _grown(cap)
+    extra = taper_allowance(g.brief, g.rules)
     reading = read(g.layout, g.region, g.brief, g.rules, sections=body_sections(cap.local_body.shape, g.plane, 20.0))
     for m, r in zip(g.layout.members, reading.members):
-        assert m.width * 0.9 <= r.width <= 2 * BAND * m.width + 1e-9, (m, r)
+        assert m.width * 0.9 <= r.width <= 2 * BAND * m.width + extra + 1e-9, (m, r)
 
 
 def test_a_member_whose_middle_lies_in_a_keep_is_a_tie_not_judged():
@@ -290,3 +292,32 @@ def test_a_member_whose_middle_lies_in_a_keep_is_a_tie_not_judged():
     assert [r.kept for r in reading.members] == [False, True, False]
     assert reading.members[1].margins == (math.inf,)
     assert reading.members[0].margins[0] == pytest.approx(100 * 4 * 10 / 1000, rel=1e-3)
+
+
+def test_the_far_face_holds_the_sized_widths_under_the_taper(cap):
+    """The cast cap's 1deg draft narrows each member by 2 t tan(1deg) by its far face: the form draws them that much
+    wider, so at the far face every member (but a tie inside a keep) still has its sized width and the process's least
+    member."""
+    from aicad.kernel.grow.check import BAND, body_sections, width_of
+    from aicad.kernel.grow.form import taper_allowance
+
+    g = _grown(cap)
+    assert g.rules.taper_deg == 1.0
+    extra = taper_allowance(g.brief, g.rules)
+    assert extra == pytest.approx(2 * 20 * math.tan(math.radians(1)))
+    far = body_sections(cap.local_body.shape, g.plane.moved_along(19.95), 1e-4, levels=1)
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=far)
+    for m, r in zip(g.layout.members, reading.members):
+        if r.kept:
+            continue
+        w = width_of(far, m.a, m.b, BAND * m.width + extra / 2)
+        assert w >= max(m.width, g.rules.min_member) - 0.02, (m, w)
+
+
+def test_the_volume_counts_the_taper(cap):
+    """`volumes` counts the draft (Simpson's rule over the near, middle and far sections): within 0.2% of the solid's."""
+    from aicad.kernel.grow.apply import volumes
+
+    body, envelope = volumes(_grown(cap))
+    assert body == pytest.approx(volume(cap.local_body.shape), rel=2e-3)
+    assert envelope == pytest.approx(96 * 40 * 20 - math.pi * 27 ** 2 / 2 * 20, rel=1e-3)

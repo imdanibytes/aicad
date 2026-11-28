@@ -54,7 +54,8 @@ GRACE = 5.0  # seconds between `cancel`'s SIGTERM and its SIGKILL
 KILL_WAIT = 10.0  # the longest `cancel` waits for the process to go after SIGKILL
 POLL = 0.25  # seconds between `wait`'s reads of the record
 PARTIAL_EXIT = 3
-SCRIPT = "import sys; from aicad.cli import main; sys.exit(main())"  # the `aicad` script's entry, as `-c`
+SCRIPT = ("import sys; from aicad.cli import main; from aicad.jobs import run_job; "
+          "sys.exit(run_job(main))")  # the `aicad` script's entry, as `-c`, its exit recorded (`run_job`)
 START_GRACE = 60.0  # seconds a record may go without its pid (its starter died first) before it reads died
 SUPPORTED = hasattr(os, "fork") and hasattr(os, "killpg")  # process groups: no jobs without them (Windows)
 UNSUPPORTED = "jobs need process groups (os.fork and os.killpg), which this platform lacks: run without --async"
@@ -498,6 +499,38 @@ def reap(timeout: float = KILL_WAIT) -> None:
         _children.pop(pid, None)
 
 
+def run_job(main) -> int:
+    """A job's process: `main()` (`aicad.cli.main`, reading `sys.argv`, whose last word is the job's folder), then
+    its exit recorded when the run ended without writing its own end state (`Recorder.end`): it stopped before
+    `Recorder.begin` (a bad `[tasks]`, an unknown task, no target, a bad flag: exit 2) or crashed. The exit is
+    `main`'s, a `SystemExit`'s code, or 1 for an exception (its traceback in the log)."""
+    folder, pid = Path(sys.argv[-1]), os.getpid()
+    try:
+        code = main()
+    except SystemExit as err:
+        code = err.code if isinstance(err.code, int) else 0 if err.code is None else 1
+    except Exception:  # noqa: BLE001 builtin-ok: a crash past aicad run's own handling is the job's failure, recorded below
+        import traceback
+
+        traceback.print_exc()
+        code = 1
+    code = code if isinstance(code, int) else 1
+    if os.getpid() == pid:  # never a forked step's child, should one return this far
+        sys.stdout.flush()
+        ended(folder, code)
+    return code
+
+
+def ended(folder: Path, code: int) -> None:
+    """Record that `folder`'s run exited `code` (`state_for_exit`), only while its record still says running."""
+    with contextlib.suppress(OSError), _locked(Path(folder) / LOCK):
+        record = _load(Path(folder))
+        if record is not None and record.get("state") == RUNNING:
+            now = time.time()
+            record.update(state=state_for_exit(code), exit=code, finished=now, updated=now, step=None)
+            write(Path(folder), record)
+
+
 # --- the run's side -----------------------------------------------------------------------------------
 
 
@@ -563,6 +596,7 @@ __all__ = [
     "allocate",
     "cancel",
     "clear",
+    "ended",
     "exit_code",
     "find",
     "job_target",
@@ -573,6 +607,7 @@ __all__ = [
     "reap",
     "run_argv",
     "run_flags",
+    "run_job",
     "run_key",
     "same",
     "start",

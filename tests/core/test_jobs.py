@@ -443,8 +443,10 @@ def test_the_mcp_jobs_wait_returns_at_its_own_limit_and_refuses_bad_requests(pro
     refused = _call(tools.run, task="verfy", root=str(project), async_=True)
     assert refused.is_error and refused.structured_content["error"]["code"] == "unknown-task"
     assert [job.id for job in jobs.listing(project)] == [1]  # none of them started a job
-    below = _call(tools.jobs, root=str(project / "parts"))  # the project at or above the root given
-    assert [j["id"] for j in below.structured_content["jobs"]] == [1]
+    below = _call(tools.jobs, root=str(project / "parts"))  # the root as given, as run's: not the project above it
+    assert below.structured_content == {"jobs": []}
+    shown = _call(tools.jobs, action="show", id=1, root=str(project / "parts"))
+    assert shown.is_error and shown.structured_content["error"]["code"] == "bad-request"
 
 
 def test_aicad_help_jobs_and_the_pages_that_point_to_it(capsys):
@@ -497,3 +499,30 @@ def test_fail_fast_false_turns_a_task_s_fail_fast_off_in_a_job_too(project, caps
     assert "--no-fail-fast" in off["job"]["argv"] and "--no-fail-fast" not in first["job"]["argv"]
     code, out = _cli(capsys, "run", "ff", "--no-fail-fast", "--async")
     assert code == 0 and out.startswith("job 2 already running")
+
+
+def test_a_job_that_stops_before_its_first_step_records_its_exit(project, capsys):
+    job, _ = jobs.start(project, ["run", "verfy", "--root", str(project)], task="verfy", target="parts/kit.py")
+    assert _wait(project, job.id).state == jobs.FAILED
+    capsys.readouterr()
+    code, _ = _cli(capsys, "jobs", "wait", str(job.id), "--tail", "0")
+    assert code == 2 and jobs.find(project, job.id).record["exit"] == 2
+    assert "verfy" in (job.dir / jobs.LOG).read_text()
+    (project / "project.toml").write_text("not toml [")  # changed between --async and the job's own read
+    job, _ = jobs.start(project, ["run", "build", "--root", str(project)], task="build", target="parts/kit.py")
+    job = _wait(project, job.id)
+    assert job.state == jobs.FAILED and job.record["exit"] == 2 and jobs.exit_code(job) == 2
+    job, _ = jobs.start(project, ["run", "build", "--root", str(project), "--level", "slow"], task="build",
+                        target="parts/kit.py")  # argparse's own exit 2
+    job = _wait(project, job.id)
+    assert job.state == jobs.FAILED and job.record["exit"] == 2
+
+
+def test_wait_timeout_0_is_no_limit(project, capsys):
+    main(["run", "build", "--async"])
+    capsys.readouterr()
+    code, out = _cli(capsys, "jobs", "wait", "1", "--timeout", "0", "--tail", "0")
+    assert code == 0 and out.startswith("job 1: build on parts/kit.py: passed")
+    main(["run", "build", "--async", "--new"])
+    done = _call(_mcp().jobs, action="wait", id=2, root=str(project), timeout=0, tail=0)
+    assert done.structured_content["state"] == "passed" and not done.structured_content["waited_out"]

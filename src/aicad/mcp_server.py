@@ -1123,8 +1123,8 @@ class AicadTools:
                         "call), then show it; cancel: stop it")] = "list",
             id: Annotated[int | None, Field(ge=1, description="the job's id (show, wait and cancel)")] = None,
             timeout: Annotated[float | str | None, Field(
-                description="wait: stop waiting after this long, seconds or a time like 90s or 20min (default and "
-                            "at most: this server's limit per call); the job is returned as it stands")] = None,
+                description="wait: stop waiting after this long, seconds or a time like 90s or 20min (default, 0 "
+                            "and at most: this server's limit per call); the job is returned as it stands")] = None,
             tail: Annotated[int, Field(ge=0, le=2000, description="show and wait: the last N lines of the job's "
                                                                   "log")] = TAIL,
             root: Root = None) -> CallToolResult:
@@ -1138,7 +1138,8 @@ class AicadTools:
         and wait the job's record (`{"id", "task", "target", "argv", "pid", "started", "updated", "finished",
         "state", "exit", "steps": [<a step's record as run gives it>], "step", "of"}`) with `"log"`, its last lines,
         and wait's `"waited_out"` (true when it still runs); cancel the record. An unknown id is a bad-request."""
-        project = find_root(Path(root) if root is not None else Path.cwd())  # the project at or above it
+        project = Path(root).resolve() if root is not None else find_root(Path.cwd())  # as run's and aicad jobs'
+
         if action == "list":
             found = jobs.listing(project)
             text = [job_row(job) for job in found] or ["no jobs (run with async_=true starts one)"]
@@ -1156,8 +1157,8 @@ class AicadTools:
         extra = {}
         if action == "wait":
             try:
-                limit = self.client.timeout if timeout is None else min(parse_timeout(timeout, "timeout"),
-                                                                        self.client.timeout)
+                given = None if timeout is None else parse_timeout(timeout, "timeout")
+                limit = self.client.timeout if not given else min(given, self.client.timeout)  # 0: no limit of its own
             except TimeoutSettingError as err:
                 return self._refused(str(err))
             job = await anyio.to_thread.run_sync(jobs.wait, job, limit, abandon_on_cancel=True)

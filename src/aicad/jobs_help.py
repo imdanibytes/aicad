@@ -19,7 +19,8 @@ Commands
   aicad jobs                        the project's jobs, newest first: id, task, target, state, how long, then
                                     (step i of n) while running or a failed job's first failure
   aicad jobs show ID [--tail N]     its state, its steps' results so far and its log's last N lines (20)
-  aicad jobs wait ID [--timeout D]  block until it ends (or D: 90s, 20min, 2h), then print what show prints
+  aicad jobs wait ID [--timeout D]  block until it ends (or D: 90s, 20min, 2h; 0 for no limit), then print what
+                                    show prints
   aicad jobs cancel ID              stop it (its process group: SIGTERM, then SIGKILL), state cancelled
   aicad jobs clear                  remove the finished jobs' records (never a running one's)
   --json                            the records: {"jobs": [...]}, a job's record (with "log" for show and wait)
@@ -35,11 +36,13 @@ The same run twice: --async for a task, target and flags equal to a running job'
 starting it again (job 3 already running), whoever asks (two agents, the CLI or the MCP tool); --checks, --brief,
 --no-skills and --debug change only its log, so they don't count.
 Exit codes: --async 0 when the job started or was running, 2 for bad usage (checked before it starts: an unknown
-task, no target, a bad flag); jobs wait the job's own exit (1 for cancelled or died), 4 when --timeout ran out with it
+task, no target, a bad flag; a job that stops on one, as when project.toml changed after it started, is failed
+with exit 2); jobs wait the job's own exit (1 for cancelled or died), 4 when --timeout ran out with it
 running; show, wait and cancel 2 for no such job.
-MCP: the run tool's async_=true (and new) starts the job and replies {"job": <record>, "started"} at once; the jobs
+MCP: the run tool's async_=true (and new) starts the job and replies {"job": <record>, "started", "root"} at once; the jobs
 tool takes {action: list|show|wait|cancel, id?, timeout?, tail?, root?} and replies with the --json records; wait
-waits at most the server's limit per call, then returns the job as it stands ("waited_out": true): wait again.
+waits at most the server's limit per call (timeout 0: that limit), then returns the job as it stands ("waited_out":
+true): wait again.
 
 Working
   aicad run verify --async          the design is ready: start the done gate, carry on

@@ -8,7 +8,7 @@
   prints; `cancel` stops it; `clear` removes the finished jobs' records. `--json`: `{"jobs": [<record>]}`, a job's
   record (with `"log"`, its last lines, for show and wait), `{"cleared": [ids], "running": [ids]}`.
 
-Exit codes: 0; `wait` the job's own exit (1 for one cancelled or died), 4 when `--timeout` ran out with it running; 2
+Exit codes: 0; `wait` the job's own exit (1 for one cancelled or died), 4 when `--timeout` (0: no limit) ran out with it running; 2
 for bad usage (no ID where one is needed, no such job, a bad `--timeout`)."""
 import sys
 import time
@@ -33,7 +33,7 @@ def add_arguments(cmd) -> None:
     cmd.add_argument("--tail", type=int, default=TAIL, metavar="N", help=f"show and wait: the last N lines of the "
                      f"job's log (default {TAIL}; 0 for none)")
     cmd.add_argument("--timeout", metavar="DUR", help="wait: stop waiting after this long (seconds, or a time like "
-                     "90s, 20min or 2h), exit 4 when the job still runs")
+                     "90s, 20min or 2h; 0 for no limit), exit 4 when the job still runs")
     cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
 
 
@@ -71,7 +71,7 @@ def cmd_jobs(args) -> int:
     code = 0
     if args.verb == "wait":
         try:
-            limit = None if args.timeout is None else parse_timeout(args.timeout)
+            limit = (None if args.timeout is None else parse_timeout(args.timeout)) or None  # 0: no limit
         except TimeoutSettingError as err:
             print(f"aicad jobs wait: {err}", file=sys.stderr)
             return 2

@@ -52,6 +52,7 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_rules import GrowRules
+from aicad.errors import AicadError
 
 TARGET_NODES = 300      # about this many grid nodes fill the space, unless min_member asks for fewer
 DIRECT_LIMIT = 4000     # above this many candidates, member adding
@@ -67,6 +68,11 @@ METHOD_CASES = "highs-ipm"  # several: HiGHS interior point then crossover, fast
 HIGHS = {"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10}  # equilibrium held tight
 ADD_TOL = 1e-4          # member adding stops when no candidate beats the criterion by this (volume within it)
 ADD_STALL = 3           # or when this many rounds in a row gain less than ADD_TOL
+
+
+class GrowError(AicadError, ValueError):
+    """A brief no layout can meet: a load outside the space, or one no member inside it can carry (named by its
+    point). Also a `ValueError`."""
 
 
 @dataclass(frozen=True)
@@ -115,8 +121,8 @@ class Layout:
 
 def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) -> Layout:
     """The least-weight layout carrying every case of `brief` under `rules` (plan T1). `spacing` (mm) overrides the
-    ground structure's grid spacing. Raises ValueError naming the load's point when a load lies outside the space or
-    no member inside it can carry the load."""
+    ground structure's grid spacing. Raises GrowError (a ValueError) naming the load's point when a load lies outside
+    the space or no member inside it can carry the load."""
     _, domain, keeps = _geometry(brief)
     minx, miny, maxx, maxy = domain.bounds
     scale = max(maxx - minx, maxy - miny)
@@ -165,7 +171,7 @@ def _geometry(brief: Brief2D):
     if brief.avoid:
         domain = space.difference(unary_union([_polygon(a) for a in brief.avoid]))
     if domain.is_empty or domain.area <= 0:
-        raise ValueError("grow: the space minus avoid is empty")
+        raise GrowError("grow: the space minus avoid is empty")
     keeps = []
     if brief.keep:
         merged = unary_union([_polygon(k) for k in brief.keep])
@@ -217,14 +223,14 @@ class _Ground:
             for (p, f) in case:
                 p = (float(p[0]), float(p[1]))
                 if not reach.covers(Point(p)):
-                    raise ValueError(f"grow: the load at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid")
+                    raise GrowError(f"grow: the load at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid")
                 loads.append((p, (float(f[0]), float(f[1]))))
                 fixed.append(p)
             self.case_loads.append(loads)
         for p, _ in brief.supports:
             p = (float(p[0]), float(p[1]))
             if not reach.covers(Point(p)):
-                raise ValueError(f"grow: the support at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid")
+                raise GrowError(f"grow: the support at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid")
             fixed.append(p)
         index = {}
         for p in fixed:
@@ -304,7 +310,7 @@ class _Ground:
         # loads, scaled
         fmax = max((math.hypot(*f) for loads in self.case_loads for _, f in loads), default=0.0)
         if fmax <= 0:
-            raise ValueError("grow: the brief has no load")
+            raise GrowError("grow: the brief has no load")
         self.fscale = fmax
         self.F = np.zeros((len(self.case_loads), dof))
         for c, loads in enumerate(self.case_loads):
@@ -514,7 +520,7 @@ class _Programme:
             order = np.lexsort((viol, -crit[viol]))[:max(limit, len(chosen) // 10)]
             chosen = np.sort(np.concatenate([chosen, viol[order]]))
             out = self.solve(chosen)
-        raise RuntimeError("grow: member adding did not converge")  # pragma: no cover
+        raise GrowError("grow: member adding did not converge")  # pragma: no cover
 
     def _name_unreachable(self):
         """Raise naming the first load whose force no member set inside the space can balance."""
@@ -533,9 +539,9 @@ class _Programme:
                 node[2 * n], node[2 * n + 1] = f[0] / g.fscale, f[1] / g.fscale
                 load = g.N.T @ node
                 if np.linalg.norm(null.T @ load) > 1e-6 * np.linalg.norm(load):
-                    raise ValueError(f"grow: no member inside the space can carry the load at ({p[0]:g}, {p[1]:g})")
+                    raise GrowError(f"grow: no member inside the space can carry the load at ({p[0]:g}, {p[1]:g})")
         points = ", ".join(f"({p[0]:g}, {p[1]:g})" for loads in g.case_loads for p, _ in loads)
-        raise ValueError(f"grow: no member inside the space can carry the loads at {points} together")
+        raise GrowError(f"grow: no member inside the space can carry the loads at {points} together")
 
 
 # --- clean-up, merging, sizing ----------------------------------------------------------------------------------

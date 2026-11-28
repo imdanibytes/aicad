@@ -104,12 +104,19 @@ def _imports(tree: ast.AST, module: str) -> set[str]:
     return out
 
 
+# pure modules that may use shapely's planar booleans (never OCP, the kernel or sectionproperties): the grown body's
+# layout lays its ground structure over a planar space minus avoid (grown bodies plan T1, which names shapely)
+SHAPELY_OK = {"aicad.core.grow_layout"}
+
+
 @pytest.mark.parametrize("module, path", PURE_MODULES, ids=[name for name, _ in PURE_MODULES])
 def test_pure_layers_never_import_ocp_or_the_kernel(module, path):
     """R3 plan: nor the kernel's section solve (sectionproperties, shapely), imported by `aicad.structure.kernel.warping`."""
     imported = _imports(ast.parse(path.read_text()), module)
     bad = {m for m in imported if m in ("OCP", "aicad.kernel", "sectionproperties", "shapely")
            or m.startswith(("OCP.", "aicad.kernel", "sectionproperties.", "shapely."))}
+    if module in SHAPELY_OK:
+        bad = {m for m in bad if m != "shapely" and not m.startswith("shapely.")}
     assert not bad, f"{module} imports {sorted(bad)}"
 
 

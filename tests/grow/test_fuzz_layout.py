@@ -5,9 +5,7 @@ allowed direction when the rules give some, at least `min_member` wide, and is t
 member can carry raises a ValueError naming its point. `ci` profile in the suite; `--hypothesis-profile=fuzz` for
 more."""
 import math
-import re
 
-import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from shapely.geometry import LineString, Point, Polygon
@@ -40,7 +38,7 @@ def briefs(draw):
         f = draw(st.floats(10, 5000))
         cases.append(((point(), (f * math.cos(a), f * math.sin(a))),))
     pts = [p for p, _ in supports] + [c[0][0] for c in cases]
-    assume(all(math.dist(p, q) > 1.0 for i, p in enumerate(pts) for q in pts[i + 1:] if p != q))
+    assume(all(math.dist(p, q) > 1.0 for i, p in enumerate(pts) for q in pts[i + 1:]))
     return Brief2D(space=(outer,), keep=(), avoid=(hole,), cases=tuple(cases), supports=supports,
                    thickness=draw(st.floats(1, 20)), margin=draw(st.floats(1, 4)))
 
@@ -99,11 +97,18 @@ def test_the_same_brief_gives_the_same_layout(brief, rule):
 
 @given(briefs())
 def test_a_load_pointing_off_every_allowed_direction_is_named(brief):
-    """Members only along u: a load with a v component at a node without a support cannot be carried."""
+    """Members only along u (to the rules' 1deg): a load with a v component at a node without a support cannot be
+    carried, unless a support lies close enough to its level that a chain of members within 1deg of u reaches it."""
     (p, f), = brief.cases[0]
     assume(abs(f[1]) > 1e-3 * math.hypot(*f))
     rule = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, directions=(0.0,))
     one = Brief2D(space=brief.space, keep=(), avoid=brief.avoid, cases=brief.cases[:1], supports=brief.supports,
                   thickness=brief.thickness, margin=brief.margin)
-    with pytest.raises(ValueError, match=re.escape(f"({p[0]:g}, {p[1]:g})")):
+    try:
         layout(one, rule, spacing=spacing(one))
+    except ValueError as e:
+        assert f"({p[0]:g}, {p[1]:g})" in str(e)
+    else:
+        (w, h) = brief.space[0][2]
+        reach = 2 * (w + h) * math.tan(math.radians(1.0))
+        assert any(abs(q[1] - p[1]) <= reach for q, _ in brief.supports)

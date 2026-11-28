@@ -143,10 +143,14 @@ def _polys(geom) -> list:
 
 
 def _close(x, r, quad=QUAD):
-    """Morphological closing: inside corners rounded to `r`, gaps under 2r filled, outside corners kept."""
+    """Morphological closing: inside corners rounded to `r`, gaps under 2r filled, outside corners kept. A closing
+    holds `x`, so `x` is put back, and the vertices left in line along its edges dropped: the round trip leaves each
+    outside corner a 0.015mm bevel (or, put back, two crumbs in line with its sides), and GEOS's next buffer,
+    simplifying its input to a hundredth of its distance, takes them for a bevel and tilts the edge beside it (a
+    member's side 0.013mm in at one end, under its width)."""
     if r <= 0:
         return x
-    return x.buffer(r, quad_segs=quad).buffer(-r, quad_segs=quad)
+    return unary_union([x, x.buffer(r, quad_segs=quad).buffer(-r, quad_segs=quad)]).simplify(0)
 
 
 def _open(x, r, *, lines, bevel=False):
@@ -677,7 +681,11 @@ def _runs(w, tol):
     runs, i, last = [], 0, len(w) - 1
     while i < last:
         jl = _longest(lambda j, i=i: _line_fit(w[i:j + 1])[0] <= STRAIGHT, i, last, i + 1)
-        ja = _longest(lambda j, i=i: _arc_ok(w[i:j + 1], tol)[0], i, last, i + 2)
+        arc = (lambda j, i=i: _arc_ok(w[i:j + 1], tol)[0])
+        # three points' circle is exact, so a booleans' stub at the run's start (a 2um step off it at a keep's
+        # corner) bends it to a tiny radius and fails it, where four points find the arc the rest lies on
+        ja = _longest(arc, i, last, i + 2)
+        ja = _longest(arc, i, last, i + 3) if ja is None else ja
         if ja is not None and ja > (jl or i):
             # the circle from the run's inner vertices when it has enough: its ends may be another run's
             whole = _arc_ok(w[i:ja + 1], tol)[1]
@@ -851,8 +859,8 @@ def _tidy(segs: list) -> list:
     """The loop with each segment under `SHORT` long between two lines or arcs dropped, its neighbours run on to
     where they meet near it (`_join`), and each line or arc under `TOL` beside a spline dropped, the spline run on to
     its far end: a fit's crumb (a 0.04mm arc at a keep's corner) is no face the body needs, and a draft or a fillet
-    trips on it. An open spline under `SHORT` is a crumb too: a spline beside it run on to its far end, else made its
-    chord (and then tidied as a line)."""
+    trips on it. A run of short segments as long as `SHORT` is no crumb (`_cluster`). An open spline under `SHORT` is
+    a crumb too: a spline beside it run on to its far end, else made its chord (and then tidied as a line)."""
     segs = list(segs)
     k = 0
     while len(segs) > 3 and k < len(segs):
@@ -880,7 +888,7 @@ def _tidy(segs: list) -> list:
             del segs[k]
             k = max(k - 1, 0)
             continue
-        if seg[0] == "spline" or pa is None or pb is None or _length(seg) >= SHORT:
+        if seg[0] == "spline" or pa is None or pb is None or _length(seg) >= SHORT or _cluster(segs, k) >= SHORT:
             k += 1
             continue
         v = (np.asarray(seg[1], float) + np.asarray(seg[2], float)) / 2
@@ -893,6 +901,23 @@ def _tidy(segs: list) -> list:
         del segs[k]
         k = max(k - 1, 0)
     return segs
+
+
+def _cluster(segs: list, k: int) -> float:
+    """The length of the run of segments under `SHORT` round segment k: a crumb's cluster at a corner is short, while
+    a run as long as `SHORT` is a curve the fit drew as short lines (a polyline arc), not crumbs: joined one by one,
+    each neighbour turned a little off the outline, and together they cut a keep's corner by 0.013mm."""
+    n, total, seen = len(segs), _length(segs[k]), {k}
+    for step in (-1, 1):
+        j = (k + step) % n
+        while j not in seen and total < SHORT:
+            length = _length(segs[j])
+            if length >= SHORT:
+                break
+            total += length
+            seen.add(j)
+            j = (j + step) % n
+    return total
 
 
 def _length(seg) -> float:

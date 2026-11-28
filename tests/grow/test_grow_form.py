@@ -531,3 +531,44 @@ def test_a_notch_between_stacked_keeps_is_filled_to_min_gap():
                      directions=(0.0, 45.0, 90.0, 135.0))
     for form in FORMS:
         check_region(draw(lay, brief, rules, form), lay, brief, rules)
+
+
+def test_a_curve_drawn_as_short_lines_is_not_tidied_into_a_chord():
+    """A curve the fit drew as 0.03mm lines round a keep's corner (the fuzz's truss): joined one by one as crumbs,
+    each neighbour turned a little off the outline and together they cut the corner by 0.013mm, past TOL. A run of
+    short segments as long as SHORT is kept."""
+    from aicad.kernel.grow.form import _tidy
+
+    a = np.radians(np.linspace(0, 90, 41))
+    arc = 0.3 * np.column_stack([np.cos(a), np.sin(a)])   # 0.012mm chords, 0.47mm in all
+    segs = [("line", tuple(p), tuple(q)) for p, q in zip(arc[:-1], arc[1:])]
+    segs += [("line", (0.0, 0.3), (-5.0, 0.3)), ("line", (-5.0, 0.3), (-5.0, -5.0)), ("line", (-5.0, -5.0), (0.3, -5.0)),
+             ("line", (0.3, -5.0), (0.3, 0.0))]
+    out = _tidy(segs)
+    drawn = Polygon(np.vstack([loop_points(GrownLoop(tuple(out)), 0.005)]))
+    assert shapely.distance(shapely.points(arc), drawn.exterior).max() < TOL
+
+
+def test_boxy_keeps_a_wide_member_s_width_between_narrow_ones():
+    """Members 6, 12 and 6 wide in line (found by the fuzz): the closing left two crumbs in line at the wide one's
+    outside corners, GEOS's opening took them for a bevel and tilted its side 0.013mm in, under its width."""
+    lay = layout_of(member((21.0, 21.0), (36.0, 21.0), 6.0), member((36.0, 21.0), (51.0, 21.0), 12.0),
+                    member((51.0, 21.0), (66.0, 21.0), 6.0))
+    brief = brief_of([[(0, 0), (90.0, 0), (90.0, 60.0), (0, 60.0)]], [square(21.0, 21.0, 7.2), square(66.0, 21.0, 7.2)])
+    rules = rules_of(min_member=6.0, min_gap=2.0, inside_r=2.5, outside_r=2.5, directions=(0.0, 45.0, 90.0, 135.0))
+    for form in FORMS:
+        check_region(draw(lay, brief, rules, form), lay, brief, rules)
+
+
+def test_boxy_draws_an_arc_to_a_keep_s_corner_through_a_booleans_stub():
+    """The min_gap fill's arc meets a keep's corner with a 2um stub before it (found by the fuzz): the three points'
+    exact circle failed, so the arc's last chord was drawn as a 0.12mm line 98deg off the members' directions."""
+    lay = layout_of(member((11.0, 11.0), (26.0, 11.0), 3.0), member((26.0, 11.0), (41.0, 11.0), 3.0),
+                    member((41.0, 11.0), (30.393398282201787, 21.606601717798213), 3.0))
+    keeps = [square(11.0, 11.0, 3.6), [(26.793398282201785, 18.006601717798212), (33.99339828220179, 18.006601717798212),
+                                       (33.99339828220179, 25.206601717798215), (26.793398282201785, 25.206601717798215)]]
+    brief = brief_of([[(0, 0), (90.0, 0), (90.0, 60.0), (0, 60.0)]], keeps)
+    rules = rules_of(min_member=3.0, min_gap=9.5, inside_r=0.0, outside_r=0.0, directions=(0.0, 45.0, 90.0, 135.0))
+    region = draw(lay, brief, rules, "boxy")
+    check_region(region, lay, brief, rules)
+    assert straight_off_directions(region, brief, rules.directions) == []

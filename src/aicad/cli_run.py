@@ -97,6 +97,8 @@ def add_arguments(cmd: argparse.ArgumentParser, parse_override, parse_prefixes) 
     cmd.add_argument("--on", action="append", default=[], type=parse_prefixes, metavar="PATH,...",
                      help="part paths whose checks run, over the task's on")
     cmd.add_argument("--fail-fast", action="store_true", help="stop each step at its first failing check")
+    cmd.add_argument("--no-fail-fast", action="store_true", help=argparse.SUPPRESS)  # a task's fail_fast off (a job's
+    # own line, where the MCP run tool was given fail_fast=false)
     cmd.add_argument("--dry-run", action="store_true", help="print the build lines the task stands for; run nothing")
     cmd.add_argument("--async", dest="run_async", action="store_true", help="start the run as a job of its own, "
                      "detached, and return at once (a running job of the same task, target and flags is returned "
@@ -157,7 +159,7 @@ def run_tasks(args, build) -> int:
         return 0
     try:
         steps = [with_flags(task, level=args.level, only=joined(args.only), skip=joined(args.skip),
-                            on=joined(args.on), fail_fast=True if args.fail_fast else None, timeout=args.timeout,
+                            on=joined(args.on), fail_fast=_fail_fast(args), timeout=args.timeout,
                             overrides=dict(args.override)) for task in plan(tasks, args.task)]
         targets = [step_target(root, tasks, task, args.target) for task in steps]
         limits = [resolve_timeout(task.timeout) for task in steps]
@@ -165,6 +167,9 @@ def run_tasks(args, build) -> int:
         print(f"aicad run: {err}", file=sys.stderr)
         return 2
     target = args.target or targets[-1]
+    if args.fail_fast and args.no_fail_fast:
+        print("aicad run: --fail-fast or --no-fail-fast, not both", file=sys.stderr)
+        return 2
     if args.new and not args.run_async or args.run_async and (args.dry_run or args.job):
         print("aicad run: --new goes with --async, and --async with neither --dry-run nor --job", file=sys.stderr)
         return 2
@@ -209,11 +214,16 @@ def run_tasks(args, build) -> int:
     return code
 
 
+def _fail_fast(args) -> bool | None:
+    """`--fail-fast` True, `--no-fail-fast` False (over a task's `fail_fast = true`), else None (the task's own)."""
+    return True if args.fail_fast else False if args.no_fail_fast else None
+
+
 def _flags(args) -> tuple[list[str], list[str]]:
     """`(the flags that change what runs, those that change only the log)` of a parsed `aicad run`, as its line
     (`aicad.jobs.run_flags`: the MCP `run` tool's in the same order)."""
     runs = jobs.run_flags(level=args.level, only=joined(args.only), skip=joined(args.skip), on=joined(args.on),
-                          overrides=args.override, fail_fast=args.fail_fast, timeout=args.timeout)
+                          overrides=args.override, fail_fast=_fail_fast(args), timeout=args.timeout)
     looks = [flag for flag, on in (("--checks", args.checks), ("--brief", args.brief), ("--no-skills", args.no_skills),
                                    ("--debug", args.debug)) if on]
     return runs, looks

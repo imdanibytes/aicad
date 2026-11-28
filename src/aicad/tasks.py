@@ -383,25 +383,27 @@ def _value(key: str, raw, filename: str, where: str):
 LEVEL_TASKS = {"heavy": ("verify", " --async"), "medium": ("check", "")}  # the line under a build's command at a level
 
 
-def level_run(level: str, root, source: str | None = None) -> str | None:
+def level_run(level: str, root, target: str | None = None, overrides=None) -> str | None:
     """The `aicad run` line that runs a build's checks at `level` (the line under a build, `aicad.diagnostics`):
     `aicad run verify --async` for heavy (a job: aicad help jobs), `aicad run check` for medium, where the project's
-    task of that name is at that level with no only, skip or on (the built-in, unless the project changed it) and
-    builds the file the build did (`source`, the root part's `file.py:LINE`, under its default target); else None
-    (the caller names `aicad build --level`), as for no root, no source, or a `[tasks]` that does not read: a bad
-    `[tasks]` never breaks a build's output."""
+    task of that name is that build at that level and nothing more: at that level, with no only, skip, on,
+    overrides, fail_fast, depends or export (the built-in, unless the project changed it), its default target the
+    build's own `target` (`BuildResult.target`: the file built, relative to the root, and its `:Class` when one was
+    named; the same file and the same class, or both none), and the build itself given no `overrides` (`-o`). Else
+    None (the caller names `aicad build --level`), as for no root, no target, or a `[tasks]` that does not read: a
+    bad `[tasks]` never breaks a build's output."""
     named = LEVEL_TASKS.get(level)
-    if named is None or root is None or not source:
+    if named is None or root is None or not target or overrides:
         return None
     name, then = named
     try:
         tasks = read_tasks(root)
         task = tasks.get(name)
-        if task is None or task.level != level or task.only or task.skip or task.on:
+        if task is None or task.level != level or task.only or task.skip or task.on or task.overrides or \
+                task.fail_fast or task.depends or task.export:
             return None
-        target = default_target(root, tasks, task)
-        if target is None or not _same_file(Path(root) / target.split(":", 1)[0],
-                                            Path(source.rsplit(":", 1)[0])):
+        own = default_target(root, tasks, task)
+        if own is None or not _same_target(Path(root), own, target):
             return None
     except Exception:  # builtin-ok: a bad [tasks] or project.toml is aicad run's to report, never a build's text's
         return None
@@ -413,6 +415,18 @@ def _same_file(a: Path, b: Path) -> bool:
         return a.resolve() == b.resolve()
     except OSError:
         return False
+
+
+def _split_target(target: str) -> tuple[str, str | None]:
+    """`"parts/a.py:Cls"` -> `("parts/a.py", "Cls")` (as `aicad.project` splits one)."""
+    file, sep, name = target.rpartition(":")
+    return (file, name) if sep and name.isidentifier() else (target, None)
+
+
+def _same_target(root: Path, a: str, b: str) -> bool:
+    """Whether targets `a` and `b` (each relative to `root`, or absolute) name the same file and the same class."""
+    (file_a, class_a), (file_b, class_b) = _split_target(a), _split_target(b)
+    return class_a == class_b and _same_file(root / file_a, root / file_b)
 
 
 def tasks_text() -> str:

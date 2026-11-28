@@ -1016,7 +1016,7 @@ class AicadTools:
         Structured: `{"task", "target", "steps": [{"task", "target", "level", "up_to_date", "build": {"ok",
         "errors", "warnings", "failed_checks", ...}, "export"?}], "not_run", "ok"}`; with no task, `{"tasks":
         [{"name", "builtin", "description", "depends", "target", "line"}]}`; with `async_`, `{"job": <the job's
-        record, as aicad jobs --json gives it>, "started": bool}`."""
+        record, as aicad jobs --json gives it>, "started": bool, "root": <the project root, the jobs tool's root>}`."""
         project = project_root(root, target) if root is not None or target is not None else find_root(Path.cwd())
         try:
             tasks = read_tasks(project)
@@ -1105,17 +1105,17 @@ class AicadTools:
             except WorkerError as err:
                 return self._refused(str(err))
         flags = jobs.run_flags(level=level, only=_prefix_list(only), skip=_prefix_list(skip), on=_prefix_list(on),
-                               overrides=overrides, fail_fast=bool(fail_fast))
+                               overrides=overrides, fail_fast=fail_fast)
         argv = jobs.run_argv(task, target, project, flags, ["--debug"] if debug else [])
         job, started = jobs.start(project, argv, task=task, target=jobs.job_target(target or targets[-1], project),
                                   key=jobs.run_key(task, targets, flags, project), reuse=not new)
         if started:
             line = (f"job {job.id} started: {task} on {job.record['target']} at {steps[-1].level} (the jobs tool: "
-                    f"action=\"wait\", id={job.id})")
+                    f"action=\"wait\", id={job.id}, root={str(project)!r})")
         else:
-            line = (f"job {job.id} already running: {job.record['task']} on {job.record['target']} (new=true starts "
-                    "another)")
-        return self._result([line], {"job": job.record, "started": started})
+            line = (f"job {job.id} already running: {job.record['task']} on {job.record['target']} (the jobs tool: "
+                    f"id={job.id}, root={str(project)!r}; new=true starts another)")
+        return self._result([line], {"job": job.record, "started": started, "root": str(project)})
 
     async def jobs(self, action: Annotated[Literal["list", "show", "wait", "cancel"], Field(
             description="list: the project's jobs, newest first; show: one job, its steps so far and its log's last "
@@ -1138,7 +1138,7 @@ class AicadTools:
         and wait the job's record (`{"id", "task", "target", "argv", "pid", "started", "updated", "finished",
         "state", "exit", "steps": [<a step's record as run gives it>], "step", "of"}`) with `"log"`, its last lines,
         and wait's `"waited_out"` (true when it still runs); cancel the record. An unknown id is a bad-request."""
-        project = Path(root).resolve() if root is not None else find_root(Path.cwd())
+        project = find_root(Path(root) if root is not None else Path.cwd())  # the project at or above it
         if action == "list":
             found = jobs.listing(project)
             text = [job_row(job) for job in found] or ["no jobs (run with async_=true starts one)"]

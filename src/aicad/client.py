@@ -99,6 +99,8 @@ def signal_name(returncode: int | None) -> str:
 class _Result:
     """Just enough of a `BuildResult` for `format_result`."""
 
+    target = overrides = None  # no build: no target built (the line under a build names no task)
+
     def __init__(self, diagnostic: Diagnostic):
         self.diagnostics = [diagnostic]
         self.checks = []

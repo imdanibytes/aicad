@@ -306,17 +306,18 @@ def same(root, key) -> Job | None:
 # --- starting -----------------------------------------------------------------------------------------
 
 
-def run_flags(*, level: str | None = None, only=None, skip=None, on=None, overrides=None, fail_fast: bool = False,
-              timeout: float | None = None) -> list[str]:
+def run_flags(*, level: str | None = None, only=None, skip=None, on=None, overrides=None,
+              fail_fast: bool | None = None, timeout: float | None = None) -> list[str]:
     """The flags of an `aicad run` line that change what it runs, in one order whoever starts it (`aicad run --async`,
     the MCP `run` tool), so the same run has the same `run_key`: `--level`, `--only`/`--skip`/`--on` each once with
-    its prefixes joined by commas, `-o KEY=VALUE` per override, `--fail-fast`, `--timeout`."""
+    its prefixes joined by commas, `-o KEY=VALUE` per override, `--fail-fast` (fail_fast True) or `--no-fail-fast`
+    (False: over a task's `fail_fast = true`; None: the task's own), `--timeout`."""
     flags = ["--level", level] if level else []
     for flag, prefixes in (("--only", only), ("--skip", skip), ("--on", on)):
         flags += [flag, ",".join(prefixes)] if prefixes else []
     items = overrides.items() if isinstance(overrides, dict) else overrides or ()
     flags += [part for key, value in items for part in ("-o", f"{key}={value}")]
-    flags += ["--fail-fast"] if fail_fast else []
+    flags += ["--fail-fast"] if fail_fast else ["--no-fail-fast"] if fail_fast is False else []
     flags += ["--timeout", repr(timeout)] if timeout is not None else []
     return flags
 

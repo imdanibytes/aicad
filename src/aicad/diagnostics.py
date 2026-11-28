@@ -706,14 +706,14 @@ def _names(names) -> str:
     return shown + (f", +{len(names) - ABOVE_SHOWN}" if len(names) > ABOVE_SHOWN else "")
 
 
-def above_text(above, root=None, source: str | None = None) -> str | None:
+def above_text(above, root=None, target: str | None = None, overrides=None) -> str | None:
     """Check levels (spec §5): the line under a build's counts naming what each heavier level would still check
     (`BuildResult.above`), and the command that runs it: `medium: 2 current (passed); heavy: 3 out of date (turns:
     last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy` (and, with an
     analysis kit's check left to run, `; the analyses: aicad analyse FILE`); an analysis kit's checks, which the
     check cache never keys, are `not cached`; None when nothing is above the level. Where the project at `root` has
-    the plain task of that level for the file built (`source`, the root part's): `aicad run verify --async` (a job)
-    for heavy, `aicad run check` for medium (`aicad.tasks.level_run`)."""
+    the plain task of that level for the target built (`target`, `BuildResult.target`), and the build had no
+    `overrides`: `aicad run verify --async` (a job) for heavy, `aicad run check` for medium (`aicad.tasks.level_run`)."""
     if not above:
         return None
     levels: dict[str, list] = {}
@@ -749,7 +749,7 @@ def above_text(above, root=None, source: str | None = None) -> str | None:
         return line
     # the analyses left to run are `aicad analyse`'s too (P3)
     analyses = any(a.analysis and a.state != "current" for a in above)
-    command = level_run(runs, root, source) or f"aicad build --level {runs}"
+    command = level_run(runs, root, target, overrides) or f"aicad build --level {runs}"
     return f"{line}:\n  {command}" + ("; the analyses: aicad analyse FILE" if analyses else "")
 
 
@@ -866,9 +866,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
     if slowest is not None:
         lines.append(slowest["hint"])
-    tree = result.tree if hasattr(result, "tree") else None
     above = above_text(above_all if checked else None, root,  # what a heavier level would check, and what runs it
-                       tree.get("source") if isinstance(tree, dict) else None)
+                       result.target, result.overrides)
     if above:
         lines.append(above)
     lines += rows

@@ -107,9 +107,8 @@ class BuildResult:
     what ran passed; None for a build of every check. `level` (check levels,
     `aicad.levels`) is the level its checks ran at, `"fast"`, `"medium"` or
     `"heavy"` (None for a build that ran none), and `above` what a heavier
-    level would still check (`Above` each: a form of a declared check this
-    level does not measure, current, out of date or never run, spec §5); a
-    current result above that failed fails the build, as if it ran."""
+    level would still check (`Above` each: a form of a declared check this level does not measure,
+    current, out of date or never run, spec §5); a current result above that failed fails the build."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -129,6 +128,8 @@ class BuildResult:
     level: str | None = None
     above: list = field(default_factory=list)
     replayed: bool = field(default=False, repr=False)
+    target: str | None = field(default=None, repr=False)  # build_file's: the file built, relative to `root`, `:Class` if named
+    overrides: dict | None = field(default=None, repr=False)  # build_file's `-o` (both read by `aicad.tasks.level_run`)
 
     @property
     def slowest(self) -> dict | None:

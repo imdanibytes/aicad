@@ -443,8 +443,8 @@ def test_the_mcp_jobs_wait_returns_at_its_own_limit_and_refuses_bad_requests(pro
     refused = _call(tools.run, task="verfy", root=str(project), async_=True)
     assert refused.is_error and refused.structured_content["error"]["code"] == "unknown-task"
     assert [job.id for job in jobs.listing(project)] == [1]  # none of them started a job
-    empty = _call(tools.jobs, root=str(project / "parts"))
-    assert empty.structured_content == {"jobs": []}
+    below = _call(tools.jobs, root=str(project / "parts"))  # the project at or above the root given
+    assert [j["id"] for j in below.structured_content["jobs"]] == [1]
 
 
 def test_aicad_help_jobs_and_the_pages_that_point_to_it(capsys):
@@ -463,3 +463,37 @@ def test_aicad_help_jobs_and_the_pages_that_point_to_it(capsys):
     text = skill_text("designing-an-object")
     item = next(line for line in text.splitlines() if "checks-pass" in line)
     assert "aicad run verify --async" in item and "aicad jobs wait" in item
+
+
+def test_the_mcp_async_reply_names_its_root_and_a_target_relative_to_the_server_s_folder(project, capsys,
+                                                                                         monkeypatch, tmp_path):
+    tools = _mcp()
+    _hold(project)
+    monkeypatch.chdir(project.parent)  # the server's folder above the project: the target relative to it
+    result = _call(tools.run, task="build", target="proj/parts/hold.py", async_=True)
+    reply = result.structured_content
+    assert reply["started"] and reply["root"] == str(project) and reply["job"]["target"] == "parts/hold.py"
+    assert reply["job"]["argv"][:3] == ["run", "build", "parts/hold.py"]
+    assert f"root={str(project)!r}" in result.content[0].text
+    monkeypatch.chdir(tmp_path)  # elsewhere: the jobs tool finds the job by the root the reply gave
+    shown = _call(tools.jobs, action="show", id=1, root=reply["root"], tail=0)
+    assert not shown.is_error and shown.structured_content["state"] == "running"
+    monkeypatch.chdir(project)
+    assert _cli(capsys, "run", "build", "parts/hold.py", "--async")[1].startswith("job 1 already running")
+
+
+def test_fail_fast_false_turns_a_task_s_fail_fast_off_in_a_job_too(project, capsys):
+    with open(project / "project.toml", "a") as toml:
+        toml.write('[tasks.ff]\ntarget = "parts/hold.py"\nfail_fast = true\n')
+    assert jobs.run_flags(fail_fast=False) == ["--no-fail-fast"] and jobs.run_flags(fail_fast=None) == []
+    assert "--fail-fast" not in _cli(capsys, "run", "ff", "--no-fail-fast", "--dry-run")[1]
+    assert "--fail-fast" in _cli(capsys, "run", "ff", "--dry-run")[1]
+    assert main(["run", "ff", "--fail-fast", "--no-fail-fast"]) == 2
+    _hold(project)
+    tools = _mcp()
+    first = _call(tools.run, task="ff", root=str(project), async_=True).structured_content
+    off = _call(tools.run, task="ff", root=str(project), async_=True, fail_fast=False).structured_content
+    assert first["started"] and off["started"] and off["job"]["id"] == 2  # another run: not the first's key
+    assert "--no-fail-fast" in off["job"]["argv"] and "--no-fail-fast" not in first["job"]["argv"]
+    code, out = _cli(capsys, "run", "ff", "--no-fail-fast", "--async")
+    assert code == 0 and out.startswith("job 2 already running")

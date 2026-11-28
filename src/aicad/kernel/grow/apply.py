@@ -47,9 +47,9 @@ from aicad.kernel.frames import Frame
 from aicad.kernel.grow import form as grow_form
 from aicad.kernel.grow import layout as grow_layout
 from aicad.kernel.grow.draft import drafted
-from aicad.kernel.grow.rules import grow_rules_of
 from aicad.kernel.sketch import SketchFace, sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.process import grow_rules_of
 from aicad.refs.tags import Tag, TagTable
 
 CHORD = 0.001        # mm: a sketch's curves sampled this close (under the form's TOL/2, 0.005mm)
@@ -279,9 +279,10 @@ def brief_of(feature: Grow, frame_of) -> tuple[Brief2D, Frame]:
     return brief, plane.frame
 
 
-def rules_of(feature: Grow, profile) -> GrowRules:
-    """The process's rules for the feature's part, with the feature's `min_member` and `round` laid over them."""
-    rules = grow_rules_of(feature.owner, profile)
+def rules_of(feature: Grow, profile, plane: Frame) -> GrowRules:
+    """The process's rules for the feature's part (`aicad.process.grow_rules_of`, in the plane `plane` at the feature's
+    thickness), with the feature's `min_member` and `round` laid over them."""
+    rules = grow_rules_of(feature.owner, profile, plane.n, plane_u=plane.u, thickness=feature.thickness)
     if feature.min_member is not None:
         rules = dataclasses.replace(rules, min_member=feature.min_member)
     if feature.round is not None:
@@ -340,7 +341,7 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
     stored. A brief no layout can meet is the layout's `GrowError` (its code), a form that cannot be drawn its
     `GrowFormError`, each as the feature's error."""
     brief, plane = brief_of(feature, frame_of)
-    rules = rules_of(feature, profile)
+    rules = rules_of(feature, profile, plane)
     form = feature.form if feature.form is not None else DEFAULT_FORM
     if form not in grow_form.FORMS:
         raise _error(feature, f"Grow form {form!r} is not a form; the forms are {', '.join(sorted(grow_form.FORMS))}")

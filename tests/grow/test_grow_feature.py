@@ -83,6 +83,16 @@ def test_the_cap_grows_into_one_solid_inside_its_space(cap):
     assert math.isclose(volume(evaluate(Cap()).local_body.shape), v, rel_tol=1e-9)
 
 
+@pytest.mark.parametrize("form", ["boxy", "smooth"])
+def test_every_form_builds_one_valid_solid(form, cap):
+    """The boxy and smooth caps each have a short flat the 1deg draft closes before the far face (a triangle side)."""
+    from aicad.kernel.faces import is_valid
+
+    built = evaluate(type(f"Cap_{form}", (Cap,), {"form": form})())
+    assert is_valid(built.local_body.shape)
+    assert 0.5 < volume(built.local_body.shape) / volume(cap.local_body.shape) < 1.5
+
+
 def test_the_roles_resolve(cap):
     names = cap.part.g.role_names()
     assert {"start", "end", "side", "keep[0]", "keep[1]", "keep[2]"} <= set(names)
@@ -119,10 +129,23 @@ def test_grown_ok_is_added_and_passes(cap):
     assert "least margin" in r.message and "against the envelope's" in r.message
 
 
-def test_grown_ok_fails_naming_the_member_when_the_margin_asked_is_out_of_reach():
-    r = next(r for r in run_checks(evaluate(Demanding()), Profile()) if r.name.startswith("grown_ok"))
+def test_grown_ok_fails_naming_the_member_when_the_body_reads_thinner(cap, monkeypatch):
+    """Every member read at a tenth of its drawn width: the check fails, naming the member and the width it needs."""
+    from aicad.kernel.grow import check
+
+    whole = check.width_of
+    monkeypatch.setattr(check, "width_of", lambda poly, a, b: whole(poly, a, b) / 10)
+    r = next(r for r in run_checks(cap, Profile()) if r.name.startswith("grown_ok"))
     assert r.status == "fail"
-    assert "member " in r.message and "under 40" in r.message and "it needs" in r.message
+    assert "member " in r.message and "under 3" in r.message and "it needs" in r.message
+
+
+def test_a_higher_margin_grows_a_heavier_body(cap):
+    """The layout sizes the members to the brief's margin, so asking more of it grows more."""
+    demanding = evaluate(Demanding())
+    assert volume(demanding.local_body.shape) > volume(cap.local_body.shape)
+    r = next(r for r in run_checks(demanding, Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "pass", r.message
 
 
 def test_a_thinned_copy_fails_its_margin(cap):
@@ -165,11 +188,11 @@ def test_bad_arguments_are_refused(kwargs, code):
     assert err.value.code == code
 
 
-def test_a_process_without_casting_rules_is_refused():
-    class Printed(Cap):
-        process = "fdm"
-        material = "pla"
+def test_a_process_with_no_rules_for_a_grown_body_is_refused():
+    class Turned(Cap):
+        process = "turn"
+        material = "steel"
 
     with pytest.raises(AicadError) as err:
-        evaluate(Printed())
-    assert err.value.code in ("grow-process", "grow-material")
+        evaluate(Turned())
+    assert err.value.code == "grow-process"

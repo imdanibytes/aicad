@@ -13,9 +13,9 @@ Everything lies in the plane's (u, v): a point is `(u, v)` (two lengths) or a po
 projected onto the plane), a sketch is placed in the plane by `.at(u, v)` (or `.at(u, v, turn=)`), a force is
 `(fu, fv)`. The kernel lays the members out (`aicad.kernel.grow.layout`), draws the region in the form
 (`aicad.kernel.grow.form`) and sweeps it `thickness` along the plane's normal, drafted by the process's taper
-(narrower away from the plane). The process's rules (`aicad.kernel.grow.rules.grow_rules_of`) set the thinnest member,
-the corner radii, the taper and the allowables; `min_member=` and `round=` override its thinnest member and its corner
-radii.
+(narrower away from the plane). The process's rules (`aicad.process.grow_rules_of`, in the plane at the thickness) set
+the thinnest member, the corner radii, the taper and the allowables; `min_member=` and `round=` override its thinnest
+member and its corner radii.
 
 Faces: `start` (on the plane), `end` (the far face), `side` (every grown side face) and `keep[i]` (the side faces
 lying on keep i's outline: a boss's flanks, a ring's bore). Each `Grow` brings its own check, `grown_ok`

@@ -9,13 +9,20 @@ region is always on a loop's left), a line along its normal, an arc to its radiu
 points each moved along its normal (the same cubic rule, `form.segment_points`: within the offset's curvature change
 of the exact offset, under a micrometre at a casting's draft); consecutive offsets joined where they meet (the offset
 of a tangent join; else their crossing, a spline's end standing for its tangent line), so a sharp corner's two sides
-share the corner's ruling. The sides, the start face and the far cap are sewn into the solid. A taper that turns a
-far segment back on itself (an outside arc under the offset's size, a short side between two sharp corners) closes
-the outline there and is refused, naming where."""
+share the corner's ruling; a join within `NEAR_TANGENT` of tangent at the offset ends' midpoint. A short line the
+taper closes before the far face (a flat between a sharp outside corner and a tangent join) rises as a triangle to the
+apex where its neighbours' offsets meet (`_collapsed`). The sides, the start face and the far cap are sewn into the
+solid. Any other taper that turns a far segment back on itself (an outside arc under the offset's size) closes the
+outline there and is refused, naming where."""
 import math
 
 import numpy as np
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeWire,
+    BRepBuilderAPI_Sewing,
+)
 from OCP.BRepFill import BRepFill
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 from OCP.ShapeFix import ShapeFix_Solid
@@ -28,6 +35,8 @@ from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 TANGENT = 1e-7  # mm: two offset ends this near are one join (a tangent join's)
+NEAR_TANGENT = 2.0  # deg: a join this near tangent joins at its offset ends' midpoint (off by under d·sin(2deg)):
+#                     there a line and an arc's offsets graze, crossing far along the line or not at all
 
 
 def _left(d) -> np.ndarray:
@@ -106,8 +115,8 @@ def _joins(segments, d: float) -> list:
         _, end, _, t_end = _ends(before)
         start, _, t_start, _ = _ends(after)
         a, b = end + d * _left(t_end), start + d * _left(t_start)
-        if np.linalg.norm(a - b) <= TANGENT:
-            out.append((a + b) / 2)
+        if np.linalg.norm(a - b) <= TANGENT or float(t_end @ t_start) >= math.cos(math.radians(NEAR_TANGENT)):
+            out.append((a + b) / 2)  # tangent, or a hair off (a fit's): offsets that graze cross far off or never
             continue
         pa = _offset(before, d) or ("L", a, t_end)
         pb = _offset(after, d) or ("L", b, t_start)
@@ -158,6 +167,34 @@ def _turned_back(seg, far, d: float) -> bool:
     return float((fb - fa) @ (b - a)) <= 0
 
 
+def _collapsed(segments, joins: list, d: float) -> set:
+    """The short lines the taper closes before the far face (a flat between a sharp outside corner and a tangent
+    join, shorter than the corner's offset): each one's far end shrunk to the apex where its neighbours' offsets meet,
+    so its side is a triangle up to that point and the far outline runs from one neighbour straight to the other.
+    `joins` is updated in place; a line whose neighbours' offsets do not meet stays as it was (refused after)."""
+    out = set()
+    n = len(segments)
+    for k, seg in enumerate(segments):
+        before, after = segments[k - 1], segments[(k + 1) % n]
+        if seg[0] != "line" or n < 4 or (k - 1) % n in out or joins[k] is None or joins[(k + 1) % n] is None:
+            continue
+        if not _turned_back(seg, _far(seg, d, joins[k], joins[(k + 1) % n]), d):
+            continue
+        a, b = _ends(before)[1], _ends(after)[0]
+        pa = _offset(before, d) or ("L", a + d * _left(_ends(before)[3]), _ends(before)[3])
+        pb = _offset(after, d) or ("L", b + d * _left(_ends(after)[2]), _ends(after)[2])
+        found = _crossings(pa, pb)
+        if not found:
+            continue
+        mid = (a + b) / 2
+        apex = min(found, key=lambda x: float(np.linalg.norm(x - mid)))
+        if float(np.linalg.norm(apex - mid)) > 4 * d + float(np.linalg.norm(b - a)):
+            continue
+        joins[k] = joins[(k + 1) % n] = apex
+        out.add(k)
+    return out
+
+
 def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, depth: float, taper: float,
             head: str) -> TaggedShape:
     """The region (its start face `start_face` in `frame`, its segment edges `edges` by index) swept `depth` along
@@ -170,8 +207,21 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
     for loop in (*region.outer, *region.holes):
         segments = loop.segments
         joins = _joins(segments, d) if len(segments) > 1 else [None]
+        closed = _collapsed(segments, joins, d) if len(segments) > 1 else set()
         maker = BRepBuilderAPI_MakeWire()
         for k, seg in enumerate(segments):
+            if k in closed:  # a triangle from the segment up to its apex
+                a, b = _ends(seg)[:2]
+                apex = gp_Pnt(*lift.point(*joins[k]))
+                lo, hi = gp_Pnt(*frame.point(*a)), gp_Pnt(*frame.point(*b))
+                tri = BRepBuilderAPI_MakeWire(edges[key], BRepBuilderAPI_MakeEdge(hi, apex).Edge(),
+                                              BRepBuilderAPI_MakeEdge(apex, lo).Edge())
+                face = BRepBuilderAPI_MakeFace(tri.Wire(), True) if tri.IsDone() else None
+                if face is None or not face.IsDone():
+                    raise KernelOpError(feature, f"{head}: side[{key}]'s drafted face, closed by the taper, failed")
+                sides[FaceKey(face.Face())] = key
+                key += 1
+                continue
             if len(segments) == 1:
                 far = _far(seg, d, None, None)
             else:

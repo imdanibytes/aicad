@@ -724,14 +724,11 @@ def strengths_of(part, profile) -> tuple:
         raise _grow_refused(
             f"{part.path} is grown, but its material {_shown(name)} has no stiffness or strength to lay it out with: "
             f"give modulus and yield_strength in project.toml's [materials.{name}] (MPa)", part)
-    if hasattr(data, "yield_"):
-        tension = compression = float(data.yield_.value)
-    else:
-        tension, compression = float(data.s_xy.value), float(data.compressive.value)
-    own = material_value(part, profile, "compressive_strength") if hasattr(data, "yield_") else None
-    if own is not None:
-        compression = float(own.number)
-    return tension, compression, float(data.e.value)
+    if not hasattr(data, "yield_"):  # a print: its own compressive strength, else its tensile (`Printed.compressive`)
+        return float(data.s_xy.value), float(data.compressive.value), float(data.e.value)
+    own = material_value(part, profile, "compressive_strength")
+    tension = float(data.yield_.value)
+    return tension, tension if own is None else float(own.number), float(data.e.value)
 
 
 def grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness: float | None = None):

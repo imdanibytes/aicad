@@ -168,23 +168,8 @@ render all three for the engine mount.
 4. **The block's bulkheads** (A2): each bulkhead between bays grown in its plane from the main bearing's load to the
    head bolts' bosses and the skirt; the crankcase core becomes what the bulkheads leave.
 
-5. **A rocket stage's hull that is also its propellant tank wall** (Daniel, 2026-11-28, after the engine mount). He
-   has a design and a process in mind and wants to see whether the generator reaches it unaided, so no known answer
-   is looked up or coded in. Honest inputs only: the tank's diameter and length, its ullage pressure (and none: on the
-   pad, unpressurised), the axial thrust and the bending of max-q (an axial load, a bending moment and the vehicle's
-   acceleration on the propellant's head), the material candidates with their allowables and densities, the
-   candidate processes with their own rules (§5a: rolled and welded plate, plate milled then formed, spun or formed
-   sheet, a wound composite as the COPV kit makes, printed), and least mass as the objective.
-   This needs two things the planar strength layout of §4 does not have, both added for this proof:
-   - **A layout on a developable wall** (A2): the cylinder's wall unrolled into the plane, its stiffening laid out
-     there and wrapped back (`Wrap` already maps a flat sketch onto a curved face).
-   - **Buckling as a layout constraint, not only a sizing check:** a thin wall under axial compression fails by
-     buckling long before it yields, so the wall's layout is chosen against shell and panel buckling: the skin
-     between stiffeners, the stiffeners themselves, and the whole stiffened shell (smeared stiffness), each with a
-     knock-down for imperfections, and the pressure's stabilising effect where the tank is pressurised. The search is
-     over the stiffening's pattern (no stiffeners, or members laid in any directions on the unrolled wall, their
-     spacing, heights and widths) and the skin's thickness, per process, keeping the lightest that meets every case.
-   The outcome shows what it picked, the runners-up with their masses, and why each lost, for Daniel to compare.
+5. A rocket stage's hull that is also its tank wall: a later blind test, set up by a separate thread once the
+   generator lands.
 
 Each proof's mass before and after, its margins and renders (iso, front) go in the outcome.
 

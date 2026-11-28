@@ -168,14 +168,17 @@ remain holes instead of becoming oblong." Seen on the first proofs: the main cap
 centre line (the LP's optimum is not unique on a symmetric brief, and the solver picks one side), and the printed
 mount's openings came out as irregular blobs and slivers.
 
-- **Symmetry.** `Grow(..., symmetry=None | "u" | "v" | Axis)`: a mirror line in the plane. When the brief mirrors on
-  a line through its own centroid (space, keeps, avoids and supports map onto themselves, and the load-case set is
-  closed under the mirror, each case symmetric or its mirror also a case) the line is found and used unless
-  `symmetry=False`; `symmetry=` given on a brief that does not mirror is refused (`grow-symmetry`) naming what breaks it.
-  The layout is solved on the mirror's orbits: mirrored members share one area variable (one force per case pair), so
-  the sized layout is exactly symmetric, not nearly; the form draws one half and mirrors it, so the outline is too.
-  A brief that only mirrors in shape but not in load (one torque direction) is asymmetric by design: the `how` says so.
-  `grown_ok` reports the body's asymmetry (area off the mirror) and fails a declared symmetric body that has lost it.
+- **Symmetry.** `Grow(..., symmetry=None | False | Grow.mirror(axis) | Grow.radial(n, centre=) | Grow.radial(n,
+  centre=, mirror=True))`: the brief's symmetry group in the plane, bilateral (a mirror line), radial (n-fold rotation
+  about a centre, a wheel's spokes, a flange's bosses) or both (n-fold with n mirror lines, dihedral). With `None` the
+  largest group the brief has is found and used (space, keeps, avoids and supports map onto themselves under it, and
+  the load-case set is closed under it: each case invariant or its images also cases); `False` turns it off; a group
+  given that the brief does not have is refused (`grow-symmetry`) naming what breaks it. The layout is solved on the
+  group's orbits: members that map onto each other share one area variable, so the sized layout is exactly symmetric,
+  not nearly; the form draws one fundamental sector (a half, or 1/n, or 1/2n) and maps it round, so the outline is
+  too. A brief symmetric in shape but not in load (one torque direction) is asymmetric by design: the `how` says so.
+  `grown_ok` reports the body's departure from its group (area off its images) and fails a declared symmetric body
+  that has lost it.
 - **Holes stay holes.** A declared hole is an interface, not empty space: `Grow.hole(centre, d, wall=)` keeps a round
   ring (`wall` from the process's min wall unless given) and avoids its bore, so the generator joins members to a
   full, concentric ring and the hole is then cut exactly round (`Holes(...)` or the bore). No member may thin a hole's
@@ -186,7 +189,7 @@ mount's openings came out as irregular blobs and slivers.
   one smaller than a stated least size (the process's `min_gap` squared x 4 in area, and at least `min_gap` across its
   narrowest) or slenderer than 4:1 that is not on the member's line is filled, so no slivers or blobs remain.
   Openings that stay are drawn in the form's own way (soft: arcs at least `inside_r`, smooth: G2 loops, boxy: lines on
-  its directions), and a mirrored brief's openings come in mirrored pairs.
+  its directions), and a symmetric brief's openings come in full orbits (mirrored pairs, n round a radial one).
 
 ## 6. Checks
 

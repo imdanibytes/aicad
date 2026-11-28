@@ -156,7 +156,10 @@ reader is `aicad.process.grow_rules_of(part, profile, plane_normal, *, plane_u=N
 figures at right angles, a member between read by Hankinson's formula (`GrowRules.at`); the layout sizes each member
 at its own angle. Wood (EN 338 classes along and across its declared grain) and a print with its direction in the
 plane (across-layer strength along it) use them. Hooks: cast (`cast_rules`), mould (`mould_rules`), fdm (`fdm_grow`),
-cnc (`cnc_rules`), sheet (`sheet_rules`), cut (`cut_rules`), tube (`tube_rules`), wood (`wood_rules`).
+cnc (`cnc_rules`), sheet (`sheet_rules`), cut (`cut_rules`), wood (`wood_rules`). The tube process's hook
+(`tube_rules`) refuses a grown body (`grow-process`): its members are drawn as solid strips, and a stocked OD read as a
+solid width would overrate a tube many times over. Carry-over: tube sections (area, I and buckling of the OD and
+wall) in the layout's sizing, the form and `grown_ok`, then the weldment's hook snapping to stocked tubes again.
 
 ## 6. Checks
 

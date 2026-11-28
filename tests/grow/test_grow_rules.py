@@ -90,10 +90,14 @@ def test_sheet_and_cut_read_the_thickness_and_refuse_without_it():
         assert err.value.code == "bad-feature-args"
 
 
-def test_a_weldment_snaps_to_stocked_tube():
-    rules = grow_rules_of(part_of("tube", "steel_s355"), Profile(), UP)
-    assert rules.sizes[0] == rules.min_member == 21.3 and 508.0 in rules.sizes
-    assert grow_rules_of(part_of("tube", "steel_4130"), Profile(), UP).sizes[-1] == pytest.approx(50.8)
+def test_a_weldment_is_refused_until_tube_sections_land():
+    """A grown body's members are solid strips: a tube's OD read as a solid width would overrate it, so the tube
+    process refuses a grown body, saying why."""
+    for material in ("steel_s355", "steel_4130"):
+        with pytest.raises(Exception) as err:
+            grow_rules_of(part_of("tube", material), Profile(), UP)
+        assert err.value.code == "grow-process"
+        assert "solid strips; tube sections come later" in err.value.message
 
 
 def test_wood_is_strong_along_its_grain_and_weak_across():

@@ -6,8 +6,8 @@ import math
 import pytest
 from hypothesis import given, strategies as st
 
-from aicad import (M4, M5, Assembly, Box, Cut, Datum, Holes, Length, Part, Tool, attach, build, deg, drill, hole,
-                   mm, screw_fits, xyz)
+from aicad import (M4, M5, Assembly, Box, Cut, Cylinder, Datum, Holes, Length, Part, Tool, attach, build, deg, drill,
+                   hole, mm, screw_fits, xyz)
 from aicad.core.graph import AicadError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, volume_props
@@ -234,6 +234,73 @@ def test_the_drilled_body_is_cached_under_a_key_that_covers_the_mates_place():
     assert "bay.base.tray_taps" in moved.cache["misses"]
     axes = _axes(moved.built, "base", moved.built.part.base.tray_taps)
     assert _xy(axes) == pytest.approx(_xy(_axes(moved.built, "tray", moved.built.part.tray.screws)), abs=TOL)
+
+
+class _Slot(Tool):
+    def build(self):
+        self.peg = Cylinder(10 * mm, 20 * mm)
+
+
+class CutBay(Bay):
+    """`Bay` with its plate cut by an assembly `Cut` before the drill: the drilled body carries the cut's tags."""
+
+    def build(self):
+        self.base = Plate()
+        self.slot = _Slot().at(-100 * mm, -60 * mm, 0 * mm)
+        self.notch = Cut(self.base, by=self.slot)
+        self.tray = Tray().at(self.x, self.y, SLAB[2] * mm, turn=30 * deg)
+        drill(self.base, "tray_taps", hole.tapped(M4), under=self.tray.screws)
+
+
+def test_a_drill_of_a_body_an_assembly_cut_is_stored_and_hit_by_a_later_build(tmp_path):
+    """The router's base, cut by `zc_mount` before its sixteen drills, missed the cache for every drill on every
+    build: storing the drilled body could not name the cut's tags, so it was never stored. Built in a fresh cache over
+    the same directory (as a second `aicad build` is), the drill hits and its body carries the cut's faces."""
+    from aicad.cache import BuildCache
+
+    first = build(CutBay(), cache=BuildCache(tmp_path), checks=False)
+    assert first.ok, str(first)
+    assert "cut_bay.base.tray_taps" in first.cache["misses"]
+    second = build(CutBay(), cache=BuildCache(tmp_path), checks=False)
+    assert "cut_bay.base.tray_taps" in second.cache["hits"], second.cache
+    assert _volume(second.built, "base") == pytest.approx(_volume(first.built, "base"), rel=1e-9)
+    assert len(second.built.faces(second.built.part.notch.faces)) > 0
+    assert len(second.built.faces(second.built.part.base.tray_taps.wall)) > 0
+
+
+_TWICE = """
+import json, sys
+from aicad import build
+from aicad.cache import BuildCache
+from tests.core.test_drill import CutBay
+runs = [build(CutBay(), cache=BuildCache(sys.argv[1]), checks=False) for _ in range(int(sys.argv[2]))]
+print(json.dumps([r.cache for r in runs]))
+"""
+
+
+def _builds(directory, times: int, seed: str) -> list[dict]:
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    out = subprocess.run([sys.executable, "-c", _TWICE, str(directory), str(times)], cwd=root, capture_output=True,
+                         text=True, env={**os.environ, "PYTHONHASHSEED": seed}, check=True)
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_a_fresh_process_hits_every_part_on_its_second_build_and_a_later_process_on_its_first(tmp_path):
+    """Two regressions behind the router's warm rebuild missing: in a fresh process the first recording loaded the
+    built-in kits, whose import-time profile reads (the mech kit's worm reading `gear_backlash`) were noted as the
+    part's, so its second build in that process missed; and a cut-then-drilled body was never stored. Another process,
+    under another hash seed, then hits every part from the disk cache."""
+    first, second = _builds(tmp_path, 2, "1")
+    assert first["hits"] == [] and "cut_bay.base.tray_taps" in first["misses"]
+    assert second["misses"] == [], second
+    (later,) = _builds(tmp_path, 1, "2")
+    assert later["misses"] == [] and sorted(later["hits"]) == sorted(first["misses"]), later
 
 
 def test_a_part_exported_by_a_sub_assembly_is_drilled_where_it_stands():

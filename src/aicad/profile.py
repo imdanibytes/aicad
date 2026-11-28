@@ -43,6 +43,8 @@ settings section.
   wins when set). Not a `Profile` field: the cap decides what is kept, never
   a result, so changing it misses no cache entry (`cache_max_size` reads it).
 - `[catalog]`: the parts catalog's project source (`aicad.library`), `local`, checked here and read there.
+- `[tasks]`: the project's named builds (`aicad.tasks`), checked here (`aicad.tasks.tasks_from`) and read there. Not a
+  `Profile` field: a task decides what runs, never a result, so changing it misses no cache entry.
 
 Every other section is a kit's (open core spec §4.4): an `aicad.settings.Settings` class the kit declares
 (`Kit(settings=...)`: the fdm kit's `[fdm]` and `[sls]`, the machining kit's `[cnc]`, the cast, mould, sheet, cut,
@@ -61,7 +63,6 @@ here, not in `aicad.project`, so the pure client can find it too."""
 import math
 import os
 import re
-import tomllib
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
@@ -74,10 +75,11 @@ from aicad.analysis.kits import material_properties
 from aicad.core.units import Quantity, mm
 from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
-from aicad.settings import ProfileError as _ProfileError, section_names as _section_names
-from aicad.settings import (Settings, declared, defaults, read_quantity, refused, sections, unchecked, unknown_section,
-                            unnoted)
+from aicad.settings import PROJECT_FILE, ProfileError as _ProfileError, read_toml, section_names as _section_names
+from aicad.settings import (Settings, declared, defaults, import_project_kits, read_quantity, refused, sections,
+                            unchecked, unknown_section, unnoted)
 from aicad.store_gc import SizeError, parse_size
+from aicad.tasks import tasks_from
 from aicad.run_context import profile_reads as _reads, active_profile as _active
 
 
@@ -401,50 +403,6 @@ _FITS_ALLOWANCES = {"gear_backlash": ("gear_backlash", _bad_gear_backlash),
                     "nut": ("nut_allowance", _bad_nut_allowance)}
 
 
-def _read_toml(path: Path, filename: str) -> dict:
-    """Parse the file; a syntax error is `bad-profile` with the decoder's
-    line and column (the line also in `source`, `project.toml:LINE`)."""
-    with open(path, "rb") as fh:
-        try:
-            return tomllib.load(fh)
-        except tomllib.TOMLDecodeError as err:
-            line, column = getattr(err, "lineno", None), getattr(err, "colno", None)
-            reason = getattr(err, "msg", None) or str(err)
-            if line is None:  # older Pythons only put "(at line L, column C)" in the text
-                found = re.search(r"\(at line (\d+), column (\d+)\)", str(err))
-                line, column = (int(found[1]), int(found[2])) if found else (None, None)
-                reason = re.sub(r"\s*\(at line \d+, column \d+\)", "", reason)
-            where = f" at line {line}, column {column}" if line is not None else ""
-            source = f"{filename}:{line}" if line is not None else filename
-            raise _ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
-
-
-def _project_kits(raw, root: Path, filename: str) -> None:
-    """`[project] kits = ["noise_kit"]`: the project's own kits (spec §2.8), modules found from the project's
-    folder, each registering its `Kit` on import (its requirements loaded with it); imported before the sections are
-    read, so their settings sections and material properties read as the built-in kits' do."""
-    if raw is None:
-        return
-    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
-        raise refused(filename, "project.kits", f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
-    import importlib
-    import sys
-
-    where = str(root.resolve())
-    added = where not in sys.path
-    if added:
-        sys.path.insert(0, where)
-    try:
-        for module in raw:
-            try:
-                importlib.import_module(module)
-            except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
-                raise refused(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
-    finally:
-        if added:
-            sys.path.remove(where)
-
-
 def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
@@ -457,10 +415,10 @@ def load_profile(path: Path | None) -> Profile:
         return Profile()
 
     filename = Path(path).name
-    data = _read_toml(Path(path), filename)
+    data = read_toml(Path(path), filename)
     project = data.get("project")
     if isinstance(project, dict):  # its kits first: their sections are sections
-        _project_kits(project.get("kits"), Path(path).parent, filename)
+        import_project_kits(project.get("kits"), Path(path).parent, filename)
 
     names = _section_names()
     for section in data:
@@ -485,6 +443,8 @@ def load_profile(path: Path | None) -> Profile:
         if not isinstance(raw, list) or not all(isinstance(x, str) and x.strip() for x in raw):
             raise refused(filename, "catalog.local", f"expected a list of folders (or .py files) under the project "
                           f"root, like [\"parts\", \"lib\"], got {raw!r}")
+    if "tasks" in data:  # build tasks: checked here, read by aicad.tasks.read_tasks
+        tasks_from(data["tasks"], filename)
     for key, raw in data.get("drawing", {}).items():  # M9c
         if key not in _DRAWING_KEYS:
             raise refused(filename, f"drawing.{key}", f"unknown key (keys: {', '.join(_DRAWING_KEYS)})")
@@ -618,7 +578,6 @@ def _material_value(name: str, prop, raw: object, filename: str) -> Value:
     return Value(float(number), prop.unit, registry.project_source(name, prop.name))
 
 
-PROJECT_FILE = "project.toml"
 
 
 def find_root(start: str | os.PathLike) -> Path:
@@ -638,7 +597,7 @@ def cache_max_size(root: str | os.PathLike, strict: bool = False) -> int | None:
     `strict` (`aicad cache`) a bad value or bad TOML raises `ProfileError`."""
     path = Path(root) / PROJECT_FILE
     try:
-        section = _read_toml(path, PROJECT_FILE).get("cache", {})
+        section = read_toml(path, PROJECT_FILE).get("cache", {})
         if not isinstance(section, dict):
             raise refused(PROJECT_FILE, "cache", f"expected a table like [cache], got {section!r}")
         raw = section.get("max_size")

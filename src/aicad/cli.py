@@ -4,6 +4,8 @@
     aicad build   TARGET [--checks] [--no-skills] [--brief] [--level fast|medium|heavy] [--only PREFIX,...]
                   [--skip PREFIX,...] [--on PATH,...] [--fail-fast]
                                               the build: a short part tree, then the text form
+    aicad run     [TASK [TARGET]] [--dry-run] [build's flags]   a project's task by name, its steps each a build
+                                              (aicad.cli_run; aicad help tasks); no task lists them
     aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
                                               the part tree, or the node at each PATH (one build); a
                                               tree over 9 KB pages (patterns collapsed, then depth-limited)
@@ -211,18 +213,24 @@ from aicad.cli_help import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP,
                              NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_ONLY_HELP)
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
-from aicad.process import EXPORT_FORMATS
+from aicad.process import EXPORT_FORMATS, export_hooks
 from aicad.profile import PROJECT_FILE, cache_max_size, find_root
-from aicad.settings import ProfileError
+from aicad.settings import ProfileError, split_override
 from aicad.analysis.kits import tables as analysis_tables
-from aicad.help_pages import TOPICS, topic_names
-from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
+from aicad.help_pages import TOPICS, help_index_text, load_project_kits, topic_names, topic_text
+from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, catalog_text, compare_files,
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
-                           render_file, short_tree, skills_lines, test_dir, test_text, write_png)
+                           render_file, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import KINDS, not_exploded_text, section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
+from aicad.cli_run import HELP as RUN_HELP
+from aicad.cli_run import add_arguments as add_run_arguments
+from aicad.cli_run import joined as _prefixes
+from aicad.cli_run import print_json as _print_json
+from aicad.cli_run import project_cache as _cache
+from aicad.cli_run import run_tasks, show_build
 
 PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
@@ -231,26 +239,18 @@ MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip 
 # --- argument types ---------------------------------------------------------------------------------
 
 
-SEVERAL_OVERRIDES = ("several overrides in one argument, {text!r}: give each as its own word, -o KEY=VALUE -o "
-                     "KEY=VALUE (zsh does not split an unquoted $var into words: write ${{=var}}, or keep them in an "
-                     "array)")
-
-
 def parse_override(text: str) -> tuple[str, str]:
-    """`"wall=3mm"` -> `("wall", "3mm")`; the value may hold `=`. A value
-    with another override after a space (`" wall=3mm -o bolt=M4"`, which
-    argparse hands `-o` when `"-o wall=3mm -o bolt=M4"` arrives as one word,
-    as zsh passes an unquoted `$o`; or `"wall=3mm bolt=M4"`) is refused,
+    """`"wall=3mm"` -> `("wall", "3mm")`; the value may hold `=`. Held to
+    `aicad.settings.split_override`'s rule, as `[tasks] overrides` are: a
+    value with another override after a space (`" wall=3mm -o bolt=M4"`,
+    which argparse hands `-o` when `"-o wall=3mm -o bolt=M4"` arrives as one
+    word, as zsh passes an unquoted `$o`; or `"wall=3mm bolt=M4"`) is refused,
     naming the fix: read as one value it failed the build as `bad-override`,
     a row a grep of the output can drop (router probe stuck point 10)."""
-    key, sep, value = text.partition("=")
-    key, value = key.strip(), value.strip()
-    if not sep or not key or not value:
-        raise argparse.ArgumentTypeError(f"expected KEY=VALUE (e.g. wall=3mm), got {text!r}")
-    if any(word in ("-o", "--override") or word.startswith(("-o", "--override=")) or "=" in word
-           for word in value.split()[1:]):
-        raise argparse.ArgumentTypeError(SEVERAL_OVERRIDES.format(text=text.strip()))
-    return key, value
+    try:
+        return split_override(text)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
 
 
 def parse_prefixes(text: str) -> list[str]:
@@ -279,11 +279,6 @@ def parse_depth(text: str) -> int:
     if not text.isdigit():
         raise argparse.ArgumentTypeError(f"expected a whole number >= 0 (0: the node alone), got \"{text}\"")
     return int(text)
-
-
-def _prefixes(groups: list[list[str]]) -> list[str] | None:
-    """The prefixes of a repeated `--only` (or `--skip`), in order, or None."""
-    return [p for group in groups for p in group] or None
 
 
 def parse_size(text: str) -> list[int]:
@@ -324,20 +319,11 @@ def _print(lines) -> None:
         print(line)
 
 
-def _print_json(value) -> None:
-    print(json.dumps(value, ensure_ascii=False))
-
-
-def _cache(root: Path):
-    from aicad.cache import BuildCache
-
-    return BuildCache.for_root(root) if (root / PROJECT_FILE).is_file() else None
-
-
 def _build(args, name: str, **extra):
     """Validate the request, build its target and run the action on the
     result: `(result, output, root, params)`, or an exit code for a request
-    `validate` refuses."""
+    `validate` refuses (its message on stderr, and in `args.refusal` when
+    `args` has one: `aicad run`'s step)."""
     from aicad.project import build_file, resolve_target
 
     target, root = resolve_target(args.target, args.root)
@@ -350,6 +336,8 @@ def _build(args, name: str, **extra):
         params = validate(name, action, request)
     except WorkerError as err:
         print(f"aicad {name}: {err}", file=sys.stderr)
+        if hasattr(args, "refusal"):  # `aicad run`'s step: the refusal goes in its --json record
+            args.refusal = str(err)
         return 2
     cache = _cache(root)
     result = build_file(target, overrides=params["overrides"], root=root, cache=cache, debug=args.debug,
@@ -438,20 +426,14 @@ def cmd_build(args) -> int:
     result, _, root, _ = built
     if args.json:
         _print_json(result.to_dict())
-    elif args.brief:  # the counts line, the failures and the warnings, each in full: no tree, info or skills blocks
-        print(format_result(result, root=root, passed=args.checks, brief=True))
     else:
-        _print(short_tree(result.tree) if result.tree else [])
-        print(format_result(result, root=root, passed=args.checks))
-        if args.only:  # P4: `--only <kind>` prints `aicad analyse`'s tables, replayed from the facet store
-            from aicad.analyse import scoped_tables
-
-            _print(scoped_tables(result, _cache(root)))
-        reply = result.to_dict()
-        if not args.no_skills:  # D1: the cards block goes with it
-            _print(skills_lines(reply["skills"]))
-            _print(cards_lines(reply["cards"]))
+        show_build(args, result, root)
     return 0 if result.ok else PARTIAL_EXIT if result.partial is not None and result.passed else 1
+
+
+def cmd_run(args) -> int:
+    """`aicad run` (build tasks): `aicad.cli_run.run_tasks`, through this module's build and its text form."""
+    return run_tasks(args, _build)
 
 
 def cmd_inspect(args) -> int:
@@ -564,8 +546,6 @@ class _FormatAction(argparse._StoreAction):
 
 
 def _kit_formats() -> tuple:
-    from aicad.process import export_hooks
-
     return tuple(export_hooks())
 
 
@@ -780,8 +760,6 @@ def cmd_help(args) -> int:
     (`aicad help mech.Swing`: `aicad.help_names`), a name nothing exports being bad usage (2), naming the close
     names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage. The
     project's own kits load first (`aicad.help_pages.load_project_kits`)."""
-    from aicad.help_pages import help_index_text, load_project_kits, topic_text
-
     if (code := load_project_kits(args.root)) is not None:
         return code
 
@@ -1111,7 +1089,8 @@ def parser() -> argparse.ArgumentParser:
     limit = argparse.ArgumentParser(add_help=False)
     limit.add_argument("--timeout", type=_timeout, metavar="SECONDS",
                        help=f"stop a build the kernel has not finished in this long: kernel-timeout, exit 1 "
-                       f"(default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s; 0 for no limit)")
+                       f"(seconds, or a time like 90s, 20min or 2h; default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s; 0 for no "
+                       f"limit)")
 
     writes = argparse.ArgumentParser(add_help=False)
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")
@@ -1132,6 +1111,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--fail-fast", action="store_true", help=FAIL_FAST_HELP)
     cmd.add_argument("--level", choices=LEVEL_NAMES, default="fast", help=LEVEL_HELP)
     cmd.add_argument("--on", action="append", default=[], type=parse_prefixes, metavar="PATH,...", help=ON_HELP)
+
+    add_run_arguments(add("run", cmd_run, RUN_HELP, [output, limit]), parse_override, parse_prefixes)
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH (several PATHs "
               "inspect from one build, in order)", [builds, limit])
@@ -1476,6 +1457,8 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
         return 2
     args = parser().parse_args(argv)
     args.trace = _trace_call(args)
+    # `aicad run` supervises each step itself, under its own limit (`_supervised_step`), never the run as a whole
+    args.supervise = argv is None if supervise is None else supervise
     if args.handler not in BUILDING:
         return _traced(args)
     try:

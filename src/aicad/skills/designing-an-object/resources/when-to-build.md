@@ -165,8 +165,9 @@ Build the whole machine:
 - when a batch of related edits is done (the clips, a joint's screws, a
   part's holes), not after each one;
 - before `aicad export` or `aicad compare` (both build and check anyway);
-- at the end, for the Check's `checks-pass`, at `--level heavy` (never a
-  partial build: no `--only`, `--skip` or `--on`).
+- at the end, for the Check's `checks-pass`: `aicad run verify`, the
+  project's target at `--level heavy` (never a partial build: no `--only`,
+  `--skip` or `--on`; `aicad help tasks`).
 
 Between checkpoints, settle each edit with `measure` or `render`: whether
 a moved clip clears its neighbour is a `measure` (about 4s), not a build

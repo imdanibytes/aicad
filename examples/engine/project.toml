@@ -39,3 +39,20 @@ density = "1.9g/cm3"       # the valve stem seals' lips: fluoroelastomer
 # the intake, exhaust, ignition and top
 [materials.gasket_fibre]
 density = "1.7g/cm3"       # the intake manifold's gasket: elastomer-bonded aramid fibre on a perforated steel core
+
+# the engine's runs (aicad help tasks): aicad run lists them; aicad run build while working, aicad run sealing after a
+# passage or seal change, aicad run valvetrain after a cam, valve or timing change, aicad run verify at a milestone
+[tasks]
+target = "parts/engine.py"
+timeout = "3h"                     # a cold heavy build is tens of minutes (the 720deg sweep, each circuit sealed)
+
+[tasks.sealing]
+description = "the oil and coolant circuits sealed and their O-rings, exactly (their passages_ok and glands)"
+level = "heavy"
+only = ["oil", "coolant", "water pump", "thermostat", "pickup"]  # the glands named by their parts too
+fail_fast = true
+
+[tasks.valvetrain]
+description = "the 720deg cycle swept with both cam drives, exactly: valves, pistons, rods and cams clear"
+level = "heavy"
+only = ["turns"]

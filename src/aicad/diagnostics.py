@@ -246,6 +246,8 @@ STOPPING = frozenset({
     # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none, a size a spec
     # constructor has none of (`vesa.MIS_D(90)`, naming the sizes it has)
     "bad-card", "unknown-card", "unknown-spec",
+    # build tasks (`aicad.tasks`): `aicad run` naming a task the project has not, or a run with no target to build
+    "unknown-task", "no-target",
     # a card rule's check (`aicad.kernel.cards.run_follows`, M2e): a failed one fails the build, as a failed check()
     "follows-rule",
     # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have

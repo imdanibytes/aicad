@@ -162,11 +162,12 @@ def _open(x, r, *, lines, bevel=False):
     return unary_union([opened, *back]) if back else opened
 
 
-def _complement(x):
-    """Everything round `x` that is not `x` (its holes and the outside, to a margin past its bounds): the space's
-    edge and an avoid are not walls, so a gap between the body and them is open, not a slot."""
-    minx, miny, maxx, maxy = x.bounds
-    pad = max(maxx - minx, maxy - miny) + 1.0
+def _complement(x, allowed, g):
+    """Everything round `x` that is not `x` (its holes and the outside, to 2g + 1 beyond both it and the
+    allowed region, so the box's own corners never reach the allowed region): the space's edge and an avoid are not
+    walls, so a gap between the body and them is open, not a slot."""
+    minx, miny, maxx, maxy = allowed.union(x).bounds
+    pad = 2 * g + 1.0   # wide enough for a disk of radius g all round
     return shapely.box(minx - pad, miny - pad, maxx + pad, maxy + pad).difference(x)
 
 
@@ -180,7 +181,8 @@ def _fill_holes(x, rules: GrowRules, allowed):
     `min_gap` cannot reach is filled); then each closed opening filled when the process refuses hollows, or under
     "cost" when its area (in the allowed region) is under `hollow_cost` mm^2."""
     if rules.min_gap > 0 and not x.is_empty:
-        fill = _narrow(_complement(x), rules.min_gap / 2).intersection(allowed)
+        g = rules.min_gap / 2
+        fill = _narrow(_complement(x, allowed, g), g).intersection(allowed)
         if not fill.is_empty:  # grown a hair, so it fuses with the region round it rather than abut it
             x = unary_union([x, fill.buffer(_HAIR, join_style="mitre").intersection(allowed)])
     if rules.hollows not in ("refused", "cost"):
@@ -534,8 +536,8 @@ def _promises(region: Region, x, allowed, keeps, rules: GrowRules) -> bool:
         # slivers a spline's sag leaves at the ends of its run (where it meets a crisp face) are let through: the
         # narrow area may grow by a 5um-wide strip along the outline at most
         g = rules.min_gap / 2 - TOL
-        before = _narrow(_complement(x), g).intersection(allowed).area
-        if _narrow(_complement(drawn), g).intersection(allowed).area > before + 0.005 * drawn.length:
+        before = _narrow(_complement(x, allowed, g), g).intersection(allowed).area
+        if _narrow(_complement(drawn, allowed, g), g).intersection(allowed).area > before + 0.005 * drawn.length:
             return False
     return True
 

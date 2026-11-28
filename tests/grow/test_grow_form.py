@@ -118,8 +118,8 @@ def mid_width(poly, m) -> float:
 def narrow_left(poly, allowed, gap) -> float:
     """The area of the body's complement (its holes and the outside: the space's edge and an avoid are no walls) a
     disk of `gap` across cannot reach, inside the allowed region: an opening or an open slot under `gap`."""
-    minx, miny, maxx, maxy = poly.bounds
-    comp = shapely.box(minx - 50, miny - 50, maxx + 50, maxy + 50).difference(poly)
+    minx, miny, maxx, maxy = allowed.union(poly).bounds   # the box's own corners well outside the allowed region
+    comp = shapely.box(minx - gap - 1, miny - gap - 1, maxx + gap + 1, maxy + gap + 1).difference(poly)
     g = gap / 2
     return comp.difference(comp.buffer(-g).buffer(g)).intersection(allowed.buffer(-0.05)).area
 

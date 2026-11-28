@@ -509,6 +509,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `bad-profile` (error): a malformed or invalid `project.toml`; the file is the error's `source`, the key its `path`
 - `unknown-process` (error): a part's `process` is not one of the kinds (`fdm`, `sls`, `cnc`, `none`), which the message lists; at the line of the class that set it (§3.1)
 - `unknown-material` (error): a part's `material` is neither built in nor defined as `[materials.<name>]` in `project.toml`; the message lists the known ones, at the line of the class that set it (§3.1)
+- `grow-keep`, `grow-empty`, `grow-pieces`, `grow-form` (error): a grown body's form cannot be drawn (`aicad.core.grow_form`, grown bodies spec §5): a keep reaches outside the space or into an avoid; no member or keep lies in the space; the drawn region falls into several pieces, each named with its members and keeps; the form is none of the registered ones, which the message lists
 - `bad-colour` (error): a part's `colour` is none of `aicad.colour`'s forms (`"#RRGGBB"`, a name such as `red`, or a name and its value, `"bright red #C91A09"`), at the line of the class or the call that set it *(the small gaps, 2026-10-27)*
 - `user-code-error` (error): an ordinary exception raised by the user's own `build()` or `checks()` code
 - `allow-needs-reason` (error): `allow()` without a reason

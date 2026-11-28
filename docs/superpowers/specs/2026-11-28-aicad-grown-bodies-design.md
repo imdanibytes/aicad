@@ -161,35 +161,46 @@ cnc (`cnc_rules`), sheet (`sheet_rules`), cut (`cut_rules`), wood (`wood_rules`)
 solid width would overrate a tube many times over. Carry-over: tube sections (area, I and buckling of the OD and
 wall) in the layout's sizing, the form and `grown_ok`, then the weldment's hook snapping to stocked tubes again.
 
-## 5b. Rules every grown body keeps: symmetry and holes (Daniel, 2026-11-28)
+## 5b. The answer belongs to the brief, not to the solver (Daniel, 2026-11-28)
 
-Daniel: "certain constraints that should be met, like symmetry for force and strain distribution and like holes should
-remain holes instead of becoming oblong." Seen on the first proofs: the main cap's underside came out a little off its
-centre line (the LP's optimum is not unique on a symmetric brief, and the solver picks one side), and the printed
-mount's openings came out as irregular blobs and slivers.
+Daniel: grown parts must keep "symmetry for force and strain distribution", radial as well as bilateral, and "holes
+should remain holes instead of becoming oblong"; then: "this is more a symptom than a root cause". Agreed. The main
+cap's underside came out a little off its centre line on a symmetric brief, and the printed mount's openings came out
+as blobs. Neither is a missing rule. Both come from a pipeline whose answer depends on things the brief does not say:
 
-- **Symmetry.** `Grow(..., symmetry=None | False | Grow.mirror(axis) | Grow.radial(n, centre=) | Grow.radial(n,
-  centre=, mirror=True))`: the brief's symmetry group in the plane, bilateral (a mirror line), radial (n-fold rotation
-  about a centre, a wheel's spokes, a flange's bosses) or both (n-fold with n mirror lines, dihedral). With `None` the
-  largest group the brief has is found and used (space, keeps, avoids and supports map onto themselves under it, and
-  the load-case set is closed under it: each case invariant or its images also cases); `False` turns it off; a group
-  given that the brief does not have is refused (`grow-symmetry`) naming what breaks it. The layout is solved on the
-  group's orbits: members that map onto each other share one area variable, so the sized layout is exactly symmetric,
-  not nearly; the form draws one fundamental sector (a half, or 1/n, or 1/2n) and maps it round, so the outline is
-  too. A brief symmetric in shape but not in load (one torque direction) is asymmetric by design: the `how` says so.
-  `grown_ok` reports the body's departure from its group (area off its images) and fails a declared symmetric body
-  that has lost it.
-- **Holes stay holes.** A declared hole is an interface, not empty space: `Grow.hole(centre, d, wall=)` keeps a round
-  ring (`wall` from the process's min wall unless given) and avoids its bore, so the generator joins members to a
-  full, concentric ring and the hole is then cut exactly round (`Holes(...)` or the bore). No member may thin a hole's
-  ring below `wall`, no outline may cross it, and a form never draws it out of round: the ring and bore are emitted as
-  exact circles, unioned in after the form's smoothing, never fitted. `grown_ok` checks each declared hole's ring
-  (least wall all the way round and roundness against the declared diameter).
-- **Generated openings are clean.** An opening the layout leaves between members is either a real opening or filled:
-  one smaller than a stated least size (the process's `min_gap` squared x 4 in area, and at least `min_gap` across its
-  narrowest) or slenderer than 4:1 that is not on the member's line is filled, so no slivers or blobs remain.
-  Openings that stay are drawn in the form's own way (soft: arcs at least `inside_r`, smooth: G2 loops, boxy: lines on
-  its directions), and a symmetric brief's openings come in full orbits (mirrored pairs, n round a radial one).
+- the ground structure's grid is laid on the space's bounding box along the plane's u and v, so a brief turned 30deg,
+  or a radial one, gets a different (and unsymmetric) set of candidate members;
+- near nodes merge "into the earlier one", so node order decides which survives;
+- the least-volume LP is degenerate (many layouts have the same least volume), and dual simplex returns whichever
+  vertex it reaches first; member adding and the 1% clean-up then amplify that pick;
+- the form's offsets, tidy and smoothing work on point lists whose start and order are arbitrary;
+- a hole was only an `avoid` (empty space) and a later cut, never an interface the brief states.
+
+**The rule: the generator is equivariant.** Moving, turning or mirroring the brief moves, turns or mirrors the body,
+to the drawing tolerance, and a brief invariant under any such map (a mirror, an n-fold rotation, both) gives a body
+invariant under it, with no `symmetry=` argument. Symmetry is then a consequence, tested, not a feature declared.
+How each stage gets there:
+
+1. **Discretisation from the brief's own geometry.** Nodes are placed in the brief's frame, not the plane's: the
+   boundary sampled by arc length from canonical starts (corners, then extreme points), the interior filled by a
+   lattice aligned to the brief's principal axes (its inertia frame; a radial brief, whose inertia is isotropic, gets
+   a polar lattice about its centre), merged by a rule independent of order (a cluster's centroid). The brief's own
+   symmetry group is detected (as a check, not an input) and the node set is closed under it: nodes come in orbits.
+2. **A unique optimum.** The LP's least volume is solved first; then, among layouts within 1e-9 of it, the one of
+   least sum of squared member volumes (a strictly convex tie-break, HiGHS QP): unique, so it inherits every symmetry
+   of the problem. Member adding adds whole orbits; clean-up drops whole orbits.
+3. **Forms that do not care where a loop starts.** Loops are canonicalised before offsets and smoothing; spline fits
+   are periodic with knots by arc length from a canonical start, so mirrored or rotated inputs give mapped outputs.
+4. **Holes are interfaces.** `Grow.hole(centre, d, wall=)` states a hole: a round ring kept (wall from the process's
+   min wall unless given) and its bore avoided, emitted as exact circles after the form, never smoothed or fitted, and
+   then cut round. A generated opening between members is not a hole anyone asked for: under `min_gap` across or 4:1
+   slender off its members' lines it is filled; the rest are drawn in the form's way.
+
+**Checks.** Fuzz the property directly: a random brief, and the same brief moved, turned and mirrored, must give
+bodies that map onto each other (symmetric difference under 0.5% of area); briefs built symmetric (mirror, C3, C4,
+C6, D4) must give invariant bodies. `grown_ok` reports each declared hole's least ring wall and roundness, and the
+body's departure from the brief's symmetry group (zero on a sound run). A brief symmetric in shape but not in load (one
+torque direction) is not symmetric, and its body need not be: the `how` names the broken map.
 
 ## 6. Checks
 

@@ -1,6 +1,6 @@
 # Build tasks: a project's own tasks in `project.toml`, `aicad run TASK` (step 2 of the build file)
 
-**Date:** 2026-11-28. **Status:** approved (Daniel, 2026-11-28: "dont need to ask me unless its destructive").
+**Date:** 2026-11-28. **Status:** landed 2026-11-28 (approved by Daniel, 2026-11-28: "dont need to ask me unless its destructive").
 **OCCT IDs:** none needed.
 
 Step 2 of three agreed on 2026-11-22 (write-up: https://claude.ai/artifact/EFe8mdPfjWvq23XxXbTQNC): (1) check levels,
@@ -158,3 +158,43 @@ of them into a job (`aicad run verify --async`).
   the cache keys, which is right, but no example needs it yet.
 - A task's own checks declared in project.toml (a check is code: it stays in `checks()`).
 - Tasks over many targets (`aicad test` stays that).
+
+## Outcome
+
+Landed 2026-11-28 on `claude/project-thread-mppy9l`, merged straight to master.
+
+**What landed.** `[tasks]` in `project.toml` (`aicad.tasks`: the fields of §2, the built-ins `build`, `check`,
+`verify` and `fab`, `[tasks]` defaults, `depends`, `export`, every refusal `bad-profile` at its key); `aicad run`
+(`aicad.cli_run`: the list, `--dry-run`, each step under its own limit in a child of its own, `up to date`, `--json`);
+the MCP `run` tool; `aicad help tasks`; the router's `probe-pose` and the engine's `sealing` and `valvetrain` tasks.
+`--timeout` and `[tasks] timeout` take `90s`, `20min`, `2h`.
+
+**Found and fixed on the way (both also on master).** The router's warm rebuild never replayed: 16 holes drilled into
+the base after the router's own assembly cut (`zc_mount`) were never stored, because the drilled body's tags were named
+through the base's feature graph only and the failure was swallowed (`kernel/drill.py`, `drill_paths`). And the first
+build in a process keyed some parts differently from a later one: the built-in kits' import-time profile reads were
+counted as the part's (`aicad.kit.load_builtin`).
+
+**After-probe** (the router, 4-CPU cloud box, `aicad run`):
+
+| Run | Wall |
+| --- | --- |
+| `run build`, cold | 139 s |
+| `run build`, nothing changed | 34-43 s (90 s before the drill fix: nothing replayed) |
+| `run probe-pose`, cold at that pose, then again | 90 s, 47 s |
+| `run check` (medium) warm, then `run build` | 36 s, 34 s |
+
+**Deliberate deviations.** Flags on the line apply to every step of the run, not only the named task (`aicad run fab
+--timeout 2h` covers its verify). An export runs only after a full pass (exit 0), as `build_line`'s `&&` says. The
+engine's `sealing` task has no `on`: its passage and gland checks are declared at the root, so it picks them by name
+(`oil`, `coolant`, `water pump`, `thermostat`, `pickup`). A built-in's own fields win over `[tasks]` defaults
+(`[tasks] level = "heavy"` does not make `build` heavy). The names `target`, `level`, `timeout`, `fail_fast` and
+`overrides` are `[tasks]`'s own keys, never task names. The kernel's `check_pool.Task` is now `CheckTask`. The run code
+is its own module (`cli_run.py`), with `cli`'s shared helpers moved there.
+
+**Carry-overs.**
+- The router is never `up to date`: six of its checks are re-measured every build because the check cache cannot key
+  them (`tip_ok`, `feet_ok` and `controller_ok`: "user code ran while it measured"; three drilled holes' `under seat`:
+  "a part in its tree names a part above it"). They are most of the warm 34 s. Keying them is its own piece of work.
+- A task setting a kit's settings section; tasks over many targets.
+- Step 3: jobs, `aicad run TASK --async`, `aicad jobs`.

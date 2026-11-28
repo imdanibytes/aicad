@@ -51,6 +51,8 @@ _HAIR = 1e-5    # mm: pieces made to touch are grown this much, so the booleans 
 _CRUMB = 2e-3   # mm: an outline's vertices nearer than this are one
 _ON = 1e-4      # mm: a vertex this near the space, avoid or a keep's outline lies on it (a forced edge)
 SHORT = 0.1     # mm: a fitted segment shorter than this between two lines or arcs is a crumb, dropped (`_tidy`)
+FILLET_CRUMB = 1.0  # mm: a fitted arc shorter than this between two lines or arcs is re-fitted tangent to both
+KINK = 5.0      # deg: (`_tangent`), where its joins turn under this: the fit's slack on a short arc tilts its ends
 _SPLIT = 1e-7   # mm: a vertex this near the straight line through its neighbours is partway along one edge
 
 
@@ -842,8 +844,8 @@ def _lines(w) -> list:
 
 def _exact(x: Polygon) -> Region:
     p = orient(x, 1.0)
-    outer = GrownLoop(tuple(_tidy(_fit_closed(_ring(p.exterior.coords)))))
-    holes = tuple(GrownLoop(tuple(_tidy(_fit_closed(_ring(r.coords))))) for r in p.interiors)
+    outer = GrownLoop(tuple(_tangent(_tidy(_fit_closed(_ring(p.exterior.coords))))))
+    holes = tuple(GrownLoop(tuple(_tangent(_tidy(_fit_closed(_ring(r.coords)))))) for r in p.interiors)
     return Region((outer,), holes)
 
 
@@ -910,6 +912,94 @@ def _tidy(segs: list) -> list:
         segs[(k + 1) % len(segs)] = _moved(after, start=x)
         del segs[k]
         k = max(k - 1, 0)
+    return segs
+
+
+def _heading(seg, end: bool) -> np.ndarray:
+    """A line's or an arc's unit direction at its start or `end`."""
+    if seg[0] == "line":
+        d = np.asarray(seg[2], float) - np.asarray(seg[1], float)
+    else:
+        r = np.asarray(seg[2] if end else seg[1], float) - np.asarray(seg[3], float)
+        d = np.array([-r[1], r[0]]) if seg[4] else np.array([r[1], -r[0]])
+    return d / float(np.linalg.norm(d))
+
+
+def _turn(a, b) -> float:
+    """The angle (deg) from heading a to heading b."""
+    return abs(math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], float(a @ b))))
+
+
+def _touch(prim, c, r):
+    """The circle about `c` radius `r`'s contact with `prim` (a line or circle it nearly touches): `(kind, value)`
+    for `_refillet`: ("L", signed offset of c from the line) or ("C", the distance between centres, r1 + r or
+    |r1 - r|, whichever c is nearer)."""
+    if prim[0] == "L":
+        d = prim[2]
+        e = c - prim[1]
+        side = 1.0 if float(d[0] * e[1] - d[1] * e[0]) >= 0 else -1.0
+        return "L", side * r
+    o, r1 = prim[1], prim[2]
+    dist = float(np.linalg.norm(c - o))
+    return "C", min((r1 + r, abs(r1 - r)), key=lambda x: abs(x - dist))
+
+
+def _locus(prim, touch):
+    """The centres touching `prim` as `touch` says: ("L", point, direction) a line, ("C", centre, radius) a circle."""
+    if touch[0] == "L":
+        d = prim[2]
+        return "L", prim[1] + touch[1] * np.array([-d[1], d[0]]), d
+    return "C", prim[1], touch[1]
+
+
+def _refillet(before, seg, after):
+    """`(before, seg, after)` with the arc `seg` moved (its radius kept) to touch both neighbours' lines or circles,
+    the joins at the touching points; None where it cannot (no centre, or one too far)."""
+    pa, pb = _primitive(before), _primitive(after)
+    c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
+    la, lb = _locus(pa, _touch(pa, c, r)), _locus(pb, _touch(pb, c, r))
+    # the loci as lines and circles meet where a join would: `_candidates` gives their crossings
+    found = [x for x in _candidates(la, lb, c)[1:] if _dist_to(la, x) < 1e-9 * (1 + r) + 1e-12
+             and _dist_to(lb, x) < 1e-9 * (1 + r) + 1e-12]
+    if not found:
+        return None
+    centre = min(found, key=lambda x: float(np.linalg.norm(x - c)))
+
+    def foot(prim):
+        if prim[0] == "L":
+            return prim[1] + ((centre - prim[1]) @ prim[2]) * prim[2]
+        u = centre - prim[1]
+        return prim[1] + prim[2] * u / float(np.linalg.norm(u))
+
+    p0, p1 = _pt(foot(pa)), _pt(foot(pb))
+    made = ("arc", p0, p1, _pt(centre), seg[4])
+    # the arc turns about its middle (its centre moves r times the kink) and its ends slide along the neighbours:
+    # what may not move is the outline
+    old = LineString(np.vstack([segment_points(x, 0.01) for x in (before, seg, after)]))
+    if max(old.distance(Point(q)) for q in segment_points(made, 0.01)) > TOL / 2:
+        return None
+    return _moved(before, end=p0), made, _moved(after, start=p1)
+
+
+def _tangent(segs: list) -> list:
+    """The loop with each arc under `FILLET_CRUMB` long between two lines or arcs, whose joins turn under `KINK`,
+    re-fitted tangent to both (`_refillet`, moving no point of the outline more than TOL / 2): a fit of a short arc (a 0.3mm
+    rounding between two fillets) holds its points to `FIT` but its ends' directions only to about FIT over its
+    length, a 1-2deg kink a cast part's inside-corner lint reads as a sharp corner."""
+    segs = list(segs)
+    n = len(segs)
+    if n < 3:
+        return segs
+    for k in range(n):
+        before, seg, after = segs[k - 1], segs[k], segs[(k + 1) % n]
+        if seg[0] != "arc" or before[0] == "spline" or after[0] == "spline" or _length(seg) >= FILLET_CRUMB:
+            continue
+        kinks = (_turn(_heading(before, True), _heading(seg, False)), _turn(_heading(seg, True), _heading(after, False)))
+        if max(kinks) >= KINK or max(kinks) < 1e-3:
+            continue
+        moved = _refillet(before, seg, after)
+        if moved is not None:
+            segs[k - 1], segs[k], segs[(k + 1) % n] = moved
     return segs
 
 

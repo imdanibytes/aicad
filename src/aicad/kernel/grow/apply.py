@@ -272,6 +272,14 @@ def brief_of(feature: Grow, frame_of) -> tuple[Brief2D, Frame]:
                 fixes = "u"
             else:
                 raise _error(feature, f"Grow.guided along {_shown(d)}: a guide runs along the plane's u or v")
+        elif s.kind == "contact":  # pushes the body one way across the face: a signed reaction (layout's "u+" ...)
+            d = plane.direction(s.along, "Grow.contact push")
+            if abs(abs(d[0]) - 1) <= 1 - math.cos(IN_PLANE):
+                fixes = "u+" if d[0] > 0 else "u-"
+            elif abs(abs(d[1]) - 1) <= 1 - math.cos(IN_PLANE):
+                fixes = "v+" if d[1] > 0 else "v-"
+            else:
+                raise _error(feature, f"Grow.contact push {_shown(d)}: a contact pushes along the plane's u or v")
         supports.append((tuple(map(float, plane.point(s.at))), fixes))
     cases = tuple(_merged([f for load in case for f in _loads(plane, load, feature.thickness)])
                   for case in feature.cases)

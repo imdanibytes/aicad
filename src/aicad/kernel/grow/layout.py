@@ -60,7 +60,7 @@ import re
 import numpy as np
 import scipy.sparse as sp
 import shapely
-from scipy.optimize import linprog
+from scipy.optimize import linprog, lsq_linear
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
@@ -748,7 +748,12 @@ def _equilibrium(g: _Ground, pairs):
     worst, reactions = 0.0, []
     for c in range(len(g.F)):
         r = np.zeros(Rd.shape[1])
-        if Rd.shape[1]:
+        if Rd.shape[1] and g.one_sided:  # a contact's reaction kept to its sign (several supports on one keep
+            # leave the reactions indeterminate, and the plain least squares would pick a pull)
+            lo = [-np.inf if b[0] is None else b[0] for b in g.rbounds]
+            hi = [np.inf if b[1] is None else b[1] for b in g.rbounds]
+            r = lsq_linear(Rd, g.F[c] - A[:, :n] @ forces[:, c], bounds=(lo, hi), method="bvls").x
+        elif Rd.shape[1]:
             r, *_ = np.linalg.lstsq(Rd, g.F[c] - A[:, :n] @ forces[:, c], rcond=None)
         x = np.concatenate([forces[:, c], r])
         for _ in range(2):

@@ -10,6 +10,7 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowFormError, GrowRules, Layout, Region
+from aicad.kernel.grow import form
 from aicad.kernel.grow.form import FORMS, TOL, draw, loop_points, region_polygon
 
 
@@ -599,3 +600,27 @@ def test_boxy_keeps_a_member_s_width_beside_a_keep_s_step():
     rules = rules_of(min_member=4.0, min_gap=2.0, inside_r=1.0, outside_r=2.5, directions=(0.0, 45.0, 90.0, 135.0))
     for form in FORMS:
         check_region(draw(lay, brief, rules, form), lay, brief, rules)
+
+
+def test_a_short_arc_between_two_fillets_is_refitted_tangent():
+    """The main cap's soft underside (the engine's grown cap): two fillets' arcs (r 6.6) with a 0.38mm rounding (r
+    1.5) between them, as the fit drew them, 0.8 and 0.3deg off tangent at its ends; a cast part's inside-corner lint
+    reads a turn over 1deg as a sharp corner. `_tangent` turns the short arc to touch both, the outline moving under
+    TOL / 2."""
+    from shapely.geometry import LineString, Point
+
+    segs = [("line", (-23.384226452601617, -39.864728572439624), (-4.4508516355883625, -31.22845234011779)),
+            ("arc", (-4.4508516355883625, -31.22845234011779), (-1.2944063826306065, -30.64067936010701),
+             (-1.7000188454182819, -37.23169060852718), False),
+            ("arc", (-1.2944063826306065, -30.64067936010701), (-0.9195957963086466, -30.611406685217347),
+             (-1.2229462788630787, -29.142413894180216), True),
+            ("arc", (-0.9195957963086466, -30.611406685217347), (1.1725287242617468, -30.53099484296881),
+             (0.37648728055977, -37.079286727297834), False),
+            ("line", (1.1725287242617468, -30.53099484296881), (-23.384226452601617, -39.864728572439624))]
+    before = LineString(np.vstack([form.segment_points(s, 0.01) for s in segs[:4]]))
+    out = form._tangent(segs)
+    for a, b in ((out[1], out[2]), (out[2], out[3])):
+        assert a[2] == b[1]
+        assert form._turn(form._heading(a, True), form._heading(b, False)) < 1e-6
+    assert math.isclose(math.dist(out[2][1], out[2][3]), math.dist(segs[2][1], segs[2][3]), rel_tol=1e-9)
+    assert max(before.distance(Point(q)) for s in out[1:4] for q in form.segment_points(s, 0.01)) < form.TOL / 2

@@ -196,3 +196,43 @@ def test_a_process_with_no_rules_for_a_grown_body_is_refused():
     with pytest.raises(AicadError) as err:
         evaluate(Turned())
     assert err.value.code == "grow-process"
+
+
+class Clamped(Cap):
+    """The cap held by one-sided contacts: each bolt head pushing up, each register side pushing in, the joint face
+    pushing down at each boss's edges (`Grow.contact`)."""
+
+    def build(self):
+        super().build()
+        self.g.supports = (*(Grow.contact((s * 40 * mm, -40 * mm), "+v") for s in (1, -1)),
+                           *(Grow.contact((s * 47 * mm, -20 * mm), "-u" if s > 0 else "+u") for s in (1, -1)),
+                           *(Grow.contact((s * x * mm, 0 * mm), "-v") for s in (1, -1) for x in (33, 47)))
+
+
+def test_contacts_become_signed_reactions_the_layout_uses_one_way():
+    """A contact is the layout's signed support ("v+", "u-" ...): every reaction pushes the way its contact names."""
+    from aicad.kernel.grow.apply import brief_of
+
+    built = evaluate(Clamped())
+    f = built.part.g
+    brief, _ = brief_of(f, lambda ref: local_frame(built.local_body, built.datums, ref, f, built.roles))
+    assert [fx for _, fx in brief.supports] == ["v+", "v+", "u-", "u+", "v-", "v-", "v-", "v-"]
+    g = _grown(built)
+    for (_, fixes), per_case in zip(brief.supports, g.layout.reactions, strict=True):
+        r = per_case[0]
+        axis = 0 if fixes[0] == "u" else 1
+        assert r[axis] * (1 if fixes[1] == "+" else -1) >= -1e-6 * 20.3e3, (fixes, r)
+    result = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert result.status == "pass", result.message
+
+
+def test_a_contact_pushes_along_u_or_v():
+    with pytest.raises(AicadError) as err:
+        class Skew(Cap):
+            def build(self):
+                super().build()
+                self.g.supports = (Grow.contact((40 * mm, -40 * mm), (1, 1)),
+                                   Grow.contact((-40 * mm, -40 * mm), "+v"))
+
+        evaluate(Skew())
+    assert err.value.code == "bad-feature-args" and "Grow.contact push" in str(err.value)

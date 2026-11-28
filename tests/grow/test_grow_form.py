@@ -479,3 +479,39 @@ def test_smooth_keeps_a_small_opening_its_tapers_would_close():
     region = draw(lay, brief, rules, "smooth")
     assert len(region.holes) == len(draw(lay, brief, rules, "soft").holes) == 2
     check_region(region, lay, brief, rules)
+
+
+def test_a_free_crumb_between_forced_runs_is_fitted_with_them():
+    """Where a joint blend meets the bore, its booleans left two vertices a fraction of a micrometre past `_ON`: a
+    0.04mm free run, splined, met the bore arc at a kink the cap's 1deg draft over 20mm turned back (the smooth cap's
+    side[11]). A free run under `SHORT` between forced edges is forced; a longer one stays free."""
+    from aicad.kernel.grow.form import SHORT, _noise_forced
+
+    edge = np.array([True, True, False, False, True, True, False, False, False, True])
+    lengths = np.array([1.0, 1.0, 0.02, 0.02, 1.0, 1.0, 0.5, 0.5, 0.5, 1.0])
+    out = _noise_forced(edge, lengths)
+    assert out.tolist() == [True, True, True, True, True, True, False, False, False, True]
+    wrapped = np.array([False, True, True, False])   # a short free run over the loop's start
+    assert _noise_forced(wrapped, np.array([0.01, 1.0, 1.0, 0.01])).all()
+    assert not _noise_forced(np.zeros(4, bool), np.full(4, 0.01)).any()   # a free loop stays free
+    assert _noise_forced(edge, np.where(edge, 1.0, SHORT)).tolist() == edge.tolist()
+
+
+def test_a_spline_crumb_is_tidied_away():
+    """An open spline under `SHORT` runs on into a spline beside it, else becomes its chord and is joined as a line
+    crumb: no 0.04mm side left for a draft to close."""
+    from aicad.kernel.grow.form import SHORT, _tidy
+
+    crumb = ("spline", ((10.0, 0.0), (10.01, 0.005), (10.02, 0.004), (10.04, 0.0)), False)
+    long_spline = ("spline", ((0.0, 0.0), (5.0, 1.0), (10.0, 0.0)), False)
+    segs = [long_spline, crumb, ("line", (10.04, 0.0), (10.04, -10.0)), ("line", (10.04, -10.0), (0.0, -10.0)),
+            ("line", (0.0, -10.0), (0.0, 0.0))]
+    out = _tidy(segs)
+    assert len(out) == 4 and out[0][0] == "spline" and out[0][1][-1] == (10.04, 0.0)
+    arc = ("arc", (0.0, 10.0), (10.0, 0.0), (0.0, 0.0), False)
+    segs = [arc, ("spline", ((10.0, 0.0), (10.02, -0.001), (10.0, -0.05)), False), ("line", (10.0, -0.05), (10.0, -10.0)),
+            ("line", (10.0, -10.0), (0.0, -10.0)), ("line", (0.0, -10.0), (0.0, 10.0))]
+    out = _tidy(segs)
+    assert all(s[0] != "spline" for s in out) and len(out) == 4
+    assert all(math.dist(start(b), end(a)) < 1e-9 for a, b in zip(out, out[1:] + out[:1]))
+    assert min(math.dist(start(s), end(s)) for s in out if s[0] == "line") >= SHORT

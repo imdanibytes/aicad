@@ -846,12 +846,25 @@ def _tidy(segs: list) -> list:
     """The loop with each segment under `SHORT` long between two lines or arcs dropped, its neighbours run on to
     where they meet near it (`_join`), and each line or arc under `TOL` beside a spline dropped, the spline run on to
     its far end: a fit's crumb (a 0.04mm arc at a keep's corner) is no face the body needs, and a draft or a fillet
-    trips on it."""
+    trips on it. An open spline under `SHORT` is a crumb too: a spline beside it run on to its far end, else made its
+    chord (and then tidied as a line)."""
     segs = list(segs)
     k = 0
     while len(segs) > 3 and k < len(segs):
         seg = segs[k]
         before, after = segs[k - 1], segs[(k + 1) % len(segs)]
+        if seg[0] == "spline" and not seg[2] and _length(seg) < SHORT:
+            if before[0] == "spline" and not before[2]:
+                segs[k - 1] = ("spline", (*before[1][:-1], seg[1][-1]), False)
+                del segs[k]
+                k = max(k - 1, 0)
+            elif after[0] == "spline" and not after[2]:
+                segs[(k + 1) % len(segs)] = ("spline", (seg[1][0], *after[1][1:]), False)
+                del segs[k]
+                k = max(k - 1, 0)
+            else:
+                segs[k] = ("line", seg[1][0], seg[1][-1])
+            continue
         pa, pb = _primitive(before), _primitive(after)
         if seg[0] != "spline" and (pa is None or pb is None) and _length(seg) < TOL:
             # beside a spline, a crumb under TOL: the spline's end moved onto its far end (the outline moves under TOL)
@@ -965,12 +978,39 @@ def _outward(q, out, closed, body, step, rounds=8):
     return q
 
 
+def _noise_forced(edge: np.ndarray, lengths: np.ndarray) -> np.ndarray:
+    """The loop's forced edges with each free run under `SHORT` long between forced ones made forced too: where the
+    outline meets the space, an avoid or a keep, a joint blend's booleans leave a few vertices a hair off it (a fraction
+    of a micrometre, past `_ON`); splined, such a run is a 0.04mm crumb meeting its neighbours at kinks, which a
+    draft's offset turns back on itself (`draft._turned_back`). It is the forced run's own outline, fitted with it."""
+    if edge.all() or not edge.any():
+        return edge
+    out = edge.copy()
+    n = len(edge)
+    start = int(np.argmax(edge & ~np.roll(edge, 1)))  # a forced run's first edge: free runs start after it
+    k = 0
+    while k < n:
+        i = (start + k) % n
+        if edge[i]:
+            k += 1
+            continue
+        j = k
+        while j < n and not edge[(start + j) % n]:
+            j += 1
+        idx = [(start + m) % n for m in range(k, j)]
+        if lengths[idx].sum() < SHORT:
+            out[idx] = True
+        k = j
+    return out
+
+
 def _smooth_loop(ring, forced, allowed, keep, body, step, deviation) -> GrownLoop:
     p = _ring(ring.coords)
     outline = LineString(np.vstack([p, p[:1]]))
     on = shapely.distance(shapely.points(p), forced) <= _ON
     mids = (p + np.roll(p, -1, axis=0)) / 2
     edge = on & np.roll(on, -1) & (shapely.distance(shapely.points(mids), forced) <= _ON)  # edge k: p[k] -> p[k+1]
+    edge = _noise_forced(edge, np.hypot(*(np.roll(p, -1, axis=0) - p).T))
     if not edge.any():
         seg = _spline_run(p, True, allowed, keep, body, outline, step, deviation)
         return GrownLoop((seg,) if seg else tuple(_fit_closed(p)))

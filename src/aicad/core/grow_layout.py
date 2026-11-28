@@ -552,8 +552,8 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
     cost per unit area weighted by its last area (reweighted L1, Candes, Wakin and Boyd 2008): two schedules, a
     continuation 1 + exp(-a / (d least)) / d over `FEWER_STEPS` widths d and a fixed 1 + K least / (a + EPS least)
     (`FEWER_FIXED`), each over every candidate (several cases: those joining two of the nodes the plain optimum uses),
-    keeping the member set whose sized volume is least. Skipped where the plain optimum's sized volume is within 1% of its plastic volume
-    (min_member barely binds)."""
+    keeping the member set whose sized volume is least. Skipped where the plain optimum's sized volume is within 1% of
+    its plastic volume (min_member barely binds)."""
     if least <= 0 or len(chosen) == 0:
         return chosen, forces
     g = lp.g

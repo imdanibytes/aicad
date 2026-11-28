@@ -60,6 +60,7 @@ from importlib import import_module
 from pathlib import Path
 
 from aicad.errors import AicadError
+from aicad.run_context import profile_reads
 
 CORE = "aicad.analysis.fallbacks"  # the core's own kit, `declared`: temperature and modulus, the first loaded
 FOLDER = Path(__file__).parent / "builtin_kits"
@@ -416,6 +417,10 @@ def load_builtin() -> None:
     if _STATE["loaded"] or _STATE["loading"]:
         return
     _STATE["loading"] = True
+    # a kit's import is no part's recording: a first load inside one (a hole spec reading `[fdm]` loads the kits) would
+    # note the fields the kits' top levels read (the mech kit's worm defaults read `gear_backlash`) as that part's,
+    # so its key would differ from the same part's recorded once the kits are in, and a second build would miss
+    reads = profile_reads.set(None)
     try:
         import_module(CORE)
         for name, module in builtin_files().items():
@@ -437,6 +442,7 @@ def load_builtin() -> None:
             section.loaded()
     finally:
         _STATE["loading"] = False
+        profile_reads.reset(reads)
 
 
 def loading() -> bool:

@@ -17,8 +17,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
-from aicad.kernel.feature_apply import local_frame
-from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, volumes
+from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, recorded, volumes
 from aicad.kernel.grow.form import region_polygon
 from aicad.kernel.measure import _result
 from aicad.process import material_of
@@ -215,8 +214,9 @@ def _pt(p) -> str:
 
 
 def built_grown(node, feature: Grow, profile) -> Grown:
-    """The feature solved as its built part `node` (an evaluated part) placed it."""
-    return grown(feature, lambda ref: local_frame(node.local_body, node.datums, ref, feature, node.roles), profile)
+    """The feature solved as its built part `node` (an evaluated part) placed it: its plane and ports in the frames
+    the build read them in (`apply.recorded`)."""
+    return grown(feature, recorded(feature, node.drilled), profile)
 
 
 def density_of(node, profile) -> float | None:

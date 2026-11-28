@@ -295,6 +295,45 @@ def rules_of(feature: Grow, profile, plane: Frame) -> GrowRules:
     return rules
 
 
+def _frame_key(feature: Grow, ref):
+    """`(feature, None)` for the plane, `(feature, i)` for its port `i` (`Grow.ports`, in order), None for neither."""
+    if ref is feature.plane:
+        return (feature, None)
+    for i, port in enumerate(feature.ports()):
+        if ref is port.ref:
+            return (feature, i)
+    return None
+
+
+def recording(feature: Grow, frame_of, into: dict):
+    """`frame_of`, each frame it gives for the feature's plane or a port kept in `into` (`Built.drilled`, by
+    `_frame_key`): the frames the build read the brief in, which `recorded` gives back."""
+
+    def read(ref):
+        frame = frame_of(ref)
+        key = _frame_key(feature, ref)
+        if key is not None:
+            into[key] = frame
+        return frame
+
+    return read
+
+
+def recorded(feature: Grow, drilled: dict):
+    """A `frame_of` giving the frames the feature's build read (`recording`), so a check reads the brief where the
+    build did, never off the finished body (a later cut moves a face's centroid). A frame its build never recorded (a
+    hand-built node) is `not-measurable`."""
+
+    def read(ref):
+        key = _frame_key(feature, ref)
+        if key is None or key not in drilled:
+            raise ModelError(f"{feature.path} was not grown in its part's build", path=feature.path,
+                             code="not-measurable", source=feature._source)
+        return drilled[key]
+
+    return read
+
+
 # --- the solve and its store ------------------------------------------------------------------------------------
 
 

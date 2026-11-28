@@ -210,3 +210,26 @@ def test_the_store_keeps_the_whole_layout_and_its_key_covers_the_plain_types(cap
     lay, region = apply._loaded(apply._dumped(g.layout, g.region))
     assert g.layout.reactions and lay == g.layout and region == g.region
     assert Path(grow_types.__file__) in apply._SOURCES
+
+
+class Stood(Part):
+    """Grown on a plate's top face, then the plate cut away: the face the Grow's plane named is gone."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.base = Extrude(Sketch.rect(120 * mm, 60 * mm), 5 * mm)
+        self.g = Grow(self.base.end, thickness=8 * mm, space=Sketch.rect(80 * mm, 30 * mm),
+                      loads=[Grow.force((0 * mm, 10 * mm), (0 * kN, -1 * kN))],
+                      supports=[Grow.fixed((-35 * mm, -10 * mm)), Grow.fixed((35 * mm, -10 * mm))])
+        self.away = Extrude(Sketch.rect(130 * mm, 70 * mm).on(self.base.start), 5 * mm, cut=True)
+
+
+def test_grown_ok_reads_the_plane_the_build_read():
+    """The check reads the plane's frame (and its ports') as the build recorded them, not off the finished body,
+    where a later cut has taken the plane's face away."""
+    built = evaluate(Stood())
+    assert built.drilled[(built.part.g, None)].origin == pytest.approx((0.0, 0.0, 5.0))
+    r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "pass", r.message

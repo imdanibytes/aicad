@@ -30,6 +30,7 @@ What every form keeps:
   closing within a disk round the node, its radius capped below the inradius of the openings near it), so it has
   soft's openings; its splines only deviate outward from the exact outline (to `TOL` / 4 inward), so no member is
   thinned, and a region that then breaks a promise falls back to the exact outline."""
+import dataclasses
 import itertools
 import math
 
@@ -569,11 +570,25 @@ def _promises(region: Region, x, allowed, keeps, rules: GrowRules) -> bool:
 FORMS = {"soft": soft, "boxy": boxy, "smooth": smooth}
 
 
+def taper_allowance(brief: Brief2D, rules: GrowRules) -> float:
+    """What the taper takes off a member's width by the far face (mm): the drafted side moves in `thickness ·
+    tan(taper)` on each side of it (`kernel.grow.draft`)."""
+    return 2 * brief.thickness * math.tan(math.radians(rules.taper_deg))
+
+
 def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str) -> Region:
     """The region a `form` (a name in `FORMS`) draws round `layout`'s members for `brief` under `rules`: it contains
-    every keep, lies inside the space and out of every avoid (to `TOL`), and is one piece."""
+    every keep, lies inside the space and out of every avoid (to `TOL`), and is one piece. Under a taper the region is
+    the near face, and the far face is it eroded by `thickness · tan(taper)`: each member and `min_member` are drawn
+    wider by `taper_allowance`, so the far face holds the sized widths and the process's least member (an opening
+    only widens away from the plane, so `min_gap` holds at the near face, as drawn)."""
     if form not in FORMS:
         raise GrowFormError(f"grow form: no form '{form}'; the forms are {', '.join(sorted(FORMS))}")
+    extra = taper_allowance(brief, rules)
+    if extra > 0:
+        layout = dataclasses.replace(layout, members=tuple(dataclasses.replace(m, width=m.width + extra)
+                                                           for m in layout.members))
+        rules = dataclasses.replace(rules, min_member=rules.min_member + extra)
     return FORMS[form](layout, brief, rules)
 
 

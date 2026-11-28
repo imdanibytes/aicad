@@ -144,7 +144,7 @@ def test_grown_ok_fails_naming_the_member_when_the_body_reads_thinner(cap, monke
     from aicad.kernel.grow import check
 
     whole = check.width_of
-    monkeypatch.setattr(check, "width_of", lambda poly, a, b: whole(poly, a, b) / 10)
+    monkeypatch.setattr(check, "width_of", lambda *args: whole(*args) / 10)
     r = next(r for r in run_checks(cap, Profile()) if r.name.startswith("grown_ok"))
     assert r.status == "fail"
     assert "member " in r.message and "under 3" in r.message and "it needs" in r.message
@@ -296,7 +296,8 @@ class Columns(Part):
 
 def test_a_side_running_on_past_a_machined_keep_is_split_and_stepped():
     """Each column's seat (z -40) is one line with the underside running on inward: split at the column's corner
-    (`split_at_keeps`), the seat drawn square and the rest drafted, a machined step between them at the far face."""
+    (`split_at_keeps`), the seat drawn square (with the underside running on in line with it, `_run_on`) and the rest
+    drafted."""
     from OCP.BRepTools import BRepTools
 
     from aicad.kernel.faces import is_valid
@@ -319,3 +320,129 @@ def test_a_side_running_on_past_a_machined_keep_is_split_and_stepped():
         assert seats and all(abs(p[2] + 40) < 1e-6 for p in seats)
     result = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
     assert result.status == "pass", result.message
+
+
+def test_the_store_keeps_the_whole_layout_and_its_key_covers_the_plain_types(cap):
+    """What the solve store gives back is what a fresh solve gives (the reactions too), and `VERSION` reads the plain
+    types' source, so a change to them is a new key."""
+    from pathlib import Path
+
+    from aicad.core import grow_types
+    from aicad.kernel.grow import apply
+
+    g = _grown(cap)
+    lay, region = apply._loaded(apply._dumped(g.layout, g.region))
+    assert g.layout.reactions and lay == g.layout and region == g.region
+    assert Path(grow_types.__file__) in apply._SOURCES
+
+
+class Stood(Part):
+    """Grown on a plate's top face, then the plate cut away: the face the Grow's plane named is gone."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.base = Extrude(Sketch.rect(120 * mm, 60 * mm), 5 * mm)
+        self.g = Grow(self.base.end, thickness=8 * mm, space=Sketch.rect(80 * mm, 30 * mm),
+                      loads=[Grow.force((0 * mm, 10 * mm), (0 * kN, -1 * kN))],
+                      supports=[Grow.fixed((-35 * mm, -10 * mm)), Grow.fixed((35 * mm, -10 * mm))])
+        self.away = Extrude(Sketch.rect(130 * mm, 70 * mm).on(self.base.start), 5 * mm, cut=True)
+
+
+def test_grown_ok_reads_the_plane_the_build_read():
+    """The check reads the plane's frame (and its ports') as the build recorded them, not off the finished body,
+    where a later cut has taken the plane's face away."""
+    built = evaluate(Stood())
+    assert built.drilled[(built.part.g, None)].origin == pytest.approx((0.0, 0.0, 5.0))
+    r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "pass", r.message
+
+
+class Drilled(Cap):
+    """The cap with a 9mm hole drilled through the middle of its most loaded member (the strut from the ring to the
+    first boss, (27.71, -16) to (33, -22), 13kN in compression), after the Grow."""
+
+    def build(self):
+        super().build()
+        self.hole = Holes(9 * mm, depth=self.width, at=[(30.355 * mm, -19.0 * mm)]).through(self.g.end)
+
+
+def test_grown_ok_reads_the_built_body_so_a_hole_after_the_grow_fails_it(cap):
+    """The check sections the body as built, every feature after the Grow included: a hole through the most loaded
+    member's middle fails it, naming that member."""
+    from aicad.kernel.grow.check import body_sections
+
+    built = evaluate(Drilled())
+    g = _grown(built)
+    whole = read(g.layout, g.region, g.brief, g.rules, sections=body_sections(cap.local_body.shape, g.plane, 20.0))
+    worst = max(range(len(g.layout.members)), key=lambda k: abs(g.layout.members[k].force))
+    m = g.layout.members[worst]
+    assert m.a == pytest.approx((27.71, -16.0), abs=0.01) and m.b == pytest.approx((33.0, -22.0), abs=0.01)
+    assert min(whole.least) >= 3
+    r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "fail", r.message
+    assert f"member {worst} " in r.message and "(27.7, -16.0) to (33.0, -22.0)" in r.message
+
+
+def test_a_members_section_is_its_own_not_its_neighbours(cap):
+    """Each chord is clipped to BAND times the member's sized width each side of its line: the cap's short ties
+    between the ring and the bosses read their own strip, not the keeps and the members beside them."""
+    from aicad.kernel.grow.check import BAND, body_sections
+    from aicad.kernel.grow.form import taper_allowance
+
+    g = _grown(cap)
+    extra = taper_allowance(g.brief, g.rules)
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=body_sections(cap.local_body.shape, g.plane, 20.0))
+    for m, r in zip(g.layout.members, reading.members):
+        assert m.width * 0.9 <= r.width <= 2 * BAND * m.width + extra + 1e-9, (m, r)
+
+
+def test_a_member_whose_middle_lies_in_a_keep_is_a_tie_not_judged():
+    """A bar through a kept block: its middle member lies in the keep (a rigid body), so it is not judged however its
+    strip reads; the members outside it are."""
+    from shapely.geometry import box
+
+    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+
+    members = tuple(GrownMember(a=a, b=b, force=1000.0, forces=(1000.0,), width=4.0)
+                    for a, b in (((0.0, 0.0), (40.0, 0.0)), ((40.0, 0.0), (60.0, 0.0)), ((60.0, 0.0), (100.0, 0.0))))
+    keep = ((35.0, -10.0), (65.0, -10.0), (65.0, 10.0), (35.0, 10.0))
+    brief = Brief2D(space=(((-5.0, -20.0), (105.0, -20.0), (105.0, 20.0), (-5.0, 20.0)),), keep=(keep,), avoid=(),
+                    cases=((((100.0, 0.0), (1000.0, 0.0)),),), supports=(((0.0, 0.0), "uv"),), thickness=10.0)
+    rules = GrowRules(min_member=4.0, min_gap=4.0, inside_r=0.0, outside_r=0.0)
+    section = box(0, -2, 100, 2).union(box(35, -10, 65, 10))
+    reading = read(Layout(members, 0.0, 0.0, 0.0), None, brief, rules, sections=[section])
+    assert [r.kept for r in reading.members] == [False, True, False]
+    assert reading.members[1].margins == (math.inf,)
+    assert reading.members[0].margins[0] == pytest.approx(100 * 4 * 10 / 1000, rel=1e-3)
+
+
+def test_the_far_face_holds_the_sized_widths_under_the_taper(cap):
+    """The cast cap's 1deg draft narrows each member by 2 t tan(1deg) by its far face: the form draws them that much
+    wider, so at the far face every member (but a tie inside a keep) still has its sized width and the process's least
+    member."""
+    from aicad.kernel.grow.check import BAND, body_sections, width_of
+    from aicad.kernel.grow.form import taper_allowance
+
+    g = _grown(cap)
+    assert g.rules.taper_deg == 1.0
+    extra = taper_allowance(g.brief, g.rules)
+    assert extra == pytest.approx(2 * 20 * math.tan(math.radians(1)))
+    far = body_sections(cap.local_body.shape, g.plane.moved_along(19.95), 1e-4, levels=1)
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=far)
+    for m, r in zip(g.layout.members, reading.members):
+        if r.kept:
+            continue
+        w = width_of(far, m.a, m.b, BAND * m.width + extra / 2)
+        assert w >= max(m.width, g.rules.min_member) - 0.02, (m, w)
+
+
+def test_the_volume_counts_the_taper(cap):
+    """`volumes` counts the draft (Simpson's rule over the near, middle and far sections): within 0.2% of the
+    solid's."""
+    from aicad.kernel.grow.apply import volumes
+
+    body, envelope = volumes(_grown(cap))
+    assert body == pytest.approx(volume(cap.local_body.shape), rel=2e-3)
+    assert envelope == pytest.approx(96 * 40 * 20 - math.pi * 27 ** 2 / 2 * 20, rel=1e-3)

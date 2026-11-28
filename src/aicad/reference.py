@@ -80,8 +80,9 @@ METHODS = {
            "grow-load-direction); members laid out as a truss sized to margin= over the process's allowables "
            "(aicad.process.grow_rules_of), drawn form=\"soft\", \"boxy\" or \"smooth\" (None: soft) and swept "
            "thickness along the plane's n, its sides drafted by the process's taper; min_member= and round= override "
-           "the process's; grown_ok checks it, re-solved from the drawn body; inspect shows its members and mass "
-           "against its envelope's; never a pattern"),
+           "the process's; grown_ok checks it, each member's section read from the built body (holes and cuts "
+           "after it included) and the frame re-solved, strength and buckling along each member's line; inspect "
+           "shows its members and mass against its envelope's; never a pattern"),
     WrenchFlats: ("af: the width across flats, one of ISO 272's (or a size ISO 3318 makes a spanner for); flats=2 "
                   "(two opposite) or 6 (a hex); cut across the round about the placement's n (.on(face), .at(x, y, z), "
                   "unplaced the owner's origin along +z), length along +n, the first flat facing +u turned angle; an af "

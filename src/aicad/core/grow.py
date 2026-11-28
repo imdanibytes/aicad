@@ -19,8 +19,8 @@ member and its corner radii.
 
 Faces: `start` (on the plane), `end` (the far face), `side` (every grown side face) and `keep[i]` (the side faces
 lying on keep i's outline: a boss's flanks, a ring's bore). Each `Grow` brings its own check, `grown_ok`
-(`GrownOk`, `grown_checks`): the drawn region re-read as a frame and every member's stress held within the allowable
-over the margin.
+(`GrownOk`, `grown_checks`): each member's section read from the part's body as built (every feature after the
+`Grow` included), the frame re-solved, and every member's strength and buckling held to the margin.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math

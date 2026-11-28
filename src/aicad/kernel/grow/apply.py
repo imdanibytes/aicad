@@ -8,8 +8,10 @@ drawn region swept into a solid with its roles.
   plane and must lie in it (to `IN_PLANE`). A port's stated `load=` must agree with the load put at it to
   `LOAD_AGREES`, else `grow-load-direction`.
 - **The solve** (`grown`): the layout (`aicad.kernel.grow.layout`) and the region (`aicad.kernel.grow.form`), kept by
-  the digest of the brief, the rules, the form and the solver's own source (`VERSION`): in-process, and in the solve
-  store's `grown/` (`aicad.kernel.solve_store`), so a rebuild of the part does not lay it out again.
+  the digest of the brief, the rules, the form and the solver's own source (`VERSION`: the layout's, the form's, the
+  plain types' and this module's): in-process, and in the solve store's `grown/` (`aicad.kernel.solve_store`), the
+  layout whole (its reactions too), so a rebuild of the part does not lay it out again and reads what a fresh solve
+  would.
 - **The solid** (`grown_solid`): the region's loops as one planar face, its segments as exact edges (lines, three-point
   arcs, and each spline the very cubic `segment_points` samples: the not-a-knot or natural B-spline of its points
   open, the periodic one closed, both chord-length), swept `thickness` along the plane's normal by `ops.extrude`
@@ -30,13 +32,21 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
-from OCP.TopAbs import TopAbs_REVERSED
 from OCP.gp import gp_Pln
+from OCP.TopAbs import TopAbs_REVERSED
 from shapely.geometry import Polygon
 
+from aicad.core import grow_types
 from aicad.core.graph import ModelError, Ref
 from aicad.core.grow import Grow, GrowKeep, GrowLoad
-from aicad.core.grow_types import Brief2D, GrownLoop, GrownMember, GrowRules, Layout, Region
+from aicad.core.grow_types import (
+    Brief2D,
+    GrownLoop,
+    GrownMember,
+    GrowRules,
+    Layout,
+    Region,
+)
 from aicad.core.part import Port
 from aicad.errors import AicadError
 from aicad.kernel import solve_store
@@ -57,7 +67,7 @@ LOAD_AGREES = math.radians(10.0)  # a port's stated load and the load put at it 
 ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
-_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(__file__))
+_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__))
 VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
@@ -300,6 +310,45 @@ def rules_of(feature: Grow, profile, plane: Frame) -> GrowRules:
     return rules
 
 
+def _frame_key(feature: Grow, ref):
+    """`(feature, None)` for the plane, `(feature, i)` for its port `i` (`Grow.ports`, in order), None for neither."""
+    if ref is feature.plane:
+        return (feature, None)
+    for i, port in enumerate(feature.ports()):
+        if ref is port.ref:
+            return (feature, i)
+    return None
+
+
+def recording(feature: Grow, frame_of, into: dict):
+    """`frame_of`, each frame it gives for the feature's plane or a port kept in `into` (`Built.drilled`, by
+    `_frame_key`): the frames the build read the brief in, which `recorded` gives back."""
+
+    def read(ref):
+        frame = frame_of(ref)
+        key = _frame_key(feature, ref)
+        if key is not None:
+            into[key] = frame
+        return frame
+
+    return read
+
+
+def recorded(feature: Grow, drilled: dict):
+    """A `frame_of` giving the frames the feature's build read (`recording`), so a check reads the brief where the
+    build did, never off the finished body (a later cut moves a face's centroid). A frame its build never recorded (a
+    hand-built node) is `not-measurable`."""
+
+    def read(ref):
+        key = _frame_key(feature, ref)
+        if key is None or key not in drilled:
+            raise ModelError(f"{feature.path} was not grown in its part's build", path=feature.path,
+                             code="not-measurable", source=feature._source)
+        return drilled[key]
+
+    return read
+
+
 # --- the solve and its store ------------------------------------------------------------------------------------
 
 
@@ -326,14 +375,15 @@ def _dumped(lay: Layout, region: Region) -> str:
     members = [[list(m.a), list(m.b), m.force, list(m.forces), m.width] for m in lay.members]
     loops = [[[_plain(s) for s in loop.segments] for loop in group] for group in (region.outer, region.holes)]
     return json.dumps({"members": members, "volume": lay.volume, "envelope": lay.envelope_volume,
-                       "residual": lay.residual, "loops": loops})
+                       "residual": lay.residual, "reactions": _plain(lay.reactions), "loops": loops})
 
 
 def _loaded(text: str) -> tuple[Layout, Region]:
     got = json.loads(text)
     members = tuple(GrownMember(a=tuple(a), b=tuple(b), force=f, forces=tuple(fs), width=w)
                     for a, b, f, fs, w in got["members"])
-    lay = Layout(members=members, volume=got["volume"], envelope_volume=got["envelope"], residual=got["residual"])
+    lay = Layout(members=members, volume=got["volume"], envelope_volume=got["envelope"], residual=got["residual"],
+                 reactions=_tupled(got["reactions"]))
     outer, holes = (tuple(GrownLoop(tuple(_segment(s) for s in loop)) for loop in group) for group in got["loops"])
     return lay, Region(outer=outer, holes=holes)
 
@@ -448,6 +498,34 @@ def split_at_keeps(region: Region, brief: Brief2D) -> Region:
     return Region(tuple(split(x) for x in region.outer), tuple(split(x) for x in region.holes))
 
 
+def _run_on(region: Region, square: set) -> frozenset:
+    """`square` with each line running on in line with a square line (the outline carried on past a machined keep's
+    corner along its face) made square too: the mill runs on across the same plane, so no step is left there."""
+    out, base = set(square), 0
+    for loop in (*region.outer, *region.holes):
+        segs, n = loop.segments, len(loop.segments)
+        grew = True
+        while grew:
+            grew = False
+            for k in range(n):
+                if base + k in out or segs[k][0] != "line":
+                    continue
+                for j in ((k - 1) % n, (k + 1) % n):
+                    if base + j in out and segs[j][0] == "line" and _in_line(segs[j], segs[k]):
+                        out.add(base + k)
+                        grew = True
+                        break
+        base += n
+    return frozenset(out)
+
+
+def _in_line(a, b) -> bool:
+    """Whether two lines lie on one line (to `ON_KEEP`)."""
+    p, q = np.asarray(a[1], float), np.asarray(a[2], float)
+    t = (q - p) / float(np.linalg.norm(q - p))
+    return all(abs(float(t[0] * (x - p)[1] - t[1] * (x - p)[0])) <= ON_KEEP for x in map(np.asarray, b[1:3]))
+
+
 def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
     """`{segment index: (keep index, ...)}`: each segment lying on a keep's outline (every sample within
     `ON_KEEP`)."""
@@ -489,7 +567,7 @@ sketch's frame)."""
         sf = region_face(feature, region, g.plane)
         on = keeps_of_segments(region, g.brief)
         if g.rules.taper_deg:
-            square = frozenset(k for k, keeps in on.items() if set(keeps) & machined)
+            square = _run_on(region, {k for k, keeps in on.items() if set(keeps) & machined})
             new = drafted(feature, region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg, head,
                           square)
         else:
@@ -513,11 +591,17 @@ sketch's frame)."""
 
 
 def volumes(g: Grown) -> tuple[float, float]:
-    """`(body, envelope)` in mm^3: the drawn region's area and the space's less the avoids', times the thickness (the
-    taper left out)."""
-    body = grow_form.region_polygon(g.region).area
-    envelope = grow_form._allowed(g.brief).area
-    return body * g.brief.thickness, envelope * g.brief.thickness
+    """`(body, envelope)` in mm^3. The body: the drawn region swept, the taper counted: Simpson's rule over its near
+    section (the region), its middle and its far one (the region eroded by half and all of `thickness · tan(taper)`,
+    mitred, as `draft` offsets it), exact while the offset's area is quadratic in its distance (no feature closing).
+    The envelope: the space less the avoids', times the thickness, a square block (no taper)."""
+    region = grow_form.region_polygon(g.region)
+    t = g.brief.thickness
+    d = t * math.tan(math.radians(g.rules.taper_deg))
+    areas = [region.buffer(-k * d / 2, join_style="mitre", mitre_limit=1e3).area if k else region.area
+             for k in range(3)]
+    body = t * (areas[0] + 4 * areas[1] + areas[2]) / 6
+    return body, grow_form._allowed(g.brief).area * t
 
 
 def grown_how(g: Grown, density: float | None) -> dict:

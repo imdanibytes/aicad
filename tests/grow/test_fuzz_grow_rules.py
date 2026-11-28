@@ -17,7 +17,7 @@ AXES = ("x", "y", "z")
 METALS = ("grey_iron", "steel", "aluminium_6061", "stainless_316", "steel_s355", "steel_4130", "brass")
 PRINTS = ("pla", "petg", "abs", "asa")
 WOODS = ("oak", "pine", "walnut", "maple", "douglas_fir", "c24", "c16")
-MATERIALS = {"cast": METALS, "mould": METALS, "cnc": METALS, "sheet": METALS, "cut": METALS, "tube": METALS,
+MATERIALS = {"cast": METALS, "mould": METALS, "cnc": METALS, "sheet": METALS, "cut": METALS,
              "fdm": PRINTS, "wood": WOODS}
 
 direction = st.tuples(*[st.integers(-2, 2)] * 3).filter(any)
@@ -75,4 +75,5 @@ def test_every_hook_gives_valid_rules(setup, angle):
 
 
 def test_the_hooks_fuzzed_are_every_registered_kits():
-    assert {k for k, p in processes().items() if p.grow is not None} == set(MATERIALS)
+    """Every kit's hook but the tube's, which refuses (`test_grow_rules`: tube sections come later)."""
+    assert {k for k, p in processes().items() if p.grow is not None} == set(MATERIALS) | {"tube"}

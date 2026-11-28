@@ -27,6 +27,7 @@ import math
 from dataclasses import dataclass, field
 from numbers import Real
 
+from aicad.core.datums import frame_refs
 from aicad.core.declaration import Declaration, Measured
 from aicad.core.directions import DIRECTIONS
 from aicad.core.features import _face_refs
@@ -171,7 +172,6 @@ class Grow(Feature):
                  objective: str = "mass", min_member: Quantity | None = None, round: Quantity | None = None):
         super().__init__()
         src = self._source
-        from aicad.core.datums import frame_refs  # datums imports this module's neighbours (features)
 
         refs = frame_refs(plane, "Grow plane", self)
         if len(refs) != 1:
@@ -319,8 +319,6 @@ class Grow(Feature):
         return out
 
     def inputs(self) -> list:
-        from aicad.core.datums import frame_refs
-
         out = []
         refs = [self.plane]
         for port in self.ports():

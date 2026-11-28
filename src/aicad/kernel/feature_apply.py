@@ -37,6 +37,7 @@ from aicad.thread.feature import Thread
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
 from aicad.core.grow import Grow
+from aicad.kernel.grow.apply import grown_solid
 from aicad.core.wording import and_list as _listed
 
 
@@ -1061,9 +1062,8 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
 def _apply_grow(feature: Grow, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `Grow` (`aicad.core.grow`): its brief laid out and drawn in its plane, swept into a solid
     (`kernel.grow.apply.grown_solid`), fused to the body."""
-    from aicad.kernel.grow.apply import grown_solid
-
-    new = grown_solid(feature, lambda ref: _local_frame(body, datums, ref, feature, roles), active_profile())
+    new = grown_solid(feature, lambda ref: _local_frame(body, datums, ref, feature, roles), active_profile(),
+                      lambda solid, plane: _placed_frames(solid, feature, plane, feature.thickness, "start", "end"))
     _note_tool(feature, None, new.shape, curved=True)
     record_roles(roles, new, feature)
     return new if body is None else fuse(body, new, feature)

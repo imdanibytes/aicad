@@ -61,6 +61,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, faces_of, is_planar, plane_normal, surface_props
 from aicad.kernel.frames import face_frame
+from aicad.kernel.grow.check import how_of as grown_detail  # noqa: F401  (inspect's `grown`, `actions._geometry`)
 from aicad.paths import _derived_roles, resolve_from_root
 from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
 from aicad.refs.tags import Tag, most_specific

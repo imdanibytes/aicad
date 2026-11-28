@@ -8,7 +8,8 @@ supports held as the brief holds them (in the plane; out of it every node is hel
 loads at their nodes. Each member's axial stress against the allowable over the margin (tension's or compression's
 by its sign) gives its margin, allowable over stress; the check passes when every case's least margin is at least the
 brief's. A form or an edit that thins a member below what its force needs fails, naming it. Bending is not read: the
-layout is a truss, and its joints' moments are the form's fillets' concern. Pure Python (shapely, numpy): no OCP."""
+layout is a truss, and its joints' moments are the form's fillets' concern. `read` is plain geometry and the
+frame (shapely, numpy); the measurer solves the `Grow` through the kernel."""
 import math
 from dataclasses import dataclass
 
@@ -16,7 +17,13 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
+from aicad.kernel.feature_apply import local_frame
+from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, volumes
 from aicad.kernel.grow.form import region_polygon
+from aicad.kernel.measure import _result
+from aicad.process import material_of
+from aicad.profile import active_profile
+from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, solve
 
 SAMPLES = 9          # chords read along each member's middle
 MIDDLE = (0.25, 0.75)  # the stretch of a member read, as fractions of its length (clear of the joins)
@@ -70,8 +77,6 @@ def width_of(poly, a, b) -> float:
 
 def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules) -> GrownReading:
     """The drawn region read back as a frame and each case solved (see the module)."""
-    from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, solve
-
     poly = region_polygon(region, 0.05)
     t = brief.thickness
     e = rules.modulus
@@ -172,17 +177,11 @@ def _margin(force: float, width: float, t: float, rules: GrowRules, margin: floa
 def run_grown_ok(node, decl, call):
     """`GrownOk`'s measurer (`aicad.checks.Measured`): the `Grow` solved as built (`kernel.grow.apply.grown`, from
     its cache), read back (`read`), and judged against its margin."""
-    from aicad.kernel.feature_apply import local_frame
-    from aicad.kernel.grow.apply import grown, volumes
-    from aicad.kernel.measure import _result
-    from aicad.process import material_of
-
     feature = decl.grow
-    g = grown(feature, lambda ref: local_frame(node.local_body, node.datums, ref, feature, node.roles), call.profile)
+    g = built_grown(node, feature, call.profile)
     reading = read(g.layout, g.region, g.brief, g.rules)
     body, envelope = volumes(g)
-    found = material_of(node.part, call.profile, strict=False).density
-    density = found.value if found is not None else None
+    density = density_of(node, call.profile)
     mass = (f"mass {body * density / 1000:.4g}g against the envelope's {envelope * density / 1000:.4g}g"
             if density else f"volume {body:.0f}mm3 against the envelope's {envelope:.0f}mm3")
     need = g.brief.margin
@@ -213,3 +212,22 @@ def run_grown_ok(node, decl, call):
 
 def _pt(p) -> str:
     return f"({p[0]:.1f}, {p[1]:.1f})"
+
+
+def built_grown(node, feature: Grow, profile) -> Grown:
+    """The feature solved as its built part `node` (an evaluated part) placed it."""
+    return grown(feature, lambda ref: local_frame(node.local_body, node.datums, ref, feature, node.roles), profile)
+
+
+def density_of(node, profile) -> float | None:
+    """The part's density (g/cm3), None when its material gives none."""
+    found = material_of(node.part, profile, strict=False).density
+    return found.value if found is not None else None
+
+
+def how_of(node, feature) -> dict | None:
+    """Inspect's `grown` for a feature of the built part `node`: `grown_how` of a `Grow`, else None."""
+    if not isinstance(feature, Grow):
+        return None
+    profile = active_profile()
+    return grown_how(built_grown(node, feature, profile), density_of(node, profile))

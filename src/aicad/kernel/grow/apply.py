@@ -26,15 +26,12 @@ from pathlib import Path
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-from OCP.Geom import Geom_BSplineCurve
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCP.TopAbs import TopAbs_REVERSED
-from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
-from OCP.gp import gp_Pln, gp_Pnt
+from OCP.gp import gp_Pln
 from shapely.geometry import Polygon
 
 from aicad.core.graph import ModelError
@@ -46,7 +43,9 @@ from aicad.kernel import solve_store
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow import form as grow_form
 from aicad.kernel.grow import layout as grow_layout
-from aicad.kernel.grow.draft import drafted
+from aicad.kernel.grow.draft import drafted, edge_of
+from aicad.kernel.op_guards import _kernel_errors
+from aicad.kernel.ops import extrude
 from aicad.kernel.sketch import SketchFace, sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.process import grow_rules_of
@@ -77,8 +76,11 @@ class Grown:
     digest: str
 
 
-def _error(feature: Grow, message: str, code: str = "bad-feature-args") -> ModelError:
-    return ModelError(message, path=feature.path, code=code, source=feature._source)
+def _error(feature: Grow, message: str, *, load: bool = False) -> ModelError:
+    """The feature's refusal: `bad-feature-args`, or `grow-load-direction` (`load`) for a force against its port's."""
+    if load:
+        return ModelError(message, path=feature.path, code="grow-load-direction", source=feature._source)
+    return ModelError(message, path=feature.path, code="bad-feature-args", source=feature._source)
 
 
 # --- the brief ---------------------------------------------------------------------------------------------------
@@ -197,7 +199,7 @@ class _Plane:
         if angle > math.degrees(LOAD_AGREES):
             raise _error(self.feature, f"{what} at port {port} pushes {angle:.0f}deg off the load that port states "
                                        f"({_shown(port.load)}): the two must agree within "
-                                       f"{math.degrees(LOAD_AGREES):g}deg", code="grow-load-direction")
+                                       f"{math.degrees(LOAD_AGREES):g}deg", load=True)
 
 
 def _shown(v) -> str:
@@ -359,7 +361,7 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
             lay = grow_layout.layout(brief, rules)
             region = grow_form.draw(lay, brief, rules, form)
         except AicadError as err:
-            raise _error(feature, err.message, code=err.code) from None
+            raise AicadError(err.message, code=err.code, path=feature.path, source=feature._source) from None
         hit = (lay, region)
         solve_store.put(STORE_KIND, key, {"json": _dumped(lay, region)})
     _memo[key] = hit
@@ -367,55 +369,6 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
 
 
 # --- the solid ---------------------------------------------------------------------------------------------------
-
-
-def _pnt(frame: Frame, p) -> gp_Pnt:
-    return gp_Pnt(*frame.point(p[0], p[1]))
-
-
-def _bspline(frame: Frame, points, periodic: bool):
-    """The cubic `segment_points` samples through `points`, chord-length: periodic closed, else not-a-knot (natural
-    with 3 points), as an exact `Geom_BSplineCurve`."""
-    from scipy.interpolate import make_interp_spline
-
-    p = np.asarray(points, float)
-    if periodic:
-        p = np.vstack([p, p[:1]])
-    t = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
-    bc = "periodic" if periodic else ("not-a-knot" if len(p) >= 4 else "natural")
-    b = make_interp_spline(t, p, k=3, bc_type=bc)
-    if periodic:
-        n = len(points)
-        poles, knots, mults = b.c[:n], t, [1] * len(t)
-    else:
-        poles = b.c
-        knots, counts = np.unique(b.t, return_counts=True)
-        mults = [int(c) for c in counts]
-    pa = Array1_gp_Pnt(1, len(poles))
-    for i, c in enumerate(poles):
-        pa.SetValue(i + 1, _pnt(frame, c))
-    ka, ma = Array1_double(1, len(knots)), Array1_int(1, len(knots))
-    for i, (k, m) in enumerate(zip(knots, mults)):
-        ka.SetValue(i + 1, float(k))
-        ma.SetValue(i + 1, m)
-    return Geom_BSplineCurve(pa, ka, ma, 3, periodic)
-
-
-def _edge(frame: Frame, seg):
-    kind = seg[0]
-    if kind == "line":
-        return BRepBuilderAPI_MakeEdge(_pnt(frame, seg[1]), _pnt(frame, seg[2])).Edge()
-    if kind == "arc":
-        p0, p1, c, ccw = seg[1:]
-        a0, sweep = grow_form._arc_sweep(p0, p1, c, ccw)
-        r = math.dist(p0, c)
-        mid = (c[0] + r * math.cos(a0 + sweep / 2), c[1] + r * math.sin(a0 + sweep / 2))
-        return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, p0), _pnt(frame, mid), _pnt(frame, p1))
-                                       .Value()).Edge()
-    points, periodic = seg[1], seg[2]
-    if not periodic and len(points) == 2:
-        return BRepBuilderAPI_MakeEdge(_pnt(frame, points[0]), _pnt(frame, points[1])).Edge()
-    return BRepBuilderAPI_MakeEdge(_bspline(frame, points, periodic)).Edge()
 
 
 def region_face(feature: Grow, region: Region, frame: Frame) -> SketchFace:
@@ -426,7 +379,7 @@ def region_face(feature: Grow, region: Region, frame: Frame) -> SketchFace:
     for loop in (*region.outer, *region.holes):
         maker = BRepBuilderAPI_MakeWire()
         for seg in loop.segments:
-            maker.Add(_edge(frame, seg))
+            maker.Add(edge_of(frame, seg))
             if not maker.IsDone():
                 raise KernelOpError(feature, f"grow failed: the region's segment {len(edges)} does not join its "
                                              "loop")
@@ -456,13 +409,10 @@ def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
     return out
 
 
-def grown_solid(feature: Grow, frame_of, profile) -> TaggedShape:
+def grown_solid(feature: Grow, frame_of, profile, place) -> TaggedShape:
     """The feature's solid in the part's own axes (see the module), its faces tagged `start`, `end`, `side[k]` and
-    `keep[i]`; `start` and `end` framed on the plane (as an Extrude's are on its sketch's frame)."""
-    from aicad.kernel.feature_apply import _placed_frames
-    from aicad.kernel.op_guards import _kernel_errors
-    from aicad.kernel.ops import extrude
-
+    `keep[i]`; `start` and `end` framed on the plane by `place(solid, plane)` (the caller's, as an Extrude's are on its
+sketch's frame)."""
     g = grown(feature, frame_of, profile)
     head = f"grow thickness={feature.thickness:g}mm taper={g.rules.taper_deg:g}deg failed"
     with _kernel_errors(feature, head):
@@ -471,7 +421,7 @@ def grown_solid(feature: Grow, frame_of, profile) -> TaggedShape:
             new = drafted(feature, g.region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg, head)
         else:
             new = extrude(feature, sf, feature.thickness)
-    new = _placed_frames(new, feature, g.plane, feature.thickness, "start", "end")
+    new = place(new, g.plane)
     on = keeps_of_segments(g.region, g.brief)
     faces = {}
     frames = dict(new.frames)
@@ -510,3 +460,4 @@ def grown_how(g: Grown, density: float | None) -> dict:
         out["mass"] = f"{body * density / 1000:.4g}g"
         out["envelope_mass"] = f"{envelope * density / 1000:.4g}g"
     return out
+

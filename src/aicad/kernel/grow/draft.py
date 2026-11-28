@@ -24,8 +24,12 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Sewing,
 )
 from OCP.BRepFill import BRepFill
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.Geom import Geom_BSplineCurve
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 from OCP.ShapeFix import ShapeFix_Solid
+from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
+from scipy.interpolate import make_interp_spline
 
 from aicad.core.grow_types import Region
 from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, shells_of, volume
@@ -37,6 +41,55 @@ from aicad.refs.tags import Tag, TagTable
 TANGENT = 1e-7  # mm: two offset ends this near are one join (a tangent join's)
 NEAR_TANGENT = 2.0  # deg: a join this near tangent joins at its offset ends' midpoint (off by under d·sin(2deg)):
 #                     there a line and an arc's offsets graze, crossing far along the line or not at all
+
+
+def _pnt(frame: Frame, p) -> gp_Pnt:
+    return gp_Pnt(*frame.point(p[0], p[1]))
+
+
+def _bspline(frame: Frame, points, periodic: bool):
+    """The cubic `segment_points` samples through `points`, chord-length: periodic closed, else not-a-knot (natural
+    with 3 points), as an exact `Geom_BSplineCurve`."""
+    p = np.asarray(points, float)
+    if periodic:
+        p = np.vstack([p, p[:1]])
+    t = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    bc = "periodic" if periodic else ("not-a-knot" if len(p) >= 4 else "natural")
+    b = make_interp_spline(t, p, k=3, bc_type=bc)
+    if periodic:
+        n = len(points)
+        poles, knots, mults = b.c[:n], t, [1] * len(t)
+    else:
+        poles = b.c
+        knots, counts = np.unique(b.t, return_counts=True)
+        mults = [int(c) for c in counts]
+    pa = Array1_gp_Pnt(1, len(poles))
+    for i, c in enumerate(poles):
+        pa.SetValue(i + 1, _pnt(frame, c))
+    ka, ma = Array1_double(1, len(knots)), Array1_int(1, len(knots))
+    for i, (k, m) in enumerate(zip(knots, mults)):
+        ka.SetValue(i + 1, float(k))
+        ma.SetValue(i + 1, m)
+    return Geom_BSplineCurve(pa, ka, ma, 3, periodic)
+
+
+def edge_of(frame: Frame, seg):
+    """A region segment's exact edge in `frame`: a line, an arc, or the cubic `segment_points` spline."""
+    kind = seg[0]
+    if kind == "line":
+        return BRepBuilderAPI_MakeEdge(_pnt(frame, seg[1]), _pnt(frame, seg[2])).Edge()
+    if kind == "arc":
+        p0, p1, c, ccw = seg[1:]
+        a0, sweep = grow_form._arc_sweep(p0, p1, c, ccw)
+        r = math.dist(p0, c)
+        mid = (c[0] + r * math.cos(a0 + sweep / 2), c[1] + r * math.sin(a0 + sweep / 2))
+        return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, p0), _pnt(frame, mid), _pnt(frame, p1))
+                                       .Value()).Edge()
+    points, periodic = seg[1], seg[2]
+    if not periodic and len(points) == 2:
+        return BRepBuilderAPI_MakeEdge(_pnt(frame, points[0]), _pnt(frame, points[1])).Edge()
+    return BRepBuilderAPI_MakeEdge(_bspline(frame, points, periodic)).Edge()
+
 
 
 def _left(d) -> np.ndarray:
@@ -199,8 +252,6 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
             head: str) -> TaggedShape:
     """The region (its start face `start_face` in `frame`, its segment edges `edges` by index) swept `depth` along
     `frame.n` with each side `taper` degrees toward the inside (see the module). Tags: `start`, `end`, `side[k]`."""
-    from aicad.kernel.grow.apply import _edge  # apply builds on this module
-
     d = depth * math.tan(math.radians(taper))
     lift = Frame(frame.point(0.0, 0.0, depth), frame.u, frame.v, frame.n)
     sides, wires, key = {}, [], 0
@@ -233,7 +284,7 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
                     where = np.round(_ends(seg)[0], 2)
                     raise KernelOpError(feature, f"{head}: a {taper:g}deg taper over {depth:g}mm closes the outline at "
                                                  f"side[{key}], from ({where[0]:g}, {where[1]:g}): round or widen it")
-            far_edge = _edge(lift, far)
+            far_edge = edge_of(lift, far)
             maker.Add(far_edge)
             if not maker.IsDone():
                 raise KernelOpError(feature, f"{head}: the drafted outline does not close at side[{key}]")

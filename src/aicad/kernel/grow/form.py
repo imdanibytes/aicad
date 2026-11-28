@@ -681,7 +681,9 @@ def _runs(w, tol):
     runs, i, last = [], 0, len(w) - 1
     while i < last:
         jl = _longest(lambda j, i=i: _line_fit(w[i:j + 1])[0] <= STRAIGHT, i, last, i + 1)
-        arc = (lambda j, i=i: _arc_ok(w[i:j + 1], tol)[0])
+        def arc(j, i=i):
+            return _arc_ok(w[i:j + 1], tol)[0]
+
         # three points' circle is exact, so a booleans' stub at the run's start (a 2um step off it at a keep's
         # corner) bends it to a tiny radius and fails it, where four points find the arc the rest lies on
         ja = _longest(arc, i, last, i + 2)
@@ -694,6 +696,11 @@ def _runs(w, tol):
             i = ja
         else:
             jl = jl or i + 1
+            if jl > i + 1:
+                # a short line over a booleans' stub where two arcs meet (the first's last vertex, a step, the
+                # second's): it stops at the stub when the arc from there reaches past it, so the stub is a crumb
+                after = _longest(lambda j, i=i: _arc_ok(w[i + 1:j + 1], tol)[0], i + 1, last, i + 3)
+                jl = i + 1 if after is not None and after > jl else jl
             runs.append((i, jl, _line_fit(w[i:jl + 1])[1]))
             i = jl
     return runs

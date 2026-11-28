@@ -572,3 +572,19 @@ def test_boxy_draws_an_arc_to_a_keep_s_corner_through_a_booleans_stub():
     region = draw(lay, brief, rules, "boxy")
     check_region(region, lay, brief, rules)
     assert straight_off_directions(region, brief, rules.directions) == []
+
+
+def test_boxy_draws_two_arcs_meeting_through_a_booleans_stub():
+    """The min_gap fill's arc meets the closing's arc with a 15um stub between them (found by the fuzz): the line
+    run took the stub and the second arc's first chord, a 0.1003mm line 10deg off the members' directions. The line
+    stops at the stub when the arc from there runs past it, and the stub is tidied as a crumb."""
+    lay = layout_of(member((11.0, 42.0), (26.0, 42.0), 3.0), member((26.0, 42.0), (41.0, 42.0), 4.5),
+                    member((41.0, 42.0), (25.443650813895957, 26.443650813895957), 3.0))
+    lo, hi = 21.843650813895955, 29.043650813895958
+    keeps = [square(11.0, 42.0, 3.6), [(lo, 22.843650813895955), (hi, 22.843650813895955), (hi, 30.043650813895958),
+                                       (lo, 30.043650813895958)]]
+    brief = brief_of([[(0, 0), (90.0, 0), (90.0, 60.0), (0, 60.0)]], keeps)
+    rules = rules_of(min_member=3.0, min_gap=9.5, inside_r=2.5, outside_r=0.0, directions=(0.0, 45.0, 90.0, 135.0))
+    region = draw(lay, brief, rules, "boxy")
+    check_region(region, lay, brief, rules)
+    assert straight_off_directions(region, brief, rules.directions) == []

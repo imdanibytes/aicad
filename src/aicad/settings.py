@@ -141,10 +141,10 @@ def split_override(text: str) -> tuple[str, str]:
     key, sep, value = text.partition("=")
     key, value = key.strip(), value.strip()
     if not sep or not key or not value:
-        raise ValueError(f"expected KEY=VALUE (e.g. wall=3mm), got {text!r}")
+        raise ValueError(f"expected KEY=VALUE (e.g. wall=3mm), got {text!r}")  # builtin-ok: its callers refuse it
     if any(word in ("-o", "--override") or word.startswith(("-o", "--override=")) or "=" in word
            for word in value.split()[1:]):
-        raise ValueError(SEVERAL_OVERRIDES.format(text=text.strip()))
+        raise ValueError(SEVERAL_OVERRIDES.format(text=text.strip()))  # builtin-ok: its callers refuse it
     return key, value
 
 

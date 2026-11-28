@@ -377,7 +377,7 @@ def _value(key: str, raw, filename: str, where: str):
                 raise refused(filename, where, f'{why} (like overrides = {{ x_pos = "150mm" }})') from None
             out[key] = value
         return out
-    raise AssertionError(key)  # KEYS and DEFAULT_KEYS are the keys above
+    raise AssertionError(key)  # builtin-ok: unreachable, KEYS and DEFAULT_KEYS are the keys above
 
 
 def tasks_text() -> str:

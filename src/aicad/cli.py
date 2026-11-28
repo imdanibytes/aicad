@@ -1111,7 +1111,8 @@ def parser() -> argparse.ArgumentParser:
     limit = argparse.ArgumentParser(add_help=False)
     limit.add_argument("--timeout", type=_timeout, metavar="SECONDS",
                        help=f"stop a build the kernel has not finished in this long: kernel-timeout, exit 1 "
-                       f"(default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s; 0 for no limit)")
+                       f"(seconds, or a time like 90s, 20min or 2h; default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s; 0 for no "
+                       f"limit)")
 
     writes = argparse.ArgumentParser(add_help=False)
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")

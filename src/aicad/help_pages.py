@@ -388,6 +388,15 @@ _PROJECT_LINES = (
     "[catalog]  the parts catalog's project source (aicad help catalog)",
     "  local = [\".\"]  the folders (or .py files) under the root whose part classes the catalog lists, read and never",
     "    run; the default, the whole project (hidden folders, tests and out/ left out); e.g. [\"parts\", \"lib\"]",
+    "",
+    "[tasks]  named builds, each [tasks.<name>] a build's flags under a name: description, target, level, only, skip,",
+    "  on, fail_fast, timeout, overrides, depends and export; build, check, verify and fab are there with none, each",
+    "  changed by a table of its name. A task decides what runs, never a result: it misses no cache entry",
+    "  target = \"parts/main.py\"  the file every task builds that names none (a task's own target wins)",
+    "  level = \"fast\"  fast, medium or heavy: a task's level where it sets none (the built-ins keep their own)",
+    "  timeout = \"20min\"  seconds, or 90s, 20min, 2h; 0 for no limit (an example: by default the build's own)",
+    "  fail_fast = false  stop at the first failing check",
+    "  overrides = { x_pos = \"150mm\" }  params, as -o takes them (an example), under each task's own",
 )
 
 

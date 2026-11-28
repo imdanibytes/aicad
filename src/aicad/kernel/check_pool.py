@@ -64,7 +64,7 @@ class Recipe:
 
 
 @dataclass(frozen=True)
-class Task:
+class CheckTask:
     """One declaration to measure: the node's index in `run_checks`' walk, its index in that node's declared list,
     and its label (a worker's own declaration must give the same)."""
 
@@ -193,9 +193,9 @@ class Pool:
     """The workers of one run: each spawned with the recipe and its tasks, writing its `Done`s to a file of its own
     (never a pipe the parent would have to drain while it measures its own share)."""
 
-    def __init__(self, recipe: Recipe, shares: list[list[Task]]):
-        self.workers: list[tuple[subprocess.Popen, Path, list[Task]]] = []
-        self.failed: list[Task] = []  # the tasks of workers that never started: the parent's
+    def __init__(self, recipe: Recipe, shares: list[list[CheckTask]]):
+        self.workers: list[tuple[subprocess.Popen, Path, list[CheckTask]]] = []
+        self.failed: list[CheckTask] = []  # the tasks of workers that never started: the parent's
         try:
             self._dir = tempfile.mkdtemp(prefix="aicad-checks-")
         except OSError:  # no temporary directory (full, unwritable): every share the parent's
@@ -222,10 +222,10 @@ class Pool:
                 continue
             self.workers.append((proc, out, tasks))
 
-    def collect(self) -> tuple[dict[Task, Done], list[Task]]:
+    def collect(self) -> tuple[dict[CheckTask, Done], list[CheckTask]]:
         """`(done, left)`: each worker waited for, its file read; the tasks no worker finished."""
-        done: dict[Task, Done] = {}
-        left: list[Task] = list(self.failed)
+        done: dict[CheckTask, Done] = {}
+        left: list[CheckTask] = list(self.failed)
         for proc, out, tasks in self.workers:
             proc.wait()  # it ends itself once its share is written; its stdin stays open till then
             try:

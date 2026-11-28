@@ -430,11 +430,11 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
         if count > 1 and cost >= check_pool.SPLIT_MIN:
             for k in range(count):
-                tasks.append(check_pool.Task(n, i, label, k, keys.get((n, i))))
+                tasks.append(check_pool.CheckTask(n, i, label, k, keys.get((n, i))))
                 task_costs.append(check_pool.estimate(check_pool.piece_label(label, k), "", times, cost / count))
                 together.append(None)
         else:
-            tasks.append(check_pool.Task(n, i, label, None, keys.get((n, i))))
+            tasks.append(check_pool.CheckTask(n, i, label, None, keys.get((n, i))))
             task_costs.append(cost)
             together.append(shared)
     processes = min(check_pool.wanted(), len({k if k is not None else ("task", t) for t, k in enumerate(together)}))

@@ -33,10 +33,11 @@ section's object, its defaults where the project has no table (`aicad.profile`).
 `"cnc.cutter"` while a part records (`aicad.profile.recording_reads`), as a `Profile` field's name is.
 
 The core's own sections (`CORE`: `[project]`, `[drawing]`, `[fits]`, `[materials]`, `[material]`, `[cache]`,
-`[catalog]`) are `aicad.profile`'s and refused to a kit. Pure Python: never imports OCP or `aicad.kernel`; the
-quantity parsing every section shares lives here too."""
+`[catalog]`, `[tasks]`) are `aicad.profile`'s and refused to a kit. Pure Python: never imports OCP or
+`aicad.kernel`; the quantity parsing every section shares lives here too."""
 import math
 import re
+import tomllib
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import MISSING, dataclass, field, fields
@@ -46,8 +47,9 @@ from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, m
 from aicad.errors import AicadError
 from aicad.run_context import profile_reads as _reads
 
+PROJECT_FILE = "project.toml"  # the project's file, at its root (`aicad.profile.find_root`)
 # the core's own sections of project.toml (`aicad.profile`), refused to a kit; `[project]` first, the kits' after it
-CORE = ("project", "drawing", "fits", "materials", "material", "cache", "catalog")
+CORE = ("project", "drawing", "fits", "materials", "material", "cache", "catalog", "tasks")
 
 # every length unit the DSL names (the shed: `-o length=3.6m`); simulation mode: a force, pressure or torque param's
 # units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
@@ -76,6 +78,24 @@ class ProfileError(AicadError):
 def refused(filename: str, key: str, message: str) -> ProfileError:
     """The `bad-profile` error refusing `key` (`"cut.kerf"`) of `filename`, in `message`'s words."""
     return ProfileError(message, path=key, source=filename)
+
+
+def read_toml(path, filename: str) -> dict:
+    """Parse the TOML file at `path` (named `filename` in errors); a syntax error is `bad-profile` with the decoder's
+    line and column (the line also in `source`, `project.toml:LINE`)."""
+    with open(path, "rb") as fh:
+        try:
+            return tomllib.load(fh)
+        except tomllib.TOMLDecodeError as err:
+            line, column = getattr(err, "lineno", None), getattr(err, "colno", None)
+            reason = getattr(err, "msg", None) or str(err)
+            if line is None:  # older Pythons only put "(at line L, column C)" in the text
+                found = re.search(r"\(at line (\d+), column (\d+)\)", str(err))
+                line, column = (int(found[1]), int(found[2])) if found else (None, None)
+                reason = re.sub(r"\s*\(at line \d+, column \d+\)", "", reason)
+            where = f" at line {line}, column {column}" if line is not None else ""
+            source = f"{filename}:{line}" if line is not None else filename
+            raise ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
 
 
 def parse_quantity(text: str) -> Quantity | None:

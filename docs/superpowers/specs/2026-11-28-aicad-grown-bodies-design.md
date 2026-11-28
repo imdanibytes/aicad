@@ -161,6 +161,33 @@ cnc (`cnc_rules`), sheet (`sheet_rules`), cut (`cut_rules`), wood (`wood_rules`)
 solid width would overrate a tube many times over. Carry-over: tube sections (area, I and buckling of the OD and
 wall) in the layout's sizing, the form and `grown_ok`, then the weldment's hook snapping to stocked tubes again.
 
+## 5b. Rules every grown body keeps: symmetry and holes (Daniel, 2026-11-28)
+
+Daniel: "certain constraints that should be met, like symmetry for force and strain distribution and like holes should
+remain holes instead of becoming oblong." Seen on the first proofs: the main cap's underside came out a little off its
+centre line (the LP's optimum is not unique on a symmetric brief, and the solver picks one side), and the printed
+mount's openings came out as irregular blobs and slivers.
+
+- **Symmetry.** `Grow(..., symmetry=None | "u" | "v" | Axis)`: a mirror line in the plane. When the brief mirrors on
+  a line through its own centroid (space, keeps, avoids and supports map onto themselves, and the load-case set is
+  closed under the mirror, each case symmetric or its mirror also a case) the line is found and used unless
+  `symmetry=False`; `symmetry=` given on a brief that does not mirror is refused (`grow-symmetry`) naming what breaks it.
+  The layout is solved on the mirror's orbits: mirrored members share one area variable (one force per case pair), so
+  the sized layout is exactly symmetric, not nearly; the form draws one half and mirrors it, so the outline is too.
+  A brief that only mirrors in shape but not in load (one torque direction) is asymmetric by design: the `how` says so.
+  `grown_ok` reports the body's asymmetry (area off the mirror) and fails a declared symmetric body that has lost it.
+- **Holes stay holes.** A declared hole is an interface, not empty space: `Grow.hole(centre, d, wall=)` keeps a round
+  ring (`wall` from the process's min wall unless given) and avoids its bore, so the generator joins members to a
+  full, concentric ring and the hole is then cut exactly round (`Holes(...)` or the bore). No member may thin a hole's
+  ring below `wall`, no outline may cross it, and a form never draws it out of round: the ring and bore are emitted as
+  exact circles, unioned in after the form's smoothing, never fitted. `grown_ok` checks each declared hole's ring
+  (least wall all the way round and roundness against the declared diameter).
+- **Generated openings are clean.** An opening the layout leaves between members is either a real opening or filled:
+  one smaller than a stated least size (the process's `min_gap` squared x 4 in area, and at least `min_gap` across its
+  narrowest) or slenderer than 4:1 that is not on the member's line is filled, so no slivers or blobs remain.
+  Openings that stay are drawn in the form's own way (soft: arcs at least `inside_r`, smooth: G2 loops, boxy: lines on
+  its directions), and a mirrored brief's openings come in mirrored pairs.
+
 ## 6. Checks
 
 - **`grown_ok`** (yielded by `Grow` itself, fast): the drawn body re-solved as a frame, each member's section measured

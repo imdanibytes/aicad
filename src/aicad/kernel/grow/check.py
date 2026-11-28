@@ -9,10 +9,11 @@ line (so a neighbouring member, a keep or the body beyond is not counted as its 
 two sides); its width is the least over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where fillets
 widen it); its area that times the thickness. A member whose middle lies in a keep is a tie inside that rigid body:
 in the frame, never judged. The frame
-(`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus, rigid joints where members meet,
+(`aicad.structure.frame`): a Timoshenko beam per member at the material's modulus along its line (`GrowRules.at`:
+an orthotropic material's, wood's across its grain or a print's across its layers, read at the member's angle), rigid joints where members meet,
 each keep a rigid body (its nodes held to one by arms), the supports held as the brief holds them (in the plane; out of
 it every node is held, a planar body's frame), each case's loads at their nodes. Each member's axial stress against
-the allowable over the margin (tension's or compression's by its sign) gives its margin, allowable over stress; the
+the allowable along its line over the margin (tension's or compression's by its sign) gives its margin, allowable over stress; the
 check passes when every case's least margin is at least the brief's. A form or an edit that thins a member below what
 its force needs fails, naming it. Bending is not read: the layout is a truss, and its joints' moments are the form's
 fillets' concern. `read` is plain geometry and the frame (shapely, numpy); `body_sections` sections the body with
@@ -156,8 +157,6 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
     (`body_sections`); None reads the drawn `region` itself, as a square sweep of it is at every depth."""
     sections = [region_polygon(region, 0.05)] if sections is None else sections
     t = brief.thickness
-    e = rules.modulus
-    g = e / (2 * (1 + NU))
     frame = BeamFrame()
     nodes: list = []
 
@@ -169,8 +168,12 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         return frame.node((p[0], p[1], 0.0))
 
     keeps = [Polygon(k).buffer(0).buffer(IN_KEEP) for k in brief.keep]
-    widths, kept = [], []
+    widths, kept, allows = [], [], []
     for m in layout.members:
+        allow = rules.at(math.degrees(math.atan2(m.b[1] - m.a[1], m.b[0] - m.a[0])))  # along its own line
+        allows.append(allow)
+        e = allow[2]
+        g = e / (2 * (1 + NU))
         middle = Point((m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2)
         kept.append(any(keep.contains(middle) for keep in keeps))  # a tie inside a keep: rigid, not judged
         w = width_of(sections, m.a, m.b, BAND * m.width)
@@ -225,7 +228,7 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
             margins = tuple(0.0 if abs(f) > 0 else math.inf for f in m.forces)
         else:
             got = tuple(forces[k])
-            margins = tuple(_margin(f, widths[k], t, rules, brief.margin) for f in forces[k])
+            margins = tuple(_margin(f, widths[k], t, allows[k]) for f in forces[k])
         readings.append(MemberReading(k, tuple(m.a), tuple(m.b), widths[k], got, margins, kept[k]))
     for c in range(len(brief.cases)):
         if unread[c] is not None:
@@ -247,9 +250,10 @@ def _torsion(w: float, t: float) -> float:
     return a * b ** 3 * (1 / 3 - 0.21 * b / a * (1 - b ** 4 / (12 * a ** 4)))
 
 
-def _margin(force: float, width: float, t: float, rules: GrowRules, margin: float) -> float:
-    """Allowable over stress for an axial `force` (N, tension +) on a `width` x `t` section; nan unread, inf
-    unloaded, 0 for no section."""
+def _margin(force: float, width: float, t: float, allow: tuple) -> float:
+    """Allowable over stress for an axial `force` (N, tension +) on a `width` x `t` section, `allow` the
+    `(tension, compression, modulus)` along the member (`GrowRules.at`); nan unread, inf unloaded, 0 for no
+    section."""
     if math.isnan(force):
         return math.nan
     if abs(force) < 1e-9:
@@ -257,7 +261,7 @@ def _margin(force: float, width: float, t: float, rules: GrowRules, margin: floa
     if width <= 0:
         return 0.0
     stress = abs(force) / (width * t)
-    return (rules.tension if force > 0 else rules.compression) / stress
+    return (allow[0] if force > 0 else allow[1]) / stress
 
 
 def run_grown_ok(node, decl, call):

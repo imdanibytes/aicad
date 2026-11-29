@@ -134,15 +134,19 @@ def _spans(poly, p, n, line) -> list:
     return out
 
 
-def _pieces(poly, a, b, s: float, band: float, drawn=None) -> list:
+def _pieces(poly, a, b, s: float, band: float, drawn=None, reach: float = 0.0) -> list:
     """The member's own pieces of the section `poly` square to its line a→b at fraction `s` along it, within `band`
     of the line, each as its `(y0, y1)` offsets along the line's left normal: the section clipped to the connected
     piece of the drawn section (`drawn`, the region as drawn) that holds the member's line there, so a hole or a cut
     through the member leaves its two sides and a neighbouring member across the gap between them never counts,
-    however near (it is another piece of the drawn section). `drawn` None: the piece of `poly` itself that holds the
-    line (a hole through it there reads 0)."""
+    however near (it is another piece of the drawn section). A member whose line runs along the drawn outline (a
+    member hugging a bore, its line on the bore's edge) has no piece holding it: the nearest within `reach` (its
+    sized half width) is its own. `drawn` None: the piece of `poly` itself that holds the line (a hole through it there
+    reads 0)."""
     p, n, line = _across(a, b, s, band)
-    own = [(y0, y1) for y0, y1 in _spans(poly if drawn is None else drawn, p, n, line) if y0 <= AT_LINE and y1 >= -AT_LINE]
+    spans = _spans(poly if drawn is None else drawn, p, n, line)
+    gaps = [(max(y0, -y1, 0.0), (y0, y1)) for y0, y1 in spans]
+    own = [span for gap, span in gaps if gap <= AT_LINE] or [span for gap, span in sorted(gaps) if gap <= reach][:1]
     if not own:
         return []
     lo, hi = own[0]
@@ -151,21 +155,22 @@ def _pieces(poly, a, b, s: float, band: float, drawn=None) -> list:
     return [(max(y0, lo), min(y1, hi)) for y0, y1 in _spans(poly, p, n, line) if y1 > lo and y0 < hi]
 
 
-def chord(poly, a, b, s: float, band: float, drawn=None) -> float:
+def chord(poly, a, b, s: float, band: float, drawn=None, reach: float = 0.0) -> float:
     """The member's chord of the section square to the line a→b at fraction `s` along it: the length of its own
     pieces (`_pieces`), within `band` of the line."""
-    return sum(y1 - y0 for y0, y1 in _pieces(poly, a, b, s, band, drawn))
+    return sum(y1 - y0 for y0, y1 in _pieces(poly, a, b, s, band, drawn, reach))
 
 
-def width_of(sections, a, b, band: float, drawn=None, weights=None) -> float:
+def width_of(sections, a, b, band: float, drawn=None, weights=None, reach: float = 0.0) -> float:
     """A member's measured width: over `SAMPLES` points along `MIDDLE`, the least of the mean chord (its own pieces
     within `band` of its line, `_pieces`) over the `sections` (the body's at its depths; `weights` the share of the
     thickness each stands for, None equal)."""
-    return min(float(np.average([chord(poly, a, b, s, band, drawn) for poly in sections], weights=weights))
+    return min(float(np.average([chord(poly, a, b, s, band, drawn, reach) for poly in sections], weights=weights))
                for s in np.linspace(*MIDDLE, SAMPLES))
 
 
-def inertia_of(sections, a, b, band: float, t: float, drawn=None, weights=None, depths=None) -> float:
+def inertia_of(sections, a, b, band: float, t: float, drawn=None, weights=None, depths=None,
+               reach: float = 0.0) -> float:
     """A member's least second moment of area (mm^4) about either of its bending axes, the least over `SAMPLES`
     points along `MIDDLE`: its true section there, each of the `sections` a slice of the thickness `t` (at `depths`,
     fractions of it, each `weights` of it; None the middles of equal slices) holding the member's own chord pieces
@@ -178,7 +183,7 @@ def inertia_of(sections, a, b, band: float, t: float, drawn=None, weights=None, 
     dz = share / share.sum() * t
     least = math.inf
     for s in np.linspace(*MIDDLE, SAMPLES):
-        pieces = [_pieces(poly, a, b, s, band, drawn) for poly in sections]
+        pieces = [_pieces(poly, a, b, s, band, drawn, reach) for poly in sections]
         lengths = np.array([sum(y1 - y0 for y0, y1 in ps) for ps in pieces])
         area = float((lengths * dz).sum())
         if area <= 0:
@@ -287,9 +292,9 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         middle = Point((m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2)
         kept.append(any(keep.contains(middle) for keep in keeps))  # a tie inside a keep: rigid, not judged
         band = BAND * m.width + extra / 2
-        w = width_of(sections, m.a, m.b, band, drawn, weights)
+        w = width_of(sections, m.a, m.b, band, drawn, weights, m.width / 2)
         widths.append(w)
-        inertias.append(inertia_of(sections, m.a, m.b, band, t, drawn, weights, depths) if w > 0 else 0.0)
+        inertias.append(inertia_of(sections, m.a, m.b, band, t, drawn, weights, depths, m.width / 2) if w > 0 else 0.0)
         i, j = node(m.a), node(m.b)
         area, wz = w * t, max(w, 1e-9)
         frame.beams.append(Beam(i, j, e, g, area, wz * t ** 3 / 12, t * wz ** 3 / 12, _torsion(wz, t), area * 5 / 6,

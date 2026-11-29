@@ -296,6 +296,7 @@ def test_a_width_over_every_size_is_named():
 class _FakeGround:
     def __init__(self, n):
         self.length, self.st, self.sc = np.ones(n), np.ones(n), np.ones(n)
+        self.cost, self.images, self.orbit = np.ones(n), [np.arange(n)], np.arange(n)  # no symmetry: each its own orbit
 
 
 class _FakeLP:

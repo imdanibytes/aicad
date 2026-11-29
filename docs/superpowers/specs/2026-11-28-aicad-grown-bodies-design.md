@@ -405,7 +405,8 @@ solve store keeps the layout whole (its reactions, which the layout's tests read
 `core/grow_types.py`.
 
 **As landed (final review).** A member's chord is no longer clipped to a fixed 1.5x band alone: each chord is clipped to
-the piece of the drawn region that holds the member's line there (`check._pieces`), so a neighbouring member across a
+the piece of the drawn region that holds the member's line there (`check._pieces`; a member whose line runs along
+the outline, hugging a bore, the nearest piece within its sized half width), so a neighbouring member across a
 gap never counts (two parallel members 5mm apart, one cut to half: it reads half and fails at 1.5, not 3.0), while a
 hole or a cut through the member leaves its two sides. The plane-stress read solves the built body's far section
 (`check.built_far_section`): the drawn far section less what the built body lacks of it at the frame's full depths

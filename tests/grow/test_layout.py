@@ -304,7 +304,7 @@ class _FakeLP:
     def __init__(self, n, script):
         self.g, self.cases, self.script = _FakeGround(n), 1, script
 
-    def solve(self, idx, weight=None):
+    def solve(self, idx, weight=None, **_):
         f = np.asarray(self.script(np.asarray(idx), weight), float)[None, :]
         return np.abs(f[0]), f, None
 
@@ -374,16 +374,16 @@ def test_forces_are_rounded_to_one_step():
 
 
 def test_rounding_keeps_a_near_mechanism_in_equilibrium():
-    """A 10 N load at a corner whose members carry over 1000 times it (a near-mechanism through the avoid's corner):
-    rounded each to its own digits the forces left a residual of 7e-5 N; on the load's step, under 1e-6 of it."""
+    """A 10 N load square to a nearly straight two-bar (its bars 0.015deg off the line of the supports, inside the
+    boxy directions' 1deg) whose members carry over 1000 times it: rounded each to its own digits such forces left a
+    residual of 7e-5 N (the fuzz's first case, a near-mechanism through an avoid's corner, which the brief-framed
+    ground structure no longer lays); on the load's step, under 1e-6 of it."""
     directions = (0.0, 45.0, 90.0, 135.0)
-    brief = Brief2D(space=(rect(0, 0, 22.25, 25.0),), keep=(),
-                    avoid=(((4.8671875, 8.59375), (11.125, 8.59375), (11.125, 16.40625), (4.8671875, 16.40625)),),
-                    cases=((((0.0, 0.0), (10.0, 0.0)),),),
-                    supports=(((9.734375, 4.6875), "uv"), ((11.125, 0.0), "v")), thickness=1.0, margin=1.0)
+    brief = Brief2D(space=(rect(0, -1, 100, 1),), keep=(), avoid=(), cases=((((50.0, 0.013), (0.0, -10.0)),),),
+                    supports=(((0.0, 0.0), "uv"), ((100.0, 0.0), "uv")), thickness=1.0, margin=1.0)
     rule = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, directions=directions, tension=50.0,
                      compression=50.0, modulus=5000.0)
-    out = layout(brief, rule, spacing=25.0 / 6)
+    out = layout(brief, rule, spacing=25.0)
     assert max(abs(m.force) for m in out.members) > 1000 * 10
     assert out.residual < 1e-6 * 10
 

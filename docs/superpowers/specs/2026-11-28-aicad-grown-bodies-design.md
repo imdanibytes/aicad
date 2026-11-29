@@ -202,6 +202,19 @@ C6, D4) must give invariant bodies. `grown_ok` reports each declared hole's leas
 body's departure from the brief's symmetry group (zero on a sound run). A brief symmetric in shape but not in load (one
 torque direction) is not symmetric, and its body need not be: the `how` names the broken map.
 
+**As landed (items 1 and 2, the layout).** `layout.brief_symmetry` finds the group (rotations and mirrors about the
+space's centroid mapping the space, avoid, keeps, the supports' push cones, the set of load cases and the rules'
+directions onto themselves), snapped to an exact C_n or D_n. The frame: a square lattice (C1, C2, C4) centred in the
+frame-aligned box, a triangular one (C3, C6), a polar one for any other order (C5, C8, ...); its angle from a
+mirror, else the principal axes, else the loads' second moment (where inertia is isotropic), else the farthest loads
+or vertices, and the lattice laid at each of several angles nothing in the brief tells apart. Nodes are placed
+tier by tier, each tier closed under the group and merged into cluster centroids. Two departures: the LP is solved over one variable per orbit of members (and of (case, member) pairs for
+forces), with a symmetric 1e-6 jitter of each member's cost (a generic function of its ends in the frame), so the least
+volume is exact to 1e-6, not 1e-9, and the least-squares tie-break runs only where that optimum still has a face; and
+the QP is our own primal-dual interior point (`_qp`), since scipy's HiGHS QP returned NaN or cycled on these
+programmes. A rule's fixed `directions` (or `along`) are equivariant only under the maps that keep them: the group
+detection drops the others.
+
 ## 6. Checks
 
 - **`grown_ok`** (yielded by `Grow` itself, fast): the drawn body re-solved as a frame, each member's section measured

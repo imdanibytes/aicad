@@ -195,3 +195,22 @@ def grow_rules(part, profile, plane):
     tension, compression, modulus = strengths_of(part, profile)
     return GrowRules(min_member=HOLE_EDGE * t, min_gap=HOLE_MIN * t, inside_r=0.0, outside_r=0.0, taper_deg=0.0,
                      hollows="free", tension=tension, compression=compression, modulus=modulus)
+
+
+def grow_text() -> str:
+    """`aicad help grow_sheet` (MCP aicad://reference/grow_sheet): what the sheet process does to a grown body."""
+    return "\n".join([
+        "A grown sheet part (process = \"sheet\"): its outline cut flat, in the sheet's plane (aicad help grow)",
+        "",
+        "  thickness              the sheet's, and needed: the rules are in thicknesses (bad-feature-args without)",
+        f"  least member           {HOLE_EDGE:g} thicknesses (a cut-out's least distance from an edge: the web between",
+        "                         two cut-outs, or a cut-out and the edge)",
+        f"  least gap              {HOLE_MIN:g} thickness (a hole's least size)",
+        "  corners                sharp (a laser's or a punch's corner is the kerf's)",
+        "  taper                  none",
+        "  hollows                free",
+        "  allowables             the material's (aicad.process.strengths_of)",
+        "  section                flat",
+        "",
+        "The bends come later: a grown sheet part is its flat outline.",
+    ])

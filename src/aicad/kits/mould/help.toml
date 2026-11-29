@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "mould"
+
+[[topic]]
+name = "grow_mould"
+page = "aicad.kits.mould.mould_rules:grow_text"
+summary = "a grown moulding's rules: a uniform wall, fillets, draft along a two-plate pull, slides, flanged"
+resource = "a grown moulding's rules: a uniform wall, fillets, draft along a two-plate pull, slides, flanged (the text of aicad help grow_mould)"

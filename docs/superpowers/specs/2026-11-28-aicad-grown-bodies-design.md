@@ -1,6 +1,6 @@
 # Grown bodies: a part's body generated from what it must do (step A)
 
-**Date:** 2026-11-28. **Status:** draft. **OCCT IDs:** 780-789. **Thread:** "Make designs look organic, not boxy".
+**Date:** 2026-11-28. **Status:** done (step A, 2026-11-29; its Outcome at the end). **OCCT IDs:** 780-789. **Thread:** "Make designs look organic, not boxy".
 **Doc:** https://claude.ai/artifact/JFH8MTvra43RKAuKv6kTAM (the "Revised plan" section). **Issues:** #61, #77, #78, #79.
 
 ## 1. The problem
@@ -434,3 +434,86 @@ Each proof's mass before and after, its margins and renders (iso, front) go in t
 
 3D members and their blends (step C with topology), solid FEA (step B), flow-shaped passages (step D), STEP-imported
 envelopes (roadmap 4.3), and space left by an assembly in 3D (A2 gives its planar section only).
+
+## Outcome
+
+Step A landed on `claude/project-thread-8hq6az`, 2026-11-28 to 2026-11-29, merged in from `grow-t1`, `grow-t3-t5`,
+`grow-review-fixes`, `grow-t6`, `grow-equivariant-layout`, `grow-even-stress`, `grow-forms-even` and `grow-flanged`,
+then `grow-t7` (the help and these records). Renders and
+the proofs' numbers: `/mnt/project-files/renders/grown-bodies/results.md` (v1), `v2/results.md`, `v3/results.md`.
+
+**What landed:**
+
+- **`Grow`** (`aicad.core.grow`): the brief (§3) as a feature: `space`, `keep` (`Grow.boss`, `Grow.ring`,
+  `Grow.hole`, a placed sketch), `avoid`, `loads` (`Grow.force`, `Grow.bearing`, `Grow.pressure`, one case or
+  several), `supports` (`Grow.fixed`, `Grow.guided`, and `Grow.contact`, a one-sided face that only pushes: a bolt
+  head's seat, a register side, a joint face), `margin`, `objective`, `form`, `section`, `min_member`, `round`; ports
+  as points with their stated load checked (`grow-load-direction`); faces `start`, `end`, `side`, `keep[i]`, `pocket`.
+- **The layout** (`kernel/grow/layout.py`, §4): a ground structure and the least-volume truss LP (HiGHS) over every
+  case, member adding, sizing to the margin with plate buckling, clean-up; cached by the brief's digest.
+- **Forms** (`kernel/grow/form.py`, §5): `soft`, `boxy`, `smooth`, keeps crisp, drafted by the process's taper
+  (OCCT-780 worked round in `kernel/grow/draft.py`).
+- **Equivariance** (§5b): nodes in the brief's own frame, its symmetry group found (C_n, D_n) and the node set closed
+  under it, a unique optimum (least volume, then the least sum of squared member volumes by our own interior-point
+  QP), canonical loops, a form's region closed under the maps the layout keeps. Symmetry is a tested consequence:
+  fuzzed over moved, turned and mirrored briefs and over mirror, C3, C4, C6 and D4 briefs, with no `symmetry=`.
+- **Plane-stress evening** (§5c): `kernel/grow/plane_fe.py` (quadratic triangles, orthotropy, keeps tied rigid) and
+  `kernel/grow/even.py`; every form draws from the evened outline (`forms_even`, soft by tangent biarcs), growing an
+  overstressed body first. The main cap's edge Kt went from 2.35 to 1.10.
+- **Holes** (§5b item 4): `Grow.hole(centre, d, wall=)`, a ring kept and its bore avoided, drawn as exact circles
+  after every form; slender generated openings filled. No engine proof states one (their bolts run in the plane).
+- **Flanged sections** (§5d): `section="flanged"`, a web between full-thickness rims, pockets drafted and floor
+  filleted (OCCT-783 worked round), one web and one rim width sized for least mass with web and rim buckling; the
+  cast and mould default where the mould draws the faces.
+- **Process rules** (§5a): `Process.grow` hooks returning `GrowRules`: cast, mould, fdm, cnc, sheet, cut and wood; the
+  tube weldment refuses (`grow-process`), as does a process with no hook or a material with no strength.
+- **`grown_ok`** (§6): the built body read back (sections through its thickness, every feature after the `Grow`
+  counted), the frame re-solved with strength and Euler buckling along each member's line; the far face in plane
+  stress: the least margin, each loaded free edge's Kt against `edge_kt` 1.3, each stated hole's ring wall and
+  roundness, the departure from the brief's symmetry (0.5% of the area), and for a flanged body the web's margin, web
+  and rim buckling and the mass against the flat twin.
+- **Help:** `aicad help grow` (a core topic) and each kit's page of its process's rules (`aicad help grow_cast`,
+  `grow_mould`, `grow_fdm`, `grow_cnc`, `grow_sheet`, `grow_cut`, `grow_wood`, `grow_weld`).
+
+**The engine proofs** (§7), each read by the same plane-stress read at margin 3 by v3:
+
+| Part | Master | v1 (T6, frame read only) | v2 (flat, evened) | v3 (flanged) |
+|---|---|---|---|---|
+| Main cap (grey iron, 20 wide) | box, 40 deep, 333.3g: plane margin **2.12, fails** | 40 deep, 298.1g (frame 11.82; plane about 0.9) | 50 deep, 471.3g, margin 3.02, Kt 1.10 | web 8 / rims 4, **433.0g**, margin **3.36**, Kt 1.07 (flat twin 467.3g) |
+| End main caps (26 wide) | box | - | - | web 12 / rims 4, 562.7g, margin 3.71 (flat twin 602.5g) |
+| Cam cap (EN AC-42100 T6) | box, 25.98g | 24.64g | 28.35g, margin 24.85 (min wall binds) | not re-read |
+| Engine mount, cast (EN AC-42100 T6) | none | 24 thick, 187.4g (frame 15.45; plane about 1.46) | 60 thick, 492.9g, margin 3.09, Kt 1.15 | web 5 / rims 8, **413.2g**, margin 3.16, Kt 1.21 |
+| Mount, milled (6061-T6, variant) | none | 24 thick, 181.7g (plane 2.05) | 40 thick, 327.7g, margin 3.30, `cnc-inside-corner` | - |
+| Mount, printed (PA, variant) | none | 24 thick, 68.6g (plane 0.56) | 60 thick, 165.2g, margin **0.97, fails** | - |
+
+The box comparison: the master's box cap (333g) fails the plane read at 2.12, its 40 deep leaving 13mm under the
+bore. A box of equal strength is about 43.5 deep and about 447g; the flanged cap is 433g at a margin of 3.36, lighter
+than that box and passing where the original does not, but 100g heavier than the box it replaced. The mount, flanged,
+is 16% lighter than flat v2. Both flanged parts are the engine's; the engine's mass moves under 0.5%.
+
+OCCT 780-783 used (780 a drafted outline's sides, 781 a B-spline prism's volume, 782 a boss's root fillet on a crease,
+783 a pocket floor's fillet); 784-789 unused.
+
+**Carry-overs:**
+
+- A rim width per edge (one `b` serves every rim), rims as bonded curved beams, pockets of their own depth per face.
+- A continuous sizer for web and rims (a grid now: web 1-3 x, rims 1-5 x the least member).
+- Slimming an under-stressed body to its target: evening's target is the allowable over the margin, never the edge's
+  mean, so an underused body (the cam caps) is not thinned.
+- The layout's and `grown_ok`'s buckling margins differ by about 20% on the printed mount's struts (the frame
+  re-solve shares an indeterminate layout's load differently from the truss).
+- The printed nylon mount cannot meet its margin in the bracket's space (a solid PA bracket reaches about 0.6).
+- The milled mount at 40 (and 50) deep fails `cnc-inside-corner` at the nut room's floor corner.
+- The main cap's inherited `cast-draft` (its run-on faces past each column's seat) and `cast-inside-corner` warnings,
+  and the cast mount's one inside corner (side[14]/[15]).
+- Smooth's own fit can shrink a hollow under `hollow_cost` (`test_fuzz_grow_form`).
+- The Peterson Kt plate test, and evening a concentration where a member meets a keep (the arch past margin 3.85).
+- Two slow fuzz tests, `test_square_volume_is_area_times_thickness[soft|boxy]`.
+- The audit's ceilings over on this branch: `kernel_line_share_pct` (22 against 20) and `getattr_default_calls`
+  (828 against 824); also `lazy_internal_imports` (1274 against 1273), a `ContextVar` in `kernel/grow/even.py` and a
+  function copied between `check_plane._runs` and `flange._cyclic_runs`.
+- Tube sections in the layout, the form and `grown_ok`, then the weldment's hook snapping to stocked tubes.
+- Forms registered by kits (`Kit(forms=)`): the core's three are a fixed table.
+- A2: the block's bulkheads grown in their planes and `Grow.space_left(assembly, around=)`, its own plan.
+- 3D: solid FEA (step B, roadmap 4.2), topology and members in 3D (step C, #79), flow-shaped passages (step D).
+- A rocket stage's hull: a later blind test, set up by a separate thread.

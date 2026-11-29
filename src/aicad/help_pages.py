@@ -499,6 +499,10 @@ _CORE_TOPICS = (
      "stiffness_ok at any point: the loop, springs, joints, plates, sections, bands, the report, the first mode",
      ("a point's stiffness: structure.stiffness_ok: the loop, springs, the joint table, bands, break-evens, play and "
       "the accuracy evidence (the text of aicad help stiffness)")),
+    ("grow", "aicad.grow_help:grow_text",
+     "grown bodies: Grow's brief, the layout, forms, flat or flanged, each process's rules, grown_ok's reads",
+     ("grown bodies: a part's body grown from its brief (space, keep, avoid, loads, supports), forms, flanged "
+      "sections, the process's rules and grown_ok's reads (the text of aicad help grow)")),
     ("analyses", "aicad.analysis.help:analyses_text",
      "the analysis layer: its facets, their writers and fallbacks, the checks that read them, and the kits",
      ("the analysis layer: facets (temperature, modulus), their writers and fallbacks, and the checks that read them "

@@ -121,3 +121,22 @@ def grow_rules(part, profile, plane):
                      taper_deg=float(s.draft.value) if along else 0.0, hollows="free" if along else "cost",
                      hollow_cost=0.0 if along else SLIDE_COST, tension=tension, compression=compression,
                      modulus=modulus, section="flanged" if along else "flat")
+
+
+def grow_text() -> str:
+    """`aicad help grow_mould` (MCP aicad://reference/grow_mould): what the mould process does to a grown body."""
+    return "\n".join([
+        "A grown moulding (process = \"mould\"): the rules Grow lays out and draws with (aicad help grow)",
+        "",
+        "  least member and gap   [mould] min_wall (1mm by default): a uniform wall; a rib over [mould] sink (0.6)",
+        "                         x the wall is the mould-sink lint's, read on the drawn body",
+        "  corners                inside at [mould] fillet (0.5mm), outside at half of it",
+        "  taper                  [mould] draft (0.5deg) where the plane's normal lies along a two-plate mould's",
+        "                         pull, else square; a segmented mould opens radially: no taper",
+        "  hollows                a closed opening along the pull is a shut-off of the two plates, free; across",
+        f"                         it a side action (a slide or a lifter), counted as {SLIDE_COST:g}mm2 of section",
+        "  allowables             the material's (aicad.process.strengths_of)",
+        "  section                flanged where the pull runs through the section (the pockets drawn by the",
+        "                         plates), else flat",
+        "  edge_kt                1.3",
+    ])

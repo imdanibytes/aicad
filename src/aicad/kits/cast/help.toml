@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "cast"
+
+[[topic]]
+name = "grow_cast"
+page = "aicad.kits.cast.cast_rules:grow_text"
+summary = "a grown casting's rules: min wall, fillets, draft along the pull, cores, compression-strong irons, flanged"
+resource = "a grown casting's rules: min wall, fillets, draft along the pull, cores, compression-strong irons, flanged (the text of aicad help grow_cast)"

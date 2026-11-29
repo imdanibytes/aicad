@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "machining"
+
+[[topic]]
+name = "grow_cnc"
+page = "aicad.kits.machining.cnc_rules:grow_text"
+summary = "a grown milled plate's rules: Hubs' walls, the cutter's gap and inside corners, no taper, flat"
+resource = "a grown milled plate's rules: Hubs' walls, the cutter's gap and inside corners, no taper, flat (the text of aicad help grow_cnc)"

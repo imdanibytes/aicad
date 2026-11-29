@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "weld"
+
+[[topic]]
+name = "grow_weld"
+page = "aicad.kits.weld.tube_rules:grow_text"
+summary = "a grown weldment: refused for now (grow-process), and what to grow instead"
+resource = "a grown weldment: refused for now (grow-process), and what to grow instead (the text of aicad help grow_weld)"

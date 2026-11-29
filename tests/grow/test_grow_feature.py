@@ -18,7 +18,9 @@ from aicad.profile import Profile
 
 
 class Cap(Part):
-    """The main bearing cap's brief: two bolt bosses, a half ring round the journal, the bearing load down."""
+    """The main bearing cap's brief: two bolt bosses, a half ring round the journal, the bearing load down. Flat in
+    section (a casting's default is flanged, grown bodies spec §5d: `tests/grow/test_flange.py` grows it so): these
+    tests read the flat body's members, faces and volume."""
 
     process = "cast"
     material = "grey_iron"
@@ -26,6 +28,7 @@ class Cap(Part):
     width: Length = 20 * mm
     form = "soft"
     margin = 3
+    section = "flat"
 
     def build(self):
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+x")
@@ -39,7 +42,7 @@ class Cap(Part):
             loads=[Grow.bearing((0 * mm, 0 * mm), 27 * mm, 20.3 * kN, toward=(0, -1))],
             supports=[Grow.fixed((40 * mm, -2 * mm)), Grow.fixed((-40 * mm, -2 * mm)),
                       Grow.guided((47 * mm, -20 * mm), "v"), Grow.guided((-47 * mm, -20 * mm), "v")],
-            form=self.form, margin=self.margin)
+            form=self.form, margin=self.margin, section=self.section)
 
 
 class Bolted(Cap):
@@ -283,6 +286,7 @@ class Columns(Part):
     process = "cast"
     material = "grey_iron"
     pull_direction = (1, 0, 0)
+    section = None   # the process's: flanged (grown bodies spec §5d)
 
     def build(self):
         self.plane = Datum.frame(at=(-10 * mm, 0 * mm, 0 * mm), normal="+x")
@@ -296,7 +300,7 @@ class Columns(Part):
             supports=[*(Grow.contact((s * 38 * mm, -50 * mm), "+v") for s in (1, -1)),
                       *(Grow.contact((s * 48 * mm, -25 * mm), "-u" if s > 0 else "+u") for s in (1, -1)),
                       *(Grow.contact((s * x * mm, 0 * mm), "-v") for s in (1, -1) for x in (28.5, 48))],
-            form="soft", margin=3)
+            form="soft", margin=3, section=self.section)
         self.machined(self.g.keep[0], self.g.keep[1])
 
 
@@ -337,8 +341,8 @@ def test_the_store_keeps_the_whole_layout_and_its_key_covers_the_plain_types(cap
     from aicad.kernel.grow import apply
 
     g = _grown(cap)
-    lay, region = apply._loaded(apply._dumped(g.layout, g.region))
-    assert g.layout.reactions and lay == g.layout and region == g.region
+    lay, region, flanged, why = apply._loaded(apply._dumped(g.layout, g.region))
+    assert g.layout.reactions and lay == g.layout and region == g.region and flanged is None and why is None
     assert Path(grow_types.__file__) in apply._SOURCES
 
 

@@ -108,7 +108,9 @@ def grow_rules(part, profile, plane):
     the `mould-sink` lint's, read on the drawn body), inside corners at `fillet`, outside at half of it; drafted by
     `draft` where the plane's normal lies along a two-plate mould's pull (`aicad.kits.mould.mould.mould_of`), else
     square; a closed opening along the pull a shut-off (free), across it a side action (`SLIDE_COST`). A segmented mould
-    opens radially: no taper, openings cost. Allowables from the material (`aicad.process.strengths_of`)."""
+    opens radially: no taper, openings cost. Allowables from the material (`aicad.process.strengths_of`). Its section
+    flanged (a web with rims, grown bodies spec §5d) where the pull lies along the plane's normal (the pockets in its
+    faces drawn by the plates), else flat."""
 
     s = profile.settings("mould")
     wall, fillet = float(s.min_wall.value), float(s.fillet.value)
@@ -118,4 +120,4 @@ def grow_rules(part, profile, plane):
     return GrowRules(min_member=wall, min_gap=wall, inside_r=fillet, outside_r=fillet / 2,
                      taper_deg=float(s.draft.value) if along else 0.0, hollows="free" if along else "cost",
                      hollow_cost=0.0 if along else SLIDE_COST, tension=tension, compression=compression,
-                     modulus=modulus)
+                     modulus=modulus, section="flanged" if along else "flat")

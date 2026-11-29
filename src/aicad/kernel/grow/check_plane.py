@@ -25,7 +25,7 @@ import shapely
 from shapely.geometry import Point, Polygon
 
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.kernel.grow import plane_fe
+from aicad.kernel.grow import flange, plane_fe
 from aicad.kernel.grow.layout import brief_symmetry
 
 END = 4.0          # x h: an edge's samples this near its ends are not read for its concentration (`WINDOW`)
@@ -70,7 +70,9 @@ class GrownHoleReading:
 class PlaneReading:
     """The section read: its least `margin` from the solved stress and where (`at`), its free `edges`, its stated
     `holes`, its `symmetry` error (of its area; 0 where the brief has no symmetry) and the map it is worst under
-    (`broken`, None where none), and `unread` (why it could not be solved; None where it was)."""
+    (`broken`, None where none), and `unread` (why it could not be solved; None where it was). A flanged section's
+    `flange` (`flange.FlangeReading`: its web's margin, its web's and rims' buckling, its volume against the flat
+    body's); None for a flat one. `margin` and the edges are then the rims'."""
 
     margin: float
     at: tuple | None
@@ -79,19 +81,37 @@ class PlaneReading:
     symmetry: float
     broken: object
     unread: str | None
+    flange: object = None
+    flanged: object = None
 
 
-def read(section, brief: Brief2D, rules: GrowRules) -> PlaneReading:
+def read(section, brief: Brief2D, rules: GrowRules, flanged=None) -> PlaneReading:
     """The plane-stress read of `section` (a shapely (Multi)Polygon in the plane's (u, v)) under `brief` and `rules`
-    (see the module)."""
+    (see the module); `flanged` a flanged section's `Flanged` (its pockets made from `section`, grown bodies spec
+    §5d), whose web and rims are read too (`flange.read`)."""
     holes = tuple(_holes(section, brief))
     sym, broken = symmetry_error(section, brief, rules)
     try:
         region = plane_fe.as_region(section)
-        sol = plane_fe.solve(region, brief, rules)
+        sol = flange.solve(region, brief, rules, flanged)
     except GrowError as err:
-        return PlaneReading(0.0, None, (), holes, sym, broken, str(err))
-    h = plane_fe.default_h(region)
+        return PlaneReading(0.0, None, (), holes, sym, broken, str(err), None, flanged)
+    peak, at, edges = _edges(sol, brief)
+    margin = 1.0 / peak if peak > 0 else math.inf
+    fl = flange.read(region, brief, rules, flanged, sol=sol) if flanged is not None else None
+    return PlaneReading(margin, at, tuple(edges), holes, sym, broken, None, fl, flanged)
+
+
+def worst_kt(sol, brief: Brief2D) -> float:
+    """The largest stress concentration on any judged free edge of the solved section `sol` (1 where none is
+    judged): what `read` holds to the rules' `edge_kt`."""
+    _, _, edges = _edges(sol, brief)
+    return max((e.kt for e in edges if e.judged), default=1.0)
+
+
+def _edges(sol, brief: Brief2D) -> tuple:
+    """`(peak, at, edges)`: the largest utilisation on a free edge and where, and each free edge's reading."""
+    h = sol.mesh.h
     fixed = _fixed(brief)
     peak, at = 0.0, None
     edges = []
@@ -118,8 +138,7 @@ def read(section, brief: Brief2D, rules: GrowRules) -> PlaneReading:
             edges.append(EdgeReading(loop, tuple(map(float, pts[0])), tuple(map(float, pts[-1])),
                                      tuple(map(float, pts[inner][j])), top, float(local[j]), float(ratio[j]),
                                      top >= LOADED * target))
-    margin = 1.0 / peak if peak > 0 else math.inf
-    return PlaneReading(margin, at, tuple(edges), holes, sym, broken, None)
+    return peak, at, edges
 
 
 def _fixed(brief: Brief2D):
@@ -230,6 +249,18 @@ def failures(reading: PlaneReading, brief: Brief2D, rules: GrowRules) -> list:
         what = f"the mirror at {math.degrees(m.angle):.1f}deg" if m.mirror else \
             f"the turn by {math.degrees(m.angle):.1f}deg"
         out.append(f"the body departs from {what} its brief has by {reading.symmetry:.1%} of its area")
+    fl = reading.flange
+    if fl is not None:
+        f = reading.flanged
+        if fl.web_margin < brief.margin:
+            out.append(f"the web ({f.web:g}mm) is at a margin of {fl.web_margin:.2f} at {_pt(fl.web_at)}, under "
+                       f"{brief.margin:g}")
+        if fl.web_buckling < brief.margin:
+            out.append(f"the web ({f.web:g}mm) buckles between its rims at a margin of {fl.web_buckling:.2f}, under "
+                       f"{brief.margin:g}")
+        if fl.rim_buckling < brief.margin:
+            out.append(f"a rim ({f.rim:g}mm wide) buckles at a margin of {fl.rim_buckling:.2f}, under "
+                       f"{brief.margin:g}")
     return out
 
 
@@ -246,7 +277,17 @@ def summary(reading: PlaneReading, brief: Brief2D) -> str:
         parts.append(f"hole {hole.index} wall {hole.measured:.2f}mm, {hole.roundness:.3f}mm out of round")
     if reading.broken is not None or reading.symmetry > 0:
         parts.append(f"symmetry error {reading.symmetry:.2%}")
+    fl = reading.flange
+    if fl is not None:
+        f = reading.flanged
+        parts.append(f"flanged (web {f.web:g}mm, rims {f.rim:g}mm): web margin {_m(fl.web_margin)}, web buckling "
+                     f"{_m(fl.web_buckling)}, rim buckling {_m(fl.rim_buckling)}, its far section "
+                     f"{fl.volume / fl.flat_volume:.0%} of the flat body's")
     return ", ".join(parts)
+
+
+def _m(x: float) -> str:
+    return f"{x:.2f}" if math.isfinite(x) else "unloaded"
 
 
 def _pt(p) -> str:

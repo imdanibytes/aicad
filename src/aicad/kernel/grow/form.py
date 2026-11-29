@@ -628,7 +628,8 @@ def taper_allowance(brief: Brief2D, rules: GrowRules) -> float:
     return 2 * brief.thickness * math.tan(math.radians(rules.taper_deg))
 
 
-def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: bool = True) -> Region:
+def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: bool = True,
+         flanged=None) -> Region:
     """The region a `form` (a name in `FORMS`) draws round `layout`'s members for `brief` under `rules`: it contains
     every keep, lies inside the space and out of every avoid (to `TOL`), and is one piece. Under a taper the region is
     the near face, and the far face is it eroded by `thickness · tan(taper)`: each member and `min_member` are drawn
@@ -637,7 +638,8 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
 
     `even` (the default): the core's forms draw from the evened outline (`kernel.grow.forms_even`, spec §5c item 3);
     False draws the members' union as it is. Either way each declared hole (`Brief2D.holes`) is drawn last as exact
-    circles, its ring and its bore (`forms_even.exact_holes`)."""
+    circles, its ring and its bore (`forms_even.exact_holes`). `flanged`: a flanged section's `Flanged` (spec §5d),
+    which the evening solves (`even.SECTION`), so the stress it evens is the rims'; None a flat section's."""
     if form not in FORMS:
         raise GrowFormError(f"grow form: no form '{form}'; the forms are {', '.join(sorted(FORMS))}")
     extra = taper_allowance(brief, rules)
@@ -645,10 +647,14 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
         layout = dataclasses.replace(layout, members=tuple(dataclasses.replace(m, width=m.width + extra)
                                                            for m in layout.members))
         rules = dataclasses.replace(rules, min_member=rules.min_member + extra)
-    if even and form in forms_even.EVENED:
-        region = forms_even.EVENED[form](layout, brief, rules)
-    else:
-        region = FORMS[form](layout, brief, rules)
+    token = forms_even.grow_even.SECTION.set(flanged)
+    try:
+        if even and form in forms_even.EVENED:
+            region = forms_even.EVENED[form](layout, brief, rules)
+        else:
+            region = FORMS[form](layout, brief, rules)
+    finally:
+        forms_even.grow_even.SECTION.reset(token)
     return forms_even.exact_holes(region, brief)
 
 

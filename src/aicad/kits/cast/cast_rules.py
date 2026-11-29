@@ -66,7 +66,9 @@ def grow_rules(part, profile, plane):
     the plane's normal lies along the pull (`pull_direction_of`: the sides are drawn from the sand), else square (the
     caller drafts the faces the mould forms); a closed opening free along the pull, a core across it (`CORE_COST`).
     Tension at the material's yield (grey iron's 0.1% proof stress), compression its own `compressive_strength` where
-    given, else that times `COMPRESSION`'s ratio (grey iron 3.36, EN 1561)."""
+    given, else that times `COMPRESSION`'s ratio (grey iron 3.36, EN 1561). Its section flanged (a web with rims, grown
+    bodies spec §5d) where the plane's normal lies along the pull (the pockets in its faces drawn from the sand), else
+    flat."""
     s = profile.settings("cast")
     wall, fillet = float(s.min_wall.value), float(s.fillet.value)
     along = plane.along_normal(pull_direction_of(part, profile).value)
@@ -76,4 +78,4 @@ def grow_rules(part, profile, plane):
     return GrowRules(min_member=wall, min_gap=wall, inside_r=fillet, outside_r=fillet / 2,
                      taper_deg=float(s.draft.value) if along else 0.0, hollows="free" if along else "cost",
                      hollow_cost=0.0 if along else CORE_COST, tension=tension, compression=compression,
-                     modulus=modulus)
+                     modulus=modulus, section="flanged" if along else "flat")

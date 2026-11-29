@@ -57,6 +57,7 @@ So the peak stress never rises (by construction: every kept outline is checked b
 repeat), the fixed geometry never moves, the result is one valid polygon, and a nodule (idle, it recedes) and a kink
 (overstressed, it grows) are evened out."""
 import math
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 import numpy as np
@@ -66,8 +67,12 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.kernel.grow import plane_fe
+from aicad.kernel.grow import flange, plane_fe
 from aicad.kernel.grow.layout import Symmetry, _geometry, brief_symmetry
+
+# the section evening solves when `evening(flanged=)` is not given: a flanged section's `Flanged` (grown bodies spec
+# §5d), set by `form.draw(flanged=)` round a form's drawing, so every form (a kit's too) evens its rims' stress
+SECTION: ContextVar = ContextVar("grow_section", default=None)
 
 ON = 0.02           # mm: a point this near the space's limit, an avoid, a keep or fixed geometry is on it (fixed)
 BAND = 3.0          # x h: free points this near a fixed one are moved but not measured
@@ -117,6 +122,7 @@ class _Stage:
         space, domain, keeps = _geometry(brief)
         self.brief, self.rules, self.h = brief, rules, h
         self.grow = False  # `evening(grow=True)`: an overstressed body grows first
+        self.flanged = None  # `evening(flanged=)`: the section solved, None flat
         self.base = None   # the input's own excess past the keeps and the space where it is not sound (`_sound`)
         self.domain = domain
         self.limit = space.boundary
@@ -166,7 +172,7 @@ class _State:
 
 
 def _state(stage: _Stage, poly: Polygon, h_max) -> _State:
-    sol = plane_fe.solve(poly, stage.brief, stage.rules, h=stage.h, h_max=h_max)
+    sol = flange.solve(poly, stage.brief, stage.rules, stage.flanged, h=stage.h, h_max=h_max)
     pts = np.vstack([e.points for e in sol.edges])
     util = np.concatenate([e.utilisation.max(axis=0) for e in sol.edges])
     mech = np.concatenate([e.free for e in sol.edges])
@@ -188,16 +194,20 @@ def _state(stage: _Stage, poly: Polygon, h_max) -> _State:
 
 def evening(region_polygon, brief: Brief2D, rules: GrowRules, *, fixed=(), symmetry=None, h: float | None = None,
             step: float | None = None, tol: float = 0.05, max_iter: int = 40, h_max: float | None = None,
-            grow: bool = False) -> Evened:
+            grow: bool = False, flanged=None) -> Evened:
     """Even the stress on the free edges of `region_polygon` (see the module's docstring). `fixed`: more geometry
     (shapely geometries or loops) whose points stay put; `symmetry`: None (the brief's own, `brief_symmetry`), False
     (none kept), or a `Symmetry` or its maps; `h` the mesh's edge size (default `plane_fe`'s for the input), `step`
-    the largest move a round (default h); `tol` the spread to stop at; `max_iter` the rounds. Raises GrowError where
-    the input cannot be solved."""
+    the largest move a round (default h); `tol` the spread to stop at; `max_iter` the rounds. `flanged`: a flanged
+    section's `Flanged` (default `SECTION`'s; None flat): each round solved as that section, its pockets made afresh
+    from the round's outline (`kernel.grow.flange`), so the stress evened is the rims' (spec §5d). Raises GrowError
+    where the input cannot be solved."""
     poly = plane_fe.as_region(region_polygon)
-    h = float(h) if h is not None else plane_fe.default_h(poly)
+    flanged = SECTION.get() if flanged is None else flanged
+    h = float(h) if h is not None else flange.mesh_h(poly, flanged)
     step0 = float(step) if step is not None else h
     stage = _Stage(brief, rules, fixed, h, symmetry)
+    stage.flanged = flanged
     stage.base = None if _sound(stage, poly) else _excess(stage, poly)
     first = _state(stage, poly, h_max)
     cur = best = first

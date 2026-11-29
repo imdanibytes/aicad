@@ -47,8 +47,16 @@ from shapely.ops import unary_union
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.kernel.faces import bounds, faces_of
 from aicad.kernel.frames import Frame
-from aicad.kernel.grow import check_plane
-from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, recorded, volumes
+from aicad.kernel.grow import check_plane, flange
+from aicad.kernel.grow.apply import (
+    Grow,
+    Grown,
+    grown,
+    grown_how,
+    pockets_volume,
+    recorded,
+    volumes,
+)
 from aicad.kernel.grow.form import region_polygon, taper_allowance
 from aicad.kernel.grow.layout import _parse_fixes
 from aicad.kernel.measure import _result
@@ -109,22 +117,36 @@ def chord(poly, a, b, s: float, band: float) -> float:
     return float(LineString([tuple(p - band * n), tuple(p + band * n)]).intersection(poly).length)
 
 
-def width_of(sections, a, b, band: float) -> float:
+def width_of(sections, a, b, band: float, weights=None) -> float:
     """A member's measured width: over `SAMPLES` points along `MIDDLE`, the least of the mean chord (within `band` of
-    its line) over the `sections` (the body's at its depths)."""
-    return min(float(np.mean([chord(poly, a, b, s, band) for poly in sections]))
+    its line) over the `sections` (the body's at its depths; `weights` the share of the thickness each stands for,
+    None equal)."""
+    return min(float(np.average([chord(poly, a, b, s, band) for poly in sections], weights=weights))
                for s in np.linspace(*MIDDLE, SAMPLES))
 
 
-def body_sections(shape, plane: Frame, thickness: float, levels: int = LEVELS) -> list:
+def section_depths(brief: Brief2D, flanged=None) -> tuple:
+    """`(depths, weights)`: where the body is sectioned, as fractions of its thickness from the plane, and the share
+    of the thickness each section stands for. Flat: the middles of `LEVELS` equal slices. Flanged (grown bodies spec
+    §5d): each pocket's depth in two slices and the web in one, so a member through a pocket counts its rims at the
+    pockets' depths and its web at the web's (no equal slicing of a thick body need land in a thin web)."""
+    if flanged is None:
+        return tuple((k + 0.5) / LEVELS for k in range(LEVELS)), None
+    t = brief.thickness
+    d = (t - flanged.web) / 2 / t
+    depths = (d / 4, 3 * d / 4, 0.5, 1 - 3 * d / 4, 1 - d / 4)
+    return depths, (d / 2, d / 2, flanged.web / t, d / 2, d / 2)
+
+
+def body_sections(shape, plane: Frame, thickness: float, levels: int = LEVELS, depths=None) -> list:
     """`shape` (a solid in the part's own axes) cut by planes parallel to `plane` at the middles of `levels` equal
-    slices of `thickness` along its normal, each section a shapely (Multi)Polygon in the plane's (u, v) (empty where
-    the plane misses the body)."""
+    slices of `thickness` along its normal (or at `depths`, fractions of it), each section a shapely (Multi)Polygon in
+    the plane's (u, v) (empty where the plane misses the body)."""
     box = bounds(shape)
     big = 2 * math.dist(box[:3], box[3:]) + 1
     out = []
-    for k in range(levels):
-        at = plane.point(0.0, 0.0, (k + 0.5) / levels * thickness)
+    for f in (depths if depths is not None else [(k + 0.5) / levels for k in range(levels)]):
+        at = plane.point(0.0, 0.0, f * thickness)
         face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*at), gp_Dir(*plane.n)), -big, big, -big, big).Face()
         polys = [_face_polygon(f, plane) for f in faces_of(nd_common(shape, face).Shape())]
         out.append(unary_union([q for q in polys if not q.is_empty]) if polys else Polygon())
@@ -168,7 +190,7 @@ def _wire_points(wire, face, plane: Frame) -> list:
 
 
 def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
-         sections: list | None = None) -> GrownReading:
+         sections: list | None = None, weights=None) -> GrownReading:
     """The body read back as a frame and each case solved (see the module): its `sections` at its depths
     (`body_sections`); None reads the drawn `region` itself, as a square sweep of it is at every depth."""
     sections = [region_polygon(region, 0.05)] if sections is None else sections
@@ -193,7 +215,7 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         g = e / (2 * (1 + NU))
         middle = Point((m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2)
         kept.append(any(keep.contains(middle) for keep in keeps))  # a tie inside a keep: rigid, not judged
-        w = width_of(sections, m.a, m.b, BAND * m.width + extra / 2)
+        w = width_of(sections, m.a, m.b, BAND * m.width + extra / 2, weights)
         widths.append(w)
         i, j = node(m.a), node(m.b)
         area, wz = w * t, max(w, 1e-9)
@@ -349,12 +371,17 @@ def run_grown_ok(node, decl, call):
     if node.local_body is None:
         return _result(node, decl, "fail", f"{node.part.path} has no body to read", measured=None,
                        expected=f">= {g.brief.margin:g}")
-    sections = body_sections(node.local_body.shape, g.plane, g.brief.thickness)
-    reading = read(g.layout, g.region, g.brief, g.rules, sections=sections)
+    depths, weights = section_depths(g.brief, g.flanged)
+    sections = body_sections(node.local_body.shape, g.plane, g.brief.thickness, depths=depths)
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=sections, weights=weights)
     body, envelope = volumes(g)
     density = density_of(node, call.profile)
     mass = (f"mass {body * density / 1000:.4g}g against the envelope's {envelope * density / 1000:.4g}g"
             if density else f"volume {body:.0f}mm3 against the envelope's {envelope:.0f}mm3")
+    if g.flanged is not None:
+        flat = body + pockets_volume(g)
+        mass += (f" (flanged: the flat body {flat * density / 1000:.4g}g)" if density else
+                 f" (flanged: the flat body {flat:.0f}mm3)")
     need = g.brief.margin
     cases = []
     failed = []
@@ -379,9 +406,11 @@ def run_grown_ok(node, decl, call):
                 failed.append(f"{name}: {what} is at a margin of {low:.2f}{how}, under {need:g}: it needs "
                               f"{_needs(r.width, g.brief.thickness, low, need, r.buckles[c]):.2f}mm")
     # the plane-stress read (spec §5c): the grown body's far section, its free edges, holes and symmetry
-    plane = check_plane.read(far_section(g), g.brief, g.rules)
+    plane = check_plane.read(far_section(g), g.brief, g.rules, flanged=g.flanged)
     failed += check_plane.failures(plane, g.brief, g.rules)
     cases.append(check_plane.summary(plane, g.brief))
+    if g.section == "flanged" and g.flanged is None:
+        cases[-1] += f"; flat, not flanged: {g.flat_why}"
     least = min([x for x in reading.least] + [plane.margin], default=math.inf)
     shown = round(least, 3) if math.isfinite(least) else "unloaded"
     if failed:
@@ -391,17 +420,11 @@ def run_grown_ok(node, decl, call):
 
 
 def far_section(g: Grown):
-    """The grown body's section at its far face, the thinnest under a taper: the drawn region eroded by `thickness ·
-    tan(taper)` (mitred, as `draft` offsets it), its keeps put back (their faces machined square). The features after
-    the `Grow` (a bolt hole along the plane through a keep, the bore cut to size) are left out: the plane-stress read
-    is of the grown body itself, whose loads and supports the brief places on it."""
-    region = region_polygon(g.region, 0.05)
-    d = g.brief.thickness * math.tan(math.radians(g.rules.taper_deg))
-    if d <= 0:
-        return region
-    far = region.buffer(-d, join_style="mitre", mitre_limit=1e3)
-    keeps = [Polygon(k).buffer(0).intersection(region) for k in g.brief.keep]
-    return unary_union([far, *keeps]).buffer(0)
+    """The grown body's section at its far face, the thinnest under a taper (`flange.far_face`: the drawn region
+    eroded by `thickness · tan(taper)`, its keeps put back). The features after the `Grow` (a bolt hole along the
+    plane through a keep, the bore cut to size) are left out: the plane-stress read is of the grown body itself, whose
+    loads and supports the brief places on it; a flanged body's pockets are read by the solve (`check_plane.read`)."""
+    return flange.far_face(region_polygon(g.region, 0.05), g.brief, g.rules)
 
 
 def _pt(p) -> str:

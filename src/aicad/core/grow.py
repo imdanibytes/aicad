@@ -330,7 +330,8 @@ class Grow(Feature):
     def contact(at, push) -> GrowSupport:
         """A face at `at` that can only push the body toward `push` (the plane's "+u" ... "-v", or a part axis lying
         along one of them), free along the face and never pulling: a bolt head's seat, a register side, a joint
-        face held closed. The layout uses it only where it pushes; grown_ok's frame holds it both ways."""
+        face held closed. The layout uses it only where it pushes, and grown_ok's frame holds it by a one-way tie
+        that only pushes (let go where it would pull; a case it cannot hold fails, naming it)."""
         src = caller_source()
         return GrowSupport("contact", at=_at(at, "Grow.contact at", src),
                            along=_direction(push, "Grow.contact push", src))

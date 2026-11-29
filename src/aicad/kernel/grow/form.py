@@ -41,7 +41,15 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrownLoop, GrowFormError, GrowRules, Layout, Region
+from aicad.core.grow_types import (
+    Brief2D,
+    GrowFormError,
+    GrownLoop,
+    GrowRules,
+    Layout,
+    Region,
+)
+from aicad.kernel.grow import even as grow_even
 from aicad.kernel.grow.layout import brief_symmetry
 
 TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps contained)
@@ -647,14 +655,14 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
         layout = dataclasses.replace(layout, members=tuple(dataclasses.replace(m, width=m.width + extra)
                                                            for m in layout.members))
         rules = dataclasses.replace(rules, min_member=rules.min_member + extra)
-    token = forms_even.grow_even.SECTION.set(flanged)
+    token = grow_even.SECTION.set(flanged)
     try:
         if even and form in forms_even.EVENED:
             region = forms_even.EVENED[form](layout, brief, rules)
         else:
             region = FORMS[form](layout, brief, rules)
     finally:
-        forms_even.grow_even.SECTION.reset(token)
+        grow_even.SECTION.reset(token)
     return forms_even.exact_holes(region, brief)
 
 

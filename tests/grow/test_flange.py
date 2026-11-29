@@ -104,11 +104,29 @@ def test_the_bucklings_closed_forms():
     assert flange.plate_factor(0.0, 0.0, 40.0, 50.0) == math.inf
     brief = cantilever()
     f = Flanged(4.0, 5.0)
-    long = flange.rim_critical(1000.0, brief, STEEL, f)
+    long = flange.rim_critical(1000.0, T ** 2 / 12, brief, STEEL, f)   # a rim alone: its own b x T section
     assert long == pytest.approx(math.pi ** 2 * 200_000 * T ** 2 / (12 * 1000.0 ** 2))
-    short = flange.rim_critical(1.0, brief, STEEL, f)
+    short = flange.rim_critical(1.0, T ** 2 / 12, brief, STEEL, f)
     outstand = (T - 4.0) / 2
     assert short == pytest.approx(flange.K_OUTSTAND * math.pi ** 2 * 200_000 / (12 * (1 - 0.09)) * (5.0 / outstand) ** 2)
+
+
+def test_a_rims_lateral_buckling_is_the_whole_struts():
+    """A slender flanged strut (600 long, 20 wide, two 4mm rims at the full 20 round a 4mm web): its rim buckles
+    laterally with the strut, Euler's on the true section (web and rims), not on the rim alone: the critical stress
+    times the section's area is pi^2 E I / L^2."""
+    W, b, tw, length = 20.0, 4.0, 4.0, 600.0
+    brief, f = cantilever(), Flanged(tw, b)
+    region, pocket = box(0, -W / 2, length, W / 2), box(0, -W / 2 + b, length, W / 2 - b)
+    r2 = flange.strut_gyration2(region, pocket, (300.0, W / 2), (0.0, -1.0), brief, f)
+    area = 2 * b * T + (W - 2 * b) * tw
+    inertia = (2 * b * T ** 3 + (W - 2 * b) * tw ** 3) / 12
+    assert r2 == pytest.approx(inertia / area)
+    assert r2 < T ** 2 / 12   # the rim alone's
+    critical = flange.rim_critical(length, r2, brief, STEEL, f)
+    assert critical * area == pytest.approx(math.pi ** 2 * 200_000 * inertia / length ** 2)
+    # no pocket across it: a rim alone, b x T
+    assert flange.strut_gyration2(region, Polygon(), (300.0, W / 2), (0.0, -1.0), brief, f) == pytest.approx(T ** 2 / 12)
 
 
 def test_the_pockets_keep_a_rim_along_every_edge_and_off_the_keeps():

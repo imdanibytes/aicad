@@ -20,7 +20,7 @@ from shapely.ops import unary_union
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
 from aicad.kernel.grow import biarc, check_plane, form
 from aicad.kernel.grow import plane_fe as fe
-from aicad.kernel.grow.draft import _ends
+from aicad.kernel.grow.draft_outline import _ends
 from aicad.kernel.grow.even import ON, WORSE, evening
 from aicad.kernel.grow.layout import layout
 from tests.grow.test_even import mirror

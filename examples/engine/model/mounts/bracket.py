@@ -30,8 +30,10 @@ from model.mounts.dims import (
     FOOT_Z,
     ISOLATOR_Y,
     ISOLATOR_Z,
+    LATERAL,
     PAD,
     PAD_T,
+    ROLL_TRANSFER,
     SHARE,
     SPACE,
     THICKNESS,
@@ -64,12 +66,15 @@ def _nut_room() -> Sketch:
 
 
 def _cases(at) -> list:
-    """The brief's load cases at the pad (dims): bump; the torque reaction both ways over 1g; cornering both ways."""
+    """The brief's load cases at the pad (dims): bump; the torque reaction both ways over 1g; cornering both ways,
+    with the roll's load transfer: this (+y) bracket the outer mount when the engine is thrown outward (+y, the
+    isolator pushing it back in, -u, and carrying the transfer), the inner when thrown inward."""
+    lateral = LATERAL * SHARE
     return [[Grow.force(at, (0 * N, BUMP * SHARE * N))],
             [Grow.force(at, (0 * N, (SHARE + TORQUE_SHARE) * N))],
             [Grow.force(at, (0 * N, (SHARE - TORQUE_SHARE) * N))],
-            [Grow.force(at, (SHARE * N, SHARE * N))],
-            [Grow.force(at, (-SHARE * N, SHARE * N))]]
+            [Grow.force(at, (-lateral * N, (SHARE + ROLL_TRANSFER) * N))],
+            [Grow.force(at, (lateral * N, (SHARE - ROLL_TRANSFER) * N))]]
 
 
 class MountBracket(Part):

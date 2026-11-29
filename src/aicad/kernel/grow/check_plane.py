@@ -85,20 +85,20 @@ class PlaneReading:
     flanged: object = None
 
 
-def read(section, brief: Brief2D, rules: GrowRules, flanged=None) -> PlaneReading:
+def read(section, brief: Brief2D, rules: GrowRules, flanged=None, pocket=None) -> PlaneReading:
     """The plane-stress read of `section` (a shapely (Multi)Polygon in the plane's (u, v)) under `brief` and `rules`
     (see the module); `flanged` a flanged section's `Flanged` (its pockets made from `section`, grown bodies spec
-    §5d), whose web and rims are read too (`flange.read`)."""
+    §5d, or `pocket` where given), whose web and rims are read too (`flange.read`)."""
     holes = tuple(_holes(section, brief))
     sym, broken = symmetry_error(section, brief, rules)
     try:
         region = plane_fe.as_region(section)
-        sol = flange.solve(region, brief, rules, flanged)
+        sol = flange.solve(region, brief, rules, flanged, pocket=pocket)
     except GrowError as err:
         return PlaneReading(0.0, None, (), holes, sym, broken, str(err), None, flanged)
     peak, at, edges = _edges(sol, brief)
     margin = 1.0 / peak if peak > 0 else math.inf
-    fl = flange.read(region, brief, rules, flanged, sol=sol) if flanged is not None else None
+    fl = flange.read(region, brief, rules, flanged, sol=sol, pocket=pocket) if flanged is not None else None
     return PlaneReading(margin, at, tuple(edges), holes, sym, broken, None, fl, flanged)
 
 

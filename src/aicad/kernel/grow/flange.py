@@ -31,8 +31,9 @@ its stress at the free edge (`plane_fe`'s edge read, now the rim's outer fibre).
   (t_w / a)^2; the pocket's mean compressive principal stress and mean largest shear, area weighted, combined by the
   plate interaction R_c + R_s^2 = 1 (Bleich 1952, the same §), its load factor the margin;
 - **rim buckling**: each run of a rim in compression along a free edge, the lesser of its lateral (Euler) buckling as
-  a pin-ended column the run's length long, bending out of the plane (its section `rim` x `thickness`: pi^2 E
-  thickness^2 / (12 L^2), the web's restraint not counted) and its outstands' local buckling (each half of the rim
+  a pin-ended column the run's length long, bending out of the plane (the strut it edges buckling whole: its section
+  across at the run's peak, web and rims, `strut_gyration2`: pi^2 E (I / A) / L^2, the web's area carried with its
+  smaller second moment) and its outstands' local buckling (each half of the rim
   outside the web an outstand (thickness - web) / 2 long and `rim` thick, k = `K_OUTSTAND` 0.425, one edge free),
   over the run's largest compression.
 
@@ -199,11 +200,11 @@ def solve(region, brief: Brief2D, rules: GrowRules, flanged: Flanged | None, *, 
     return plane_fe.solve(region, brief, rules, h=h, h_max=h_max, web=web)
 
 
-def read(region, brief: Brief2D, rules: GrowRules, flanged: Flanged, sol=None) -> FlangeReading:
+def read(region, brief: Brief2D, rules: GrowRules, flanged: Flanged, sol=None, pocket=None) -> FlangeReading:
     """The flanged section `region` read (see the module): its rims', its web's and their buckling margins and its
-    volume; `sol` its solve where already made."""
+    volume; `sol` its solve where already made, `pocket` its pockets where given (else `pockets`)."""
     region = plane_fe.as_region(region)
-    pocket = pockets(region, brief, rules, flanged)
+    pocket = pockets(region, brief, rules, flanged) if pocket is None else pocket
     vol, flat = volume(region, pocket, brief, flanged), region.area * brief.thickness
     try:
         sol = solve(region, brief, rules, flanged, pocket=pocket) if sol is None else sol
@@ -219,7 +220,7 @@ def read(region, brief: Brief2D, rules: GrowRules, flanged: Flanged, sol=None) -
     margin = 1.0 / peak if peak > 0 else math.inf
     web_margin, web_at = _web_margin(sol, rules)
     return FlangeReading(margin, at, web_margin, web_at, _web_buckling(sol, pocket, rules, flanged),
-                         _rim_buckling(sol, brief, rules, flanged), vol, flat)
+                         _rim_buckling(sol, region, pocket, brief, rules, flanged), vol, flat)
 
 
 def _centroid_stress(sol, case) -> np.ndarray:
@@ -294,18 +295,43 @@ def _web_buckling(sol, pocket, rules: GrowRules, flanged: Flanged) -> float:
     return worst
 
 
-def rim_critical(length: float, brief: Brief2D, rules: GrowRules, flanged: Flanged) -> float:
-    """The compression (MPa) at which a rim run `length` long buckles: the lesser of its lateral (Euler, out of the
-    plane, pin-ended) and its outstands' local buckling (see the module)."""
+def rim_critical(length: float, gyration2: float, brief: Brief2D, rules: GrowRules, flanged: Flanged) -> float:
+    """The compression (MPa) at which a rim run `length` long buckles: the lesser of its lateral buckling (Euler, out
+    of the plane, pin-ended: the strut the rim edges buckling whole, web and rims, `gyration2` its section's I / A out
+    of the plane, `strut_gyration2`) and its outstands' local buckling (see the module)."""
     E = _modulus(rules)
     t = brief.thickness
-    lateral = math.pi ** 2 * E * t * t / (12 * max(length, 1e-9) ** 2)
+    lateral = math.pi ** 2 * E * gyration2 / max(length, 1e-9) ** 2
     out = (t - flanged.web) / 2
     local = K_OUTSTAND * math.pi ** 2 * E / (12 * (1 - NU * NU)) * (flanged.rim / out) ** 2 if out > 0 else math.inf
     return min(lateral, local)
 
 
-def _rim_buckling(sol, brief: Brief2D, rules: GrowRules, flanged: Flanged) -> float:
+def strut_gyration2(region, pocket, at, inward, brief: Brief2D, flanged: Flanged) -> float:
+    """The squared radius of gyration (mm^2: I / A, out of the plane) of the strut a rim edges, across it at the
+    edge's point `at`: the section's chord from `at` along `inward` (the connected piece starting at the edge), each
+    stretch of it in a pocket the web's thickness, the rest (the rims, at both edges where it has two) the full
+    thickness, all centred through the thickness: (sum of b t^3 / 12) / (sum of b t). A rim alone (no web in the
+    chord) is t^2 / 12; a flanged strut's web brings its area with less second moment, so less."""
+    t, tw = brief.thickness, flanged.web
+    p = np.asarray(at, float)
+    d = np.asarray(inward, float) / max(float(np.hypot(*inward)), 1e-300)
+    x0, y0, x1, y1 = region.bounds
+    far = p + 2 * math.hypot(x1 - x0, y1 - y0) * d
+    cut = shapely.LineString([tuple(p - 1e-6 * d), tuple(far)]).intersection(region)
+    start = shapely.Point(p)
+    pieces = [q for q in shapely.get_parts(cut) if isinstance(q, shapely.LineString) and q.length > 0]
+    if not pieces:
+        return t * t / 12
+    piece = min(pieces, key=lambda q: q.distance(start))
+    across = piece.length
+    web = piece.intersection(pocket).length if pocket is not None and not pocket.is_empty else 0.0
+    area = (across - web) * t + web * tw
+    inertia = ((across - web) * t ** 3 + web * tw ** 3) / 12
+    return inertia / area if area > 0 else t * t / 12
+
+
+def _rim_buckling(sol, region, pocket, brief: Brief2D, rules: GrowRules, flanged: Flanged) -> float:
     worst = math.inf
     for e in sol.edges:
         s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(np.vstack([e.points, e.points[:1]]), axis=0).T))])
@@ -317,10 +343,22 @@ def _rim_buckling(sol, brief: Brief2D, rules: GrowRules, flanged: Flanged) -> fl
                     continue
                 length = float((s[run[-1]] - s[run[0]]) % total) if total > 0 else 0.0
                 length = max(length, float(s[1] - s[0]))
-                peak = float(-sig[run].min())
+                k = run[int(np.argmin(sig[run]))]
+                peak = float(-sig[k])
                 if peak > 0:
-                    worst = min(worst, rim_critical(length, brief, rules, flanged) / peak)
+                    r2 = strut_gyration2(region, pocket, e.points[k], _inward(region, e.points, k), brief, flanged)
+                    worst = min(worst, rim_critical(length, r2, brief, rules, flanged) / peak)
     return worst
+
+
+def _inward(region, points: np.ndarray, k: int) -> tuple:
+    """The normal into `region` at a loop's `k`th point (from its neighbours' chord)."""
+    n = len(points)
+    tangent = points[(k + 1) % n] - points[(k - 1) % n]
+    normal = np.array([-tangent[1], tangent[0]]) / max(float(np.hypot(*tangent)), 1e-300)
+    step = 1e-3 * max(math.sqrt(region.area), 1.0)
+    inside = shapely.contains_xy(region, *(points[k] + step * normal))
+    return tuple(normal if inside else -normal)
 
 
 def _cyclic_runs(mask: np.ndarray) -> list:

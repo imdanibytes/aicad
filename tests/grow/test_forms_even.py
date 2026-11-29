@@ -16,7 +16,7 @@ from shapely.geometry import Point, Polygon
 
 from aicad.core.grow_types import Brief2D, GrowRules
 from aicad.kernel.grow import check_plane, form
-from aicad.kernel.grow.draft import _ends
+from aicad.kernel.grow.draft_outline import _ends
 from aicad.kernel.grow.layout import layout
 from tests.grow.test_even import IRON, arch_brief
 

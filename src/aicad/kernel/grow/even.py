@@ -68,7 +68,8 @@ from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
 from aicad.kernel.grow import flange, plane_fe
-from aicad.kernel.grow.layout import Symmetry, _geometry, brief_symmetry
+from aicad.kernel.grow.layout import _geometry, brief_symmetry
+from aicad.kernel.grow.symmetry import Symmetry
 
 # the section evening solves when `evening(flanged=)` is not given: a flanged section's `Flanged` (grown bodies spec
 # §5d), set by `form.draw(flanged=)` round a form's drawing, so every form (a kit's too) evens its rims' stress

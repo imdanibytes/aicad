@@ -96,10 +96,9 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowError, GrownMember, GrowRules, Layout
-from aicad.kernel.grow.symmetry import (  # noqa: F401  (Symmetry, SymmetryMap: read from here too)
+from aicad.kernel.grow.symmetry import (
     SYM_TOL,
     Symmetry,
-    SymmetryMap,
     _brief_parts,
     _parse_fixes,
     _symmetry,

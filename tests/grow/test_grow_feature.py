@@ -311,7 +311,7 @@ def test_a_side_running_on_past_a_machined_keep_is_split_and_stepped():
     from OCP.BRepTools import BRepTools
 
     from aicad.kernel.faces import is_valid
-    from aicad.kernel.grow.apply import split_at_keeps
+    from aicad.kernel.grow.draft_outline import split_at_keeps
     from aicad.kernel.surfaces import normal
 
     built = evaluate(Columns())
@@ -397,16 +397,101 @@ def test_grown_ok_reads_the_built_body_so_a_hole_after_the_grow_fails_it(cap):
 
 
 def test_a_members_section_is_its_own_not_its_neighbours(cap):
-    """Each chord is clipped to BAND times the member's sized width each side of its line: the cap's short ties
-    between the ring and the bosses read their own strip, not the keeps and the members beside them."""
-    from aicad.kernel.grow.check import BAND, body_sections
-    from aicad.kernel.grow.form import taper_allowance
+    """Each chord is clipped to the piece of the drawn region holding the member's line: the cap's members read their
+    own drawn strip (no more than it, and no less than it narrowed by the draft's taper), not the keeps and the
+    members beside them."""
+    from aicad.kernel.grow.check import BAND, body_sections, width_of
+    from aicad.kernel.grow.form import region_polygon, taper_allowance
 
     g = _grown(cap)
     extra = taper_allowance(g.brief, g.rules)
+    drawn = region_polygon(g.region, 0.05)
     reading = read(g.layout, g.region, g.brief, g.rules, sections=body_sections(cap.local_body.shape, g.plane, 20.0))
     for m, r in zip(g.layout.members, reading.members):
-        assert m.width * 0.9 <= r.width <= 2 * BAND * m.width + extra + 1e-9, (m, r)
+        own = width_of([drawn], m.a, m.b, BAND * m.width + extra / 2, drawn)
+        assert own - extra - 0.05 <= r.width <= own + 1e-6, (m, r, own)
+
+
+def _two_struts(gap):
+    """Two parallel 10mm members 100mm long, `gap` apart, each pulled at the margin 3 (a 10 x 10 section at 250MPa)."""
+    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+
+    f = 10 * 10 * 250 / 3
+    y = 10 + gap
+    lay = Layout(tuple(GrownMember(a=(0.0, v), b=(100.0, v), force=f, forces=(f,), width=10.0) for v in (0.0, y)),
+                 0.0, 0.0, 0.0)
+    brief = Brief2D(space=(((-5.0, -30.0), (105.0, -30.0), (105.0, y + 30), (-5.0, y + 30)),), keep=(), avoid=(),
+                    cases=((((100.0, 0.0), (f, 0.0)), ((100.0, y), (f, 0.0))),),
+                    supports=(((0.0, 0.0), "uv"), ((0.0, y), "uv")), thickness=10.0)
+    rules = GrowRules(min_member=4.0, min_gap=4.0, inside_r=0.0, outside_r=0.0, tension=250.0, compression=250.0,
+                      modulus=200_000.0)
+    return lay, brief, rules, y
+
+
+def test_a_thinned_member_beside_a_neighbour_fails_naming_it():
+    """Two parallel members 5mm apart, the first cut to half its width after the Grow: it reads 5mm wide (its
+    neighbour across the gap is not its section, though it lies within 1.5x its width) and fails at a margin of 1.5,
+    named; its neighbour reads its own 10mm at 3."""
+    from shapely.geometry import box
+
+    lay, brief, rules, y = _two_struts(5.0)
+    drawn = box(0, -5, 100, 5).union(box(0, y - 5, 100, y + 5))
+    thinned = box(0, -5, 100, 0).union(box(0, y - 5, 100, y + 5))
+    whole = read(lay, None, brief, rules, sections=[drawn])
+    assert [r.width for r in whole.members] == pytest.approx([10.0, 10.0])
+    assert whole.least[0] == pytest.approx(3.0)
+    reading = read(lay, None, brief, rules, sections=[thinned])
+    assert [r.width for r in reading.members] == pytest.approx([5.0, 10.0])
+    assert reading.worst[0] == 0 and reading.least[0] == pytest.approx(1.5)
+    assert reading.least[0] < brief.margin
+
+
+class Notched(Cap):
+    """The cap with a 4mm square notch cut through it after the Grow where the most loaded strut on the +u side meets
+    the ring ((29, -16) to (33, -12)): outside the strut's middle, which the frame reads."""
+
+    def build(self):
+        super().build()
+        self.notch_at = Datum.frame(at=(20 * mm, 31 * mm, -14 * mm), normal="+x")
+        self.notch = Extrude(Sketch.rect(4 * mm, 4 * mm).on(self.notch_at), self.width, cut=True)
+
+
+def test_a_cut_after_the_grow_fails_the_plane_read():
+    """The plane-stress read sections the body as built: the notch at the strut's joint, which the frame's members'
+    middles pass by, fails its solved stress."""
+    built = evaluate(Notched())
+    r = next(r for r in run_checks(built, Profile()) if r.name.startswith("grown_ok"))
+    assert r.status == "fail", r.message
+    assert "the solved stress is at a margin of" in r.message and "member " not in r.message
+
+
+def test_a_flanged_struts_buckling_is_euler_on_its_true_section():
+    """A slender strut 600mm long, 20 wide and 20 thick, flanged (two 4mm rims at the full thickness, a 4mm web
+    between them): its margin in compression is Euler's on the true section's least second moment (the I on its side,
+    out of the plane: 2 b t^3 / 12 + (w - 2b) t_w^3 / 12), not a solid strip's of the mean width."""
+    from shapely.geometry import box
+
+    from aicad.core.grow_types import Brief2D, Flanged, GrownMember, GrowRules, Layout
+    from aicad.kernel.grow.check import section_depths
+
+    L, W, T, b, tw, f = 600.0, 20.0, 20.0, 4.0, 4.0, -1000.0
+    lay = Layout((GrownMember(a=(0.0, 0.0), b=(L, 0.0), force=f, forces=(f,), width=W),), 0.0, 0.0, 0.0)
+    brief = Brief2D(space=(((-5.0, -30.0), (L + 5, -30.0), (L + 5, 30.0), (-5.0, 30.0)),), keep=(), avoid=(),
+                    cases=((((L, 0.0), (f, 0.0)),),), supports=(((0.0, 0.0), "uv"), ((L, 0.0), "v")), thickness=T)
+    rules = GrowRules(min_member=4.0, min_gap=4.0, inside_r=0.0, outside_r=0.0, tension=250.0, compression=250.0,
+                      modulus=200_000.0)
+    depths, weights = section_depths(brief, Flanged(web=tw, rim=b))
+    rims, web = box(0, -W / 2, L, -W / 2 + b).union(box(0, W / 2 - b, L, W / 2)), box(0, -W / 2, L, W / 2)
+    sections = [web if d == 0.5 else rims for d in depths]
+    reading = read(lay, None, brief, rules, sections=sections, weights=weights, depths=depths)
+    area = 2 * b * T + (W - 2 * b) * tw
+    inertia = 2 * b * T ** 3 / 12 + (W - 2 * b) * tw ** 3 / 12
+    r = reading.members[0]
+    assert r.width * T == pytest.approx(area)
+    assert r.buckles == (True,)
+    assert r.margins[0] == pytest.approx(math.pi ** 2 * 200_000 * inertia / L ** 2 / abs(f), rel=1e-6)
+    solid = min(T * r.width ** 3, r.width * T ** 3) / 12
+    assert solid < 0.4 * inertia  # a strip of the mean width (10.4 x 20) would buckle it in the plane, far too soon
 
 
 def test_a_member_whose_middle_lies_in_a_keep_is_a_tie_not_judged():
@@ -457,3 +542,23 @@ def test_the_volume_counts_the_taper(cap):
     body, envelope = volumes(_grown(cap))
     assert body == pytest.approx(volume(cap.local_body.shape), rel=2e-3)
     assert envelope == pytest.approx(96 * 40 * 20 - math.pi * 27 ** 2 / 2 * 20, rel=1e-3)
+
+
+def test_an_unread_case_after_a_read_one_keeps_each_under_its_own_index():
+    """A strut on a one-way contact: case 1 pushes it onto the contact (read), case 2 pulls it off (unread). Each
+    case's least margin and worst member stay under its own index, so the check reports each as its own."""
+    from shapely.geometry import LineString
+
+    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+
+    rules = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=250.0, compression=250.0,
+                      modulus=200_000.0)
+    m = GrownMember(a=(0.0, 0.0), b=(100.0, 0.0), force=-1000.0, forces=(-1000.0, 1000.0), width=10.0)
+    brief = Brief2D(space=(((-200.0, -200.0), (200.0, -200.0), (200.0, 200.0), (-200.0, 200.0)),), keep=(), avoid=(),
+                    cases=((((100.0, 0.0), (-1000.0, 0.0)),), (((100.0, 0.0), (1000.0, 0.0)),)),
+                    supports=(((0.0, 0.0), "u+v"),), thickness=20.0)
+    section = LineString([(0, 0), (100, 0)]).buffer(1.0, cap_style="flat")
+    r = read(Layout((m,), 0.0, 0.0, 0.0), None, brief, rules, sections=[section])
+    assert r.unread[0] is None and r.unread[1] is not None and "contact" in r.unread[1]
+    assert r.worst == (0, None)
+    assert r.least[0] > 0 and r.least[1] == 0.0

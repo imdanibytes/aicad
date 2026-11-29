@@ -62,9 +62,7 @@ from aicad.kernel.grow import flange as grow_flange
 from aicad.kernel.grow import form as grow_form
 from aicad.kernel.grow import layout as grow_layout
 from aicad.kernel.grow.draft import drafted, edge_of
-from aicad.kernel.grow.draft_outline import (  # noqa: F401  (read from here too)
-    ON_KEEP,
-    _in_line,
+from aicad.kernel.grow.draft_outline import (
     _run_on,
     keeps_of_segments,
     split_at_keeps,

@@ -34,7 +34,6 @@ from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCP.gp import gp_Pln
 from OCP.TopAbs import TopAbs_REVERSED
-from shapely.geometry import Polygon
 
 from aicad.core import grow_types
 from aicad.core.graph import ModelError, Ref
@@ -54,6 +53,13 @@ from aicad.kernel.frames import Frame
 from aicad.kernel.grow import form as grow_form
 from aicad.kernel.grow import layout as grow_layout
 from aicad.kernel.grow.draft import drafted, edge_of
+from aicad.kernel.grow.draft_outline import (  # noqa: F401  (read from here too)
+    ON_KEEP,
+    _in_line,
+    _run_on,
+    keeps_of_segments,
+    split_at_keeps,
+)
 from aicad.kernel.op_guards import _kernel_errors
 from aicad.kernel.ops import extrude
 from aicad.kernel.sketch import SketchFace, sketch_face
@@ -65,7 +71,6 @@ CHORD = 0.001        # mm: a sketch's curves sampled this close (under the form'
 IN_PLANE = math.radians(1.0)    # a part direction given for the plane lies within this of it
 LOAD_AGREES = math.radians(10.0)  # a port's stated load and the load put at it agree within this
 GRID = 24            # a circle's grid of angles is a multiple of this many steps round
-ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
 _SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__),
@@ -464,97 +469,6 @@ def region_face(feature: Grow, region: Region, frame: Frame) -> SketchFace:
     if not face.IsDone():
         raise KernelOpError(feature, "grow failed: the region's loops do not bound a face")
     return SketchFace(face.Face(), edges, frame)
-
-
-def split_at_keeps(region: Region, brief: Brief2D) -> Region:
-    """The region with each line or arc split where a keep's corner lies on it (to `ON_KEEP`, inside it by more than
-    that): a side running on past a keep (a bolt column's seat along the space's edge, on to a member) is then two
-    faces, the keep's own one machinable square (`drafted`'s `square`) and the rest drafted."""
-    corners = [np.asarray(p, float) for k in brief.keep for p in k]
-
-    def cuts(seg) -> list:
-        if seg[0] == "line":
-            a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
-            length = float(np.linalg.norm(b - a))
-            t = (b - a) / length
-            out = []
-            for p in corners:
-                s_ = float((p - a) @ t)
-                if ON_KEEP < s_ < length - ON_KEEP and abs(float(t[0] * (p - a)[1] - t[1] * (p - a)[0])) <= ON_KEEP:
-                    out.append((s_, tuple(map(float, a + s_ * t))))
-            return out
-        if seg[0] == "arc":
-            c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
-            a0, sweep = grow_form._arc_sweep(seg[1], seg[2], seg[3], seg[4])
-            out = []
-            for p in corners:
-                if abs(float(np.linalg.norm(p - c)) - r) > ON_KEEP:
-                    continue
-                turn = (math.atan2(p[1] - c[1], p[0] - c[0]) - a0) * (1 if sweep >= 0 else -1) % (2 * math.pi)
-                if ON_KEEP / r < turn < abs(sweep) - ON_KEEP / r:
-                    at = a0 + math.copysign(turn, sweep)
-                    out.append((turn, (float(c[0] + r * math.cos(at)), float(c[1] + r * math.sin(at)))))
-            return out
-        return []
-
-    def split(loop: GrownLoop) -> GrownLoop:
-        out = []
-        for seg in loop.segments:
-            points = [p for _, p in sorted(set(cuts(seg)))]
-            start = seg[1]
-            for p in points:
-                out.append((seg[0], start, p, *seg[3:]))
-                start = p
-            out.append((seg[0], start, *seg[2:]) if points else seg)
-        return GrownLoop(tuple(out))
-
-    if not corners:
-        return region
-    return Region(tuple(split(x) for x in region.outer), tuple(split(x) for x in region.holes))
-
-
-def _run_on(region: Region, square: set) -> frozenset:
-    """`square` with each line running on in line with a square line (the outline carried on past a machined keep's
-    corner along its face) made square too: the mill runs on across the same plane, so no step is left there."""
-    out, base = set(square), 0
-    for loop in (*region.outer, *region.holes):
-        segs, n = loop.segments, len(loop.segments)
-        grew = True
-        while grew:
-            grew = False
-            for k in range(n):
-                if base + k in out or segs[k][0] != "line":
-                    continue
-                for j in ((k - 1) % n, (k + 1) % n):
-                    if base + j in out and segs[j][0] == "line" and _in_line(segs[j], segs[k]):
-                        out.add(base + k)
-                        grew = True
-                        break
-        base += n
-    return frozenset(out)
-
-
-def _in_line(a, b) -> bool:
-    """Whether two lines lie on one line (to `ON_KEEP`)."""
-    p, q = np.asarray(a[1], float), np.asarray(a[2], float)
-    t = (q - p) / float(np.linalg.norm(q - p))
-    return all(abs(float(t[0] * (x - p)[1] - t[1] * (x - p)[0])) <= ON_KEEP for x in map(np.asarray, b[1:3]))
-
-
-def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
-    """`{segment index: (keep index, ...)}`: each segment lying on a keep's outline (every sample within
-    `ON_KEEP`)."""
-    from shapely import distance, points
-
-    outlines = [Polygon(k).exterior for k in brief.keep]
-    out: dict = {}
-    segments = [s for loop in (*region.outer, *region.holes) for s in loop.segments]
-    for i, seg in enumerate(segments):
-        samples = points(grow_form.segment_points(seg, 0.25))
-        on = tuple(j for j, ring in enumerate(outlines) if float(np.max(distance(samples, ring))) <= ON_KEEP)
-        if on:
-            out[i] = on
-    return out
 
 
 def _machined_keeps(feature: Grow) -> set:

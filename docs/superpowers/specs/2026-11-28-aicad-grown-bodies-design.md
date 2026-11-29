@@ -285,14 +285,21 @@ sample's stress is over the larger of the edge's two means beside it (before and
 keeps' corners tied rigid in the solve, are not read), so a
 nodule or a kink reads high while the top of a steady rise or the edge of a plateau reads 1; an edge is judged only
 where its peak is at least half the target. Results: the engine's main cap (made 50 deep) evened soft at a solved
-margin of 3.13 and edge Kt 1.09 where unevened it was 1.70 and 2.35; boxy improves (1.90 to 2.44, Kt 3.30 to 1.36) but
+margin of 3.02 and edge Kt 1.10 where unevened it was 1.70 and 2.35; boxy improves (1.90 to 2.44, Kt 3.30 to 1.36) but
 still fails both. Tests: `tests/grow/test_forms_even.py`, `tests/grow/test_fuzz_forms_even.py`; the tests of each
 form's own drawing (soft's segments, smooth's tapers and blends, a thinned layout's read) draw with `even=False`, and
-two fixtures moved with the plane read: `Demanding` asks a margin of 3.7, not 40 (at 4 the evened arch keeps an edge
-Kt of 1.47 where its columns meet it), and `Columns` is 50 deep as the engine's cap (at 40 its evened underside
-reads Kt 1.33). Carry-overs: the Peterson Kt plate test; the evening of a concentration where a member meets a keep
-(the arch above at margin 4); where a keep's corner lies on the space's edge, the fit's growth runs the body on a
-few hundredths past the keep's face, a face of no draft (the main cap's joint face, a `cast-draft` warning).
+two fixtures moved with the plane read: `Demanding` asks a margin of 3.6, not 40 (from about 3.85 the evened fit is
+refused and soft's own drawing keeps an edge Kt of 1.48 where the arch meets its columns), and `Columns` is 50 deep
+as the engine's cap (at 40 its evened underside reads Kt 1.33). An evened soft fit is accepted only when it also
+keeps every member at least as wide as soft's own drawing (`_wide`), leaves no line running on under 0.5mm past a
+keep's corner (`_stub`: the fit's growth round a corner on the space's edge, a face of no draft once split), and
+no side the taper closes, read with every keep square as `apply` drafts a machined one
+(`draft_outline.closes(square=)`; `split_at_keeps`, `keeps_of_segments` and `_run_on` moved there from `apply`);
+the evened outline is put through `form._fill_holes` and keeps the bands of members the space's edge clips.
+Carry-overs: the Peterson Kt plate test; the evening of a concentration where a member meets a keep (the arch above
+past 3.85); the main cap's square run-on past each column's seat meets the drafted underside at a sharp inside
+corner (`cast-draft` and `cast-inside-corner` warnings); smooth's own fit can shrink a hollow under
+`hollow_cost` (as before this round; `test_fuzz_grow_form`).
 
 ## 6. Checks
 

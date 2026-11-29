@@ -5,10 +5,13 @@ forms (`forms_even`) can ask it before a drafted body is built."""
 import math
 
 import numpy as np
+from shapely import distance, points
+from shapely.geometry import Polygon
 
-from aicad.core.grow_types import Region
+from aicad.core.grow_types import Brief2D, GrownLoop, Region
 from aicad.kernel.grow import form as grow_form
 
+ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
 TANGENT = 1e-7  # mm: two offset ends this near are one join (a tangent join's)
 NEAR_TANGENT = 2.0  # deg: a join this near tangent joins at its offset ends' midpoint (off by under d·sin(2deg)):
 #                     there a line and an arc's offsets graze, crossing far along the line or not at all
@@ -264,16 +267,19 @@ def _collapsed(segments, joins: list, ds: list) -> set:
     return out
 
 
-def closes(region: Region, d_taper: float) -> bool:
+def closes(region: Region, d_taper: float, square: frozenset = frozenset()) -> bool:
     """Whether drafting every side of `region` in by `d_taper` closes some side (a convex arc under it, a short side
-    between two converging ones): the test `drafted` raises on, run on the outline alone (no OCP)."""
+    between two converging ones): the test `drafted` raises on, run on the outline alone (no OCP). `square`: the
+    sides drawn square (region segment indices, as `drafted`'s)."""
     if d_taper <= 0:
         return False
+    base = 0
     for loop in (*region.outer, *region.holes):
         segments = loop.segments
+        base, key = base + len(segments), base
         if len(segments) < 2:
             continue
-        ds = [d_taper] * len(segments)
+        ds = [0.0 if key + k in square else d_taper for k in range(len(segments))]
         centres = _centres(segments, ds)
         joins = _joins(segments, ds, centres)
         closed = _collapsed(segments, joins, ds)
@@ -285,6 +291,95 @@ def closes(region: Region, d_taper: float) -> bool:
                 return True
             p0 = p0[1] if isinstance(p0, tuple) else p0
             p1 = p1[0] if isinstance(p1, tuple) else p1
-            if _turned_back(seg, _far(seg, d_taper, p0, p1, centres.get(k)), d_taper):
+            if _turned_back(seg, _far(seg, ds[k], p0, p1, centres.get(k)), ds[k]):
                 return True
     return False
+
+
+def split_at_keeps(region: Region, brief: Brief2D) -> Region:
+    """The region with each line or arc split where a keep's corner lies on it (to `ON_KEEP`, inside it by more than
+    that): a side running on past a keep (a bolt column's seat along the space's edge, on to a member) is then two
+    faces, the keep's own one machinable square (`drafted`'s `square`) and the rest drafted."""
+    corners = [np.asarray(p, float) for k in brief.keep for p in k]
+
+    def cuts(seg) -> list:
+        if seg[0] == "line":
+            a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
+            length = float(np.linalg.norm(b - a))
+            t = (b - a) / length
+            out = []
+            for p in corners:
+                s_ = float((p - a) @ t)
+                if ON_KEEP < s_ < length - ON_KEEP and abs(float(t[0] * (p - a)[1] - t[1] * (p - a)[0])) <= ON_KEEP:
+                    out.append((s_, tuple(map(float, a + s_ * t))))
+            return out
+        if seg[0] == "arc":
+            c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
+            a0, sweep = grow_form._arc_sweep(seg[1], seg[2], seg[3], seg[4])
+            out = []
+            for p in corners:
+                if abs(float(np.linalg.norm(p - c)) - r) > ON_KEEP:
+                    continue
+                turn = (math.atan2(p[1] - c[1], p[0] - c[0]) - a0) * (1 if sweep >= 0 else -1) % (2 * math.pi)
+                if ON_KEEP / r < turn < abs(sweep) - ON_KEEP / r:
+                    at = a0 + math.copysign(turn, sweep)
+                    out.append((turn, (float(c[0] + r * math.cos(at)), float(c[1] + r * math.sin(at)))))
+            return out
+        return []
+
+    def split(loop: GrownLoop) -> GrownLoop:
+        out = []
+        for seg in loop.segments:
+            points = [p for _, p in sorted(set(cuts(seg)))]
+            start = seg[1]
+            for p in points:
+                out.append((seg[0], start, p, *seg[3:]))
+                start = p
+            out.append((seg[0], start, *seg[2:]) if points else seg)
+        return GrownLoop(tuple(out))
+
+    if not corners:
+        return region
+    return Region(tuple(split(x) for x in region.outer), tuple(split(x) for x in region.holes))
+
+
+def _run_on(region: Region, square: set) -> frozenset:
+    """`square` with each line running on in line with a square line (the outline carried on past a machined keep's
+    corner along its face) made square too: the mill runs on across the same plane, so no step is left there."""
+    out, base = set(square), 0
+    for loop in (*region.outer, *region.holes):
+        segs, n = loop.segments, len(loop.segments)
+        grew = True
+        while grew:
+            grew = False
+            for k in range(n):
+                if base + k in out or segs[k][0] != "line":
+                    continue
+                for j in ((k - 1) % n, (k + 1) % n):
+                    if base + j in out and segs[j][0] == "line" and _in_line(segs[j], segs[k]):
+                        out.add(base + k)
+                        grew = True
+                        break
+        base += n
+    return frozenset(out)
+
+
+def _in_line(a, b) -> bool:
+    """Whether two lines lie on one line (to `ON_KEEP`)."""
+    p, q = np.asarray(a[1], float), np.asarray(a[2], float)
+    t = (q - p) / float(np.linalg.norm(q - p))
+    return all(abs(float(t[0] * (x - p)[1] - t[1] * (x - p)[0])) <= ON_KEEP for x in map(np.asarray, b[1:3]))
+
+
+def keeps_of_segments(region: Region, brief: Brief2D) -> dict:
+    """`{segment index: (keep index, ...)}`: each segment lying on a keep's outline (every sample within
+    `ON_KEEP`)."""
+    outlines = [Polygon(k).exterior for k in brief.keep]
+    out: dict = {}
+    segments = [s for loop in (*region.outer, *region.holes) for s in loop.segments]
+    for i, seg in enumerate(segments):
+        samples = points(grow_form.segment_points(seg, 0.25))
+        on = tuple(j for j, ring in enumerate(outlines) if float(np.max(distance(samples, ring))) <= ON_KEEP)
+        if on:
+            out[i] = on
+    return out

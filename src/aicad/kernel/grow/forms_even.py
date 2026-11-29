@@ -89,11 +89,13 @@ def evened(x: Polygon, brief: Brief2D, rules: GrowRules, layout: Layout | None =
         # mitred, the inverse of the far face's erosion (a round join leaves arcs of radius d the taper closes), and
         # not past a keep's face the body did not run on past (machined square, not drafted)
         p = _out(p, d, allowed, keeps, x)
-    if members is not None:
-        p = unary_union([p, members.intersection(allowed)])
+    if members is not None:   # with the bands of members the space's edge or an avoid clips (`form._bands`)
+        p = unary_union([p, members.intersection(allowed), *(F._bands(layout, allowed) if layout is not None else [])])
     if layout is not None:
         p = _tidy(p, layout, brief, rules, allowed, keeps)
     p = F._symmetric(p, brief, rules, allowed, layout)
+    # the evening may narrow an opening or a slot under `min_gap` (or a hollow under its cost): filled as the forms do
+    p = F._fill_holes(p, rules, allowed)
     if not isinstance(p, Polygon) or not p.is_valid or len(p.interiors) != len(x.interiors):
         return x
     return p
@@ -151,10 +153,61 @@ def soft(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
             # fitted to the outline a tolerance out (cut to the space): the arcs stray either side of what they fit,
             # and a member must not come out under its width
             region = _soft_fit(_out(xe, tol, allowed, keeps), allowed, keeps, tol)
-            if region is not None and F._promises(region, xe, allowed, keeps, rules) and not _closes(region, brief,
-                                                                                                    rules):
+            if (region is not None and F._promises(region, xe, allowed, keeps, rules) and _wide(region, layout, x)
+                    and not _stub(region, keeps) and not _closes(region, brief, rules)):
                 return region
     return F._exact(x)
+
+
+STUB = 0.5   # mm: a line running on past a keep's corner by less than this (more than `ON_KEEP`) is a stub
+
+
+def _stub(region: Region, keeps) -> bool:
+    """Whether a line of `region` runs on past a keep's corner (in line with the keep's face) by under `STUB`: the
+    fit's growth round a corner on the space's edge. Split there (`draft_outline.split_at_keeps`) it is a face a
+    fraction of a millimetre wide, drawn square beside drafted ones, which the taper may close and the cast lints
+    read as a face of no draft."""
+    corners = [np.asarray(c, float) for c in _corners(keeps)]
+    for loop in (*region.outer, *region.holes):
+        for seg in loop.segments:
+            if seg[0] != "line":
+                continue
+            a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
+            length = float(np.linalg.norm(b - a))
+            if length < 1e-9:
+                continue
+            t = (b - a) / length
+            for c in corners:
+                along = float((c - a) @ t)
+                on = abs(float(t[0] * (c - a)[1] - t[1] * (c - a)[0])) <= draft_outline.ON_KEEP
+                inside = draft_outline.ON_KEEP < along < length - draft_outline.ON_KEEP
+                if on and inside and min(along, length - along) < STUB:
+                    return True
+    return False
+
+
+def _across(poly, cut, mid) -> float:
+    """The length of the piece of `cut` in `poly` nearest `mid`."""
+    pieces = [g for g in shapely.get_parts(cut.intersection(poly)) if g.geom_type == "LineString"]
+    return min(pieces, key=lambda g: g.distance(shapely.Point(mid))).length if pieces else 0.0
+
+
+def _wide(region: Region, layout: Layout, x) -> bool:
+    """Every member of `region` at least as wide across its mid-span as soft's own drawing `x` drew it (or its width,
+    the lesser), to `form.TOL`: the fit must not thin a member the outline's growth `_out` could not reach."""
+    drawn = F.region_polygon(region, 0.02)
+    for m in layout.members:
+        a, b = np.asarray(m.a, float), np.asarray(m.b, float)
+        length = float(np.linalg.norm(b - a))
+        if length < 1e-9:
+            continue
+        n = np.array([a[1] - b[1], b[0] - a[0]]) / length
+        mid = (a + b) / 2
+        cut = LineString([mid - 2 * m.width * n, mid + 2 * m.width * n])
+
+        if _across(drawn, cut, mid) < min(m.width, _across(x, cut, mid)) - F.TOL:
+            return False
+    return True
 
 
 def _closes(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
@@ -163,7 +216,12 @@ def _closes(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
     d = brief.thickness * math.tan(math.radians(rules.taper_deg))
     if d <= 0:
         return False
-    return draft_outline.closes(region, d)
+    if draft_outline.closes(region, d):
+        return True
+    # and with every keep machined square (and the lines running on in line with them), as `apply` drafts it then
+    split = draft_outline.split_at_keeps(region, brief)
+    on = draft_outline.keeps_of_segments(split, brief)
+    return draft_outline.closes(split, d, draft_outline._run_on(split, set(on)))
 
 
 def _forced_edges(p: np.ndarray, forced) -> np.ndarray:

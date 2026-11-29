@@ -62,9 +62,10 @@ class Finished(Cap):
 
 
 class Demanding(Cap):
-    # 40 before the plane-stress read, a frame reading only: the section cannot bend at 40 in its space. At 4 the
-    # evened body still holds a Kt of 1.47 where the columns meet the arch (a carry-over), so 3.7 here.
-    margin = 3.7
+    # 40 before the plane-stress read, a frame reading only: the section cannot bend at 40 in its space. From about
+    # 3.85 the evened fit is refused and soft's own drawing stands, with a Kt of 1.48 where the columns meet the arch
+    # (a carry-over), so 3.6 here.
+    margin = 3.6
 
 
 def _grown(built):

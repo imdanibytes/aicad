@@ -103,7 +103,9 @@ def _sketch(value, what: str, source: str | None) -> Sketch:
 @dataclass(frozen=True)
 class GrowKeep:
     """A region a grown body keeps solid: `kind` "boss" (`sketch` at `at`), "ring" (`centre`, `inner` radius, `wall`,
-    `span` (from, to) in degrees counter-clockwise from +u, None all round) or "sketch" (`sketch` as placed)."""
+    `span` (from, to) in degrees counter-clockwise from +u, None all round), "hole" (a stated hole: a whole ring
+    `inner` radius about `at`, `wall` thick, 0 the process's least member, its bore kept empty) or "sketch"
+    (`sketch` as placed)."""
 
     kind: str
     at: object = None
@@ -159,7 +161,7 @@ class KeepRef(Ref):
 class Grow(Feature):
     """A body grown in a plane from a brief (the module): `plane` (a datum, an origin or a flat face ref) whose (u,
     v) the brief is drawn in; `thickness` swept along its normal; `space` the closed sketch it may fill (hard);
-    `keep` regions kept solid (`Grow.boss`, `Grow.ring`, or a placed sketch); `avoid` sketches kept empty; `loads`
+    `keep` regions kept solid (`Grow.boss`, `Grow.ring`, `Grow.hole`, or a placed sketch); `avoid` sketches kept empty; `loads`
     (`Grow.force`, `Grow.bearing`, `Grow.pressure`): a list (one case) or a list of lists (cases); `supports`
     (`Grow.fixed`, `Grow.guided`, `Grow.contact`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
     the safety factor on the allowables; `objective` "mass" or "cost" (one material: the same layout); `min_member`
@@ -241,6 +243,18 @@ class Grow(Feature):
                             f"full turn; got {a0:g}deg to {a1:g}deg", src)
             arc = (a0, a1)
         return GrowKeep("ring", at=_at(centre, "Grow.ring centre", src), inner=r, wall=w, span=arc)
+
+    @staticmethod
+    def hole(centre, d: Quantity, wall: Quantity | None = None) -> GrowKeep:
+        """A hole the brief states (spec §5b item 4): a bore `d` across about `centre` kept empty, and a ring `wall`
+        thick round it kept solid (None: the process's least member, its min wall). The form draws the ring and
+        the bore as exact circles after its own smoothing, never fitted, so the hole stays round; `grown_ok` reads
+        the ring's least wall and its roundness. The part's own `Holes(...)` then cut it (the hole's role, its fit
+        and thread)."""
+        src = caller_source()
+        r = _length(d, "Grow.hole d", src) / 2
+        w = 0.0 if wall is None else _length(wall, "Grow.hole wall", src)
+        return GrowKeep("hole", at=_at(centre, "Grow.hole centre", src), inner=r, wall=w)
 
     @staticmethod
     def force(at, force: tuple) -> GrowLoad:

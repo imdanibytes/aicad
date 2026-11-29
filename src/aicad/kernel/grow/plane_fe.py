@@ -43,7 +43,15 @@ Mises is |sigma_t| and its principal stresses (sigma_t, 0). That is more accurat
 edge's angle) by its sign. Off the free edges (a load or support patch, a keep) the nodal stress is read: von Mises
 over the tension allowable where the two allowables are equal, else the larger of the principal stresses over their
 allowables (a brittle material's criterion). Margins (the brief's) are not applied: utilisation 1 is at the
-allowable."""
+allowable.
+
+**As landed with the forms (spec §5c item 3).** A point load near the edge spreads along the loop nearest it, by arc
+length from its foot (a bearing's patch follows its bore, never jumping across the body to an edge beside it), over
+`PATCH` x h or, where its case has another load within `SPREAD` x h (the points a bearing's or a pressure's load is
+shared to), the distance to the nearest (`case_radii`): the tents then overlap into an even traction, where a row of
+point loads with free edge between them bent the edge between the points, an artefact (the main cap's bore read twice
+the stress it carries). Supports holding one motion twice (three seats on one keep's rigid body) are regularised
+(`REGULAR`), not singular. A loop's corners nearer than `CLUSTER` x h along it are one (a booleans' crumb)."""
 import itertools
 import math
 from dataclasses import dataclass
@@ -64,12 +72,15 @@ NU = 0.3            # Poisson's ratio where the rules give none (a metal's)
 DIVISIONS = 40      # the default edge size h: the square root of the region's area over this
 COARSE = 4.0        # the default largest size inside: this x h
 GRADE = 1.3         # each ring of inner points this much coarser than the last
+CLUSTER = 0.25      # x h: corners this near along a loop are one
 CORNER_DEG = 25.0   # a loop's vertex turning more than this is a corner, kept as a node
 NEAR = 0.6          # an inner point nearer than this x its spacing to a placed one is dropped
 RELAX = 3           # Laplacian passes over the inner nodes
 SPLITS = 12         # rounds of splitting missed segments before the mesh is given up
 PATCH = 1.5         # a point load or support within this x h of the edge is spread over the edge this far round it
+SPREAD = 10.0       # x h: a case's loads this near each other are one distributed load (`case_radii`)
 TIE = 1e-6          # x h: a node this near a keep is tied to it
+REGULAR = 1e-9      # the saddle system's multiplier block, x the stiffness's mean diagonal (redundant supports)
 ACTIVE_ITERS = 30   # rounds of the signed contacts' active set
 PULL = 1e-9         # of the case's largest load: a contact pulling by more than this is let go
 GAUSS = (np.array([[1 / 6, 1 / 6], [2 / 3, 1 / 6], [1 / 6, 2 / 3]]), np.full(3, 1 / 6))
@@ -129,7 +140,19 @@ def resample(xy, h: float, corner_deg: float = CORNER_DEG) -> np.ndarray:
     `corner_deg`) kept: each run between two corners divided evenly. A loop with no corner is divided evenly from its
     first vertex."""
     xy = np.asarray(xy, float)
-    corners = np.flatnonzero(_turns(xy) > math.radians(corner_deg))
+    turns = _turns(xy)
+    corners = np.flatnonzero(turns > math.radians(corner_deg))
+    if len(corners) > 1:
+        # corners nearer than `CLUSTER` x h along the loop (a booleans' crumb: two turns micrometres apart) are one,
+        # the sharpest: a run between them would put nodes on top of each other, which no element can reach
+        s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(np.vstack([xy, xy[:1]]), axis=0).T))])
+        total = s[-1]
+        order = corners[np.argsort(-turns[corners], kind="stable")]
+        kept = []
+        for c in order:
+            if all(min(abs(s[c] - s[k]), total - abs(s[c] - s[k])) >= CLUSTER * h for k in kept):
+                kept.append(c)
+        corners = np.sort(np.array(kept))
     if not len(corners):
         corners = np.array([0])
         periodic = True
@@ -565,6 +588,20 @@ class PlaneSolution:
         return float(max(vals)) if vals else 0.0
 
 
+def case_radii(case, h: float, patch: float = PATCH) -> list:
+    """The radius each of a case's point loads is spread over at the edge: `patch` x `h`, or, where the case has
+    another load within `SPREAD` x `h` (the points a bearing's or a pressure's load is shared to), the distance to the
+    nearest such one: the tents then overlap into an even traction, not a row of point loads with free edge between
+    them (whose bending between the points is an artefact, not the bearing's)."""
+    pts = np.array([[float(p[0]), float(p[1])] for p, _ in case]).reshape(-1, 2)
+    out = []
+    for i, p in enumerate(pts):
+        d = np.hypot(*(np.delete(pts, i, axis=0) - p).T) if len(pts) > 1 else np.zeros(0)
+        d = d[(d > 1e-9) & (d <= SPREAD * h)]
+        out.append(max(patch * h, float(d.min())) if len(d) else patch * h)
+    return out
+
+
 def default_h(region) -> float:
     return math.sqrt(as_region(region).area) / DIVISIONS
 
@@ -581,14 +618,33 @@ def _spread(p, m: TriMesh, keeps, tol, radius, tree, centroids) -> _Spread:
     for k, keep in enumerate(keeps):
         if keep.distance(shapely.Point(p)) <= tol:
             return _Spread(keep=k)
+    # the loop nearest the point, and on it the edges within `radius` of the nearest point along the loop (by arc
+    # length: a bearing's patch follows its bore, never jumping across the body to an edge beside it)
     nodes, w = [], []
-    for e in edges(m):
+    best = None
+    for ring, e in enumerate(edges(m)):
         a, b = m.nodes[e[:, 0]], m.nodes[e[:, 2]]
-        d = shapely.distance(shapely.points(m.nodes[e[:, 1]]), shapely.Point(p))
+        segs = shapely.linestrings(np.stack([a, b], axis=1))
+        d = shapely.distance(segs, shapely.Point(p))
+        k = int(np.argmin(d))
+        if best is None or d[k] < best[0]:
+            best = (float(d[k]), ring, k)
+    if best is not None and best[0] < radius:
+        _, ring, k0 = best
+        e = edges(m)[ring]
+        a, b = m.nodes[e[:, 0]], m.nodes[e[:, 2]]
         L = np.hypot(*(b - a).T)
-        near = d < radius
-        for (i, j, k), ln, dd in zip(e[near], L[near], d[near]):
-            wt = ln * (1 - dd / radius)
+        s = np.concatenate([[0.0], np.cumsum(L)])
+        total = s[-1]
+        ab = b[k0] - a[k0]
+        t = float(np.clip((p - a[k0]) @ ab / max(float(ab @ ab), 1e-300), 0.0, 1.0))
+        foot = s[k0] + t * L[k0]
+        mid = (s[:-1] + s[1:]) / 2
+        g = np.abs(mid - foot)
+        g = np.minimum(g, total - g)
+        near = g < radius
+        for (i, j, k), ln, gg in zip(e[near], L[near], g[near]):
+            wt = ln * (1 - gg / radius)
             nodes += [i, j, k]
             w += [wt / 6, 4 * wt / 6, wt / 6]
     if nodes and sum(w) > 0:
@@ -683,8 +739,8 @@ def solve(region, brief: Brief2D, rules: GrowRules, *, h: float | None = None, h
     for case in brief.cases:
         f = np.zeros(nr)
         big = 0.0
-        for p, fv in case:
-            sp_ = _spread(p, m, keeps, tol, radius, tree, cents)
+        for (p, fv), r in zip(case, case_radii(case, h, patch)):
+            sp_ = _spread(p, m, keeps, tol, r, tree, cents)
             if sp_.keep is None:
                 patched[sp_.nodes] = True
             fv = np.array([float(fv[0]), float(fv[1])])
@@ -718,7 +774,11 @@ def _solve_active(Kr, C, f, cons, scale, big):
     for _ in range(ACTIVE_ITERS):
         A_ = C[active]
         na = len(A_)
-        M = sp.bmat([[Kr, scale * sp.csr_matrix(A_.T)], [scale * sp.csr_matrix(A_), None]], format="csc") \
+        # the multipliers' block a hair negative: supports that hold the same motion twice (three seats along one
+        # keep's rigid body, a guide and a contact at one point) leave the saddle system singular; regularised, the
+        # redundant ones share their reaction (the least-norm split) and each is held to REGULAR of the motion
+        M = sp.bmat([[Kr, scale * sp.csr_matrix(A_.T)],
+                     [scale * sp.csr_matrix(A_), -REGULAR * scale * sp.identity(na, format="csr")]], format="csc") \
             if na else Kr
         rhs = np.concatenate([f, np.zeros(na)])
         try:

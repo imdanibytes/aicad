@@ -24,7 +24,10 @@ class GrowRules:
     An orthotropic material (wood along its grain, a print across its layers) gives `along`, the direction in the plane
     (degrees mod 180 to the u axis) that `tension`, `compression` and `modulus` hold along, and `across`, the
     `(tension, compression, modulus)` at right angles to it; a member between reads Hankinson's formula (`at`). None
-    (the default): the same in every direction."""
+    (the default): the same in every direction.
+
+    `edge_kt`: the stress concentration a free edge may carry, its peak over its mean (`grown_ok`'s plane-stress read,
+    spec §5c): 1.3 unless the process sets its own."""
 
     min_member: float
     min_gap: float
@@ -40,6 +43,7 @@ class GrowRules:
     modulus: float = 200_000.0
     along: float | None = None
     across: tuple | None = None
+    edge_kt: float = 1.3
 
     def at(self, angle: float) -> tuple:
         """`(tension, compression, modulus)` of a member at `angle` (degrees to the u axis): the rules' own where
@@ -66,7 +70,9 @@ class Brief2D:
     `supports`: ((u, v), fixes) with fixes "uv", "u" or "v" (held both ways along those axes) or a signed contact
     "u+", "u-", "v+", "v-", combinable ("u+v", "u-v+"): a face that can only push the body the way its sign names
     (a register, a seat; it never pulls); any other string raises GrowError; `thickness` (mm) the extrusion's; `margin` the safety
-    factor on the allowables."""
+    factor on the allowables. `holes`: the holes the brief states (`Grow.hole`), each `((u, v), bore radius,
+    ring's outer radius)`: each is also a keep (its ring, in `keep`) and an avoid (its bore, in `avoid`); listed here
+    so the form draws them as exact circles and `grown_ok` reads their walls and roundness."""
 
     space: tuple
     keep: tuple
@@ -75,6 +81,7 @@ class Brief2D:
     supports: tuple
     thickness: float
     margin: float = 3.0
+    holes: tuple = ()
 
 
 @dataclass(frozen=True)

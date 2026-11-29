@@ -64,10 +64,13 @@ from aicad.refs.tags import Tag, TagTable
 CHORD = 0.001        # mm: a sketch's curves sampled this close (under the form's TOL/2, 0.005mm)
 IN_PLANE = math.radians(1.0)    # a part direction given for the plane lies within this of it
 LOAD_AGREES = math.radians(10.0)  # a port's stated load and the load put at it agree within this
+GRID = 24            # a circle's grid of angles is a multiple of this many steps round
 ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
-_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__))
+_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__),
+            *(Path(grow_form.__file__).with_name(f"{m}.py")
+              for m in ("forms_even", "even", "plane_fe", "biarc", "symmetry", "draft", "draft_outline")))
 VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
@@ -152,10 +155,12 @@ def _outline(sketch, offset=(0.0, 0.0)) -> list:
 
 def _arc_points(c, r: float, a0: float, a1: float) -> list:
     """Points on the arc radius `r` about `c` from angle `a0` to `a1` (radians, either way), ends included: between
-    them the angles of the radius's own grid (a whole number of steps round, each `CHORD` off the arc at most, from
-    +u), so two arcs on one circle (a ring keep's bore and the avoid's) share their vertices and the booleans meet
+    them the angles of the radius's own grid (a whole number of steps round, a multiple of `GRID`, each `CHORD` off
+    the arc at most, from +u: so a circle about a symmetric brief's centre is as symmetric as the brief), so two arcs on one circle (a ring keep's bore and the avoid's) share their vertices and the booleans meet
     no crossing chords."""
     n = math.ceil(2 * math.pi / (2 * math.acos(max(-1.0, 1 - CHORD / r))))
+    n = GRID * math.ceil(n / GRID)  # a multiple of 24: the grid maps onto itself under every mirror through +u and
+    #                                 every turn of order 2, 3, 4, 6, 8, 12 (a circle sampled on it stays symmetric)
     step = 2 * math.pi / n
     lo, hi = min(a0, a1), max(a0, a1)
     grid = [k * step for k in range(math.floor(lo / step) + 1, math.ceil(hi / step))]
@@ -259,13 +264,21 @@ def _merged(forces: list) -> tuple:
     return tuple(out)
 
 
-def brief_of(feature: Grow, frame_of) -> tuple[Brief2D, Frame]:
+def brief_of(feature: Grow, frame_of, wall: float = 0.0) -> tuple[Brief2D, Frame]:
     """`(brief, plane frame)`: the feature's brief in its plane's (u, v); `frame_of(ref)` gives a frame ref's frame in
-    the part's own axes as the feature applies."""
+    the part's own axes as the feature applies. A stated hole (`Grow.hole`) is a whole ring kept (its wall, or
+    `wall` where it gives none: the process's least member), its bore avoided (after the feature's own avoids) and
+    listed in `holes`."""
     plane = _Plane(feature, frame_of)
-    keeps = []
+    keeps, bores, holes = [], [], []
     for k in feature.keeps:
-        if k.kind == "ring":
+        if k.kind == "hole":
+            c = plane.point(k.at)
+            ring = dataclasses.replace(k, wall=k.wall or wall, span=None)
+            keeps.append(_ring(c, ring))
+            bores.append(tuple(_arc_points(c, k.inner, 0.0, 2 * math.pi)[:-1]))
+            holes.append((tuple(map(float, c)), float(k.inner), float(k.inner + ring.wall)))
+        elif k.kind == "ring":
             keeps.append(_ring(plane.point(k.at), k))
         elif k.kind == "boss":
             keeps.append(_outline(k.sketch, plane.point(k.at)))
@@ -294,8 +307,8 @@ def brief_of(feature: Grow, frame_of) -> tuple[Brief2D, Frame]:
     cases = tuple(_merged([f for load in case for f in _loads(plane, load, feature.thickness)])
                   for case in feature.cases)
     brief = Brief2D(space=(tuple(_outline(feature.space)),), keep=tuple(tuple(k) for k in keeps),
-                    avoid=tuple(tuple(_outline(a)) for a in feature.avoid), cases=cases, supports=tuple(supports),
-                    thickness=feature.thickness, margin=feature.margin)
+                    avoid=tuple(tuple(_outline(a)) for a in feature.avoid) + tuple(bores), cases=cases,
+                    supports=tuple(supports), thickness=feature.thickness, margin=feature.margin, holes=tuple(holes))
     return brief, plane.frame
 
 
@@ -402,6 +415,8 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
     `GrowFormError`, each as the feature's error."""
     brief, plane = brief_of(feature, frame_of)
     rules = rules_of(feature, profile, plane)
+    if any(k.kind == "hole" and not k.wall for k in feature.keeps):
+        brief, plane = brief_of(feature, frame_of, wall=rules.min_member)
     form = feature.form if feature.form is not None else DEFAULT_FORM
     if form not in grow_form.FORMS:
         raise _error(feature, f"Grow form {form!r} is not a form; the forms are {', '.join(sorted(grow_form.FORMS))}")

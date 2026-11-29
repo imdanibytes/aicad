@@ -1,0 +1,412 @@
+"""The core's forms drawn from the evened outline (grown bodies spec §5c item 3), and the brief's holes drawn exact
+(§5b item 4). Pure numerics (numpy, scipy, shapely): never imports OCP.
+
+Each form first draws its region as `kernel.grow.form` does (the members' union, closed, opened, clipped to the
+space, its openings ruled), then `even`s it (`kernel.grow.even`: the free edges moved until the stress along them is
+even, the keeps, the holes, the avoids and the space's limit fixed, the brief's symmetry kept), then fits its outline
+in its own way. Under a taper the far face is evened (the thinnest section, the one `grown_ok` reads) and the near
+face drawn `thickness · tan(taper)` outside it (mitred, the erosion's inverse); soft's and smooth's evened outline is
+then opened and closed to the form's own radii (`_tidy`), so the mesh's ripples where a free edge meets a fixed one
+go:
+
+- **soft**: each free run of the evened outline fitted with tangent-continuous lines and arcs (`kernel.grow.biarc`),
+  each run on the space's, an avoid's or a keep's outline fitted exact as before (`form._fit_open`); a free run joins
+  a forced one tangent where the evened outline already meets it within `JOIN_DEG`, else at the corner it makes. So
+  the outline is straight or smoothly curving, a corner only where the free edge meets a fixed face at an angle;
+- **smooth**: the evened outline's free runs as smooth's splines (`form._smooth_fit`, G2, outward only);
+- **boxy**: the members' rectangles kept, straight on their directions, with sharp (or chamfered) outside corners;
+  only the inside corners change: each is rounded to the largest radius of `BOXY_RADII` x the inside radius whose
+  fillet the evening filled at least `BOXY_FILL` of (the evened radius, snapped to a ladder so the cutter list stays
+  short), so a loaded inside corner gets the radius the stress asks for and an idle one keeps the least. Where its
+  own sharp corners hold the evening off, soft's evened outline says how far each corner fills.
+
+Where evening cannot run (the section has no free edge, or no solve: a load off the body) or its fit breaks a promise
+(`form._promises`), the form's own drawing stands.
+
+**Holes** (`exact_holes`): after the form, every segment lying on a declared hole's bore or its ring's outer circle
+(to `SNAP`) is replaced by the exact arc of that circle (a whole loop on it by two half circles), its neighbours'
+ends moved onto it: a hole stays round, never fitted or smoothed. **Slender openings** (`fill_slender`): an opening
+between members more than `SLENDER` times as long as it is wide, whose long axis lies along none of the members
+round it (within `ALONG_DEG`), is filled: a slot no load path made."""
+import math
+
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Polygon
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
+
+from aicad.core.grow_types import (
+    Brief2D,
+    GrowError,
+    GrownLoop,
+    GrowRules,
+    Layout,
+    Region,
+)
+from aicad.kernel.grow import biarc, draft_outline
+from aicad.kernel.grow import even as grow_even
+from aicad.kernel.grow import form as F
+
+ROUNDS = 80          # evening's rounds for a form
+JOIN_DEG = 30.0      # a free run meeting a forced one within this is joined to it tangent
+BOXY_RADII = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0)  # boxy's inside radii, x the process's inside radius
+BOXY_FILL = 0.5      # a boxy inside corner takes a radius whose fillet the evening filled at least this much of
+SNAP = 0.02          # mm: a segment this near a hole's circle all along lies on it
+SLENDER = 4.0        # an opening longer than this many times its width (off its members' lines) is filled
+ALONG_DEG = 15.0     # an opening's long axis this near a member's line lies along it
+
+
+def evened(x: Polygon, brief: Brief2D, rules: GrowRules, layout: Layout | None = None, members=None) -> Polygon:
+    """`x` with its free edges evened (`even.evening`), or `x` itself where evening cannot run or leaves it. Under a
+    taper the far face is evened (the thinnest section, the one `grown_ok` reads: `x` eroded by `thickness ·
+    tan(taper)`, its keeps put back) and the near face drawn that far outside it, except off a keep's face (machined
+    square, not drafted). `members` (the form's own member shapes) are put back: the evening may thin an idle stretch,
+    never a member under its sized width. Given the `layout`, the evened outline is tidied as the form's own region
+    is (`_tidy`: no ripple tighter than the form's radii)."""
+    if not any(len(case) for case in brief.cases):
+        return x   # nothing loads it: no stress to even
+    allowed = F._allowed(brief)
+    keeps = F._keeps(brief, allowed)
+    d = brief.thickness * math.tan(math.radians(rules.taper_deg))
+    src, fixed = x, ()
+    if d > 0:
+        # the far face's share of each avoid's outline (eroded with it) stays put: moved, a room's or a bore's curve
+        # came back from the near face's offset in slivers a taper closes (the engine mount's head room)
+        fixed = tuple(Polygon(a).buffer(d, join_style="mitre", mitre_limit=1e3).boundary for a in brief.avoid)
+        src = unary_union([x.buffer(-d, join_style="mitre", mitre_limit=1e3),
+                           *[k.intersection(x) for k in keeps]]).buffer(0)
+        if not isinstance(src, Polygon) or len(src.interiors) != len(x.interiors):
+            return x
+    try:
+        got = grow_even.evening(src, brief, rules, fixed=fixed, max_iter=ROUNDS, grow=True)
+    except GrowError:
+        return x
+    p = got.polygon
+    if got.kept == 0 or not isinstance(p, Polygon) or not p.is_valid or p.is_empty:
+        return x
+    if d > 0:
+        # mitred, the inverse of the far face's erosion (a round join leaves arcs of radius d the taper closes), and
+        # not past a keep's face the body did not run on past (machined square, not drafted)
+        p = _out(p, d, allowed, keeps, x)
+    if members is not None:
+        p = unary_union([p, members.intersection(allowed)])
+    if layout is not None:
+        p = _tidy(p, layout, brief, rules, allowed, keeps)
+    p = F._symmetric(p, brief, rules, allowed, layout)
+    if not isinstance(p, Polygon) or not p.is_valid or len(p.interiors) != len(x.interiors):
+        return x
+    return p
+
+
+def _out(p, by: float, allowed, keeps, ref=None):
+    """`p` grown `by` (mitred), cut to the space, the keeps put back, and not grown past a keep's face where `ref`
+    (else `p`) does not run on past it (round a keep's corners it may: a step there would leave a sliver; where the
+    corner is on the space's edge, the body then runs on `by` past the keep's face, a carry-over)."""
+    ref = p if ref is None else ref
+    q = p.buffer(by, join_style="mitre", mitre_limit=5.0).intersection(allowed)
+    if keeps:
+        kept = unary_union(keeps)
+        off = kept.buffer(by, join_style="mitre", mitre_limit=5.0).difference(kept).difference(ref)
+        if not off.is_empty:
+            off = off.difference(unary_union([shapely.Point(c).buffer(3 * by) for c in _corners(keeps)]))
+            q = q.difference(off)
+    q = unary_union([q, *keeps])
+    return q if isinstance(q, Polygon) and q.is_valid and len(q.interiors) == len(p.interiors) else p
+
+
+def _corners(keeps, deg: float = 30.0) -> list:
+    """The keeps' corners: their outlines' vertices turning more than `deg`."""
+    out = []
+    for k in keeps:
+        for ring in (k.exterior, *k.interiors):
+            q = np.asarray(ring.coords)[:-1]
+            a, b = q - np.roll(q, 1, axis=0), np.roll(q, -1, axis=0) - q
+            turn = np.degrees(np.abs(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(axis=1))))
+            out += [tuple(v) for v in q[turn > deg]]
+    return out
+
+
+def _tidy(p, layout: Layout, brief: Brief2D, rules: GrowRules, allowed, keeps):
+    """The evened outline opened to soft's outside radius and closed to its inside radius, as `form._region` draws
+    soft's region (the keeps put back): the mesh's ripples where a free edge meets a fixed one (a few tenths of a
+    millimetre, arcs a taper would close) go, the evened curves, far wider, stay."""
+    close_r = max(2 * rules.inside_r, 0.5 * rules.min_member)
+    open_r = min(rules.outside_r, 0.45 * rules.min_member)
+    if open_r > 0:
+        p = unary_union([F._open(p, open_r, lines=F._centrelines(layout, allowed)), *keeps])
+    p = F._close(p, 1.1 * close_r).intersection(allowed)
+    return unary_union([p, *keeps])
+
+
+# --- soft --------------------------------------------------------------------------------------------------------
+
+
+def soft(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
+    """Soft from the evened outline (see the module), else soft's own drawing."""
+    x, allowed, keeps = F._soft_shape(layout, brief, rules)
+    xe = evened(x, brief, rules, layout, F._strips(layout))
+    if xe is not x:
+        for tol in (biarc.TOL, biarc.TOL / 4):
+            # fitted to the outline a tolerance out (cut to the space): the arcs stray either side of what they fit,
+            # and a member must not come out under its width
+            region = _soft_fit(_out(xe, tol, allowed, keeps), allowed, keeps, tol)
+            if region is not None and F._promises(region, xe, allowed, keeps, rules) and not _closes(region, brief,
+                                                                                                    rules):
+                return region
+    return F._exact(x)
+
+
+def _closes(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
+    """The form's taper would close a side of `region` (`draft_outline.closes`: a fitted arc tighter than the taper's
+    offset); its own drawing stands then."""
+    d = brief.thickness * math.tan(math.radians(rules.taper_deg))
+    if d <= 0:
+        return False
+    return draft_outline.closes(region, d)
+
+
+def _forced_edges(p: np.ndarray, forced) -> np.ndarray:
+    """Edge k (p[k] to p[k+1]) lies on `forced` (the space's, an avoid's or a keep's outline)."""
+    on = shapely.distance(shapely.points(p), forced) <= F._ON
+    mids = (p + np.roll(p, -1, axis=0)) / 2
+    edge = on & np.roll(on, -1) & (shapely.distance(shapely.points(mids), forced) <= F._ON)
+    return F._noise_forced(edge, np.hypot(*(np.roll(p, -1, axis=0) - p).T))
+
+
+def _soft_fit(xe: Polygon, allowed, keeps, tol: float) -> Region | None:
+    forced = unary_union([allowed.boundary, *[k.boundary for k in keeps]])
+    p = orient(xe, 1.0)
+    try:
+        outer = _soft_loop(p.exterior, forced, tol)
+        holes = tuple(_soft_loop(r, forced, tol) for r in p.interiors)
+    except (ValueError, np.linalg.LinAlgError):
+        return None
+    return Region((outer,), holes)
+
+
+def _soft_loop(ring, forced, tol: float) -> GrownLoop:
+    p = F._ring(ring.coords)
+    edge = _forced_edges(p, forced)
+    if not edge.any():
+        return GrownLoop(tuple(biarc.fit_closed(p, tol)))
+    if edge.all():
+        return GrownLoop(tuple(F._fit_closed(p)))
+    first = int(np.argmax(edge & ~np.roll(edge, 1)))
+    order = np.roll(np.arange(len(p)), -first)
+    e, pts = edge[order], p[order]
+    runs, k, n = [], 0, len(p)
+    while k < n:
+        j = k
+        while j < n and e[j] == e[k]:
+            j += 1
+        runs.append((bool(e[k]), np.vstack([pts, pts[:1]])[k:j + 1]))
+        k = j
+    fitted = [F._fit_open(w) if on else None for on, w in runs]
+    out = []
+    for i, (on, w) in enumerate(runs):
+        if on:
+            out += fitted[i]
+            continue
+        before, after = fitted[i - 1], fitted[(i + 1) % len(runs)]
+        curve = biarc.Curve(w, False)
+        t0 = _joined(F._heading(before[-1], True) if before else None, curve.tangent(0.0))
+        t1 = _joined(F._heading(after[0], False) if after else None, curve.tangent(curve.length))
+        out += biarc.fit_open(w, t0, t1, tol) if len(w) > 2 else F._fit_open(w)
+    return GrownLoop(tuple(out))
+
+
+def _joined(neighbour, own):
+    """The neighbour's tangent where the run's own is within `JOIN_DEG` of it (a tangent join), else None (the
+    run's own: a corner)."""
+    if neighbour is None:
+        return None
+    return neighbour if F._turn(np.asarray(neighbour), np.asarray(own)) <= JOIN_DEG else None
+
+
+# --- smooth ------------------------------------------------------------------------------------------------------
+
+
+def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
+    """Smooth's splines fitted to the evened outline, else to smooth's own region."""
+    x, allowed, keeps = F._smooth_shape(layout, brief, rules)
+    xe = evened(x, brief, rules, layout, F._tapered(layout))
+    if xe is not x:
+        region = F._smooth_fit(xe, x, allowed, keeps, rules)
+        if F._promises(region, xe, allowed, keeps, rules):   # valid, in the space, the keeps held
+            return region
+    return F._smooth_fit(x, x, allowed, keeps, rules)
+
+
+# --- boxy --------------------------------------------------------------------------------------------------------
+
+
+def boxy(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
+    """Boxy's rectangles with each inside corner rounded to the radius the evening asks for (see the module)."""
+    open_r = min(rules.outside_r, 0.45 * rules.min_member)
+    x, allowed, keeps = F._region(F._rectangles(layout), layout, brief, rules, close_r=rules.inside_r + F.TOL,
+                                  open_r=open_r, bevel=True)
+    if rules.inside_r <= 0:
+        return F._exact(x)
+    xe = evened(x, brief, rules)
+    if xe is x:
+        # its sharp corners can hold the evening off (no round lowers both the peak and the unevenness): soft's
+        # outline, evened, asks for the same fillets at the same inside corners
+        soft_x = F._soft_shape(layout, brief, rules)[0]
+        xe = evened(soft_x, brief, rules)
+        if xe is soft_x:
+            return F._exact(x)
+    rounded = _boxy_corners(x, xe, rules, allowed, keeps)
+    if rounded is not x:
+        region = F._exact(rounded)
+        if F._promises(region, rounded, allowed, keeps, rules):
+            return region
+    return F._exact(x)
+
+
+def _boxy_corners(x, xe, rules: GrowRules, allowed, keeps):
+    """`x` with its inside corners rounded to the evened radii (see the module); `x` itself where none changes."""
+    gain = xe.difference(x)
+    holes = len(x.interiors)
+    taken = []
+    for f in sorted(BOXY_RADII[1:], reverse=True):
+        r = f * rules.inside_r + F.TOL
+        closed = F._close(x, r).intersection(allowed)
+        for piece in F._polys(closed.difference(x)):
+            if piece.area < 1e-6 or any(t.buffer(F.TOL).contains(piece) for t in taken):
+                continue
+            if gain.intersection(piece).area < BOXY_FILL * piece.area:
+                continue
+            y = unary_union([x, piece.buffer(F._HAIR, join_style="mitre").intersection(allowed)])
+            if not isinstance(y, Polygon) or len(y.interiors) != holes:
+                continue   # it bridges an opening: not a corner
+            taken.append(piece)
+    if not taken:
+        return x
+    y = unary_union([x, *[t.buffer(F._HAIR, join_style="mitre") for t in taken], *keeps]).intersection(allowed)
+    y = unary_union([y, *keeps])
+    return y if isinstance(y, Polygon) and y.is_valid and len(y.interiors) == holes else x
+
+
+EVENED = {"soft": soft, "boxy": boxy, "smooth": smooth}
+
+
+# --- holes ---------------------------------------------------------------------------------------------------------
+
+
+def _on_circle(seg, c, r) -> bool:
+    q = F.segment_points(seg, 0.1)
+    return bool(np.abs(np.hypot(*(q - c).T) - r).max() <= SNAP)
+
+
+def _onto(p, c, r) -> tuple:
+    d = np.asarray(p, float) - c
+    return biarc._pt(c + r * d / max(float(np.hypot(*d)), 1e-300))
+
+
+def _moved_end(seg, at, end: bool):
+    """`seg` with its end (or start) moved to `at`."""
+    if seg[0] == "spline":
+        pts = list(seg[1])
+        pts[-1 if end else 0] = at
+        return ("spline", tuple(pts), seg[2])
+    return F._moved(seg, end=at) if end else F._moved(seg, start=at)
+
+
+def _whole(c, r, ccw: bool) -> tuple:
+    a = biarc._pt(c + np.array([r, 0.0]))
+    b = biarc._pt(c - np.array([r, 0.0]))
+    cc = biarc._pt(c)
+    return (("arc", a, b, cc, ccw), ("arc", b, a, cc, ccw))
+
+
+def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
+    segs = list(loop.segments)
+    n = len(segs)
+    for c, r in circles:
+        on = [_on_circle(s, c, r) for s in segs]
+        if not any(on):
+            continue
+        if all(on):
+            sweep = 0.0
+            for s in segs:   # which way round: the signed area's sign
+                q = F.segment_points(s, 0.5)
+                sweep += float(np.sum((q[:-1, 0] - c[0]) * (q[1:, 1] - c[1]) - (q[1:, 0] - c[0]) * (q[:-1, 1] - c[1])))
+            return GrownLoop(_whole(c, r, sweep > 0))
+        start = next(k for k in range(n) if on[k] and not on[k - 1])
+        order = [(start + k) % n for k in range(n)]
+        out, k = [], 0
+        while k < n:
+            i = order[k]
+            if not on[i]:
+                out.append(segs[i])
+                k += 1
+                continue
+            j = k
+            while j < n and on[order[j]]:
+                j += 1
+            run = [segs[order[m]] for m in range(k, j)]
+            p0, p1 = _onto(run[0][1], c, r), _onto(run[-1][2], c, r)
+            mid = F.segment_points(run[len(run) // 2], 0.5)
+            mid = mid[len(mid) // 2]
+            a, b = np.asarray(p0) - c, mid - c
+            ccw = bool(a[0] * b[1] - a[1] * b[0] > 0) if math.dist(p0, mid) > 1e-6 else bool(run[0][4]) \
+                if run[0][0] == "arc" else True
+            out.append(("arc", p0, p1, biarc._pt(c), ccw))
+            k = j
+        # the neighbours' ends onto the arcs
+        m = len(out)
+        for idx in range(m):
+            s = out[idx]
+            if s[0] == "arc" and math.dist(s[3], biarc._pt(c)) < 1e-12 and abs(math.dist(s[1], s[3]) - r) < 1e-9:
+                prev, nxt = out[idx - 1], out[(idx + 1) % m]
+                out[idx - 1] = _moved_end(prev, s[1], True)
+                out[(idx + 1) % m] = _moved_end(nxt, s[2], False)
+        segs, n = out, len(out)
+    return GrownLoop(tuple(segs))
+
+
+def exact_holes(region: Region, brief: Brief2D) -> Region:
+    """`region` with every declared hole's bore and ring drawn as exact circles (see the module)."""
+    if not brief.holes:
+        return region
+    circles = []
+    for c, rb, ro in brief.holes:
+        cc = np.asarray(c, float)
+        circles += [(cc, float(rb)), (cc, float(ro))]
+    return Region(tuple(_snap_loop(x, circles) for x in region.outer),
+                  tuple(_snap_loop(x, circles) for x in region.holes))
+
+
+# --- slender openings ----------------------------------------------------------------------------------------------
+
+
+def fill_slender(x, layout: Layout, brief: Brief2D, allowed):
+    """`x` with each slender opening off its members' lines filled (see the module)."""
+    fills = []
+    avoid = unary_union([F._poly(a) for a in brief.avoid]) if brief.avoid else None
+    for p in F._polys(x):
+        for ring in p.interiors:
+            hole = Polygon(ring)
+            if avoid is not None and hole.intersection(avoid).area > 1e-6:
+                continue   # an avoid's (a bore's, a stated hole's): not generated
+            if hole.area < 1e-9:
+                continue
+            width = 2 * F._inradius(hole)
+            if width <= 0 or hole.area / width <= SLENDER * width:
+                continue
+            axis = _long_axis(hole)
+            near = [m for m in layout.members if math.dist(m.a, m.b) > 1e-9
+                    and LineString([m.a, m.b]).distance(hole) <= m.width + width]
+            along = any(F._turn(axis, np.subtract(m.b, m.a) / math.dist(m.a, m.b)) <= ALONG_DEG
+                        or F._turn(axis, np.subtract(m.a, m.b) / math.dist(m.a, m.b)) <= ALONG_DEG for m in near)
+            if not along:
+                fills.append(hole.buffer(F._HAIR, join_style="mitre").intersection(allowed))
+    return unary_union([x, *fills]) if fills else x
+
+
+def _long_axis(poly) -> np.ndarray:
+    q = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    a, b = q[1] - q[0], q[2] - q[1]
+    d = a if np.hypot(*a) >= np.hypot(*b) else b
+    return d / max(float(np.hypot(*d)), 1e-300)

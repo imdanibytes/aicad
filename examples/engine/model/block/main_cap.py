@@ -5,8 +5,10 @@ along x.
 
 The brief, in the cap's cross-section (the plane x = -width/2, u along y, v along z; the body swept `width` along x):
 
-- **space**: the box the cap has always had in the block's register slot, y -48..48 by z -40..0 (`CAP_SEAT_Y`,
-  `CAP_H`): the slot's sides at y +-48, the bolts' heads seated at z -40 (their 60mm length is fixed by it).
+- **space**: the box in the block's register slot, y -48..48 by z -50..0 (`CAP_SEAT_Y`, `CAP_H`): the slot's sides
+  at y +-48, the bolts' heads seated at z -50 (their 70mm length is fixed by it). 50 deep, not the box cap's 40: the
+  plane-stress read (`grown_ok`, spec §5c) found the cap bending under the bore, which the frame read did not see; 40
+  left 13mm under the bore, where even a solid cap reached a margin of 2.1.
 - **keep**: each bolt's column, y 28.5..48 over the full depth: the M10 clearance hole (5.5 radius) with a 4mm wall
   inside it, the hex head's seat under it, the register side outside it and the joint face over it. Kept rigid by the
   layout (grown bodies spec §4), so the column is one interface, not a structure to be grown.

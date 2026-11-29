@@ -13,7 +13,7 @@ brief in three processes and forms, to show the process and the form shaping the
   would creep at its 80-100C; its allowables are read at room temperature.
 
 In its own axes, the origin on the crank's axis at the mount's x: the plane at x -thickness/2, u along y, v along z;
-the body swept 24mm along x. Interfaces kept solid: the foot (u 104 to 124, v -45 to 0) on the boss's milled face,
+the body swept 60mm along x (the boss's width; the milled variant 40). Interfaces kept solid: the foot (u 104 to 124, v -45 to 0) on the boss's milled face,
 its two M10s through it along y; the pad (u 175 to 205, 12mm thick) on the isolator's top plate at v -70, the
 isolator's M10 stud up through it. Kept empty (avoid): a room behind the foot, open upward, for the bolts' heads and
 a spanner onto them (its floor curving tangent off the foot's face, so no inside corner meets it), and the pad's
@@ -116,6 +116,8 @@ class MilledMountBracket(MountBracket):
     process = "cnc"
     material = "aluminium_6061"
     form = "boxy"
+    thickness: Length = 40 * mm  # the plate: 6061's allowable meets margin 3 at 40 (plane stress 3.3), where the cast
+    #                              A356 needs 60; and the cutter reaches the corners a third of 40 deep
 
     def finish(self):
         """Milled all over: nothing more to mark."""

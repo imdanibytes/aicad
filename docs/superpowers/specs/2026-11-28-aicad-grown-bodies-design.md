@@ -301,6 +301,27 @@ past 3.85); the main cap's square run-on past each column's seat meets the draft
 corner (`cast-draft` and `cast-inside-corner` warnings); smooth's own fit can shrink a hollow under
 `hollow_cost` (as before this round; `test_fuzz_grow_form`).
 
+## 5d. Flanged sections: a web with rims, for parts that bend (2026-11-29)
+
+The plane-stress read (§5c) showed what the truss could not: the proofs bend, and a flat extrusion resists bending
+only by depth, so the evened main cap had to grow 50mm deep and 471g, and the cast mount 60mm thick. Light castings
+beat bending with section, not bulk: a thin web carrying shear and thick rims along its free edges carrying the
+bending stress (an I or channel in section), as every cast cap, bracket and con-rod does.
+
+- **`Grow(..., section="flat" | "flanged")`**, flanged the default for cast and mould where the process allows it,
+  flat for sheet, cut and plate cnc. A flanged body is the grown outline extruded at the web's thickness `t_w`
+  (centred, at least the process's min wall), plus a rim along each free edge at the full `thickness` and width `b`
+  (sized), plus every keep and hole ring at full thickness. Rim and web meet on the process's inside radius.
+- **Analysis:** plane stress of the web with each rim as a curved beam bonded along the edge (axial and bending, its
+  own section), so a rim's stress is its own and the web's edges are not the free edges any more. Evening (§5c) then
+  evens the rims' stress along their length, and the sizer picks `t_w` and each rim's `b` for least mass at the
+  margin (web shear and buckling between rims as a plate, rim lateral buckling as a beam).
+- **Form and draft:** rims are drawn as offsets of the outline inward by `b`; the pockets between them are drafted
+  for the pull and cored or not per the process's hollow rule. Machined faces (keeps) stay square.
+- **Checks:** `grown_ok` reads web and rims: least margin, edge Kt along each rim, web buckling, and mass against the
+  flat body of the same brief. Proof: the main cap and the cast mount, flanged, against their flat v2 and the
+  original box cap, all read by the same plane-stress check.
+
 ## 6. Checks
 
 - **`grown_ok`** (yielded by `Grow` itself, fast): the drawn body re-solved as a frame, each member's section measured

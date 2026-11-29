@@ -27,7 +27,10 @@ class GrowRules:
     (the default): the same in every direction.
 
     `edge_kt`: the stress concentration a free edge may carry, its peak over its mean (`grown_ok`'s plane-stress read,
-    spec §5c): 1.3 unless the process sets its own."""
+    spec §5c): 1.3 unless the process sets its own.
+
+    `section`: the body's section where the `Grow` names none (spec §5d): "flat" (the outline swept at the full
+    thickness) or "flanged" (a web with rims round it: a casting's or a moulding's whose faces the mould draws)."""
 
     min_member: float
     min_gap: float
@@ -44,6 +47,7 @@ class GrowRules:
     along: float | None = None
     across: tuple | None = None
     edge_kt: float = 1.3
+    section: str = "flat"
 
     def at(self, angle: float) -> tuple:
         """`(tension, compression, modulus)` of a member at `angle` (degrees to the u axis): the rules' own where
@@ -132,3 +136,15 @@ class Region:
 
     outer: tuple
     holes: tuple
+
+
+SECTIONS = ("flat", "flanged")
+
+
+@dataclass(frozen=True)
+class Flanged:
+    """A flanged section's figures (grown bodies spec §5d): the web's thickness `web` (centred in the body's
+    thickness) and the width `rim` (mm, in the plane) of the full-thickness rim along every edge of the outline."""
+
+    web: float
+    rim: float

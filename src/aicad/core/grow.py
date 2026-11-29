@@ -17,8 +17,10 @@ projected onto the plane), a sketch is placed in the plane by `.at(u, v)` (or `.
 the thinnest member, the corner radii, the taper and the allowables; `min_member=` and `round=` override its thinnest
 member and its corner radii.
 
-Faces: `start` (on the plane), `end` (the far face), `side` (every grown side face) and `keep[i]` (the side faces
-lying on keep i's outline: a boss's flanks, a ring's bore). Each `Grow` brings its own check, `grown_ok`
+Faces: `start` (on the plane), `end` (the far face), `side` (every grown side face), `keep[i]` (the side faces
+lying on keep i's outline: a boss's flanks, a ring's bore) and `pocket` (a flanged body's pockets: `section=`, a thin
+web with full-thickness rims along its edges, grown bodies spec §5d; a casting's and a moulding's default where the
+mould draws its faces). Each `Grow` brings its own check, `grown_ok`
 (`GrownOk`, `grown_checks`): each member's section read from the part's body as built (every feature after the
 `Grow` included), the frame re-solved, and every member's strength and buckling held to the margin.
 
@@ -31,7 +33,9 @@ from aicad.core.datums import frame_refs
 from aicad.core.declaration import Declaration, Measured
 from aicad.core.directions import DIRECTIONS
 from aicad.core.features import _face_refs
-from aicad.core.graph import Feature, ModelError, Ref, bad_feature_args as _args
+from aicad.core.graph import Feature, ModelError, Ref
+from aicad.core.graph import bad_feature_args as _args
+from aicad.core.grow_types import SECTIONS
 from aicad.core.part import Port
 from aicad.core.sketch import Sketch
 from aicad.core.sketch_path import SketchPath
@@ -165,14 +169,18 @@ class Grow(Feature):
     (`Grow.force`, `Grow.bearing`, `Grow.pressure`): a list (one case) or a list of lists (cases); `supports`
     (`Grow.fixed`, `Grow.guided`, `Grow.contact`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
     the safety factor on the allowables; `objective` "mass" or "cost" (one material: the same layout); `min_member`
-    and `round` override the process's thinnest member and its corner radii. Faces: `start`, `end`, `side`,
-    `keep[i]`. Never a pattern: pattern a part holding it."""
+    and `round` override the process's thinnest member and its corner radii. `section` "flat" (the outline swept at
+    the full thickness) or "flanged" (a thin web with full-thickness rims along every edge, an I in section, sized for
+    least mass at the margin: grown bodies spec §5d); None the process's (flanged for a casting or a moulding whose
+    faces the mould draws, else flat). Faces: `start`, `end`, `side`, `keep[i]`, and a flanged body's `pocket` (each
+    pocket's walls and floor). Never a pattern: pattern a part holding it."""
 
-    ROLES = ("start", "end", "side", "keep")
+    ROLES = ("start", "end", "side", "keep", "pocket")
 
     def __init__(self, plane, *, thickness: Quantity, space: Sketch, keep: list = (), avoid: list = (),
                  loads: list, supports: list, form: str | None = None, margin: float = 3,
-                 objective: str = "mass", min_member: Quantity | None = None, round: Quantity | None = None):
+                 objective: str = "mass", min_member: Quantity | None = None, round: Quantity | None = None,
+                 section: str | None = None):
         super().__init__()
         src = self._source
 
@@ -213,6 +221,10 @@ class Grow(Feature):
         self.round = None if round is None else _length(round, "Grow round", src, positive=False)
         if self.round is not None and self.round < 0:
             raise _args(f"Grow round is 0mm or more, got {value_text(round)}", src)
+        if section is not None and section not in SECTIONS:
+            raise _args(f"Grow section is \"flat\", \"flanged\" or None (the process's), got {value_text(section)}",
+                        src)
+        self.section = section
 
     # --- the brief's helpers ---------------------------------------------------------------------------------
 
@@ -331,7 +343,7 @@ class Grow(Feature):
         return super().__getattr__(name)
 
     def role_names(self) -> list[str]:
-        return ["start", "end", "side", *(f"keep[{i}]" for i in range(len(self.keeps)))]
+        return ["start", "end", "side", *(f"keep[{i}]" for i in range(len(self.keeps))), "pocket"]
 
     def ports(self) -> list:
         """Every port the brief names, in order."""

@@ -29,17 +29,23 @@ from pathlib import Path
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCP.gp import gp_Pln
-from OCP.TopAbs import TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_REVERSED
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+from shapely.geometry import Polygon
+from shapely.geometry.polygon import orient
 
 from aicad.core import grow_types
 from aicad.core.graph import ModelError, Ref
 from aicad.core.grow import Grow, GrowKeep, GrowLoad
 from aicad.core.grow_types import (
     Brief2D,
+    Flanged,
     GrownLoop,
     GrownMember,
     GrowRules,
@@ -49,7 +55,10 @@ from aicad.core.grow_types import (
 from aicad.core.part import Port
 from aicad.errors import AicadError
 from aicad.kernel import solve_store
+from aicad.kernel.faces import is_valid
 from aicad.kernel.frames import Frame
+from aicad.kernel.grow import check_plane
+from aicad.kernel.grow import flange as grow_flange
 from aicad.kernel.grow import form as grow_form
 from aicad.kernel.grow import layout as grow_layout
 from aicad.kernel.grow.draft import drafted, edge_of
@@ -61,7 +70,7 @@ from aicad.kernel.grow.draft_outline import (  # noqa: F401  (read from here too
     split_at_keeps,
 )
 from aicad.kernel.op_guards import _kernel_errors
-from aicad.kernel.ops import extrude
+from aicad.kernel.ops import cut_body, extrude
 from aicad.kernel.sketch import SketchFace, sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.process import grow_rules_of
@@ -75,7 +84,8 @@ DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
 _SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__),
             *(Path(grow_form.__file__).with_name(f"{m}.py")
-              for m in ("forms_even", "even", "plane_fe", "biarc", "symmetry", "draft", "draft_outline")))
+              for m in ("forms_even", "even", "plane_fe", "biarc", "symmetry", "draft", "draft_outline", "flange",
+                        "check_plane")))
 VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
@@ -83,7 +93,8 @@ _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 @dataclasses.dataclass(frozen=True)
 class Grown:
     """A `Grow` solved: its `brief`, `rules`, `form`, `layout`, drawn `region`, the `plane` frame it lies in, and the
-    solve's `digest`."""
+    solve's `digest`; its `section` ("flat" or "flanged") and a flanged one's sized `flanged` (its web and rims; None
+    where the section is flat, or flanged but no web and rims meet the margin: then drawn flat, `flat_why` says so)."""
 
     brief: Brief2D
     rules: GrowRules
@@ -92,6 +103,9 @@ class Grown:
     region: Region
     plane: Frame
     digest: str
+    section: str = "flat"
+    flanged: Flanged | None = None
+    flat_why: str | None = None
 
 
 def _error(feature: Grow, message: str, *, load: bool = False) -> ModelError:
@@ -378,9 +392,9 @@ def _plain(x):
     return x
 
 
-def digest(brief: Brief2D, rules: GrowRules, form: str) -> str:
-    """The solve's key: the brief, the rules, the form and `VERSION`."""
-    body = json.dumps([_plain(dataclasses.astuple(brief)), _plain(dataclasses.astuple(rules)), form],
+def digest(brief: Brief2D, rules: GrowRules, form: str, section: str = "flat") -> str:
+    """The solve's key: the brief, the rules, the form, the section and `VERSION`."""
+    body = json.dumps([_plain(dataclasses.astuple(brief)), _plain(dataclasses.astuple(rules)), form, section],
                       separators=(",", ":"))
     return solve_store.digest("grow", VERSION, body)
 
@@ -389,21 +403,23 @@ def _tupled(x):
     return tuple(_tupled(c) for c in x) if isinstance(x, list) else x
 
 
-def _dumped(lay: Layout, region: Region) -> str:
+def _dumped(lay: Layout, region: Region, flanged: Flanged | None = None, why: str | None = None) -> str:
     members = [[list(m.a), list(m.b), m.force, list(m.forces), m.width] for m in lay.members]
     loops = [[[_plain(s) for s in loop.segments] for loop in group] for group in (region.outer, region.holes)]
     return json.dumps({"members": members, "volume": lay.volume, "envelope": lay.envelope_volume,
-                       "residual": lay.residual, "reactions": _plain(lay.reactions), "loops": loops})
+                       "residual": lay.residual, "reactions": _plain(lay.reactions), "loops": loops,
+                       "flanged": None if flanged is None else [flanged.web, flanged.rim], "flat_why": why})
 
 
-def _loaded(text: str) -> tuple[Layout, Region]:
+def _loaded(text: str) -> tuple:
     got = json.loads(text)
     members = tuple(GrownMember(a=tuple(a), b=tuple(b), force=f, forces=tuple(fs), width=w)
                     for a, b, f, fs, w in got["members"])
     lay = Layout(members=members, volume=got["volume"], envelope_volume=got["envelope"], residual=got["residual"],
                  reactions=_tupled(got["reactions"]))
     outer, holes = (tuple(GrownLoop(tuple(_segment(s) for s in loop)) for loop in group) for group in got["loops"])
-    return lay, Region(outer=outer, holes=holes)
+    f = got.get("flanged")
+    return lay, Region(outer=outer, holes=holes), (Flanged(*f) if f else None), got.get("flat_why")
 
 
 def _segment(s: list) -> tuple:
@@ -425,7 +441,8 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
     form = feature.form if feature.form is not None else DEFAULT_FORM
     if form not in grow_form.FORMS:
         raise _error(feature, f"Grow form {form!r} is not a form; the forms are {', '.join(sorted(grow_form.FORMS))}")
-    key = digest(brief, rules, form)
+    section = feature.section if feature.section is not None else rules.section
+    key = digest(brief, rules, form, section)
     hit = _memo.get(key)
     if hit is None:
         stored = solve_store.get(STORE_KIND, key)
@@ -438,12 +455,43 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
         try:
             lay = grow_layout.layout(brief, rules)
             region = grow_form.draw(lay, brief, rules, form)
+            flanged, why = None, None
+            if section == "flanged":
+                region, flanged, why = flanged_region(lay, brief, rules, form, region)
         except AicadError as err:
             raise AicadError(err.message, code=err.code, path=feature.path, source=feature._source) from None
-        hit = (lay, region)
-        solve_store.put(STORE_KIND, key, {"json": _dumped(lay, region)})
+        hit = (lay, region, flanged, why)
+        solve_store.put(STORE_KIND, key, {"json": _dumped(*hit)})
     _memo[key] = hit
-    return Grown(brief, rules, form, hit[0], hit[1], plane, key)
+    return Grown(brief, rules, form, hit[0], hit[1], plane, key, section, hit[2], hit[3])
+
+
+def flanged_region(lay: Layout, brief: Brief2D, rules: GrowRules, form: str, region: Region) -> tuple:
+    """`(region, flanged, why)`: a flanged section's outline and its web and rims (grown bodies spec §5d). The web
+    and rims are sized on the flat body's far face (`flange.size`: least volume at the margin, the rims' free edges'
+    concentration held too), the form drawn again evening the rims' stress at that section (`form.draw(flanged=)`),
+    and the section sized again on that outline; the lighter of the two flanged bodies is kept. Where no web and rims
+    meet the margin on the flat outline the body stays flat (`flanged` None, `why` the reason)."""
+
+    def kt(sol) -> float:
+        return check_plane.worst_kt(sol, brief)
+
+    def sized(r: Region) -> tuple:
+        near = grow_form.region_polygon(r)
+        f, _ = grow_flange.size(grow_flange.far_face(near, brief, rules), brief, rules, kt=kt)
+        if f is None:
+            return None, math.inf
+        return f, grow_flange.volume(near, grow_flange.pockets(near, brief, rules, f), brief, f)
+
+    f0, v0 = sized(region)
+    if f0 is None:
+        return region, None, ("no web and rims meet the margin on its outline (or none leaves a pocket worth "
+                              "making): drawn flat")
+    evened = grow_form.draw(lay, brief, rules, form, flanged=f0)
+    f1, v1 = sized(evened)
+    if f1 is not None and v1 < v0:
+        return evened, f1, None
+    return region, f0, None
 
 
 # --- the solid ---------------------------------------------------------------------------------------------------
@@ -501,6 +549,8 @@ sketch's frame)."""
                           square)
         else:
             new = extrude(feature, sf, feature.thickness)
+        if g.flanged is not None:
+            new = _pocketed(feature, g, new, head)
     new = place(new, g.plane)
     faces = {}
     frames = dict(new.frames)
@@ -519,6 +569,78 @@ sketch's frame)."""
 
 
 
+POCKET_LEAD = grow_flange.LEAD   # mm: each pocket's tool starts this far outside its face (no face shared)
+FLOOR_FILLET = 0.8  # a pocket floor's fillet at most this x the pocket's depth
+FILLET_STEPS = (1.0, 0.98, 0.95, 0.9)  # the floor's fillet tried at these x its radius (OCCT-783)
+POCKET_STEP = 0.75  # mm: a pocket's spline through its outline's points this far apart
+
+
+def _pocketed(feature: Grow, g: Grown, body: TaggedShape, head: str) -> TaggedShape:
+    """A flanged body (grown bodies spec §5d): `body` with each face's pockets cut down to the web (`pocket_faces`),
+    each pocket drafted narrower toward the web by the rules' taper (drawn from the mould along the plane's normal)
+    and its floor filleted to the process's inside radius where the web meets the rims (at most `FLOOR_FILLET` x its
+    depth). The faces the pockets make are tagged `pocket`."""
+    t, taper = g.brief.thickness, g.rules.taper_deg
+    tan = math.tan(math.radians(taper))
+    dp = grow_flange.depth(g.brief, g.flanged)
+    fillet = min(g.rules.inside_r, FLOOR_FILLET * dp)
+    near, far = pocket_faces(g)
+    # the far face's frame: on the far face, its normal back into the body, (u, v) -> (u, -v) (right-handed)
+    back = Frame(g.plane.point(0.0, 0.0, t), g.plane.u, tuple(-x for x in g.plane.v), tuple(-x for x in g.plane.n))
+    tools = []
+    for pocket, frame, flip in ((near, g.plane, False), (far, back, True)):
+        for piece in (p for p in getattr(pocket, "geoms", [pocket]) if not p.is_empty):
+            if flip:
+                piece = Polygon([(u, -v) for u, v in piece.exterior.coords],
+                                [[(u, -v) for u, v in r.coords] for r in piece.interiors])
+            if tan > 0:   # its opening at the lead's start, so the face's cut is the pocket drawn
+                piece = piece.buffer(POCKET_LEAD * tan, join_style="mitre", mitre_limit=1e3)
+            region = _pocket_region(piece)
+            start = frame.moved_along(-POCKET_LEAD)
+            sf = region_face(feature, region, start)
+            if tan > 0:
+                tool = drafted(feature, region, start, sf.edges, sf.face, dp + POCKET_LEAD, taper, head)
+            else:
+                tool = extrude(feature, sf, dp + POCKET_LEAD)
+            tools.append(_floor_filleted(feature, tool, fillet, head))
+    if not tools:
+        return body
+    return cut_body(body, tools, Tag(feature, "pocket"))
+
+
+def _pocket_region(piece: Polygon) -> Region:
+    """A pocket's outline as one periodic spline per loop, through its polygon's points `POCKET_STEP` apart: the
+    pocket (an opening, then a closing, `flange.pockets`) is tangent-continuous, and a fit to lines and arcs left
+    1-1.5deg kinks where two arcs met, round which the floor's fillet failed (OCCT-783)."""
+    piece = orient(piece, 1.0)
+
+    def loop(ring):
+        pts = grow_form._resample(np.asarray(ring.coords)[:-1], POCKET_STEP, True)
+        return GrownLoop((("spline", tuple(map(tuple, pts)), True),))
+
+    return Region((loop(piece.exterior),), tuple(loop(r) for r in piece.interiors))
+
+
+def _floor_filleted(feature: Grow, tool: TaggedShape, r: float, head: str):
+    """The pocket's tool with its floor's edges (its `end` face's) rounded to `r`: a concave fillet in the body. A
+    fillet OCCT makes invalid (OCCT-783) is made again at `FILLET_STEPS` of it, the largest valid one kept."""
+    if r <= 0:
+        return tool.shape
+    floors = [k.face for k, tags in tool.table.faces.items() if any(x.role == "end" for x in tags)]
+    if len(floors) != 1:
+        raise KernelOpError(feature, f"{head}: a pocket's tool has {len(floors)} floors")
+    for k in FILLET_STEPS:
+        maker = BRepFilletAPI_MakeFillet(tool.shape)
+        explorer = TopExp_Explorer(floors[0], TopAbs_EDGE)
+        while explorer.More():
+            maker.Add(k * r, TopoDS.Edge(explorer.Current()))
+            explorer.Next()
+        maker.Build()
+        if maker.IsDone() and is_valid(maker.Shape()):
+            return maker.Shape()
+    raise KernelOpError(feature, f"{head}: a pocket's floor fillet ({r:g}mm) failed")
+
+
 def volumes(g: Grown) -> tuple[float, float]:
     """`(body, envelope)` in mm^3. The body: the drawn region swept, the taper counted: Simpson's rule over its near
     section (the region), its middle and its far one (the region eroded by half and all of `thickness · tan(taper)`,
@@ -530,7 +652,29 @@ def volumes(g: Grown) -> tuple[float, float]:
     areas = [region.buffer(-k * d / 2, join_style="mitre", mitre_limit=1e3).area if k else region.area
              for k in range(3)]
     body = t * (areas[0] + 4 * areas[1] + areas[2]) / 6
-    return body, grow_form._allowed(g.brief).area * t
+    return body - pockets_volume(g), grow_form._allowed(g.brief).area * t
+
+
+def pocket_faces(g: Grown) -> tuple:
+    """A flanged body's pockets at its two faces, `(near, far)` shapely geometries in the plane's (u, v) (each made
+    from its own face's outline, so the rims are their width at both faces); two empty ones for a flat body."""
+    if g.flanged is None:
+        return Polygon(), Polygon()
+    near = grow_form.region_polygon(g.region)
+    far = grow_flange.far_face(near, g.brief, g.rules)
+    return (grow_flange.pockets(near, g.brief, g.rules, g.flanged),
+            grow_flange.pockets(far, g.brief, g.rules, g.flanged))
+
+
+def pockets_volume(g: Grown) -> float:
+    """What a flanged body's pockets take out (mm^3): each its depth times its section half way down (the draft
+    narrows it), 0 for a flat body."""
+    if g.flanged is None:
+        return 0.0
+    dp = grow_flange.depth(g.brief, g.flanged)
+    shrink = dp * math.tan(math.radians(g.rules.taper_deg)) / 2
+    return sum(dp * (p.buffer(-shrink, join_style="mitre", mitre_limit=1e3).area if shrink > 0 else p.area)
+               for p in pocket_faces(g) if not p.is_empty)
 
 
 def grown_how(g: Grown, density: float | None) -> dict:
@@ -540,9 +684,16 @@ def grown_how(g: Grown, density: float | None) -> dict:
     out = {"form": g.form, "members": [{"from": [round(c, 3) for c in m.a], "to": [round(c, 3) for c in m.b],
                                         "force": round(m.force, 1), "width": round(m.width, 3)}
                                        for m in g.layout.members],
-           "volume": round(body, 1), "envelope_volume": round(envelope, 1)}
+           "volume": round(body, 1), "envelope_volume": round(envelope, 1), "section": g.section}
+    if g.flanged is not None:
+        out["web"], out["rim"] = g.flanged.web, g.flanged.rim
+        out["flat_volume"] = round(body + pockets_volume(g), 1)
+    elif g.flat_why is not None:
+        out["flat_why"] = g.flat_why
     if density is not None:
         out["mass"] = f"{body * density / 1000:.4g}g"
+        if "flat_volume" in out:
+            out["flat_mass"] = f"{out['flat_volume'] * density / 1000:.4g}g"
         out["envelope_mass"] = f"{envelope * density / 1000:.4g}g"
     return out
 

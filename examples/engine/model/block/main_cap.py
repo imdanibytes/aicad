@@ -28,6 +28,12 @@ The brief, in the cap's cross-section (the plane x = -width/2, u along y, v alon
 - **margin**: 3 on grey iron's 0.1% proof stress (165MPa in tension, 3.36 times that in compression: EN 1561), the
   engine's practice for its strength checks (the rods' buckling at 3 on the peak gas force).
 - **form**: "soft", a modern casting: the members drawn as strips, the inside corners closed to the [cast] fillet.
+- **section**: flanged, the cast process's default (grown bodies spec §5d): the outline's rims at the full 20mm, the
+  columns solid, a drafted pocket in each face down to a centred web, its floor filleted at the [cast] fillet. The
+  sizer picked a web 8mm and rims 4mm (the [cast] min_wall): 433g, against 467g drawn flat (the same brief; the 26mm
+  end caps a web 12mm, 563g against 603g). The box
+  cap it replaced (40 deep, 333g with its holes) reads a margin of 2.1 under the same plane-stress read, under 3; a
+  solid box at the margin would be about 43.5 deep (render results `grown-bodies/v3/results.md`).
 
 What grows: an arch of struts in compression from the bore's lower half down and out to the columns' feet, the
 iron's strength in compression used, the thrust taken by the register sides; the bottom middle left open.

@@ -196,10 +196,12 @@ def _edge_keys(tris: np.ndarray, n: int) -> np.ndarray:
     return e[:, 0].astype(np.int64) * n + e[:, 1]
 
 
-def mesh(region, h: float, *, h_max: float | None = None, keeps=(), grade: float = GRADE) -> TriMesh:
+def mesh(region, h: float, *, h_max: float | None = None, keeps=(), grade: float = GRADE, lines=()) -> TriMesh:
     """The region (a shapely Polygon, holes allowed) meshed in six-node triangles of edge size about `h` at its loops
     and `keeps`' outlines (polygons whose edges inside the region become lines of the mesh), growing by `grade` per
-    ring inward to `h_max` (default `COARSE` x h). Deterministic. Raises GrowError where the mesh cannot be made."""
+    ring inward to `h_max` (default `COARSE` x h). `lines`: more polygons whose outlines are lines of the mesh (a
+    flanged section's pockets), but off the keeps' outlines too (a stretch within half `h` of one is the keep's).
+    Deterministic. Raises GrowError where the mesh cannot be made."""
     region = as_region(region)
     h = float(h)
     h_max = float(h_max) if h_max is not None else COARSE * h
@@ -212,11 +214,12 @@ def mesh(region, h: float, *, h_max: float | None = None, keeps=(), grade: float
         count += len(xy)
     n_rings = len(chains)
     edge = region.boundary
-    for keep in keeps:
+    walls = unary_union([region.boundary, *(k.boundary for k in keeps)]) if lines else edge
+    for keep, near in [*((k, edge) for k in keeps), *((g, walls) for g in lines)]:
         for ring in _rings_of(keep):
             xy = resample(_ring_xy(ring), h)
             inside = shapely.contains_xy(region, xy[:, 0], xy[:, 1]) & \
-                (shapely.distance(edge, shapely.points(xy)) > 0.5 * h)
+                (shapely.distance(near, shapely.points(xy)) > 0.5 * h)
             if inside.sum() < 2:
                 continue
             idx = np.full(len(xy), -1)
@@ -463,9 +466,11 @@ def material(rules: GrowRules, nu: float = NU) -> np.ndarray:
     return np.linalg.solve(Ts, Dm @ Te)
 
 
-def stiffness(m: TriMesh, D: np.ndarray, thickness: float) -> sp.csr_matrix:
-    """The assembled stiffness (2n x 2n, dofs u0, v0, u1, ...)."""
+def stiffness(m: TriMesh, D: np.ndarray, thickness) -> sp.csr_matrix:
+    """The assembled stiffness (2n x 2n, dofs u0, v0, u1, ...); `thickness` one figure, or each element's (m,): a
+    flanged section's web thinner than its rims (`web=` of `solve`)."""
     X = m.nodes[m.elements]
+    thickness = np.broadcast_to(np.asarray(thickness, float), (len(X),))
     K = np.zeros((len(X), 12, 12))
     for (xi, eta), w in zip(*GAUSS):
         B, det = _B(X, xi, eta)
@@ -574,13 +579,16 @@ class CaseResult:
 @dataclass(frozen=True)
 class PlaneSolution:
     """A section solved: its `mesh`, `cases` (CaseResult each), `edges` (EdgeSamples per loop), `tied` (n,) each node's
-    keep index or -1, and `D` the elasticity matrix used."""
+    keep index or -1, and `D` the elasticity matrix used. `thickness` (m,) each element's thickness, and `web` (m,)
+    True for the elements of a flanged section's web (its pockets; all False for a flat section)."""
 
     mesh: TriMesh
     cases: tuple
     edges: tuple
     tied: np.ndarray
     D: np.ndarray
+    thickness: np.ndarray | None = None
+    web: np.ndarray | None = None
 
     def peak(self) -> float:
         """The largest utilisation on the free edges over every case (0 where there is no free edge)."""
@@ -664,21 +672,33 @@ def _spread(p, m: TriMesh, keeps, tol, radius, tree, centroids) -> _Spread:
 
 
 def solve(region, brief: Brief2D, rules: GrowRules, *, h: float | None = None, h_max: float | None = None,
-          nu: float = NU, patch: float = PATCH) -> PlaneSolution:
+          nu: float = NU, patch: float = PATCH, web=None) -> PlaneSolution:
     """Solve the section `region` (a shapely Polygon, mm) under every case of `brief` (its keeps tied rigid, its
     supports held, `brief.thickness` thick) with the material of `rules` (see the module's docstring). `h` the edge
     mesh size (default sqrt(area) / `DIVISIONS`), `h_max` the largest inside, `patch` the radius (x h) a point load or
-    support is spread over. Raises GrowError when a load or support is off the body or the body is not held."""
+    support is spread over. `web`: a flanged section's `(pockets, t_w)` (grown bodies spec §5d): the elements inside
+    `pockets` (a shapely geometry in the plane, its outlines lines of the mesh) are `t_w` thick, the rest (the rims
+    along the edges, the keeps) the full thickness. Raises GrowError when a load or support is off the body or the
+    body is not held."""
     region = as_region(region)
     h = float(h) if h is not None else default_h(region)
     keeps = []
     if brief.keep:
         merged = unary_union([Polygon(k).buffer(0) for k in brief.keep]).intersection(region)
         keeps = [p for p in shapely.get_parts(merged) if isinstance(p, Polygon) and p.area > 1e-9 * region.area]
-    m = mesh(region, h, h_max=h_max, keeps=keeps)
+    pockets = []
+    if web is not None:
+        inside = web[0].intersection(region) if not web[0].is_empty else web[0]
+        pockets = [p for p in shapely.get_parts(inside) if isinstance(p, Polygon) and p.area > 1e-9 * region.area]
+    m = mesh(region, h, h_max=h_max, keeps=keeps, lines=pockets)
     D = material(rules, nu)
     t = float(brief.thickness)
-    K = stiffness(m, D, t)
+    cen = m.nodes[m.elements[:, :3]].mean(axis=1)
+    thin = np.zeros(len(m.elements), bool)
+    if pockets:
+        thin = shapely.contains_xy(unary_union(pockets), cen[:, 0], cen[:, 1])
+    thick = np.where(thin, float(web[1]) if web is not None else t, t)
+    K = stiffness(m, D, thick)
     n = len(m.nodes)
     tol = TIE * h
     tied = np.full(n, -1)
@@ -763,7 +783,7 @@ def solve(region, brief: Brief2D, rules: GrowRules, *, h: float | None = None, h
         results.append(CaseResult(u, es, ns, von_mises(ns), principal(ns), tuple(tuple(r) for r in reac)))
     free = (tied < 0) & ~patched
     edge = tuple(_edge_samples(m, D, rules, results, ring, free) for ring in range(len(m.rings)))
-    return PlaneSolution(m, tuple(results), edge, tied, D)
+    return PlaneSolution(m, tuple(results), edge, tied, D, thick, thin)
 
 
 def _solve_active(Kr, C, f, cons, scale, big):

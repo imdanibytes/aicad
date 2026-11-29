@@ -4,7 +4,8 @@ brief in three processes and forms, to show the process and the form shaping the
 
 - `MountBracket`: sand cast, aluminium EN AC-42100 T6, form "soft" (drafted along x from the parting plane at the
   bracket's back face, inside corners at the [cast] fillet, members no thinner than its 4mm wall): the one the engine
-  carries (`parts/engine.py`).
+  carries (`parts/engine.py`). Flanged, the cast process's default (grown bodies spec §5d): rims 8mm wide at the full
+  60mm round a drafted pocket in each face down to a centred 5mm web (sized), 413g against 493g drawn flat.
 - `MilledMountBracket`: milled from 6061-T6 plate, form "boxy" (members at 0, 45 and 90deg, pockets through, inside
   corners at the cutter's radius, no draft).
 - `PrintedMountBracket`: FDM printed in PA (dry), flat on the bed (layers in the bracket's plane), form "smooth"

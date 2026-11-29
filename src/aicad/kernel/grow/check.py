@@ -22,7 +22,13 @@ modulus along its line, about the weaker of its two bending axes, over its force
 passes when every case's least margin is at least the brief's. A form or an edit that thins a member below what its
 force needs fails, naming it. Bending is not read: the layout is a truss, and its joints' moments are the form's
 fillets' concern. `read` is plain geometry and the frame (shapely, numpy); `body_sections` sections the body with
-OCCT, and the measurer solves the `Grow` through the kernel."""
+OCCT, and the measurer solves the `Grow` through the kernel.
+
+The bending the frame leaves out is read in plane stress (`check_plane`, spec §5c): the grown body's far section
+(`far_section`) solved under the brief, the least margin from its solved stress (the check's measured margin is the lesser of the
+frame's and this), each loaded free edge's stress concentration against the rules' `edge_kt`, each stated hole's
+ring wall and roundness, and the section's departure from the brief's symmetry, each failure naming its edge, hole
+or map."""
 import math
 from dataclasses import dataclass
 
@@ -41,6 +47,7 @@ from shapely.ops import unary_union
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.kernel.faces import bounds, faces_of
 from aicad.kernel.frames import Frame
+from aicad.kernel.grow import check_plane
 from aicad.kernel.grow.apply import Grow, Grown, grown, grown_how, recorded, volumes
 from aicad.kernel.grow.form import region_polygon, taper_allowance
 from aicad.kernel.grow.layout import _parse_fixes
@@ -371,12 +378,30 @@ def run_grown_ok(node, decl, call):
                 how = " in buckling" if r.buckles[c] else ""
                 failed.append(f"{name}: {what} is at a margin of {low:.2f}{how}, under {need:g}: it needs "
                               f"{_needs(r.width, g.brief.thickness, low, need, r.buckles[c]):.2f}mm")
-    least = min((x for x in reading.least), default=math.inf)
+    # the plane-stress read (spec §5c): the grown body's far section, its free edges, holes and symmetry
+    plane = check_plane.read(far_section(g), g.brief, g.rules)
+    failed += check_plane.failures(plane, g.brief, g.rules)
+    cases.append(check_plane.summary(plane, g.brief))
+    least = min([x for x in reading.least] + [plane.margin], default=math.inf)
     shown = round(least, 3) if math.isfinite(least) else "unloaded"
     if failed:
-        message = "; ".join(failed) + f" ({mass})"
+        message = "; ".join(failed) + f" ({cases[-1]}; {mass})"
         return _result(node, decl, "fail", message, measured=shown, expected=f">= {need:g}")
     return _result(node, decl, "pass", "; ".join(cases) + f"; {mass}", measured=shown, expected=f">= {need:g}")
+
+
+def far_section(g: Grown):
+    """The grown body's section at its far face, the thinnest under a taper: the drawn region eroded by `thickness ·
+    tan(taper)` (mitred, as `draft` offsets it), its keeps put back (their faces machined square). The features after
+    the `Grow` (a bolt hole along the plane through a keep, the bore cut to size) are left out: the plane-stress read
+    is of the grown body itself, whose loads and supports the brief places on it."""
+    region = region_polygon(g.region, 0.05)
+    d = g.brief.thickness * math.tan(math.radians(g.rules.taper_deg))
+    if d <= 0:
+        return region
+    far = region.buffer(-d, join_style="mitre", mitre_limit=1e3)
+    keeps = [Polygon(k).buffer(0).intersection(region) for k in g.brief.keep]
+    return unary_union([far, *keeps]).buffer(0)
 
 
 def _pt(p) -> str:

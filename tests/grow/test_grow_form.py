@@ -235,7 +235,7 @@ def test_every_form_draws_a_sound_region(case, form):
 def test_soft_is_lines_and_arcs_with_round_inside_corners(case):
     lay, brief = case()
     rules = rules_of(inside_r=2.0)
-    region = draw(lay, brief, rules, "soft")
+    region = draw(lay, brief, rules, "soft", even=False)   # soft's own drawing (evened: tests/grow/test_forms_even.py)
     assert kinds(region) == {"line", "arc"}
     corners = inside_corners(region, brief)
     assert corners, "a V has inside corners"
@@ -304,7 +304,8 @@ def test_smooth_free_loop_is_one_periodic_spline():
 def test_smooth_tapers_toward_the_joints():
     lay = layout_of(member((10, 30), (50, 30), 12), member((50, 30), (90, 30), 6))
     space = [[(0, 0), (100, 0), (100, 60), (0, 60)]]
-    p = region_polygon(draw(lay, brief_of(space), rules_of(), "smooth"))
+    # smooth's own tapers: the evening would re-size these hand-set widths to the load
+    p = region_polygon(draw(lay, brief_of(space), rules_of(), "smooth", even=False))
     def width(x):
         return p.intersection(shapely.LineString([(x, 0), (x, 60)])).length
     assert width(55) > width(75) >= 6 - TOL
@@ -443,8 +444,9 @@ def test_smooth_keeps_soft_s_openings(case):
     assert len(smooth_.holes) == len(soft_.holes)
     check_region(smooth_, lay, brief, rules)
     check_region(soft_, lay, brief, rules)
-    # the joints are blended wider than soft's
-    assert region_polygon(smooth_).area > region_polygon(soft_).area
+    # smooth's own drawing blends the joints wider than soft's (evened, both are sized by the evening instead)
+    assert region_polygon(draw(lay, brief, rules, "smooth", even=False)).area > \
+        region_polygon(draw(lay, brief, rules, "soft", even=False)).area
 
 
 def test_hollows_cost_fills_the_small_openings():

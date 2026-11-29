@@ -156,7 +156,7 @@ class BlockCasting(Part):
         for side, key in ((1, "in"), (-1, "ex")):
             y0, y1 = MOUNT_BOSS_Y
             # its top 6mm over the bracket's face, past the skirt's crease at the crank's axis: a fillet along the
-            # boss's root ending on that crease failed (OCCT)
+            # boss's root ending on that crease failed (OCCT-782)
             top = MOUNT_BOSS_Z[1] + 6
             at = Datum.frame(at=(MOUNT_X * mm, side * (y0 + y1) / 2 * mm, top * mm), normal="-z")
             setattr(self, f"mount_boss_at_{key}", at)

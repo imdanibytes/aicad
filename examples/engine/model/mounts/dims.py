@@ -50,7 +50,9 @@ ISOLATOR_Y = 190.0           # the isolators' top plates, each side
 ISOLATOR_Z = -70.0
 TORQUE_SHARE = PEAK_TORQUE * FIRST_GEAR / (2 * ISOLATOR_Y / 1000)  # N, +-1,250 on each mount
 
-THICKNESS = 24.0             # the bracket along x: an M10's clearance hole (11) with its walls
+THICKNESS = 60.0             # the bracket along x, the boss's width: the plane-stress read of the cast bracket's far
+#                              face at margin 3 asks for it (at 24 a solid bracket reached 1.5, at 50 the grown one
+#                              2.64: the bending at the head room's root, which the frame read of T6 did not see)
 FOOT = (MOUNT_FACE_Y, MOUNT_FACE_Y + 20.0)   # the foot on the boss's milled face: u 104 to 124, the bolts through it
 FOOT_Z = MOUNT_BOSS_Z        # v -45 to 0, the boss's height
 BOLT_Z = MOUNT_BOLT_Z        # its two M10s

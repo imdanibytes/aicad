@@ -36,6 +36,23 @@ no progress). It stops when the measured points' stresses lie within `tol` of `r
 `BAND` x h from any fixed point (a free edge meeting a keep or the space at a corner keeps that corner's own
 concentration, which no move of the free edge removes; it is reported by the peak, not evened).
 
+**Growing first** (`evening(grow=True)`, what the forms run: spec §5c item 3). A body whose peak is over the target
+(the allowable over the margin, less `OVER`) is overstressed, and evening about its mean cannot help it (it moves
+material from idle edges to busy ones, the area kept). So first it grows: each free point over `AIM` x the target
+moves out by `step` x (utilisation / (`AIM` x target) - 1), clipped to [0, `GROW`], nothing recedes, a round kept
+while its peak is within the re-mesh's noise (`WORSE`) of the last; the kept outline is the lowest peak's. Once the
+peak is under the target the step starts afresh and evening proper runs, never taking the peak back over the target.
+A free opening (a hole loop with no fixed point) the growth closes under `min_gap` across is dropped. Carry-over
+(noted, not done): evening proper targets min(target, the mean edge stress), so a body under its target is evened
+about its own mean and never slimmed to the target (a mass saving that would raise its peak).
+
+Two departures from the first landing: a free run is resampled at `RESAMPLE` x h (at h, a tight curve's tip was cut
+by its chords every round and a notch's root could not grow), and an outward move is bounded by half the gap to the
+body's own edge (less `ON`), not by half of it less `min_gap`: a notch's root then fills, and the form, drawing
+after, fills what is left under `min_gap` (`form._fill_holes`). A load's or a support's fixed patch is `plane_fe`'s
+`PATCH` x h about its point, though `plane_fe` spreads a case's close loads further along their own edge
+(`plane_fe.case_radii`): that edge is a bore's or a keep's, already fixed.
+
 So the peak stress never rises (by construction: every kept outline is checked by the same solve the caller can
 repeat), the fixed geometry never moves, the result is one valid polygon, and a nodule (idle, it recedes) and a kink
 (overstressed, it grows) are evened out."""
@@ -57,6 +74,11 @@ BAND = 3.0          # x h: free points this near a fixed one are moved but not m
 SMOOTH = 3          # 1-2-1 passes over a run's moves
 TAUBIN = (0.5, -0.53, 2)  # Taubin's lambda, mu and passes over a run's points
 WORSE = 1.02        # a round may leave the unevenness this much worse than the last kept (the re-mesh's noise)
+AIM = 0.9           # an overstressed body grows toward this x its target (moves that vanish at it stall)
+GROW = 3.0          # x the step: an overstressed point's largest move a round (at 4x its target)
+OVER = -0.10       # the body is overstressed while its peak is over (1 + this) x the target (1 / margin): growth
+#                    ends a little under it, so a re-mesh or a fit of the outline does not take it back over
+RESAMPLE = 1.0      # x h: a free run is resampled this finely each round (coarser cuts a tight curve's tip)
 MIN_STEP = 16       # the step halves down to this fraction of its start, then evening stops
 SOUND = 1e-7       # mm: the kept outline holds the keeps and lies in the space to this
 LOAD_ZONE = 1.0     # x h beyond plane_fe's patch: points this near a load or support off the keeps are fixed
@@ -94,17 +116,21 @@ class _Stage:
     def __init__(self, brief: Brief2D, rules: GrowRules, fixed, h: float, symmetry):
         space, domain, keeps = _geometry(brief)
         self.brief, self.rules, self.h = brief, rules, h
+        self.grow = False  # `evening(grow=True)`: an overstressed body grows first
+        self.base = None   # the input's own excess past the keeps and the space where it is not sound (`_sound`)
         self.domain = domain
         self.limit = space.boundary
         self.avoid = unary_union([Polygon(a).buffer(0) for a in brief.avoid]) if brief.avoid else None
         self.keeps = unary_union(keeps) if keeps else None
         extra = [g if hasattr(g, "geom_type") else Polygon(g).buffer(0) for g in fixed]
         self.extra = unary_union(extra) if extra else None
-        pts = [p for p, _ in brief.supports] + [p for case in brief.cases for p, _ in case]
+        # each point's own patch (`plane_fe.PATCH`): a distributed load's wider spread (`plane_fe.case_radii`) runs
+        # along its own edge, which is the bore's or a keep's (fixed), never across to a free edge beside it
+        pts = [(p, plane_fe.PATCH * h) for p, _ in brief.supports]
+        pts += [(p, plane_fe.PATCH * h) for case in brief.cases for p, _ in case]
         loose = self.keeps.buffer(plane_fe.TIE * h) if self.keeps is not None else None
-        self.zones = [np.asarray(p, float) for p in pts
+        self.zones = [(np.asarray(p, float), r + LOAD_ZONE * h) for p, r in pts
                       if loose is None or not loose.contains(Point(float(p[0]), float(p[1])))]
-        self.zone_r = (plane_fe.PATCH + LOAD_ZONE) * h
         minx, miny, maxx, maxy = space.bounds
         self.reach = 2 * math.hypot(maxx - minx, maxy - miny)
         if symmetry is None:
@@ -121,8 +147,8 @@ class _Stage:
         for g in (self.avoid, self.keeps, self.extra):
             if g is not None:
                 out |= shapely.distance(g, pts) <= ON
-        for z in self.zones:
-            out |= np.hypot(*(xy - z).T) <= self.zone_r
+        for z, r in self.zones:
+            out |= np.hypot(*(xy - z).T) <= r
         return out
 
 
@@ -136,6 +162,7 @@ class _State:
     unevenness: float
     points: np.ndarray       # the edge samples' points and governing utilisation, all loops
     util: np.ndarray
+    movable: bool = True     # some edge sample is free to move
 
 
 def _state(stage: _Stage, poly: Polygon, h_max) -> _State:
@@ -156,11 +183,12 @@ def _state(stage: _Stage, poly: Polygon, h_max) -> _State:
         spread, uneven = float(np.abs(r).max()), float(np.sqrt((r * r).mean()))
     else:
         ref, spread, uneven = target, 0.0, 0.0
-    return _State(poly, sol, sol.peak(), ref, spread, uneven, pts, util)
+    return _State(poly, sol, sol.peak(), ref, spread, uneven, pts, util, bool((~fix).any()))
 
 
 def evening(region_polygon, brief: Brief2D, rules: GrowRules, *, fixed=(), symmetry=None, h: float | None = None,
-            step: float | None = None, tol: float = 0.05, max_iter: int = 40, h_max: float | None = None) -> Evened:
+            step: float | None = None, tol: float = 0.05, max_iter: int = 40, h_max: float | None = None,
+            grow: bool = False) -> Evened:
     """Even the stress on the free edges of `region_polygon` (see the module's docstring). `fixed`: more geometry
     (shapely geometries or loops) whose points stay put; `symmetry`: None (the brief's own, `brief_symmetry`), False
     (none kept), or a `Symmetry` or its maps; `h` the mesh's edge size (default `plane_fe`'s for the input), `step`
@@ -170,10 +198,14 @@ def evening(region_polygon, brief: Brief2D, rules: GrowRules, *, fixed=(), symme
     h = float(h) if h is not None else plane_fe.default_h(poly)
     step0 = float(step) if step is not None else h
     stage = _Stage(brief, rules, fixed, h, symmetry)
+    stage.base = None if _sound(stage, poly) else _excess(stage, poly)
     first = _state(stage, poly, h_max)
     cur = best = first
+    low = first.peak
     stride, rounds, kept = step0, 0, 0
-    while rounds < max_iter and cur.spread > tol and stride >= step0 / MIN_STEP:
+    stage.grow = grow
+    while (rounds < max_iter and (cur.spread > tol or (grow and cur.peak > (1 + OVER) / brief.margin))
+           and stride >= step0 / MIN_STEP and cur.movable):
         rounds += 1
         cand = _propose(stage, cur, stride)
         nxt = None
@@ -182,14 +214,36 @@ def evening(region_polygon, brief: Brief2D, rules: GrowRules, *, fixed=(), symme
                 nxt = _state(stage, cand, h_max)
             except GrowError:
                 nxt = None
-        if nxt is None or nxt.peak > first.peak or nxt.unevenness > WORSE * cur.unevenness:
+        target = 1.0 / brief.margin
+        growing = grow and cur.peak > target * (1 + OVER)
+        # while overstressed a round may leave the peak a re-mesh's noise (`WORSE`) over the last (the outline kept is
+        # the lowest peak's, never over the input's); once under the target, a round never takes it back over, and
+        # must not leave the stress less even
+        bound = WORSE * first.peak if growing or (grow and low > target * (1 + OVER)) else \
+            min(first.peak, target * (1 + OVER)) if grow else first.peak
+        if (nxt is None or nxt.peak > bound
+                or (growing and nxt.peak > WORSE * cur.peak)
+                or (not growing and nxt.unevenness > WORSE * cur.unevenness)):
             stride /= 2
             continue
+        if growing and nxt.peak <= target * (1 + OVER):
+            stride = step0   # grown under the target: evening starts afresh
         cur, kept = nxt, kept + 1
-        if nxt.unevenness < best.unevenness:
+        low = min(low, nxt.peak)
+        if _better(nxt, best, target if grow else math.inf):
             best = nxt
+            stride = max(stride, step0 / 2) if growing else stride
     return Evened(best.polygon, first.peak, best.peak, first.spread, best.spread, first.unevenness,
                   best.unevenness, rounds, kept, best.spread <= tol)
+
+
+def _better(a: _State, b: _State, target: float) -> bool:
+    """`a` is a better outline than `b`: under the target where `b` is not, else (both over it) a lower peak, else
+    (both under it) less uneven."""
+    over_a, over_b = a.peak > target * (1 + OVER), b.peak > target * (1 + OVER)
+    if over_a != over_b:
+        return over_b
+    return a.peak < b.peak if over_a else a.unevenness < b.unevenness
 
 
 # --- a round --------------------------------------------------------------------------------------------------------
@@ -284,7 +338,7 @@ def _propose(stage: _Stage, cur: _State, stride: float) -> Polygon | None:
         fix = stage.fixed(xy)
         runs, whole = _runs(fix)
         if whole:
-            ring = _even_run(xy, h, True)
+            ring = _even_run(xy, RESAMPLE * h, True)
             rings.append(ring)
             frees.append(np.ones(len(ring), bool))
             continue
@@ -303,7 +357,7 @@ def _propose(stage: _Stage, cur: _State, stride: float) -> Polygon | None:
                 continue
             r = run_of[i]
             a, b = xy[(r[0] - 1) % k], xy[(r[-1] + 1) % k]
-            inner = _even_run(np.vstack([a, xy[r], b]), h, False)
+            inner = _even_run(np.vstack([a, xy[r], b]), RESAMPLE * h, False)
             pieces.append(inner.reshape(-1, 2))
             flags.append([True] * len(inner))
             visited += len(r)
@@ -312,6 +366,7 @@ def _propose(stage: _Stage, cur: _State, stride: float) -> Polygon | None:
         frees.append(np.concatenate([np.array(f, bool) for f in flags]))
     target = 1.0 / stage.brief.margin
     ref = max(min(target, cur.ref), 1e-300)
+    over = stage.grow and cur.peak > target * (1 + OVER)   # overstressed: grow what is over the target, recede nothing
     new_rings = []
     for ring, free in zip(rings, frees):
         if not free.any():
@@ -321,11 +376,14 @@ def _propose(stage: _Stage, cur: _State, stride: float) -> Polygon | None:
         d, j = tree.query(ring, k=2)
         w = 1.0 / np.maximum(d, 1e-12)
         util = (cur.util[j] * w).sum(1) / w.sum(1)
-        move = stride * np.clip(util / ref - 1.0, -1.0, 1.0)
+        if over:
+            move = stride * np.clip(util / (AIM * target) - 1.0, 0.0, GROW)
+        else:
+            move = stride * np.clip(util / ref - 1.0, -1.0, 1.0)
         move = _smooth_runs(move, free)
         p, nn = ring[free], n[free]
         grow = np.minimum(_first_hit(p, nn, stage.reach, stage.domain.boundary) - 3 * ON,
-                          (_first_hit(p, nn, stage.reach, outline) - rules.min_gap) / 2)
+                          (_first_hit(p, nn, stage.reach, outline) - 2 * ON) / 2)
         shrink = np.minimum((_first_hit(p, -nn, stage.reach, outline) - rules.min_member) / 2,
                             _first_hit(p, -nn, stage.reach, stage.keeps.boundary if stage.keeps is not None else None)
                             - 2 * ON)
@@ -333,12 +391,27 @@ def _propose(stage: _Stage, cur: _State, stride: float) -> Polygon | None:
         ring = ring.copy()
         ring[free] = p + mv[:, None] * nn
         new_rings.append(_clamped(stage, _taubin(ring, free), free))
+    # an opening (a loop free all round) the growth has closed under min_gap is dropped: the form fills it anyway,
+    # and a loop shrinking to nothing would leave the polygon invalid and stop the growth round it
+    kept_rings = [new_rings[0]] + [r for r, f in zip(new_rings[1:], frees[1:])
+                                   if not f.all() or _inradius(r) * 2 >= rules.min_gap]
+    if len(kept_rings) != len(new_rings):
+        frees = [frees[0]] + [f for r, f in zip(new_rings[1:], frees[1:])
+                              if not f.all() or _inradius(r) * 2 >= rules.min_gap]
+        new_rings = kept_rings
     cand = _polygon(new_rings)
     if cand is None:
         return None
     if stage.maps:
         cand = _symmetrised(stage, cand, new_rings, frees)
     return cand if cand is not None and _sound(stage, cand) else None
+
+
+def _inradius(ring: np.ndarray) -> float:
+    p = Polygon(ring)
+    if not p.is_valid or p.area <= 0:
+        return 0.0
+    return float(shapely.maximum_inscribed_circle(p, tolerance=max(1e-3, 1e-3 * math.sqrt(p.area))).length)
 
 
 def _smooth_runs(move: np.ndarray, free: np.ndarray) -> np.ndarray:
@@ -405,7 +478,19 @@ def _clamped(stage: _Stage, ring: np.ndarray, free: np.ndarray) -> np.ndarray:
     return ring
 
 
+def _excess(stage: _Stage, p: Polygon) -> tuple:
+    """How far `p` breaks soundness: (the keeps' area it leaves out, its area outside the space or in an avoid)."""
+    missing = stage.keeps.difference(p).area if stage.keeps is not None else 0.0
+    return missing, p.difference(stage.domain).area
+
+
 def _sound(stage: _Stage, p: Polygon) -> bool:
-    if stage.keeps is not None and not p.buffer(SOUND).contains(stage.keeps):
-        return False
-    return stage.domain.buffer(SOUND).contains(p)
+    """`p` holds the keeps and lies in the space out of every avoid (to `SOUND`); an input that is itself off them
+    by more (a section sampled from exact arcs: its chords cross a bore's circle by their sagitta) sets the bar: no
+    round may leave out more of the keeps, or reach further out, than it did (by area, to `SOUND` x its length)."""
+    if stage.base is None:
+        if stage.keeps is not None and not p.buffer(SOUND).contains(stage.keeps):
+            return False
+        return stage.domain.buffer(SOUND).contains(p)
+    slack = SOUND * p.length
+    return all(got <= base + slack for got, base in zip(_excess(stage, p), stage.base))

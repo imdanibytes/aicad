@@ -42,6 +42,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrownLoop, GrowFormError, GrowRules, Layout, Region
+from aicad.kernel.grow.layout import brief_symmetry
 
 TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps contained)
 FIT = 0.004     # mm: a rebuilt loop's largest distance from the boolean outline
@@ -222,6 +223,7 @@ def _one_piece(x, layout: Layout, keeps: list) -> Polygon:
     if not pieces:
         raise GrowFormError("grow form: nothing drawn: no member or keep lies inside the space", code="grow-empty")
     if len(pieces) > 1:
+        pieces.sort(key=lambda q: (q[1] or [math.inf], q[2] or [math.inf]))   # by what they hold, not GEOS's order
         named = "; ".join(f"piece {n + 1} near ({p.centroid.x:.1f}, {p.centroid.y:.1f}) holding members {m} and "
                           f"keeps {k}" for n, (p, m, k) in enumerate(pieces))
         raise GrowFormError(f"grow form: the region falls into {len(pieces)} pieces: {named}; join them with a "
@@ -426,9 +428,46 @@ def _region(members, layout, brief, rules, *, close_r, open_r, bevel=False):
         # a touch wider than the first: a ball the first closing's arcs fit exactly could not fill the kink where
         # one of them meets a chamfer or a keep
         x = _close(x, 1.1 * close_r).intersection(allowed)
-    x = unary_union([x, *keeps])
+    x = _symmetric(unary_union([x, *keeps]), brief, rules, allowed, layout)
     x = _fill_holes(x, rules, allowed)
+    x = forms_even.fill_slender(x, layout, brief, allowed)
     return _one_piece(x, layout, keeps), allowed, keeps
+
+
+def _symmetric(x, brief, rules, allowed, layout=None):
+    """`x` with its images under the brief's symmetry group (`layout.brief_symmetry`) added, cut to the space: the
+    layout is symmetric, but GEOS's buffers simplify their input along its own order, so a closing may fill a
+    shallow notch on one side and round its mirror image on the other (0.7% of the cap-like arch's area). Only the
+    maps the `layout` keeps (each member's image a member of its width): a hand-set layout need not be symmetric."""
+    maps = [m for m in brief_symmetry(brief, rules).maps if m.mirror or abs(m.angle) >= 1e-12]
+    if layout is not None:
+        maps = [m for m in maps if _keeps_layout(m, layout)]
+    if not maps:
+        return x
+    if len(maps) == 1 and maps[0].mirror:
+        # one side and its image: a union of the two would interleave each arc's polyline with its mirror's, which
+        # the arc fit then reads as short lines
+        m = maps[0]
+        c = np.asarray(m.centre, float)
+        t = np.array([math.cos(m.angle), math.sin(m.angle)])
+        n = np.array([-t[1], t[0]])
+        big = 4 * (max(x.bounds[2] - x.bounds[0], x.bounds[3] - x.bounds[1]) + float(np.linalg.norm(c))) + 1
+        half = Polygon([c - big * t, c + big * t, c + big * t + big * n, c - big * t + big * n])
+        one = x.intersection(half)
+        return unary_union([one, m.geometry(one).intersection(allowed)]).buffer(0).simplify(0)
+    return unary_union([x, *[m.geometry(x).intersection(allowed) for m in maps]]).simplify(0)
+
+
+def _keeps_layout(m, layout, tol=1e-3):
+    """Whether the map `m` takes each of the layout's members onto one of the same width."""
+    ends = [(np.asarray(k.a, float), np.asarray(k.b, float), k.width) for k in layout.members]
+    for a, b, w in ends:
+        ia, ib = m.points([a, b])
+        if not any(abs(w - w2) <= tol * max(1.0, w) and (
+                (np.allclose(ia, a2, atol=tol) and np.allclose(ib, b2, atol=tol))
+                or (np.allclose(ia, b2, atol=tol) and np.allclose(ib, a2, atol=tol))) for a2, b2, w2 in ends):
+            return False
+    return True
 
 
 def _soft_shape(layout, brief, rules):
@@ -462,6 +501,12 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
     spline (one periodic spline per loop when nothing on it is forced), deviating from the exact outline outward
     only; the runs lying on the space's, an avoid's or a keep's outline stay exact lines and arcs, so the machined
     faces stay crisp."""
+    x, allowed, keeps = _smooth_shape(layout, brief, rules)
+    return _smooth_fit(x, x, allowed, keeps, rules)
+
+
+def _smooth_shape(layout, brief, rules):
+    """Smooth's region before its splines: (region, allowed, keeps)."""
     close_r = max(2 * rules.inside_r, 0.5 * rules.min_member)   # soft's
     open_r = min(max(rules.outside_r, 0.25 * rules.min_member), 0.45 * rules.min_member)
     x, allowed, keeps = _region(_tapered(layout), layout, brief, rules, close_r=close_r, open_r=open_r)
@@ -471,7 +516,11 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
         x = _region(_strips(layout), layout, brief, rules, close_r=close_r, open_r=open_r)[0]
         if len(x.interiors) != target:
             x = _soft_shape(layout, brief, rules)[0]
-    x = _blend(x, layout, rules, allowed, keeps)
+    return _blend(x, layout, rules, allowed, keeps), allowed, keeps
+
+
+def _smooth_fit(x, fallback, allowed, keeps, rules) -> Region:
+    """The region `x` drawn as smooth's splines (see `smooth`), else `fallback` drawn exact."""
     forced = unary_union([allowed.boundary, *[k.boundary for k in keeps]])
     keep = unary_union(keeps) if keeps else Polygon()
     step = min(max(rules.min_member / 2, 0.5), 3.0)
@@ -483,7 +532,7 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
     region = Region((outer,), holes)
     # each spline was checked against its own run; the whole region once more (a spline may round a keep's corner
     # or narrow an opening a run's check cannot see), else the smooth shape's exact outline
-    return region if _promises(region, x, allowed, keeps, rules) else _exact(x)
+    return region if _promises(region, x, allowed, keeps, rules) else _exact(fallback)
 
 
 def _node_blends(layout: Layout, rules: GrowRules) -> list:
@@ -579,12 +628,16 @@ def taper_allowance(brief: Brief2D, rules: GrowRules) -> float:
     return 2 * brief.thickness * math.tan(math.radians(rules.taper_deg))
 
 
-def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str) -> Region:
+def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: bool = True) -> Region:
     """The region a `form` (a name in `FORMS`) draws round `layout`'s members for `brief` under `rules`: it contains
     every keep, lies inside the space and out of every avoid (to `TOL`), and is one piece. Under a taper the region is
     the near face, and the far face is it eroded by `thickness · tan(taper)`: each member and `min_member` are drawn
     wider by `taper_allowance`, so the far face holds the sized widths and the process's least member (an opening
-    only widens away from the plane, so `min_gap` holds at the near face, as drawn)."""
+    only widens away from the plane, so `min_gap` holds at the near face, as drawn).
+
+    `even` (the default): the core's forms draw from the evened outline (`kernel.grow.forms_even`, spec §5c item 3);
+    False draws the members' union as it is. Either way each declared hole (`Brief2D.holes`) is drawn last as exact
+    circles, its ring and its bore (`forms_even.exact_holes`)."""
     if form not in FORMS:
         raise GrowFormError(f"grow form: no form '{form}'; the forms are {', '.join(sorted(FORMS))}")
     extra = taper_allowance(brief, rules)
@@ -592,7 +645,11 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str) -> Region:
         layout = dataclasses.replace(layout, members=tuple(dataclasses.replace(m, width=m.width + extra)
                                                            for m in layout.members))
         rules = dataclasses.replace(rules, min_member=rules.min_member + extra)
-    return FORMS[form](layout, brief, rules)
+    if even and form in forms_even.EVENED:
+        region = forms_even.EVENED[form](layout, brief, rules)
+    else:
+        region = FORMS[form](layout, brief, rules)
+    return forms_even.exact_holes(region, brief)
 
 
 # --- exact segments from an outline ------------------------------------------------------------------------------
@@ -1246,3 +1303,7 @@ def _smooth_loop(ring, forced, allowed, keep, body, step, deviation) -> GrownLoo
             segs += [seg] if seg else _fit_open(w)
         k = j
     return GrownLoop(tuple(segs))
+
+
+# last: forms_even reads this module's names (the evened forms and holes `draw` and `_region` call)
+from aicad.kernel.grow import forms_even

@@ -1286,6 +1286,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (the shells are saved; not minimal).
 - **Repro test:** `tests/occt/test_occt_474.py` (the shells in `tests/occt/data/occt_474_g{1,2}_shell.brep.gz`): the widening boss across the G2 seam fillets done and invalid; on the G1 shell, narrowing, or off the seam, valid.
 
+### OCCT-782: `BRepFilletAPI_MakeFillet` of a boss's root ending on a crease of the face it stands on fails
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` (`Add(r, edge)`, `Build`) on the root edges of a drafted boss fused onto a prism's side, where the side is two planes meeting at a crease and the boss's top lies on the crease, so each root edge ends on it; reached through aicad's `Fillet(r, edges_between=(boss.side, body.side))`.
+- **Class:** wrong geometry (detected) or not done, by the boss's width.
+- **Symptom:** an engine block's skirt (a prism along x on a section whose outer side is the planes through (90.5, -55), (92.5, 0) and (91.5, 45)), a boss 20 out along y and 40 or 50 along x drafted 1.5deg from z = -45 up to z = 0 (the crease), its two sides' root edges filleted R4: 40 wide done and invalid, 50 wide not done. With the boss's top 6mm past the crease (each side's root in two edges, one on each plane) both widths fillet valid.
+- **Trigger:** the engine's block casting, its mount bosses (`examples/engine/model/block/block_casting.py`), grown bodies proof 3, 2026-11-29 (the 50 wide boss: the mount brackets made 50 thick in the grown bodies forms round, 2026-11-29).
+- **Cause:** unknown: the rolling ball's end on a vertex where the face it rolls on turns (as OCCT-140 and OCCT-041 end on a vertex of many edges).
+- **aicad's handling:** `ops._shape_or_raise` refuses the invalid result and `edge_retry` names the edges; the block's mount bosses run 6mm past the skirt's crease (`top = MOUNT_BOSS_Z[1] + 6`), so their root edges cross it.
+- **Status:** worked around (in the example; any model with the shape still gets the refusal).
+- **Found:** grown bodies proof 3 (engine mounts), 2026-11-29; recorded in the grown bodies forms round.
+- **Upstream:** candidate (a minimal pure-OCP repro exists).
+- **Repro test:** `tests/occt/test_occt_782.py`: the boss to the crease, 40 wide done and invalid, 50 wide not done; 6mm past it, both valid.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1389,3 +1402,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-474 | `MakeFillet` of a widening boss's root across a shell's inner flat/G2 seam is done but invalid (the drill's boss under its nose round) | wrong geometry (detected) | open | `test_occt_474.py` |
 | OCCT-780 | `DraftAngle` of every side of a prism on a chain of lines and tangent arcs (a grown cap's outline) is done but invalid | wrong geometry (detected) | worked around | `test_occt_780.py` (aicad's way round: `kernel/grow/draft.py` `drafted`) |
 | OCCT-781 | `BRepGProp` volume of a prism on clamped cubic B-splines swings 1.5% with the accuracy asked, never within 1e-3 (a smooth grown region) | precision | partially handled | `test_occt_781.py` (aicad's way round: `kernel/grow/apply.py` `volumes` reads the region's area) |
+| OCCT-782 | `MakeFillet` of a drafted boss's root ending on a crease of the face it stands on is done but invalid (40 wide) or not done (50 wide) (the engine block's mount bosses) | wrong geometry (detected) | worked around | `test_occt_782.py` (aicad's way round: the bosses run 6mm past the crease, `examples/engine/model/block/block_casting.py`) |

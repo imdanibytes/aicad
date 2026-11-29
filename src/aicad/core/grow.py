@@ -133,8 +133,9 @@ class GrowLoad:
 
 @dataclass(frozen=True)
 class GrowSupport:
-    """Where a grown body is held: `kind` "fixed" (held both ways in the plane at `at`) or "guided" (free along
-    `along`, held across it: a register face)."""
+    """Where a grown body is held: `kind` "fixed" (held both ways in the plane at `at`), "guided" (free along
+    `along`, held across it: a register face) or "contact" (free along the face, pushing the body only the way
+    `along` names, never pulling: a seat, a register side, a joint face)."""
 
     kind: str
     at: object = None
@@ -160,7 +161,7 @@ class Grow(Feature):
     v) the brief is drawn in; `thickness` swept along its normal; `space` the closed sketch it may fill (hard);
     `keep` regions kept solid (`Grow.boss`, `Grow.ring`, or a placed sketch); `avoid` sketches kept empty; `loads`
     (`Grow.force`, `Grow.bearing`, `Grow.pressure`): a list (one case) or a list of lists (cases); `supports`
-    (`Grow.fixed`, `Grow.guided`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
+    (`Grow.fixed`, `Grow.guided`, `Grow.contact`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
     the safety factor on the allowables; `objective` "mass" or "cost" (one material: the same layout); `min_member`
     and `round` override the process's thinnest member and its corner radii. Faces: `start`, `end`, `side`,
     `keep[i]`. Never a pattern: pattern a part holding it."""
@@ -191,7 +192,8 @@ class Grow(Feature):
         self.cases = _cases(loads, src)
         if not isinstance(supports, (list, tuple)) or not supports or not all(isinstance(s, GrowSupport)
                                                                               for s in supports):
-            raise _args(f"Grow supports is a non-empty list of Grow.fixed(at) and Grow.guided(at, along), got "
+            raise _args(f"Grow supports is a non-empty list of Grow.fixed(at), Grow.guided(at, along) and "
+                        f"Grow.contact(at, push), got "
                         f"{value_text(supports)}", src)
         self.supports = tuple(supports)
         if form is not None and not isinstance(form, str):
@@ -297,6 +299,15 @@ class Grow(Feature):
         src = caller_source()
         return GrowSupport("guided", at=_at(at, "Grow.guided at", src),
                            along=_direction(along, "Grow.guided along", src))
+
+    @staticmethod
+    def contact(at, push) -> GrowSupport:
+        """A face at `at` that can only push the body toward `push` (the plane's "+u" ... "-v", or a part axis lying
+        along one of them), free along the face and never pulling: a bolt head's seat, a register side, a joint
+        face held closed. The layout uses it only where it pushes; grown_ok's frame holds it both ways."""
+        src = caller_source()
+        return GrowSupport("contact", at=_at(at, "Grow.contact at", src),
+                           along=_direction(push, "Grow.contact push", src))
 
     # --- roles, inputs --------------------------------------------------------------------------------------
 

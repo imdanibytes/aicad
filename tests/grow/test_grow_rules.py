@@ -135,6 +135,17 @@ def test_a_material_with_no_strength_is_grow_process_naming_the_keys():
     assert (rules.tension, rules.compression, rules.modulus) == (200.0, 200.0, 72000.0)
 
 
+def test_a_projects_own_material_grows_on_its_own_modulus_and_yield():
+    """A `[materials.<name>]` of the project's own (family `project`, extending no metal: the engine's
+    aluminium_a356) given modulus and yield_strength, as the refusal asks, is laid out on them."""
+    from aicad.materials import PROJECT
+
+    own = Material("a356", PROJECT, values={"density": Value(2.68, DENSITY_UNIT),
+                                            "modulus": Value(72000.0, "MPa"), "yield_strength": Value(190.0, "MPa")})
+    rules = grow_rules_of(part_of("cast", "a356"), Profile(materials={"a356": own}), UP)
+    assert (rules.tension, rules.compression, rules.modulus) == (190.0, 190.0, 72000.0)
+
+
 def _kiln_rules(part, profile, plane):
     return GrowRules(min_member=3.0, min_gap=2.0, inside_r=1.0, outside_r=0.0, taper_deg=plane.thickness or 0.0)
 

@@ -51,7 +51,8 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, Flanged, GrowError, GrowRules
-from aicad.kernel.grow import plane_fe
+from aicad.grow import plane_fe
+from aicad.grow.layout import brief_symmetry
 
 WEB_STEPS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)              # x min_member: the web thicknesses the sizer tries
 RIM_STEPS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)    # x min_member: the rim widths it tries
@@ -142,8 +143,6 @@ def _kept_with_images(pieces: list, keep: list, brief: Brief2D, rules: GrowRules
     """`keep` with each piece kept whose image under the brief's symmetry (`layout.brief_symmetry`) is a kept piece:
     a pocket and its mirror image are kept or dropped together, though their polygons' areas differ by the arcs'
     chords (the cap's 26mm end caps: two pockets 0.06% apart either side of `LEAST_POCKET`)."""
-    from aicad.kernel.grow.layout import brief_symmetry
-
     if not brief.space:
         return keep   # no space, no symmetry to read
     maps = [m for m in brief_symmetry(brief, rules).maps if m.mirror or abs(m.angle) >= 1e-12]
@@ -338,7 +337,7 @@ def _rim_buckling(sol, region, pocket, brief: Brief2D, rules: GrowRules, flanged
         total = s[-1]
         for sig in e.sigma:
             comp = e.free & (sig < 0)
-            for run in _cyclic_runs(comp):
+            for run in cyclic_runs(comp):
                 if len(run) < 2:
                     continue
                 length = float((s[run[-1]] - s[run[0]]) % total) if total > 0 else 0.0
@@ -361,7 +360,7 @@ def _inward(region, points: np.ndarray, k: int) -> tuple:
     return tuple(normal if inside else -normal)
 
 
-def _cyclic_runs(mask: np.ndarray) -> list:
+def cyclic_runs(mask: np.ndarray) -> list:
     """The cyclic runs of True in `mask`, each a list of indices in order (all True: one run)."""
     n = len(mask)
     if not mask.any():

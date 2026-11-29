@@ -1,4 +1,4 @@
-"""Flanged sections (grown bodies spec §5d): a web with full-thickness rims along its edges, `aicad.kernel.grow.flange`,
+"""Flanged sections (grown bodies spec §5d): a web with full-thickness rims along its edges, `aicad.grow.flange`,
 `plane_fe.solve(web=)`, `Grow(section=)`, the process's default, the pocketed solid and `grown_ok`'s web and rims.
 
 - The plane-stress solve with each element at its own thickness reads a cantilever's bending as beam theory does: an
@@ -23,9 +23,9 @@ from shapely.geometry import Polygon, box
 from aicad import Datum, Grow, N, Sketch, mm
 from aicad.core.grow_types import Brief2D, Flanged, GrowRules
 from aicad.errors import AicadError
+from aicad.grow import check_plane, flange, plane_fe
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, volume
-from aicad.kernel.grow import check_plane, flange, plane_fe
 from aicad.kernel.measure import run_checks
 from aicad.process import grow_rules_of
 from aicad.profile import Profile

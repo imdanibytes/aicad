@@ -5,12 +5,25 @@ import math
 
 import pytest
 
-from aicad import Datum, Extrude, Fillet, Grow, Holes, Length, Part, Sketch, deg, kN, mm, xyz
+from aicad import (
+    Datum,
+    Extrude,
+    Fillet,
+    Grow,
+    Holes,
+    Length,
+    Part,
+    Sketch,
+    deg,
+    kN,
+    mm,
+    xyz,
+)
 from aicad.errors import AicadError
+from aicad.grow import form
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.kernel.feature_apply import local_frame
-from aicad.kernel.grow import form
 from aicad.kernel.grow.apply import grown
 from aicad.kernel.grow.check import read
 from aicad.kernel.measure import run_checks
@@ -310,8 +323,8 @@ def test_a_side_running_on_past_a_machined_keep_is_split_and_stepped():
     drafted."""
     from OCP.BRepTools import BRepTools
 
+    from aicad.grow.draft_outline import split_at_keeps
     from aicad.kernel.faces import is_valid
-    from aicad.kernel.grow.draft_outline import split_at_keeps
     from aicad.kernel.surfaces import normal
 
     built = evaluate(Columns())
@@ -400,8 +413,8 @@ def test_a_members_section_is_its_own_not_its_neighbours(cap):
     """Each chord is clipped to the piece of the drawn region holding the member's line: the cap's members read their
     own drawn strip (no more than it, and no less than it narrowed by the draft's taper), not the keeps and the
     members beside them."""
+    from aicad.grow.form import region_polygon, taper_allowance
     from aicad.kernel.grow.check import BAND, body_sections, width_of
-    from aicad.kernel.grow.form import region_polygon, taper_allowance
 
     g = _grown(cap)
     extra = taper_allowance(g.brief, g.rules)
@@ -518,8 +531,8 @@ def test_the_far_face_holds_the_sized_widths_under_the_taper(cap):
     """The cast cap's 1deg draft narrows each member by 2 t tan(1deg) by its far face: the form draws them that much
     wider, so at the far face every member (but a tie inside a keep) still has its sized width and the process's least
     member."""
+    from aicad.grow.form import taper_allowance
     from aicad.kernel.grow.check import BAND, body_sections, width_of
-    from aicad.kernel.grow.form import taper_allowance
 
     g = _grown(cap)
     assert g.rules.taper_deg == 1.0

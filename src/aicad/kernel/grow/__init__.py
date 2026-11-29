@@ -1,2 +1,3 @@
-"""Grown bodies' solving and drawing (grown bodies spec): `layout` lays out the least-weight members of a brief, `form`
-draws them in a form language. The plain data are `aicad.core.grow_types`."""
+"""Grown bodies' solid and check (grown bodies spec): `apply` solves a `Grow` (through `aicad.grow`) and builds its
+drafted solid (`draft`), `check` reads the built body back (`grown_ok`). The numerics are `aicad.grow`'s, the plain
+data `aicad.core.grow_types`."""

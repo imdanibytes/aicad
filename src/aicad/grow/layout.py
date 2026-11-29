@@ -96,7 +96,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowError, GrownMember, GrowRules, Layout
-from aicad.kernel.grow.symmetry import (
+from aicad.grow.symmetry import (
     SYM_TOL,
     Symmetry,
     _brief_parts,
@@ -937,7 +937,7 @@ class _Programme:
         nr = g.R.shape[1]
         B = g.bmat(idx)
         plain = g.length[idx]
-        L = plain * getattr(g, "cost", np.ones(len(g.length)))[idx]
+        L = plain * g.cost[idx]
         L = L if weight is None else L * weight
         st, sc = g.st[idx], g.sc[idx]
         if C == 1:
@@ -1008,8 +1008,8 @@ class _Programme:
         of (case, member) pairs (a map carries case c's member m to case g c's member g m); each reaction its own.
         None where the brief has no symmetry, `idx` is not whole orbits or the programme holds only some cases."""
         g = self.g
-        images = getattr(g, "images", None)
-        if not images or len(images) < 2 or self.cases != len(g.F):
+        images = g.images
+        if len(images) < 2 or self.cases != len(g.F):
             return None
         n, C = len(idx), self.cases
         pos = np.full(len(g.mi), -1)
@@ -1127,8 +1127,8 @@ class _Programme:
 
 def _whole(g, idx):
     """Members `idx` with the rest of their orbits under the brief's symmetry, sorted."""
-    orbit = getattr(g, "orbit", None)
-    if orbit is None or not len(idx):
+    orbit = g.orbit
+    if not len(idx):
         return idx
     return np.flatnonzero(np.isin(orbit, orbit[idx]))
 
@@ -1136,8 +1136,8 @@ def _whole(g, idx):
 def _by_orbit(g, idx, values, how):
     """`values` over members `idx`, each replaced by `how` (np.maximum or np.add, then a mean) over its orbit's
     members among `idx`."""
-    orbit = getattr(g, "orbit", None)
-    if orbit is None or not len(idx):
+    orbit = g.orbit
+    if not len(idx):
         return values
     _, inv = np.unique(orbit[idx], return_inverse=True)
     if how == "mean":

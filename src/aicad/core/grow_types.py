@@ -1,6 +1,7 @@
 """A grown body's plain data (grown bodies spec): the rules a process lays on it (`GrowRules`, read from the
 part's process and settings, `Process.grow`), its brief, its layout and its drawn region. The solving and drawing are
-the kernel's (`aicad.kernel.grow`). Pure Python: never imports OCP or `aicad.kernel`."""
+`aicad.grow`'s (the numerics: layout, forms, plane stress) and the kernel's (`aicad.kernel.grow`: the solid and
+`grown_ok`). Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 

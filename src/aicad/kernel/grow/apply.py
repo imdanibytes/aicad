@@ -7,7 +7,7 @@ drawn region swept into a solid with its roles.
   angle from `toward`, a pressure shared to the points of its edge. A part direction (`"-z"`) is projected onto the
   plane and must lie in it (to `IN_PLANE`). A port's stated `load=` must agree with the load put at it to
   `LOAD_AGREES`, else `grow-load-direction`.
-- **The solve** (`grown`): the layout (`aicad.kernel.grow.layout`) and the region (`aicad.kernel.grow.form`), kept by
+- **The solve** (`grown`): the layout (`aicad.grow.layout`) and the region (`aicad.grow.form`), kept by
   the digest of the brief, the rules, the form and the solver's own source (`VERSION`: the layout's, the form's, the
   plain types' and this module's): in-process, and in the solve store's `grown/` (`aicad.kernel.solve_store`), the
   layout whole (its reactions too), so a rebuild of the part does not lay it out again and reads what a fresh solve
@@ -27,6 +27,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import shapely
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
@@ -54,19 +55,19 @@ from aicad.core.grow_types import (
 )
 from aicad.core.part import Port
 from aicad.errors import AicadError
-from aicad.kernel import solve_store
-from aicad.kernel.faces import is_valid
-from aicad.kernel.frames import Frame
-from aicad.kernel.grow import check_plane
-from aicad.kernel.grow import flange as grow_flange
-from aicad.kernel.grow import form as grow_form
-from aicad.kernel.grow import layout as grow_layout
-from aicad.kernel.grow.draft import drafted, edge_of
-from aicad.kernel.grow.draft_outline import (
+from aicad.grow import check_plane
+from aicad.grow import flange as grow_flange
+from aicad.grow import form as grow_form
+from aicad.grow import layout as grow_layout
+from aicad.grow.draft_outline import (
     _run_on,
     keeps_of_segments,
     split_at_keeps,
 )
+from aicad.kernel import solve_store
+from aicad.kernel.faces import is_valid
+from aicad.kernel.frames import Frame
+from aicad.kernel.grow.draft import drafted, edge_of
 from aicad.kernel.op_guards import _kernel_errors
 from aicad.kernel.ops import cut_body, extrude
 from aicad.kernel.sketch import SketchFace, sketch_face
@@ -81,8 +82,9 @@ GRID = 24            # a circle's grid of angles is a multiple of this many step
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
 _SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__),
+            Path(__file__).with_name("draft.py"),
             *(Path(grow_form.__file__).with_name(f"{m}.py")
-              for m in ("forms_even", "even", "plane_fe", "biarc", "symmetry", "draft", "draft_outline", "flange",
+              for m in ("forms_even", "even", "plane_fe", "biarc", "symmetry", "draft_outline", "flange",
                         "check_plane")))
 VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
@@ -587,7 +589,7 @@ def _pocketed(feature: Grow, g: Grown, body: TaggedShape, head: str) -> TaggedSh
     back = Frame(g.plane.point(0.0, 0.0, t), g.plane.u, tuple(-x for x in g.plane.v), tuple(-x for x in g.plane.n))
     tools = []
     for pocket, frame, flip in ((near, g.plane, False), (far, back, True)):
-        for piece in (p for p in getattr(pocket, "geoms", [pocket]) if not p.is_empty):
+        for piece in (p for p in shapely.get_parts(pocket) if not p.is_empty):
             if flip:
                 piece = Polygon([(u, -v) for u, v in piece.exterior.coords],
                                 [[(u, -v) for u, v in r.coords] for r in piece.interiors])

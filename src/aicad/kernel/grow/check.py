@@ -51,9 +51,11 @@ from shapely.ops import unary_union
 
 from aicad.core.grow import Grow
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
+from aicad.grow import check_plane, flange
+from aicad.grow.form import region_polygon, taper_allowance
+from aicad.grow.symmetry import _parse_fixes
 from aicad.kernel.faces import bounds, faces_of
 from aicad.kernel.frames import Frame
-from aicad.kernel.grow import check_plane, flange
 from aicad.kernel.grow.apply import (
     Grown,
     grown,
@@ -62,8 +64,6 @@ from aicad.kernel.grow.apply import (
     recorded,
     volumes,
 )
-from aicad.kernel.grow.form import region_polygon, taper_allowance
-from aicad.kernel.grow.symmetry import _parse_fixes
 from aicad.kernel.measure import _result
 from aicad.kernel.nondestructive import nd_common
 from aicad.process import material_of

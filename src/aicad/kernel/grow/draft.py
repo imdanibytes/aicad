@@ -32,10 +32,8 @@ from OCP.ShapeFix import ShapeFix_Solid
 from scipy.interpolate import make_interp_spline
 
 from aicad.core.grow_types import Region
-from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, shells_of, volume
-from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.grow import form as grow_form
-from aicad.kernel.grow.draft_outline import (
+from aicad.grow import form as grow_form
+from aicad.grow.draft_outline import (
     _centres,
     _collapsed,
     _ends,
@@ -43,6 +41,8 @@ from aicad.kernel.grow.draft_outline import (
     _joins,
     _turned_back,
 )
+from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, shells_of, volume
+from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 

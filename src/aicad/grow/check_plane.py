@@ -1,5 +1,5 @@
 """`grown_ok`'s plane-stress read (grown bodies spec §5c Checks, §5b Checks): a grown body's section solved in plane
-stress (`kernel.grow.plane_fe`) and read for what the frame cannot see. Pure numerics (numpy, shapely): never imports
+stress (`aicad.grow.plane_fe`) and read for what the frame cannot see. Pure numerics (numpy, shapely): never imports
 OCP.
 
 - **The least margin from the solved stress**: the allowable over the largest stress on any free (traction-free)
@@ -25,8 +25,8 @@ import shapely
 from shapely.geometry import Point, Polygon
 
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.kernel.grow import flange, plane_fe
-from aicad.kernel.grow.layout import brief_symmetry
+from aicad.grow import flange, plane_fe
+from aicad.grow.layout import brief_symmetry
 
 END = 4.0          # x h: an edge's samples this near its ends are not read for its concentration (`WINDOW`)
 ON = 0.05          # mm: an edge's sample this near the space's limit or an avoid lies on it (the brief's, not grown)
@@ -123,7 +123,7 @@ def _edges(sol, brief: Brief2D) -> tuple:
             if util[k] > peak:
                 peak, at = float(util[k]), tuple(map(float, e.points[k]))
         on = shapely.distance(fixed, shapely.points(e.points)) <= ON if fixed is not None else np.zeros(len(e.free), bool)
-        for run in _runs(e.free & ~on):
+        for run in flange.cyclic_runs(e.free & ~on):
             pts = e.points[run]
             s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
             inner = (s >= END * h) & (s <= s[-1] - END * h)
@@ -160,27 +160,6 @@ def _local_mean(u: np.ndarray, s: np.ndarray, half: float) -> np.ndarray:
             if near.any():
                 sides.append(float((u[near] * w[near]).sum() / max(float(w[near].sum()), 1e-300)))
         out[i] = max(sides) if sides else float(u[i])
-    return out
-
-
-def _runs(free: np.ndarray) -> list:
-    """The cyclic runs of True in `free`, each a list of indices in order (a loop free all round is one run)."""
-    n = len(free)
-    if not free.any():
-        return []
-    if free.all():
-        return [list(range(n))]
-    start = int(np.flatnonzero(~free)[0])
-    out, run = [], []
-    for j in range(1, n + 1):
-        i = (start + j) % n
-        if free[i]:
-            run.append(i)
-        elif run:
-            out.append(run)
-            run = []
-    if run:
-        out.append(run)
     return out
 
 

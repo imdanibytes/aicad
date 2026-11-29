@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "wood"
+
+[[topic]]
+name = "grow_wood"
+page = "aicad.kits.wood.wood_rules:grow_text"
+summary = "a grown wooden part's rules: the declared grain, EN 338 along and across it, the bit's size"
+resource = "a grown wooden part's rules: the declared grain, EN 338 along and across it, the bit's size (the text of aicad help grow_wood)"

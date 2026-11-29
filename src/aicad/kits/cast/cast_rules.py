@@ -79,3 +79,28 @@ def grow_rules(part, profile, plane):
                      taper_deg=float(s.draft.value) if along else 0.0, hollows="free" if along else "cost",
                      hollow_cost=0.0 if along else CORE_COST, tension=tension, compression=compression,
                      modulus=modulus, section="flanged" if along else "flat")
+
+
+def grow_text() -> str:
+    """`aicad help grow_cast` (MCP aicad://reference/grow_cast): what the cast process does to a grown body."""
+    ratio = COMPRESSION["grey_iron"][0]
+    return "\n".join([
+        "A grown casting (process = \"cast\"): the rules Grow lays out and draws with (aicad help grow)",
+        "",
+        "  least member and gap   [cast] min_wall (4mm by default): no member thinner, no opening narrower",
+        "  corners                inside at [cast] fillet (3mm), outside at half of it",
+        "  taper                  [cast] draft (1deg) on the grown sides where the plane's normal lies along the",
+        "                         pull (pull_direction: the sides drawn from the sand), else square, drafted after",
+        "  hollows                a closed opening along the pull is free (the pattern draws it); across it, a sand",
+        f"                         core, counted as {CORE_COST:g}mm2 of section in the layout's objective",
+        "  allowables             tension at the material's yield (grey iron's 0.1% proof stress); compression its",
+        f"                         own compressive_strength, else that times grey iron's {ratio:.2f} (EN 1561): the",
+        "                         layout favours arches in compression",
+        "  section                flanged where the pull runs through the section (pockets in both faces drawn",
+        "                         from the sand, their floors filleted at [cast] fillet), else flat",
+        "  edge_kt                1.3",
+        "",
+        "Draw the machined faces as keeps (machined(self.body.keep[i])): they stay square, undrafted, and the cast",
+        "lints read the rest as cast, as on any casting: the grown sides come out drafted and filleted.",
+        "Worked: examples/engine/model/block/main_cap.py (grey iron) and model/mounts/bracket.py (EN AC-42100 T6).",
+    ])

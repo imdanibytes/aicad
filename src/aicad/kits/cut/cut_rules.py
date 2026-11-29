@@ -103,3 +103,22 @@ def grow_rules(part, profile, plane):
     return GrowRules(min_member=max(t, k), min_gap=least_hole(profile.settings("cut").method, t, k), inside_r=k / 2,
                      outside_r=0.0, taper_deg=0.0, hollows="free", tension=tension, compression=compression,
                      modulus=modulus)
+
+
+def grow_text() -> str:
+    """`aicad help grow_cut` (MCP aicad://reference/grow_cut): what the cut process does to a grown body."""
+    return "\n".join([
+        "A grown profile (process = \"cut\"): cut through plate by [cut] method, laser, waterjet or plasma",
+        "(aicad help grow)",
+        "",
+        "  plane and thickness    the profile's cross-section and the plate's thickness (needed: bad-feature-args",
+        "                         without it); the body is its region swept square through the plate",
+        "  least member           the plate's thickness (a narrower web burns and warps), the kerf at least",
+        "  least gap              the method's least round hole: a laser's about the thickness, a waterjet's 1mm,",
+        "                         a plasma's 1.5 x it",
+        "  corners                inside at half the kerf ([cut] kerf, else the method's), outside sharp",
+        "  taper                  none: the walls stand square to the plate",
+        "  hollows                free (a pierce)",
+        "  allowables             the material's (aicad.process.strengths_of)",
+        "  section                flat",
+    ])

@@ -322,6 +322,46 @@ bending stress (an I or channel in section), as every cast cap, bracket and con-
   flat body of the same brief. Proof: the main cap and the cast mount, flanged, against their flat v2 and the
   original box cap, all read by the same plane-stress check.
 
+**As landed (branch `grow-flanged`).** `Grow(..., section=)` is a `GrowRules.section` default the process sets.
+Cast and mould are flanged when the section is drawn along the pull; everything else is flat. A flanged body that
+cannot meet its margin stays flat, and `Grown.flat_why` says why. `kernel/grow/flange.py` holds the section:
+
+- **Pockets:** the outline is shrunk by the rim and less the keeps grown by twice the outside radius. It is opened by
+  1.25 x the inside radius plus the draft's take-off by the floor, and each piece is closed by the outside radius.
+  Pieces under 4 pi r^2 are dropped, and a piece and its symmetric images are kept or dropped together.
+- **Analysis:** plane stress with a thickness per element. Pocket elements are the web's, all others the full
+  thickness, so a rim is a band of full-thickness elements (at least two across) rather than a separate bonded beam.
+  In the beam limit it is exact: four I sections match beam theory within 0.1%, and a tee is checked too (the test bound is 5%).
+- **Buckling:**
+  - Web: a plate simply supported round its rims, over the pocket's largest inscribed span, with k 4 in compression
+    and 5.35 in shear and their interaction.
+  - Rim: the lesser of Euler lateral buckling of a compressed run and local outstand buckling (k 0.425).
+- **Sizing:** one web and one rim width for the whole body, from a grid (web 1-3 x the least member, rims 1-5 x),
+  least volume first. The flat outline is sized, redrawn with flanged evening, and sized again; the lighter passing
+  body is kept.
+- **The solid:** each pocket loop is drawn as a periodic spline through its points, drafted from 1mm outside the
+  face, its floor filleted at the inside radius (OCCT-783), and cut and tagged `pocket`.
+- **`grown_ok`:** it sections the frame read at depths weighted for the web, and reads the web margin, web buckling,
+  rim buckling and mass against the flat body.
+
+**Results** (v3 renders, same read, margin 3), flat v2 against flanged:
+
+| Part | Margin | Kt | Web / rims | Section mass |
+|---|---|---|---|---|
+| Main cap, flat v2 | 3.02 | 1.10 | - | 472.0g |
+| Main cap, flanged | 3.36 | 1.07 | 8 / 4 | 434.6g (433g built) |
+| Cast mount, flat v2 | 3.09 | 1.15 | - | 493.9g |
+| Cast mount, flanged | 3.16 | 1.21 | 5 / 8 | 422.3g (413g built) |
+
+The original 40-deep box cap reads 2.12 under the same read and fails; a solid box at the margin is about 43.5 deep,
+about 447g. Both flanged parts are the engine's now.
+
+Carry-overs:
+- A rim width per edge.
+- Rims as bonded curved beams.
+- A continuous sizer.
+- Pockets of their own depth per face.
+
 ## 6. Checks
 
 - **`grown_ok`** (yielded by `Grow` itself, fast): the drawn body re-solved as a frame, each member's section measured

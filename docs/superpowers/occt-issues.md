@@ -605,6 +605,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a saved face, a prism and four accuracies).
 - **Repro test:** `tests/occt/test_occt_781.py` (the face in `tests/occt/data/occt_781_face.brep.gz`): the prism's volume at four accuracies is never within 1e-3 of the face's area times its height.
 
+### OCCT-783: `MakeFillet` of a drafted pocket tool's floor edges is done but invalid though its convex corners are wider than the fillet
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` on every edge of the planar floor of a drafted prism (an outline of lines and tangent arcs, its sides ruled faces drafted 1deg inward, `kernel/grow/draft.py` `drafted`).
+- **Class:** wrong geometry (detected: `BRepCheck_Analyzer`).
+- **Symptom:** a flanged grown body's pocket tool (the engine mount's: convex plan corners r3.77 at its top, 28.5mm deep, so r3.27 at its floor; its outline also has a few slight concave kinks where the offset outline's pieces meet) filleted 3mm round its floor is `IsDone` but invalid, and the body cut by it is "not a valid solid" (`feature-failed`); at 2mm the fillet is valid. A later tool of the same pocket with its concave kinks rounded as well, but fitted as many short tangent biarcs (`kernel/grow/biarc.py`), failed at every radius down to 1mm; fitted as `form._exact`'s lines and arcs it filleted valid at 3mm.
+- **Trigger:** grown bodies flanged sections (spec §5d), the cast engine mount, 2026-11-29.
+- **Cause:** unknown: the fillet's rolling ball at 3mm within 0.27mm of a floor corner's radius, or the concave kinks (the fillets meeting there to be trimmed).
+- **aicad's handling:** a pocket's convex plan corners are widened by what the draft takes off by the floor (`kernel/grow/flange.py` `radius`) and its concave ones rounded to the process's outside radius (`inside_round`, a closing), its outline fitted as lines and arcs (`form._exact`); `kernel/grow/apply.py` `_floor_filleted` checks the filleted tool and retries at 0.98, 0.95 and 0.9 of the radius, else refuses the feature.
+- **Status:** worked around.
+- **Found:** grown bodies flanged sections, 2026-11-29.
+- **Upstream:** candidate (a saved tool and one fillet).
+- **Repro test:** `tests/occt/test_occt_783.py` (the tool in `tests/occt/data/occt_783_tool.brep.gz`): its floor filleted 3mm is done but invalid, 2mm valid.
+
 ### OCCT-030: `BRepAlgoAPI_Common` of a thin slab with a body returns empty
 
 - **Operation / API:** `BRepAlgoAPI_Common` (also `Cut(slab, before)` returned the whole slab).
@@ -1403,3 +1416,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-780 | `DraftAngle` of every side of a prism on a chain of lines and tangent arcs (a grown cap's outline) is done but invalid | wrong geometry (detected) | worked around | `test_occt_780.py` (aicad's way round: `kernel/grow/draft.py` `drafted`) |
 | OCCT-781 | `BRepGProp` volume of a prism on clamped cubic B-splines swings 1.5% with the accuracy asked, never within 1e-3 (a smooth grown region) | precision | partially handled | `test_occt_781.py` (aicad's way round: `kernel/grow/apply.py` `volumes` reads the region's area) |
 | OCCT-782 | `MakeFillet` of a drafted boss's root ending on a crease of the face it stands on is done but invalid (40 wide) or not done (50 wide) (the engine block's mount bosses) | wrong geometry (detected) | worked around | `test_occt_782.py` (aicad's way round: the bosses run 6mm past the crease, `examples/engine/model/block/block_casting.py`) |
+| OCCT-783 | `MakeFillet` of a drafted pocket tool's floor edges at 3mm is done but invalid though the floor's corners are r3.27 (a flanged grown body's pocket) | wrong geometry (detected) | worked around | `test_occt_783.py` (aicad's way round: `kernel/grow/flange.py` `radius`, `kernel/grow/apply.py` `_floor_filleted`) |

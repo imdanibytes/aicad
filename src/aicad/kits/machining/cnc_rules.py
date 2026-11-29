@@ -209,3 +209,27 @@ def grow_rules(part, profile, plane):
     return GrowRules(min_member=WALLS[column][0].value, min_gap=gap, inside_r=corner_need(depth, cutter),
                      outside_r=0.0, taper_deg=0.0, hollows="free", tension=tension, compression=compression,
                      modulus=modulus)
+
+
+def grow_text() -> str:
+    """`aicad help grow_cnc` (MCP aicad://reference/grow_cnc): what the cnc process does to a grown body."""
+    return "\n".join([
+        "A grown milled part (process = \"cnc\"): a plate with its openings milled through (aicad help grow)",
+        "",
+        f"  least member           Hubs' recommended wall: metal {WALLS['metal'][0].value:g}mm, plastic and wood "
+        f"{WALLS['plastic'][0].value:g}mm",
+        f"  least gap              the cutter ([cnc] cutter, else {GROW_CUTTER.value:g}mm), and the thickness over "
+        f"{POCKET_DEPTH.value:g} (a cavity",
+        f"                         at most {POCKET_DEPTH.value:g} x as deep as it is wide)",
+        f"  corners                inside at {CORNER_TOOL.value:g} x the cutter's radius, and at least "
+        f"{CORNER_DEPTH.value:.2g} of the thickness;",
+        "                         outside sharp",
+        "  taper                  none: the walls stand square to the plate",
+        "  hollows                free (milled through)",
+        "  allowables             the material's (aicad.process.strengths_of)",
+        "  section                flat",
+        "",
+        "form=\"boxy\" suits it: members at 0, 45 and 90deg, inside corners only rounded. Keep a pad's top in the",
+        "brief's own space: a grown outline that runs past a pad leaves an inside corner the cutter cannot reach",
+        "(cnc-inside-corner).",
+    ])

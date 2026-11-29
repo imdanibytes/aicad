@@ -40,3 +40,23 @@ def grow_rules(part, profile, plane):
     return GrowRules(min_member=least, min_gap=least, inside_r=0.0, outside_r=0.0, taper_deg=0.0,
                      directions=directions, hollows="free", tension=tension, compression=compression,
                      modulus=modulus, along=along, across=across)
+
+
+def grow_text() -> str:
+    """`aicad help grow_fdm` (MCP aicad://reference/grow_fdm): what the fdm process does to a grown body."""
+    return "\n".join([
+        "A grown print (process = \"fdm\"): the rules Grow lays out and draws with (aicad help grow)",
+        "",
+        "  least member and gap   two extrusion lines (2 x [fdm] nozzle) and [fdm] min_wall, the larger",
+        "  corners                sharp: an organic form costs a print nothing, so form=\"smooth\" suits it",
+        "  taper                  none",
+        "  hollows                free",
+        "  directions             where the print direction lies in the plane, members stand within",
+        "                         [fdm] max_overhang (45deg) of it; a member further over would print unsupported",
+        "  allowables             in-plane along the layers; along the print direction the across-layer strength",
+        "                         and modulus (the printed material's s_z and e_ratio), Hankinson's between. A print",
+        "                         direction along the plane's normal puts every member in a layer",
+        "  section                flat",
+        "",
+        "A member is read solid, as drawn: print it so (a slicer's sparse infill thins it).",
+    ])

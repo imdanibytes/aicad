@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "cut"
+
+[[topic]]
+name = "grow_cut"
+page = "aicad.kits.cut.cut_rules:grow_text"
+summary = "a grown profile's rules: webs a plate thick, the method's least hole, the kerf's corners"
+resource = "a grown profile's rules: webs a plate thick, the method's least hole, the kerf's corners (the text of aicad help grow_cut)"

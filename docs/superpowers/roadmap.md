@@ -65,6 +65,14 @@ all green, and the 720deg cycle swept with both cam drives. It added `mech.LinkS
 drives, HTD 8M belts and UNF threads. Its fab pack is refused on `build_order` (#48: sub-assemblies taken whole), and is
 exported per sub-assembly. Size report: `practice/2026-11-23-engine-size-report.md`.
 
+2026-11-29: grown bodies, step A (spec `2026-11-28-aicad-grown-bodies-design.md`, its Outcome). A part's body may be
+grown from a brief (`Grow`: the space it may fill, the interfaces kept, the voids, loads and supports) rather than
+drawn: a least-weight truss laid out, drawn in a form (soft, boxy, smooth), its outline evened to constant edge stress
+by a plane-stress solve, flat or flanged (a web between rims), under the process's own rules (`Process.grow`: cast,
+mould, fdm, cnc, sheet, cut, wood). The generator is equivariant, so a symmetric brief gives a symmetric body with
+no argument. `grown_ok` reads the built body by frame and plane stress. The engine's main caps (433g, margin 3.36,
+where the 333g box cap fails at 2.12) and cast mounts (413g) are grown. `aicad help grow`. OCCT 780-783 used.
+
 ## 4. Next milestones, in order
 
 Each is its own spec, plan and thread (CLAUDE.md "How work runs"), and ends with a re-probe of the reference objects.
@@ -175,6 +183,11 @@ or by the first one that needs it.
 | A hole meant to stop in a hollow (a resin drain) cannot be marked as meant: `hole-stops-at-wall` fires on it as an info, and neither the part nor the kit can say so (a `Holes(..., into="hollow")` or a kit-declared drain) | O6 after-probe (finding 8) | when a second kit drains a hollow, or a holes round |
 | A process's `colour` reaches only the assembly STEP: `aicad render` draws the part in the default colour | O6 after-probe (finding 9) | any render round |
 | A project kit's folder is on `sys.path` only while its kits import and while a build loads the parts: a one-file kit that names a sibling module by string after loading may not import it (documented in `docs/guide/kits.md`: make a kit of several files a package) | O6 after-probe (finding 6) | when a project kit needs it; else a loader pass that keeps the root importable for the kit's lazy names |
+| Grown bodies: a rim width per edge, a continuous sizer, slimming an under-stressed body to its target, the layout's and `grown_ok`'s buckling ~20% apart on an indeterminate layout | grown bodies, Outcome | a grown bodies round two |
+| Grown bodies: tube sections in the layout and the check (the weldment's hook refuses now); forms registered by kits | grown bodies, Outcome | when a reference object needs a grown frame or a form of its own |
+| Grown bodies' A2: the block's bulkheads and `Grow.space_left(assembly, around=)` | grown bodies, plan | its own plan, next on that thread |
+| Grown bodies in 3D: the solid read (step B), topology and 3D members (step C, #79), flow-shaped passages (step D) | grown bodies, spec §9 | 4.2 (step B); C and D after it |
+| The audit's ceilings over after grown bodies (`kernel_line_share_pct`, `getattr_default_calls`, `lazy_internal_imports`, a `ContextVar` and a copied function in `kernel/grow`) | grown bodies, Outcome | before its merge to master |
 
 ## 6. How this file is kept
 

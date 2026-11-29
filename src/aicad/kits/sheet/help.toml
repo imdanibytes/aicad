@@ -1,3 +1,9 @@
 # aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "sheet"
+
+[[topic]]
+name = "grow_sheet"
+page = "aicad.kits.sheet.sheet_rules:grow_text"
+summary = "a grown sheet part's rules: webs of 2 thicknesses, holes of 1, sharp corners, cut flat"
+resource = "a grown sheet part's rules: webs of 2 thicknesses, holes of 1, sharp corners, cut flat (the text of aicad help grow_sheet)"

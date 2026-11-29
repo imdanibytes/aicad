@@ -623,3 +623,25 @@ def grow_rules(part, profile, plane):
     t, c, e = (_hankinson(p, q, tilt) for p, q in ((t0, t90), (c0, c90), (e0, e90)))
     return GrowRules(min_member=ROUTER, min_gap=ROUTER, inside_r=ROUTER / 2, outside_r=0.0, taper_deg=0.0,
                      hollows="free", tension=t, compression=c, modulus=e, along=along, across=(t90, c90, e90))
+
+
+def grow_text() -> str:
+    """`aicad help grow_wood` (MCP aicad://reference/grow_wood): what the wood process does to a grown body."""
+    rows = [f"    {k}: along {t0:g}/{c0:g}MPa, E {e0:g}MPa; across {t90:g}/{c90:g}MPa, E {e90:g}MPa"
+            for k, (t0, c0, e0, t90, c90, e90) in STRENGTH_CLASSES.items()]
+    return "\n".join([
+        "A grown wooden part (process = \"wood\"): its outline sawn or routed from a board (aicad help grow)",
+        "",
+        "  grain                  the part's declared grain (grain = \"x\": the own axis it runs along), needed:",
+        "                         with none, or a wood the kit reads no strength for, grow-process",
+        "  allowables             the strength class's (EN 338), tension/compression along the grain and across it,",
+        "                         a member between read by Hankinson's formula at its own angle; a grain along the",
+        "                         plane's normal (end grain) puts every member across it",
+        *rows,
+        f"  least member and gap   a {ROUTER:g}mm (1/4in) bit or a narrow bandsaw blade",
+        f"  corners                inside at the bit's radius ({ROUTER / 2:g}mm), outside sharp",
+        "  taper                  none",
+        "  hollows                free",
+        "  directions             any: the allowables, not a rule, steer members along the grain where they pull",
+        "  section                flat",
+    ])

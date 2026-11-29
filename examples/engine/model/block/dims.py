@@ -77,3 +77,16 @@ DOWEL = "ISO 2338 10 m6"
 DOWEL_LEN = 20.0
 DOWEL_HOLE = 12.0       # how deep each goes into the deck
 DOWELS = ((-168.0, -50.0), (168.0, 50.0))
+
+# the engine mounts' bosses (model/mounts), one each side on the skirt at main 2's bulkhead, under the crank's axis
+# (in the skirt's half of the mould: drawn down from the axis, drafted); each face milled flat, square to y, and
+# tapped for its bracket's two M10s
+MOUNT_X = -86.0          # main 2's bulkhead
+MOUNT_BOSS_W = 40.0      # along x
+MOUNT_BOSS_Y = (86.0, 106.0)  # from inside the skirt's wall (its bay at 84) out, before the face is milled
+MOUNT_BOSS_Z = (-45.0, 0.0)   # from the crank's axis down
+MOUNT_BOSS_DRAFT = 1.5   # deg
+MOUNT_FACE_Y = 104.0     # the milled face
+MOUNT_BOLT_Z = (-35.0, -10.0)  # its two M10 taps
+MOUNT_TAP_DEPTH = 18.0
+MOUNT_TAP_THREAD = 15.0

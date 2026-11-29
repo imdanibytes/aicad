@@ -32,7 +32,7 @@ The brief, in the cap's cross-section (the plane x = -width/2, u along y, v alon
 - **form**: "soft", a modern casting.
 
 Drawn from the parting plane at x -width/2 (`pull_direction` +x, the grown sides drafted by [cast] draft). As cast
-everywhere but where it meets something: the columns' faces (the joint face and the bolt seats) and the bore, line
+everywhere but where it meets something: the columns' faces (the joint face and the bolt seats, drawn square) and the bore, line
 bored with the head; the nose's faces against the wall's slot and under the cover's gasket."""
 import math
 

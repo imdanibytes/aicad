@@ -45,6 +45,9 @@ from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.ignition.assembly import Ignition
 from model.intake.assembly import Intake
 from model.lubrication.assembly import Lubrication
+from model.mounts.bracket import MountBracket
+from model.mounts.checks import mount_checks
+from model.mounts.dims import BOLT_LEN, BOLT_Z, FOOT, MOUNT_X
 from model.oiling import oil_checks
 from model.pistons.assembly import PistonSet
 from model.rods.assembly import RodSet
@@ -153,6 +156,16 @@ class Engine(Assembly):
         self.exhaust = Exhaust()
         self.top = Top()
         self.ignition = Ignition()
+        # the engine mounts: a grown cast bracket each side from the block's boss to the car's rubber isolator
+        # (`model/mounts`), the -y one the +y one turned half a turn about z, each held by two M10s into the boss
+        self.mounts = [MountBracket().at(MOUNT_X * mm, 0 * mm, 0 * mm),
+                       MountBracket().at(MOUNT_X * mm, 0 * mm, 0 * mm, turn=180 * deg, axis="+z")]
+        self.mount_bolts = [Screw("ISO 4017 M10", length=BOLT_LEN * mm).at(MOUNT_X * mm, side * FOOT[1] * mm, z * mm,
+                                                                           axis="-y" if side > 0 else "+y")
+                            for side in (1, -1) for z in BOLT_Z]
+        for bolt in self.mount_bolts:
+            self.allow("parts-overlap", on=bolt, reason="a mount bolt drawn at its major diameter in the boss's "
+                       "tapped hole (the tap drill's bore): its engagement is screw_fits'")
         self.allow("belt-idler", reason="the back idler is an automotive cam belt's Ø60 roller (as on "
                    "the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
         self.allow("belt-tensioner", reason="an engine's cam belt never reverses: the spring loaded "
@@ -188,6 +201,7 @@ class Engine(Assembly):
         yield from coolant_checks(self)
         yield from breathing_checks(self)
         yield from spark_checks(self)
+        yield from mount_checks(self)
 
 
 __main_part__ = Engine

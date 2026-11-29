@@ -449,7 +449,10 @@ def boxy(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
     inside radius only, outside sharp (chamfered by the outside radius when it is above 0), drawn as lines and the
     inside radii's arcs. Its straight edges keep the members' directions."""
     open_r = min(rules.outside_r, 0.45 * rules.min_member)
-    x, _, _ = _region(_rectangles(layout), layout, brief, rules, close_r=rules.inside_r, open_r=open_r, bevel=True)
+    # closed a hair over the inside radius: the closing's polygon has its corners on that circle, so the arc fitted
+    # through them comes out under it (r7.99984 for 8, which the cutter's lint reads as too tight)
+    x, _, _ = _region(_rectangles(layout), layout, brief, rules, close_r=rules.inside_r + TOL, open_r=open_r,
+                      bevel=True)
     return _exact(x)
 
 
@@ -996,9 +999,75 @@ def _refillet(before, seg, after):
     return _moved(before, end=p0), made, _moved(after, start=p1)
 
 
+def _reversed(seg):
+    """A line or arc run the other way."""
+    if seg[0] == "line":
+        return ("line", seg[2], seg[1])
+    return ("arc", seg[2], seg[1], seg[3], not seg[4])
+
+
+def _swung(before, seg, after):
+    """`(before, seg, after)` with the arc `seg` re-drawn from its start, tangent to `before` there, to touch
+    `after`'s line or circle (its radius free, its end sliding along `after`); None where it cannot or the outline
+    would move more than TOL / 2. Where `_refillet` keeps the radius, the centre of a long flat arc (a member's side
+    eased into its fillet by a 0.8mm arc of r 19) moves r times the kink, too far; its radius changes little."""
+    p0 = np.asarray(seg[1], float)
+    t = _heading(before, True)
+    nl = np.array([-t[1], t[0]])
+    s = 1.0 if seg[4] else -1.0
+    pb = _primitive(after)
+    c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
+    if pb is None:
+        return None
+    touch = _touch(pb, c, r)
+    if pb[0] == "L":
+        a, d = pb[1], pb[2]
+        cross = lambda u, v: float(u[0] * v[1] - u[1] * v[0])
+        side = 1.0 if touch[1] >= 0 else -1.0
+        den = side - s * cross(d, nl)
+        R = cross(d, p0 - a) / den if abs(den) > 1e-12 else -1.0
+    else:
+        o, rc = pb[1], pb[2]
+        e = rc if abs(touch[1] - (r + rc)) < 1e-9 * (1 + r) or touch[1] > max(r, rc) else -rc
+        w = p0 - o
+        den = 2 * s * float(w @ nl) - 2 * e
+        R = (e * e - float(w @ w)) / den if abs(den) > 1e-12 else -1.0
+    if not (R > 0 and math.isfinite(R)):
+        return None
+    centre = p0 + s * R * nl
+    if pb[0] == "L":
+        p1 = pb[1] + ((centre - pb[1]) @ pb[2]) * pb[2]
+    else:
+        u = centre - pb[1]
+        p1 = pb[1] + pb[2] * u / float(np.linalg.norm(u))
+    made = ("arc", seg[1], _pt(p1), _pt(centre), seg[4])
+    old = LineString(np.vstack([segment_points(x, 0.01) for x in (before, seg, after)]))
+    if max(old.distance(Point(q)) for q in segment_points(made, 0.01)) > TOL / 2:
+        return None
+    moved = _moved(after, start=made[2])
+    if _length(moved) < _length(after) / 2:
+        return None
+    return before, made, moved
+
+
+def _eased(before, seg, after):
+    """`(before, seg, after)` with `seg` made tangent to both: `_refillet` (its radius kept), else `_swung` from
+    either end, that end held; None where none moves the outline under TOL / 2."""
+    moved = _refillet(before, seg, after)
+    if moved is not None:
+        return moved
+    moved = _swung(before, seg, after)
+    if moved is not None and _turn(_heading(moved[1], True), _heading(moved[2], False)) < 1e-6:
+        return moved
+    moved = _swung(_reversed(after), _reversed(seg), _reversed(before))
+    if moved is not None and _turn(_heading(moved[1], True), _heading(moved[2], False)) < 1e-6:
+        return tuple(_reversed(x) for x in moved[::-1])
+    return None
+
+
 def _tangent(segs: list) -> list:
     """The loop with each arc under `FILLET_CRUMB` long between two lines or arcs, whose joins turn under `KINK`,
-    re-fitted tangent to both (`_refillet`, moving no point of the outline more than TOL / 2): a fit of a short arc (a 0.3mm
+    re-fitted tangent to both (`_eased`, moving no point of the outline more than TOL / 2): a fit of a short arc (a 0.3mm
     rounding between two fillets) holds its points to `FIT` but its ends' directions only to about FIT over its
     length, a 1-2deg kink a cast part's inside-corner lint reads as a sharp corner."""
     segs = list(segs)
@@ -1012,7 +1081,7 @@ def _tangent(segs: list) -> list:
         kinks = (_turn(_heading(before, True), _heading(seg, False)), _turn(_heading(seg, True), _heading(after, False)))
         if max(kinks) >= KINK or max(kinks) < 1e-3:
             continue
-        moved = _refillet(before, seg, after)
+        moved = _eased(before, seg, after)
         if moved is not None:
             segs[k - 1], segs[k], segs[(k + 1) % n] = moved
     return segs

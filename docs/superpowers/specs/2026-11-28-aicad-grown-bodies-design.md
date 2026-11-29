@@ -215,6 +215,40 @@ the QP is our own primal-dual interior point (`_qp`), since scipy's HiGHS QP ret
 programmes. A rule's fixed `directions` (or `along`) are equivariant only under the maps that keep them: the group
 detection drops the others.
 
+## 5c. Even stress on the outline: the shape follows the force flow (Daniel, 2026-11-29)
+
+Daniel, on a generated main cap section with a kinked underside and a nodule on one side: "keep lines smooth or sharp
+so that strain and forces [flow]... that nodule creates an uneven force distribution. Maybe we need a consistent
+force flux." Cause: the forms draw the outline as a union of strips of the truss's member widths, so the outline has
+kinks where members of different widths meet and blips where a small member survives; nothing reads how stress flows
+through the drawn body. A truss's member is right in the middle and wrong at its joints.
+
+**The rule: on every free edge the surface stress is even.** This is how trees and bones grow (Mattheck's constant
+surface stress, CAO): a free outline under load is right when the stress along it is the same everywhere, so no notch
+concentrates it and no lump idles. Free edges come out straight where a member is in plain tension or compression and
+as smooth, gradually changing curves (tension-triangle / Baud-type fillets) where load turns, never kinked or lumpy.
+
+1. **A plane-stress solve of the drawn section** (`kernel/grow/plane_fe.py`): the region meshed in triangles (quadratic,
+   finer at the edges), each case's loads and supports as in the brief, keeps tied rigid, the material's modulus and
+   its orthotropy (`GrowRules.at`). scipy sparse; pure numerics, no OCP. This is a 2D slice of roadmap step B, built
+   so the solid FEA kit can reuse its element and load code.
+2. **Shape the outline to even stress.** Move each free-edge point along its normal by (σ_edge - σ_target) / σ_target
+   x a step, where σ_edge is the governing case's von Mises (or the process's own criterion: grey iron's tension and
+   compression differ) and σ_target the allowable over the margin; then smooth the edge's curvature, re-mesh and
+   re-solve, to a few percent. Keeps, holes (`Grow.hole`), the space's limits and avoids stay put; min wall and min gap
+   bound the moves; the mirror and rotation of §5b are kept by moving orbits. The truss layout is the start, this pass
+   the finish: it removes the nodule (low stress, it recedes) and fills the kink (high stress, it grows).
+3. **The forms draw from the evened outline.** soft: tangent-continuous lines and arcs fitted to it; smooth: its G2
+   spline; boxy: keeps its straight members and sharp outside corners where the stress allows a sharp corner (an
+   outside corner carrying no stress), and only rounds inside corners to the evened radius. Lines are either straight
+   or smoothly curving, and a sharp corner only where it is unloaded.
+
+**Checks.** `grown_ok` gains the plane-stress read: the stress concentration on every free edge (peak over the edge's
+mean), failing above 1.3 (the process may set it), and the least margin from the solved stress, not only the frame.
+Tests: a plate with a hole and a fillet shoulder against Peterson's Kt within 5%; the evened cap's free-edge stress
+within ±10% along the underside; fuzz: evening never moves a keep, hole or the space's limit, never breaks symmetry,
+and never raises the peak stress.
+
 ## 6. Checks
 
 - **`grown_ok`** (yielded by `Grow` itself, fast): the drawn body re-solved as a frame, each member's section measured

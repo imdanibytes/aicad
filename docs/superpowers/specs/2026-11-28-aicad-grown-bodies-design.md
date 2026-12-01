@@ -422,7 +422,11 @@ mounts' cornering cases carry the roll's load transfer (the engine's 1g across a
 isolators, over their 380mm: 560N, the outer mount up 1,144N, the inner 25N). The numerics that import no OCP
 (layout, symmetry, forms, evening, plane stress, flanges, the plane read) moved from `aicad.kernel.grow` to
 `aicad.grow`; the kernel keeps the solid (`apply`, `draft`) and `grown_ok` (`check`). The evening's section is passed
-down from `form.draw` (no context variable).
+down from `form.draw` (no context variable). A piece a later cut leaves detached under 1% of the section is dropped
+(the caps' bore, cut 1mm past the avoid, leaves crumbs of the members' feet). The layout's face test is bounded
+(`FACE_ITER` simplex iterations): HiGHS stalled without end on the mount's new brief, and the QP finds the point
+anyway. The reads moved, no body's shape or mass: the 20mm main cap's plane margin 3.36 to 3.13 (web 3.07), the 26mm
+caps' 3.71 to 3.49, the mount's 3.16 as before (frame least 68.8 over its five cases); all pass 3 (`renders/grown-bodies/v3/results.md`).
 
 ## 7. Proofs (the engine)
 

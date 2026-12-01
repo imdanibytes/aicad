@@ -14,7 +14,9 @@ OCP.
   rightly fall from a loaded root to an idle tip (a cantilever's top edge), which no outline evens out. An edge is judged where it is loaded (its peak at least `LOADED` of the target, the allowable over
   the margin: a concentration on an idle edge does no harm) and fails above the rules' `edge_kt` (1.3).
 - **Each stated hole** (`Brief2D.holes`): its ring's least wall (the bore's loop to the rest of the section's
-  outline) and its roundness (the bore's largest radius less its least), against the wall it states and `ROUND`.
+  outline) and its roundness (the bore's largest radius less its least), against the wall it states and `ROUND`;
+  `grown_ok` reads them on the body as built at both its faces (`holes_of`), where a taper leaves a ring thinnest and
+  a later bore is cut.
 - **Symmetry**: the section's departure from the brief's own symmetry group (`layout.brief_symmetry`), the largest
   area its image under a map leaves out, over its area; above `SYMMETRY` it fails."""
 import math
@@ -185,6 +187,19 @@ def _holes(section, brief: Brief2D):
         yield GrownHoleReading(i, tuple(c), ro - rb, wall, float(r.max() - r.min()))
 
 
+def holes_of(sections, brief: Brief2D, walls) -> tuple:
+    """Each stated hole read over several `sections` (the body as built at its faces, `grown_ok`'s: a drafted ring is
+    thinnest at one of them, and a cut after the `Grow` that bores it out is in them): its least wall and its worst
+    roundness over them, held to `walls` (the wall each hole states, from its bore as finished)."""
+    out = []
+    readings = [tuple(_holes(section, brief)) for section in sections]
+    for i, wall in enumerate(walls):
+        got = [r[i] for r in readings]
+        out.append(GrownHoleReading(i, got[0].centre, float(wall), min(h.measured for h in got),
+                                    max(h.roundness for h in got)))
+    return tuple(out)
+
+
 def symmetry_error(section, brief: Brief2D, rules: GrowRules) -> tuple:
     """`(error, map)`: the largest area the section's image under a map of the brief's symmetry group leaves out
     of it, over its area, and that map (None where the group is the identity alone)."""
@@ -252,6 +267,10 @@ def summary(reading: PlaneReading, brief: Brief2D) -> str:
     if judged:
         e = max(judged, key=lambda x: x.kt)
         parts.append(f"edge Kt {e.kt:.2f} at {_pt(e.at)}")
+    else:  # no free edge carries enough to be judged: said, not left out
+        top = max((e.peak for e in reading.edges), default=0.0) * brief.margin
+        parts.append(f"edge Kt unjudged: no free edge loaded to {LOADED:.0%} of the allowable / margin (the most "
+                     f"{top:.0%})")
     for hole in reading.holes:
         parts.append(f"hole {hole.index} wall {hole.measured:.2f}mm, {hole.roundness:.3f}mm out of round")
     if reading.broken is not None or reading.symmetry > 0:

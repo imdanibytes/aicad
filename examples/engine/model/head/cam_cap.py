@@ -27,7 +27,7 @@ The brief, in the cap's cross-section (the plane x = -width/2, u along y, v alon
   takes no shear), the joint face up under each column's two edges; and across, the joint's friction under the bolts'
   clamp (`Grow.guided(at, "v")` at the face's outer edges, holding along it: two M6 at their preload, about 8kN each at 0.15, hold
   2.4kN, against the springs' 250N across).
-- **margin**: 3 on the alloy's 0.2% proof stress (190MPa, EN 1706 S T6, typical: the project's `aluminium_a356`), the
+- **margin**: 3 on the alloy's 0.2% proof stress (190MPa, EN 1706 S T6, typical: the built-in `aluminium_a356`), the
   engine's practice for its strength checks (`model/bottom_end.py`: the rods' buckling at 3).
 - **form**: "soft", a modern casting.
 

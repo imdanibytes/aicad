@@ -20,7 +20,7 @@ class Spider(Part):
     def build(self):
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")  # u along x, v along y
         bolts = [(R_BOLT * math.cos(math.radians(a)), R_BOLT * math.sin(math.radians(a))) for a in ANGLES]
-        # the hub held at three points on its ring (a support can't sit in the bore: it is avoided), 120deg apart
+        # the hub held at three points on its ring, 120deg apart (Grow.pin holds at four, 90deg apart: not C3)
         hub_held = [(12.0 * math.cos(math.radians(a + 60)), 12.0 * math.sin(math.radians(a + 60))) for a in ANGLES]
         self.body = Grow(
             self.plane, thickness=self.thickness,

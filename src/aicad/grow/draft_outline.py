@@ -299,10 +299,17 @@ def closes(region: Region, d_taper: float, square: frozenset = frozenset()) -> b
 def split_at_keeps(region: Region, brief: Brief2D) -> Region:
     """The region with each line or arc split where a keep's corner lies on it (to `ON_KEEP`, inside it by more than
     that): a side running on past a keep (a bolt column's seat along the space's edge, on to a member) is then two
-    faces, the keep's own one machinable square (`drafted`'s `square`) and the rest drafted."""
-    corners = [np.asarray(p, float) for k in brief.keep for p in k]
+    faces, the keep's own one machinable square (`drafted`'s `square`) and the rest drafted. A keep's corner is a
+    vertex of its outline turning by more than `CORNER_DEG` (a ring's or a hole's sampled circle has none, nor the
+    seam a whole ring's outline runs out and back along, whose points it passes twice); a cut within `ON_KEEP` of a
+    segment's end is no cut."""
+    corners = [np.asarray(p, float) for k in brief.keep for p in _corners(k)]
 
     def cuts(seg) -> list:
+        return [(s_, p) for s_, p in _cuts(seg)
+                if math.dist(p, seg[1]) > ON_KEEP and math.dist(p, _ends(seg)[1]) > ON_KEEP]
+
+    def _cuts(seg) -> list:
         if seg[0] == "line":
             a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
             length = float(np.linalg.norm(b - a))
@@ -341,6 +348,31 @@ def split_at_keeps(region: Region, brief: Brief2D) -> Region:
     if not corners:
         return region
     return Region(tuple(split(x) for x in region.outer), tuple(split(x) for x in region.holes))
+
+
+CORNER_DEG = 20.0  # a keep's outline turning by more than this at a vertex has a corner there
+
+
+def _corners(loop) -> list:
+    """A keep's corners: the vertices of its outline where it turns by more than `CORNER_DEG`, but a point the
+    outline passes twice (a whole ring's seam)."""
+    pts = [tuple(map(float, p)) for p in loop]
+    seen: dict = {}
+    for p in pts:
+        key = (round(p[0], 6), round(p[1], 6))
+        seen[key] = seen.get(key, 0) + 1
+    out = []
+    n = len(pts)
+    for i, p in enumerate(pts):
+        if seen[(round(p[0], 6), round(p[1], 6))] > 1:
+            continue
+        a, b = np.subtract(p, pts[i - 1]), np.subtract(pts[(i + 1) % n], p)
+        la, lb = float(np.hypot(*a)), float(np.hypot(*b))
+        if la <= 1e-12 or lb <= 1e-12:
+            continue
+        if float(a @ b) / (la * lb) < math.cos(math.radians(CORNER_DEG)):
+            out.append(p)
+    return out
 
 
 def _run_on(region: Region, square: set) -> frozenset:

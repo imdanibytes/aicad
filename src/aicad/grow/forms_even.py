@@ -381,6 +381,17 @@ def _whole(c, r, ccw: bool) -> tuple:
     return (("arc", a, b, cc, ccw), ("arc", b, a, cc, ccw))
 
 
+def _turns_ccw(run, c) -> bool:
+    """Whether a run of segments on a circle about `c` goes round it counter-clockwise: the sign of the angle its
+    samples sweep, summed step by step (a run's middle point alone misreads a run over half a turn)."""
+    q = np.vstack([F.segment_points(s, 0.1) for s in run]) - np.asarray(c, float)
+    a = np.unwrap(np.arctan2(q[:, 1], q[:, 0]))
+    sweep = float(a[-1] - a[0])
+    if abs(sweep) > 1e-9:
+        return sweep > 0
+    return bool(run[0][4]) if run[0][0] == "arc" else True
+
+
 def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
     segs = list(loop.segments)
     n = len(segs)
@@ -408,11 +419,7 @@ def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
                 j += 1
             run = [segs[order[m]] for m in range(k, j)]
             p0, p1 = _onto(run[0][1], c, r), _onto(run[-1][2], c, r)
-            mid = F.segment_points(run[len(run) // 2], 0.5)
-            mid = mid[len(mid) // 2]
-            a, b = np.asarray(p0) - c, mid - c
-            ccw = bool(a[0] * b[1] - a[1] * b[0] > 0) if math.dist(p0, mid) > 1e-6 else bool(run[0][4]) \
-                if run[0][0] == "arc" else True
+            ccw = _turns_ccw(run, c)
             out.append(("arc", p0, p1, biarc._pt(c), ccw))
             k = j
         # the neighbours' ends onto the arcs

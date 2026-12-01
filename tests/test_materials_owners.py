@@ -50,8 +50,9 @@ def _figure(f) -> list | None:
     return [nominal, low, high, str(f.source), f.source.kind, f.source.url, f.source.note]
 
 
-# materials kits declared after the recording: the mech kit's bearing linings and its HTD belt (the engine)
-ADDED = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt"}
+# materials declared after the recording: the mech kit's bearing linings and its HTD belt (the engine), and the built-in
+# cast aluminium (the grown bodies after-probe)
+ADDED = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt", "aluminium_a356"}
 
 
 def test_every_name_was_recorded_and_every_registered_material_is_among_them():

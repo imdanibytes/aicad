@@ -232,6 +232,13 @@ def _build(result, params):
 
 
 def _inspect(result, params) -> dict:
+    """`_inspected` under the build's own profile (a project's `[materials.*]`, its settings): what a node's
+    geometry reads (a grown body's mass, from its material) is read as the build read it."""
+    with using(getattr(result, "profile", None) or Profile()):
+        return _inspected(result, params)
+
+
+def _inspected(result, params) -> dict:
     """The part tree, or the node at `path` (full, or relative to the root):
     a part, part pattern, feature, feature-pattern instance, datum, port or
     face ref (`kind` `"part"`, `"pattern"`, `"feature"`, `"instance"`,
@@ -250,7 +257,7 @@ def _inspect(result, params) -> dict:
         out = []
         for one in path:
             try:
-                out.append(_inspect(result, {**params, "path": one}))
+                out.append(_inspected(result, {**params, "path": one}))
             except AicadError as err:  # one path's error is its own reply; the others still inspect
                 out.append({"path": one, "error": {"code": err.code, "message": err.message}})
         return {"results": out}

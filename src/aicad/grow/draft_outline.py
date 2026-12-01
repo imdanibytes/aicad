@@ -375,10 +375,12 @@ def _corners(loop) -> list:
     return out
 
 
-def _run_on(region: Region, square: set) -> frozenset:
-    """`square` with each line running on in line with a square line (the outline carried on past a machined keep's
-    corner along its face) made square too: the mill runs on across the same plane, so no step is left there."""
-    out, base = set(square), 0
+def run_on_keeps(region: Region, on: dict, machined: set) -> dict:
+    """`{segment: machined keeps}`: each segment on a machined keep (`on`, `keeps_of_segments`), and each line run on
+    in line with one (`_run_on`), with the machined keeps it is on or runs on from: the faces the mill cuts square, so
+    a `machined(g.keep[i])` names the run-on faces too."""
+    out = {k: tuple(i for i in keeps if i in machined) for k, keeps in on.items() if set(keeps) & machined}
+    base = 0
     for loop in (*region.outer, *region.holes):
         segs, n = loop.segments, len(loop.segments)
         grew = True
@@ -389,11 +391,17 @@ def _run_on(region: Region, square: set) -> frozenset:
                     continue
                 for j in ((k - 1) % n, (k + 1) % n):
                     if base + j in out and segs[j][0] == "line" and _in_line(segs[j], segs[k]):
-                        out.add(base + k)
+                        out[base + k] = out[base + j]
                         grew = True
                         break
         base += n
-    return frozenset(out)
+    return out
+
+
+def _run_on(region: Region, square: set) -> frozenset:
+    """`square` with each line running on in line with a square line (the outline carried on past a machined keep's
+    corner along its face) made square too: the mill runs on across the same plane, so no step is left there."""
+    return frozenset(run_on_keeps(region, {k: (0,) for k in square}, {0}))
 
 
 def _in_line(a, b) -> bool:

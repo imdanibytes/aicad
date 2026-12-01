@@ -60,16 +60,16 @@ from aicad.grow import flange as grow_flange
 from aicad.grow import form as grow_form
 from aicad.grow import layout as grow_layout
 from aicad.grow.draft_outline import (
-    _run_on,
     keeps_of_segments,
+    run_on_keeps,
     split_at_keeps,
 )
+from aicad.kernel import ops as ops_module
 from aicad.kernel import solve_store
 from aicad.kernel.faces import is_valid
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.draft import drafted, edge_of
 from aicad.kernel.op_guards import _kernel_errors
-from aicad.kernel import ops as ops_module
 from aicad.kernel.ops import cut_body, extrude
 from aicad.kernel.serialize import SerializeError, dump_tagged, load_tagged
 from aicad.kernel.sketch import SketchFace, sketch_face
@@ -565,13 +565,14 @@ sketch's frame)."""
     machined = _machined_keeps(feature) if g.rules.taper_deg else set()
     region = split_at_keeps(g.region, g.brief) if machined else g.region
     on = keeps_of_segments(region, g.brief)
+    milled = run_on_keeps(region, on, machined)   # the square faces, each with the machined keeps it is cut with
     key = solid_key(g, machined)
     new = _stored_solid(feature, key)
     if new is None:
         with _kernel_errors(feature, head):
             sf = region_face(feature, region, g.plane)
             if g.rules.taper_deg:
-                square = _run_on(region, {k for k, keeps in on.items() if set(keeps) & machined})
+                square = frozenset(milled)
                 new = drafted(feature, region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg,
                               head, square)
             else:
@@ -584,7 +585,8 @@ sketch's frame)."""
     frames = dict(new.frames)
     for key, tags in new.table.faces.items():
         side = next((t for t in tags if t.role == "side"), None)
-        more = {Tag(feature, "keep", key=i) for i in on.get(side.key, ())} if side is not None else set()
+        keeps = (*on.get(side.key, ()), *milled.get(side.key, ())) if side is not None else ()
+        more = {Tag(feature, "keep", key=i) for i in keeps}
         faces[key] = frozenset(tags | more)
     for i in {i for keeps in on.values() for i in keeps}:
         keyed = [k for k, tags in faces.items() if Tag(feature, "keep", key=i) in tags]

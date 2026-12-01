@@ -26,7 +26,7 @@ from aicad import Datum, Grow, Holes, Length, N, Part, Sketch, build, mm
 from aicad.actions import ACTIONS, run
 from aicad.core.grow import GrowKeep
 from aicad.core.grow_types import Brief2D, GrownLoop, GrowRules, Region
-from aicad.grow import check_plane
+from aicad.grow import check_plane, draft_outline
 from aicad.grow import flange as grow_flange
 from aicad.grow.draft_outline import _corners, split_at_keeps
 from aicad.grow.forms_even import _turns_ccw
@@ -206,6 +206,17 @@ def test_a_flanged_pockets_floor_fillet_is_never_under_the_inside_radius(thickne
     assert min(apply.FILLET_STEPS) >= 1.0
     for c in grow_flange.candidates(brief, rules):
         assert grow_flange.FLOOR_FILLET * grow_flange.depth(brief, c) >= max(apply.FILLET_STEPS) * rules.inside_r
+
+
+def test_a_line_run_on_from_a_machined_keep_is_named_by_it():
+    """The engine's cam cap: its seat line runs on past the machined column's corner, drawn square (the mill crosses
+    the plane), so it is named by the keep too and `machined(g.keep[0])` leaves it out of the draft lint."""
+    loop = GrownLoop((("line", (0.0, 0.0), (10.0, 0.0)), ("line", (10.0, 0.0), (14.0, 0.0)),
+                      ("arc", (14.0, 0.0), (0.0, 0.0), (7.0, 0.0), True)))
+    region = Region((loop,), ())
+    assert draft_outline.run_on_keeps(region, {0: (0,)}, {0}) == {0: (0,), 1: (0,)}
+    assert draft_outline.run_on_keeps(region, {0: (0,)}, set()) == {}
+    assert draft_outline._run_on(region, {0}) == frozenset({0, 1})
 
 
 # --- 2: face paths ----------------------------------------------------------------------------------------------------

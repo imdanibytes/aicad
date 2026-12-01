@@ -277,7 +277,12 @@ def _members(cls) -> list[str]:
         else:
             continue
         out.append(_cut(f"  {head}: {doc}" if doc else f"  {head}"))
-    return ["methods and properties:", *out] if out else []
+    if not out:
+        return []
+    cut = [line for line in out if line.endswith("...")]
+    tail = ([f"  (a line cut at ... is whole on its own page: aicad help {cls.__name__}."
+             f"{cut[0].split('(')[0].strip()})"] if cut else [])
+    return ["methods and properties:", *out, *tail]
 
 
 def _bases(cls) -> list[str]:

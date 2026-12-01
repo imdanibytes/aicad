@@ -28,6 +28,26 @@ AICAD_SHRINKAGE = Source("the pattern maker's contraction rule for grey iron", "
                          "typical", note="the traditional pattern maker's rule for cast iron; a foundry's own figure "
                                          "for the alloy and the section replaces it ([cast] shrinkage)")
 
+IRONS = ("grey_iron",)  # the cast irons the Bowmanville guide's figures are for (a material extending one counts)
+
+
+def wall_citation(material: str | None, project: tuple = ()) -> str:
+    """What the thin-wall lint cites for a cast part of `material` (along its `extends` chain): the Bowmanville
+    Foundry's grey iron figures for an iron, else a neutral line (no source here gives one for an aluminium or a
+    steel; the foundry's own figure for the alloy replaces it)."""
+    if any(name in IRONS for name in materials.chain(material, project)):
+        return f"{BOWMANVILLE.title}: grey iron 3 to 6mm"
+    return "a typical sand-cast least wall; the foundry's figure for the alloy and the section replaces it"
+
+
+def fillet_citation(material: str | None, project: tuple = ()) -> str:
+    """What the inside-corner lint cites for a cast part of `material`: aicad's line, and the Bowmanville guide's
+    fillets in proportion to the wall for an iron."""
+    if any(name in IRONS for name in materials.chain(material, project)):
+        return f"{AICAD_FILLET.title}; {BOWMANVILLE.title}: fillets proportional to the wall"
+    return f"{AICAD_FILLET.title}: fillets in proportion to the wall"
+
+
 # the [cast] defaults (`aicad.profile.Profile.cast_*`) and the source each is read from
 DEFAULTS = {"min_wall": BOWMANVILLE, "draft": ENGINEERS_EDGE, "fillet": AICAD_FILLET, "allowance": BOWMANVILLE,
             "shrinkage": AICAD_SHRINKAGE}
@@ -66,7 +86,7 @@ def grow_rules(part, profile, plane):
     the plane's normal lies along the pull (`pull_direction_of`: the sides are drawn from the sand), else square (the
     caller drafts the faces the mould forms); a closed opening free along the pull, a core across it (`CORE_COST`).
     Tension at the material's yield (grey iron's 0.1% proof stress), compression its own `compressive_strength` where
-    given, else that times `COMPRESSION`'s ratio (grey iron 3.36, EN 1561). Its section flanged (a web with rims, grown
+    given, else that times `COMPRESSION`'s ratio (grey iron 3.36, EN 1561; any other material 1). Its section flanged (a web with rims, grown
     bodies spec §5d) where the plane's normal lies along the pull (the pockets in its faces drawn from the sand), else
     flat."""
     s = profile.settings("cast")
@@ -94,13 +114,16 @@ def grow_text() -> str:
         "  hollows                a closed opening along the pull is free (the pattern draws it); across it, a sand",
         f"                         core, counted as {CORE_COST:g}mm2 of section in the layout's objective",
         "  allowables             tension at the material's yield (grey iron's 0.1% proof stress); compression its",
-        f"                         own compressive_strength, else that times grey iron's {ratio:.2f} (EN 1561): the",
-        "                         layout favours arches in compression",
+        "                         own compressive_strength where the material gives one, else for grey iron the",
+        f"                         tension figure times {ratio:.2f} (EN 1561: the layout favours arches in",
+        "                         compression), and for any other cast metal (an aluminium, a steel) the tension",
+        "                         figure itself",
         "  section                flanged where the pull runs through the section (pockets in both faces drawn",
         "                         from the sand, their floors filleted at [cast] fillet), else flat",
         "  edge_kt                1.3",
         "",
         "Draw the machined faces as keeps (machined(self.body.keep[i])): they stay square, undrafted, and the cast",
         "lints read the rest as cast, as on any casting: the grown sides come out drafted and filleted.",
-        "Worked: examples/engine/model/block/main_cap.py (grey iron) and model/mounts/bracket.py (EN AC-42100 T6).",
+        "Worked: examples/engine/model/block/main_cap.py (grey iron) and model/mounts/bracket.py (EN AC-42100 T6,",
+        "the built-in aluminium_a356); examples/probe_grow's bell crank and spider (A356, Grow.hole and Grow.pin).",
     ])

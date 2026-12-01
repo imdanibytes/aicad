@@ -32,7 +32,7 @@ from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
-from aicad.kits.cast.cast_rules import AICAD_FILLET, AICAD_UNDERCUT, BOWMANVILLE, ENGINEERS_EDGE
+from aicad.kits.cast.cast_rules import AICAD_UNDERCUT, ENGINEERS_EDGE, fillet_citation, wall_citation
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
@@ -42,6 +42,7 @@ from aicad.kernel.cnc_brep import first_sample as _point
 CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt")
 TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
 LEVELS = {"warning": WARNING, "info": INFO}
+GROWN_WALL = " (a grown body's: raise its Grow's min_member=, or a Grow.hole's wall=)"
 ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction runs along it
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
@@ -88,7 +89,8 @@ def findings(node, profile) -> list[Diagnostic]:
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.lint_common import _face_names, _face_sources
-    from aicad.process import pull_direction_of
+    from aicad.core.grow import Grow
+    from aicad.process import mechanical_of, project_materials, pull_direction_of
 
     part = node.part
     names, source = _face_names(node), _face_sources(node)
@@ -101,6 +103,12 @@ def _made(node, profile) -> list[Diagnostic]:
     is_cored = cored_test(node)
     shaped = [f for f in cast if not is_cored(f.face)]  # the faces the mould's own pieces form: draft and way out
     out = []
+    material, project = mechanical_of(part, profile)[0], project_materials(profile)
+    table = node.local_body.table.faces
+
+    def _grown(faces) -> bool:  # every face a Grow's: its corners are the Grow's to draw, not a Fillet's
+        return bool(faces) and all(any(isinstance(t.feature, Grow) for t in table.get(FaceKey(f), ()))
+                                   for f in faces)
 
     def faces_text(faces) -> str:
         return " and ".join(dict.fromkeys(names(f) for f in faces))
@@ -164,7 +172,7 @@ def _made(node, profile) -> list[Diagnostic]:
         faces = [fa.face, fb.face]
         out.append(diag("warning", "cast-thin-wall",
                         f"{faces_text(faces)}: a {t:.3g}mm cast wall, under [cast] min_wall {limit:g}mm "
-                        f"({BOWMANVILLE.title}: grey iron 3 to 6mm); fix: thicken it, or allow('cast-thin-wall', "
+                        f"({wall_citation(material, project)}); fix: thicken it{GROWN_WALL if _grown(faces) else ''}, or allow('cast-thin-wall', "
                         f"on=..., reason=...) with the foundry's own figure",
                         faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
     # cast-hole-tilt
@@ -189,10 +197,13 @@ def _made(node, profile) -> list[Diagnostic]:
         many = f" ({len(group)} corners)" if len(group) > 1 else ""
         what = "a sharp inside corner" if r <= 1e-9 else f"an inside corner of r {r:.3g}mm"
         out.append(diag("warning", "cast-inside-corner",
-                        f"{faces_text(faces)}{many}: {what}, under [cast] fillet {fillet:g}mm ({AICAD_FILLET.title}; "
-                        f"{BOWMANVILLE.title}: fillets proportional to the wall): the metal shrinks and cracks "
-                        f"there; fix: Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', "
-                        f"on=..., reason=...)",
+                        f"{faces_text(faces)}{many}: {what}, under [cast] fillet {fillet:g}mm "
+                        f"({fillet_citation(material, project)}): the metal shrinks and cracks there; fix: "
+                        + (f"a grown body draws its inside corners at its rules' inside radius: give the Grow "
+                           f"round={fillet:g}*mm (or more), or allow('cast-inside-corner', on=..., reason=...)"
+                           if _grown(faces) else
+                           f"Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', on=..., "
+                           f"reason=...)"),
                         list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
     return out
 
@@ -298,6 +309,18 @@ def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:
         concave = surfaces.curvature(f.face).concave
         if concave is not None and concave[0] < fillet * (1 - FREEFORM_RADIUS):
             out.append((concave[0], (f.face,), np.array(concave[1])))
+    for f in body.faces:  # a drafted fillet: a concave cone under half a turn, read at its least radius
+        if f.kind != "other" or f.index not in cast_ids:
+            continue
+        s = BRepAdaptor_Surface(f.face)
+        if s.GetType() != GeomAbs_Cone:
+            continue
+        got = _concave_cone(f.face, s)
+        if got is None:
+            continue
+        neighbours = {r.index for e in brep._edges_of(f.face) for r in brep._adjacent(body.edge_faces, e)}
+        if (neighbours - {f.index}) <= cast_ids:
+            out.append((got[0], (f.face,), got[1]))
     for f in body.faces:
         if f.kind != "cyl" or not f.concave or f.index not in cast_ids:
             continue
@@ -319,6 +342,27 @@ def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:
         if body.inside(mid + 0.01 * n1 - 0.01 * n2) == TopAbs_IN and body.inside(mid + 0.01 * n2 - 0.01 * n1) == TopAbs_IN:
             out.append((0.0, (recs[0].face, recs[1].face), mid))
     return out
+
+
+def _concave_cone(face, s) -> tuple | None:
+    """`(least radius, point)` of a cone face that is concave (its axis on the material's outside: a drafted
+    fillet) and spans under half a turn (a bore or a round pocket's wall spans more: not a corner); else None."""
+    from aicad.kernel.cnc_brep import _normal_uv, _v
+
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    if abs(u1 - u0) >= math.pi - 1e-6:
+        return None
+    cone = s.Cone()
+    axis, apex = _v(cone.Axis().Direction()), _v(cone.Axis().Location())
+    p, nn = _normal_uv(face, (u0 + u1) / 2, (v0 + v1) / 2)
+    if nn is None:
+        return None
+    radial = p - apex - float((p - apex) @ axis) * axis
+    if float(nn @ radial) >= 0:
+        return None
+    ends = [(cone.RefRadius() + v * math.sin(cone.SemiAngle()), v) for v in (v0, v1)]
+    r, v = min(ends)
+    return r, _v(s.Value((u0 + u1) / 2, v))
 
 
 def lint(code: str):

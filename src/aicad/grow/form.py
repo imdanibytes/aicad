@@ -41,8 +41,15 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrownLoop, GrowFormError, GrowRules, Layout, Region
-from aicad.kernel.grow.layout import brief_symmetry
+from aicad.core.grow_types import (
+    Brief2D,
+    GrowFormError,
+    GrownLoop,
+    GrowRules,
+    Layout,
+    Region,
+)
+from aicad.grow.layout import brief_symmetry
 
 TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps contained)
 FIT = 0.004     # mm: a rebuilt loop's largest distance from the boolean outline
@@ -636,10 +643,10 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
     wider by `taper_allowance`, so the far face holds the sized widths and the process's least member (an opening
     only widens away from the plane, so `min_gap` holds at the near face, as drawn).
 
-    `even` (the default): the core's forms draw from the evened outline (`kernel.grow.forms_even`, spec §5c item 3);
+    `even` (the default): the core's forms draw from the evened outline (`aicad.grow.forms_even`, spec §5c item 3);
     False draws the members' union as it is. Either way each declared hole (`Brief2D.holes`) is drawn last as exact
     circles, its ring and its bore (`forms_even.exact_holes`). `flanged`: a flanged section's `Flanged` (spec §5d),
-    which the evening solves (`even.SECTION`), so the stress it evens is the rims'; None a flat section's."""
+    passed to the evened forms, which solve it, so the stress they even is the rims'; None a flat section's."""
     if form not in FORMS:
         raise GrowFormError(f"grow form: no form '{form}'; the forms are {', '.join(sorted(FORMS))}")
     extra = taper_allowance(brief, rules)
@@ -647,14 +654,10 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
         layout = dataclasses.replace(layout, members=tuple(dataclasses.replace(m, width=m.width + extra)
                                                            for m in layout.members))
         rules = dataclasses.replace(rules, min_member=rules.min_member + extra)
-    token = forms_even.grow_even.SECTION.set(flanged)
-    try:
-        if even and form in forms_even.EVENED:
-            region = forms_even.EVENED[form](layout, brief, rules)
-        else:
-            region = FORMS[form](layout, brief, rules)
-    finally:
-        forms_even.grow_even.SECTION.reset(token)
+    if even and form in forms_even.EVENED:
+        region = forms_even.EVENED[form](layout, brief, rules, flanged=flanged)
+    else:
+        region = FORMS[form](layout, brief, rules)
     return forms_even.exact_holes(region, brief)
 
 
@@ -1312,4 +1315,4 @@ def _smooth_loop(ring, forced, allowed, keep, body, step, deviation) -> GrownLoo
 
 
 # last: forms_even reads this module's names (the evened forms and holes `draw` and `_region` call)
-from aicad.kernel.grow import forms_even
+from aicad.grow import forms_even

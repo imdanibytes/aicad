@@ -13,11 +13,11 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolyg
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.gp import gp_Pnt, gp_Vec
 
+from aicad.grow.form import draw, region_polygon
 from aicad.kernel.faces import bounds, faces_of, is_planar, is_valid, surface_props
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.grow.apply import region_face
 from aicad.kernel.grow.draft import drafted
-from aicad.kernel.grow.form import draw, region_polygon
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.ops import extrude
 from aicad.kernel.tagged import KernelOpError

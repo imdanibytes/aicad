@@ -1,9 +1,9 @@
 """The soft form's free runs drawn as tangent-continuous lines and arcs (grown bodies spec §5c item 3): an evened
-outline (`kernel.grow.even`, a polyline of points about an edge size apart) fitted with exact segments that join
+outline (`aicad.grow.even`, a polyline of points about an edge size apart) fitted with exact segments that join
 tangent everywhere, so the drawn outline is straight where a member is in plain tension or compression and bends
 smoothly where the load turns, never kinked. Pure numerics (numpy, scipy): never imports OCP.
 
-Segments are `kernel.grow.form`'s: `("line", p0, p1)` and `("arc", p0, p1, centre, ccw)`.
+Segments are `aicad.grow.form`'s: `("line", p0, p1)` and `("arc", p0, p1, centre, ccw)`.
 
 **The curve fitted.** The run's points are interpolated by a cubic through them (chord-length, periodic for a closed
 loop): the evened outline is the curve, its points samples of it. **Straight stretches** first: maximal stretches of
@@ -25,7 +25,7 @@ import math
 import numpy as np
 from scipy.interpolate import CubicSpline
 
-from aicad.kernel.grow import form as grow_form
+from aicad.grow import form as grow_form
 
 TOL = 0.05           # mm: the fitted segments' largest distance from the curve (the form's own drawing tolerance)
 STRAIGHT_MIN = 2.0   # mm: a straight stretch at least this long is a line

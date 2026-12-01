@@ -28,7 +28,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 ENTRY = "OCCT-783"
 GUARD = ("kernel/grow/apply.py `_pocket_region` (a pocket drawn as periodic splines) and `_floor_filleted` (the fillet "
-         "retried smaller), and kernel/grow/flange.py `radius` (the pockets' corners widened by the draft)")
+         "retried smaller), and grow/flange.py `radius` (the pockets' corners widened by the draft)")
 DATA = Path(__file__).parent / "data"
 FLOOR_X = 27.5
 

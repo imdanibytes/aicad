@@ -221,7 +221,7 @@ forms and `grown_ok`. After any form, `forms_even.exact_holes` replaces every se
 ring circle (to 0.02mm) by that circle's exact arc (a whole loop by two half circles), so a hole is never fitted or
 smoothed. `forms_even.fill_slender` fills an opening more than 4:1 slender whose long axis lies along none of the
 members round it (within 15deg); openings under `min_gap` across were already filled. The symmetry code moved to
-`kernel/grow/symmetry.py` (layout.py was over 1,500 lines); a brief's circles are sampled at a multiple of 24 points
+`grow/symmetry.py` (layout.py was over 1,500 lines); a brief's circles are sampled at a multiple of 24 points
 (`apply._arc_points`), since an odd count hid the main cap's mirror from the group detection; and `form._region` adds
 its images under the group (`form._symmetric`), since GEOS's buffers simplify along their input's order and filled a
 shallow notch on one side of the cap-like arch while rounding its mirror image (0.7% of the area). It takes only the
@@ -245,7 +245,7 @@ surface stress, CAO): a free outline under load is right when the stress along i
 concentrates it and no lump idles. Free edges come out straight where a member is in plain tension or compression and
 as smooth, gradually changing curves (tension-triangle / Baud-type fillets) where load turns, never kinked or lumpy.
 
-1. **A plane-stress solve of the drawn section** (`kernel/grow/plane_fe.py`): the region meshed in triangles (quadratic,
+1. **A plane-stress solve of the drawn section** (`grow/plane_fe.py`): the region meshed in triangles (quadratic,
    finer at the edges), each case's loads and supports as in the brief, keeps tied rigid, the material's modulus and
    its orthotropy (`GrowRules.at`). scipy sparse; pure numerics, no OCP. This is a 2D slice of roadmap step B, built
    so the solid FEA kit can reuse its element and load code.
@@ -267,11 +267,11 @@ within ±10% along the underside; fuzz: evening never moves a keep, hole or the 
 and never raises the peak stress.
 
 **As landed (item 3 and the checks).** `form.draw(..., even=True)` (the default) draws each form through
-`kernel/grow/forms_even.py`: the form's region, then `even.evening(grow=True, 80 rounds)`, then its fit. Evening now
+`grow/forms_even.py`: the form's region, then `even.evening(grow=True, 80 rounds)`, then its fit. Evening now
 grows an overstressed body first (its peak over 0.9x the target, the allowable over the margin: free points move out
 by their overstress, up to 3 steps a round) before it evens; the target stays the allowable over the margin, never
 the edge's mean (carry-over: `min(allowable / margin, mean)` would also thin an underused body, which the forms do not
-do yet). soft fits each free run with tangent biarcs (`kernel/grow/biarc.py`: equal-tangent-length biarcs split at
+do yet). soft fits each free run with tangent biarcs (`grow/biarc.py`: equal-tangent-length biarcs split at
 their arc-length middle to 0.05mm, fitted to the outline grown by that much so a member never comes out under its
 width, maximal straight stretches as lines; refused where the taper would close a fitted arc,
 `draft_outline.closes`, the far outline's numerics split out of `draft.py` so the forms ask it without OCP), joined tangent to a forced run where the
@@ -280,7 +280,7 @@ rounds only inside corners, each to the largest of 1, 1.5, 2, 3, 4, 6, 8 x the i
 filled at least half of (soft's evened outline where boxy's own sharp corners hold the evening off). plane_fe: a
 regularised multiplier block (cam caps' redundant supports), loads spread along the loop they lie on to their
 neighbours (not a Euclidean patch, which bridged the main cap's underside notch), near-coincident corners merged.
-`grown_ok`'s plane read (`kernel/grow/check_plane.py`, below) departs from "peak over the edge's mean": each free-edge
+`grown_ok`'s plane read (`grow/check_plane.py`, below) departs from "peak over the edge's mean": each free-edge
 sample's stress is over the larger of the edge's two means beside it (before and after, within 4 mesh sizes; the 4 mesh sizes at each end, the
 keeps' corners tied rigid in the solve, are not read), so a
 nodule or a kink reads high while the top of a steady rise or the edge of a plateau reads 1; an edge is judged only
@@ -324,7 +324,7 @@ bending stress (an I or channel in section), as every cast cap, bracket and con-
 
 **As landed (branch `grow-flanged`).** `Grow(..., section=)` is a `GrowRules.section` default the process sets.
 Cast and mould are flanged when the section is drawn along the pull; everything else is flat. A flanged body that
-cannot meet its margin stays flat, and `Grown.flat_why` says why. `kernel/grow/flange.py` holds the section:
+cannot meet its margin stays flat, and `Grown.flat_why` says why. `grow/flange.py` holds the section:
 
 - **Pockets:** the outline is shrunk by the rim and less the keeps grown by twice the outside radius. It is opened by
   1.25 x the inside radius plus the draft's take-off by the floor, and each piece is closed by the outside radius.
@@ -404,6 +404,30 @@ volume counts the taper (Simpson's rule over the near, middle and far sections),
 solve store keeps the layout whole (its reactions, which the layout's tests read) and its key covers
 `core/grow_types.py`.
 
+**As landed (final review).** A member's chord is no longer clipped to a fixed 1.5x band alone: each chord is clipped to
+the piece of the drawn region that holds the member's line there (`check._pieces`; a member whose line runs along
+the outline, hugging a bore, the nearest piece within its sized half width), so a neighbouring member across a
+gap never counts (two parallel members 5mm apart, one cut to half: it reads half and fails at 1.5, not 3.0), while a
+hole or a cut through the member leaves its two sides. The plane-stress read solves the built body's far section
+(`check.built_far_section`): the drawn far section less what the built body lacks of it at the frame's full depths
+(a flat body's every one, a flanged body's web), outside the keeps (a keep is rigid in the solve, and its bolt holes
+and seats are its own), slivers under 0.1mm dropped; a flanged body's pockets are the drawn section's less the same.
+So a hole, a cut or a fillet after the `Grow` counts, a part-depth cut as through (on the safe side). The frame still
+reads each member's middle only; a joint thinned after the `Grow` is the plane read's, which solves the whole section
+(a notch at a strut's joint the frame passes fails its solved stress). Compression buckling uses the true section's
+least second moment (`check.inertia_of`, over the depths: a flanged member's web and rims, out of the plane and in
+it), and a rim's lateral buckling the whole strut's I/A across it (`flange.strut_gyration2`: web and rims), not the
+rim alone's. Each case's least margin and worst member stay under its own index when a case is unread. The engine
+mounts' cornering cases carry the roll's load transfer (the engine's 1g across at its centre of mass, 182mm over the
+isolators, over their 380mm: 560N, the outer mount up 1,144N, the inner 25N). The numerics that import no OCP
+(layout, symmetry, forms, evening, plane stress, flanges, the plane read) moved from `aicad.kernel.grow` to
+`aicad.grow`; the kernel keeps the solid (`apply`, `draft`) and `grown_ok` (`check`). The evening's section is passed
+down from `form.draw` (no context variable). A piece a later cut leaves detached under 1% of the section is dropped
+(the caps' bore, cut 1mm past the avoid, leaves crumbs of the members' feet). The layout's face test is bounded
+(`FACE_ITER` simplex iterations): HiGHS stalled without end on the mount's new brief, and the QP finds the point
+anyway. The reads moved, no body's shape or mass: the 20mm main cap's plane margin 3.36 to 3.13 (web 3.07), the 26mm
+caps' 3.71 to 3.49, the mount's 3.16 as before (frame least 68.8 over its five cases); all pass 3 (`renders/grown-bodies/v3/results.md`).
+
 ## 7. Proofs (the engine)
 
 1. **The main bearing caps** (`model/block/main_cap.py`): grown from the bearing's peak load share, two bolts, the
@@ -449,16 +473,16 @@ the proofs' numbers: `/mnt/project-files/renders/grown-bodies/results.md` (v1), 
   several), `supports` (`Grow.fixed`, `Grow.guided`, and `Grow.contact`, a one-sided face that only pushes: a bolt
   head's seat, a register side, a joint face), `margin`, `objective`, `form`, `section`, `min_member`, `round`; ports
   as points with their stated load checked (`grow-load-direction`); faces `start`, `end`, `side`, `keep[i]`, `pocket`.
-- **The layout** (`kernel/grow/layout.py`, §4): a ground structure and the least-volume truss LP (HiGHS) over every
+- **The layout** (`grow/layout.py`, §4): a ground structure and the least-volume truss LP (HiGHS) over every
   case, member adding, sizing to the margin with plate buckling, clean-up; cached by the brief's digest.
-- **Forms** (`kernel/grow/form.py`, §5): `soft`, `boxy`, `smooth`, keeps crisp, drafted by the process's taper
+- **Forms** (`grow/form.py`, §5): `soft`, `boxy`, `smooth`, keeps crisp, drafted by the process's taper
   (OCCT-780 worked round in `kernel/grow/draft.py`).
 - **Equivariance** (§5b): nodes in the brief's own frame, its symmetry group found (C_n, D_n) and the node set closed
   under it, a unique optimum (least volume, then the least sum of squared member volumes by our own interior-point
   QP), canonical loops, a form's region closed under the maps the layout keeps. Symmetry is a tested consequence:
   fuzzed over moved, turned and mirrored briefs and over mirror, C3, C4, C6 and D4 briefs, with no `symmetry=`.
-- **Plane-stress evening** (§5c): `kernel/grow/plane_fe.py` (quadratic triangles, orthotropy, keeps tied rigid) and
-  `kernel/grow/even.py`; every form draws from the evened outline (`forms_even`, soft by tangent biarcs), growing an
+- **Plane-stress evening** (§5c): `grow/plane_fe.py` (quadratic triangles, orthotropy, keeps tied rigid) and
+  `grow/even.py`; every form draws from the evened outline (`forms_even`, soft by tangent biarcs), growing an
   overstressed body first. The main cap's edge Kt went from 2.35 to 1.10.
 - **Holes** (§5b item 4): `Grow.hole(centre, d, wall=)`, a ring kept and its bore avoided, drawn as exact circles
   after every form; slender generated openings filled. No engine proof states one (their bolts run in the plane).
@@ -510,7 +534,7 @@ OCCT 780-783 used (780 a drafted outline's sides, 781 a B-spline prism's volume,
 - The Peterson Kt plate test, and evening a concentration where a member meets a keep (the arch past margin 3.85).
 - Two slow fuzz tests, `test_square_volume_is_area_times_thickness[soft|boxy]`.
 - The audit's ceilings over on this branch: `kernel_line_share_pct` (22 against 20) and `getattr_default_calls`
-  (828 against 824); also `lazy_internal_imports` (1274 against 1273), a `ContextVar` in `kernel/grow/even.py` and a
+  (828 against 824); also `lazy_internal_imports` (1274 against 1273), a `ContextVar` in `grow/even.py` and a
   function copied between `check_plane._runs` and `flange._cyclic_runs`.
 - Tube sections in the layout, the form and `grown_ok`, then the weldment's hook snapping to stocked tubes.
 - Forms registered by kits (`Kit(forms=)`): the core's three are a fixed table.

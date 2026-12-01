@@ -23,7 +23,9 @@ each, 584N:
   pressure of 1.2MPa, typical of the class's naturally aspirated 1.6s, on the 1,587cc) times first gear (3.14, the
   class's) is the reaction on the powertrain about its axis, 477N m, carried by the two mounts 380mm apart as +-1,250N
   on each, with its 584N: up 1,840N on one, down 670N on the other (a pull: the isolator's bolt);
-- cornering at 1g: 584N across (each way) with its 584N up.
+- cornering at 1g: 584N across on each mount (each way), and the roll: the engine's 1,167N across at its centre of
+  mass, 182mm over the isolators' plates, tips it over the 380mm between them, moving 560N of the weight from the
+  inner mount to the outer: the outer up 1,144N with the push inward, the inner up 25N with the push outward.
 Braking (along x, out of the bracket's plane) is the isolators' shear, not the bracket's section: not grown here.
 
 **The margin**: 3 on the material's allowable (the engine's practice), on top of the 3g bump."""
@@ -49,6 +51,9 @@ FIRST_GEAR = 3.14
 ISOLATOR_Y = 190.0           # the isolators' top plates, each side
 ISOLATOR_Z = -70.0
 TORQUE_SHARE = PEAK_TORQUE * FIRST_GEAR / (2 * ISOLATOR_Y / 1000)  # N, +-1,250 on each mount
+LATERAL = 1.0                # g, cornering
+ROLL_TRANSFER = LATERAL * ENGINE_MASS * G * (ENGINE_COM[2] - ISOLATOR_Z) / (2 * ISOLATOR_Y)  # N, 560: the weight
+#                              cornering moves from the inner mount to the outer (its centre of mass over the plates)
 
 THICKNESS = 60.0             # the bracket along x, the boss's width: the plane-stress read of the cast bracket's far
 #                              face at margin 3 asks for it (at 24 a solid bracket reached 1.5, at 50 the grown one

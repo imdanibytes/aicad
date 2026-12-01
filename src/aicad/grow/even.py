@@ -57,7 +57,6 @@ So the peak stress never rises (by construction: every kept outline is checked b
 repeat), the fixed geometry never moves, the result is one valid polygon, and a nodule (idle, it recedes) and a kink
 (overstressed, it grows) are evened out."""
 import math
-from contextvars import ContextVar
 from dataclasses import dataclass
 
 import numpy as np
@@ -67,12 +66,9 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.kernel.grow import flange, plane_fe
-from aicad.kernel.grow.layout import Symmetry, _geometry, brief_symmetry
-
-# the section evening solves when `evening(flanged=)` is not given: a flanged section's `Flanged` (grown bodies spec
-# §5d), set by `form.draw(flanged=)` round a form's drawing, so every form (a kit's too) evens its rims' stress
-SECTION: ContextVar = ContextVar("grow_section", default=None)
+from aicad.grow import flange, plane_fe
+from aicad.grow.layout import _geometry, brief_symmetry
+from aicad.grow.symmetry import Symmetry
 
 ON = 0.02           # mm: a point this near the space's limit, an avoid, a keep or fixed geometry is on it (fixed)
 BAND = 3.0          # x h: free points this near a fixed one are moved but not measured
@@ -199,11 +195,10 @@ def evening(region_polygon, brief: Brief2D, rules: GrowRules, *, fixed=(), symme
     (shapely geometries or loops) whose points stay put; `symmetry`: None (the brief's own, `brief_symmetry`), False
     (none kept), or a `Symmetry` or its maps; `h` the mesh's edge size (default `plane_fe`'s for the input), `step`
     the largest move a round (default h); `tol` the spread to stop at; `max_iter` the rounds. `flanged`: a flanged
-    section's `Flanged` (default `SECTION`'s; None flat): each round solved as that section, its pockets made afresh
-    from the round's outline (`kernel.grow.flange`), so the stress evened is the rims' (spec §5d). Raises GrowError
+    section's `Flanged` (None flat; `form.draw(flanged=)` passes its own down through the evened forms): each round solved as that section, its pockets made afresh
+    from the round's outline (`aicad.grow.flange`), so the stress evened is the rims' (spec §5d). Raises GrowError
     where the input cannot be solved."""
     poly = plane_fe.as_region(region_polygon)
-    flanged = SECTION.get() if flanged is None else flanged
     h = float(h) if h is not None else flange.mesh_h(poly, flanged)
     step0 = float(step) if step is not None else h
     stage = _Stage(brief, rules, fixed, h, symmetry)

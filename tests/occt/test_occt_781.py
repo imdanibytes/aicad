@@ -8,7 +8,7 @@ What: a planar face in z = 0 (`data/occt_781_face.brep.gz`: two 7.2mm squares jo
 Expected: the face's area times 12, 2157.79mm3, to about the accuracy asked.
 Actual: 2160.5, 2180.8, 2162.5 and 2149.4: never within 1e-3, and 1.5% apart. The face's area reads the same as the
 polygon it was drawn from (to 2e-7, the saved face's rounding).
-The input it was found on: grown bodies T3's fuzz, a smooth-form region (`kernel/grow/form.py` `smooth`), 2026-11-28.
+The input it was found on: grown bodies T3's fuzz, a smooth-form region (`grow/form.py` `smooth`), 2026-11-28.
 
 Pure OCP, no aicad import (the face is aicad's, saved by `BRepTools.Write_s`).
 """

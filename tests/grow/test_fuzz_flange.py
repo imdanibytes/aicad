@@ -1,4 +1,4 @@
-"""Fuzz flanged sections (grown bodies spec §5d, `aicad.kernel.grow.flange`):
+"""Fuzz flanged sections (grown bodies spec §5d, `aicad.grow.flange`):
 
 - a random region (a plate with notches and an opening) with random keeps, at a random rim: the pockets lie inside
   it, at least the rim from every edge, off every keep, their corners rounded to the pockets' radius;
@@ -19,7 +19,7 @@ from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, Flanged, GrowRules
-from aicad.kernel.grow import flange
+from aicad.grow import flange
 
 RULES = GrowRules(min_member=3.0, min_gap=3.0, inside_r=1.5, outside_r=1.0, tension=250.0, compression=250.0,
                   modulus=200_000.0)

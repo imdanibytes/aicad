@@ -1,4 +1,4 @@
-"""The grown body's layout (grown bodies plan T1, `aicad.kernel.grow.layout`): least-volume trusses against closed forms,
+"""The grown body's layout (grown bodies plan T1, `aicad.grow.layout`): least-volume trusses against closed forms,
 the main bearing cap probe, keeps, sizing, member adding and the errors."""
 import math
 import re
@@ -8,9 +8,9 @@ import pytest
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
-from aicad.kernel.grow import layout as grow_layout
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.kernel.grow.layout import layout
+from aicad.grow import layout as grow_layout
+from aicad.grow.layout import layout
 
 
 def rules(**kw) -> GrowRules:
@@ -296,6 +296,7 @@ def test_a_width_over_every_size_is_named():
 class _FakeGround:
     def __init__(self, n):
         self.length, self.st, self.sc = np.ones(n), np.ones(n), np.ones(n)
+        self.cost, self.images, self.orbit = np.ones(n), [np.arange(n)], np.arange(n)  # no symmetry: each its own orbit
 
 
 class _FakeLP:

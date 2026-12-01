@@ -1,5 +1,5 @@
 """The forms drawn from the evened outline (grown bodies spec §5c item 3) and holes as interfaces (§5b item 4),
-`aicad.kernel.grow.forms_even` and `grown_ok`'s plane-stress read (`aicad.kernel.grow.check_plane`).
+`aicad.grow.forms_even` and `grown_ok`'s plane-stress read (`aicad.grow.check_plane`).
 
 - A stated hole's bore and ring come out as exact circles through every form, evened or not: its bore one loop of
   arcs on the hole's circle, its ring whole round it, read round and at its wall.
@@ -15,9 +15,9 @@ import pytest
 from shapely.geometry import Point, Polygon
 
 from aicad.core.grow_types import Brief2D, GrowRules
-from aicad.kernel.grow import check_plane, form
-from aicad.kernel.grow.draft import _ends
-from aicad.kernel.grow.layout import layout
+from aicad.grow import check_plane, form
+from aicad.grow.draft_outline import _ends
+from aicad.grow.layout import layout
 from tests.grow.test_even import IRON, arch_brief
 
 FORMS = ("soft", "boxy", "smooth")

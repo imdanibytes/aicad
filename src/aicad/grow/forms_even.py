@@ -1,15 +1,15 @@
 """The core's forms drawn from the evened outline (grown bodies spec §5c item 3), and the brief's holes drawn exact
 (§5b item 4). Pure numerics (numpy, scipy, shapely): never imports OCP.
 
-Each form first draws its region as `kernel.grow.form` does (the members' union, closed, opened, clipped to the
-space, its openings ruled), then `even`s it (`kernel.grow.even`: the free edges moved until the stress along them is
+Each form first draws its region as `aicad.grow.form` does (the members' union, closed, opened, clipped to the
+space, its openings ruled), then `even`s it (`aicad.grow.even`: the free edges moved until the stress along them is
 even, the keeps, the holes, the avoids and the space's limit fixed, the brief's symmetry kept), then fits its outline
 in its own way. Under a taper the far face is evened (the thinnest section, the one `grown_ok` reads) and the near
 face drawn `thickness · tan(taper)` outside it (mitred, the erosion's inverse); soft's and smooth's evened outline is
 then opened and closed to the form's own radii (`_tidy`), so the mesh's ripples where a free edge meets a fixed one
 go:
 
-- **soft**: each free run of the evened outline fitted with tangent-continuous lines and arcs (`kernel.grow.biarc`),
+- **soft**: each free run of the evened outline fitted with tangent-continuous lines and arcs (`aicad.grow.biarc`),
   each run on the space's, an avoid's or a keep's outline fitted exact as before (`form._fit_open`); a free run joins
   a forced one tangent where the evened outline already meets it within `JOIN_DEG`, else at the corner it makes. So
   the outline is straight or smoothly curving, a corner only where the free edge meets a fixed face at an angle;
@@ -44,9 +44,9 @@ from aicad.core.grow_types import (
     Layout,
     Region,
 )
-from aicad.kernel.grow import biarc, draft_outline
-from aicad.kernel.grow import even as grow_even
-from aicad.kernel.grow import form as F
+from aicad.grow import biarc, draft_outline
+from aicad.grow import even as grow_even
+from aicad.grow import form as F
 
 ROUNDS = 80          # evening's rounds for a form
 JOIN_DEG = 30.0      # a free run meeting a forced one within this is joined to it tangent
@@ -57,13 +57,15 @@ SLENDER = 4.0        # an opening longer than this many times its width (off its
 ALONG_DEG = 15.0     # an opening's long axis this near a member's line lies along it
 
 
-def evened(x: Polygon, brief: Brief2D, rules: GrowRules, layout: Layout | None = None, members=None) -> Polygon:
+def evened(x: Polygon, brief: Brief2D, rules: GrowRules, layout: Layout | None = None, members=None,
+           flanged=None) -> Polygon:
     """`x` with its free edges evened (`even.evening`), or `x` itself where evening cannot run or leaves it. Under a
     taper the far face is evened (the thinnest section, the one `grown_ok` reads: `x` eroded by `thickness ·
     tan(taper)`, its keeps put back) and the near face drawn that far outside it, except off a keep's face (machined
     square, not drafted). `members` (the form's own member shapes) are put back: the evening may thin an idle stretch,
     never a member under its sized width. Given the `layout`, the evened outline is tidied as the form's own region
-    is (`_tidy`: no ripple tighter than the form's radii)."""
+    is (`_tidy`: no ripple tighter than the form's radii). `flanged`: a flanged section's `Flanged` (spec §5d), the
+    section evened (its rims' stress), None flat."""
     if not any(len(case) for case in brief.cases):
         return x   # nothing loads it: no stress to even
     allowed = F._allowed(brief)
@@ -79,7 +81,7 @@ def evened(x: Polygon, brief: Brief2D, rules: GrowRules, layout: Layout | None =
         if not isinstance(src, Polygon) or len(src.interiors) != len(x.interiors):
             return x
     try:
-        got = grow_even.evening(src, brief, rules, fixed=fixed, max_iter=ROUNDS, grow=True)
+        got = grow_even.evening(src, brief, rules, fixed=fixed, max_iter=ROUNDS, grow=True, flanged=flanged)
     except GrowError:
         return x
     p = got.polygon
@@ -144,10 +146,10 @@ def _tidy(p, layout: Layout, brief: Brief2D, rules: GrowRules, allowed, keeps):
 # --- soft --------------------------------------------------------------------------------------------------------
 
 
-def soft(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
-    """Soft from the evened outline (see the module), else soft's own drawing."""
+def soft(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
+    """Soft from the evened outline (see the module), else soft's own drawing; `flanged` the section evened."""
     x, allowed, keeps = F._soft_shape(layout, brief, rules)
-    xe = evened(x, brief, rules, layout, F._strips(layout))
+    xe = evened(x, brief, rules, layout, F._strips(layout), flanged)
     if xe is not x:
         for tol in (biarc.TOL, biarc.TOL / 4):
             # fitted to the outline a tolerance out (cut to the space): the arcs stray either side of what they fit,
@@ -285,10 +287,10 @@ def _joined(neighbour, own):
 # --- smooth ------------------------------------------------------------------------------------------------------
 
 
-def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
-    """Smooth's splines fitted to the evened outline, else to smooth's own region."""
+def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
+    """Smooth's splines fitted to the evened outline, else to smooth's own region; `flanged` the section evened."""
     x, allowed, keeps = F._smooth_shape(layout, brief, rules)
-    xe = evened(x, brief, rules, layout, F._tapered(layout))
+    xe = evened(x, brief, rules, layout, F._tapered(layout), flanged)
     if xe is not x:
         region = F._smooth_fit(xe, x, allowed, keeps, rules)
         if F._promises(region, xe, allowed, keeps, rules):   # valid, in the space, the keeps held
@@ -299,19 +301,20 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
 # --- boxy --------------------------------------------------------------------------------------------------------
 
 
-def boxy(layout: Layout, brief: Brief2D, rules: GrowRules) -> Region:
-    """Boxy's rectangles with each inside corner rounded to the radius the evening asks for (see the module)."""
+def boxy(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
+    """Boxy's rectangles with each inside corner rounded to the radius the evening asks for (see the module);
+    `flanged` the section evened."""
     open_r = min(rules.outside_r, 0.45 * rules.min_member)
     x, allowed, keeps = F._region(F._rectangles(layout), layout, brief, rules, close_r=rules.inside_r + F.TOL,
                                   open_r=open_r, bevel=True)
     if rules.inside_r <= 0:
         return F._exact(x)
-    xe = evened(x, brief, rules)
+    xe = evened(x, brief, rules, flanged=flanged)
     if xe is x:
         # its sharp corners can hold the evening off (no round lowers both the peak and the unevenness): soft's
         # outline, evened, asks for the same fillets at the same inside corners
         soft_x = F._soft_shape(layout, brief, rules)[0]
-        xe = evened(soft_x, brief, rules)
+        xe = evened(soft_x, brief, rules, flanged=flanged)
         if xe is soft_x:
             return F._exact(x)
     rounded = _boxy_corners(x, xe, rules, allowed, keeps)

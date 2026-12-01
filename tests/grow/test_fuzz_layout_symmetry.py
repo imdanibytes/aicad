@@ -16,7 +16,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowRules
-from aicad.kernel.grow.layout import brief_symmetry, layout
+from aicad.grow.layout import brief_symmetry, layout
 
 RULE = GrowRules(min_member=0.5, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=200.0, compression=300.0,
                  modulus=200_000.0)

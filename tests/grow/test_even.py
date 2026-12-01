@@ -1,4 +1,4 @@
-"""Even stress on the outline (grown bodies spec §5c item 2, `aicad.kernel.grow.even`): a cap-like arch between two
+"""Even stress on the outline (grown bodies spec §5c item 2, `aicad.grow.even`): a cap-like arch between two
 rigid columns under a downward bearing load, drawn with a kinked underside and an artificial nodule on one side, is
 evened: the nodule recedes, the kinks fill, the stress along the underside comes within +-10% of its mean, the peak
 falls, the bore, the columns and the space's limit stay where they were, and the arch stays mirror-symmetric."""
@@ -10,8 +10,8 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowRules
-from aicad.kernel.grow import plane_fe as fe
-from aicad.kernel.grow.even import ON, even, evening
+from aicad.grow import plane_fe as fe
+from aicad.grow.even import ON, even, evening
 
 IRON = GrowRules(min_member=6.0, min_gap=6.0, inside_r=3.0, outside_r=3.0, tension=250.0, compression=800.0,
                  modulus=110_000.0)

@@ -18,11 +18,11 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.kernel.grow import biarc, check_plane, form
-from aicad.kernel.grow import plane_fe as fe
-from aicad.kernel.grow.draft import _ends
-from aicad.kernel.grow.even import ON, WORSE, evening
-from aicad.kernel.grow.layout import layout
+from aicad.grow import biarc, check_plane, form
+from aicad.grow import plane_fe as fe
+from aicad.grow.draft_outline import _ends
+from aicad.grow.even import ON, WORSE, evening
+from aicad.grow.layout import layout
 from tests.grow.test_even import mirror
 from tests.grow.test_forms_even import circle, rect, ring
 from tests.grow.test_fuzz_even import H, cases

@@ -24,22 +24,28 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Sewing,
 )
 from OCP.BRepFill import BRepFill
+from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.Geom import Geom_BSplineCurve
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 from OCP.ShapeFix import ShapeFix_Solid
-from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
 from scipy.interpolate import make_interp_spline
 
 from aicad.core.grow_types import Region
+from aicad.grow import form as grow_form
+from aicad.grow.draft_outline import (
+    _centres,
+    _collapsed,
+    _ends,
+    _far,
+    _joins,
+    _turned_back,
+)
 from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, shells_of, volume
 from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.grow import form as grow_form
-from aicad.kernel.grow.draft_outline import (  # noqa: F401  (closes, _turned_back: read from here too)
-    NEAR_TANGENT, _centres, _collapsed, _ends, _far, _joins, _turned_back, closes,
-)
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
+
 
 def _pnt(frame: Frame, p) -> gp_Pnt:
     return gp_Pnt(*frame.point(p[0], p[1]))

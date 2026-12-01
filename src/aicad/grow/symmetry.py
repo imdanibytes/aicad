@@ -2,7 +2,7 @@
 itself (its space minus avoid, keeps, supports with the directions they push, the set of load cases and, given the
 rules, their member directions and grain), found to `SYM_TOL` of its size, never declared. `layout.brief_symmetry`
 reads it from a brief; the layout closes its nodes under it, evening and the forms keep it, and `grown_ok` reads a
-body's departure from it. Split out of `kernel.grow.layout`. Pure Python: never imports OCP."""
+body's departure from it. Split out of `aicad.grow.layout`. Pure Python: never imports OCP."""
 import math
 import re
 from dataclasses import dataclass

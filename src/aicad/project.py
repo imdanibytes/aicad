@@ -814,7 +814,18 @@ def build_file(
             check_pool.WORK.reset(work)
             check_pool.RECIPE.reset(token)
         result.root = root
+        result.target, result.overrides = _built_target(path, name, root), dict(overrides) if overrides else None
         return result
+
+
+def _built_target(path: Path, name: str | None, root: Path) -> str:
+    """The target a build built, as `BuildResult.target` names it: relative to `root` (absolute outside it), `:Class`
+    kept when one was named."""
+    try:
+        file = path.relative_to(root).as_posix()
+    except ValueError:
+        file = str(path)
+    return file + (f":{name}" if name else "")
 
 
 @contextmanager

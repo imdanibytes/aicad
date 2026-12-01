@@ -86,17 +86,30 @@ class TimeoutSettingError(AicadError, ValueError):
     code = "bad-request"
 
 
-def parse_timeout(text: str, what: str = "--timeout") -> float:
-    """`"120"` -> 120.0, `"0"` -> 0.0 (no limit). Anything but a finite
-    number of seconds >= 0 is a `TimeoutSettingError` naming `what`. (A
-    value above `MAX_TIMEOUT` parses; `resolve_timeout` reads it as no
+_TIME_UNITS = {"s": 1.0, "min": 60.0, "h": 3600.0}
+
+
+def parse_timeout(text, what: str = "--timeout") -> float:
+    """`"120"` -> 120.0, `"90s"` -> 90.0, `"20min"` -> 1200.0, `"2h"` -> 7200.0, `"0"` -> 0.0 (no limit); a number
+    (`90`, `1.5`; a bool is not one) is seconds as it is. Anything but a finite time >= 0 is a
+    `TimeoutSettingError` naming `what`. (A value above `MAX_TIMEOUT` parses; `resolve_timeout` reads it as no
     limit.)"""
-    try:
+    value = math.nan
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
         value = float(text)
-    except (TypeError, ValueError):
-        value = math.nan
+    elif isinstance(text, str):
+        number, scale = text.strip(), 1.0
+        for unit, seconds in _TIME_UNITS.items():
+            if number.endswith(unit) and number[:-len(unit)].strip()[-1:].isdigit():
+                number, scale = number[:-len(unit)].strip(), seconds
+                break
+        try:
+            value = float(number) * scale
+        except ValueError:
+            pass
     if not (math.isfinite(value) and value >= 0):
-        raise TimeoutSettingError(f"{what} must be a number of seconds (0 for no limit), got {text!r}")
+        raise TimeoutSettingError(f"{what} must be a number of seconds or a time like 90s, 20min or 2h (0 for no "
+                                  f"limit), got {text!r}")
     return value
 
 

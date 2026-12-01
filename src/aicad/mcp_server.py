@@ -5,7 +5,13 @@ Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
 and `debug`). `find` (`words`: a string or a list) is `aicad help --find`,
 the search over every reference page, exported name, skill, guide and
-example (`aicad.help_find`), run in this process: it is pure. Their parameters mirror the CLI:
+example (`aicad.help_find`), run in this process: it is pure. `run` (`task`,
+`target`, `root`, `level`, `only`, `skip`, `on`, `fail_fast`, `overrides`) is `aicad run --json`: a project's task
+(`aicad.tasks`) read in this process, each step a `build` (and an `export`) request to the worker under the task's
+timeout; no task lists them. `run` with `async_` (and `new`) is `aicad run --async`: the job started (`aicad.jobs`,
+the CLI's line and key) and its record returned at once, `{"job", "started"}`. `jobs` (`action`: list, show, wait,
+cancel; `id`, `timeout`, `tail`, `root`) is `aicad jobs --json`, read in this process; `wait` waits at most the
+server's limit per request (`server_timeout`), then returns the job as it stands. Their parameters mirror the CLI:
 the building tools take `file`, `overrides`, `root` and `debug` plus the
 action's own. A relative `file` (or `out`) is relative to `root` when given,
 else to the server's working directory; the project root is found from
@@ -112,13 +118,21 @@ from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
+from aicad import jobs
 from aicad import trace
+from aicad.cli_jobs import TAIL, show_lines
+from aicad.cli_jobs import row as job_row
+from aicad.cli_jobs import tail as job_tail
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
-from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, resolve_timeout
+from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout
+from aicad.profile import find_root
+from aicad.settings import ProfileError
+from aicad.tasks import (NoTargetError, UnknownTaskError, header, listing, listing_lines, plan, read_tasks, step_exit,
+                         step_target, with_flags)
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.help_pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
@@ -195,6 +209,9 @@ Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, 
 the joining hardware aicad.parts', each with sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
 reference page, a line each: aicad://reference.
+A project's named runs are its tasks (project.toml's [tasks], aicad://reference/tasks): `run` with no task lists
+them, `run` task="verify" (the heavy build) is the done gate. A heavy run outlasts a call: `run` async_=true starts
+it as a job and returns at once; carry on at the fast level, then `jobs` action="wait" (aicad://reference/jobs).
 To find a name or a rule, call `find` (one search over every reference page, exported name, skill, guide and
 example) before grepping or reading aicad's Python.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
@@ -965,6 +982,190 @@ class AicadTools:
                  *compare_files(output)]
         return self._result(lines, output, images=[png])
 
+    async def run(self, task: Annotated[str | None, Field(
+            description="the task to run, by name: build, check, verify, fab, or one of the project's [tasks] "
+                        "(null: list them)")] = None,
+            target: Annotated[str | None, Field(
+                description="the part file every step builds, relative to the root (default: the task's target, "
+                            "else [tasks] target, else the one parts/*.py)")] = None,
+            root: Root = None,
+            level: Annotated[Literal["fast", "medium", "heavy"] | None, Field(
+                description="the check level, over the task's (a fab export stays heavy)")] = None,
+            only: Only = None, skip: Skip = None, on: On = None,
+            fail_fast: Annotated[bool | None, Field(
+                description="true stops each step at its first failing check, over the task's")] = None,
+            overrides: Overrides = None, debug: Debug = False,
+            async_: Annotated[bool, Field(
+                description="start the run as a job of its own (aicad run TASK --async) and reply with it at once, "
+                            "{\"job\": <record>}; a running job of the same task, target and flags is returned "
+                            "instead. Read it with the jobs tool (aicad://reference/jobs)")] = False,
+            new: Annotated[bool, Field(
+                description="with async_: start a new job even when the same run is running")] = False,
+    ) -> CallToolResult:
+        """Run a project's task by name (aicad://reference/tasks): its `depends` first, each once, then its build at
+        the task's level with its only, skip, on, fail_fast and overrides, then its export (`fab`: the pack) when
+        the build passed in full (a partial one's is not run). The project says what its runs are: `verify` (heavy)
+        is the done gate, `build` the quick look, and its own tasks in project.toml's [tasks]. A param given wins over the task's field; `overrides` adds to the task's key by key.
+        The first step that fails stops the run. Each step's limit is the task's timeout, else the server's.
+        A heavy run (`verify`) outlasts a tool call: `async_=true` starts it as a job (`aicad run TASK --async`), a
+        process of its own that outlives the call, and returns at once; carry on at `fast` and read it with the `jobs`
+        tool (`wait`).
+
+        Returns a header per step (`> verify: parts/engine.py at heavy`), `up to date` when it measured nothing (every
+        part from the build cache, every check replayed), its build's text, an export's lines, and the steps not run.
+        Structured: `{"task", "target", "steps": [{"task", "target", "level", "up_to_date", "build": {"ok",
+        "errors", "warnings", "failed_checks", ...}, "export"?}], "not_run", "ok"}`; with no task, `{"tasks":
+        [{"name", "builtin", "description", "depends", "target", "line"}]}`; with `async_`, `{"job": <the job's
+        record, as aicad jobs --json gives it>, "started": bool, "root": <the project root, the jobs tool's root>}`."""
+        project = project_root(root, target) if root is not None or target is not None else find_root(Path.cwd())
+        try:
+            tasks = read_tasks(project)
+            if task is None:
+                rows = listing(project, tasks)
+                return self._result(listing_lines(rows), {"tasks": rows})
+            steps = [with_flags(t, level=level, only=_prefix_list(only), skip=_prefix_list(skip),
+                                on=_prefix_list(on), fail_fast=fail_fast, overrides=overrides)
+                     for t in plan(tasks, task)]
+            targets = [step_target(project, tasks, t, target) for t in steps]
+        except (ProfileError, UnknownTaskError, NoTargetError) as err:
+            error = {"code": err.code, "message": err.message}
+            return self._result(error_text(error), {"schema": SCHEMA, "error": error}, error=True)
+        if new and not async_:
+            return self._refused("new goes with async_: it starts a new job even when the same run is running")
+        if async_:
+            return self._start_job(project, task, target, steps, targets, level=level, only=only, skip=skip, on=on,
+                                   fail_fast=fail_fast, overrides=overrides, debug=debug, new=new)
+        lines, records, not_run, code, flagged = [], [], [], 0, False
+        for i, (step, step_on) in enumerate(zip(steps, targets)):
+            lines.append(header(step, step_on))
+            limit = None if step.timeout is None else (step.timeout or MAX_TIMEOUT)
+            scale = 1.0 if limit is None else limit / self.client.timeout
+            params = {**self._params(step_on, step.overrides, str(project), debug, only=list(step.only) or None,
+                                     skip=list(step.skip) or None, on=list(step.on) or None),
+                      "checks": False, "level": step.level, "fail_fast": step.fail_fast}
+            try:
+                _validate("build", params)
+            except WorkerError as err:  # refused mid-run: the steps before it kept, as the CLI keeps them
+                records.append({"task": step.name, "target": step_on, "level": step.level, "up_to_date": False,
+                                "build": None, "error": {"code": "bad-request", "message": str(err)}})
+                lines.append(f"aicad run: {err}")
+                code, flagged, not_run = 2, True, [t.name for t in steps[i + 1:]]
+                break
+            reply, internal = await self._reply("build", params, step_on, str(project), timeout_scale=scale)
+            result = reply["result"]
+            summary = build_summary(result)
+            up_to_date = bool((reply.get("cache") or {}).get("up_to_date"))
+            record = {"task": step.name, "target": step_on, "level": step.level, "up_to_date": up_to_date,
+                      "build": summary}
+            records.append(record)
+            lines += [*(["up to date"] if up_to_date else []), reply["text"]]
+            flagged = flagged or internal or _request_error(None, result, params)
+            code = step_exit(summary)
+            if step.export is not None and code != 0:  # a partial build (exit 3): an export runs after a full pass
+                if code != 1:
+                    record["export"] = None
+                    lines.append(f"{step.export} export not run: a partial build (an export runs only after a full "
+                                 "pass)")
+            elif step.export is not None:
+                params = self._params(step_on, step.overrides, str(project), debug, format=step.export, part=None,
+                                      out_dir=None, each=False, checks=None, level=step.level)
+                reply, internal = await self._reply("export", params, step_on, str(project), timeout_scale=scale)
+                out = reply.get("action")
+                if out is None:  # the worker never answered: a crash, timeout or cancel is the build's one error
+                    first = next(d for d in reply["result"]["diagnostics"] if d["level"] == ERROR)
+                    out = {"schema": SCHEMA, "error": {"code": first["code"], "message": first["message"]}}
+                built = build_summary(reply["result"])
+                record["export"] = {**out, "build": built}
+                lines += error_text(out["error"]) if "error" in out else export_text(out)
+                if not built["ok"]:
+                    lines.append(reply["text"])
+                flagged = flagged or internal
+                code = 1 if ("error" in out or not built["ok"]) else 0
+            if code == 1:
+                not_run = [t.name for t in steps[i + 1:]]
+                if not_run:
+                    lines.append(f"not run: {', '.join(not_run)} ({step.name} failed)")
+                break
+        return self._result(lines, {"task": task, "target": target or targets[-1], "steps": records,
+                                    "not_run": not_run, "ok": code == 0 and not not_run}, error=flagged)
+
+    def _start_job(self, project: Path, task: str, target: str | None, steps: list, targets: list[str], *, level,
+                   only, skip, on, fail_fast, overrides, debug: bool, new: bool) -> CallToolResult:
+        """`run(async_=true)`: each step's build request checked as the worker will (a bad one refused, nothing
+        started), then `aicad run TASK --async`'s job started (`aicad.jobs.start`, the CLI's line and key:
+        `jobs.run_flags`), or the running job of the same run returned (unless `new`)."""
+        if not jobs.SUPPORTED:
+            return self._refused(jobs.UNSUPPORTED)
+        for step, step_on in zip(steps, targets):
+            params = {**self._params(step_on, step.overrides, str(project), debug, only=list(step.only) or None,
+                                     skip=list(step.skip) or None, on=list(step.on) or None),
+                      "checks": False, "level": step.level, "fail_fast": step.fail_fast}
+            try:
+                _validate("build", params)
+            except WorkerError as err:
+                return self._refused(str(err))
+        flags = jobs.run_flags(level=level, only=_prefix_list(only), skip=_prefix_list(skip), on=_prefix_list(on),
+                               overrides=overrides, fail_fast=fail_fast)
+        argv = jobs.run_argv(task, target, project, flags, ["--debug"] if debug else [])
+        job, started = jobs.start(project, argv, task=task, target=jobs.job_target(target or targets[-1], project),
+                                  key=jobs.run_key(task, targets, flags, project), reuse=not new)
+        if started:
+            line = (f"job {job.id} started: {task} on {job.record['target']} at {steps[-1].level} (the jobs tool: "
+                    f"action=\"wait\", id={job.id}, root={str(project)!r})")
+        else:
+            line = (f"job {job.id} already running: {job.record['task']} on {job.record['target']} (the jobs tool: "
+                    f"id={job.id}, root={str(project)!r}; new=true starts another)")
+        return self._result([line], {"job": job.record, "started": started, "root": str(project)})
+
+    async def jobs(self, action: Annotated[Literal["list", "show", "wait", "cancel"], Field(
+            description="list: the project's jobs, newest first; show: one job, its steps so far and its log's last "
+                        "lines; wait: block until it ends (at most timeout, and at most this server's limit per "
+                        "call), then show it; cancel: stop it")] = "list",
+            id: Annotated[int | None, Field(ge=1, description="the job's id (show, wait and cancel)")] = None,
+            timeout: Annotated[float | str | None, Field(
+                description="wait: stop waiting after this long, seconds or a time like 90s or 20min (default, 0 "
+                            "and at most: this server's limit per call); the job is returned as it stands")] = None,
+            tail: Annotated[int, Field(ge=0, le=2000, description="show and wait: the last N lines of the job's "
+                                                                  "log")] = TAIL,
+            root: Root = None) -> CallToolResult:
+        """The project's jobs (aicad://reference/jobs): the runs started by `run` with async_=true, or by `aicad run
+        TASK --async`, each a process of its own that outlives the call that started it. States: running, passed,
+        partial, failed, cancelled, died. Start `verify` async when a design is ready, carry on at `fast`, then
+        `wait` on it: a wait longer than this server's limit per call returns the job still `running`, so wait
+        again.
+
+        Returns the CLI's text (`aicad jobs`, `aicad jobs show ID`). Structured: list `{"jobs": [<record>]}`; show
+        and wait the job's record (`{"id", "task", "target", "argv", "pid", "started", "updated", "finished",
+        "state", "exit", "steps": [<a step's record as run gives it>], "step", "of"}`) with `"log"`, its last lines,
+        and wait's `"waited_out"` (true when it still runs); cancel the record. An unknown id is a bad-request."""
+        project = Path(root).resolve() if root is not None else find_root(Path.cwd())  # as run's and aicad jobs'
+
+        if action == "list":
+            found = jobs.listing(project)
+            text = [job_row(job) for job in found] or ["no jobs (run with async_=true starts one)"]
+            return self._result(text, {"jobs": [job.record for job in found]})
+        if id is None:
+            return self._refused(f"jobs {action}: which job? give id (action=\"list\" lists them)")
+        job = jobs.find(project, id)
+        if job is None:
+            return self._refused(f"jobs {action}: no job {id} in {project} (action=\"list\" lists them)")
+        if action == "cancel":
+            was = job.state
+            job = await anyio.to_thread.run_sync(jobs.cancel, job)
+            said = f"job {job.id} cancelled" if was == jobs.RUNNING else f"job {job.id} had already ended: {job.state}"
+            return self._result([said], job.record)
+        extra = {}
+        if action == "wait":
+            try:
+                given = None if timeout is None else parse_timeout(timeout, "timeout")
+                limit = self.client.timeout if not given else min(given, self.client.timeout)  # 0: no limit of its own
+            except TimeoutSettingError as err:
+                return self._refused(str(err))
+            job = await anyio.to_thread.run_sync(jobs.wait, job, limit, abandon_on_cancel=True)
+            extra = {"waited_out": job.state == jobs.RUNNING}
+        lines = job_tail(job, tail)
+        return self._result(show_lines(job, lines), {**job.record, "log": lines, **extra})
+
     async def _plain(self, action: str, params: dict, text) -> CallToolResult:
         """A tool that does not build: `catalog`, `test`."""
         try:
@@ -1028,7 +1229,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
 
 
 TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "drawing", "catalog", "compare",
-         "find")
+         "find", "run", "jobs")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
@@ -1071,7 +1272,8 @@ SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad ski
 SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
 CARDS_URI = "aicad://cards"  # `aicad card`: the index (M2e)
 CARD_TEMPLATE = "aicad://cards/{name}"  # `aicad card NAME`
-WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare"})
+WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare", "run", "jobs"})  # run: an export task writes,
+# and async_ starts a job; jobs: cancel stops one
 
 
 class GuideResourceError(GuideError, ResourceError):

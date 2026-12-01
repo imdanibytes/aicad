@@ -293,11 +293,12 @@ def test_bad_timeouts_are_usage_errors(project, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
         main(["build", "parts/good.py", "--timeout", "-1"])
     assert exc.value.code == 2
-    assert "--timeout must be a number of seconds (0 for no limit), got '-1'" in capsys.readouterr().err
+    assert ("--timeout must be a number of seconds or a time like 90s, 20min or 2h (0 for no limit), got '-1'"
+            in capsys.readouterr().err)
     monkeypatch.setenv("AICAD_TIMEOUT", "soon")
     assert main(["build", "parts/good.py"]) == 2
-    assert "aicad build: AICAD_TIMEOUT must be a number of seconds (0 for no limit), got 'soon'" in \
-        capsys.readouterr().err
+    assert ("aicad build: AICAD_TIMEOUT must be a number of seconds or a time like 90s, 20min or 2h (0 for no "
+            "limit), got 'soon'" in capsys.readouterr().err)
     assert main(["build", "parts/good.py", "--timeout", "30"]) == 0  # the flag wins over a bad variable
 
 

@@ -14,11 +14,13 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
+from aicad.core.boolean import Cut
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Port, port_origin
 from aicad.kernel.faces import is_planar, plane_normal
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate
+from aicad.kernel.serialize import graph_paths
 from aicad.kernel.tagged import LocalBody, TaggedShape
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import sub as _sub
@@ -191,7 +193,7 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     from aicad.hole.kernel.holes import spec_holes
     from aicad.kernel.ops import moved
     from aicad.kernel.op_guards import tool_boxes
-    from aicad.kernel.serialize import graph_paths, prune_frames
+    from aicad.kernel.serialize import prune_frames
     from aicad.profile import active_profile
 
     hook = on_feature.get()
@@ -231,7 +233,7 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
             from aicad.kernel.serialize import load_local
 
             try:
-                hit, local = True, load_local(data, graph_paths(drill.target)[1])
+                hit, local = True, load_local(data, drill_paths(drill)[1])
             except Exception:
                 hit, local = False, None
     if stats is not None:
@@ -255,7 +257,7 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
             from aicad.kernel.serialize import dump_tagged
 
             try:
-                cache.put(key, dump_tagged(local.body, graph_paths(drill.target)[0], None, local.roles, local.notes,
+                cache.put(key, dump_tagged(local.body, drill_paths(drill)[0], None, local.roles, local.notes,
                                            local.tools, local.drilled))
             except Exception:
                 pass  # one that cannot be serialized is not cached, as a part's
@@ -266,6 +268,40 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     node.notes = (*node.notes, *local.notes)
     node.drilled = {**node.drilled, (holes, None): local.drilled.get((holes, None), frame)}
     node.key = key
+
+
+def drill_paths(drill) -> tuple:
+    """`(path_of, node_of)` of a drill's cache entry: the target's own graph (`graph_paths`), plus each cut the
+    target's body may already carry when it is drilled, as `@<name>` (`cache.cut_paths`' spelling) for the cuts of
+    `drill.assembly` and `@<sub>.<name>` for those of each assembly between it and the target (one exporting it up):
+    a body cut by an assembly's `Cut` holds tags of that cut, which the target's graph alone cannot name, so without
+    them a drilled body that was cut first is never stored."""
+    path_of, node_of = graph_paths(drill.target)
+    cuts: dict = {}
+
+    def walk(assembly, prefix: str) -> None:
+        for c in assembly.__dict__.get("_features", ()):
+            if isinstance(c, Cut):
+                cuts[f"@{prefix}{c.name}"] = c
+        for name, child in assembly.children.items():
+            if child is not drill.target and _holds(child, drill.target):
+                walk(child, f"{prefix}{name}.")
+
+    walk(drill.assembly, "")
+    paths = {id(c): path for path, c in cuts.items()}
+
+    def drill_path_of(node) -> str:
+        return paths[id(node)] if id(node) in paths else path_of(node)
+
+    def drill_node_of(path: str):
+        return cuts[path] if isinstance(path, str) and path in cuts else node_of(path)
+
+    return drill_path_of, drill_node_of
+
+
+def _holds(part, target) -> bool:
+    """Whether `target` is below `part` in its tree."""
+    return any(child is target or _holds(child, target) for child in part.children.values())
 
 
 def _mate_part(item):

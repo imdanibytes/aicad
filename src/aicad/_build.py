@@ -80,9 +80,9 @@ class BuildResult:
     loading error; a part whose own body failed is a miss), else None.
     `check_cache` is, for a build that ran its checks one by one through the
     check cache (`aicad.check_cache`: its whole verdicts missed), `{"hits",
-    "misses", "uncached"}`: the checks replayed, measured and stored, and
-    measured but not stored (with why), each `"<part>: <label>"`; else None.
-    `to_dict()` leaves it out.
+    "misses", "uncached", "unkeyed"}`: the checks replayed, stored, measured unstored (with why), and measured
+    never keyed (a plain `check`, an analysis kit's), each `"<part>: <label>"`; else None.
+    `to_dict()` leaves it out; `replayed`: the whole verdicts replayed.
     `root` is the project root (`build_file()` sets it): the text form shows
     sources relative to it, or to the working directory when it is None.
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
@@ -107,9 +107,8 @@ class BuildResult:
     what ran passed; None for a build of every check. `level` (check levels,
     `aicad.levels`) is the level its checks ran at, `"fast"`, `"medium"` or
     `"heavy"` (None for a build that ran none), and `above` what a heavier
-    level would still check (`Above` each: a form of a declared check this
-    level does not measure, current, out of date or never run, spec §5); a
-    current result above that failed fails the build, as if it ran."""
+    level would still check (`Above` each: a form of a declared check this level does not measure,
+    current, out of date or never run, spec §5); a current result above that failed fails the build."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -128,6 +127,9 @@ class BuildResult:
     check_cache: dict | None = field(default=None, repr=False)
     level: str | None = None
     above: list = field(default_factory=list)
+    replayed: bool = field(default=False, repr=False)
+    target: str | None = field(default=None, repr=False)  # build_file's: the file built, relative to `root`, `:Class` if named
+    overrides: dict | None = field(default=None, repr=False)  # build_file's `-o` (both read by `aicad.tasks.level_run`)
 
     @property
     def slowest(self) -> dict | None:
@@ -425,6 +427,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
                                     check_cache=check_stats, level=str(level) if checked else None,
+                                    replayed=stored is not None,
                                     above=resolved_above(cache, part, above) if checked else []), part)
 
 
@@ -441,8 +444,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     no check run, `partial` None). With a `cache` that keys verdicts, each
     check whose own key it holds is replayed (`aicad.check_cache`; a partial
     build's too: a check is keyed as in a full build), and `stats["checks"]`
-    lists the replayed, measured and unkeyed checks (`{"hits", "misses",
-    "uncached"}`), which `_build` moves to `BuildResult.check_cache`. Check
+    lists them (`{"hits", "misses", "uncached", "unkeyed"}`), which `_build` moves to `BuildResult.check_cache`. Check
     levels: the checks run at `level`, and the forms a heavier one would
     measure are added to `above` (`check_run.Above`); the forms measured go
     to the last-result index (`aicad.check_index`)."""
@@ -511,7 +513,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     if store is not None:
         store.write_index()  # check levels: the forms measured, for a lighter build's line above its level
     if store is not None and stats is not None:
-        stats["checks"] = {"hits": store.hits, "misses": store.misses, "uncached": store.uncached}
+        stats["checks"] = {name: getattr(store, name) for name in ("hits", "misses", "uncached", "unkeyed")}
     if chosen is not None and "names" not in chose:  # refused, or failed before choosing: nothing chosen runs
         return diagnostics, checks, linted, None
     try:  # the card rules (M2e): a fault here never loses the checks above

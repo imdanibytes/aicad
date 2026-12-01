@@ -143,7 +143,9 @@ Running a level
                                                  relative to the root: --on engine.lubrication; a pattern's name,
                                                  engine.blocks, keeps each instance's); partial, as --only.
 Working: ok at fast after each edit; --level medium after a group of changes; ok at --level heavy before calling the
-design done.
+design done. A project names its runs in project.toml's [tasks] (aicad help tasks): aicad run build is fast, aicad run
+check medium, aicad run verify heavy, and a task of its own runs its checks at its level (aicad run sealing). A heavy
+run outlasts a tool call: aicad run verify --async starts it as a job, read with aicad jobs wait (aicad help jobs).
 
 On a declaration: runs_at=
   Any check takes runs_at= to move where it sits: min_wall(runs_at="heavy") on a slow check of your own runs it only

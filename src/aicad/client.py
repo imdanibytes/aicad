@@ -9,7 +9,7 @@ build that hangs, costs one worker process and never the caller:
         reply["schema"]   # 1
         reply["result"]   # BuildResult.to_dict()
         reply["text"]     # format_result(result, root=<the project root>)
-        reply["cache"]    # the worker's cache: dir, entries, memory_bytes
+        reply["cache"]    # the worker's cache: dir, entries, memory_bytes, up_to_date
         client.call("measure", target="parts/enclosure.py", expr="enclosure.volume")["action"]
 
 - `call(action, **params)` runs any action of `aicad.actions.ACTIONS`;
@@ -98,6 +98,8 @@ def signal_name(returncode: int | None) -> str:
 
 class _Result:
     """Just enough of a `BuildResult` for `format_result`."""
+
+    target = overrides = None  # no build: no target built (the line under a build names no task)
 
     def __init__(self, diagnostic: Diagnostic):
         self.diagnostics = [diagnostic]

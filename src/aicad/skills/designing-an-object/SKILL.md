@@ -19,7 +19,7 @@ names one; otherwise read it by name).
 - [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
 - [ ] loads: Every port where the object carries something or is carried states load=, pointing into the face (the force the mating part puts on it), on a face that really bears there: no load-unsupported warning (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface; a lid resting on its box needs none.
 - [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
-- [ ] checks-pass: The build is ok at fast while working, and ok at `--level heavy` before calling the design done (only a heavy pass is a pass of the design: aicad help levels); every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
+- [ ] checks-pass: The build is ok at fast while working, and `aicad run verify` (the heavy build of the project's target: aicad help tasks) is ok before calling the design done (only a heavy pass is a pass of the design: aicad help levels): start it as a job, `aicad run verify --async`, when a design is ready, carry on, and read it with `aicad jobs wait` (aicad help jobs); every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
 - [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
 - [ ] explained: The answer says where the design departs from a skill's convention, and why.
 

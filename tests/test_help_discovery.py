@@ -17,6 +17,7 @@ from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _EXTENDS, 
                            _PROJECT_KEYS, Profile, gear_backlash_for, load_profile, read_value)
 from aicad.settings import keys, section_names, sections
 from aicad.structure import data
+from aicad.tasks import DEFAULT_KEYS as TASK_KEYS
 from tests.reach.test_g2b_reach import Block, Roof
 
 
@@ -89,7 +90,8 @@ def _parser_keys() -> dict[str, set[str]]:
     return {"project": set(_PROJECT_KEYS), **{s: set(keys(cls)) for s, cls in sections().items()},
             "drawing": set(_DRAWING_KEYS),
             "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {_EXTENDS, *_MATERIAL_KEYS, *material_properties()},
-            "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS), "catalog": set(_CATALOG_KEYS)}
+            "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS), "catalog": set(_CATALOG_KEYS),
+            "tasks": set(TASK_KEYS)}
 
 
 def test_every_other_material_property_is_on_the_materials_page():

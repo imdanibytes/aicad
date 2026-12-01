@@ -33,10 +33,12 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.kits.cast.cast_rules import AICAD_UNDERCUT, ENGINEERS_EDGE, fillet_citation, wall_citation
+from aicad.core.grow import Grow
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
 from aicad.kits.machining.kernel.turn_lints import _direction
+from aicad.kernel.cnc_brep import _normal_uv, _v
 from aicad.kernel.cnc_brep import first_sample as _point
 
 CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt")
@@ -89,7 +91,6 @@ def findings(node, profile) -> list[Diagnostic]:
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.lint_common import _face_names, _face_sources
-    from aicad.core.grow import Grow
     from aicad.process import mechanical_of, project_materials, pull_direction_of
 
     part = node.part
@@ -347,8 +348,6 @@ def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:
 def _concave_cone(face, s) -> tuple | None:
     """`(least radius, point)` of a cone face that is concave (its axis on the material's outside: a drafted
     fillet) and spans under half a turn (a bore or a round pocket's wall spans more: not a corner); else None."""
-    from aicad.kernel.cnc_brep import _normal_uv, _v
-
     u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
     if abs(u1 - u0) >= math.pi - 1e-6:
         return None

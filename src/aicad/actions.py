@@ -234,7 +234,7 @@ def _build(result, params):
 def _inspect(result, params) -> dict:
     """`_inspected` under the build's own profile (a project's `[materials.*]`, its settings): what a node's
     geometry reads (a grown body's mass, from its material) is read as the build read it."""
-    with using(getattr(result, "profile", None) or Profile()):
+    with using(result.profile or Profile()):
         return _inspected(result, params)
 
 

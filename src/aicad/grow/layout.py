@@ -123,6 +123,7 @@ FEWER_FIXED = (10.0, 0.05, 8)                 # and the fixed reweighting's K, E
 CORNER_DEG = 30.0       # a boundary vertex turning more than this is sampled as a node
 METHOD = "highs-ds"     # one case: HiGHS dual simplex (its vertex duals steer member adding well)
 METHOD_CASES = "highs-ipm"  # several: HiGHS interior point then crossover, faster on the area form; both deterministic
+FACE_ITER = 20          # x (rows + columns): the simplex iterations `_tie_break`'s face test may take
 HIGHS = {"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10}  # equilibrium held tight
 ADD_TOL = 1e-4          # member adding stops when no candidate beats the criterion by this (volume within it)
 ADD_STALL = 3           # or when this many rounds in a row gain less than ADD_TOL
@@ -868,7 +869,10 @@ def _tie_break(res, cost, A_eq, b_eq, A_ub, b_ub, bounds, volume, forced) -> np.
     if not (at_low | at_up).any():
         return x0
     A_face = sp.vstack(rows[:1] + [sp.csr_matrix(cost[cols].reshape(1, -1))] + rows[1:]).tocsr()
-    test = linprog(np.where(at_low, -1.0, 0.0) + np.where(at_up & ~at_low, 1.0, 0.0), method=METHOD, options=HIGHS,
+    # bounded (`FACE_ITER`): on a degenerate face HiGHS's simplex can stall without end (the engine mount with its
+    # roll transfer); unfinished, the test says nothing and the QP below finds the unique point anyway
+    limit = {**HIGHS, "maxiter": FACE_ITER * (A_face.shape[0] + len(cols))}
+    test = linprog(np.where(at_low, -1.0, 0.0) + np.where(at_up & ~at_low, 1.0, 0.0), method=METHOD, options=limit,
                    A_eq=rows[0], b_eq=b_eq, bounds=list(zip(np.where(np.isfinite(lc), lc, None),
                                                             np.where(np.isfinite(uc), uc, None))),
                    A_ub=A_face[len(b_eq):], b_ub=np.concatenate([[best * (1 + 1e-12) + 1e-300]] + hi[1:]))

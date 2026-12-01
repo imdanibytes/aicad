@@ -79,6 +79,7 @@ AT_LINE = 1e-9       # mm: a piece of a chord this near a member's line holds it
 IN_KEEP = 0.05       # mm: a node this near a keep's region is held by it
 BAND = 1.5           # a member's chords are read within this times its sized width of its line, each side: a
 #                      neighbouring member, a keep or the body beyond is not its section
+CRUMB = 0.01        # of the section's area: a piece a cut after the Grow leaves detached under this is dropped
 SLIVER = 0.1        # mm: what the built body lacks of the drawn far section thinner than twice this is the sections'
 #                      sampling, not a feature (`built_far_section`)
 PULL = 1e-6         # of a case's largest load: a contact's force under minus this pulls
@@ -508,7 +509,9 @@ def built_far_section(g: Grown, sections: list, depths) -> tuple:
     flanged body's the web's, its pockets' depths lacking the pockets by design), as a section can only be through
     (a cut part way through counts as through: on the safe side). Not taken off: slivers under `SLIVER` (the
     section's sampling against the drawn region's) and what lies in a keep (a rigid body in the solve: its bolt holes
-    and seats are its own). A flanged body's `pocket` is the drawn section's (`flange.pockets`) less the same, so a
+    and seats are its own). A piece the cut leaves detached under `CRUMB` of the section is dropped (the main cap's bore
+    cut 1mm past its avoid leaves crumbs of the members' feet); two real pieces stay, and the read fails unsolved. A
+    flanged body's `pocket` is the drawn section's (`flange.pockets`) less the same, so a
     hole through its web is not read as an opening with a rim round it (None for a flat one)."""
     drawn = far_section(g)
     full = [poly for poly, f in zip(sections, depths) if g.flanged is None or abs(f - 0.5) < 1e-9]
@@ -517,6 +520,9 @@ def built_far_section(g: Grown, sections: list, depths) -> tuple:
         lacking = lacking.difference(unary_union([Polygon(k).buffer(0) for k in g.brief.keep]))
     lacking = lacking.buffer(-SLIVER, join_style="mitre").buffer(SLIVER, join_style="mitre")
     section = drawn if lacking.is_empty else drawn.difference(lacking)
+    if not lacking.is_empty:  # a crumb the cut leaves detached (the bore's stock round a member's foot) carries nothing
+        pieces = [q for q in shapely.get_parts(section) if q.area >= CRUMB * section.area]
+        section = unary_union(pieces) if pieces else section
     pocket = None
     if g.flanged is not None:
         pocket = flange.pockets(drawn, g.brief, g.rules, g.flanged)

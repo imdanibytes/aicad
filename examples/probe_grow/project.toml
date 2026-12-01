@@ -1,0 +1,11 @@
+# After-probe of grown bodies: two cast aluminium parts grown from their briefs (Grow), a bell crank and a 3-arm spider.
+[project]
+process = "cast"
+material = "aluminium_a356"
+
+# no cast aluminium is built in: EN AC-42100 (AlSi7Mg0.3, A356) sand cast T6, EN 1706 minima (as examples/engine's)
+[materials.aluminium_a356]
+density = "2.68g/cm3"
+modulus = 72000            # MPa, typical
+yield_strength = 190       # MPa, 0.2% proof, EN 1706 S T6 minimum
+ultimate_strength = 230    # MPa

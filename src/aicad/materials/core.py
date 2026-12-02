@@ -79,8 +79,8 @@ MATERIALS = (
     dense("aluminium_2219", METAL, 2.84),
     # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
     dense("grey_iron", METAL, 7.20),
-    # typical: cast aluminium EN AC-42100 (AlSi7Mg0.3, A356) sand cast T6, 2.68g/cm³ (EN 1706's AlSi7Mg alloys, 2.67
-    # to 2.68): a cylinder head's, a bracket's, a grown casting's
+    # cast aluminium EN AC-42100 (AlSi7Mg0.3, A356) sand cast T6, 2.68g/cm³ (Xometry's A356 sheet, `A356_SHEET`): a
+    # cylinder head's, a bracket's, a grown casting's
     dense("aluminium_a356", METAL, 2.68),
     dense("steel", METAL, 7.85),
     # typical: SAE 4130 chromoly, normalized, 7.8 (MakeItFrom, Normalized 4130 Cr-Mo Steel); frame tube
@@ -123,11 +123,15 @@ GJL_250 = Source("KIPP, EN-GJL-250 material sheet", "E 103 to 118 kN/mm², Rm 25
                  note="the lower ends: E 103GPa, Rp0.1 165MPa standing for a yield grey iron does not have")
 # cast aluminium EN AC-42100 (AlSi7Mg0.3, A356) sand cast and heat treated, T6: a casting's figures are its standard's
 # minima (separately cast test bars), the casting itself somewhat below them
-EN_1706 = Source("EN 1706:2020 Table 3, EN AC-42100 S T6; ASM Handbook vol. 2, A356.0-T6",
-                 "sand cast T6 (S T6): Rm 230MPa, Rp0.2 190MPa, A 2% minimum; E about 72GPa (A356.0-T6 72.4GPa)",
-                 "standard",
-                 note="from memory, unread: the minima of the standard's table and the handbook's modulus, as "
-                      "examples/engine's project gave them; a foundry's certified figures replace them")
+EN_1706 = Source("Roth Giesserei, Datenblatt EN AC-AlSi7Mg0,3", "DIN EN 1706:1998 Sandguss T6 minima: Rm 230MPa, Rp0.2 "
+                 "190MPa, A50mm 2%, 75 HBS", "maker",
+                 url="https://www.roth-giesserei.de/pdf/MechEigenschaftenAluTabelleHomepage2019Si7Mg.pdf",
+                 note="a foundry's sheet of the standard's minima (separately cast test bars); it gives no modulus or "
+                      "density: A356_SHEET's")
+A356_SHEET = Source("Xometry, Material Properties of A356 Aluminum Alloy", "density 2.68g/cm³, modulus of elasticity "
+                    "72.4GPa; A356-T6 sand cast Rm 234 to 310MPa, Rp0.2 165 to 234MPa, A 3 to 10%", "public",
+                    url="https://xometry.asia/wp-content/uploads/2025/07/1774070994-A356-Datasheet.pdf",
+                    note="a supplier's sheet: its modulus and density (the strengths are EN 1706's minima, lower)")
 # SAE 4130 chromoly, normalized: a welded frame's tube (the bicycle)
 CHROMOLY = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "elastic modulus 190GPa, yield strength 440MPa, "
                   "tensile strength 670MPa, density 7.8g/cm³", "public",
@@ -158,7 +162,8 @@ VALUES = (
     _metal("steel_s355", 210000, 355, S355, g=81000),
     _metal("steel_4130", 190000, 440, CHROMOLY),
     _metal("grey_iron", 103000, 165, GJL_250),
-    Values("aluminium_a356", {"modulus": Value(72000, STRESS, EN_1706), "yield_strength": Value(190, STRESS, EN_1706),
+    Values("aluminium_a356", {"modulus": Value(72400, STRESS, A356_SHEET),
+                              "yield_strength": Value(190, STRESS, EN_1706),
                               "ultimate_strength": Value(230, STRESS, EN_1706), "elongation": Value(2, "%", EN_1706)}),
     _metal("steel", 200000, 250, METALS),
     _metal("stainless_316", 193000, 205, METALS),

@@ -60,16 +60,18 @@ from aicad.grow import flange as grow_flange
 from aicad.grow import form as grow_form
 from aicad.grow import layout as grow_layout
 from aicad.grow.draft_outline import (
-    _run_on,
     keeps_of_segments,
+    run_on_keeps,
     split_at_keeps,
 )
+from aicad.kernel import ops as ops_module
 from aicad.kernel import solve_store
 from aicad.kernel.faces import is_valid
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.draft import drafted, edge_of
 from aicad.kernel.op_guards import _kernel_errors
 from aicad.kernel.ops import cut_body, extrude
+from aicad.kernel.serialize import SerializeError, dump_tagged, load_tagged
 from aicad.kernel.sketch import SketchFace, sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.process import grow_rules_of
@@ -81,6 +83,7 @@ LOAD_AGREES = math.radians(10.0)  # a port's stated load and the load put at it 
 GRID = 24            # a circle's grid of angles is a multiple of this many steps round
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
+PIN_CONTACTS = (((1.0, 0.0), "u+"), ((0.0, 1.0), "v+"), ((-1.0, 0.0), "u-"), ((0.0, -1.0), "v-"))  # Grow.pin
 _SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__),
             Path(__file__).with_name("draft.py"),
             *(Path(grow_form.__file__).with_name(f"{m}.py")
@@ -283,20 +286,35 @@ def _merged(forces: list) -> tuple:
     return tuple(out)
 
 
-def brief_of(feature: Grow, frame_of, wall: float = 0.0) -> tuple[Brief2D, Frame]:
+def hole_ring(keep: GrowKeep, wall: float, taper: float, square: bool) -> tuple[float, float]:
+    """`(bore, outer)`: a stated hole's radii as cast (`Grow.hole`). The bore its finished radius less its stock; the
+    ring's outer radius such that its thinnest wall, at the far face where the process's taper (`taper`, mm over the
+    thickness, its `thickness · tan(taper)`) has narrowed the ring and opened the bore, still holds `wall` from the
+    larger of the finished bore and the bore as cast there; `square` (the keep machined, `machined(g.keep[i])`)
+    draws the bore square. The ring's outside is drafted either way (`_bored_on`: a machined hole is bored, its ring
+    cast)."""
+    d = 0.0 if square else taper
+    bore = keep.inner - keep.stock
+    inner = max(keep.inner, bore + d) if keep.stock > 0 else bore + d
+    return bore, inner + wall + taper
+
+
+def brief_of(feature: Grow, frame_of, wall: float = 0.0, taper: float = 0.0) -> tuple[Brief2D, Frame]:
     """`(brief, plane frame)`: the feature's brief in its plane's (u, v); `frame_of(ref)` gives a frame ref's frame in
     the part's own axes as the feature applies. A stated hole (`Grow.hole`) is a whole ring kept (its wall, or
-    `wall` where it gives none: the process's least member), its bore avoided (after the feature's own avoids) and
-    listed in `holes`."""
+    `wall` where it gives none: the process's least member, held at the thinnest after `taper`, `hole_ring`), its
+    bore as cast avoided (after the feature's own avoids) and listed in `holes`."""
     plane = _Plane(feature, frame_of)
     keeps, bores, holes = [], [], []
-    for k in feature.keeps:
+    square = _machined_keeps(feature) if feature.owner is not None else set()
+    for i, k in enumerate(feature.keeps):
         if k.kind == "hole":
             c = plane.point(k.at)
-            ring = dataclasses.replace(k, wall=k.wall or wall, span=None)
+            bore, outer = hole_ring(k, k.wall or wall, taper, i in square)
+            ring = dataclasses.replace(k, inner=bore, wall=outer - bore, span=None)
             keeps.append(_ring(c, ring))
-            bores.append(tuple(_arc_points(c, k.inner, 0.0, 2 * math.pi)[:-1]))
-            holes.append((tuple(map(float, c)), float(k.inner), float(k.inner + ring.wall)))
+            bores.append(tuple(_arc_points(c, bore, 0.0, 2 * math.pi)[:-1]))
+            holes.append((tuple(map(float, c)), float(bore), float(outer)))
         elif k.kind == "ring":
             keeps.append(_ring(plane.point(k.at), k))
         elif k.kind == "boss":
@@ -305,6 +323,11 @@ def brief_of(feature: Grow, frame_of, wall: float = 0.0) -> tuple[Brief2D, Frame
             keeps.append(_outline(k.sketch))
     supports = []
     for s in feature.supports:
+        if s.kind == "pin":  # four outward contacts on the pin's circle: no moment about its centre
+            c = plane.point(s.at)
+            supports += [((float(c[0] + s.r * du), float(c[1] + s.r * dv)), fixes)
+                         for (du, dv), fixes in PIN_CONTACTS]
+            continue
         fixes = "uv"
         if s.kind == "guided":
             d = plane.direction(s.along, "Grow.guided along")
@@ -436,8 +459,9 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
     `GrowFormError`, each as the feature's error."""
     brief, plane = brief_of(feature, frame_of)
     rules = rules_of(feature, profile, plane)
-    if any(k.kind == "hole" and not k.wall for k in feature.keeps):
-        brief, plane = brief_of(feature, frame_of, wall=rules.min_member)
+    if any(k.kind == "hole" for k in feature.keeps):
+        brief, plane = brief_of(feature, frame_of, wall=rules.min_member,
+                                taper=feature.thickness * math.tan(math.radians(rules.taper_deg)))
     form = feature.form if feature.form is not None else DEFAULT_FORM
     if form not in grow_form.FORMS:
         raise _error(feature, f"Grow form {form!r} is not a form; the forms are {', '.join(sorted(grow_form.FORMS))}")
@@ -454,7 +478,9 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
     if hit is None:
         try:
             lay = grow_layout.layout(brief, rules)
-            region = grow_form.draw(lay, brief, rules, form)
+            # a flanged section is sized on the flat outline as the evening fits it, its inside corners unchecked
+            # (`strict`): the outline drawn is checked either way (`flanged_region`)
+            region = grow_form.draw(lay, brief, rules, form, strict=section != "flanged")
             flanged, why = None, None
             if section == "flanged":
                 region, flanged, why = flanged_region(lay, brief, rules, form, region)
@@ -471,7 +497,10 @@ def flanged_region(lay: Layout, brief: Brief2D, rules: GrowRules, form: str, reg
     and rims are sized on the flat body's far face (`flange.size`: least volume at the margin, the rims' free edges'
     concentration held too), the form drawn again evening the rims' stress at that section (`form.draw(flanged=)`),
     and the section sized again on that outline; the lighter of the two flanged bodies is kept. Where no web and rims
-    meet the margin on the flat outline the body stays flat (`flanged` None, `why` the reason)."""
+    meet the margin on the flat outline the body stays flat (`flanged` None, `why` the reason). `region` is the flat
+    outline drawn with `strict` False; whichever flat outline is kept is drawn strict (no inside corner under the
+    process's radius), sized again when flanged, and the unchecked one kept only where the strict one sizes no
+    flange."""
 
     def kt(sol) -> float:
         return check_plane.worst_kt(sol, brief)
@@ -485,12 +514,16 @@ def flanged_region(lay: Layout, brief: Brief2D, rules: GrowRules, form: str, reg
 
     f0, v0 = sized(region)
     if f0 is None:
-        return region, None, ("no web and rims meet the margin on its outline (or none leaves a pocket worth "
-                              "making): drawn flat")
+        return grow_form.draw(lay, brief, rules, form), None, (
+            "no web and rims meet the margin on its outline (or none leaves a pocket worth making): drawn flat")
     evened = grow_form.draw(lay, brief, rules, form, flanged=f0)
     f1, v1 = sized(evened)
     if f1 is not None and v1 < v0:
         return evened, f1, None
+    strict = grow_form.draw(lay, brief, rules, form)
+    fs, _ = sized(strict)
+    if fs is not None:
+        return strict, fs, None
     return region, f0, None
 
 
@@ -538,25 +571,32 @@ def grown_solid(feature: Grow, frame_of, profile, place) -> TaggedShape:
 sketch's frame)."""
     g = grown(feature, frame_of, profile)
     head = f"grow thickness={feature.thickness:g}mm taper={g.rules.taper_deg:g}deg failed"
-    with _kernel_errors(feature, head):
-        machined = _machined_keeps(feature) if g.rules.taper_deg else set()
-        region = split_at_keeps(g.region, g.brief) if machined else g.region
-        sf = region_face(feature, region, g.plane)
-        on = keeps_of_segments(region, g.brief)
-        if g.rules.taper_deg:
-            square = _run_on(region, {k for k, keeps in on.items() if set(keeps) & machined})
-            new = drafted(feature, region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg, head,
-                          square)
-        else:
-            new = extrude(feature, sf, feature.thickness)
-        if g.flanged is not None:
-            new = _pocketed(feature, g, new, head)
+    machined = _machined_keeps(feature) if g.rules.taper_deg else set()
+    region = split_at_keeps(g.region, g.brief) if machined else g.region
+    on = keeps_of_segments(region, g.brief)
+    milled = run_on_keeps(region, _bored_on(feature, g.brief, region, on), machined)   # the square faces, each
+    # with the machined keeps it is cut with
+    key = solid_key(g, machined)
+    new = _stored_solid(feature, key)
+    if new is None:
+        with _kernel_errors(feature, head):
+            sf = region_face(feature, region, g.plane)
+            if g.rules.taper_deg:
+                square = frozenset(milled)
+                new = drafted(feature, region, g.plane, sf.edges, sf.face, feature.thickness, g.rules.taper_deg,
+                              head, square)
+            else:
+                new = extrude(feature, sf, feature.thickness)
+            if g.flanged is not None:
+                new = _pocketed(feature, g, new, head)
+        _store_solid(feature, key, new)
     new = place(new, g.plane)
     faces = {}
     frames = dict(new.frames)
     for key, tags in new.table.faces.items():
         side = next((t for t in tags if t.role == "side"), None)
-        more = {Tag(feature, "keep", key=i) for i in on.get(side.key, ())} if side is not None else set()
+        keeps = (*on.get(side.key, ()), *milled.get(side.key, ())) if side is not None else ()
+        more = {Tag(feature, "keep", key=i) for i in keeps}
         faces[key] = frozenset(tags | more)
     for i in {i for keeps in on.values() for i in keeps}:
         keyed = [k for k, tags in faces.items() if Tag(feature, "keep", key=i) in tags]
@@ -569,21 +609,77 @@ sketch's frame)."""
 
 
 
+def _bored_on(feature: Grow, brief: Brief2D, region: Region, on: dict) -> dict:
+    """`on` (`keeps_of_segments`) with a stated hole's keep (`Grow.hole`) left only on its bore: machined, a hole is
+    bored, its ring's outside cast (drafted, as `hole_ring` sizes it)."""
+    holes = iter(brief.holes)
+    bores = {i: next(holes) for i, k in enumerate(feature.keeps) if k.kind == "hole"}
+    segments = [seg for loop in (*region.outer, *region.holes) for seg in loop.segments]
+
+    def bore(seg, i) -> bool:
+        c, r, _ = bores[i]
+        return (seg[0] == "arc" and math.dist(seg[3], c) <= 1e-6 * (1 + r)
+                and abs(math.dist(seg[1], seg[3]) - r) <= 1e-6 * (1 + r))
+
+    out = {}
+    for k, keeps in on.items():
+        kept = tuple(i for i in keeps if i not in bores or bore(segments[k], i))
+        if kept:
+            out[k] = kept
+    return out
+
+
+SOLID_KIND = "grown"  # the drawn solid's store kind: the solve store's own, under a key of its own (`solid_key`)
+_SOLID_SOURCES = (Path(ops_module.__file__),)  # the kernel's booleans and sweeps the solid is made by
+SOLID_VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOLID_SOURCES)).hexdigest()[:16]
+
+
+def solid_key(g: Grown, machined: set) -> str:
+    """The drawn solid's key: the solve's `digest` (brief, rules, form, section and the sources' `VERSION`), the
+    plane's frame it is drawn in, the keeps drawn square (`machined`) and the kernel's own sources (`SOLID_VERSION`):
+    a body whose pockets' booleans cost a minute is made once, then read back (a part whose later feature changed or
+    failed does not make it again)."""
+    frame = [round(float(c), 9) + 0.0 for v in (g.plane.origin, g.plane.u, g.plane.v, g.plane.n) for c in v]
+    return solve_store.digest("grow-solid", SOLID_VERSION, g.digest, json.dumps([frame, sorted(machined)]))
+
+
+def _stored_solid(feature: Grow, key: str) -> TaggedShape | None:
+    """The drawn solid stored under `key` (`_store_solid`), its tags the feature's; None on a miss or an entry that
+    does not read (the store only saves time)."""
+    hit = solve_store.get(SOLID_KIND, key)
+    if hit is None or "brep" not in hit:
+        return None
+    try:
+        return load_tagged(np.asarray(hit["brep"], np.uint8).tobytes(), lambda path: feature)
+    except (SerializeError, ValueError, TypeError):
+        return None
+
+
+def _store_solid(feature: Grow, key: str, solid: TaggedShape) -> None:
+    """Keep the drawn solid (its tags all the feature's) under `key`: bytes of `serialize.dump_tagged`."""
+    try:
+        data = dump_tagged(solid, lambda node: "grow")
+    except SerializeError:
+        return
+    solve_store.put(SOLID_KIND, key, {"brep": np.frombuffer(data, np.uint8)})
+
+
 POCKET_LEAD = grow_flange.LEAD   # mm: each pocket's tool starts this far outside its face (no face shared)
-FLOOR_FILLET = 0.8  # a pocket floor's fillet at most this x the pocket's depth
-FILLET_STEPS = (1.0, 0.98, 0.95, 0.9)  # the floor's fillet tried at these x its radius (OCCT-783)
+# the floor's fillet tried at these x the inside radius (OCCT-783), never under it: the cast-inside-corner lint's least
+# radius; `flange.candidates` keeps only pockets deep enough for the largest (`flange.FILLET_MAX`)
+FILLET_STEPS = (1.0, 1.02, 1.05, grow_flange.FILLET_MAX)
 POCKET_STEP = 0.75  # mm: a pocket's spline through its outline's points this far apart
 
 
 def _pocketed(feature: Grow, g: Grown, body: TaggedShape, head: str) -> TaggedShape:
     """A flanged body (grown bodies spec §5d): `body` with each face's pockets cut down to the web (`pocket_faces`),
     each pocket drafted narrower toward the web by the rules' taper (drawn from the mould along the plane's normal)
-    and its floor filleted to the process's inside radius where the web meets the rims (at most `FLOOR_FILLET` x its
-    depth). The faces the pockets make are tagged `pocket`."""
+    and its floor filleted to the process's inside radius where the web meets the rims (the pocket at least
+    `flange.FLOOR_FILLET` deep for it). The faces the pockets make are tagged `pocket`."""
     t, taper = g.brief.thickness, g.rules.taper_deg
     tan = math.tan(math.radians(taper))
     dp = grow_flange.depth(g.brief, g.flanged)
-    fillet = min(g.rules.inside_r, FLOOR_FILLET * dp)
+    fillet = g.rules.inside_r
     near, far = pocket_faces(g)
     # the far face's frame: on the far face, its normal back into the body, (u, v) -> (u, -v) (right-handed)
     back = Frame(g.plane.point(0.0, 0.0, t), g.plane.u, tuple(-x for x in g.plane.v), tuple(-x for x in g.plane.n))
@@ -623,7 +719,7 @@ def _pocket_region(piece: Polygon) -> Region:
 
 def _floor_filleted(feature: Grow, tool: TaggedShape, r: float, head: str):
     """The pocket's tool with its floor's edges (its `end` face's) rounded to `r`: a concave fillet in the body. A
-    fillet OCCT makes invalid (OCCT-783) is made again at `FILLET_STEPS` of it, the largest valid one kept."""
+    fillet OCCT makes invalid (OCCT-783) is made again at the next of `FILLET_STEPS` x it, never under it."""
     if r <= 0:
         return tool.shape
     floors = [k.face for k, tags in tool.table.faces.items() if any(x.role == "end" for x in tags)]
@@ -677,17 +773,19 @@ def pockets_volume(g: Grown) -> float:
                for p in pocket_faces(g) if not p.is_empty)
 
 
-def grown_how(g: Grown, density: float | None) -> dict:
+def grown_how(g: Grown, density: float | None, built: float | None = None) -> dict:
     """What inspect shows of a grown body: its form, its members (each one's ends, governing force in N, tension +,
-    and width in mm), and its volume and mass against the solid envelope's (`density` g/cm3; None: no mass)."""
-    body, envelope = volumes(g)
+    and width in mm), and its volume and mass against the solid envelope's (`density` g/cm3; None: no mass). `built`:
+    the part's body's volume as built (mm^3), what the volume and mass then are; None, the drawn body's (`volumes`)."""
+    drawn, envelope = volumes(g)
+    body = drawn if built is None else built
     out = {"form": g.form, "members": [{"from": [round(c, 3) for c in m.a], "to": [round(c, 3) for c in m.b],
                                         "force": round(m.force, 1), "width": round(m.width, 3)}
                                        for m in g.layout.members],
            "volume": round(body, 1), "envelope_volume": round(envelope, 1), "section": g.section}
     if g.flanged is not None:
         out["web"], out["rim"] = g.flanged.web, g.flanged.rim
-        out["flat_volume"] = round(body + pockets_volume(g), 1)
+        out["flat_volume"] = round(drawn + pockets_volume(g), 1)
     elif g.flat_why is not None:
         out["flat_why"] = g.flat_why
     if density is not None:

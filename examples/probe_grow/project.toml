@@ -1,0 +1,5 @@
+# After-probe of grown bodies: two cast aluminium parts grown from their briefs (Grow), a bell crank and a 3-arm spider.
+[project]
+process = "cast"
+material = "aluminium_a356"
+

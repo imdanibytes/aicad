@@ -88,17 +88,19 @@ class Hub(Part):
 
 
 class Spacer(Part):
-    """A bolt's spacer sleeve: a steel tube between the block's front face and a roller's hub (or a cover's post)."""
+    """A bolt's spacer sleeve: a steel tube between the block's front face and a roller's hub (or a cover's post), its
+    bore the M10 bolt's clearance (11mm, medium): the bolt runs from the hub's clearance hole through it into the
+    block's tapped hole, clamping hub and spacer to the block (the connection graph's screw, which holds the
+    tensioner's eccentric hub on the belt's frame path)."""
 
     process = "turn"
     material = "steel"
     length: Length = 30 * mm
     d: Length = SPACER_D * mm
-    bore: Length = 11 * mm
 
     def build(self):
         self.tube = Cylinder(self.d / 2, self.length)
-        self.hole = Holes(self.bore).through(self.tube.start)
+        self.hole = Holes(hole.clearance(M10)).through(self.tube.start)
 
 
 class Eccentric(Hub):

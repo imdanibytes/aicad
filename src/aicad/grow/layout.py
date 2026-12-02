@@ -135,10 +135,11 @@ def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) ->
     """The least-weight layout carrying every case of `brief` under `rules` (plan T1). `spacing` (mm) overrides the
     ground structure's grid spacing. Raises GrowError (a ValueError) naming the load's point when a load lies outside
     the space or no member inside it can carry the load."""
-    _, domain, keeps = _geometry(brief)
+    space, domain, keeps = _geometry(brief)
     minx, miny, maxx, maxy = domain.bounds
     scale = max(maxx - minx, maxy - miny)
     tol = 1e-7 * scale
+    _placed(brief, space, domain, tol)
     h = spacing if spacing else max(rules.min_member, math.sqrt(domain.area / TARGET_NODES))
     frame = _frame(brief, rules, domain, keeps, scale)
     g = _Ground(brief, rules, domain, keeps, h, scale, tol, frame)
@@ -177,6 +178,46 @@ def layout(brief: Brief2D, rules: GrowRules, *, spacing: float | None = None) ->
 
 
 # --- geometry ---------------------------------------------------------------------------------------------------
+
+
+def _where(brief: Brief2D, space, p, tol: float) -> str | None:
+    """Why the point `p` is not in the body's domain: in a stated hole's bore, outside the space or in an avoid (None
+    where it is in the domain)."""
+    for i, (c, rb, _) in enumerate(brief.holes):
+        if math.dist(p, c) < rb - tol:
+            return f"in the bore of stated hole {i} (r {rb:g}mm about ({c[0]:g}, {c[1]:g}))"
+    if not space.buffer(tol).covers(Point(p)):
+        return "outside the space"
+    for j, a in enumerate(brief.avoid):
+        if _polygon(a).buffer(-tol).contains(Point(p)):
+            return f"in avoid[{j}]"
+    return None
+
+
+def _placed(brief: Brief2D, space, domain, tol: float) -> None:
+    """Every load and support lies in the domain (the space less the avoids, the stated holes' bores among them),
+    else `grow-load-outside` or `grow-support-outside`, saying where it lies and, in a hole's bore, what holds a pin
+    there."""
+    reach = domain.buffer(tol)
+    for case in brief.cases:
+        for p, _ in case:
+            p = (float(p[0]), float(p[1]))
+            if reach.covers(Point(p)):
+                continue
+            why = _where(brief, space, p, tol) or "outside the space less its avoids"
+            hint = (": a pin's load in a bore is Grow.bearing(centre, r, total, toward=...) on the bore's radius, "
+                    "spread over the half it presses" if "bore" in why else
+                    ": a load lies on the body, in the space and out of every avoid")
+            raise GrowError(f"grow: the load at ({p[0]:g}, {p[1]:g}) lies {why}{hint}", code="grow-load-outside")
+    for p, _ in brief.supports:
+        p = (float(p[0]), float(p[1]))
+        if reach.covers(Point(p)):
+            continue
+        why = _where(brief, space, p, tol) or "outside the space less its avoids"
+        hint = (": a body held by a pin in that hole is Grow.pin(centre, r) on the bore's radius (free to turn "
+                "about it), or held at points on its ring" if "bore" in why else
+                ": a support lies on the body, in the space and out of every avoid")
+        raise GrowError(f"grow: the support at ({p[0]:g}, {p[1]:g}) lies {why}{hint}", code="grow-support-outside")
 
 
 def _polygon(loop) -> Polygon:
@@ -509,14 +550,16 @@ class _Ground:
             for (p, f) in case:
                 p = (float(p[0]), float(p[1]))
                 if not reach.covers(Point(p)):
-                    raise GrowError(f"grow: the load at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid")
+                    raise GrowError(f"grow: the load at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid",
+                                    code="grow-load-outside")
                 loads.append((p, (float(f[0]), float(f[1]))))
                 fixed.append(p)
             self.case_loads.append(loads)
         for p, _ in brief.supports:
             p = (float(p[0]), float(p[1]))
             if not reach.covers(Point(p)):
-                raise GrowError(f"grow: the support at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid")
+                raise GrowError(f"grow: the support at ({p[0]:g}, {p[1]:g}) lies outside the space or in avoid",
+                                code="grow-support-outside")
             fixed.append(p)
         index = {}
         for p in fixed:

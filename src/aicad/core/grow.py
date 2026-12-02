@@ -107,9 +107,9 @@ def _sketch(value, what: str, source: str | None) -> Sketch:
 @dataclass(frozen=True)
 class GrowKeep:
     """A region a grown body keeps solid: `kind` "boss" (`sketch` at `at`), "ring" (`centre`, `inner` radius, `wall`,
-    `span` (from, to) in degrees counter-clockwise from +u, None all round), "hole" (a stated hole: a whole ring
-    `inner` radius about `at`, `wall` thick, 0 the process's least member, its bore kept empty) or "sketch"
-    (`sketch` as placed)."""
+    `span` (from, to) in degrees counter-clockwise from +u, None all round), "hole" (a stated hole: its finished bore
+    `inner` radius about `at`, cast `stock` under it (0: cast to size), a whole ring `wall` thick round the finished
+    bore, 0 the process's least member, its bore kept empty) or "sketch" (`sketch` as placed)."""
 
     kind: str
     at: object = None
@@ -117,6 +117,7 @@ class GrowKeep:
     inner: float = 0.0
     wall: float = 0.0
     span: tuple | None = None
+    stock: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -140,12 +141,14 @@ class GrowLoad:
 @dataclass(frozen=True)
 class GrowSupport:
     """Where a grown body is held: `kind` "fixed" (held both ways in the plane at `at`), "guided" (free along
-    `along`, held across it: a register face) or "contact" (free along the face, pushing the body only the way
-    `along` names, never pulling: a seat, a register side, a joint face)."""
+    `along`, held across it: a register face), "contact" (free along the face, pushing the body only the way
+    `along` names, never pulling: a seat, a register side, a joint face) or "pin" (a pin of radius `r` in a bore
+    about `at`: the body held from moving, free to turn about it)."""
 
     kind: str
     at: object = None
     along: tuple | None = None
+    r: float = 0.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -167,7 +170,7 @@ class Grow(Feature):
     v) the brief is drawn in; `thickness` swept along its normal; `space` the closed sketch it may fill (hard);
     `keep` regions kept solid (`Grow.boss`, `Grow.ring`, `Grow.hole`, or a placed sketch); `avoid` sketches kept empty; `loads`
     (`Grow.force`, `Grow.bearing`, `Grow.pressure`): a list (one case) or a list of lists (cases); `supports`
-    (`Grow.fixed`, `Grow.guided`, `Grow.contact`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
+    (`Grow.fixed`, `Grow.guided`, `Grow.contact`, `Grow.pin`); `form` the form language ("soft", "boxy", "smooth"; None the process's); `margin`
     the safety factor on the allowables; `objective` "mass" or "cost" (one material: the same layout); `min_member`
     and `round` override the process's thinnest member and its corner radii. `section` "flat" (the outline swept at
     the full thickness) or "flanged" (a thin web with full-thickness rims along every edge, an I in section, sized for
@@ -202,8 +205,8 @@ class Grow(Feature):
         self.cases = _cases(loads, src)
         if not isinstance(supports, (list, tuple)) or not supports or not all(isinstance(s, GrowSupport)
                                                                               for s in supports):
-            raise _args(f"Grow supports is a non-empty list of Grow.fixed(at), Grow.guided(at, along) and "
-                        f"Grow.contact(at, push), got "
+            raise _args(f"Grow supports is a non-empty list of Grow.fixed(at), Grow.guided(at, along), "
+                        f"Grow.contact(at, push) and Grow.pin(centre, r), got "
                         f"{value_text(supports)}", src)
         self.supports = tuple(supports)
         if form is not None and not isinstance(form, str):
@@ -257,16 +260,23 @@ class Grow(Feature):
         return GrowKeep("ring", at=_at(centre, "Grow.ring centre", src), inner=r, wall=w, span=arc)
 
     @staticmethod
-    def hole(centre, d: Quantity, wall: Quantity | None = None) -> GrowKeep:
-        """A hole the brief states (spec §5b item 4): a bore `d` across about `centre` kept empty, and a ring `wall`
-        thick round it kept solid (None: the process's least member, its min wall). The form draws the ring and
-        the bore as exact circles after its own smoothing, never fitted, so the hole stays round; `grown_ok` reads
-        the ring's least wall and its roundness. The part's own `Holes(...)` then cut it (the hole's role, its fit
-        and thread)."""
+    def hole(centre, d: Quantity, wall: Quantity | None = None, stock: Quantity | None = None) -> GrowKeep:
+        """A hole the brief states (spec §5b item 4): a bore `d` across (its finished size) about `centre` kept
+        empty, and a ring kept solid round it, `wall` thick at its thinnest after the process's taper (None: the
+        process's least member, its min wall). The Grow cuts the bore itself: `stock=None` (or 0) casts it to size,
+        `d`, and nothing more is needed; `stock=` leaves it `d - 2*stock` as cast, for the part's own
+        `Holes(d, ...)` (its fit, its thread) to bore after, and the ring's wall is then held from the finished bore.
+        The form draws the ring and the bore as exact circles (a drafted bore a cone, a machined one a cylinder) after
+        its own smoothing, never fitted, so the hole stays round; `grown_ok` reads the ring's least wall, against the
+        bore as built (a later cut that enlarges it counted), and its roundness."""
         src = caller_source()
         r = _length(d, "Grow.hole d", src) / 2
         w = 0.0 if wall is None else _length(wall, "Grow.hole wall", src)
-        return GrowKeep("hole", at=_at(centre, "Grow.hole centre", src), inner=r, wall=w)
+        extra = 0.0 if stock is None else _length(stock, "Grow.hole stock", src, positive=False)
+        if not 0 <= extra < r:
+            raise _args(f"Grow.hole stock is 0mm or more and under the radius ({value_text(d)} / 2), got "
+                        f"{value_text(stock)}", src)
+        return GrowKeep("hole", at=_at(centre, "Grow.hole centre", src), inner=r, wall=w, stock=extra)
 
     @staticmethod
     def force(at, force: tuple) -> GrowLoad:
@@ -317,6 +327,16 @@ class Grow(Feature):
     def fixed(at) -> GrowSupport:
         """Held both ways in the plane at `at` (a bolt)."""
         return GrowSupport("fixed", at=_at(at, "Grow.fixed at", caller_source()))
+
+    @staticmethod
+    def pin(centre, r: Quantity) -> GrowSupport:
+        """A pinned joint: a pin of radius `r` in the bore about `centre` (a `Grow.hole`'s, its radius `d/2`) holds
+        the body from moving in the plane and leaves it free to turn about the pin. The pin bears on the bore, so the
+        body is held there by four contacts on the circle radius `r`, at +u, +v, -u and -v of the centre, each
+        pushing the body outward and never pulling (the ring round the bore is a rigid keep): a crank's pivot, a
+        link's pin. Its load the other way round is `Grow.bearing(centre, r, total, toward=)`."""
+        src = caller_source()
+        return GrowSupport("pin", at=_at(centre, "Grow.pin centre", src), r=_length(r, "Grow.pin r", src))
 
     @staticmethod
     def guided(at, along) -> GrowSupport:

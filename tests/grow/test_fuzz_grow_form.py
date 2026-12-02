@@ -10,7 +10,7 @@ import math
 
 import pytest
 import shapely
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 from shapely.geometry import LineString, Polygon
 
@@ -85,8 +85,25 @@ def test_region_promises(form, case):
     check_region(region, lay, brief, rules)
 
 
+SPACE = [[(0, 0), (90.0, 0), (90.0, 60.0), (0, 60.0)]]
+# found by the fuzz profile (seed 1): an easing arc solved near parallel to its neighbour (`form._swung`), of radius
+# 20813mm over 13mm, or the long way round a circle of 425mm; sampled at 0.01mm it asked numpy for 419 GiB or ran
+# for hours (the full suite's hang). Each is drawn and checked in every form, here and in `test_fuzz_grow_feature`.
+HUGE_ARC_CASES = [
+    (layout_of(member((11.0, 11.0), (26.0, 11.0), 7.212890625), member((26.0, 11.0), (41.0, 11.0), 3.0),
+               member((41.0, 11.0), (56.0, 11.0), 3.0), member((56.0, 11.0), (71.0, 11.0), 3.0)),
+     brief_of(SPACE, [square(11.0, 11.0, 3.6), square(71.0, 11.0, 3.6)]),
+     rules_of(min_member=3.0, min_gap=2.0, inside_r=2.5, outside_r=0.0, hollows="free", directions=DIRECTIONS)),
+    (layout_of(member((19.0, 11.0), (10.5, 19.5), 3.1875), member((10.5, 19.5), (25.5, 19.5), 6.0)),
+     brief_of(SPACE, [square(19.0, 11.0, 3.6), square(25.5, 19.5, 3.6)]),
+     rules_of(min_member=3.0, min_gap=4.0, inside_r=0.0, outside_r=1.0, hollows="free", directions=DIRECTIONS)),
+]
+
+
 @pytest.mark.parametrize("form", ["soft", "boxy"])
 @given(case=cases())
+@example(case=HUGE_ARC_CASES[0])
+@example(case=HUGE_ARC_CASES[1])
 def test_no_inside_corner_under_inside_r(form, case):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)

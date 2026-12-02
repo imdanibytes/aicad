@@ -146,19 +146,197 @@ def _tidy(p, layout: Layout, brief: Brief2D, rules: GrowRules, allowed, keeps):
 # --- soft --------------------------------------------------------------------------------------------------------
 
 
-def soft(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
-    """Soft from the evened outline (see the module), else soft's own drawing; `flanged` the section evened."""
+def soft(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None, strict: bool = True) -> Region:
+    """Soft from the evened outline (see the module), else soft's own drawing; `flanged` the section evened.
+    `strict` (the default) prefers a fit with no inside corner under the process's radius (`tight`), opening one
+    where a fillet fits (`opened`); False takes the first fit, for an outline only sized on
+    (`apply.flanged_region`'s flat outline)."""
     x, allowed, keeps = F._soft_shape(layout, brief, rules)
     xe = evened(x, brief, rules, layout, F._strips(layout), flanged)
+    kept = None
     if xe is not x:
         for tol in (biarc.TOL, biarc.TOL / 4):
             # fitted to the outline a tolerance out (cut to the space): the arcs stray either side of what they fit,
             # and a member must not come out under its width
             region = _soft_fit(_out(xe, tol, allowed, keeps), allowed, keeps, tol)
-            if (region is not None and F._promises(region, xe, allowed, keeps, rules) and _wide(region, layout, x)
+            if not (region is not None and F._promises(region, xe, allowed, keeps, rules) and _wide(region, layout, x)
                     and not _stub(region, keeps) and not _closes(region, brief, rules)):
+                continue
+            if not (strict and tight(region, brief, rules)):
                 return region
-    return F._exact(x)
+            # the fit's S-bends can leave a short arc under the inside radius: each opened to it where a fillet fits
+            opened_ = opened(region, brief, rules)
+            if (F._promises(opened_, xe, allowed, keeps, rules) and _wide(opened_, layout, x)
+                    and not _stub(opened_, keeps) and not _closes(opened_, brief, rules)):
+                if not tight(opened_, brief, rules):
+                    return opened_
+                region = opened_   # those a fillet fits opened, the rest left
+            kept = region if kept is None else kept
+    # a fit whose tight arc no fillet opens (a jog between two lines a degree apart) still evens the stress, where
+    # soft's own drawing does not: it stands, and the process's inside-corner lint names the arc
+    return kept if kept is not None else F._exact(x)
+
+
+def _concave(region: Region):
+    """Each loop of `region` with whether an arc turning its way (`seg[4]`) is concave (the body on its outside)."""
+    for i, loop in enumerate((*region.outer, *region.holes)):
+        pts = F.loop_points(loop, 0.2)
+        area = 0.5 * float(np.sum(pts[:, 0] * np.roll(pts[:, 1], -1) - np.roll(pts[:, 0], -1) * pts[:, 1]))
+        left = (area > 0) == (i < len(region.outer))   # the body on the loop's left
+        yield loop, not left
+
+
+def _under(seg, concave_way: bool, brief: Brief2D, rules: GrowRules) -> bool:
+    """Whether `seg` is a concave arc under the inside radius, not a stated hole's bore (`tight`'s test)."""
+    if seg[0] != "arc" or bool(seg[4]) != concave_way:
+        return False
+    r = math.dist(seg[1], seg[3])
+    if r >= rules.inside_r * (1 - INSIDE_TOL):
+        return False
+    return not any(math.dist(seg[3], c) <= 1e-6 * (1 + b) and abs(r - b) <= 1e-6 * (1 + b) for c, b, _ in brief.holes)
+
+
+def tight(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
+    """Whether `region` has an inside corner under the process's inside radius: a concave arc (the body on its outside)
+    tighter than `rules.inside_r`, a stated hole's bore (`brief.holes`) not counted. The fit of the evened outline can
+    leave one a fraction of a millimetre round where an S-bend's two arcs meet, under a casting's fillet (the
+    cast-inside-corner lint): `opened` opens it where a fillet fits."""
+    if rules.inside_r <= 0:
+        return False
+    return any(_under(seg, way, brief, rules) for loop, way in _concave(region) for seg in loop.segments)
+
+
+OPEN_SPAN = 3   # segments either side of a tight arc its opened fillet may run over (the S-bend's short arcs)
+
+
+def opened(region: Region, brief: Brief2D, rules: GrowRules) -> Region:
+    """`region` with each concave arc under the inside radius (`tight`) re-drawn at the inside radius, tangent to
+    the nearest lines or arcs either side it can touch within their lengths (up to `OPEN_SPAN` segments out, the
+    segments between dropped): material added in the corner only, a fillet of the process's radius. An arc no fillet
+    fits stays (the caller then refuses the fit)."""
+    if rules.inside_r <= 0:
+        return region
+    loops = []
+    for loop, way in _concave(region):
+        segs = list(loop.segments)
+        for _ in range(len(segs)):
+            k = next((k for k, seg in enumerate(segs) if _under(seg, way, brief, rules)
+                      and _fillet_over(segs, k, rules.inside_r) is not None), None)
+            if k is None:
+                break
+            segs = _fillet_over(segs, k, rules.inside_r)
+        loops.append(GrownLoop(tuple(segs)))
+    n = len(region.outer)
+    return Region(tuple(loops[:n]), tuple(loops[n:]))
+
+
+def _fillet_over(segs: list, k: int, radius: float):
+    """`segs` with the arc k, and the segments either side of it out to segments k-m0 and k+m1 (the fewest, each up
+    to `OPEN_SPAN`), replaced by one arc tangent to those two, their ends moved to the touching points: of `radius`
+    where the two turn the arc's way (an inside corner), else, between two lines turning the other way (the arc a
+    jog's inside half: an S-bend a few degrees between two lines), the arc of the outside turn through the jog's
+    ends. None where none fits within the two's lengths."""
+    n = len(segs)
+    spans = sorted(((m0, m1) for m0 in range(1, OPEN_SPAN + 1) for m1 in range(1, OPEN_SPAN + 1)),
+                   key=lambda m: (m[0] + m[1], max(m)))
+    for m0, m1 in spans:
+        if m0 + m1 + 2 >= n:
+            continue
+        i0, i1 = (k - m0) % n, (k + m1) % n
+        a, b = segs[i0], segs[i1]
+        made = _corner_fillet(a, b, segs[k], radius) or _jog_fillet(a, b, segs[k], radius)
+        if made is None:
+            continue
+        a2, b2 = F._moved(a, end=made[1]), F._moved(b, start=made[2])
+        if (F._turn(F._heading(a2, True), F._heading(made, False)) > 0.5
+                or F._turn(F._heading(made, True), F._heading(b2, False)) > 0.5
+                or abs(F._arc_sweep(made[1], made[2], made[3], made[4])[1]) > math.pi):
+            continue
+        drop = {(k + j) % n for j in range(-m0 + 1, m1)}
+        out = []
+        for j in range(n):
+            if j == i0:
+                out.append(a2)
+            elif j == k:
+                out.append(made)
+            elif j == i1:
+                out.append(b2)
+            elif j not in drop:
+                out.append(segs[j])
+        return out
+    return None
+
+
+def _corner_fillet(a, b, seg, radius: float):
+    """The arc of `radius`, turning `seg`'s way, tangent to `a`'s and `b`'s lines or circles on `seg`'s centre's side,
+    its ends within them; None where none is."""
+    pa, pb = F._primitive(a), F._primitive(b)
+    if pa is None or pb is None:
+        return None
+    c_old = np.asarray(seg[3], float)
+    la, lb = F._locus(pa, F._touch(pa, c_old, radius)), F._locus(pb, F._touch(pb, c_old, radius))
+    found = [c for c in F._candidates(la, lb, c_old)[1:]
+             if F._dist_to(la, c) < 1e-9 * (1 + radius) + 1e-12 and F._dist_to(lb, c) < 1e-9 * (1 + radius) + 1e-12]
+    if not found:
+        return None
+    centre = min(found, key=lambda c: float(np.linalg.norm(c - c_old)))
+    p0, p1 = _foot(pa, centre), _foot(pb, centre)
+    if p0 is None or p1 is None or not (_on(a, p0, end=True) and _on(b, p1, end=False)):
+        return None
+    return ("arc", F._pt(p0), F._pt(p1), F._pt(centre), seg[4])
+
+
+def _jog_fillet(a, b, seg, radius: float):
+    """Between two lines `a` and `b` turning under 30deg, the arc tangent to both whose ends are as far from where
+    the lines meet as the nearer of `a`'s end and `b`'s start, its ends within them: turning against `seg` (an
+    outside turn) or of `radius` or more; None otherwise."""
+    if a[0] != "line" or b[0] != "line":
+        return None
+    ta, tb = F._heading(a, True), F._heading(b, False)
+    theta = math.atan2(float(ta[0] * tb[1] - ta[1] * tb[0]), float(ta @ tb))
+    if not 1e-4 < abs(theta) < math.radians(30):
+        return None
+    pa, pb = np.asarray(a[2], float), np.asarray(b[1], float)
+    s, u = np.linalg.solve(np.column_stack([ta, -tb]), pb - pa)
+    t = min(abs(s), abs(u))
+    if s < 0 or u < 0 or t < 1e-6:   # the lines meet outside the jog
+        return None
+    x = pa + s * ta   # where the lines meet
+    p0, p1 = x - t * ta, x + t * tb
+    r = t / math.tan(abs(theta) / 2)
+    centre = p0 + (r if theta > 0 else -r) * np.array([-ta[1], ta[0]])
+    if not (_on(a, p0, end=True) and _on(b, p1, end=False)) or ((theta > 0) == bool(seg[4]) and r < radius):
+        return None
+    return ("arc", F._pt(p0), F._pt(p1), F._pt(centre), theta > 0)
+
+
+def _foot(prim, centre):
+    """Where a circle about `centre` touches `prim` (a line's foot, or the neighbour circle's point toward it)."""
+    if prim[0] == "L":
+        return prim[1] + ((centre - prim[1]) @ prim[2]) * prim[2]
+    u = centre - prim[1]
+    d = float(np.linalg.norm(u))
+    return prim[1] + prim[2] * u / d if d > 1e-12 else None
+
+
+def _on(seg, p, end: bool) -> bool:
+    """Whether `p` lies on `seg` (a line or arc) short of the end that stays, or run on past the end that moves by
+    under `FILLET_CRUMB` (over the jog the fillet drops): past its start where `end` (the end moves to p), before
+    its end otherwise."""
+    p = np.asarray(p, float)
+    if seg[0] == "line":
+        a, b = np.asarray(seg[1], float), np.asarray(seg[2], float)
+        length = float(np.linalg.norm(b - a))
+        t = float((p - a) @ (b - a)) / length
+        return F.SHORT < t < length + F.FILLET_CRUMB if end else -F.FILLET_CRUMB < t < length - F.SHORT
+    a0, sweep = F._arc_sweep(seg[1], seg[2], seg[3], seg[4])
+    r = math.dist(seg[1], seg[3])
+    a = math.atan2(p[1] - seg[3][1], p[0] - seg[3][0])
+    t = ((a - a0) % (2 * math.pi) if sweep > 0 else (a0 - a) % (2 * math.pi)) * r
+    if t > abs(sweep) * r + F.FILLET_CRUMB and t > math.pi * r:   # wrapped round before the start
+        t -= 2 * math.pi * r
+    length = abs(sweep) * r
+    return F.SHORT < t < length + F.FILLET_CRUMB if end else -F.FILLET_CRUMB < t < length - F.SHORT
 
 
 STUB = 0.5   # mm: a line running on past a keep's corner by less than this (more than `ON_KEEP`) is a stub
@@ -210,6 +388,9 @@ def _wide(region: Region, layout: Layout, x) -> bool:
         if _across(drawn, cut, mid) < min(m.width, _across(x, cut, mid)) - F.TOL:
             return False
     return True
+
+
+INSIDE_TOL = 0.01   # an arc within this share of the inside radius meets it (the fit's rounding)
 
 
 def _closes(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
@@ -287,8 +468,9 @@ def _joined(neighbour, own):
 # --- smooth ------------------------------------------------------------------------------------------------------
 
 
-def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
-    """Smooth's splines fitted to the evened outline, else to smooth's own region; `flanged` the section evened."""
+def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None, strict: bool = True) -> Region:
+    """Smooth's splines fitted to the evened outline, else to smooth's own region; `flanged` the section evened
+    (`strict` is soft's, unused: a spline has no arc to be tight)."""
     x, allowed, keeps = F._smooth_shape(layout, brief, rules)
     xe = evened(x, brief, rules, layout, F._tapered(layout), flanged)
     if xe is not x:
@@ -301,9 +483,9 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Re
 # --- boxy --------------------------------------------------------------------------------------------------------
 
 
-def boxy(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
+def boxy(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None, strict: bool = True) -> Region:
     """Boxy's rectangles with each inside corner rounded to the radius the evening asks for (see the module);
-    `flanged` the section evened."""
+    `flanged` the section evened (`strict` is soft's, unused: boxy rounds to at least the process's radius)."""
     open_r = min(rules.outside_r, 0.45 * rules.min_member)
     x, allowed, keeps = F._region(F._rectangles(layout), layout, brief, rules, close_r=rules.inside_r + F.TOL,
                                   open_r=open_r, bevel=True)
@@ -381,6 +563,17 @@ def _whole(c, r, ccw: bool) -> tuple:
     return (("arc", a, b, cc, ccw), ("arc", b, a, cc, ccw))
 
 
+def _turns_ccw(run, c) -> bool:
+    """Whether a run of segments on a circle about `c` goes round it counter-clockwise: the sign of the angle its
+    samples sweep, summed step by step (a run's middle point alone misreads a run over half a turn)."""
+    q = np.vstack([F.segment_points(s, 0.1) for s in run]) - np.asarray(c, float)
+    a = np.unwrap(np.arctan2(q[:, 1], q[:, 0]))
+    sweep = float(a[-1] - a[0])
+    if abs(sweep) > 1e-9:
+        return sweep > 0
+    return bool(run[0][4]) if run[0][0] == "arc" else True
+
+
 def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
     segs = list(loop.segments)
     n = len(segs)
@@ -408,11 +601,7 @@ def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
                 j += 1
             run = [segs[order[m]] for m in range(k, j)]
             p0, p1 = _onto(run[0][1], c, r), _onto(run[-1][2], c, r)
-            mid = F.segment_points(run[len(run) // 2], 0.5)
-            mid = mid[len(mid) // 2]
-            a, b = np.asarray(p0) - c, mid - c
-            ccw = bool(a[0] * b[1] - a[1] * b[0] > 0) if math.dist(p0, mid) > 1e-6 else bool(run[0][4]) \
-                if run[0][0] == "arc" else True
+            ccw = _turns_ccw(run, c)
             out.append(("arc", p0, p1, biarc._pt(c), ccw))
             k = j
         # the neighbours' ends onto the arcs

@@ -189,6 +189,8 @@ STOPPING = frozenset({
     "grow-process",
     # a grown body's force at a port against the load the port states (`aicad.kernel.grow.apply`)
     "grow-load-direction",
+    # a grown body's load or support outside its space, in an avoid or in a stated hole's bore (`aicad.grow.layout`)
+    "grow-load-outside", "grow-support-outside",
     # a Wrap's sketch or anchor that runs off the face it is laid on (freeform round two, `kernel.wrap`)
     "off-face",
     # a part's `colour` that is none of `aicad.colour`'s forms (the small gaps, 2026-10-27)

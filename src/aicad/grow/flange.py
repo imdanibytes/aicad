@@ -381,14 +381,19 @@ def cyclic_runs(mask: np.ndarray) -> list:
     return out
 
 
+FLOOR_FILLET = 0.8  # a pocket floor's fillet at most this x the pocket's depth
+FILLET_MAX = 1.1    # the floor fillet's largest try, x the inside radius (`kernel.grow.apply.FILLET_STEPS`)
+
+
 def candidates(brief: Brief2D, rules: GrowRules) -> list:
-    """The (web, rim) pairs the sizer tries (see the module): the web at least the least member and its pockets at
-    least the inside radius deep."""
+    """The (web, rim) pairs the sizer tries (see the module): the web at least the least member and its pockets deep
+    enough for a floor fillet of the process's inside radius (`FLOOR_FILLET`: the fillet at most that x the depth),
+    so every inside corner the pockets make meets the casting fillet."""
     t = brief.thickness
     out = []
     for w in WEB_STEPS:
         web = w * rules.min_member
-        if (t - web) / 2 < max(rules.inside_r, 0.5):
+        if (t - web) / 2 < max(FILLET_MAX * rules.inside_r / FLOOR_FILLET, 0.5):
             continue
         for b in RIM_STEPS:
             out.append(Flanged(web=round(web, 6), rim=round(b * rules.min_member, 6)))

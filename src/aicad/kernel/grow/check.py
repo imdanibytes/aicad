@@ -33,6 +33,7 @@ brief, the least margin from its solved stress (the check's measured margin is t
 frame's and this), each loaded free edge's stress concentration against the rules' `edge_kt`, each stated hole's
 ring wall and roundness, and the section's departure from the brief's symmetry, each failure naming its edge, hole
 or map."""
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -54,7 +55,7 @@ from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.grow import check_plane, flange
 from aicad.grow.form import region_polygon, taper_allowance
 from aicad.grow.symmetry import _parse_fixes
-from aicad.kernel.faces import bounds, faces_of
+from aicad.kernel.faces import bounds, faces_of, volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.apply import (
     Grown,
@@ -82,6 +83,8 @@ BAND = 1.5           # a member's chords are read within this times its sized wi
 CRUMB = 0.01        # of the section's area: a piece a cut after the Grow leaves detached under this is dropped
 SLIVER = 0.1        # mm: what the built body lacks of the drawn far section thinner than twice this is the sections'
 #                      sampling, not a feature (`built_far_section`)
+GOVERNS = 2.0       # a body passing at more than this x its margin says what set its size (`governs`)
+FACE = 0.002       # of the thickness: a stated hole's ring is read this near each face of the body as built
 PULL = 1e-6         # of a case's largest load: a contact's force under minus this pulls
 NU = 0.3             # the shear modulus as E / (2 (1 + NU)): a metal's (the shear terms barely matter here)
 
@@ -447,12 +450,13 @@ def run_grown_ok(node, decl, call):
     depths, weights = section_depths(g.brief, g.flanged)
     sections = body_sections(node.local_body.shape, g.plane, g.brief.thickness, depths=depths)
     reading = read(g.layout, g.region, g.brief, g.rules, sections=sections, weights=weights, depths=depths)
-    body, envelope = volumes(g)
+    drawn, envelope = volumes(g)
+    body = volume(node.local_body.shape)  # the part's body as built: every feature after the Grow counted
     density = density_of(node, call.profile)
-    mass = (f"mass {body * density / 1000:.4g}g against the envelope's {envelope * density / 1000:.4g}g"
-            if density else f"volume {body:.0f}mm3 against the envelope's {envelope:.0f}mm3")
+    mass = (f"mass {body * density / 1000:.4g}g as built, against the envelope's {envelope * density / 1000:.4g}g"
+            if density else f"volume {body:.0f}mm3 as built, against the envelope's {envelope:.0f}mm3")
     if g.flanged is not None:
-        flat = body + pockets_volume(g)
+        flat = drawn + pockets_volume(g)
         mass += (f" (flanged: the flat body {flat * density / 1000:.4g}g)" if density else
                  f" (flanged: the flat body {flat:.0f}mm3)")
     need = g.brief.margin
@@ -483,16 +487,45 @@ def run_grown_ok(node, decl, call):
     # after the Grow (a hole or a cut through it) is this read's: it solves the whole section as built, joints too
     section, pocket = built_far_section(g, sections, depths)
     plane = check_plane.read(section, g.brief, g.rules, flanged=g.flanged, pocket=pocket)
+    if g.brief.holes:  # each stated hole's wall as built, at both faces (the taper's thinnest, a later bore's size)
+        faces = body_sections(node.local_body.shape, g.plane, g.brief.thickness, depths=(FACE, 1 - FACE))
+        walls = [k.wall or g.rules.min_member for k in feature.keeps if k.kind == "hole"]
+        plane = dataclasses.replace(plane, holes=check_plane.holes_of(faces, g.brief, walls))
     failed += check_plane.failures(plane, g.brief, g.rules)
     cases.append(check_plane.summary(plane, g.brief))
     if g.section == "flanged" and g.flanged is None:
         cases[-1] += f"; flat, not flanged: {g.flat_why}"
     least = min([x for x in reading.least] + [plane.margin], default=math.inf)
     shown = round(least, 3) if math.isfinite(least) else "unloaded"
+    if not failed and math.isfinite(least) and least > GOVERNS * need:
+        cases.append(governs(g, least))
     if failed:
         message = "; ".join(failed) + f" ({cases[-1]}; {mass})"
         return _result(node, decl, "fail", message, measured=shown, expected=f">= {need:g}")
     return _result(node, decl, "pass", "; ".join(cases) + f"; {mass}", measured=shown, expected=f">= {need:g}")
+
+
+def governs(g: Grown, least: float) -> str:
+    """Why a body passes far above its margin (over `GOVERNS` x it): what set its size, not its strength. The
+    members the layout sized at the process's least member (`min_member`, its thinnest wall), a flanged body's rims
+    and web, and the stated holes' rings, with what would make the body lighter."""
+    floor = g.rules.min_member
+    members = g.layout.members
+    by = []
+    if members:
+        at_floor = sum(1 for m in members if m.width <= floor + 1e-6)
+        by.append(f"{at_floor} of {len(members)} members laid out at the least member, {floor:g}mm "
+                  "(min_member governs)")
+    if g.flanged is not None:
+        by.append(f"the flanged section's rims ({g.flanged.rim:g}mm) and web ({g.flanged.web:g}mm)")
+    if g.brief.holes:
+        n = len(g.brief.holes)
+        by.append(f"{n} stated hole ring{'s' if n != 1 else ''} at {'their' if n != 1 else 'its'} wall")
+    head = f"margin {least:.2f} is far above {g.brief.margin:g}: the size is set by the least sizes, not strength"
+    if not by:
+        return head
+    return (f"{head} ({'; '.join(by)}): a lower min_member= (no thinner than the process's least wall) or a "
+            "thinner thickness= gives a lighter body")
 
 
 def far_section(g: Grown):
@@ -547,8 +580,10 @@ def density_of(node, profile) -> float | None:
 
 
 def how_of(node, feature) -> dict | None:
-    """Inspect's `grown` for a feature of the built part `node`: `grown_how` of a `Grow`, else None."""
+    """Inspect's `grown` for a feature of the built part `node`: `grown_how` of a `Grow` (its mass the part's body as
+    built), else None. Read under the active profile: inspect's is the build's, so a project's materials hold."""
     if not isinstance(feature, Grow):
         return None
     profile = active_profile()
-    return grown_how(built_grown(node, feature, profile), density_of(node, profile))
+    built = volume(node.local_body.shape) if node.local_body is not None else None
+    return grown_how(built_grown(node, feature, profile), density_of(node, profile), built)

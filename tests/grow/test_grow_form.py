@@ -199,8 +199,14 @@ def cutter_misses(region: Region, brief: Brief2D, radius: float) -> float:
     if radius <= 0:
         return 0.0
     poly = region_polygon(region, 0.02)
-    added = poly.buffer(radius, quad_segs=32).buffer(-radius, quad_segs=32).difference(poly)
-    return added.intersection(allowed_of(brief).buffer(-0.05)).area
+    closed = poly.buffer(radius, quad_segs=32).buffer(-radius, quad_segs=32)
+    allowed = allowed_of(brief).buffer(-0.05)
+    try:
+        return closed.difference(poly).intersection(allowed).area
+    except shapely.errors.GEOSException:   # non-noded: a buffer's vertex on poly's edge to 1e-15, snapped to a grid
+        grid = 1e-6
+        closed, poly, allowed = (shapely.set_precision(shapely.make_valid(g), grid) for g in (closed, poly, allowed))
+        return shapely.intersection(shapely.difference(closed, poly, grid_size=grid), allowed, grid_size=grid).area
 
 
 def straight_off_directions(region: Region, brief: Brief2D, directions, chamfer=0.0):

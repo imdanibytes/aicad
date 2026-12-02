@@ -87,23 +87,33 @@ def _spline(points, periodic):
     return CubicSpline(t, p, bc_type="not-a-knot" if len(p) >= 4 else "natural"), t[-1]
 
 
+SAMPLES_MAX = 100_000   # points along one segment at most: a degenerate arc (a radius of 1e9 from a near-parallel
+                        # solve) asked at 0.01mm would allocate hundreds of GiB; past this the step widens
+
+
+def _count(length: float, step: float, least: int) -> int:
+    """How many steps of about `step` along `length`: at least `least`, at most `SAMPLES_MAX`."""
+    return min(SAMPLES_MAX, max(least, math.ceil(length / step))) if math.isfinite(length) else SAMPLES_MAX
+
+
 def segment_points(seg, step: float = 0.05) -> np.ndarray:
-    """Points along one segment from its start to its end (both included), about `step` apart."""
+    """Points along one segment from its start to its end (both included), about `step` apart (at most
+    `SAMPLES_MAX` + 1 of them)."""
     kind = seg[0]
     if kind == "line":
-        n = max(1, math.ceil(math.dist(seg[1], seg[2]) / step))
+        n = _count(math.dist(seg[1], seg[2]), step, 1)
         return np.linspace(seg[1], seg[2], n + 1)
     if kind == "arc":
         p0, p1, c, ccw = seg[1:]
         a0, sweep = _arc_sweep(p0, p1, c, ccw)
         r = math.dist(p0, c)
-        n = max(2, math.ceil(abs(sweep) * r / step))
+        n = _count(abs(sweep) * r, step, 2)
         a = a0 + sweep * np.linspace(0, 1, n + 1)
         out = np.column_stack([c[0] + r * np.cos(a), c[1] + r * np.sin(a)])
         out[0], out[-1] = p0, p1
         return out
     cs, length = _spline(seg[1], seg[2])
-    n = max(3, math.ceil(length / step))
+    n = _count(length, step, 3)
     return cs(np.linspace(0, length, n + 1))
 
 
@@ -636,7 +646,7 @@ def taper_allowance(brief: Brief2D, rules: GrowRules) -> float:
 
 
 def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: bool = True,
-         flanged=None) -> Region:
+         flanged=None, strict: bool = True) -> Region:
     """The region a `form` (a name in `FORMS`) draws round `layout`'s members for `brief` under `rules`: it contains
     every keep, lies inside the space and out of every avoid (to `TOL`), and is one piece. Under a taper the region is
     the near face, and the far face is it eroded by `thickness · tan(taper)`: each member and `min_member` are drawn
@@ -646,7 +656,9 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
     `even` (the default): the core's forms draw from the evened outline (`aicad.grow.forms_even`, spec §5c item 3);
     False draws the members' union as it is. Either way each declared hole (`Brief2D.holes`) is drawn last as exact
     circles, its ring and its bore (`forms_even.exact_holes`). `flanged`: a flanged section's `Flanged` (spec §5d),
-    passed to the evened forms, which solve it, so the stress they even is the rims'; None a flat section's."""
+    passed to the evened forms, which solve it, so the stress they even is the rims'; None a flat section's. `strict`
+    False lets the evened forms keep a fit with an inside corner under the process's radius (`forms_even.tight`): an
+    outline only sized on, never the body's."""
     if form not in FORMS:
         raise GrowFormError(f"grow form: no form '{form}'; the forms are {', '.join(sorted(FORMS))}")
     extra = taper_allowance(brief, rules)
@@ -655,7 +667,7 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
                                                            for m in layout.members))
         rules = dataclasses.replace(rules, min_member=rules.min_member + extra)
     if even and form in forms_even.EVENED:
-        region = forms_even.EVENED[form](layout, brief, rules, flanged=flanged)
+        region = forms_even.EVENED[form](layout, brief, rules, flanged=flanged, strict=strict)
     else:
         region = FORMS[form](layout, brief, rules)
     return forms_even.exact_holes(region, brief)
@@ -1060,7 +1072,7 @@ def _refillet(before, seg, after):
     # the arc turns about its middle (its centre moves r times the kink) and its ends slide along the neighbours:
     # what may not move is the outline
     old = LineString(np.vstack([segment_points(x, 0.01) for x in (before, seg, after)]))
-    if max(old.distance(Point(q)) for q in segment_points(made, 0.01)) > TOL / 2:
+    if shapely.distance(old, shapely.points(segment_points(made, 0.01))).max() > TOL / 2:
         return None
     return _moved(before, end=p0), made, _moved(after, start=p1)
 
@@ -1107,8 +1119,11 @@ def _swung(before, seg, after):
         u = centre - pb[1]
         p1 = pb[1] + pb[2] * u / float(np.linalg.norm(u))
     made = ("arc", seg[1], _pt(p1), _pt(centre), seg[4])
+    span = sum(_length(x) for x in (before, seg, after))
+    if _length(made) > span + TOL:   # longer than the run it eases: it strays (a near-parallel solve's huge radius)
+        return None
     old = LineString(np.vstack([segment_points(x, 0.01) for x in (before, seg, after)]))
-    if max(old.distance(Point(q)) for q in segment_points(made, 0.01)) > TOL / 2:
+    if shapely.distance(old, shapely.points(segment_points(made, 0.01))).max() > TOL / 2:
         return None
     moved = _moved(after, start=made[2])
     if _length(moved) < _length(after) / 2:
@@ -1242,7 +1257,7 @@ def _outward(q, out, closed, body, step, rounds=8):
         cs, length = _spline(q, closed)
         knots = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(np.vstack([q, q[:1]]) if closed else q,
                                                                   axis=0).T))])
-        t = np.linspace(0, length, max(3, math.ceil(length / step)) + 1)
+        t = np.linspace(0, length, _count(length, step, 3) + 1)
         s = cs(t)
         bad = shapely.contains_xy(body, s[:, 0], s[:, 1])
         if not bad.any():

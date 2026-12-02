@@ -146,8 +146,10 @@ def _tidy(p, layout: Layout, brief: Brief2D, rules: GrowRules, allowed, keeps):
 # --- soft --------------------------------------------------------------------------------------------------------
 
 
-def soft(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
-    """Soft from the evened outline (see the module), else soft's own drawing; `flanged` the section evened."""
+def soft(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None, strict: bool = True) -> Region:
+    """Soft from the evened outline (see the module), else soft's own drawing; `flanged` the section evened.
+    `strict` (the default) refuses a fit with an inside corner under the process's radius (`tight`); False keeps
+    it, for an outline only sized on (`apply.flanged_region`'s flat outline), never one drawn."""
     x, allowed, keeps = F._soft_shape(layout, brief, rules)
     xe = evened(x, brief, rules, layout, F._strips(layout), flanged)
     if xe is not x:
@@ -156,7 +158,8 @@ def soft(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Regi
             # and a member must not come out under its width
             region = _soft_fit(_out(xe, tol, allowed, keeps), allowed, keeps, tol)
             if (region is not None and F._promises(region, xe, allowed, keeps, rules) and _wide(region, layout, x)
-                    and not _stub(region, keeps) and not _closes(region, brief, rules)):
+                    and not _stub(region, keeps) and not _closes(region, brief, rules)
+                    and not (strict and tight(region, brief, rules))):
                 return region
     return F._exact(x)
 
@@ -210,6 +213,32 @@ def _wide(region: Region, layout: Layout, x) -> bool:
         if _across(drawn, cut, mid) < min(m.width, _across(x, cut, mid)) - F.TOL:
             return False
     return True
+
+
+def tight(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
+    """Whether `region` has an inside corner under the process's inside radius: a concave arc (the body on its outside)
+    tighter than `rules.inside_r`, a stated hole's bore (`brief.holes`) not counted. The fit of the evened outline can
+    leave one a fraction of a millimetre round where an S-bend's two arcs meet, under a casting's fillet (the
+    cast-inside-corner lint); soft's own drawing, closed to twice the radius, stands then."""
+    if rules.inside_r <= 0:
+        return False
+    for i, loop in enumerate((*region.outer, *region.holes)):
+        pts = F.loop_points(loop, 0.2)
+        area = 0.5 * float(np.sum(pts[:, 0] * np.roll(pts[:, 1], -1) - np.roll(pts[:, 0], -1) * pts[:, 1]))
+        left = (area > 0) == (i < len(region.outer))   # the body on the loop's left
+        for seg in loop.segments:
+            if seg[0] != "arc" or bool(seg[4]) == left:
+                continue
+            r = math.dist(seg[1], seg[3])
+            if r >= rules.inside_r * (1 - INSIDE_TOL):
+                continue
+            if any(math.dist(seg[3], c) <= 1e-6 * (1 + b) and abs(r - b) <= 1e-6 * (1 + b) for c, b, _ in brief.holes):
+                continue
+            return True
+    return False
+
+
+INSIDE_TOL = 0.01   # an arc within this share of the inside radius meets it (the fit's rounding)
 
 
 def _closes(region: Region, brief: Brief2D, rules: GrowRules) -> bool:
@@ -287,8 +316,9 @@ def _joined(neighbour, own):
 # --- smooth ------------------------------------------------------------------------------------------------------
 
 
-def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
-    """Smooth's splines fitted to the evened outline, else to smooth's own region; `flanged` the section evened."""
+def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None, strict: bool = True) -> Region:
+    """Smooth's splines fitted to the evened outline, else to smooth's own region; `flanged` the section evened
+    (`strict` is soft's, unused: a spline has no arc to be tight)."""
     x, allowed, keeps = F._smooth_shape(layout, brief, rules)
     xe = evened(x, brief, rules, layout, F._tapered(layout), flanged)
     if xe is not x:
@@ -301,9 +331,9 @@ def smooth(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Re
 # --- boxy --------------------------------------------------------------------------------------------------------
 
 
-def boxy(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None) -> Region:
+def boxy(layout: Layout, brief: Brief2D, rules: GrowRules, flanged=None, strict: bool = True) -> Region:
     """Boxy's rectangles with each inside corner rounded to the radius the evening asks for (see the module);
-    `flanged` the section evened."""
+    `flanged` the section evened (`strict` is soft's, unused: boxy rounds to at least the process's radius)."""
     open_r = min(rules.outside_r, 0.45 * rules.min_member)
     x, allowed, keeps = F._region(F._rectangles(layout), layout, brief, rules, close_r=rules.inside_r + F.TOL,
                                   open_r=open_r, bevel=True)

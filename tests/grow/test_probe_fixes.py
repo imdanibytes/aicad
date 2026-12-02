@@ -16,6 +16,7 @@ in seconds:
 And the help's and the lints' wording, the built-in cast aluminium, and the drawn solid kept in the solve store."""
 import math
 import re
+import types
 
 import numpy as np
 import pytest
@@ -26,8 +27,9 @@ from aicad import Datum, Grow, Holes, Length, N, Part, Sketch, build, mm
 from aicad.actions import ACTIONS, run
 from aicad.core.grow import GrowKeep
 from aicad.core.grow_types import Brief2D, GrownLoop, GrowRules, Region
-from aicad.grow import check_plane, draft_outline
+from aicad.grow import check_plane, draft_outline, forms_even
 from aicad.grow import flange as grow_flange
+from aicad.grow import form as grow_form
 from aicad.grow.draft_outline import _corners, split_at_keeps
 from aicad.grow.forms_even import _turns_ccw
 from aicad.kernel.evaluate import evaluate
@@ -398,8 +400,9 @@ def test_cast_aluminium_is_built_in_with_its_sources():
     from aicad.structure.data import material
 
     a356 = material("aluminium_a356")
-    assert (a356.e.value, a356.yield_.value) == (72000.0, 190.0)
-    assert "EN 1706" in a356.e.source.title
+    assert (a356.e.value, a356.yield_.value) == (72400.0, 190.0)
+    assert "EN 1706" in a356.yield_.source.where and a356.yield_.source.url
+    assert a356.e.source.url and "unread" not in (a356.e.source.note or "") + (a356.yield_.source.note or "")
 
 
 def test_the_grow_help_tells_stock_and_pin():
@@ -408,3 +411,34 @@ def test_the_grow_help_tells_stock_and_pin():
     text = grow_text()
     for said in ("stock=", "Grow.pin(centre, r)", "grow-support-outside", "as built"):
         assert said in text, said
+
+
+def _ell(r: float) -> Region:
+    """An L, its inside corner an arc of radius `r` (the body on its outside: clockwise on the counter-clockwise loop)."""
+    segs = (("line", (0.0, 0.0), (20.0, 0.0)), ("line", (20.0, 0.0), (20.0, 10.0)),
+            ("line", (20.0, 10.0), (10.0 + r, 10.0)), ("arc", (10.0 + r, 10.0), (10.0, 10.0 + r), (10.0 + r, 10.0 + r), False),
+            ("line", (10.0, 10.0 + r), (10.0, 20.0)), ("line", (10.0, 20.0), (0.0, 20.0)),
+            ("line", (0.0, 20.0), (0.0, 0.0)))
+    return Region((GrownLoop(segs),), ())
+
+
+@pytest.mark.parametrize(("r", "is_tight"), [(0.9, True), (2.95, True), (2.99, False), (3.0, False), (5.0, False)])
+def test_an_evened_fit_with_an_inside_arc_under_the_casting_fillet_is_tight(r, is_tight):
+    rules, brief = types.SimpleNamespace(inside_r=3.0), types.SimpleNamespace(holes=())
+    assert forms_even.tight(_ell(r), brief, rules) is is_tight
+    # a stated hole's bore is a bore, not an inside corner; a process with no inside radius has none
+    bore = types.SimpleNamespace(holes=(((10.0 + r, 10.0 + r), r, None),))
+    assert not forms_even.tight(_ell(r), bore, rules)
+    assert not forms_even.tight(_ell(r), brief, types.SimpleNamespace(inside_r=0.0))
+
+
+def test_a_degenerate_arc_samples_to_a_bounded_count():
+    """A near-parallel solve's arc (radius 1e9 over a few mm: the fuzz's 419 GiB linspace) is sampled at most
+    `SAMPLES_MAX` + 1 points, its ends exact."""
+    arc = ("arc", (0.0, 0.0), (5.0, 0.0), (2.5, -1e9), False)
+    pts = grow_form.segment_points(arc, 0.01)
+    assert len(pts) <= grow_form.SAMPLES_MAX + 1
+    assert tuple(pts[0]) == (0.0, 0.0) and tuple(pts[-1]) == (5.0, 0.0)
+    big = ("arc", (0.0, 1e9), (1e9, 0.0), (0.0, 0.0), False)   # three quarters of a turn of radius 1e9
+    assert len(grow_form.segment_points(big, 0.01)) == grow_form.SAMPLES_MAX + 1
+    assert len(grow_form.segment_points(("line", (0.0, 0.0), (1e12, 0.0)), 0.01)) == grow_form.SAMPLES_MAX + 1

@@ -7,7 +7,7 @@ about the taper's strip round the outline. Either way it lies inside the space's
 import math
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
@@ -21,7 +21,7 @@ from aicad.kernel.grow.draft import drafted
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.ops import extrude
 from aicad.kernel.tagged import KernelOpError
-from tests.grow.test_fuzz_grow_form import cases
+from tests.grow.test_fuzz_grow_form import HUGE_ARC_CASES, cases
 
 FLAT = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 DEPTH = 12.0
@@ -62,6 +62,8 @@ def _within(solid, brief):
 
 @pytest.mark.parametrize("form", ["soft", "boxy", "smooth"])
 @given(case=cases())
+@example(case=HUGE_ARC_CASES[0])
+@example(case=HUGE_ARC_CASES[1])
 def test_square_volume_is_area_times_thickness(form, case):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)
@@ -77,6 +79,8 @@ def test_square_volume_is_area_times_thickness(form, case):
 
 @pytest.mark.parametrize("form", ["soft", "boxy", "smooth"])
 @given(case=cases(), taper=st.sampled_from([0.5, 1.0, 2.0]))
+@example(case=HUGE_ARC_CASES[0], taper=0.5)
+@example(case=HUGE_ARC_CASES[1], taper=0.5)
 def test_tapered_is_one_valid_solid_inside_the_square_one(form, case, taper):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)

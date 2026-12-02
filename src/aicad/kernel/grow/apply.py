@@ -291,8 +291,8 @@ def hole_ring(keep: GrowKeep, wall: float, taper: float, square: bool) -> tuple[
     ring's outer radius such that its thinnest wall, at the far face where the process's taper (`taper`, mm over the
     thickness, its `thickness · tan(taper)`) has narrowed the ring and opened the bore, still holds `wall` from the
     larger of the finished bore and the bore as cast there; `square` (the keep machined, `machined(g.keep[i])`)
-    draws the bore square. The ring's outside is drafted either way: where members run into it, it is the cast
-    outline's, drafted as they are."""
+    draws the bore square. The ring's outside is drafted either way (`_bored_on`: a machined hole is bored, its ring
+    cast)."""
     d = 0.0 if square else taper
     bore = keep.inner - keep.stock
     inner = max(keep.inner, bore + d) if keep.stock > 0 else bore + d
@@ -478,7 +478,9 @@ def grown(feature: Grow, frame_of, profile) -> Grown:
     if hit is None:
         try:
             lay = grow_layout.layout(brief, rules)
-            region = grow_form.draw(lay, brief, rules, form)
+            # a flanged section is sized on the flat outline as the evening fits it, its inside corners unchecked
+            # (`strict`): the outline drawn is checked either way (`flanged_region`)
+            region = grow_form.draw(lay, brief, rules, form, strict=section != "flanged")
             flanged, why = None, None
             if section == "flanged":
                 region, flanged, why = flanged_region(lay, brief, rules, form, region)
@@ -495,7 +497,10 @@ def flanged_region(lay: Layout, brief: Brief2D, rules: GrowRules, form: str, reg
     and rims are sized on the flat body's far face (`flange.size`: least volume at the margin, the rims' free edges'
     concentration held too), the form drawn again evening the rims' stress at that section (`form.draw(flanged=)`),
     and the section sized again on that outline; the lighter of the two flanged bodies is kept. Where no web and rims
-    meet the margin on the flat outline the body stays flat (`flanged` None, `why` the reason)."""
+    meet the margin on the flat outline the body stays flat (`flanged` None, `why` the reason). `region` is the flat
+    outline drawn with `strict` False; whichever flat outline is kept is drawn strict (no inside corner under the
+    process's radius), sized again when flanged, and the unchecked one kept only where the strict one sizes no
+    flange."""
 
     def kt(sol) -> float:
         return check_plane.worst_kt(sol, brief)
@@ -509,12 +514,16 @@ def flanged_region(lay: Layout, brief: Brief2D, rules: GrowRules, form: str, reg
 
     f0, v0 = sized(region)
     if f0 is None:
-        return region, None, ("no web and rims meet the margin on its outline (or none leaves a pocket worth "
-                              "making): drawn flat")
+        return grow_form.draw(lay, brief, rules, form), None, (
+            "no web and rims meet the margin on its outline (or none leaves a pocket worth making): drawn flat")
     evened = grow_form.draw(lay, brief, rules, form, flanged=f0)
     f1, v1 = sized(evened)
     if f1 is not None and v1 < v0:
         return evened, f1, None
+    strict = grow_form.draw(lay, brief, rules, form)
+    fs, _ = sized(strict)
+    if fs is not None:
+        return strict, fs, None
     return region, f0, None
 
 
@@ -565,7 +574,8 @@ sketch's frame)."""
     machined = _machined_keeps(feature) if g.rules.taper_deg else set()
     region = split_at_keeps(g.region, g.brief) if machined else g.region
     on = keeps_of_segments(region, g.brief)
-    milled = run_on_keeps(region, on, machined)   # the square faces, each with the machined keeps it is cut with
+    milled = run_on_keeps(region, _bored_on(feature, g.brief, region, on), machined)   # the square faces, each
+    # with the machined keeps it is cut with
     key = solid_key(g, machined)
     new = _stored_solid(feature, key)
     if new is None:
@@ -597,6 +607,26 @@ sketch's frame)."""
     table = TagTable(faces, new.table.last_change, new.table.history)
     return TaggedShape(new.shape, table, frames)
 
+
+
+def _bored_on(feature: Grow, brief: Brief2D, region: Region, on: dict) -> dict:
+    """`on` (`keeps_of_segments`) with a stated hole's keep (`Grow.hole`) left only on its bore: machined, a hole is
+    bored, its ring's outside cast (drafted, as `hole_ring` sizes it)."""
+    holes = iter(brief.holes)
+    bores = {i: next(holes) for i, k in enumerate(feature.keeps) if k.kind == "hole"}
+    segments = [seg for loop in (*region.outer, *region.holes) for seg in loop.segments]
+
+    def bore(seg, i) -> bool:
+        c, r, _ = bores[i]
+        return (seg[0] == "arc" and math.dist(seg[3], c) <= 1e-6 * (1 + r)
+                and abs(math.dist(seg[1], seg[3]) - r) <= 1e-6 * (1 + r))
+
+    out = {}
+    for k, keeps in on.items():
+        kept = tuple(i for i in keeps if i not in bores or bore(segments[k], i))
+        if kept:
+            out[k] = kept
+    return out
 
 
 SOLID_KIND = "grown"  # the drawn solid's store kind: the solve store's own, under a key of its own (`solid_key`)

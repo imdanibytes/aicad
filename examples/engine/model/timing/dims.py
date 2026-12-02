@@ -32,11 +32,13 @@ IDLER = (-32.0, 88.0)       # the back idler, on the belt's back
 
 # the tensioner: its roller on an eccentric hub, the hub on a stud into the block's front face; a spring turns the
 # eccentric to press the roller into the belt. Drawn at mid-travel; the travel is a slide along the roller's line of
-# action (its arc's tangent) over +-4mm (`mech.Slide`: aicad's belt tensioner is a slide, the eccentric's arc
-# approximated by its chord: 8mm of a 2 x 8mm eccentric's travel)
+# action (its arc's tangent) over +-6mm (`mech.Slide`: aicad's belt tensioner is a slide, the eccentric's arc
+# approximated by its chord: 12mm of a 2 x 8mm eccentric's 16mm). The range takes up the belt's own stretch to its
+# working tension (T·L/EA, 1.43mm at 400N on the 1096mm loop) and the frame's give (belt_ok's frame rule): +-4mm
+# changed the path by 1.3mm only, the slide running across the belt's bisector
 ECCENTRIC = 8.0         # the stud's axis off the roller's
 ECC_DIR = (-0.3, -1.0)  # (y, z) from the roller's axis to the stud's: below it, so the roller swings up into the belt
-TRAVEL = 4.0            # either way of mid-travel along the line of action
+TRAVEL = 6.0            # either way of mid-travel along the line of action
 ACTION = (1.0, 0.0)     # (y, z): the line of action, across the belt's span from the crank to the cam
 STUD = "ISO 4017 M10"
 STUD_TAP = 22.0         # the studs' taps in the block's front face (2.2d in grey iron)

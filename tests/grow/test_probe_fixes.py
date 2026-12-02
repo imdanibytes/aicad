@@ -442,3 +442,32 @@ def test_a_degenerate_arc_samples_to_a_bounded_count():
     big = ("arc", (0.0, 1e9), (1e9, 0.0), (0.0, 0.0), False)   # three quarters of a turn of radius 1e9
     assert len(grow_form.segment_points(big, 0.01)) == grow_form.SAMPLES_MAX + 1
     assert len(grow_form.segment_points(("line", (0.0, 0.0), (1e12, 0.0)), 0.01)) == grow_form.SAMPLES_MAX + 1
+
+
+def test_a_tight_inside_arc_is_opened_to_the_inside_radius():
+    rules, brief = types.SimpleNamespace(inside_r=3.0), types.SimpleNamespace(holes=())
+    region = forms_even.opened(_ell(0.9), brief, rules)
+    assert not forms_even.tight(region, brief, rules)
+    arcs = [s for s in region.outer[0].segments if s[0] == "arc"]
+    assert len(arcs) == 1 and math.isclose(math.dist(arcs[0][1], arcs[0][3]), 3.0)
+    assert np.allclose(arcs[0][1], (13.0, 10.0)) and np.allclose(arcs[0][2], (10.0, 13.0))
+    # the loop still closes: each segment ends where the next starts
+    segs = region.outer[0].segments
+    assert all(np.allclose(a[2], b[1]) for a, b in zip(segs, segs[1:] + segs[:1]))
+
+
+def test_a_jog_in_a_fit_is_opened_over_its_two_arcs():
+    """The bell crank's fit: a line, a 0.1mm arc of r 0.886 inside, another out, a line 3deg off the first (an
+    S-bend of the fit, under the casting's fillet): the fillet of the inside radius runs over both arcs."""
+    a = ("line", (8.886, -10.042), (35.60699057026908, -5.133001453825674))
+    jog_in = ("arc", a[2], (35.707, -5.12), (35.767, -6.005), False)
+    jog_out = ("arc", (35.707, -5.12), (35.807, -5.11), (35.597, -3.523), True)
+    b = ("line", (35.807, -5.11), (42.837, -4.183))
+    segs = (("line", (0.0, 0.0), a[1]), a, jog_in, jog_out, b, ("line", b[2], (0.0, 0.0)))
+    rules, brief = types.SimpleNamespace(inside_r=3.0), types.SimpleNamespace(holes=())
+    region = Region((GrownLoop(segs),), ())
+    assert forms_even.tight(region, brief, rules)
+    opened = forms_even.opened(region, brief, rules)
+    out = opened.outer[0].segments
+    assert not forms_even.tight(opened, brief, rules) and len(out) == len(segs) - 1
+    assert all(np.allclose(p[2], q[1]) for p, q in zip(out, out[1:] + out[:1]))

@@ -7,3 +7,9 @@ name = "fdm"
 page = "aicad.kits.fdm:fdm_text"
 summary = "print direction, splitting a part larger than the bed (fdm.split) and its seams, the across-layer rule"
 resource = "FDM printing: print direction, fdm.split and its seams, the across-layer rule (the text of aicad help fdm)"
+
+[[topic]]
+name = "grow_fdm"
+page = "aicad.kits.fdm.fdm_grow:grow_text"
+summary = "a grown print's rules: two lines thin, sharp corners, the overhang's directions, weaker across layers"
+resource = "a grown print's rules: two lines thin, sharp corners, the overhang's directions, weaker across layers (the text of aicad help grow_fdm)"

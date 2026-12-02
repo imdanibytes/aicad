@@ -19,9 +19,11 @@ from aicad import (
     Holes,
     Part,
     Sketch,
+    deg,
     hole,
     mm,
     thread,
+    xyz,
 )
 from model.block.dims import (
     BARREL_R,
@@ -50,6 +52,15 @@ from model.block.dims import (
     JACKET_INLET,
     JACKET_R,
     JACKET_TOP,
+    MOUNT_BOLT_Z,
+    MOUNT_BOSS_DRAFT,
+    MOUNT_BOSS_W,
+    MOUNT_BOSS_Y,
+    MOUNT_BOSS_Z,
+    MOUNT_FACE_Y,
+    MOUNT_TAP_DEPTH,
+    MOUNT_TAP_THREAD,
+    MOUNT_X,
     OUTLINE,
     RISER_D,
     RISER_PLUG,
@@ -139,6 +150,37 @@ class BlockCasting(Part):
         self.gallery_boss = Extrude(Sketch.polygon(points=[(y * mm, z * mm) for y, z in GALLERY_BOSS]).on(self.front_at),
                                     LENGTH * mm)
         self.boss_root = Fillet(FILLET * mm, edges_between=(self.gallery_boss.side[GALLERY_BOSS_TOP], self.body.side[5]))
+        # the engine mounts' bosses on the skirt, each side at main 2 (model/mounts): drawn down from the crank's axis
+        # with the skirt's half of the mould, drafted; each face milled flat and tapped for its bracket's two M10s
+        mounts = []
+        for side, key in ((1, "in"), (-1, "ex")):
+            y0, y1 = MOUNT_BOSS_Y
+            # its top 6mm over the bracket's face, past the skirt's crease at the crank's axis: a fillet along the
+            # boss's root ending on that crease failed (OCCT-782)
+            top = MOUNT_BOSS_Z[1] + 6
+            at = Datum.frame(at=(MOUNT_X * mm, side * (y0 + y1) / 2 * mm, top * mm), normal="-z")
+            setattr(self, f"mount_boss_at_{key}", at)
+            boss = Extrude(Sketch.rect(MOUNT_BOSS_W * mm, (y1 - y0) * mm).on(at),
+                           (top - MOUNT_BOSS_Z[0]) * mm, taper=MOUNT_BOSS_DRAFT * deg)
+            setattr(self, f"mount_boss_{key}", boss)
+            setattr(self, f"mount_root_{key}", Fillet(FILLET * mm, edges_between=(boss.side, self.body.side)))
+            setattr(self, f"mount_foot_{key}", Fillet(FILLET * mm, edges_between=(boss.end, self.body.side)))
+            setattr(self, f"mount_head_{key}", Fillet(FILLET * mm, edges_between=(boss.start, self.body.side)))
+            mid = (MOUNT_BOSS_Z[0] + MOUNT_BOSS_Z[1]) / 2
+            out = "+y" if side > 0 else "-y"
+            # the face milled over the whole boss (5mm past it all round)
+            milled = Datum.frame(at=(MOUNT_X * mm, side * (y1 + 1) * mm, (MOUNT_BOSS_Z[0] + top) / 2 * mm), normal=out)
+            setattr(self, f"mount_mill_at_{key}", milled)
+            face = Extrude(Sketch.rect((MOUNT_BOSS_W + 10) * mm, (top - MOUNT_BOSS_Z[0] + 10) * mm
+                                       ).on(milled), (y1 + 1 - MOUNT_FACE_Y) * mm, cut=True)
+            setattr(self, f"mount_face_{key}", face)
+            tap_at = Datum.frame(at=(MOUNT_X * mm, side * MOUNT_FACE_Y * mm, mid * mm), normal=out)
+            setattr(self, f"mount_tap_at_{key}", tap_at)
+            setattr(self, f"mount_taps_{key}", Holes(hole.tapped(M10, thread_length=MOUNT_TAP_THREAD * mm),
+                                                     depth=MOUNT_TAP_DEPTH * mm,
+                                                     at=[xyz(MOUNT_X * mm, side * MOUNT_FACE_Y * mm, z * mm)
+                                                         for z in MOUNT_BOLT_Z]).through(tap_at))
+            mounts.append(face)
         # the crankcase bays between the bulkheads (cored)
         for i, (x0, x1) in enumerate(BAYS):
             at = Datum.frame(at=(x1 * mm, 0 * mm, 0 * mm), normal="+x")
@@ -271,7 +313,7 @@ class BlockCasting(Part):
         self.machined(self.body.start, self.body.end, deck, sump, self.main_bore, self.gallery_boss.side[GALLERY_BOSS_FACE],
                       *(getattr(self, f"bore_{i + 1}") for i in range(len(CYL_X))),
                       *(getattr(self, f"register_{i + 1}") for i in range(len(MAIN_X))),
-                      self.gallery_boss.start, self.gallery_boss.end)
+                      self.gallery_boss.start, self.gallery_boss.end, *(m.end for m in mounts))
         self.cored(self.jacket, self.barrels, *(getattr(self, f"bolt_boss{r}_{i + 1}") for r in ("",)
                                                 for i in range(len(HEAD_BOLTS))),
                    self.jacket_floor, self.jacket_roof, core="water jacket core")

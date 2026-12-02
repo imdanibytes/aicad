@@ -232,6 +232,13 @@ def _build(result, params):
 
 
 def _inspect(result, params) -> dict:
+    """`_inspected` under the build's own profile (a project's `[materials.*]`, its settings): what a node's
+    geometry reads (a grown body's mass, from its material) is read as the build read it."""
+    with using(result.profile or Profile()):
+        return _inspected(result, params)
+
+
+def _inspected(result, params) -> dict:
     """The part tree, or the node at `path` (full, or relative to the root):
     a part, part pattern, feature, feature-pattern instance, datum, port or
     face ref (`kind` `"part"`, `"pattern"`, `"feature"`, `"instance"`,
@@ -250,7 +257,7 @@ def _inspect(result, params) -> dict:
         out = []
         for one in path:
             try:
-                out.append(_inspect(result, {**params, "path": one}))
+                out.append(_inspected(result, {**params, "path": one}))
             except AicadError as err:  # one path's error is its own reply; the others still inspect
                 out.append({"path": one, "error": {"code": err.code, "message": err.message}})
         return {"results": out}
@@ -321,7 +328,8 @@ def _geometry(built, found) -> dict:
     from aicad.core.datums import Datum, DatumRef
     from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef
     from aicad.core.part import Port
-    from aicad.kernel.query import datum_frames, feature_faces, frame_detail, port_detail, ref_detail
+    from aicad.kernel.query import (datum_frames, feature_faces, frame_detail, grown_detail, port_detail,
+                                     ref_detail)
 
     if isinstance(found, Datum) and found.name != "origin":
         return {"frames": datum_frames(built, found)}
@@ -344,6 +352,9 @@ def _geometry(built, found) -> dict:
         if resolved:  # L1: each xyz the feature took, and the (u, v) it resolved to
             out["points"] = [{"xyz": list(p.coords), "uv": [round(u, 6) + 0.0, round(v, 6) + 0.0]}
                              for p, u, v in resolved]
+        grown = grown_detail(owner, found) if owner is not None else None
+        if grown is not None:  # grown bodies: how it was grown
+            out["grown"] = grown
         return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)

@@ -1,0 +1,473 @@
+"""The grown bodies after-probe's findings fixed (`docs/superpowers/practice/2026-12-01-grown-bodies-after-probe.md`),
+each on a small cast lever grown about two stated holes (`Grow.hole`), drawn flat so its layout and its solid are made
+in seconds:
+
+1. `machined(self.body.keep[i])` on a stated hole's ring builds: the ring's faces drawn square (cylinders), the rest
+   drafted; a keep's outline is split only at its corners (a ring's sampled circle has none).
+2. Every face path a lint or `query` prints (`body.keep[i]`, `body.side[k]`) resolves and measures.
+3. `aicad inspect` of a grown body reads the build's profile: a project's own material gives its mass.
+4. A stated hole's ring holds its wall at its thinnest after the taper, and `grown_ok` reads it there, on the body as
+   built (a later bore that enlarges it counted).
+6. `Grow.hole(..., stock=)` casts the bore under size for the part's own `Holes` to bore after.
+7. Bores and arcs are exact cones (cylinders where square), not B-splines.
+8. `grown_ok`'s mass is the body's as built.
+9. A load or a support in a hole's bore is refused with its own code, saying where and what holds a pin; `Grow.pin`
+   holds a body free to turn about a pin.
+And the help's and the lints' wording, the built-in cast aluminium, and the drawn solid kept in the solve store."""
+import math
+import re
+import types
+
+import numpy as np
+import pytest
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
+
+from aicad import Datum, Grow, Holes, Length, N, Part, Sketch, build, mm
+from aicad.actions import ACTIONS, run
+from aicad.core.grow import GrowKeep
+from aicad.core.grow_types import Brief2D, GrownLoop, GrowRules, Region
+from aicad.grow import check_plane, draft_outline, forms_even
+from aicad.grow import flange as grow_flange
+from aicad.grow import form as grow_form
+from aicad.grow.draft_outline import _corners, split_at_keeps
+from aicad.grow.forms_even import _turns_ccw
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import volume
+from aicad.kernel.feature_apply import local_frame
+from aicad.kernel.grow import apply
+from aicad.kernel.measure_expr import measure
+from aicad.materials import DENSITY_UNIT, PROJECT, Material, Value
+from aicad.paths import resolve
+from aicad.profile import Profile
+
+TAPER = 10 * math.tan(math.radians(1.0))  # mm: the cast draft's (1deg) over the lever's 10mm
+
+
+class Lever(Part):
+    """A cast lever, flat: a 10mm pivot hole (5mm wall) held at four points on its ring, an 8mm pin hole (4mm wall)
+    55mm along, 900N down on its bore."""
+
+    process = "cast"
+    material = "grey_iron"
+    thickness: Length = 10 * mm
+    stock = None
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.body = Grow(
+            self.plane, thickness=self.thickness,
+            space=Sketch.rect(85 * mm, 30 * mm).at(27.5 * mm, 0 * mm),
+            keep=[Grow.hole((0 * mm, 0 * mm), 10 * mm, wall=5 * mm, stock=self.stock),
+                  Grow.hole((55 * mm, 0 * mm), 8 * mm, wall=4 * mm)],
+            loads=self.loads(), supports=self.supports(), margin=3, section="flat")
+
+    def loads(self) -> list:
+        return [Grow.bearing((55 * mm, 0 * mm), 4 * mm, 900 * N, toward="-v")]
+
+    def supports(self) -> list:
+        return [Grow.fixed((x * mm, y * mm)) for x, y in ((7.5, 0), (-7.5, 0), (0, 7.5), (0, -7.5))]
+
+
+class Machined(Lever):
+    """The lever with its pin hole's ring machined: its bore and its ring's outer face square."""
+
+    def build(self):
+        super().build()
+        self.machined(self.body.keep[1])
+
+
+class Stocked(Lever):
+    """The pivot cast 1mm under (stock 0.5mm), bored to its 10mm after."""
+
+    stock = 0.5 * mm
+    bore = 10 * mm
+
+    def build(self):
+        super().build()
+        self.pivot_at = Datum.frame(at=(0 * mm, 0 * mm, self.thickness + 1 * mm), normal="+z")
+        self.pivot = Holes(self.bore, depth=self.thickness + 2 * mm, at=[(0 * mm, 0 * mm)]).through(self.pivot_at)
+        self.machined(self.pivot)
+
+
+class Overbored(Stocked):
+    """The pivot bored out to 12mm: its 5mm wall left 4mm."""
+
+    bore = 12 * mm
+
+
+class Pinned(Part):
+    """A cast crank turning on a pin in its pivot hole (`Grow.pin`), a load down at its pin hole and the link at its
+    tail pushing it down too, the other side of the pin: its moment about the pin held by the tail's contact alone."""
+
+    process = "cast"
+    material = "grey_iron"
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.body = Grow(
+            self.plane, thickness=10 * mm,
+            space=Sketch.rect(90 * mm, 30 * mm).at(15 * mm, 0 * mm),
+            keep=[Grow.hole((0 * mm, 0 * mm), 10 * mm, wall=5 * mm),
+                  Grow.hole((50 * mm, 0 * mm), 8 * mm, wall=4 * mm)],
+            loads=[Grow.bearing((50 * mm, 0 * mm), 4 * mm, 600 * N, toward="-v")],
+            supports=[Grow.pin((0 * mm, 0 * mm), 5 * mm), Grow.contact((-25 * mm, 0 * mm), "-v")],
+            margin=3, section="flat")
+
+
+def _faces(built, role, key=None):
+    """The body's faces whose tags hold the Grow's `role` (and `key`)."""
+    return [k.face for k, tags in built.local_body.table.faces.items()
+            if any(t.role == role and (key is None or t.key == key) for t in tags)]
+
+
+def _kinds(faces) -> set:
+    return {BRepAdaptor_Surface(f).GetType() for f in faces}
+
+
+@pytest.fixture(scope="module")
+def lever():
+    out = build(Lever())
+    assert out.ok, str(out)
+    return out
+
+
+@pytest.fixture(scope="module")
+def machined():
+    return evaluate(Machined())
+
+
+# --- 1, 7: a machined hole's ring, exact cones and cylinders ---------------------------------------------------------
+
+
+def _bore(built, key: int, r: float) -> list:
+    """The surface types of keep `key`'s faces on its bore (radius `r` at the plane, z 0)."""
+    out = []
+    for f in _faces(built, "keep", key):
+        s = BRepAdaptor_Surface(f)
+        if s.GetType() == GeomAbs_Cylinder and abs(s.Cylinder().Radius() - r) < 1e-6:
+            out.append("cylinder")
+        elif s.GetType() == GeomAbs_Cone and abs(s.Cone().RefRadius() - r) < 1e-6:
+            out.append("cone")
+    return out
+
+
+def test_a_machined_hole_ring_grows_square_and_the_rest_drafted(machined):
+    """The probe's crash (`GC_MakeArcOfCircle`): every sample of a ring's circle was taken for a corner and split the
+    bore into slivers. Its bore now builds square (two half cylinders), the other drafted (two half cones)."""
+    assert _bore(machined, 1, 4.0) == ["cylinder", "cylinder"]
+    assert _bore(machined, 0, 5.0) == ["cone", "cone"]
+
+
+def test_bores_are_cones_not_splines(lever):
+    """A drafted bore is the cone it is (opening by the taper away from the plane), so `faces(type=cone)` and a
+    drawing's hole callouts see it; a machined one a cylinder (above)."""
+    assert _bore(lever.built, 0, 5.0) == ["cone", "cone"] and _bore(lever.built, 1, 4.0) == ["cone", "cone"]
+    for f in _faces(lever.built, "keep", 0):
+        s = BRepAdaptor_Surface(f)
+        if s.GetType() == GeomAbs_Cone and abs(s.Cone().RefRadius() - 5.0) < 1e-6:
+            assert math.degrees(abs(s.Cone().SemiAngle())) == pytest.approx(1.0, abs=1e-9)
+
+
+def test_a_keeps_corners_are_its_turns_not_a_circles_samples():
+    c, r0, r1 = (0.0, 0.0), 5.0, 10.0
+    outer = [(r1 * math.cos(a), r1 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 145)]
+    inner = [(r0 * math.cos(a), r0 * math.sin(a)) for a in np.linspace(2 * math.pi, 0, 73)]
+    assert _corners(outer + inner) == []                      # a whole ring: its seam passed twice, no corner
+    assert len(_corners([(0, 0), (4, 0), (4, 2), (0, 2)])) == 4
+    region = Region((GrownLoop((("arc", (10.0, 0.0), (-10.0, 0.0), c, True),
+                                ("arc", (-10.0, 0.0), (10.0, 0.0), c, True))),), ())
+    brief = Brief2D(space=(), keep=(tuple(outer + inner),), avoid=(), cases=(), supports=(), thickness=1.0)
+    assert split_at_keeps(region, brief) == region            # nothing to split: no slivers
+
+
+def test_a_run_over_half_a_turn_keeps_its_direction():
+    """A hole's run of segments whose middle one ends past half a turn from its start was read clockwise by its
+    middle point alone: the snapped arc then ran the long way round, through the body (an invalid face)."""
+    c = (0.0, 0.0)
+
+    def arc(a0, a1):
+        return ("arc", (math.cos(math.radians(a0)), math.sin(math.radians(a0))),
+                (math.cos(math.radians(a1)), math.sin(math.radians(a1))), c, a1 > a0)
+
+    assert _turns_ccw([arc(-80, 100), arc(100, 123)], c)
+    assert not _turns_ccw([arc(123, 100), arc(100, -80)], c)
+
+
+# --- 5: inside corners at the casting fillet ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("thickness", [8.0, 10.0, 12.0, 20.0, 40.0])
+def test_a_flanged_pockets_floor_fillet_is_never_under_the_inside_radius(thickness):
+    """The probe's pocket floors were filleted to 0.8 x a 3mm pocket's depth, 2.4mm, under the casting's 3mm (the
+    cast-inside-corner lint). Now every fillet tried is at least the inside radius and every pocket tried deep enough
+    for the largest."""
+    rules = GrowRules(min_member=4.0, min_gap=4.0, inside_r=3.0, outside_r=1.5, tension=190.0, compression=190.0,
+                      modulus=72000.0, taper_deg=1.0)
+    brief = Brief2D(space=(), keep=(), avoid=(), cases=(), supports=(), thickness=thickness)
+    assert min(apply.FILLET_STEPS) >= 1.0
+    for c in grow_flange.candidates(brief, rules):
+        assert grow_flange.FLOOR_FILLET * grow_flange.depth(brief, c) >= max(apply.FILLET_STEPS) * rules.inside_r
+
+
+def test_a_line_run_on_from_a_machined_keep_is_named_by_it():
+    """The engine's cam cap: its seat line runs on past the machined column's corner, drawn square (the mill crosses
+    the plane), so it is named by the keep too and `machined(g.keep[0])` leaves it out of the draft lint."""
+    loop = GrownLoop((("line", (0.0, 0.0), (10.0, 0.0)), ("line", (10.0, 0.0), (14.0, 0.0)),
+                      ("arc", (14.0, 0.0), (0.0, 0.0), (7.0, 0.0), True)))
+    region = Region((loop,), ())
+    assert draft_outline.run_on_keeps(region, {0: (0,)}, {0}) == {0: (0,), 1: (0,)}
+    assert draft_outline.run_on_keeps(region, {0: (0,)}, set()) == {}
+    assert draft_outline._run_on(region, {0}) == frozenset({0, 1})
+
+
+# --- 2: face paths ----------------------------------------------------------------------------------------------------
+
+
+def test_every_printed_face_path_resolves_and_measures(lever):
+    part = lever.built.part
+    keep = resolve(part, "lever.body.keep[1]")
+    side = resolve(part, "lever.body.side[3]")
+    assert (keep.role, keep.key, side.role, side.key) == ("keep", 1, "side", 3)
+    for expr in ("lever.body.keep[0].area", "lever.body.side[3].area", "body.keep[1].area"):
+        out = measure(lever, expr)
+        assert "error" not in out and out["value"]["unit"] == "mm2" and out["value"]["value"] > 0, out
+    out = measure(lever, "lever.body.keep[2].area")
+    assert out["error"]["code"] == "unknown-path" and "keep[0] to keep[1], not keep[2]" in out["error"]["message"]
+    out = measure(lever, "lever.body.start[1].area")
+    assert "only an operation's side" not in out["error"]["message"]
+    assert "a Grow's keep[i] or side[k]" in out["error"]["message"]
+
+
+# --- 3, 8: inspect under the project's profile, the mass as built ---------------------------------------------------
+
+
+def test_inspect_reads_a_project_material_and_the_mass_as_built():
+    """The probe's `unknown-material`: inspect's grown detail read `active_profile()` outside the build's."""
+    own = Material("lever_iron", PROJECT, extends="grey_iron", values={"density": Value(7.0, DENSITY_UNIT)})
+    part = type("Own", (Lever,), {"material": "lever_iron"})()
+    out = build(part, Profile(materials={"lever_iron": own}))
+    assert out.ok, str(out)
+    got = run(ACTIONS["inspect"], out, {"path": "own.body"})
+    assert "error" not in got, got
+    mass = float(got["node"]["grown"]["mass"].rstrip("g"))
+    assert mass == pytest.approx(volume(out.built.local_body.shape) * 7.0 / 1000, rel=1e-3)
+
+
+def test_grown_ok_gives_the_mass_as_built(lever):
+    [check] = [c for c in lever.checks if c.name.startswith("grown_ok")]
+    mass = float(re.search(r"mass ([\d.]+)g as built", check.message).group(1))
+    assert mass == pytest.approx(volume(lever.built.local_body.shape) * 7.20 / 1000, rel=1e-3)
+
+
+# --- 4, 6: the rings' walls at the taper's thinnest; stock and a later bore --------------------------------------------
+
+
+def test_a_rings_wall_is_held_at_its_thinnest_after_the_taper():
+    keep = GrowKeep("hole", inner=5.0)
+    assert apply.hole_ring(keep, 4.0, TAPER, False) == pytest.approx((5.0, 5.0 + TAPER + 4.0 + TAPER))
+    assert apply.hole_ring(keep, 4.0, TAPER, True) == pytest.approx((5.0, 9.0 + TAPER))   # machined: the bore square
+    stocked = GrowKeep("hole", inner=5.0, stock=0.5)
+    assert apply.hole_ring(stocked, 4.0, TAPER, False) == pytest.approx((4.5, 5.0 + 4.0 + TAPER))
+
+
+def test_grown_ok_reads_the_rings_drafted_wall_and_the_lint_agrees(lever):
+    [check] = [c for c in lever.checks if c.name.startswith("grown_ok")]
+    walls = [float(w) for w in re.findall(r"hole \d wall ([\d.]+)mm", check.message)]
+    assert walls == pytest.approx([5.0, 4.0], abs=check_plane.WALL_TOL)
+    assert not [d for d in lever.diagnostics if d.code == "cast-thin-wall"], lever.diagnostics
+
+
+def test_a_stocked_bore_is_bored_after_and_its_wall_read_from_the_bore_as_built():
+    """Cast 9mm and bored 10mm: no `no-effect`, the wall read from the bore as finished (5mm); bored out to 12mm the
+    same ring is left 4mm, and grown_ok fails naming the hole."""
+    done = build(Stocked())
+    assert done.ok, str(done)
+    [check] = [c for c in done.checks if c.name.startswith("grown_ok")]
+    assert check.status == "pass", check.message
+    assert float(re.search(r"hole 0 wall ([\d.]+)mm", check.message).group(1)) == pytest.approx(5.0, abs=0.02)
+    over = build(Overbored())
+    [check] = [c for c in over.checks if c.name.startswith("grown_ok")]
+    assert check.status == "fail" and "hole 0 at (0.0, 0.0) has a least wall of 4.00mm, under its 5mm" in \
+        check.message, check.message
+
+
+# --- 9: refusals and Grow.pin ---------------------------------------------------------------------------------------
+
+
+class LoadInBore(Lever):
+    def loads(self) -> list:
+        return [Grow.force((0 * mm, 0 * mm), (0 * N, -900 * N))]
+
+
+class HeldInBore(Lever):
+    def supports(self) -> list:
+        return [Grow.fixed((0 * mm, 0 * mm))]
+
+
+class LoadOutside(Lever):
+    def loads(self) -> list:
+        return [Grow.force((200 * mm, 0 * mm), (0 * N, -900 * N))]
+
+
+@pytest.mark.parametrize("part, code, said", [
+    (LoadInBore, "grow-load-outside", ("in the bore of stated hole 0", "Grow.bearing(centre, r")),
+    (HeldInBore, "grow-support-outside", ("in the bore of stated hole 0", "Grow.pin(centre, r)")),
+    (LoadOutside, "grow-load-outside", ("lies outside the space",)),
+])
+def test_a_misplaced_load_or_support_is_refused_saying_where_and_what_holds_a_pin(part, code, said):
+    out = build(part())
+    [error] = [d for d in out.diagnostics if d.code.startswith("grow-")]
+    assert error.code == code and all(x in error.message for x in said), error.message
+
+
+def test_a_pinned_crank_turns_on_its_pin():
+    """`Grow.pin` holds the body by four outward contacts on the pin's circle: no moment about it, so the tail's
+    contact holds the crank's moment, and grown_ok passes it."""
+    out = build(Pinned())
+    assert out.ok, str(out)
+    [check] = [c for c in out.checks if c.name.startswith("grown_ok")]
+    assert check.status == "pass", check.message
+    f = out.built.part.body
+    brief, _ = apply.brief_of(f, lambda ref: local_frame(out.built.local_body, out.built.datums, ref, f,
+                                                        out.built.roles))
+    pins = [(p, fixes) for p, fixes in brief.supports if fixes in ("u+", "v+", "u-", "v-") and math.hypot(*p) < 6]
+    assert sorted(fixes for _, fixes in pins) == ["u+", "u-", "v+", "v-"]
+    assert all(math.hypot(*p) == pytest.approx(5.0) for p, _ in pins)
+
+
+# --- the reply's words: what governs, an unjudged edge Kt --------------------------------------------------------------
+
+
+def test_a_body_far_above_its_margin_says_what_set_its_size(lever):
+    [check] = [c for c in lever.checks if c.name.startswith("grown_ok")]
+    assert "far above 3" in check.message and "min_member governs" in check.message, check.message
+    assert "edge Kt" in check.message, check.message
+
+
+# --- the store: the drawn solid and the layout kept --------------------------------------------------------------------
+
+
+def test_the_drawn_solid_is_kept_so_a_rebuild_does_not_make_it_again(lever, monkeypatch):
+    def refused(*args, **kwargs):
+        raise AssertionError("drawn again")
+
+    monkeypatch.setattr(apply, "drafted", refused)
+    again = evaluate(Lever())
+    assert volume(again.local_body.shape) == pytest.approx(volume(lever.built.local_body.shape), rel=1e-9)
+
+
+class Failing(Lever):
+    """The lever with a later feature that fails: a second cut of the bore the Grow already cut (`no-effect`)."""
+
+    def build(self):
+        super().build()
+        self.again_at = Datum.frame(at=(0 * mm, 0 * mm, 11 * mm), normal="+z")
+        self.again = Holes(10 * mm, depth=12 * mm, at=[(0 * mm, 0 * mm)]).through(self.again_at)
+
+
+def test_a_failed_later_feature_costs_no_new_layout_or_solid(lever, monkeypatch):
+    """The probe's 1m39s after a failed `Holes`: the layout and the drawn solid are read back from the store, so a
+    build whose later feature fails, and the next one, make neither again."""
+    def refused(*args, **kwargs):
+        raise AssertionError("laid out or drawn again")
+
+    monkeypatch.setattr(apply, "_memo", {})
+    monkeypatch.setattr(apply.grow_layout, "layout", refused)
+    monkeypatch.setattr(apply, "drafted", refused)
+    out = build(Failing())
+    assert [d.code for d in out.diagnostics if d.level == "error"] == ["no-effect"], out.diagnostics
+
+
+# --- the help and the lints' wording, the built-in cast aluminium ------------------------------------------------------
+
+
+def test_the_compression_ratio_is_said_to_be_grey_irons_alone():
+    from aicad.kits.cast.cast_rules import (
+        compression_ratio,
+        fillet_citation,
+        grow_text,
+        wall_citation,
+    )
+
+    assert "for grey iron the" in grow_text() and "any other cast metal" in grow_text()
+    assert compression_ratio("aluminium_a356") == 1.0
+    assert "grey iron" in wall_citation("grey_iron") and "grey iron" not in wall_citation("aluminium_a356")
+    assert "Bowmanville" not in fillet_citation("aluminium_a356")
+
+
+def test_cast_aluminium_is_built_in_with_its_sources():
+    from aicad.structure.data import material
+
+    a356 = material("aluminium_a356")
+    assert (a356.e.value, a356.yield_.value) == (72400.0, 190.0)
+    assert "EN 1706" in a356.yield_.source.where and a356.yield_.source.url
+    assert a356.e.source.url and "unread" not in (a356.e.source.note or "") + (a356.yield_.source.note or "")
+
+
+def test_the_grow_help_tells_stock_and_pin():
+    from aicad.grow_help import grow_text
+
+    text = grow_text()
+    for said in ("stock=", "Grow.pin(centre, r)", "grow-support-outside", "as built"):
+        assert said in text, said
+
+
+def _ell(r: float) -> Region:
+    """An L, its inside corner an arc of radius `r` (the body on its outside: clockwise on the counter-clockwise loop)."""
+    segs = (("line", (0.0, 0.0), (20.0, 0.0)), ("line", (20.0, 0.0), (20.0, 10.0)),
+            ("line", (20.0, 10.0), (10.0 + r, 10.0)), ("arc", (10.0 + r, 10.0), (10.0, 10.0 + r), (10.0 + r, 10.0 + r), False),
+            ("line", (10.0, 10.0 + r), (10.0, 20.0)), ("line", (10.0, 20.0), (0.0, 20.0)),
+            ("line", (0.0, 20.0), (0.0, 0.0)))
+    return Region((GrownLoop(segs),), ())
+
+
+@pytest.mark.parametrize(("r", "is_tight"), [(0.9, True), (2.95, True), (2.99, False), (3.0, False), (5.0, False)])
+def test_an_evened_fit_with_an_inside_arc_under_the_casting_fillet_is_tight(r, is_tight):
+    rules, brief = types.SimpleNamespace(inside_r=3.0), types.SimpleNamespace(holes=())
+    assert forms_even.tight(_ell(r), brief, rules) is is_tight
+    # a stated hole's bore is a bore, not an inside corner; a process with no inside radius has none
+    bore = types.SimpleNamespace(holes=(((10.0 + r, 10.0 + r), r, None),))
+    assert not forms_even.tight(_ell(r), bore, rules)
+    assert not forms_even.tight(_ell(r), brief, types.SimpleNamespace(inside_r=0.0))
+
+
+def test_a_degenerate_arc_samples_to_a_bounded_count():
+    """A near-parallel solve's arc (radius 1e9 over a few mm: the fuzz's 419 GiB linspace) is sampled at most
+    `SAMPLES_MAX` + 1 points, its ends exact."""
+    arc = ("arc", (0.0, 0.0), (5.0, 0.0), (2.5, -1e9), False)
+    pts = grow_form.segment_points(arc, 0.01)
+    assert len(pts) <= grow_form.SAMPLES_MAX + 1
+    assert tuple(pts[0]) == (0.0, 0.0) and tuple(pts[-1]) == (5.0, 0.0)
+    big = ("arc", (0.0, 1e9), (1e9, 0.0), (0.0, 0.0), False)   # three quarters of a turn of radius 1e9
+    assert len(grow_form.segment_points(big, 0.01)) == grow_form.SAMPLES_MAX + 1
+    assert len(grow_form.segment_points(("line", (0.0, 0.0), (1e12, 0.0)), 0.01)) == grow_form.SAMPLES_MAX + 1
+
+
+def test_a_tight_inside_arc_is_opened_to_the_inside_radius():
+    rules, brief = types.SimpleNamespace(inside_r=3.0), types.SimpleNamespace(holes=())
+    region = forms_even.opened(_ell(0.9), brief, rules)
+    assert not forms_even.tight(region, brief, rules)
+    arcs = [s for s in region.outer[0].segments if s[0] == "arc"]
+    assert len(arcs) == 1 and math.isclose(math.dist(arcs[0][1], arcs[0][3]), 3.0)
+    assert np.allclose(arcs[0][1], (13.0, 10.0)) and np.allclose(arcs[0][2], (10.0, 13.0))
+    # the loop still closes: each segment ends where the next starts
+    segs = region.outer[0].segments
+    assert all(np.allclose(a[2], b[1]) for a, b in zip(segs, segs[1:] + segs[:1]))
+
+
+def test_a_jog_in_a_fit_is_opened_over_its_two_arcs():
+    """The bell crank's fit: a line, a 0.1mm arc of r 0.886 inside, another out, a line 3deg off the first (an
+    S-bend of the fit, under the casting's fillet): the fillet of the inside radius runs over both arcs."""
+    a = ("line", (8.886, -10.042), (35.60699057026908, -5.133001453825674))
+    jog_in = ("arc", a[2], (35.707, -5.12), (35.767, -6.005), False)
+    jog_out = ("arc", (35.707, -5.12), (35.807, -5.11), (35.597, -3.523), True)
+    b = ("line", (35.807, -5.11), (42.837, -4.183))
+    segs = (("line", (0.0, 0.0), a[1]), a, jog_in, jog_out, b, ("line", b[2], (0.0, 0.0)))
+    rules, brief = types.SimpleNamespace(inside_r=3.0), types.SimpleNamespace(holes=())
+    region = Region((GrownLoop(segs),), ())
+    assert forms_even.tight(region, brief, rules)
+    opened = forms_even.opened(region, brief, rules)
+    out = opened.outer[0].segments
+    assert not forms_even.tight(opened, brief, rules) and len(out) == len(segs) - 1
+    assert all(np.allclose(p[2], q[1]) for p, q in zip(out, out[1:] + out[:1]))

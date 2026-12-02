@@ -6,6 +6,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.cards._core import Source
+from aicad.errors import AicadError
 
 INCH = 25.4  # mm
 
@@ -156,3 +157,27 @@ def inch_text(mm_value: float) -> str:
     g = gcd(eighths, 8)
     frac = f"{eighths // g}/{8 // g}"
     return f"{whole}-{frac}in" if whole else f"{frac}in"
+
+
+# --- a grown weldment (grown bodies spec §5a: `Process.grow`) -----------------------------------------------------
+
+
+def grow_rules(part, profile, plane):
+    """The tube process's `Process.grow`: refused (`grow-process`). A grown body's members are drawn as solid strips
+    of their width, so a stocked tube's OD read as a solid width would overrate it many times over; tube sections in
+    the layout and the check come later (spec §5a's carry-over)."""
+    raise AicadError(f"{part.path} is a tube weldment (process \"tube\"): a grown body's members are drawn as solid "
+                     "strips; tube sections come later. Grow it as a cut plate (process \"cut\") or a casting, or "
+                     "lay its tubes out by hand", code="grow-process", path=part.path)
+
+
+def grow_text() -> str:
+    """`aicad help grow_weld` (MCP aicad://reference/grow_weld): a grown weldment, refused for now."""
+    return "\n".join([
+        "A grown weldment (process = \"tube\"): refused, grow-process (aicad help grow)",
+        "",
+        "A grown body's members are drawn as solid strips of their width, so a stocked tube's OD read as a solid",
+        "width would overrate it many times over. Grow it as a cut plate (process = \"cut\", aicad help grow_cut) or",
+        "a casting, or lay its tubes out by hand (weld.frame_checks checks them). Tube sections in the layout's",
+        "sizing, the form and grown_ok, members snapped to the stocked sizes and joints at the nodes, come later.",
+    ])

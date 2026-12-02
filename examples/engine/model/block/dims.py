@@ -29,9 +29,10 @@ CORE_PLUG_Z = 150.0
 
 # the main caps and their bolts
 CAP_SEAT_Y = 48.0       # the cap's register, each side of the middle
-CAP_H = 40.0            # the cap's depth under the joint (z 0)
+CAP_H = 50.0            # the cap's depth under the joint (z 0): 24mm under the bore, the depth the plane-stress read
+#                         of the grown cap asks for at margin 3 (40 left 13mm: a solid cap reached a margin of 2.1)
 CAP_BOLT_Y = 38.0       # the cap bolts each side of the middle
-CAP_BOLT = 60.0         # ISO 4017 M10 x 60: 40 through the cap, 20 (2d in grey iron) into the bulkhead's tap
+CAP_BOLT = 70.0         # ISO 4017 M10 x 70: 50 through the cap, 20 (2d in grey iron) into the bulkhead's tap
 CAP_TAP_DEPTH = 26.0
 CAP_TAP_THREAD = 21.0
 
@@ -77,3 +78,16 @@ DOWEL = "ISO 2338 10 m6"
 DOWEL_LEN = 20.0
 DOWEL_HOLE = 12.0       # how deep each goes into the deck
 DOWELS = ((-168.0, -50.0), (168.0, 50.0))
+
+# the engine mounts' bosses (model/mounts), one each side on the skirt at main 2's bulkhead, under the crank's axis
+# (in the skirt's half of the mould: drawn down from the axis, drafted); each face milled flat, square to y, and
+# tapped for its bracket's two M10s
+MOUNT_X = -86.0          # main 2's bulkhead
+MOUNT_BOSS_W = 60.0      # along x: the mount bracket's thickness (model/mounts/dims.py)
+MOUNT_BOSS_Y = (86.0, 106.0)  # from inside the skirt's wall (its bay at 84) out, before the face is milled
+MOUNT_BOSS_Z = (-45.0, 0.0)   # from the crank's axis down
+MOUNT_BOSS_DRAFT = 1.5   # deg
+MOUNT_FACE_Y = 104.0     # the milled face
+MOUNT_BOLT_Z = (-35.0, -10.0)  # its two M10 taps
+MOUNT_TAP_DEPTH = 18.0
+MOUNT_TAP_THREAD = 15.0

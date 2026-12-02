@@ -36,6 +36,8 @@ from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
+from aicad.core.grow import Grow
+from aicad.kernel.grow.apply import grown_solid, recording
 from aicad.core.wording import and_list as _listed
 
 
@@ -1057,6 +1059,21 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     return new if body is None else fuse(body, new, feature)
 
 
+def _apply_grow(feature: Grow, body: TaggedShape | None, datums: dict, roles: dict,
+                drilled: dict | None) -> TaggedShape:
+    """A `Grow` (`aicad.core.grow`): its brief laid out and drawn in its plane, swept into a solid
+    (`kernel.grow.apply.grown_solid`), fused to the body. The plane's frame and its ports' as it read them go in
+    `drilled` (`grow.apply.recording`), where `grown_ok` reads them back, never off the finished body."""
+    frame_of = lambda ref: _local_frame(body, datums, ref, feature, roles)  # noqa: E731
+    if drilled is not None:
+        frame_of = recording(feature, frame_of, drilled)
+    new = grown_solid(feature, frame_of, active_profile(),
+                      lambda solid, plane: _placed_frames(solid, feature, plane, feature.thickness, "start", "end"))
+    _note_tool(feature, None, new.shape, curved=True)
+    record_roles(roles, new, feature)
+    return new if body is None else fuse(body, new, feature)
+
+
 def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `HelicalSweep` (G2a spec §1.2): the profile in its frame's axial half-plane, the run [0, length] along +n
     (a cut's [-length, 0]) kept 0.01mm inside the body's material along the axis in the annulus the profile
@@ -1285,6 +1302,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_sweep(feature, body, datums, roles)
     if isinstance(feature, Skin):
         return _apply_skin(feature, body)
+    if isinstance(feature, Grow):
+        return _apply_grow(feature, body, datums, roles, drilled)
     if isinstance(feature, Thread):
         return _apply_thread(feature, body, datums, roles, notes, drilled)
     if isinstance(feature, Holes):

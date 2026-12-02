@@ -4,7 +4,8 @@
 process = "none"
 material = "steel"
 
-# grey iron for the block and caps: EN-GJL-250 (the built-in grey_iron). The rest are declared here.
+# grey iron for the block and caps: EN-GJL-250 (the built-in grey_iron); cast aluminium the built-in aluminium_a356.
+# The rest are declared here.
 [materials.steel_42crmo4]
 density = "7.85g/cm3"      # the forged crankshaft and connecting rods (EN 10083-3 42CrMo4, quenched and tempered)
 
@@ -17,10 +18,8 @@ density = "2.68g/cm3"      # the pistons: a hypereutectic-near Al-Si12CuMgNi for
 [materials.cast_iron_piston_ring]
 density = "7.3g/cm3"       # the rings: grey cast iron, the top ring nitrided steel in practice (unread)
 
-# the head and the valvetrain
-[materials.aluminium_a356]
-density = "2.68g/cm3"      # the head and the cam caps: EN AC-42100 (AlSi7Mg0.3, A356), sand cast, T6
-
+# the head and the valvetrain: the head and the cam caps are the built-in aluminium_a356 (EN AC-42100, AlSi7Mg0.3,
+# sand cast T6; the cam caps are grown on it)
 [materials.steel_c45]
 density = "7.85g/cm3"      # the camshafts: EN 10083-2 C45, forged, the lobes induction hardened
 

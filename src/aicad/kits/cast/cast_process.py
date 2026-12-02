@@ -49,6 +49,6 @@ CAST = Process("cast", "sand casting (machined where marked: machined(), and its
                pack="aicad.kits.cast.kernel.fab_cast", drawing="aicad.kits.cast.kernel.fab_cast:drawing_notes",
                scopable=("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                          "hole-edge"),
-               blank="aicad.kits.cast.kernel.cast_lints:blank")
+               blank="aicad.kits.cast.kernel.cast_lints:blank", grow="aicad.kits.cast.cast_rules:grow_rules")
 
 PROCESSES = (CAST,)  # the kit's `processes`, in this order

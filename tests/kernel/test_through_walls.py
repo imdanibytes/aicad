@@ -164,7 +164,7 @@ def test_until_next_grows_a_boss_to_the_wall_above_it():
 
 
 @pytest.mark.parametrize("make, words", [
-    (lambda b: Holes(3 * mm, 5 * mm, until="all"), "depth or until"),
+    (lambda b: Holes(3 * mm, 5 * mm, until="next"), "depth or until"),
     (lambda b: Holes(3 * mm, until="far"), '"next"'),
     (lambda b: Extrude(Sketch.circle(2 * mm).on(b.end), until="all"), "a cut"),
     (lambda b: Extrude(Sketch.circle(2 * mm).on(b.end), cut=True, until="next", offset=1 * mm), "names none"),

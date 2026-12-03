@@ -198,6 +198,30 @@ def test_a_warning_is_allowed_with_a_reason():
     assert warned and warned[0].suppressed_reason == "a fixed test rig"
 
 
+def test_a_warning_allowed_on_its_belt_leaves_a_second_belt_s():
+    """#58.3: a belt rule's warning flags its belt, so `allow("belt-tensioner", on=<the belt>)` covers that belt's
+    alone: of two axes with no tensioner, the other's still warns; its message names the scoped form."""
+    from aicad.diagnostics import scopable
+
+    class Fixed(Axis):
+        tensioned = False
+
+    class Two(Assembly):
+        def build(self):
+            self.x = Fixed()
+            self.y = Fixed().at(0 * mm, 0 * mm, 50 * mm)
+            self.allow("belt-tensioner", on=self.x.belt, reason="a fixed test rig")
+
+    assert {"belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align"} <= set(scopable())
+    result = build(Two())
+    warned = {d.path: d for d in result.diagnostics if d.code == "belt-tensioner"}
+    assert set(warned) == {"two.x", "two.y"}, warned
+    assert warned["two.x"].suppressed_reason == "a fixed test rig" and warned["two.y"].suppressed_reason is None
+    assert warned["two.x"].subject == ("two.x.belt",), warned["two.x"].subject
+    assert "allow('belt-tensioner', on=self.belt, reason=...)" in warned["two.y"].message, warned["two.y"].message
+    assert not [u for u in result.diagnostics if u.code == "unused-allow"]
+
+
 @pytest.mark.parametrize("attrs, rule, words", [
     ({"travel": (0 * mm, 0.8 * mm)}, "tensioner", "its range takes up 1.6mm of belt; it needs"),
     ({"lockable": False}, "tensioner", "a free spring on an axis that reverses"),
@@ -483,3 +507,18 @@ def test_a_placed_turned_axis_judges_its_spans_in_its_own_axes():
     result = build(Outer())
     spans = next(c for c in result.checks if c.name.endswith(": spans"))
     assert spans.status == "pass" and spans.warns is None, spans.message
+
+
+def test_a_belt_rule_s_allow_hint_names_the_belt_from_its_declaring_part():
+    """The hint's `on=` is the belt's path below the part that declared the rule (`self.x.belt` for a child's belt),
+    `<the belt>` where that part is not above it (the review's minor: `self.{belt.name}` misnamed a belt that is not
+    a direct attribute)."""
+    from types import SimpleNamespace
+
+    from aicad.kits.mech.kernel.belt_measured import _on
+
+    belt = SimpleNamespace(path="rig.x.belt", name="belt")
+    assert _on(belt, SimpleNamespace(path="rig")) == "self.x.belt"
+    assert _on(belt, SimpleNamespace(path="rig.x")) == "self.belt"
+    assert _on(belt, SimpleNamespace(path="rig.xx")) == "<the belt>"
+    assert _on(belt, None) == "<the belt>"

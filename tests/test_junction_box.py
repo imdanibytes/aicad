@@ -30,10 +30,13 @@ def test_it_builds_and_reports_only_the_long_pins(result):
     assert result.built is not None
     assert not [d for d in result.diagnostics if d.level == "error"]
     warned = [d for d in result.diagnostics if d.level == "warning"]
-    assert [d.code for d in warned] == ["mould-core-pin", "mould-core-pin"], [(d.code, d.message[:150]) for d in warned]
-    rim, back = sorted(warned, key=lambda d: d.message)
-    assert ".bores[" in rim.message and "14.8mm deep, 5.95 x" in rim.message and "(2 holes)" in rim.message
-    assert ".plugs[" in back.message and "25.2mm deep, 10.2 x" in back.message and "(4 holes)" in back.message
+    # one finding per pin, each instance its own subject (findings and allows round two): the rim's two, the back's four
+    assert [d.code for d in warned] == ["mould-core-pin"] * 6, [(d.code, d.message[:150]) for d in warned]
+    assert sorted(d.subject for d in warned) == [("bores[0]",), ("bores[1]",), ("plugs[0]",), ("plugs[1]",),
+                                                 ("plugs[2]",), ("plugs[3]",)], [d.subject for d in warned]
+    for d in warned:
+        deep = "14.8mm deep, 5.95 x" if ".bores[" in d.message else "25.2mm deep, 10.2 x"
+        assert deep in d.message and "holes)" not in d.message, d.message
     assert [d.code for d in result.diagnostics if d.level == "info"] == ["cut-stops-at-wall"]
 
 

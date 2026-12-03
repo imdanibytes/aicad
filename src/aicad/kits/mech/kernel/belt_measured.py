@@ -26,6 +26,17 @@ def tensioner_moves(node: Built, belt, position: float) -> dict:
     return {rel(node, p): move for p in slide.moving}
 
 
+ON = "<the belt>"  # a warning's allow hint's target where the declaring part is not known
+
+
+def _on(belt, owner) -> str:
+    """How the part `owner` declaring a belt rule names `belt` in `allow(on=)`: `self.` and its path below `owner`
+    (`self.x.belt` for a belt of its child `x`), else `ON`."""
+    if owner is None or not belt.path.startswith(owner.path + "."):
+        return ON
+    return "self." + belt.path[len(owner.path) + 1:]
+
+
 def _plain(q: Quantity) -> Quantity:
     """A `Sourced` datasheet value as a plain Quantity: a record's value, stored as the verdict cache stores one."""
     return Quantity(q.value, q.dim)
@@ -44,7 +55,7 @@ def _loaded(belt) -> list[int]:
 NO_PULLEY = (PASS, "no loaded pulley among the wraps: toothed idlers are exempt (Gates LP&P pp. 68, 104)", None, None)
 
 
-def _teeth(solved, belt) -> tuple:
+def _teeth(solved, belt, on: str = ON) -> tuple:
     if not _loaded(belt):
         return NO_PULLEY
     worst, lines = None, []
@@ -64,18 +75,19 @@ def _teeth(solved, belt) -> tuple:
     if n < dd.MESH_TEETH:
         return PASS, (f"{label} has {n} teeth in mesh over its {arc:.4g}deg of wrap: Gates derates it x"
                       f"{dd.teeth_factor(n):g} under 6 ({src}); six need {need:.4g}deg on a {teeth}T: wrap it further, "
-                      f"or allow('belt-mesh', reason=...)"), "belt-mesh", n
+                      f"or allow('belt-mesh', on={on}, reason=...)"), "belt-mesh", n
     return PASS, f"{'; '.join(lines)}: at least 6 on each loaded pulley ({src})", None, n
 
 
-def _wrap(solved, belt) -> tuple:
+def _wrap(solved, belt, on: str = ON) -> tuple:
     if not _loaded(belt):
         return NO_PULLEY
     low = [(solved.arc_deg(i), belt.wraps[i].spec.label) for i in _loaded(belt)]
     arc, label = min(low)
     if arc < dd.MIN_WRAP.value:
         return PASS, (f"{label} is wrapped {arc:.4g}deg, under Gates' 60deg on a loaded sprocket (p. 68: belt "
-                      f"ratcheting): wrap it further, or allow('belt-mesh', reason=...)"), "belt-mesh", arc * deg
+                      f"ratcheting): wrap it further, or "
+                      f"allow('belt-mesh', on={on}, reason=...)"), "belt-mesh", arc * deg
     return PASS, f"{label} wrapped {arc:.4g}deg: at least 60deg (Gates LP&P p. 68)", None, arc * deg
 
 
@@ -99,7 +111,7 @@ def _smallest(solved, belt) -> tuple:
     return PASS, f"the smallest toothed wrap, {label}, has {n} teeth: at least 12 (Gates Table 9)", None, n
 
 
-def _idlers(solved, belt) -> tuple:
+def _idlers(solved, belt, on: str = ON) -> tuple:
     smooth = [(i, w) for i, w in enumerate(belt.wraps) if not w.spec.teeth]
     if not smooth:
         return PASS, "no smooth idler", None, None
@@ -111,7 +123,8 @@ def _idlers(solved, belt) -> tuple:
             if od < least.value - 1e-9:
                 return PASS, (f"{w.spec.label} runs on the belt's {side}, under {least.value:g}mm for a smooth "
                               f"{belt.spec.profile} idler there ({least.source.title}: noise and belt wear): a "
-                              f"larger roller, or allow('belt-idler', reason=...)"), "belt-idler", od * mm
+                              f"larger roller, or "
+                              f"allow('belt-idler', on={on}, reason=...)"), "belt-idler", od * mm
         names = ", ".join(f"{w.spec.label} on its {solved.side(i)}" for i, w in smooth)
         return PASS, (f"{names}: each at least the {belt.spec.profile} profile's smooth idler size ({back.value:g}mm "
                       f"on the back, {inside.value:g}mm on the teeth: {back.source.title})"), None, None
@@ -122,15 +135,17 @@ def _idlers(solved, belt) -> tuple:
             if side == "teeth":
                 return PASS, (f"{w.spec.label} runs on the belt's teeth, under Gates' {least} for a smooth idler there "
                               f"(Table 9: 'noise and belt wear may occur'): a toothed idler (20T: Idler(20)), a "
-                              f"Ø25.4 smooth one, or allow('belt-idler', reason=...)"), "belt-idler", od * mm
+                              f"Ø25.4 smooth one, or "
+                              f"allow('belt-idler', on={on}, reason=...)"), "belt-idler", od * mm
             return PASS, (f"{w.spec.label} runs on the belt's back, under Gates' {least} for a flat backside idler "
-                          f"(Table 9: noise and wear): a stack of F695 (Ø13), or allow('belt-idler', reason=...)"), \
+                          f"(Table 9: noise and wear): a stack of F695 (Ø13), or "
+                          f"allow('belt-idler', on={on}, reason=...)"), \
                 "belt-idler", od * mm
     names = ", ".join(f"{w.spec.label} on its {solved.side(i)}" for i, w in smooth)
     return PASS, f"{names}: each at least Gates' smooth idler size (Table 9)", None, None
 
 
-def _faces(solved, belt) -> tuple:
+def _faces(solved, belt, on: str = ON) -> tuple:
     """A loaded pulley's face at least the belt + Gates' Table 23 allowance; an idler's at least the belt's width
     (aicad's rule: no table gives one); a note for a long span with an unflanged wrap (Gates pp. 62-63: 12 x the small
     sprocket's diameter)."""
@@ -147,7 +162,7 @@ def _faces(solved, belt) -> tuple:
         if w.spec.face < need - 1e-9:
             rubs = "rubs its flanges" if w.spec.flanged else "overhangs its edge"
             return PASS, (f"{w.spec.label}'s face is {w.spec.face:g}mm, under {rule}: the belt {rubs}: a wider face, "
-                          f"or allow('belt-face', reason=...)"), "belt-face", w.spec.face * mm
+                          f"or allow('belt-face', on={on}, reason=...)"), "belt-face", w.spec.face * mm
     sprockets = [w.spec.pd for w in belt.wraps if w.spec.teeth] or [w.spec.od for w in belt.wraps]
     small = min(sprockets)
     longest = max(sp.length for sp in solved.path.spans)
@@ -201,7 +216,7 @@ def _snap(x: float) -> float:
     return 0.0 if abs(x) < 1e-9 else x
 
 
-def _spans(solved, belt, slide, node) -> tuple:
+def _spans(solved, belt, slide, node, on: str = ON) -> tuple:
     """The clamps' spans against `slide` (G2b round 2, the coordinator's decision): judged by the loop's length change
     over the whole stroke (`_stroke`), as the tension it adds or takes away, ΔT = EA·|ΔL|/L: an error past
     `drive_data.stroke_limit` (ΔT over Gates' minimum running tension, Table 7: the belt goes slack or overloads
@@ -220,7 +235,8 @@ def _spans(solved, belt, slide, node) -> tuple:
         if angle > limit + 1e-9:
             return PASS, (f"the clamps' spans are {angle:.3g}deg apart, over Gates' 1/4 (p. 64, read as degrees: "
                           f"assumed): the belt tracks toward lower tension (Gates); give belt_ok(belt, slide=...) to "
-                          f"judge the length change over the stroke ({REHORST}), or allow('belt-align', reason=...)"), \
+                          f"judge the length change over the stroke ({REHORST}), or "
+                          f"allow('belt-align', on={on}, reason=...)"), \
                 "belt-align", angle * deg, record
         return PASS, (f"the clamps' spans are parallel, within {limit:g}deg (give belt_ok(belt, slide=...) to judge "
                       f"them against the slide)"), None, angle * deg, record
@@ -251,7 +267,8 @@ def _spans(solved, belt, slide, node) -> tuple:
     if angle > limit + 1e-9:
         return PASS, (f"span not parallel to the slide ({angle:.3g}deg): the belt tracks toward lower tension (Gates); "
                       f"over 1/4deg (Gates p. 64, read as degrees: assumed); {change}, under Gates' minimum running "
-                      f"tension {least:.3g}N (Table 7): {fix}, or allow('belt-align', reason=...)"), "belt-align", \
+                      f"tension {least:.3g}N (Table 7): {fix}, or "
+                      f"allow('belt-align', on={on}, reason=...)"), "belt-align", \
             angle * deg, record
     return PASS, (f"the clamps' spans run with the slide ({angle:.3g}deg, within 1/4deg: Gates p. 64, read as degrees, "
                   f"assumed): {change}, under Gates' minimum running tension {least:.3g}N (Table 7)"), None, \
@@ -360,18 +377,19 @@ def _length(solved, belt, node) -> tuple:
                   f"a tensioner whose range reaches one (tensioner=)"), None, solved.length * mm
 
 
-def _tensioner(solved, belt, node, slack) -> tuple:
+def _tensioner(solved, belt, node, slack, on: str = ON) -> tuple:
     spec = belt.spec
     if belt.tensioner is None:
         why = ("its clamps adjust in whole teeth, 2mm (Prusa moves the belt 1-2 teeth): add a screw tensioner (an "
                "idler on a slot, a pull screw) and give tensioner=" if not belt.closed else
                "a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=")
-        return PASS, f"no tensioner: {why}, or allow('belt-tensioner', reason=...)", "belt-tensioner", None
+        return PASS, (f"no tensioner: {why}, or "
+                      f"allow('belt-tensioner', on={on}, reason=...)"), "belt-tensioner", None
     if not belt.lockable:
         return PASS, (f"{belt.tensioner!r} is a free spring on an axis that reverses: Gates says a dynamic "
                       f"spring-loaded idler is 'never recommended for belt drive applications that reverse rotational "
                       f"direction' (p. 68): lock it after tensioning (lockable=True), or "
-                      f"allow('belt-tensioner', reason=...)"), "belt-tensioner", None
+                      f"allow('belt-tensioner', on={on}, reason=...)"), "belt-tensioner", None
     lo, hi = _range_lengths(node, belt)
     given = abs(hi - lo)
     L = solved.purchase
@@ -388,7 +406,8 @@ def _tensioner(solved, belt, node, slack) -> tuple:
               f"{f'+ {tol:.3g}mm length tolerance (Table 11) ' if tol else ''}+ 2 x {slack_mm:g}mm installation slack")
     if given < need - 1e-9:
         return PASS, (f"its range takes up {given:.3g}mm of belt; it needs {need:.3g}mm: {budget}: lengthen its range "
-                      f"(Gates pp. 66-67), or allow('belt-tensioner', reason=...)"), "belt-tensioner", inputs
+                      f"(Gates pp. 66-67), or "
+                      f"allow('belt-tensioner', on={on}, reason=...)"), "belt-tensioner", inputs
     return PASS, f"its range takes up {given:.3g}mm of belt, at least {need:.3g}mm: {budget}", None, inputs
 
 
@@ -417,7 +436,7 @@ def _tension(solved, belt) -> tuple:
 TINY = 1e-9  # mm: a slack this small is none (numeric tolerance)
 
 
-def _frame(solved, belt, node, profile, declared, reader) -> tuple:
+def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple:
     """The frame rule (E1 spec §3): the belt's tension alone on the parts that close its loop (`kernel.structure`),
     both bounds: the belt slackens by Σ F·δ / T as the frame gives; the tensioner must take that up, else it reaches
     only the tension at which its travel takes up the frame's give and the belt's own stretch, given / (slack/T +
@@ -465,7 +484,8 @@ def _frame(solved, belt, node, profile, declared, reader) -> tuple:
             return PASS, (f"{closes}; no tensioner takes it up, and that moves its tension by more than Gates' minimum "
                           f"running tension {_n(belt.spec.t_min.value)} ({_mm(most)} on this belt: T_min·L/EA, "
                           f"Tables 6 and 7): add a tensioner (an idler on a slot, a pull screw; tensioner=), or "
-                          f"stiffen the frame between the wraps, or allow('belt-tensioner', reason=...)"), \
+                          f"stiffen the frame between the wraps, or "
+                          f"allow('belt-tensioner', on={on}, reason=...)"), \
                 "belt-tensioner", slack["rigid"] * mm, inputs
         return PASS, (f"{closes}; no tensioner takes it up, within the {_mm(most)} that moves its tension by Gates' "
                       f"minimum running tension (T_min·L/EA)"), None, slack["rigid"] * mm, inputs
@@ -508,31 +528,33 @@ def _frame(solved, belt, node, profile, declared, reader) -> tuple:
         inputs
 
 
-def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None):
-    """`decl` (a `BeltRule`) on `node`'s belt."""
+def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None, owner=None):
+    """`decl` (a `BeltRule`) on `node`'s belt; `owner`, the part declaring it, names the belt in a warning's allow
+    hint (`_on`)."""
     from aicad.kernel.measure import _result
 
     belt = decl.belt
+    on = _on(belt, owner)
     solved = solve_belt(node, belt)
     rule = decl.rule
     inputs, code = (), None
     if rule == "frame":
-        status, message, warns, measured, inputs = _frame(solved, belt, node, profile, declared, reader)
+        status, message, warns, measured, inputs = _frame(solved, belt, node, profile, declared, reader, on)
         return _result(node, decl, status, message, measured, None, warns=warns, inputs=inputs)
     if rule == "teeth":
-        status, message, warns, measured = _teeth(solved, belt)
+        status, message, warns, measured = _teeth(solved, belt, on)
     elif rule == "wrap":
-        status, message, warns, measured = _wrap(solved, belt)
+        status, message, warns, measured = _wrap(solved, belt, on)
     elif rule == "smallest":
         status, message, warns, measured = _smallest(solved, belt)
     elif rule == "idlers":
-        status, message, warns, measured = _idlers(solved, belt)
+        status, message, warns, measured = _idlers(solved, belt, on)
     elif rule == "faces":
-        status, message, warns, measured = _faces(solved, belt)
+        status, message, warns, measured = _faces(solved, belt, on)
     elif rule == "clamps":
         status, message, warns, measured = _clamps(solved, belt)
     elif rule == "spans":
-        out = _spans(solved, belt, decl.slide, node)
+        out = _spans(solved, belt, decl.slide, node, on)
         status, message, warns, measured, inputs = out[:5]
         code = out[5] if len(out) > 5 else None  # a slide's end the belt cannot be routed at: bad-belt
     elif rule in ("length", "tensioner"):
@@ -540,7 +562,7 @@ def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None)
             if rule == "length":
                 status, message, warns, measured = _length(solved, belt, node)
             else:
-                status, message, warns, inputs = _tensioner(solved, belt, node, decl.slack)
+                status, message, warns, inputs = _tensioner(solved, belt, node, decl.slack, on)
                 measured, inputs = None, inputs or ()
         except _Unroutable as end:
             message = (f"at the tensioner's end {end.position:g}mm, the belt can't be routed: {end.message}: "
@@ -567,4 +589,4 @@ def run_belt_rule(node, decl, call):
     else:
         home = _home(node, decl.belt, decl)
     return _reported(node, measure_belt_rule(home, decl, call.profile, call.declared,
-                                             run_reader(node, call.profile)))
+                                             run_reader(node, call.profile), owner=node.part))

@@ -46,7 +46,7 @@ pass both files to `compare`. An option that cannot build stays out of
 | bought-in hardware (hinges, a stay, anchors) | a `buy(...)` row with its size, count and `why`, in `checks()` |
 | an orientation (which way up, which side out) | a render, and a port's `load=` the lints read |
 | two parts fit | `no_interference`, `gap`, `fits` |
-| a lint is wrong here | the measured reason, in `allow(..., on=port, reason=...)` |
+| a lint is wrong here | the measured reason, in `allow(..., on=port, reason=...)`; `on=[a, b]` for several, `on=a, with_=b` for one corner, break-out or overlap between two (the diagnostic's `subject` names what it flags) |
 
 ## Bought-in hardware
 

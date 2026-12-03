@@ -66,7 +66,7 @@ def test_each_motors_driver_current_warning_is_allowed_with_its_reason(result):
     # W3 fix batch 15 (review M1): the allow is the board's alone, not the whole plotter's
     root = result.built.part
     scoped = [a for a in root.scoped_allows if a.code == "driver-current"]
-    assert [a.on for a in scoped] == [root.board] and "driver-current" not in root.allows, (scoped, root.allows)
+    assert [a.on for a in scoped] == [(root.board,)] and "driver-current" not in root.allows, (scoped, root.allows)
 
 
 def test_each_axis_drives_at_the_current_its_board_output_sets(result):

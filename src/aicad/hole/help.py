@@ -113,7 +113,9 @@ _LINES = (
     "bottom, start and seat (a counterbore's floor and wall, a countersink's cone)",
     "    to go through several walls (a fork, a clevis, a housing's two bearing walls), give until=\"all\", or "
     "drill each wall's face; a blind depth= that runs out of its wall and into more material is the warning "
-    "cut-second-wall; a hole that stops short of more material on its axis says so (info hole-stops-at-wall, "
+    "cut-second-wall, flagging the hole (a pattern's instance, else the feature: allow('cut-second-wall', "
+    "on=self.cross[2], reason=...) covers that one); Holes(d, depth, until=\"all\") says it is meant, to that depth "
+    "through every wall on the way (a cross drilling through a gallery on to a riser), with no warning; a hole that stops short of more material on its axis says so (info hole-stops-at-wall, "
     "with the span and the faces it meets there); it comes out where all of its section has (a rib under part of it "
     "is cut, a cross bore inside it does not end it), and a side wall grazing only its edge does not carry it on "
     "(the note says that material runs on)",

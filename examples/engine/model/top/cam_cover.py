@@ -115,9 +115,10 @@ class CamCover(Part):
         self.machined(self.shell.start, self.filler_boss.end, self.groove_in, self.groove_ex, self.groove_front,
                       self.groove_rear, *(getattr(self, f"chimney_{i}").end for i in n),
                       *(getattr(self, f"tower_gland_{i}") for i in n))
-        self.allow("cast-inside-corner", reason="the bolt lugs' tops where they meet the shell's sides, blended by the "
-                   "pattern maker: aicad's Fillet fails on those edges either side of the lugs' roots' fillets (issue "
-                   "I4), and an allow on each lug does not cover the finding grouped over the eight (issue I5)")
+        self.allow("cast-inside-corner", on=[getattr(self, f"lug_{key}_{i + 1}") for key in ("in", "ex")
+                                             for i in range(len(COVER_LUG_X))], with_=self.shell,
+                   reason="the bolt lugs' tops where they meet the shell's sides, blended by the pattern maker: "
+                   "aicad's Fillet fails on those edges either side of the lugs' roots' fillets (issue I4)")
         self.port("filler", self.filler_at)
 
     @property

@@ -51,8 +51,8 @@ class Head(Assembly):
                                                                            (CAM_Z + CAP_H) * mm, axis="-z")
                           for side in (1, -1) for x, _ in SADDLES for dy in (CAP_BOLT_DY, -CAP_BOLT_DY)]
         for bolt in self.cap_bolts:
-            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in the saddle's tapped "
-                       "hole (the tap drill's bore): its engagement is screw_fits'")
+            self.allow("parts-overlap", on=bolt, with_=self.casting, reason="a bolt drawn at its major diameter in the "
+                       "saddle's tapped hole (the tap drill's bore): its engagement is screw_fits'")
         for side, key in ((1, "intake"), (-1, "exhaust")):
             _, (uy, uz) = valve_line(side)
             axis = (0.0, uy, uz)
@@ -77,9 +77,7 @@ class Head(Assembly):
             mouths.append(((rx, side * (oil_side_y() + s), OIL_Z), "-y" if side > 0 else "+y"))
         self.oil_rings = [SealingRing(ring.name).at(*(c * mm for c in p), axis=a) for p, a in mouths]
         self.oil_plugs = [ScrewPlug(spec.name).at(*(c * mm for c in p), axis=a) for p, a in mouths]
-        for plug in self.oil_plugs:
-            self.allow("parts-overlap", on=plug, reason="a plug's thread drawn at its major diameter in its tapped "
-                       "hole (the tap drill's bore)")
+        # (the plugs overlap nothing: no parts-overlap allow; one on a plug alone hid every clash of it, #60.5)
         for key in ("in", "ex"):
             for i in range(len(SADDLES)):
                 name = f"cam_feed_{key}_{i + 1}"

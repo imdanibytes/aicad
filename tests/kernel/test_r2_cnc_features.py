@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import M3, M5, M6, Assembly, Box, Holes, Part, build, hole, mm, screw_fits
+from aicad import M3, M5, M6, M10, Assembly, Box, Datum, Extrude, Holes, Part, Sketch, build, hole, mm, screw_fits
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 from aicad.settings import ProfileError
@@ -157,6 +157,38 @@ def test_a_blind_tap_drilled_to_its_threads_end_warns_with_its_drill_depth():
 def test_a_thread_short_of_its_drill_or_a_through_tap_clears_it(depth, thread, fires):
     _, found = _lints(type("T", (Tapped,), {"depth": depth, "thread": thread})(), "cnc-tap-depth")
     assert bool(found) == fires, [d.message for d in found]
+
+
+class Flange(Part):
+    """#42: a 14mm 6061 flange (z 38 to 52) over a 28mm gap to a 10mm cheek (z 0 to 10), joined by a spine; an M10
+    tapped `depth` deep at x 10 comes out of the flange into the hollow of a tube that stands from the cheek up to
+    the flange round its axis (bore Ø8.8, over the tap drill's Ø8.5): the material beside the bore runs on down the
+    tube's wall to the cheek, the bore's axis across the hollow to the cheek's face."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    depth = 14.0
+
+    def build(self):
+        self.cheek = Extrude(Sketch.rect(60 * mm, 40 * mm), 10 * mm)
+        self.spine = Extrude(Sketch.rect(10 * mm, 40 * mm).at(-25 * mm, 0 * mm, 10 * mm), 28 * mm)
+        self.tube = Extrude(Sketch.circle(8 * mm).at(10 * mm, 0 * mm, 10 * mm), 28 * mm)
+        self.hollow_at = Datum.frame(at=(10 * mm, 0 * mm, 38 * mm), normal="+z")
+        self.hollow = Holes(8.8 * mm, 27.5 * mm).through(self.hollow_at)
+        self.flange = Extrude(Sketch.rect(60 * mm, 40 * mm).at(0 * mm, 0 * mm, 38 * mm), 14 * mm)
+        self.taps = Holes(hole.tapped(M10), self.depth * mm, at=[(10 * mm, 0 * mm)]).through(self.flange.end)
+
+
+@pytest.mark.parametrize("depth, fires", [(14.0, False), (20.0, False), (12.0, True)])
+def test_a_tap_that_comes_out_into_air_within_its_depth_is_through(depth, fires):
+    """#42: drilled 14mm (or 20) through the flange it comes out into the tube's hollow and meets nothing more within
+    its depth: through, no relief needed below its thread (before, the lint read on across the hollow to the cheek,
+    42mm, and called it blind). 12mm stays in the flange: blind, drilled to its thread's end."""
+    result, found = _lints(type("F", (Flange,), {"depth": depth})(), "cnc-tap-depth")
+    assert result.built is not None and any(d.code == "cnc-stock" for d in result.diagnostics), str(result)  # linted
+    assert bool(found) == fires, [d.message for d in result.diagnostics]
+    if fires:
+        assert "blind M10x1.5, drilled to its thread's end (12.0mm drilled" in found[0].message, found[0].message
 
 
 def test_a_thread_under_m6_is_an_info():

@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 class PartMarks:
-    def allow(self, code: str, reason: str | None = None, *, on: object = None) -> None:
+    def allow(self, code: str, reason: str | None = None, *, on: object = None, with_: object = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
@@ -43,7 +43,22 @@ class PartMarks:
         a face of the part's own and a face a cut made is flagged by both:
         an allow on the feature or on the cut covers it. Several scoped
         allows of one code coexist, each reported on its own when unused.
-        Anything not of this part is `bad-allow`."""
+        Anything not of this part is `bad-allow`.
+
+        `on` takes a list (or tuple) of targets too, `on=[self.lugs[0],
+        self.lugs[3]]`: it covers a diagnostic whose every flag lies in one
+        of them. `with_` (one target or a list, needing `on`) names the other
+        side of a two-sided finding: the other feature at a corner, the
+        feature a hole breaks into, the other part of an overlap. With it,
+        the allow covers a diagnostic whose every flag lies in `on` or
+        `with_` and that flags something in `on` and something else in
+        `with_` (two distinct flags: one inside both meets one side only):
+        `allow("cast-inside-corner", on=self.bosses, with_=self.jacket)`,
+        `allow("parts-overlap", on=self.plug, with_=self.host)` (not the
+        plug's overlap with a third part); the special cases above (a port,
+        an `either` lint, either part of an overlap) are for `on` alone. An
+        identical allow (the same code and the same targets, in any order)
+        replaces the earlier one."""
         source = caller_source()
         if _part._recording.get() is not self:
             raise ModelError(
@@ -69,6 +84,12 @@ class PartMarks:
                 f"allow('{code}') needs a reason, e.g. self.allow('{code}', reason=\"printed on its side\")",
                 path=self.path, code="allow-needs-reason", source=source,
             )
+        if with_ is not None and on is None:
+            raise ModelError(
+                f"allow('{code}', with_=...) names the other side of a finding: give its first side too, "
+                f"self.allow('{code}', on=..., with_=..., reason=...)",
+                path=self.path, code="bad-allow", source=source,
+            )
         if on is not None:
             scoped = scopable()
             if code not in scoped:
@@ -78,11 +99,12 @@ class PartMarks:
                     f"{', '.join(scoped)})",
                     path=self.path, code="bad-allow", source=source,
                 )
-            self._check_allow_target(code, on, source)
-            # an identical allow (the same code on the same thing, even through a fresh ref) replaces the earlier
-            self._scoped_allows[:] = [a for a in self._scoped_allows
-                                      if not (a.code == code and part_class.same_target(a.on, on))]
-            self._scoped_allows.append(part_class.ScopedAllow(code, reason.strip(), on, source))
+            targets = self._allow_targets(code, "on", on, source)
+            others = () if with_ is None else self._allow_targets(code, "with_", with_, source)
+            # an identical allow (the same code on the same things, in any order, even through fresh refs) replaces
+            # the earlier
+            self._scoped_allows[:] = [a for a in self._scoped_allows if not a.same(code, targets, others)]
+            self._scoped_allows.append(part_class.ScopedAllow(code, reason.strip(), targets, others, source))
             return
         self._allows[code] = reason.strip()
         self._allow_sources[code] = source
@@ -234,6 +256,19 @@ class PartMarks:
     def actions(self) -> list:
         """`[Action]`: every `mould_slide()` and `mould_lifter()` target of this part's `build()`, in order."""
         return list(self.record()._actions)
+
+    def _allow_targets(self, code: str, word: str, value: object, source: str | None) -> tuple:
+        """`allow(on=value)`'s (or `with_=`'s, `word`) targets as a tuple: one target, or each of a list or tuple,
+        each checked (`_check_allow_target`); an empty list is `bad-allow`."""
+        targets = tuple(value) if isinstance(value, (list, tuple)) else (value,)
+        if not targets:
+            raise ModelError(
+                f"allow('{code}', {word}=[]): name at least one feature, instance, face ref, port or part",
+                path=self.path, code="bad-allow", source=source,
+            )
+        for target in targets:
+            self._check_allow_target(code, target, source)
+        return targets
 
     def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
         """`allow(on=on)` names a feature, an instance, a face ref or a port of this part, or a part below it (a

@@ -146,8 +146,6 @@ class Crankshaft(Part):
                        "pin's drilling and opens on the journal both sides by design")
         # the journals and pins are ground 0/-0.007 (IT4: mech.PlainBearing reads it from model/dims.py's JOURNAL_DEV;
         # aicad's ISO 286 table starts at IT5, so no class is declared on them)
-        self.allow("cnc-tap-depth", on=self.flywheel_taps, reason="tapped through the 14mm flange into air (the rear "
-                   "journal's shoulder behind it): the lint reads on along the axis to the cheek 28mm further")
         for i in range(len(CYL_X)):
             self.allow("hole-edge", on=getattr(self, f"oil_{i + 1}"), reason="an oil drilling opens on its main's and "
                        "its pin's surfaces by design")

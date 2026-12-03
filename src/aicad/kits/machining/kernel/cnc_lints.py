@@ -26,7 +26,7 @@ share one part key), its effective shop and material (an ancestor's: no profile 
 dump of `LINT_FIELDS`, the profile fields the lints read that no part key holds (`aicad.cache`: lint-only fields are
 not in it). A cold run records its reads (`recording_reads`), and one that read a field outside `LINT_FIELDS` is not
 stored, so a lint that starts reading another field degrades to unstored, never stale. An entry holds each
-diagnostic's fields but its path, source and flags, and the 1-based indices of its faces in the body's face map (the
+diagnostic's fields but its path, source and flags, and the 1-based indices of its faces and its place's in the body's face map (the
 order `kernel.serialize` stores tags in, which a cached body reads back the same); a replay rebuilds the path, source
 and flags from those faces with `kernel.lint._face_sources`, as the cold run made them, so `allow(on=)` and an edit
 that moves a feature's line see a replay exactly as they see a cold one. A value with no exact JSON form
@@ -52,9 +52,13 @@ BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-und
               "cnc-acute-edge")
 CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
+EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 3  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes
+FORMAT = 6  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+# finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
+# read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
+# mouth breaks out into it)
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
@@ -111,7 +115,7 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
         outer = _reads.get()
         if outer is not None:  # a recording around the lints still sees what they read
             outer |= reads
-    faces = {id(d): f for d, f in made}
+    faces = {id(d): (f, place) for d, f, place in made}
     if key is not None and reads <= LINT_FIELDS and all(id(d) in faces for d in found):  # each made by `_diag`
         data = _dump(node, found, [faces[id(d)] for d in found])
         if data is not None:
@@ -143,7 +147,7 @@ def findings_key(node, profile) -> str | None:
 
 
 def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
-    """The stored entry of `found` (`faces[i]` the faces `found[i]` was made on), or None when a value has no exact
+    """The stored entry of `found` (`faces[i]` the faces `found[i]` was made on and its place's, `face_diag`), or None when a value has no exact
     JSON form or a face is not in the body's face map."""
     from aicad.kernel.serialize import _face_map
     from aicad.verdicts import _Unstorable, _value
@@ -151,11 +155,12 @@ def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
     face_map = _face_map(node.local_body.shape)
     rows = []
     try:
-        for d, fs in zip(found, faces, strict=True):
+        for d, (fs, place) in zip(found, faces, strict=True):
             indices = [face_map.FindIndex(f) for f in fs]
-            if any(i == 0 for i in indices):
+            where = [face_map.FindIndex(f) for f in place]
+            if any(i == 0 for i in (*indices, *where)):
                 return None
-            rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices})
+            rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices, "place": where})
     except _Unstorable:
         return None
     return json.dumps({"cnc_findings": FORMAT, "diagnostics": rows}, separators=(",", ":")).encode("utf-8")
@@ -177,23 +182,32 @@ def _replay(node, data: bytes) -> list[Diagnostic] | None:
         face_map, source = _face_map(node.local_body.shape), _face_sources(node)
         out = []
         for row in entry["diagnostics"]:
-            indices = row["faces"]
-            if any(type(i) is not int or not 1 <= i <= face_map.Extent() for i in indices):
+            indices, where = row["faces"], row["place"]
+            if any(type(i) is not int or not 1 <= i <= face_map.Extent() for i in (*indices, *where)):
                 return None
             faces = [TopoDS.Face(face_map.FindKey(i)) for i in indices]
+            place = [TopoDS.Face(face_map.FindKey(i)) for i in where]
             out.append(_diag(_back(row["level"]), _back(row["code"]), node.part, _back(row["message"]), source,
-                             faces, **{f: _back(row[f]) for f in _STORED[3:]}))
+                             faces, place, **{f: _back(row[f]) for f in _STORED[3:]}))
         return out
     except Exception:  # builtin-ok: an entry that does not read is a miss
         return None
 
 
-def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None:
+def _drilled(rays, a, r: float, seat: float, depth: float | None = None) -> tuple[float, bool, float] | None:
     """`(depth below the seat, blind, depth from the mouth)` of one hole (`a`, a `HoleAxis`, local): down its axis the
     first face a ray meets is a blind hole's floor when it lies within the material beside the bore (a ray `SIDE` out
     from the wall, from just under the seat); else the hole goes through that material, as deep as the side ray's
     run. With no side ray in the material (a hole at an edge, or in a thin web), a blind hole is read by its floor down
-    its axis; None for a through one there (no material to measure it by: `feature_findings` says so)."""
+    its axis; None for a through one there (no material to measure it by: `feature_findings` says so).
+
+    A hole drilled `depth` deep (from the mouth) whose axis meets nothing until past that depth has no floor: it came
+    out into air within its depth and met no more material there, so it is through, `depth` deep (#42: a tap
+    through a crank's 14mm flange, the next cheek 28mm on across air), whatever the material beside it does."""
+    axis = rays.params(a.at(1e-3), a.direction)
+    floor = axis[0] + 1e-3 if axis else None
+    if depth is not None and floor is not None and floor > depth + EXITED:
+        return depth - seat, False, depth
     run = None
     for k in range(4):
         angle = k * math.pi / 2
@@ -201,8 +215,6 @@ def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None
         run = rays.run(start, a.direction)
         if run is not None:
             break
-    axis = rays.params(a.at(1e-3), a.direction)
-    floor = axis[0] + 1e-3 if axis else None
     if run is None:  # T10 m3: no material beside the bore: a blind hole's floor down its axis still reads it
         return (floor - seat, True, floor) if floor is not None and floor > seat + 1e-3 else None
     if floor is not None and floor <= seat + 1e-3 + run + 0.01:
@@ -235,7 +247,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
         faces = _feature_faces(table, h)
         read, unread = [], 0
         for a in hole_axes(node, h):
-            got = _drilled(rays, a, d / 2, seat)
+            got = _drilled(rays, a, d / 2, seat, h.depth)
             if got is not None:
                 read.append((a, *got))
             else:

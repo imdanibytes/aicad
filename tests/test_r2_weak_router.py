@@ -259,9 +259,9 @@ def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
     root = result.built.part
     allows = [(part, a) for part in (root, root.base, root.x, root.x.plate, root.y, root.y.plate)
               for a in part.scoped_allows if a.code == "short-engagement"]
-    assert sorted((part.path, a.on.path) for part, a in allows) == [("weak_router.x", "weak_router.x.plate"),
+    assert sorted((part.path, *(t.path for t in a.on)) for part, a in allows) == [("weak_router.x", "weak_router.x.plate"),
                                                                     ("weak_router.y", "weak_router.y.plate")], allows
-    assert all(any(all(allow_covers(a.on, f) for f in d.flags) for d in short) for _, a in allows)  # none unused
+    assert all(any(all(allow_covers(a.on[0], f) for f in d.flags) for d in short) for _, a in allows)  # none unused
     lints = [d for d in result.diagnostics if d.code.startswith("cnc-") and d.level in ("warning", "error")]
     assert not lints, [d.message for d in lints]
 

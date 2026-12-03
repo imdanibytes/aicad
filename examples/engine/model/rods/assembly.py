@@ -24,8 +24,8 @@ class RodSet(Assembly):
         self.bolts = [Screw("ISO 4017 M8", length=BOLT_LEN * mm).at(x * mm, -CAP_BOSS * mm, 0 * mm, axis="+y")
                       for x in (BOLT_X, -BOLT_X)]
         for bolt in self.bolts:
-            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in the rod's tapped hole "
-                       "(the tap drill's bore): its engagement is screw_fits'")
+            self.allow("parts-overlap", on=bolt, with_=self.rod, reason="a bolt drawn at its major diameter in the "
+                       "rod's tapped hole (the tap drill's bore): its engagement is screw_fits'")
         self.upper_shell = mech.BearingShell(SHELL).at(0 * mm, 0 * mm, -PIN_SHELL_W / 2 * mm)
         self.lower_shell = mech.BearingShell(SHELL).at(0 * mm, 0 * mm, -PIN_SHELL_W / 2 * mm, turn=180 * deg)
 

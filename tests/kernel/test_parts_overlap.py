@@ -1,6 +1,7 @@
 """The `parts-overlap` lint (`kernel.overlaps`): two parts that share volume as built, made or bought, on every
 process; touching is fine; a Tool, a cable, a belt on its own wraps, two toothed parts and a part seated inside its
-holder (`seats_inside`) are left out; an allow on the child holding either accepts it."""
+holder (`seats_inside`) are left out; an allow on the child holding either accepts it, one on a child `with_=` the
+other only that pair."""
 from aicad import Assembly, Box, Part, build, mm
 from aicad.kits.cnc import EndMill, Spindle, collet
 from aicad.profile import Profile
@@ -58,6 +59,27 @@ def test_an_allow_on_either_child_or_the_assembly_accepts_it():
         [d] = found(build(pair(5, allow=how), profile=NONE))
         assert d.suppressed_reason == "by design", how
         assert not [u for u in build(pair(5, allow=how), profile=NONE).diagnostics if u.code == "unused-allow"]
+
+
+def test_an_allow_on_a_plug_with_its_host_accepts_that_pair_and_not_a_third_part_s_overlap():
+    """#60.5: `allow("parts-overlap", on=plug, with_=host)` covers the plug in its host; the plug's clash with a
+    third part stays a finding (on= alone would hide it); the hint names the pair form."""
+
+    class Plugged(Assembly):
+        def build(self):
+            self.host = Block()
+            self.plug = Block().at(15 * mm, 0 * mm)  # into the host 5mm
+            self.third = Block().at(30 * mm, 0 * mm)  # into the plug 5mm, clear of the host
+            self.allow("parts-overlap", on=self.plug, with_=self.host, reason="a plug threaded into its host")
+
+    result = build(Plugged(), profile=NONE)
+    by_pair = {tuple(sorted(d.subject)): d for d in found(result)}
+    assert set(by_pair) == {("plugged.host", "plugged.plug"), ("plugged.plug", "plugged.third")}, by_pair
+    assert by_pair["plugged.host", "plugged.plug"].suppressed_reason == "a plug threaded into its host"
+    clash = by_pair["plugged.plug", "plugged.third"]
+    assert clash.suppressed_reason is None
+    assert "allow('parts-overlap', on=<the child holding one>, with_=<the child holding the other>" in clash.message
+    assert not [u for u in result.diagnostics if u.code == "unused-allow"]
 
 
 def test_the_path_is_the_nearest_assembly_holding_both():

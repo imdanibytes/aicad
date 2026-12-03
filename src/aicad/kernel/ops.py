@@ -128,8 +128,12 @@ def holes(
 
     Its notes go in `notes` as `(feature, code, message)`, one per code: a
     through hole that stopped short of more material on its axis
-    (`hole-stops-at-wall`, info), a blind one whose depth runs out of its
-    wall and into more material (`cut-second-wall`, warning)."""
+    (`hole-stops-at-wall`, info); and, one per pattern instance, a blind
+    one whose depth runs out of its wall and into more material
+    (`cut-second-wall`, warning, `walls.second_wall_notes`: with its
+    flags, the instance). With a `depth` and `through="all"` it goes to
+    that depth through every wall on the way, as meant: no
+    `cut-second-wall`."""
     if isinstance(frame, (list, tuple)):
         drilled = [(f, i) for i, f in enumerate(frame)]
     else:
@@ -140,15 +144,20 @@ def holes(
     else:
         _require_positive(feature, depth=depth)
         everything, end_role = depth, "bottom"
-    tools, said, rays = [], {}, None
+    tools, said, met, rays = [], {}, {}, None
     for f, i in drilled:
         minus_n = tuple(-c for c in f.n)
         for u, v in at:
-            length = everything
-            if depth is not None or through != "all":
+            length = everything if depth is None else depth
+            if through != "all":  # with a depth, "all" goes to it through every wall on the way, as meant
                 if rays is None:
                     rays = walls.AxialRays(target.shape)
-                length = _hole_length(rays, target, f, f.point(u, v), r, depth, everything, said)
+                if depth is None:
+                    length = _hole_length(rays, target, f, f.point(u, v), r, everything, said)
+                else:
+                    second = _second_wall_at(rays, target, f, f.point(u, v), r, depth)
+                    if second is not None:
+                        met.setdefault(i, []).append(((u, v), *second))
             tool = cylinder(feature, r, length, at=f.point(u, v), axis=minus_n, side_role="wall",
                             bottom_role="start", top_role=end_role)
             # A hole's faces are derived: no nominal frame (the tool's end-face frame
@@ -161,6 +170,8 @@ def holes(
         result = _ceiling(result, Tag(feature, "start", index=i), f)
     if notes is not None:
         notes.extend((feature, code, message) for code, message in said.items())
+        what = f"the hole (Ø{2 * r:g}mm, depth={depth:g}mm)" if depth is not None else ""
+        notes.extend(walls.second_wall_notes(feature, met, len(at), what, walls.HOLE_SECOND_WALL_FIX))
     return result
 
 
@@ -168,22 +179,22 @@ HOLE_STOPS_CODE = "hole-stops-at-wall"  # info: a through hole stopped short of 
 HOLE_RINGS = (walls.RAY_RING, 0.9)  # a diameter hole's rays: the centre, and rings at these shares of its radius
 
 
-def _hole_length(rays, target: TaggedShape, f: Frame, centre, r: float, depth: float | None, everything: float,
-                 said: dict) -> float:
-    """A diameter hole's tool length at `centre`: `depth` (blind: noting `cut-second-wall` in `said` when it runs
-    out of its wall into more material), else through the material it starts in (`walls.wall_reach`; noting
-    `hole-stops-at-wall` when more material lies further on its axis), or `everything` when its rays meet none."""
+def _second_wall_at(rays, target: TaggedShape, f: Frame, centre, r: float, depth: float) -> tuple | None:
+    """Where a blind diameter hole at `centre`, `depth` deep, runs out of its wall into more material: `(depth in,
+    the faces it meets named)`; None when it does not (the caller notes `cut-second-wall`)."""
+    axis = tuple(-c for c in f.n)
+    met = walls.second_wall(rays, walls.ring_starts(f, centre, axis, r, HOLE_RINGS), axis, 2 * r, depth)
+    if met is None:
+        return None
+    return met[0][0], walls.faces_named(target.table, (face for _, face in met), explain.face_name)
+
+
+def _hole_length(rays, target: TaggedShape, f: Frame, centre, r: float, everything: float, said: dict) -> float:
+    """A through diameter hole's tool length at `centre`: through the material it starts in (`walls.wall_reach`;
+    noting `hole-stops-at-wall` in `said` when more material lies further on its axis), or `everything` when its
+    rays meet none."""
     axis = tuple(-c for c in f.n)
     starts = walls.ring_starts(f, centre, axis, r, HOLE_RINGS)
-    if depth is not None:
-        met = walls.second_wall(rays, starts, axis, 2 * r, depth)
-        if met is not None:
-            what = walls.faces_named(target.table, (face for _, face in met), explain.face_name)
-            said.setdefault(walls.SECOND_WALL_CODE, (
-                f"the hole (Ø{2 * r:g}mm, depth={depth:g}mm) runs out of the material it starts in and into more "
-                f"material {round(met[0][0], 2):g}mm in{what}: drop depth= to stop at the wall it starts in, give "
-                f'until="all" if it is meant to go through both, or drill each wall from its own face'))
-        return depth
     wall = walls.wall_reach(rays, starts, axis, 2 * r)
     if wall is None:
         return everything
@@ -619,8 +630,9 @@ def extrude_cut(
     again by a boolean (`walls.piece_reach`) and cut once more. Its notes
     go in `notes` as `(feature, code, message)`, one per code: a through
     pocket that stopped short of more material on its axis
-    (`cut-stops-at-wall`, info), a blind one whose depth runs out of its
-    wall into more material (`cut-second-wall`, warning)."""
+    (`cut-stops-at-wall`, info); and, one per pattern instance, a blind one
+    whose depth runs out of its wall into more material (`cut-second-wall`,
+    warning, `walls.second_wall_notes`: with its flags, the instance)."""
     batch = isinstance(sf, list)
     pockets = sf if batch else [(sf, index)]
     if depth is not None:
@@ -632,8 +644,7 @@ def extrude_cut(
         rays = walls.AxialRays(target.shape)
         for n, (face, _) in enumerate(pockets):
             walled[n] = walls.wall_reach(rays, walls.section_starts(face, _down(face)), _down(face), _bridge(face))
-    elif depth is not None:
-        _second_wall(target, pockets, depth, said)
+    met = _second_wall(target, pockets, depth) if depth is not None else {}
     through_head = f"extrude cut through taper={taper:g}deg failed" if taper else head
     for attempt in range(2):
         result = _cut_pockets(target, pockets, depth, feature, taper, twist, walled, head, through_head, batch)
@@ -647,6 +658,9 @@ def extrude_cut(
         _note_stops(target, pockets, walled, said)
     if notes is not None:
         notes.extend((feature, code, message) for code, message in said.items())
+        if met:
+            notes.extend(walls.second_wall_notes(feature, met, 1, f"the cut (depth={depth:g}mm)",
+                                                 walls.CUT_SECOND_WALL_FIX))
     for face, i in pockets:
         result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
     table, frames = result.table, dict(result.frames)
@@ -811,22 +825,20 @@ def _deeper(target: TaggedShape, pockets, feature: Hashable, walled: dict, floor
     return out
 
 
-def _second_wall(target: TaggedShape, pockets, depth: float, said: dict) -> None:
-    """`cut-second-wall` in `said` for the first blind pocket whose depth runs out of the material it starts in and
-    into more material (`walls.second_wall`)."""
-    rays = None
-    for face, _ in pockets:
+def _second_wall(target: TaggedShape, pockets, depth: float) -> dict:
+    """Each blind pocket whose depth runs out of the material it starts in and into more material
+    (`walls.second_wall`), by its instance index (None: no pattern): `{index: [(None, depth in, faces named)]}`, as
+    `walls.second_wall_notes` takes it."""
+    rays, out = None, {}
+    for face, i in pockets:
         if rays is None:
             rays = walls.AxialRays(target.shape)
         down = _down(face)
         met = walls.second_wall(rays, walls.section_starts(face, down), down, _bridge(face), depth)
         if met is not None:
             what = walls.faces_named(target.table, (f for _, f in met), explain.face_name)
-            said[walls.SECOND_WALL_CODE] = (
-                f"the cut (depth={depth:g}mm) runs out of the material it starts in and into more material "
-                f"{round(met[0][0], 2):g}mm in{what}: drop depth= to stop at the wall it starts in, give "
-                f'until="all" if it is meant to go through both, or cut each wall from its own face')
-            return
+            out.setdefault(i, []).append((None, met[0][0], what))
+    return out
 
 
 def _note_stops(target: TaggedShape, pockets, walled: dict, said: dict) -> None:

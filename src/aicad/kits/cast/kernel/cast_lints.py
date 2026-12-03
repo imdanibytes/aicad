@@ -21,8 +21,11 @@ the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by de
   under 10deg: drilled through a drafted face, a hole takes the face's normal (the vise's nut, first drilled 1.5deg off
   its screw). A larger tilt is taken as meant; drill square through a `Datum.frame`.
 
-Each finding is grouped by the features behind its faces (one diagnostic per group, its worst reading and the count),
-points at the feature's line and flags its faces, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
+Each finding is grouped by its subject, the features (with their pattern instance) behind its faces, not by the line
+that made them (`lint_common.subject_key`: two lugs made in one loop are two findings, a pattern's instances one each),
+one diagnostic per group, its worst reading and the count; it points at the feature's line and flags every face of the
+group, so `allow(code, on=self.<feature>, reason=...)` scopes it, and a corner between two features
+`allow(code, on=self.<feature>, with_=self.<other>, reason=...)`."""
 import math
 
 import numpy as np
@@ -102,7 +105,7 @@ def findings(node, profile) -> list[Diagnostic]:
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources, subject_key, unique_faces
     from aicad.process import mechanical_of, project_materials, pull_direction_of
 
     part = node.part
@@ -126,8 +129,8 @@ def _made(node, profile) -> list[Diagnostic]:
     def faces_text(faces) -> str:
         return " and ".join(dict.fromkeys(names(f) for f in faces))
 
-    def flags_of(faces):
-        return frozenset(source(f) for f in faces)
+    def flags_of(faces):  # what groups readings: their subject, the features (and instances) behind the faces
+        return subject_key(source.flags(*faces))
 
     def diag(level, code, message, faces, **kw):
         if kw.get("location") is not None:
@@ -183,11 +186,13 @@ def _made(node, profile) -> list[Diagnostic]:
     for group in grouped(found):
         t, fa, fb, mid = min(group, key=lambda g: g[0])
         faces = [fa.face, fb.face]
+        many = f" ({len(group)} walls)" if len(group) > 1 else ""
         out.append(diag("warning", "cast-thin-wall",
-                        f"{faces_text(faces)}: a {t:.3g}mm cast wall, under [cast] min_wall {limit:g}mm "
+                        f"{faces_text(faces)}{many}: a {t:.3g}mm cast wall, under [cast] min_wall {limit:g}mm "
                         f"({wall_citation(material, project)}); fix: thicken it{GROWN_WALL if _grown(faces) else ''}, or allow('cast-thin-wall', "
                         f"on=..., reason=...) with the foundry's own figure",
-                        faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
+                        unique_faces(f for g in group for f in (g[1].face, g[2].face)), measured=f"{t:.3g}mm",
+                        expected=f">= {limit:g}mm", location=mid))
     # cast-hole-tilt
     for feature, tilt in _tilted_holes(node):
         faces = [f.face for f in body.faces if f.hole and any(t.feature is feature for t in
@@ -213,11 +218,13 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"{faces_text(faces)}{many}: {what}, under [cast] fillet {fillet:g}mm "
                         f"({fillet_citation(material, project)}): the metal shrinks and cracks there; fix: "
                         + (f"a grown body draws its inside corners at its rules' inside radius: give the Grow "
-                           f"round={fillet:g}*mm (or more), or allow('cast-inside-corner', on=..., reason=...)"
+                           f"round={fillet:g}*mm (or more), or allow('cast-inside-corner', on=..., with_=..., reason=...) naming the "
+                           f"features that meet there"
                            if _grown(faces) else
-                           f"Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', on=..., "
+                           f"Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', on=a, with_=b, "
                            f"reason=...)"),
-                        list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
+                        unique_faces(f for g in group for f in g[1]), measured=f"r {r:.3g}mm",
+                        expected=f"r >= {fillet:g}mm", location=point))
     return out
 
 

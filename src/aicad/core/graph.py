@@ -332,6 +332,8 @@ class Feature(Node, PatternMixin):
     instance. `pattern_count` is None for a feature that is not a pattern
     (its `count` is 1)."""
 
+    _subject_below = True  # `Diagnostic.subject` names it below its part (`bosses`), as after `self.`
+
     ROLES: tuple[str, ...] = ()
     # Set once the owning part's `record()` completes: from then on the
     # feature graph is fixed, and `.on()`, `.through()` or any attribute
@@ -432,6 +434,7 @@ class FeatureInstance:
 
     feature: Feature
     index: int
+    _subject_below = True  # `Diagnostic.subject` names it below its part (`standoffs[2]`), as after `self.`
 
     @property
     def path(self) -> str:

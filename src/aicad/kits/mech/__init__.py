@@ -123,7 +123,9 @@ keeps (`belt_checks.RULES`: teeth in mesh, wrap, smallest pulley, idlers,
 faces, clamps, spans along the slide, length, tensioner, tension, frame), each
 sourced: an error where a rule protects function, a warning (an allowable
 code: `belt-mesh`, `belt-idler`, `belt-face`, `belt-tensioner`) where it
-protects quiet running, info for the tension targets. A belt's end may be a
+protects quiet running, info for the tension targets. A warning flags its
+belt, so `self.allow("belt-idler", on=self.belt, reason=...)` covers that
+belt's alone. A belt's end may be a
 `hole.belt_clamp` slot's port:
 
     yield from mech.belt_ok(self.belt, slide=y_slide)
@@ -354,6 +356,8 @@ KIT = register(Kit(
     # stalled motor's thrust past its support's or coupler's rating (R1)
     warnings=("belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align", "inertia-ratio", "servo-preload",
               "rod-sag", "backdrives", "stall-thrust"),
+    # the belt rules' warnings flag their belt (`BeltRule.warn_flags`): allow("belt-idler", on=self.belt) (#58.3)
+    scopable=("belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align"),
     # the codes that stop a build: a GearSpec, Mesh or Planetary refused at its line, with the fix (G1); a planar
     # linkage or its statics refused (the folding chair: its degrees of freedom, pins that do not meet, a range past
     # a toggle or out of reach); a belt that cannot be solved (G2b: fewer than two wraps, crossing spans, a wrap or

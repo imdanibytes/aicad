@@ -30,9 +30,10 @@ Left out, as their own checks read them:
 
 A pair an author checks, with `no_interference` (an intended overlap is its `allow=`: a modelled press fit) or
 `threads_mate` (a thread drawn at one phase in its tapped hole), is that check's: the build drops the lint's finding
-for it once the checks are declared (`measured_by_checks`). `allow("parts-overlap", on=self.x, reason=...)` in an
-assembly accepts the overlaps of its child `x` (or of anything in it), an unscoped allow every overlap at or below
-that assembly."""
+for it once the checks are declared (`measured_by_checks`). `allow("parts-overlap", on=self.x, with_=self.y,
+reason=...)` in an assembly accepts the overlap of its children `x` and `y` (or of anything in each) and no other
+(#60.5: a plug in its host, not a clash of the plug with a third part); `on=self.x` alone accepts every overlap of
+`x`, an unscoped allow every overlap at or below that assembly."""
 import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -80,7 +81,8 @@ def lint(built) -> list[Diagnostic]:
         common = _common_path(a.part.path, b.part.path)
         message = (f"{a.part.path} and {b.part.path} overlap by {_volume(volume)}{where}: move one clear of the "
                    f"other; where they meet by design, check them with no_interference(..., allow=) or threads_mate, "
-                   f"or allow('{CODE}', on=<the child holding either>, reason=...) in {common}")
+                   f"or allow('{CODE}', on=<the child holding one>, with_=<the child holding the other>, "
+                   f"reason=...) in {common} (on= alone accepts that child's overlaps with every part)")
         out.append(Diagnostic(WARNING, CODE, common, message, source=_source(built, a.part, b.part),
                               measured=_volume(volume), expected="0mm³", location=point,
                               flags=frozenset({a.part, b.part})))

@@ -173,11 +173,14 @@ _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
 
 def scopable() -> tuple:
     """The core's scopable codes and, between them, each process's lints that flag a feature (and its
-    faces): `aicad.process.Process.scopable`, as the registry stands."""
-    return (*_SCOPABLE_HEAD,
-            *dict.fromkeys(c for p in processes().values() for c in p.scopable if c not in ("thin-wall",
-                                                                                            "potential-overhang")),
-            *_SCOPABLE_TAIL)
+    faces): `aicad.process.Process.scopable`, as the registry stands; then each kit's warnings that flag what they
+    are about (`Kit.scopable`: the mech kit's belt rules, by the belt)."""
+    from aicad.kit import kits
+
+    return tuple(dict.fromkeys((*_SCOPABLE_HEAD,
+                                *(c for p in processes().values() for c in p.scopable
+                                  if c not in ("thin-wall", "potential-overhang")),
+                                *_SCOPABLE_TAIL, *(c for k in kits() for c in k.scopable))))
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one: the core's own; a kit's are its `Kit(stops=...)` (`stopping()`: a gear refused at
 # its line, `bad-gear`, is the mech kit's).

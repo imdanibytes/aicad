@@ -198,6 +198,30 @@ def test_a_warning_is_allowed_with_a_reason():
     assert warned and warned[0].suppressed_reason == "a fixed test rig"
 
 
+def test_a_warning_allowed_on_its_belt_leaves_a_second_belt_s():
+    """#58.3: a belt rule's warning flags its belt, so `allow("belt-tensioner", on=<the belt>)` covers that belt's
+    alone: of two axes with no tensioner, the other's still warns; its message names the scoped form."""
+    from aicad.diagnostics import scopable
+
+    class Fixed(Axis):
+        tensioned = False
+
+    class Two(Assembly):
+        def build(self):
+            self.x = Fixed()
+            self.y = Fixed().at(0 * mm, 0 * mm, 50 * mm)
+            self.allow("belt-tensioner", on=self.x.belt, reason="a fixed test rig")
+
+    assert {"belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align"} <= set(scopable())
+    result = build(Two())
+    warned = {d.path: d for d in result.diagnostics if d.code == "belt-tensioner"}
+    assert set(warned) == {"two.x", "two.y"}, warned
+    assert warned["two.x"].suppressed_reason == "a fixed test rig" and warned["two.y"].suppressed_reason is None
+    assert warned["two.x"].subject == ("two.x.belt",), warned["two.x"].subject
+    assert "allow('belt-tensioner', on=self.belt, reason=...)" in warned["two.y"].message, warned["two.y"].message
+    assert not [u for u in result.diagnostics if u.code == "unused-allow"]
+
+
 @pytest.mark.parametrize("attrs, rule, words", [
     ({"travel": (0 * mm, 0.8 * mm)}, "tensioner", "its range takes up 1.6mm of belt; it needs"),
     ({"lockable": False}, "tensioner", "a free spring on an axis that reverses"),

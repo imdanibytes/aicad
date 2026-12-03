@@ -237,7 +237,8 @@ _core(LintInfo(
     "threads_mate measures are left out",
     "move one part clear of the other (a placement measured from the wrong face?); where they meet by design, check "
     "them: no_interference(a, b, allow=...) (a modelled press fit) or threads_mate, which take the pair over; or "
-    "allow('parts-overlap', on=self.x, reason=...) in the assembly holding them"))
+    "allow('parts-overlap', on=self.x, with_=self.y, reason=...) in the assembly holding them (that pair only: a plug "
+    "in its host; on=self.x alone accepts every overlap of x)"))
 
 
 _core(LintInfo(

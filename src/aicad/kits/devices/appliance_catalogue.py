@@ -16,8 +16,9 @@ from typing import ClassVar
 from aicad.cards._core import Source
 from aicad.core.units import value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _refuse
+from aicad.parts.data import PartError
 from aicad.kits.devices.device_catalogue import _ElecSpec
+from aicad.kits.devices.mains_catalogue import _get
 from aicad.electrics.device_sockets import Socket
 
 _DAY = "read 2026-12-03 (W9)"
@@ -174,8 +175,8 @@ class PumpSpec(_ElecSpec):
         return f'VibrationPump("{self.name}")'
 
     def extra(self) -> dict:
-        return {"what": self.what, "supply": f"{self.volts:g}V {self.hz:g}Hz, {self.watts:g}W",
-                "pressure": f"{self.bar_max:g} bar most", "flow": ", ".join(f"{q:g}cc/min at {p:g}"
+        return {"what": self.what, "volts": f"{self.volts:g}V {self.hz:g}Hz", "watts": f"{self.watts:g}W",
+                "bar_max": f"{self.bar_max:g} bar", "flow": ", ".join(f"{q:g}cc/min at {p:g}"
                                                                             for p, q in self.flow) + " bar",
                 "duty": "not published" if self.duty is None else f"{self.duty[0]:g} min on, {self.duty[1]:g} off"}
 
@@ -270,7 +271,7 @@ class PressurestatSpec(_ElecSpec):
 
     def extra(self) -> dict:
         return {"what": self.what, "range": f"{self.range[0]:g} to {self.range[1]:g} bar",
-                "set": f"opens {self.cut_out:g}, closes {self.cut_in:g} bar", "contact": f"{self.contact} "
+                "cut_out": f"opens {self.cut_out:g}, closes {self.cut_in:g} bar", "contact": f"{self.contact} "
                 f"{self.amps:g}A {self.volts:g}VAC", "thread": self.thread}
 
 
@@ -322,7 +323,7 @@ class ThermostatSpec(_ElecSpec):
         back = (f"closes {self.resets:g}°C" if self.resets is not None else
                 "replace it" if self.reset == "one-shot" else "reset by hand")
         return {"what": self.what, "opens": f"{self.opens:g}°C, {back}", "reset": self.reset,
-                "contact": f"{self.amps:g}A {self.volts:g}VAC"}
+                "amps": f"{self.amps:g}A {self.volts:g}VAC"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -359,8 +360,8 @@ class HeaterSpec(_ElecSpec):
         return f'HeatingElement("{self.name}")'
 
     def extra(self) -> dict:
-        return {"what": self.what, "rating": f"{self.watts:g}W at {self.volts:g}VAC ({self.amps:.2f}A)",
-                "flange": f"Ø{self.flange_d:g}", "immersed": f"{self.immersed:g}mm"}
+        return {"what": self.what, "watts": f"{self.watts:g}W at {self.volts:g}VAC ({self.amps:.2f}A)",
+                "flange_d": f"Ø{self.flange_d:g}", "immersed": f"{self.immersed:g}mm"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -400,7 +401,7 @@ class GaugeSpec(_ElecSpec):
 
     def extra(self) -> dict:
         return {"what": self.what, "scale": f"0 to {self.scale:g} bar (read to {self.reads_to:g})",
-                "size": f"Ø{self.body_d:g} body, Ø{self.rim_d:g} rim", "thread": self.thread}
+                "body_d": f"Ø{self.body_d:g} body, Ø{self.rim_d:g} rim", "thread": self.thread}
 
 
 # --- rows -------------------------------------------------------------------------------------------------------------
@@ -461,13 +462,6 @@ APPLIANCE_SOCKETS = {s.name: s for s in (
     Socket("TAB_63", None, 250.0, None, ("ring",), None, None, None, 1, None, TAB_63, None,
            "a 6.3 x 0.8mm quick-connect tab (its device rates its port)"),
 )}
-
-
-def _get(table: dict, kind: str, name, example: str):
-    key = name.strip().upper() if isinstance(name, str) else None
-    if key not in table:
-        _refuse(kind, name, ", ".join(table) + f" (aicad catalog {kind.lower()})", example)
-    return table[key]
 
 
 def pump(name: str = "ULKA_EP5") -> PumpSpec:

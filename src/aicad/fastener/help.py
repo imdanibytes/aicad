@@ -1,6 +1,7 @@
 """The text of `aicad help fasteners`: the generator, its standards by kind, the designations it reads and the parts
 it makes, written from the families themselves (`FAMILIES`), so a standard added is a standard listed. Pure Python."""
 from aicad.fastener.families import FAMILIES
+from aicad.fastener.stud import STUDS
 
 _HEAD = """aicad fasteners: any standard screw, bolt, nut or washer, made from its standard's table (aicad.fastener)
 
@@ -60,7 +61,6 @@ def fasteners_text() -> str:
             if fams:
                 lines.append(f"\n  {kind}s, {unit}:")
                 lines.extend(_row(f) for f in fams)
-    from aicad.fastener.stud import STUDS
 
     lines.append("\n  studs, metric:")
     lines.extend(f"  {t.standard:<20} {t.title}; {t.sizes[0]} to {t.sizes[-1]}; stud, {', '.join(t.words)}"

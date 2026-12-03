@@ -228,9 +228,7 @@ class StudSpec(_BoughtIn):
     @property
     def nut(self):
         """The ISO 4032 hex nut of its thread (`fastener.nut`): its height `m` the nut end's least engagement."""
-        from aicad import fastener
-
-        return fastener.nut(f"ISO 4032 {self.name}")
+        return nut_of(FAMILIES["ISO 4032"], self.size, self.pitch.value)
 
     def designation(self, length: float | None = None) -> str:
         return f"{self.standard} {self.name}" + ("" if length is None else f"x{length:g}")

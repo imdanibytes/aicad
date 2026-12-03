@@ -18,6 +18,7 @@ from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M3, M4, Bolt
+from aicad import fastener
 from aicad.core.sources import Factor
 from aicad.core.units import N, Hz, Quantity, deg, g, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
@@ -266,8 +267,6 @@ _BB_HUB_L = 0.375  # in: the overall length less the face, both belts
 
 
 def _grub_8_32() -> Bolt:
-    from aicad import fastener
-
     return fastener.screw("#8-32 SSS")
 
 
@@ -277,7 +276,7 @@ def _large(teeth: int, belt: int, bore: float, hub_d: float, hub_l: float, face:
     OD 0.020in under its PD at every size: NopSCADlib's pitch line)."""
     pd = _pd(teeth)
     return PulleySpec(name, teeth, sourced(belt * mm, GT2_PROFILE), sourced(bore * mm, src), pd,
-                      sourced((pd.value - 2 * 0.254) * mm, src), sourced(face * mm, src), None, 0 * mm,
+                      sourced((pd.value - 2 * 0.254) * mm, src), sourced(face * mm, src), None, sourced(0 * mm, src),
                       sourced(hub_d * mm, src), sourced(hub_l * mm, src), sourced(hub_l / 2 * mm, BB_GRUB_Z), grub)
 
 
@@ -355,7 +354,7 @@ def gt2_pulley(teeth: int, *, bore: Quantity, belt: Quantity = 6 * mm, flanged: 
         return sourced(v * mm, PULLEY_MADE)
     return PulleySpec(name or f"GT2_{teeth}T_{b:g}_MADE", teeth, sourced(b * mm, GT2_PROFILE), made(d), pd,
                       made(od), made(b + 1 if flanged else b + 3), made(od + 3.0) if flanged else None,
-                      made(ft) if flanged else 0 * mm, made(hd), made(hl), made(hl / 2) if hl > 0 else 0 * mm, grub)
+                      made(ft if flanged else 0), made(hd), made(hl), made(hl / 2 if hl > 0 else 0), grub)
 
 
 # --- GT2 idlers -------------------------------------------------------------------------------------------------------

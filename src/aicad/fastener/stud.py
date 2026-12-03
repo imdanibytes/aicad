@@ -9,6 +9,7 @@ from aicad.core.sources import Source
 from aicad.core.units import mm
 from aicad.fastener import thread_sizes as th
 from aicad.fastener.designation import read
+from aicad.fastener.families import norm
 from aicad.fastener.table import FastenerError
 
 _FASTEN_IT = "https://fasten.it/en/Norms/Norm/DIN%20835"
@@ -90,8 +91,6 @@ def stud_of(table: StudTable, size: str, pitch: float | None = None):
 
 
 def table_of(name: str) -> StudTable:
-    from aicad.fastener.families import norm
-
     for t in STUDS.values():
         if norm(t.standard) == norm(name):
             return t

@@ -419,7 +419,7 @@ class HandSocket(_BoughtIn):
         return f"reach(..., tool=socket_wrench({self.s.value:g}, drive={self.drive:g}))"
 
     def extra(self) -> dict:
-        return {"drive_in": f"{_DRIVE_NAME[self.drive]}in square drive"}
+        return {"drive": f"{_DRIVE_NAME[self.drive]}in square drive"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -485,11 +485,10 @@ def hand_socket(s: float, drive: float | None = None) -> HandSocket:
 
 def socket_for(screw: Bolt) -> HandSocket:
     """#49: the socket a hex head bolt takes: its head's across flats (`form.af`, its standard's s)."""
-    form = getattr(screw, "form", None)
-    if not isinstance(screw, Bolt) or screw.head != "hex" or form is None or form.af is None:
+    if not isinstance(screw, Bolt) or screw.head != "hex" or screw.form is None or screw.form.af is None:
         _refuse("a hand socket for", screw, "sockets for a hex head bolt (fastener.screw(\"ISO 4017 M10\"))",
                 "reach(..., tool=socket_wrench(<its across flats>))")
-    return hand_socket(form.af)
+    return hand_socket(screw.form.af)
 
 
 @dataclass(frozen=True, repr=False)

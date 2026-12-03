@@ -10,6 +10,7 @@ from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft
 from aicad.catalog.data import ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
+from aicad import fastener
 from aicad.hole.spec import BORE_FITS, CheckSpec, HoleError, HoleSpec, Segment, mm_text
 
 # ISO 273's fine, medium and coarse series and their aliases (BOSL2's), matched case-insensitively.
@@ -62,8 +63,6 @@ def _thread_bolt(t, seat, source: str | None) -> Bolt:
     by its major diameter, the bore the same for every head, so the screw a nut of that thread is for
     (`fastener.thread_bolt`: ISO 4762's, else ISO 4017's hex). A seat needs the screw's head, so it takes the screw
     itself; a pipe, trapezoidal or hose thread has no clearance-hole standard."""
-    from aicad import fastener
-
     if t.family not in ("metric", "unified"):
         raise CatalogError(f"hole.clearance: {t.label} is a {t.family} thread, which no clearance-hole standard "
                            f"covers (ISO 273 is for metric bolts, ASME B18.2.8 for unified): state the hole, "

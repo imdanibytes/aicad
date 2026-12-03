@@ -45,6 +45,7 @@ def test_to_dict_carries_every_field_with_units_rendered():
         "expected": {"op": ">=", "value": {"value": 0.8, "unit": "mm"}},
         "location": [1.0, 2.0, 3.0],
         "suppressed_reason": None,
+        "subject": [],
     }
     json.dumps(d.to_dict())  # JSON-ready
 

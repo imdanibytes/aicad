@@ -14,7 +14,7 @@ direction, splitting and the across-layer rule.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
@@ -335,6 +335,16 @@ def _room(values: list, lo: float, hi: float, need: float, name: str, why: str, 
                        f"smaller overlap= (a cut needs {need:g}mm each side: {why})", source)
 
 
+def _without(allow, holes):
+    """A piece's scoped `allow` with its targets about `holes` (gone from the piece) left out: None when a side it
+    names (`on`, or `with_` when given) is left with none."""
+    on = tuple(t for t in allow.on if not _about(t, holes))
+    with_ = tuple(t for t in allow.with_ if not _about(t, holes))
+    if not on or (allow.with_ and not with_):
+        return None
+    return replace(allow, on=on, with_=with_)
+
+
 def _about(value, holes) -> bool:
     """Whether `value` (an allow's `on=`, a port's ref, a feature's input) is `holes`, one of its holes or faces, or
     a port on it."""
@@ -590,7 +600,7 @@ def _keep(piece: Part, keep: dict, holders: dict) -> None:
             continue
         piece._features.remove(holes)
         del piece.__dict__[name]
-        piece._scoped_allows[:] = [a for a in piece._scoped_allows if not _about(a.on, holes)]
+        piece._scoped_allows[:] = [kept for a in piece._scoped_allows if (kept := _without(a, holes))]
         for port in [p for p, v in piece._ports.items() if _about(v, holes)]:
             del piece._ports[port]
             gone[port] = holders[name]

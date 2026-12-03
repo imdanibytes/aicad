@@ -36,18 +36,16 @@ import sysconfig
 import time
 import tokenize
 import traceback
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 from aicad import check_index
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
-from aicad.core.graph import ModelError, Ref
-from aicad.core.part import Part, Port, _overrides, _stage, source_of
-from aicad.core.part_class import same_target
-from aicad.core.part_joints import allow_covers
-from aicad.diagnostics import (ERROR, allowable, allowable_errors, analysis_codes, INFO, PACK_CODES, SCHEMA, WARNING,
-                               Diagnostic, display_source, format_result, sort_diagnostics)
+from aicad.core.graph import ModelError
+from aicad.core.part import Part, _overrides, _stage, source_of
+from aicad.allows import allowing, apply_allows, covered, scoped_allows
+from aicad.diagnostics import ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad.colour import check_colours
@@ -424,7 +422,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
     check_stats = stats.pop("checks", None) if stats is not None else None
-    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
+    return _with_guides(BuildResult(built, apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
                                     check_cache=check_stats, level=str(level) if checked else None,
                                     replayed=stored is not None,
@@ -581,7 +579,7 @@ def _allow_material(root: Part) -> list:
     (`_store_verdicts`), right only for the same allows, and an allow made
     under a condition no key sees would otherwise replay another tree's."""
     return [[path, sorted(part.allows.items()), [[a.code, a.reason, a.text, a.source] for a in part.scoped_allows]]
-            for path, part in _allowing(root, {}).items()]
+            for path, part in allowing(root, {}).items()]
 
 
 def _all_keyed(built: Built) -> bool:
@@ -602,10 +600,10 @@ def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, check
     read while they were computed (`aicad.verdicts`)."""
     if key is None:
         return
-    scoped = _scoped_allows(part)
-    covered = [[i for i, (_, a) in enumerate(scoped) if a.code == d.code and _covered(a.on, d.flags, d.code)]
-               if d.flags else [] for d in diagnostics]
-    data = verdicts.dump(diagnostics, checks, linted, covered, reads)
+    scoped = scoped_allows(part)
+    by = [[i for i, (_, a) in enumerate(scoped) if a.code == d.code and covered(a, d.flags, d.code)]
+          if d.flags else [] for d in diagnostics]
+    data = verdicts.dump(diagnostics, checks, linted, by, reads)
     if data is not None:
         cache.put(key, data)
 
@@ -1260,143 +1258,6 @@ def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Dia
     if diagnostic is None:
         raise err
     return diagnostic
-
-
-# --- allow() -----------------------------------------------------------------------------
-
-
-def _allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
-    """`part path -> part` for every part in the tree that made an `allow()`, in tree order."""
-    if part.allows or part.scoped_allows:
-        out[part.path] = part
-    for child in part.children.values():
-        _allowing(child, out)
-    return out
-
-
-def _scoped_allows(root: Part, parts: dict[str, Part] | None = None) -> list[tuple[str, object]]:
-    """`(part path, scoped allow)` of every `allow(code, on=x)` in the tree, in tree order."""
-    parts = _allowing(root, {}) if parts is None else parts
-    return [(path, a) for path, part in parts.items() for a in part.scoped_allows]
-
-
-def _covered(on: object, flags: frozenset, code: str) -> bool:
-    """Whether a scoped allow `on` covers a diagnostic of `code` flagging
-    `flags`: every flag is `on` or inside it; or `on` is the port a port
-    lint is about (its other flags, the features covering the port, are
-    what it measured, not what it is about); or, for `port-obstructed`,
-    `on` is the face ref the port is declared on (the port's own face); or,
-    for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
-    (flagging both parts), `on` is a direct child holding either; or, for
-    `internal-void` (flagging its cut),
-    `on` is the part the cut cuts; or, for a lint whose info says `either`
-    (`aicad.lints.LintInfo.either`: the mould kit's `mould-inside-corner`,
-    flagging the features whose faces meet in the corner), `on` is any of
-    them."""
-    if all(allow_covers(on, flag) for flag in flags):
-        return True
-    ports = [f for f in flags if isinstance(f, Port)]
-    if isinstance(on, Port):
-        return any(allow_covers(on, f) for f in ports)
-    if code == "internal-void" and isinstance(on, Part):
-        # its flag is the cut: an allow on the part it cuts covers it too (round 2 of the final review, as B4)
-        return any(getattr(f, "target", None) is on for f in flags)
-    if code == "load-unstated" and isinstance(on, Part):
-        # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
-        # its message and help recommend
-        return any(allow_covers(on, f) for f in ports)
-    from aicad.lints import lints
-
-    info = lints().get(code)
-    if info is not None and info.either:
-        # its flags meet (a corner between two features: a wear bar's root in its groove): the one allowed is left
-        return any(allow_covers(on, f) for f in flags)
-    if code == "parts-overlap" and isinstance(on, Part):
-        # its flags are the two parts: a child holding either covers it, as load-unstated's ends
-        return any(allow_covers(on, f) for f in flags)
-    if code == "port-obstructed" and isinstance(on, Ref):
-        return any(isinstance(f.ref, Ref) and (same_target(on, f.ref) or on.tag.matches(f.ref.tag)) for f in ports)
-    return False
-
-
-def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True,
-                  pack: bool = False) -> list[Diagnostic]:
-    """Suppress each diagnostic allowed by its own part or an ancestor, by
-    path component (`rack.tray` covers `rack.tray.tip`, not `rack.tray2`);
-    the innermost allow wins. A scoped allow (`allow(code, on=x)`, M2d)
-    comes first: it suppresses a diagnostic of its code whose every flag
-    (`Diagnostic.flags`) is `x` or inside it (`allow_covers`).
-
-    With `report_unused` (the lints ran), each allow that suppressed nothing,
-    including one shadowed by an inner allow of the same code, adds an info
-    `unused-allow` at its part and its `allow()` line; each scoped allow on
-    its own. F1: an allow for one of `PACK_CODES` (raised only by the fab
-    pack) is reported unused only with `pack` (the fab export, over the pack's diagnostics), never by a build; P3: one
-    for `analysis_codes()` (an analysis kit's, raised only by `aicad analyse` or `--only <kind>`) never."""
-    parts = _allowing(root, {})
-    if not parts:
-        return diagnostics
-    allowances = {path: part.allows for path, part in parts.items()}
-    scoped = _scoped_allows(root, parts)
-    used: set[tuple[str, str]] = set()
-    used_scoped: set[int] = set()
-    allowed, by_analyses, errs = allowable(), analysis_codes(), allowable_errors()
-
-    def reason_for(d: Diagnostic) -> str | None:
-        if d.code not in allowed or (d.level == ERROR and d.code not in errs):  # R2: a CNC lint's error
-            return None
-        if d.flags:
-            for i, (_, a) in enumerate(scoped):
-                # cached verdicts (`aicad.verdicts`) carry which scoped allows covered their flags
-                if a.code == d.code and (i in d.flags if isinstance(d.flags, verdicts.Covered)
-                                         else _covered(a.on, d.flags, d.code)):
-                    used_scoped.add(id(a))
-                    return a.reason
-        else:
-            # a diagnostic that flags nothing narrower than its part (a blank over the stock sheet): a scoped allow on
-            # that part, or on a part above it, from an assembly above (a kit's part, whose build() is not the
-            # allower's), covers it
-            for _, a in scoped:
-                on = a.on.path if isinstance(a.on, Part) else None
-                if a.code == d.code and on is not None and (d.path == on or d.path.startswith(on + ".")):
-                    used_scoped.add(id(a))
-                    return a.reason
-        path = d.path
-        while True:
-            reason = allowances.get(path, {}).get(d.code)
-            if reason is not None:
-                used.add((path, d.code))
-                return reason
-            if "." not in path:
-                return None
-            path = path.rpartition(".")[0]
-
-    out = []
-    for d in diagnostics:
-        reason = reason_for(d)
-        out.append(d if reason is None else replace(d, suppressed_reason=reason))
-    if report_unused:
-        out += [
-            Diagnostic(
-                INFO, "unused-allow", path,
-                f"{path}: allow('{code}') suppressed nothing: no {code} diagnostic on {path} or its descendants; "
-                "remove it",
-                source=part.__dict__.get("_allow_sources", {}).get(code),
-            )
-            for path, part in parts.items() for code in allowances[path] if (path, code) not in used
-            and (pack or code not in PACK_CODES) and code not in by_analyses
-        ]
-        out += [
-            Diagnostic(
-                INFO, "unused-allow", path,
-                f"{path}: allow('{a.code}', on={a.text}) suppressed nothing: no {a.code} diagnostic flagged only "
-                f"{a.text}; remove it",
-                source=a.source,
-            )
-            for path, a in scoped if id(a) not in used_scoped and (pack or a.code not in PACK_CODES)
-            and a.code not in by_analyses
-        ]
-    return out
 
 
 # --- exceptions -> diagnostics ----------------------------------------------------------------

@@ -264,16 +264,26 @@ class Follows:
 
 @dataclass(frozen=True, eq=False)
 class ScopedAllow:
-    """One `allow(code, reason, on=on)` and its line."""
+    """One `allow(code, reason, on=on, with_=with_)` and its line: `on` the targets it covers (a tuple, one or more),
+    `with_` the other side of a two-sided finding (a tuple, empty when not given)."""
 
     code: str
     reason: str
-    on: object
+    on: tuple
+    with_: tuple = ()
     source: str | None = None
 
     @property
     def text(self) -> str:
-        return _allow_text(self.on)
+        """The allow's targets as written: `fins.base`, `[fins.a, fins.b]`, `fins.bosses, with_=fins.jacket` (what
+        follows `on=` in a message)."""
+        text = targets_text(self.on)
+        return f"{text}, with_={targets_text(self.with_)}" if self.with_ else text
+
+    def same(self, code: str, on: tuple, with_: tuple) -> bool:
+        """Whether this allow is `allow(code, on=on, with_=with_)` again: the same code and the same targets on each
+        side, in any order (`same_targets`)."""
+        return self.code == code and same_targets(self.on, on) and same_targets(self.with_, with_)
 
 
 def same_target(a: object, b: object) -> bool:
@@ -282,6 +292,20 @@ def same_target(a: object, b: object) -> bool:
     if a is b or (isinstance(a, FeatureInstance) and a == b):
         return True
     return isinstance(a, Ref) and isinstance(b, Ref) and a.tag == b.tag
+
+
+def same_targets(a: tuple, b: tuple) -> bool:
+    """Whether two lists of `allow(on=)` targets name the same things, as sets (`same_target`): order and repeats
+    aside."""
+    return (all(any(same_target(x, y) for y in b) for x in a)
+            and all(any(same_target(x, y) for x in a) for y in b))
+
+
+def targets_text(targets: tuple) -> str:
+    """One target as its path, several as `[a, b]`."""
+    if len(targets) == 1:
+        return _allow_text(targets[0])
+    return f"[{', '.join(_allow_text(t) for t in targets)}]"
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,7 @@ class LintInfo:
     and its `origin` (`"core"`, or the kit's module that brings it, set
     when the kit registers). `either`: its finding flags features that
     meet (a corner between two), so a scoped `allow(code, on=)` on any one
-    of them covers it (`aicad._build._covered`: the one allowed is the one
+    of them covers it (`aicad.allows.covered`: the one allowed is the one
     left as it is); else `on` must hold every flag."""
 
     code: str
@@ -250,7 +250,11 @@ def lints_text() -> str:
     lines = ["aicad lints: each warns (info for unused-port and load-path, and hole-edge's edge distance) and never blocks, but a CNC lint's error "
              "(R2), which fails the build like a failed check until allowed; accept one with "
              "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
-             "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "
+             "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); on= takes "
+             "a list too (on=[self.lugs[0], self.lugs[3]]: every flag in one of them), and with_= names the other "
+             "side of a two-sided finding (on=self.bosses, with_=self.jacket: a corner between them, flagging "
+             "something in each and nothing else; on=self.plug, with_=self.host: that overlap only); a "
+             "diagnostic's subject (in --json) names what it flags, as on= names it; a "
              "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
              "Processes: fdm parts get the printing lints; cnc parts the CNC lints (Hubs' recommended line warns, "
              "its feasible line errs; [cnc] shop = \"self\", or a part's shop = \"self\", makes the recommended "

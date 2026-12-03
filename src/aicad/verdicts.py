@@ -13,8 +13,9 @@ before. A card's `Sourced` value (a drive's torque, a check's input) is
 stored as its plain quantity, which it equals and prints as (G2b: before,
 it left every drive's verdicts unstored). A diagnostic's `flags` (what `allow(code, on=x)` matches: recorded
 ports and tags, compared by identity) is stored as which of the tree's
-scoped allows covered it (`_build._scoped_allows`, in tree order), the same
-on every build under one key; it loads as `Covered`.
+scoped allows covered it (`aicad.allows.scoped_allows`, in tree order), the same
+on every build under one key; it loads as `Covered`. Its `subject` (the names
+of what it flags) is stored as it is.
 
 A check (or a card rule, or a `build()` inside one) may read project data
 with `read_project_file` after the keys were made, so no key holds it: the
@@ -39,14 +40,14 @@ from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 from aicad.run_context import verdict_reads as _reads  # noqa: F401  (kernel.measure.run sets it)
 
-FORMAT = 6  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns;
+FORMAT = 7  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns;
 # 5: a check's trail (plan item 14); 6: a check's level (the form it was measured at)
-# and inputs (G2b)
+# and inputs (G2b); 7: a diagnostic's subject (findings and allows round two)
 
 
 class Covered(frozenset):
     """A loaded diagnostic's `flags`: the indices of the scoped allows
-    (`_build._scoped_allows`) its flags were covered by when it was stored."""
+    (`aicad.allows.scoped_allows`) its flags were covered by when it was stored."""
 
 
 class _Unstorable(Exception):
@@ -80,7 +81,7 @@ def _back(v):
 
 
 _DIAGNOSTIC = ("level", "code", "path", "message", "source", "measured", "expected", "location",
-               "suppressed_reason", "cause", "detail")
+               "suppressed_reason", "cause", "detail", "subject")
 _CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location", "marks",
           "local_location", "warns", "trail", "level")
 

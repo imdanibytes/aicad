@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from aicad.analysis.kits import analysis_codes as kit_analysis_codes, codes as kit_codes
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES, processes
+from aicad.refs.tags import Tag
 from aicad.core.wording import and_list, count_text as _count
 from aicad.check_index import ago
 from aicad.levels import NAMES as CHECK_LEVELS
@@ -425,7 +426,12 @@ class Diagnostic:
     lint flagged, for `allow(..., on=)`: a port lint's port (and the
     features covering it), a tool, or a body lint's face tags (the tag of
     the feature behind each flagged face, latest in the part's timeline,
-    as `source` reads)."""
+    as `source` reads).
+
+    `subject` (serialized) names what the finding flags, as `allow(on=)`
+    names them (`subject_of`): a feature (`bosses`), a pattern instance
+    (`bosses[3]`), a part or a port (its path); empty when it flags nothing
+    narrower than its part. Read from `flags` when not given."""
 
     level: str
     code: str
@@ -439,6 +445,7 @@ class Diagnostic:
     cause: str | None = None
     detail: str | None = None
     flags: frozenset = field(default=frozenset(), compare=False, repr=False)
+    subject: tuple[str, ...] | None = field(default=None, compare=False)
 
     def __post_init__(self):
         if self.level not in LEVELS:
@@ -446,6 +453,8 @@ class Diagnostic:
                 f"diagnostic level must be one of {', '.join(LEVELS)}, got {self.level!r}",
                 path=self.path, code="bad-diagnostic",
             )
+        subject = subject_of(self.flags, self.path) if self.subject is None else tuple(self.subject)
+        object.__setattr__(self, "subject", subject)
 
     def to_dict(self) -> dict:
         out = {
@@ -458,12 +467,43 @@ class Diagnostic:
             "expected": _plain(self.expected),
             "location": _plain(self.location),
             "suppressed_reason": self.suppressed_reason,
+            "subject": list(self.subject),
         }
         if self.cause is not None:
             out["cause"] = self.cause
         if self.detail is not None:
             out["detail"] = self.detail
         return out
+
+
+def subject_of(flags, path: str) -> tuple[str, ...]:
+    """`Diagnostic.subject`: the names of what `flags` holds, as `allow(on=)` names them, sorted, each once. A face
+    tag names its feature, and its instance when it has one (`bosses[3]`); a feature or an instance its path below
+    `path` (the diagnostic's part: `bosses`, what follows `self.`), or its whole path when it is not below it (a cut
+    of the parent assembly, L1); a part or a port its path. A `FlagSets` (L1) names both of its sets. (A diagnostic
+    loaded from the verdict cache carries its stored subject: its flags there are allow indices, not things.)"""
+    names: set[str] = set()
+    for flag in flags:
+        _subject_names(flag, path, names)
+    return tuple(sorted(names))
+
+
+def _subject_names(flag, path: str, out: set) -> None:
+    if hasattr(flag, "own") and hasattr(flag, "cuts"):  # `FlagSets`: both sets
+        for f in (*flag.own, *flag.cuts):
+            _subject_names(f, path, out)
+    elif isinstance(flag, Tag):  # its feature (a node, whose str is its path; a plain name in kernel tests)
+        name = _below(str(flag.feature), path)
+        out.add(name if flag.index is None else f"{name}[{flag.index}]")
+    elif hasattr(type(flag), "_subject_below"):  # a feature or a pattern instance: named as after `self.`
+        out.add(_below(str(flag), path))
+    else:  # a part, a port (each prints as its path), anything else
+        out.add(str(flag))
+
+
+def _below(name: str, path: str) -> str:
+    """`name` (a dotted path) below `path`, or whole when it is not below it."""
+    return name[len(path) + 1:] if path and name.startswith(path + ".") else name
 
 
 # --- text form (spec §4.3) ----------------------------------------------------------------
